@@ -37,6 +37,12 @@
     </header>
 
 
+    <div v-if="charter.demoMode" class="bz-notice bz-notice--warning company-sample-notice" role="status">
+      <span><strong>{{ $ui('Sample team') }}</strong> · {{ $ui('Its activity is scripted and imported files are not analysed.') }}</span>
+      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="leavingSample" @click="leaveSampleMode">{{ $ui('Switch to real work') }}</button>
+      <span v-if="sampleError" class="company-sample-notice__error" role="alert">{{ sampleError }}</span>
+    </div>
+
     <DownloadRequirement
       v-if="missingRoleModels.length && !['command', 'studio'].includes(active)"
       class="company-model-requirements"
@@ -2398,6 +2404,15 @@ export default {
       try { await store.update(next); }
       catch (err) { alert("Could not toggle demo mode: " + (err.message || err)); }
     }
+    const leavingSample = ref(false), sampleError = ref("");
+    /** A sample team becomes a working one; records already created stay for the owner to review. */
+    async function leaveSampleMode() {
+      if (!props.charter.demoMode || leavingSample.value) return;
+      leavingSample.value = true; sampleError.value = "";
+      try { await store.update({ ...JSON.parse(JSON.stringify(props.charter)), demoMode: false }); }
+      catch (err) { sampleError.value = operationText("Could not update this team: {error}", i18n.state.locale, { error: err.message || err }); }
+      finally { leavingSample.value = false; }
+    }
     async function clearCatalog() {
       if (!displayState.value.catalog.length) return;
       if (!confirm("Clear all outputs? Audit, outcomes, and treasury stay intact.")) return;
@@ -2531,7 +2546,7 @@ export default {
       pendingDelete, dismissDelete, confirmDelete,
       downloadDeliverable, copyDeliverable, toggleWorkResult, openWorkResult, openResultTask, humanizeAction,
       exportAuditTrail, auditExportMessage,
-      recordRevenue, recordSpend, copy, toggleDemoMode,
+      recordRevenue, recordSpend, copy, toggleDemoMode, leaveSampleMode, leavingSample, sampleError,
       toggleExecution, exportCompany,
       // live execution
       runtime, refreshRuntime,
@@ -5545,4 +5560,7 @@ code {
 .company-production { padding-top: var(--bz-space-6); }
 .backlog-planning-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bz-space-3); margin-bottom: var(--bz-space-5); }
 .backlog-planning-note p { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: 1.6; max-width: 70ch; }
+.company-sample-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3, 12px); margin-bottom: var(--bz-space-4, 16px); }
+.company-sample-notice > span:first-child { flex: 1 1 260px; min-width: 0; }
+.company-sample-notice__error { flex-basis: 100%; }
 </style>

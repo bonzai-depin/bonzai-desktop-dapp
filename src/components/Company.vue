@@ -158,6 +158,7 @@
 <script>
 import { pendingCompanyWorkflow, workflowInputDraft } from "../services/company/workflowHandoff.js";
 import { ensureWorkflowTeam } from "../services/company/ensureWorkflowTeam.js";
+import { opensInStudio } from "../services/company/workflowTeams.js";
 import { getAvailableAgentWorkflows } from "../services/agentWorkflows.js";
 import "./company/company-design.css";
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
@@ -269,7 +270,7 @@ export default {
     async function onWizardDone(/* charterId */) {
       showWizard.value = false;
       teamView.value = "team";
-      teamTargetView.value = workflowInputDraft.value?.skillId === store.activeCompany.value?.workspace?.executionWorkflowId ? "studio" : "";
+      teamTargetView.value = opensInStudio(store.activeCompany.value, workflowInputDraft.value) ? "studio" : "";
       teamTargetResultId.value = "";
       // setActive already happened inside formFromTemplate.
     }

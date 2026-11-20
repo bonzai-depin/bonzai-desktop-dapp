@@ -1,7 +1,8 @@
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 import { COMPANY_OPERATIONS } from './shared/companyOperations.js';
+import { bridgeGuardScript } from './shared/bridgeGuard.js';
 
 const operationalApi = Object.fromEntries(Object.entries(COMPANY_OPERATIONS).map(([namespace, methods]) => [namespace, {
   ...Object.fromEntries([...methods.reads, ...methods.writes, ...(['companyBilling', 'purchasing'].includes(namespace) ? ['generateDocument'] : []), ...(namespace === 'companyBilling' ? ['chorusAction'] : [])].map(method => [method, (companyId, ...args) => ipcRenderer.invoke(`db:${namespace}:${method}`, companyId, ...args)])),
@@ -12,7 +13,8 @@ const operationalApi = Object.fromEntries(Object.entries(COMPANY_OPERATIONS).map
   },
 }]));
 
-contextBridge.exposeInMainWorld("electronAPI", {
+// The page reaches this through window.electronAPI, published by the guard below.
+contextBridge.exposeInMainWorld("__bonzaiBridge", {
   publicStorage: Object.fromEntries(['status', 'receipts', 'configure', 'disconnect', 'upload', 'uploadMetadata'].map(method => [method, payload => ipcRenderer.invoke(`public-storage:${method}`, payload)])),
   workspace: Object.fromEntries(['status','checkout','verify','backup','restore','demo','demoOpen'].map(method => [method, (...args) => ipcRenderer.invoke('workspace:'+method,...args)])),
   onWorkspaceDemo: cb => { const h=(_e,v)=>cb(v); ipcRenderer.on('workspace:demo-progress',h); return ()=>ipcRenderer.removeListener('workspace:demo-progress',h); },
@@ -1023,6 +1025,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
       ipcRenderer.invoke("social:get-connected", { companionId }),
   },
 });
+
+// Runs in the page before any of its scripts: Vue state becomes plain data
+// before it reaches the bridge, for every call.
+webFrame.executeJavaScript(bridgeGuardScript("__bonzaiBridge", "electronAPI"));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Polymarket API Proxy

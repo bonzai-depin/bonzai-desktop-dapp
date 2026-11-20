@@ -148,7 +148,8 @@ export default {
     const step = ref(0);
     watch(step, async () => { await nextTick(); contentRef.value?.scrollTo({ top: 0 }); });
     const busy = ref(false);
-    const demoMode = ref(true);
+    // Opt-in: a sample team runs scripted work and does not analyse imported files.
+    const demoMode = ref(false);
 
     const steps = computed(() => [
       { id: "purpose", label: "Workflow", icon: "task_alt" },

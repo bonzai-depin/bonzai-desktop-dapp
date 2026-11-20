@@ -148,5 +148,17 @@ export function workflowTeamPresets(catalog = []) {
 
 export function findWorkflowTeam(companies, target) {
   if (target.companyId) return companies.find(team => team.id === target.companyId);
+  // A handoff without a workflow must not select an operational team, which has none either.
+  if (!target.skillId) return undefined;
   return companies.find(team => !team.demoRun && team.workspace?.executionWorkflowId === target.skillId);
+}
+
+/**
+ * Only a team built around one workflow opens on that workflow's studio, and only
+ * when a brief for it is waiting. An operational team (maintenance, tenders,
+ * billing) has no workflow: sending it to the studio shows an unavailable workflow.
+ */
+export function opensInStudio(team, draft) {
+  const workflowId = team?.workspace?.executionWorkflowId;
+  return Boolean(workflowId) && draft?.skillId === workflowId;
 }
