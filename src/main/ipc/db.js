@@ -14,6 +14,7 @@ import {get} from '../db/connection.js';
 import * as recordOperations from '../db/repos/recordOperations.js';
 import {createRecordDelivery} from '../gmao/recordDelivery.js';
 import * as teamRepo from "../db/repos/teamCommunication.js";
+import * as teamDossiers from "../db/repos/teamDossiers.js";
 /**
  * BonzAI data-layer IPC bridge.
  *
@@ -188,7 +189,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
           if (methods.writes.includes(method) && !(namespace==='companyIntake' && ['claim','renew','mailboxCheckpoint'].includes(method))) {
             broadcast(`db:${namespace}:changed`, { companyId });
             if(namespace !== 'recordOperations')broadcast('db:recordOperations:changed', {companyId});
-            if(namespace === 'companySales' || method === 'shareEvidence') {
+            if(namespace === 'companySales' || namespace === 'companyBilling' || method === 'shareEvidence') {
               broadcast('db:teams:changed', {});
               const peers=get().db.prepare('SELECT source_company_id, target_company_id FROM team_threads WHERE source_company_id=? OR target_company_id=?').all(companyId,companyId);
               for(const peerId of new Set(peers.flatMap(t=>[t.source_company_id,t.target_company_id]))) {
@@ -237,14 +238,29 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   const notifyTeams = () => { broadcast('db:teams:changed', {}); broadcast('db:audit:changed', {}); broadcast('db:issues:changed', {}); };
   for (const name of ['list', 'directory', 'read']) ipcMain.handle('db:teams:'+name, (_e,id,...args)=>teamRepo[name](id,...args));
   for (const name of ['request','reply']) ipcMain.handle('db:teams:'+name, (_e,id,input)=>{const result=teamRepo[name](id,input,{role:'owner'});notifyTeams();return result;});
+  // Maintenance dossiers handed to billing or sales: the owner uses the same repository as members.
+  for (const name of ['listDossiers', 'readDossier']) ipcMain.handle('db:teams:'+name, (_e,id,...args)=>teamDossiers[name](id,...args));
+  for (const name of ['requestDossier','acceptDossier']) ipcMain.handle('db:teams:'+name, (_e,id,input)=>{
+    const result=teamDossiers[name](id,input,{role:'owner'});
+    notifyTeams();
+    for (const channel of ['gmao','companyBilling','companySales']) broadcast(`db:${channel}:changed`, {});
+    return result;
+  });
   ipcMain.handle('db:teams:execute', (_e,id,type,input,context)=>{
     const issue=issuesRepo.getById(id,context?.issueId);
     if(!issue || issue.assigneeRole!==context?.role)throw new Error('Team actions require the assigned task and member.');
     const actor={role:issue.assigneeRole};
     const params={...input,requestKey:context.requestKey||`${issue.id}:${type}:${input.conversationId||input.targetTeamId||''}`};
-    const result=type==='team.directory'?teamRepo.directory(id):type==='team.readConversation'?teamRepo.read(id,input.conversationId):type==='team.requestWork'?teamRepo.request(id,params,actor):type==='team.reply'?teamRepo.reply(id,params,actor):type==='team.readProcurement'?teamRepo.readProcurement(id,input.conversationId):type==='team.updateProcurement'?teamRepo.updateProcurement(id,params,actor):null;
+    const result=type==='team.directory'?teamRepo.directory(id):type==='team.readConversation'?teamRepo.read(id,input.conversationId):type==='team.requestWork'?teamRepo.request(id,params,actor):type==='team.reply'?teamRepo.reply(id,params,actor):type==='team.readProcurement'?teamRepo.readProcurement(id,input.conversationId):type==='team.updateProcurement'?teamRepo.updateProcurement(id,params,actor)
+      :type==='team.requestInvoice'?teamDossiers.requestDossier(id,{...params,purpose:'invoice'},actor)
+      :type==='team.requestQuote'?teamDossiers.requestDossier(id,{...params,purpose:'quote'},actor)
+      :type==='team.listDossiers'?teamDossiers.listDossiers(id)
+      :type==='team.readDossier'?teamDossiers.readDossier(id,input.conversationId)
+      :type==='team.acceptDossier'?teamDossiers.acceptDossier(id,{...params,confirmed:true},actor)
+      :type==='team.reportOutcome'?teamDossiers.reportOutcome(id,input.conversationId,input,actor)
+      :null;
     if(!result)throw new Error('Unknown team action.');
-    if(['team.requestWork','team.reply','team.updateProcurement'].includes(type)) {notifyTeams();broadcast('db:gmao:changed',{});}
+    if(['team.requestWork','team.reply','team.updateProcurement','team.requestInvoice','team.requestQuote','team.acceptDossier','team.reportOutcome'].includes(type)) {notifyTeams();broadcast('db:gmao:changed',{});broadcast('db:companyBilling:changed',{companyId:id});broadcast('db:companySales:changed',{companyId:id});}
     return result;
   });
   // ─── durable company automation runtime ──────────────────────────
@@ -476,6 +492,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   const gmaoMutation = (operation) => (_e, companyId, ...args) => {
     const result = operation(companyId, ...args);
     broadcast("db:gmao:changed", { companyId });
+    // Status messages covered by a contract's standing approval leave at once.
+    delivery.sendStatusMails(companyId).then((r) => { if (r.sent || r.held) broadcast("db:gmao:changed", { companyId }); }).catch(() => {});
     const buyers = get().db.prepare("SELECT DISTINCT target_company_id AS id FROM team_threads WHERE source_company_id=?").all(companyId);
     for (const buyer of buyers) broadcast('db:purchasing:changed', {companyId:buyer.id});
     return result;
@@ -501,6 +519,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:createQuote", gmaoMutation(gmaoRepo.createQuote));
   ipcMain.handle("db:gmao:updateQuote", gmaoMutation(gmaoRepo.updateQuote));
   ipcMain.handle("db:gmao:validateProcessStep", gmaoMutation(gmaoRepo.validateProcessStep));
+  ipcMain.handle("db:gmao:recordReturnedReport", gmaoMutation(gmaoRepo.recordReturnedReport));
+  ipcMain.handle("db:gmao:confirmRegisterStage", gmaoMutation(gmaoRepo.confirmRegisterStage));
   ipcMain.handle("db:gmao:recordServiceAcceptance", gmaoMutation(gmaoRepo.recordServiceAcceptance));
   ipcMain.handle("db:gmao:saveInvoice", gmaoMutation(gmaoRepo.saveInvoice));
   ipcMain.handle("db:gmao:saveOnCallShift", gmaoMutation(gmaoRepo.saveOnCallShift));

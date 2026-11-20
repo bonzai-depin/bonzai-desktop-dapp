@@ -7,6 +7,22 @@ export const REFERENCE_TYPES = [
   "GTP",
   "GMAO",
   "BON",
+  // Client helpdesk ticket number, e.g. a EUREKA request.
+  "EUREKA",
+];
+export const REGISTER_STAGE_KEYS = [
+  "to_schedule",
+  "quote_to_do",
+  "awaiting_order",
+  "works_to_schedule",
+  "in_progress",
+  "waiting",
+  "unclear",
+  "to_invoice",
+  "done",
+  "closed",
+  "cancelled",
+  "unknown",
 ];
 export const BLOCKER_TYPES = [
   "parts",
@@ -382,8 +398,56 @@ export function normalizeSignature(s) {
     note: text(s.note, "Observation"),
   };
 }
+const civil = (v) => (/^\d{4}-\d\d-\d\d$/.test(v || "") ? v : null);
+const cents = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+const short = (v, max) => String(v ?? "").trim().slice(0, max) || null;
+/**
+ * One line of a client or contractor register, kept as declared. These are statements typed in
+ * a spreadsheet: they locate a dossier and its commercial chain, they never prove a step.
+ */
+export function normalizeRegisterLine(r) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) fail("Ligne de registre invalide.");
+  const stage = REGISTER_STAGE_KEYS.includes(r.stage) ? r.stage : "unknown";
+  const names = (v, max, size) =>
+    (Array.isArray(v) ? v : []).map((x) => short(x, size)).filter(Boolean).slice(0, max);
+  return {
+    declared: true,
+    sheet: short(r.sheet, 120),
+    row: Number.isInteger(r.row) ? r.row : null,
+    state: short(r.state, 200),
+    stage,
+    kind: ["preventive", "corrective"].includes(r.kind) ? r.kind : null,
+    client: short(r.client, 200),
+    building: short(r.building, 20),
+    location: short(r.location, 400),
+    equipment: short(r.equipment, 400),
+    category: short(r.category, 80),
+    requestedOn: civil(r.requestedOn),
+    eureka: short(r.eureka, 40),
+    sheetNumbers: names(r.sheetNumbers, 12, 12),
+    visitedOn: (Array.isArray(r.visitedOn) ? r.visitedOn : []).filter(civil).slice(0, 24),
+    technicians: names(r.technicians, 12, 80),
+    work: short(r.work, 3500),
+    quoteNumber: short(r.quoteNumber, 60),
+    purchaseOrder: short(r.purchaseOrder, 60),
+    serviceAcceptance: short(r.serviceAcceptance, 60),
+    contact: short(r.contact, 200),
+    invoiceNumber: short(r.invoiceNumber, 40),
+    invoicedOn: civil(r.invoicedOn),
+    amountExclTaxCents: cents(r.amountExclTaxCents),
+    amountInclTaxCents: cents(r.amountInclTaxCents),
+    taxCents: cents(r.taxCents),
+    units: Number.isInteger(r.units) && r.units > 0 ? r.units : null,
+  };
+}
+/** Local civil day → the instant it ends in that zone (a dated request with no hour). */
+export function endOfCivilDay(date, timezone) {
+  if (!civil(date) || !timezone) fail("Date civile et fuseau horaire requis.");
+  return visitMinute(date, "23:59", timezone) * 60000;
+}
 export function normalizeMaintenanceDocument(d) {
   return {
+    ...(d.register ? { register: normalizeRegisterLine(d.register) } : {}),
     title: text(d.title, "Titre", true),
     site: text(d.site, "Site", true),
     siteId: d.siteId || null,

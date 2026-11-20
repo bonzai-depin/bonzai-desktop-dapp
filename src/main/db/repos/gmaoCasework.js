@@ -11,6 +11,7 @@ import {
   normalizeFluid,
   normalizeBlocker,
   normalizeSignature,
+  normalizeRegisterLine,
   normalizeReferences,
 } from "../../../shared/maintenanceEvidence.js";
 import {
@@ -350,6 +351,7 @@ const normalizers = {
   fluid: normalizeFluid,
   blocker: normalizeBlocker,
   signature: normalizeSignature,
+  register: normalizeRegisterLine,
 };
 export const saveRecord = tx((id, input = {}) => {
   company(id);

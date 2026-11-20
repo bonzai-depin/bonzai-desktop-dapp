@@ -73,6 +73,7 @@
       <!-- ════════════ Sub-tab body ════════════ -->
       <section class="dash-body">
       <CompanySales v-if="active === 'gmao' && gmaoView === 'today'" :key="charter.id + '-handoffs'" :company-id="charter.id" incoming-only :sites="state.gmao?.sites || []" @open-work-order="openOperationalWorkOrder" />
+      <CompanyTeamDossiers v-if="['billing', 'sales'].includes(active)" :key="charter.id + '-dossiers-' + active" :company-id="charter.id" />
       <CompanyMission v-show="active === 'mission'" :charter="charter" :goals="state.goals" :store="store" @open-view="openChannelByKey" />
       <!-- Interactive production owns in-progress inputs, streams and media.
            Mount it only when opened, then retain it while browsing this team. -->
@@ -1208,6 +1209,7 @@ import CompanyGrants from "./CompanyGrants.vue";
 import CompanyTenders from "./CompanyTenders.vue";
 import CompanyBilling from "./CompanyBilling.vue";
 import CompanySales from './CompanySales.vue';
+import CompanyTeamDossiers from './CompanyTeamDossiers.vue';
 import CompanyPurchasing from "./CompanyPurchasing.vue";
 import CompanyArtifactPreview from "./CompanyArtifactPreview.vue";
 import CompanyInbox from "./CompanyInbox.vue";
@@ -1225,7 +1227,7 @@ import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../service
 export default {
   name: "CompanyDashboard",
   components: {
-    CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
+    CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
   props: {
     charter: { type: Object, required: true },

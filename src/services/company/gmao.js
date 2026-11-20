@@ -39,6 +39,8 @@ export const saveRate = (companyId, input) => requireApi().saveRate(companyId, i
 export const createQuote = (companyId, workOrderId, input) => requireApi().createQuote(companyId, workOrderId, input);
 export const updateQuote = (companyId, quoteId, input) => requireApi().updateQuote(companyId, quoteId, input);
 export const validateProcessStep = (companyId, workOrderId, input) => requireApi().validateProcessStep(companyId, workOrderId, input);
+export const recordReturnedReport = (companyId, workOrderId, input) => requireApi().recordReturnedReport(companyId, workOrderId, input);
+export const confirmRegisterStage = (companyId, workOrderId, input) => requireApi().confirmRegisterStage(companyId, workOrderId, input);
 export const recordServiceAcceptance = (companyId, workOrderId, input) => requireApi().recordServiceAcceptance(companyId, workOrderId, input);
 export const saveInvoice = (companyId, input) => requireApi().saveInvoice(companyId, input);
 export const saveOnCallShift = (companyId, input) => requireApi().saveOnCallShift(companyId, input);

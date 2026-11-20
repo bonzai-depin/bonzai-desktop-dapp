@@ -3,6 +3,7 @@ import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import {
   sanitizeIntakeAction,
+  modelIntakeAction,
   groundedIntakeAction,
 } from "../../../shared/companyIntake.js";
 import { tableIntakeActions } from "../../../shared/intakeTables.js";
@@ -287,7 +288,12 @@ export const extracted = transaction((id, input) => {
 function apply(id, a, s, reviewed = false) {
   try {
     const result = db().transaction(() =>
-      applyIntakeRecord(id, a.data, { id: s.id, actionId: a.id }, reviewed),
+      applyIntakeRecord(
+        id,
+        a.data,
+        { id: s.id, actionId: a.id, name: s.name, chunks: s.data.chunks },
+        reviewed,
+      ),
     )();
     db()
       .prepare(
@@ -330,7 +336,9 @@ export const finish = transaction((id, input) => {
   const order = [
     "client",
     "site",
+    "inventory_import",
     "equipment",
+    "plan_import",
     "work_order",
     "proforma",
     "invoice",
@@ -338,7 +346,7 @@ export const finish = transaction((id, input) => {
     "sales",
     "task",
   ];
-  (mapped || input.actions)
+  (mapped || input.actions.map(modelIntakeAction))
     .map(sanitizeIntakeAction)
     .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))
     .forEach((raw, index) => {
@@ -350,7 +358,7 @@ export const finish = transaction((id, input) => {
         ? 'Une archive ne peut pas déclencher une opération courante.' : !supported
         ? "Extracted evidence does not match the source."
         : mapped
-          ? null
+          ? data.reason || null
           : groundedIntakeAction(data, text);
       db()
         .prepare(
@@ -365,7 +373,7 @@ export const finish = transaction((id, input) => {
           error,
           Date.now(),
         );
-      if (!error && data.confidence >= 0.9 && data.type !== 'maintenance_document' && s.data.metadata?.mode !== 'historical') apply(id, { id: key, data }, s);
+      if (!error && data.confidence >= 0.9 && !['maintenance_document','inventory_import','plan_import'].includes(data.type) && s.data.metadata?.mode !== 'historical') apply(id, { id: key, data }, s);
     });
   db()
     .prepare(
@@ -416,6 +424,54 @@ export const prepareArchive = transaction((id, {id:key}) => {
   db().prepare("UPDATE company_intake_sources SET status='review',cursor=?,lease=NULL,lease_until=NULL,error=NULL,updated_at=? WHERE id=?").run(source.data.chunks.length,Date.now(),key);
   event(id,key,'manual_review',source.name);
   return readSource(id,{id:key});
+});
+const HISTORY_ONLY = ['maintenance_document','site','client','equipment'];
+/**
+ * One decision for every proposal of a source that waits with no objection (archives of
+ * finished work, reference sheets). Held rows keep their individual review.
+ */
+export const reviewBatch = transaction((id, input = {}) => {
+  company(id);
+  const s = read(id, input.sourceId);
+  if (!['apply', 'dismiss'].includes(input.decision)) throw new Error('Choose to confirm or dismiss.');
+  if (input.decision === 'apply' && input.confirmed !== true) throw new Error('Confirm the extracted fields.');
+  const types = Array.isArray(input.types) && input.types.length ? input.types : null,
+    held = input.scope === 'held';
+  if (held && input.decision === 'apply') throw new Error('Held rows are confirmed one by one.');
+  let changed = 0;
+  // A checklist is attached to machines: the equipment register of the same file goes first.
+  const last = (a) => Number(a.data.type === 'plan_import');
+  for (const a of actions(id, s.id).sort((x, y) => last(x) - last(y))) {
+    if (a.status !== 'review' || !!a.error !== held) continue;
+    if (types && !types.includes(a.data.type)) continue;
+    if (input.decision === 'dismiss')
+      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1 WHERE id=?").run(a.id);
+    else {
+      if (s.data.metadata?.mode === 'historical' && !HISTORY_ONLY.includes(a.data.type)) continue;
+      apply(id, a, s, true);
+    }
+    changed++;
+  }
+  summarize(id, s);
+  event(id, s.id, input.decision === 'dismiss' ? 'dismissed' : 'reviewed', s.name, { batch: true, count: changed });
+  return { ...readSource(id, { id: s.id }), batch: { changed } };
+});
+/** Try again the rows that were certain but could not be written (site or client added since). */
+export const reapply = transaction((id, input = {}) => {
+  company(id);
+  const s = read(id, input.sourceId);
+  let retried = 0;
+  if (s.data.metadata?.mode !== 'historical')
+    for (const a of actions(id, s.id)) {
+      if (a.status !== 'review' || !a.error || a.data.reason || a.data.confidence < 0.9) continue;
+      if (['maintenance_document', 'inventory_import', 'plan_import'].includes(a.data.type)) continue;
+      apply(id, a, s);
+      if (db().prepare("SELECT status FROM company_intake_actions WHERE id=?").get(a.id).status === 'applied') retried++;
+    }
+  summarize(id, s);
+  const after = readSource(id, { id: s.id });
+  event(id, s.id, 'reviewed', s.name, { batch: true, retried });
+  return { ...after, batch: { retried } };
 });
 export const review = transaction((id, input) => {
   company(id);

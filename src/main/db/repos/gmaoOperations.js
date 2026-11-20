@@ -106,6 +106,21 @@ export function saveServiceContract(id, input = {}) {
     if (!['ST3','ST4'].includes(profile.technicalSection) || !String(profile.validatedBy || '').trim() || input.gasValidated !== true) throw new Error('Validez les conditions de franchise gaz, leur section et le responsable de validation.');
     input = {...input, settings:{...input.settings, gasFranchise:{...GAS_CONTRACT_TERMS, technicalSection:profile.technicalSection, validatedBy:profile.validatedBy.trim(), validatedAt:Date.now()}}};
   }
+  // A standing approval covers plain status messages to the client's recorded
+  // address only. It is given by a named person and restarts when it changes.
+  if (input.settings?.statusMail?.auto) {
+    const policy = input.settings.statusMail,
+      sender = String(policy.sender || "").trim(),
+      approvedBy = String(policy.approvedBy || "").trim();
+    const previous = input.id ? JSON.parse(owned("gmao_service_contracts", id, input.id).settings || "{}").statusMail : null;
+    const same = previous?.auto && previous.sender === sender && previous.approvedBy === approvedBy;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) || !approvedBy) throw new Error("Indiquez l’adresse d’expédition et le responsable qui autorise les messages d’état.");
+    if (!same && input.statusMailValidated !== true) throw new Error("Confirmez l’envoi automatique des messages d’état au client.");
+    input = { ...input, settings: { ...input.settings, statusMail: { auto: true, sender, approvedBy, approvedAt: same ? previous.approvedAt : Date.now() } } };
+  } else if (input.settings?.statusMail) {
+    const { statusMail, ...rest } = input.settings;
+    input = { ...input, settings: rest };
+  }
   if (input.settings?.pricingProfile) input = { ...input, settings: { ...input.settings,
     pricingProfile: validatePricingProfile(input.settings.pricingProfile, { confirmed: input.pricingValidated === true }),
   } };
@@ -200,7 +215,7 @@ export function getDossier(companyId, reference) {
     casework: fieldEvidence,
     relatedAssets: db.prepare('SELECT id,asset_code,serial_number FROM gmao_assets WHERE company_id=?').all(companyId).filter(a=>serializedEvidence.includes(a.id)).map(camel),
     maintenance: dossierContext(companyId, workOrder),
-    process: interventionProgress(workOrder, related),
+    process: interventionProgress(workOrder, { ...related, casework: fieldEvidence }),
   };
 }
 export function searchWorkOrders(companyId, input = {}) {

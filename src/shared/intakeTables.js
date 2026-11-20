@@ -1,4 +1,5 @@
 /** Conservative header mapping for recurring imports. Unknown layouts use the model. */
+import { maintenanceWorkbookActions } from "./maintenanceRegister.js";
 const key = (value) =>
   String(value ?? "")
     .normalize("NFD")
@@ -143,7 +144,12 @@ export function tableIntakeActions(chunk) {
   } catch {
     return null;
   }
+  if (!table || typeof table !== "object") return null;
+  return simpleTableActions(table) || maintenanceWorkbookActions(table);
+}
+function simpleTableActions(table) {
   if (
+    table.layout ||
     !Array.isArray(table.headers) ||
     !Array.isArray(table.rows) ||
     !table.rows.length ||

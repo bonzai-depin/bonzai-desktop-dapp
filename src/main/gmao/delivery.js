@@ -1,12 +1,13 @@
 import { get } from "../db/connection.js";
 import { owned } from "../db/repos/gmaoIntegrity.js";
-import { camel, getDossier } from "../db/repos/gmaoOperations.js";
+import { camel, getDossier, saveOutbox } from "../db/repos/gmaoOperations.js";
 import * as gmao from "../db/repos/gmao.js";
 import * as blobs from "../db/blobs.js";
 import { documentHtml } from "../../services/company/gmaoDocuments.js";
 import crypto from "node:crypto";
 const inFlight = new Set();
 const messageLocks = new Set();
+const statusRuns = new Set();
 const publicError = (err) =>
   err?.status
     ? `Le fournisseur a refusé la demande (HTTP ${err.status}). Vérifiez sa configuration.`
@@ -365,5 +366,73 @@ export function createDeliveryService({ request, printPdf }) {
       messageLocks.delete(id);
     }
   }
-  return { generateDocument, sendOutbox, checkDelivery };
+  /**
+   * Sends the status messages a contract's standing approval covers: text
+   * only, to the client's recorded address, prepared after the approval. Each
+   * message is attempted once; a refusal stays in the outbox for a person.
+   */
+  async function sendStatusMails(companyId) {
+    if (statusRuns.has(companyId)) return { sent: 0, held: 0 };
+    statusRuns.add(companyId);
+    let sent = 0,
+      held = 0;
+    try {
+      const rows = get()
+        .db.prepare(
+          `SELECT n.*, c.email AS client_email, sc.id AS contract_id, sc.settings AS contract_settings
+           FROM gmao_customer_notifications n
+           JOIN gmao_work_orders w ON w.id=n.work_order_id AND w.company_id=n.company_id
+           JOIN gmao_sites s ON s.id=w.site_id
+           JOIN gmao_clients c ON c.id=s.client_id
+           JOIN gmao_service_contracts sc ON sc.id=s.service_contract_id
+           WHERE n.company_id=? AND n.delivery_status='ready' AND n.channel='email'
+           ORDER BY n.created_at`,
+        )
+        .all(companyId);
+      for (const n of rows) {
+        let policy;
+        try {
+          policy = JSON.parse(n.contract_settings || "{}").statusMail;
+        } catch {
+          policy = null;
+        }
+        if (
+          !policy?.auto ||
+          !policy.approvedAt ||
+          n.created_at < policy.approvedAt ||
+          !n.client_email ||
+          String(n.recipient || "").toLowerCase() !== n.client_email.toLowerCase()
+        )
+          continue;
+        let draft;
+        try {
+          draft = saveOutbox(companyId, {
+            workOrderId: n.work_order_id,
+            notificationId: n.id,
+            channel: "email",
+            recipient: n.recipient,
+            sender: policy.sender,
+            subject: n.subject,
+            message: n.message,
+          });
+          if (draft.status !== "draft") continue;
+          await sendOutbox(companyId, draft.id, { confirmed: true, revision: draft.revision });
+          gmao.addEvent(companyId, n.work_order_id, {
+            eventType: "status_mail_sent",
+            actorRole: "Owner",
+            actorName: policy.approvedBy,
+            note: n.subject,
+            evidence: { outboxId: draft.id, notificationId: n.id, standingApproval: { contractId: n.contract_id, approvedBy: policy.approvedBy, approvedAt: policy.approvedAt } },
+          });
+          sent++;
+        } catch {
+          held++;
+        }
+      }
+    } finally {
+      statusRuns.delete(companyId);
+    }
+    return { sent, held };
+  }
+  return { generateDocument, sendOutbox, checkDelivery, sendStatusMails };
 }

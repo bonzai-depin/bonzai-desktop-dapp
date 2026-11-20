@@ -57,3 +57,51 @@ test('built-in workflow guidance is translated in every supported non-English lo
   }
  }
 });
+
+test('the mastery guide tells an owner what is done, what is next and who does it, from records only', async()=>{
+ const {teamMastery}=await import('../src/services/company/teamMastery.js');
+ const charter={workspace:{profile:'hvac'},roles:{CEO:{companion:'a'},MaintenancePlanner:{companion:'b',companionName:'Priya'},BillingController:{companion:null}}};
+ // An empty team: nothing is claimed as done, and the first step is the next one.
+ let guide=teamMastery(charter,{});
+ assert.deepEqual([guide.level.done,guide.level.total,guide.next.key],[0,6,'sites']);
+ // Only staffed roles are presented, each with what it does and a request that works.
+ assert.deepEqual(guide.members.map(m=>m.role),['CEO','MaintenancePlanner']);
+ assert.ok(guide.members.every(m=>m.does[0] && m.does[1] && m.ask[0] && m.ask[1]));
+ // Progress follows the records: sites and an import exist, rows still wait for review.
+ guide=teamMastery(charter,{sites:2,imports:1,intakeReviews:1,workOrders:12});
+ assert.deepEqual([guide.level.done,guide.next.key],[2,'review']);
+ assert.deepEqual(guide.waiting.map(w=>[w.view,w.count]),[['intake',1]]);
+ guide=teamMastery(charter,{sites:2,imports:1,intakeReviews:0,equipment:4,workOrders:12,completed:1,dossiersOut:1});
+ assert.deepEqual([guide.level.done,guide.next],[6,null]);
+ // Every path step, loop beat and collaboration link opens a real workspace of that team.
+ for(const profile of ['hvac','revenue','finance','grants','generic']) {
+  const channels=hydrateWorkspaceChannels(buildWorkspaceBlueprint({profile}));
+  const m=teamMastery({workspace:{profile},roles:{CEO:{companion:'a'}}},{});
+  assert.ok(m.path.length>=3 && m.loop.length===5, profile);
+  for(const item of [...m.path,...m.loop,...m.collaboration]) {
+   if(!item.view) continue;
+   const target=resolveWorkspaceDestination(item.view,channels,profile==='hvac');
+   assert.ok(target?.key || target?.value, `${profile}: ${JSON.stringify(item.view)}`);
+  }
+  for(const s of m.path) assert.ok(s.ask?.[0] && s.ask?.[1], `${profile}: every step has a request to give the team`);
+ }
+});
+test('the guide shows which of the owner’s teams can take a quote or an invoice, and says when none can',async()=>{
+ const {teamMastery}=await import('../src/services/company/teamMastery.js');
+ const cmms={workspace:{profile:'hvac'},roles:{MaintenancePlanner:{companion:'b'}}};
+ const alone=teamMastery(cmms,{},{teams:[]});
+ assert.deepEqual(alone.collaboration.map(f=>[f.key,f.state]),[['invoice','missing'],['quote','missing'],['accepted','missing'],['parts','missing']]);
+ const withTeams=teamMastery(cmms,{},{teams:[{id:'b',name:'Facturation',roles:['BillingController']},{id:'s',name:'Ventes',templateId:'sales_team',roles:['BusinessDevelopment']}]});
+ const flow=key=>withTeams.collaboration.find(f=>f.key===key);
+ assert.deepEqual([flow('invoice').state,flow('invoice').partner],['ready','Facturation']);
+ assert.deepEqual([flow('quote').state,flow('quote').partner],['ready','Ventes']);
+ assert.equal(flow('parts').state,'missing');
+ // A maintenance team with its own billing controller invoices inside the team.
+ assert.equal(teamMastery({...cmms,roles:{...cmms.roles,BillingController:{companion:'c'}}},{}).collaboration[0].state,'inside');
+ // The sales team sees the same flows from its side.
+ const sales=teamMastery({workspace:{profile:'revenue'},roles:{BusinessDevelopment:{companion:'m'}}},{dossiersIn:2,dossiersWaiting:2},{teams:[{id:'m',name:'Maintenance',roles:['MaintenancePlanner']}]});
+ assert.deepEqual(sales.collaboration.map(f=>[f.key,f.direction,f.state]),[['quote','incoming','ready'],['accepted','outgoing','ready']]);
+ assert.deepEqual(sales.waiting.map(w=>[w.view,w.count]),[['sales',2]]);
+ // Rules of autonomy are stated in both languages.
+ for(const group of Object.values(sales.autonomy)) for(const line of group) assert.ok(line[0] && line[1]);
+});
