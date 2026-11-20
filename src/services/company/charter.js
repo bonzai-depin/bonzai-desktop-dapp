@@ -409,7 +409,7 @@ export const ROLE_LIBRARY = {
 
   PurchasingManager: {
     description: 'Achats fournisseurs : consulter les besoins liés aux OI, recueillir les proformas, préparer la commande et rapprocher les réceptions. Aucun achat sans validation humaine.',
-    allowedActions: ['team.directory','team.readConversation','team.requestWork','team.reply','team.readProcurement','team.updateProcurement'],
+    allowedActions: ['team.directory','team.readConversation','team.requestWork','team.reply','team.readProcurement','team.updateProcurement','team.requestInvoice','team.requestQuote','team.listDossiers','team.readDossier','team.acceptDossier','team.reportOutcome'],
     budgetPct: 0, reportsTo: 'CEO', teamMax: 3, inheritable: true, kind: 'digital',
   },
   TenderAnalyst: {

@@ -11,6 +11,7 @@ import {
   normalizeFluid,
   normalizeBlocker,
   normalizeSignature,
+  normalizeRegisterLine,
   normalizeReferences,
 } from "../../../shared/maintenanceEvidence.js";
 import {
@@ -197,22 +198,25 @@ export function findMatches(
   }
   return [...results.values()].slice(0, 100);
 }
+// A register writes "FORT SAINT LOUIS" where the site is filed as "Fort Saint-Louis":
+// hyphens, apostrophes and other punctuation never distinguish two sites.
+const siteKey = (value) => identity(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 export function resolveSite(id, name) {
-  const target = identity(name);
+  const target = siteKey(name);
   if (!target) return null;
   const aliases = db()
     .prepare(
       "SELECT * FROM gmao_case_records WHERE company_id=? AND kind='site_alias'"
     )
     .all(id)
-    .filter((r) => identity(JSON.parse(r.data).alias) === target)
+    .filter((r) => siteKey(JSON.parse(r.data).alias) === target)
     .map((r) => r.site_id);
   const matches = db()
     .prepare("SELECT * FROM gmao_sites WHERE company_id=?")
     .all(id)
     .filter(
       (s) =>
-        [identity(s.name), identity(s.trigram)].includes(target) ||
+        [siteKey(s.name), siteKey(s.trigram)].includes(target) ||
         aliases.includes(s.id)
     );
   if (matches.length > 1)
@@ -350,6 +354,7 @@ const normalizers = {
   fluid: normalizeFluid,
   blocker: normalizeBlocker,
   signature: normalizeSignature,
+  register: normalizeRegisterLine,
 };
 export const saveRecord = tx((id, input = {}) => {
   company(id);

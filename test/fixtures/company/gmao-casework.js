@@ -66,6 +66,12 @@ const foreign = gmao.saveAsset("other-casework", {
 });
 cases.saveSiteAlias(id, { siteId: site.id, alias: "North depot" });
 assert.equal(cases.resolveSite(id, "NORTH DEPOT").id, site.id);
+// A contractor's register spells a filed site without its hyphen, accent or case:
+// the row must reach that site instead of being held as unknown.
+const fort = gmao.saveSite(id, { name: "Fort Saint-Louis", trigram: "FSL" });
+assert.equal(cases.resolveSite(id, "FORT SAINT LOUIS").id, fort.id);
+assert.equal(cases.resolveSite(id, "fort saint‑louis").id, fort.id);
+assert.equal(cases.resolveSite(id, "FORT SAINT LOUIS ANNEXE"), null, "a different name is never guessed");
 assert.throws(() =>
   cases.saveSiteAlias(id, { siteId: south.id, alias: "NTH" })
 );

@@ -718,6 +718,8 @@ export const saveGmaoSubcontractor = (id, input) => gmao.saveSubcontractor(id, _
 export const saveGmaoRate = (id, input) => gmao.saveRate(id, _plain(input));
 export const createGmaoQuote = (id, workOrderId, input) => gmao.createQuote(id, workOrderId, _plain(input));
 export const updateGmaoQuote = (id, quoteId, input) => gmao.updateQuote(id, quoteId, _plain(input));
+export const recordGmaoReturnedReport = (id, workOrderId, input) => gmao.recordReturnedReport(id, workOrderId, _plain(input));
+export const confirmGmaoRegisterStage = (id, workOrderId, input) => gmao.confirmRegisterStage(id, workOrderId, _plain(input));
 export const validateGmaoProcessStep = (id, workOrderId, input) => gmao.validateProcessStep(id, workOrderId, _plain(input));
 export const recordGmaoServiceAcceptance = (id, workOrderId, input) => gmao.recordServiceAcceptance(id, workOrderId, _plain(input));
 export const saveGmaoInvoice = (id, input) => gmao.saveInvoice(id, _plain(input));

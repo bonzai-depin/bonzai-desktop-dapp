@@ -16,6 +16,8 @@ This directory contains concise references for implemented BonzAI systems. Publi
 | [Company finance](COMPANY_FINANCE.md) | Paperasse teams, Qonto/Stripe capabilities, local evidence and verification |
 | [Chorus Pro invoicing and public tenders](PUBLIC_MARKETS.md) | What Chorus Pro and BOAMP allow, credentials, invoice status, tender search, response approval and deposit receipts |
 | [CMMS casework and archive acceptance](CMMS_CASEWORK.md) | Historical imports, field evidence, equipment outcomes, parts, refrigerants and versioned contract pricing |
+| [CMMS register and report import](CMMS_REGISTER_IMPORT.md) | Tracking registers, intervention slips and client asset registers read locally from `.xls`/`.xlsx`, with the outcome of every row |
+| [Maintenance, billing and sales handoffs](TEAM_DOSSIERS.md) | Work orders shared for a quote or an invoice, what the receiving team sees, and outcomes returned to the work order |
 | [Workflow acceptance](WORKFLOW_ACCEPTANCE.md) | User acceptance cases, outcome evidence, failure recovery and release sign-off |
 | [BonzAI Company](BONZAI_BACK_OFFICE.md) | Company rooms, work records, artifacts, connectors, and local persistence |
 | [3D and game engine](BONZAI_3D_GAME_ENGINE.md) | Object and level generation, gameplay runtime, and ownership workflow |

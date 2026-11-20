@@ -10,6 +10,7 @@ import {
   cents,
 } from "../../../services/company/billingDomain.js";
 import { saveClient as saveGmaoClient } from "./gmaoOperations.js";
+import { recordLinkedOutcome } from "./teamDossiers.js";
 import { billingDocumentHtml } from "../../../services/company/billingDocuments.js";
 
 const decode = (row) =>
@@ -81,6 +82,20 @@ function writeInvoice(companyId, row, type, evidence = {}) {
       data: JSON.stringify(row),
     });
   event(companyId, row.id, type, evidence);
+  // An invoice requested by another team reports each step to the dossier it came from.
+  const outcome = {
+    validated: "invoice_validated",
+    submitted: "invoice_submitted",
+    accepted: "invoice_accepted",
+    rejected: "invoice_rejected",
+    paid: "invoice_paid",
+  }[row.status];
+  if (row.teamRequest && outcome)
+    recordLinkedOutcome(companyId, row.teamRequest, {
+      status: outcome,
+      reference: row.number || row.id,
+      amountCents: row.totalCents,
+    });
   return record("company_billing_invoices", companyId, row.id);
 }
 function orders(companyId) {

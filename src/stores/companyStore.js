@@ -683,6 +683,8 @@ export const saveGmaoSubcontractor = (input) => gmaoAction((id) => svc.saveGmaoS
 export const saveGmaoRate = (input) => gmaoAction((id) => svc.saveGmaoRate(id, plain(input)), 'rates');
 export const createGmaoQuote = (workOrderId, input) => gmaoAction((id) => svc.createGmaoQuote(id, workOrderId, plain(input)));
 export const updateGmaoQuote = (quoteId, input) => gmaoAction((id) => svc.updateGmaoQuote(id, quoteId, plain(input)));
+export const recordGmaoReturnedReport = (workOrderId, input) => gmaoAction(id => svc.recordGmaoReturnedReport(id, workOrderId, plain(input)));
+export const confirmGmaoRegisterStage = (workOrderId, input) => gmaoAction(id => svc.confirmGmaoRegisterStage(id, workOrderId, plain(input)));
 export const validateGmaoProcessStep = (workOrderId, input) => gmaoAction(id => svc.validateGmaoProcessStep(id, workOrderId, plain(input)));
 export const recordGmaoServiceAcceptance = (workOrderId, input) => gmaoAction((id) => svc.recordGmaoServiceAcceptance(id, workOrderId, plain(input)));
 export const saveGmaoInvoice = (input) => gmaoAction((id) => svc.saveGmaoInvoice(id, plain(input)), 'invoices');
@@ -797,6 +799,8 @@ export const companyStore = {
   createGmaoQuote,
   updateGmaoQuote,
   validateGmaoProcessStep,
+  confirmGmaoRegisterStage,
+  recordGmaoReturnedReport,
   recordGmaoServiceAcceptance,
   saveGmaoInvoice,
   saveGmaoOnCallShift,

@@ -5,6 +5,7 @@ import * as issues from './issues.js';
 import * as audit from './audit.js';
 import * as teams from './teamCommunication.js';
 import * as gmao from './gmao.js';
+import { recordLinkedOutcome } from './teamDossiers.js';
 const db = () => get().db;
 const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision});
 function company(id) { if (!db().prepare('SELECT id FROM companies WHERE id=?').get(id)) throw new Error('Team not found.'); }
@@ -13,6 +14,9 @@ function put(id,value,old) {
  const key=old?.id || randomUUID(), ts=Date.now();
  db().prepare('INSERT INTO company_sales_records VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=excluded.revision,updated_at=excluded.updated_at').run(key,id,JSON.stringify(value),(old?.revision||0)+1,ts,ts);
  audit.append(id,{kind:'action',action:'sales.save',status:value.stage,note:value.title,recordId:key});
+ // A quote requested by another team reports its progress to the dossier it came from.
+ const outcome={proposal:'quote_prepared',accepted:'quote_accepted',lost:'quote_lost'}[value.stage];
+ if(value.teamRequest && outcome && old?.stage!==value.stage) recordLinkedOutcome(id,value.teamRequest,{status:outcome,reference:value.evidenceReference||key,amountCents:value.amountCents});
  return read(id,key);
 }
 const required=(v,label)=>{const s=String(v||'').trim();if(!s || s.length>20000)throw new Error(`${label} is required (maximum 20,000 characters).`);return s;};
@@ -36,8 +40,10 @@ export function saveRecord(id,input) { return db().transaction(()=>{
  const evidence=['accepted','lost','closed'].includes(stage)?required(input.evidenceReference,'Customer decision evidence'):String(input.evidenceReference||'').trim();
  const nextAt=input.nextAt?Number(input.nextAt):null;
  if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');
- return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
+ return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
 })(); }
+/** Set once by teamDossiers.acceptDossier; never from a form. */
+export function linkTeamRequest(id,key,link) { const sale=read(id,key); return put(id,{...sale,teamRequest:{conversationId:link.conversationId,sourceTeam:link.sourceTeam,workOrderNumber:link.workOrderNumber}},sale); }
 export function handoff(id,input) { return db().transaction(()=>{
  const sale=read(id,input.id);
  if(sale.handoff) {if(sale.handoff.targetTeamId!==input.targetTeamId)throw new Error('Work was already shared with another team.');return sale;}

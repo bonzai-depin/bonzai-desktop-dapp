@@ -9,6 +9,7 @@ export const SUPPORTED_CONNECTOR_ACTIONS = new Set([
   "sourcing.searchSuppliers",
   ...Object.keys(OPERATIONAL_ACTIONS),
   "team.directory", "team.readConversation", "team.requestWork", "team.reply", "team.readProcurement", "team.updateProcurement",
+  "team.requestInvoice", "team.requestQuote", "team.listDossiers", "team.readDossier", "team.acceptDossier", "team.reportOutcome",
   ...Object.keys(FINANCE_ACTIONS), "finance.reconcilePayouts", "finance.listEvidence", "finance.readEvidence",
   "stripe.createCheckout", "stripe.refund", "stripe.createSubscription", "stripe.cancelSubscription", "stripe.chargeOnFile",
   "hubspot.upsertContact", "hubspot.createDeal", "hubspot.advanceDeal",

@@ -1,3 +1,15 @@
+/**
+ * What an imported register line says about a dossier. It colours the table
+ * until the stage is confirmed with its evidence, and never counts as proof.
+ */
+export const DECLARED_STAGES = Object.freeze({
+  quote_to_do: { code: "quote_needed", label: "Devis à préparer", confirmable: true },
+  awaiting_order: { code: "approval", label: "Accord client attendu", quote: true, confirmable: true },
+  works_to_schedule: { code: "order", label: "Bon de commande reçu", quote: true, order: true, confirmable: true },
+  in_progress: { code: "working", label: "Intervention en cours" },
+  waiting: { code: "working", label: "Intervention en attente" },
+});
+
 /** OI stages from Process.pdf. Technician completion and manager closure differ. */
 export function interventionProgress(wo, data = {}) {
   const events = (data.events || []).filter((e) => e.workOrderId === wo.id);
@@ -26,7 +38,7 @@ export function interventionProgress(wo, data = {}) {
             (data.procurements || []).some(
               (p) => p.workOrderId === wo.id && p.proformaReceivedAt,
             ),
-            "Équipe Achats",
+            "Responsable ou Achats",
           ],
           [
             "quote",
@@ -118,7 +130,7 @@ export function interventionProgress(wo, data = {}) {
     wo.quoteStatus === "purchase_order_received" &&
     !fact("purchase_order_signed")
   ) {
-    code = "approval";
+    code = "order";
     label = "BC à signer";
     action = "purchase_order_signed";
   } else if (
@@ -126,7 +138,7 @@ export function interventionProgress(wo, data = {}) {
     wo.quoteStatus === "purchase_order_received" &&
     !fact("purchase_order_returned")
   ) {
-    code = "approval";
+    code = "order";
     label = "BC signé à retourner";
     action = "purchase_order_returned";
   } else if (quotes.some((q) => ["sent", "accepted"].includes(q.status))) {
@@ -142,12 +154,33 @@ export function interventionProgress(wo, data = {}) {
     label = "Devis à préparer";
     action = "procurement";
   }
+  // A register line only speaks while the dossier itself proves nothing more.
+  const line =
+    code === "received" && !fact("register_stage_confirmed")
+      ? (data.casework?.records || data.records || []).find(
+          (r) =>
+            r.kind === "register" &&
+            r.workOrderId === wo.id &&
+            DECLARED_STAGES[r.stage],
+        )
+      : null;
+  const declared = line
+    ? {
+        ...DECLARED_STAGES[line.stage],
+        stage: line.stage,
+        state: line.state || null,
+        quoteNumber: line.quoteNumber || null,
+        purchaseOrder: line.purchaseOrder || null,
+        amountExclTaxCents: line.amountExclTaxCents ?? null,
+      }
+    : null;
   return {
     stages,
     code,
     label,
     action,
     quoted,
+    declared,
     facts: {
       signed: fact("purchase_order_signed"),
       returned: fact("purchase_order_returned"),

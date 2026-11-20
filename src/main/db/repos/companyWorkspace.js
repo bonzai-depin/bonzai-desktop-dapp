@@ -17,6 +17,8 @@ export function overview(companyId) {
     db
       .prepare(`SELECT count(*) AS n FROM ${table} WHERE company_id=? ${where}`)
       .get(companyId, ...args).n;
+  const threads = (where) =>
+    db.prepare(`SELECT count(*) AS n FROM team_threads WHERE ${where}`).get(companyId).n;
   return {
     clients: count("gmao_clients"),
     sites: count("gmao_sites"),
@@ -34,6 +36,18 @@ export function overview(companyId) {
     intakeReviews: count("company_intake_sources", "AND status='review'"),
     tasks: count("issues"),
     completed: count("issues", "AND status='done'"),
+    blocked: count("issues", "AND status='blocked'"),
+    approvalsPending: count("pending_approvals", "AND status='pending'"),
+    archives: count("gmao_case_records", "AND kind='archive'"),
+    plans: count("gmao_maintenance_plans"),
+    // Work exchanged with the owner's other teams.
+    threadsOut: threads("source_company_id=?"),
+    threadsIn: threads("target_company_id=?"),
+    dossiersOut: threads("source_company_id=? AND json_extract(context,'$.purpose') IS NOT NULL"),
+    dossiersIn: threads("target_company_id=? AND json_extract(context,'$.purpose') IS NOT NULL"),
+    dossiersWaiting: threads(
+      "target_company_id=? AND json_extract(context,'$.purpose') IS NOT NULL AND json_extract(context,'$.accepted') IS NULL",
+    ),
   };
 }
 // Projection only: the original invoice, receipt and attachment remain authoritative.

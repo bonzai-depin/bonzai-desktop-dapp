@@ -3,7 +3,7 @@
 
 import * as casework from './gmaoCasework.js';
 import { normalizeVisit } from '../../../shared/maintenanceEvidence.js';
-import { calculateGasContractQuote, gasProfileApplies } from "../../../services/company/gmaoProcess.js";
+import { calculateGasContractQuote, gasProfileApplies, DECLARED_STAGES } from "../../../services/company/gmaoProcess.js";
 import { calculateContractQuote } from '../../../services/company/contractPricing.js';
 import * as localBlobs from "../blobs.js";
 import { operationsSnapshot } from "./gmaoOperations.js";
@@ -845,6 +845,9 @@ export function createWorkOrder(companyId, input = {}) {
       ? now + Number(policy.maxDowntimeHours) * 3600000
       : null;
   schedule.onCall = policy?.onCall === true;
+  // A dossier imported with a past request date keeps its age; deadlines are set by the team.
+  if (input.backlog === true)
+    schedule.interventionDueAt = schedule.restorationDueAt = schedule.maxUnavailabilityAt = null;
   const id = input.id || uuid();
   if (input.requestKey) {
     const existing = db
@@ -1191,7 +1194,8 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
     happenedAt: now,
   });
   const updated = getWorkOrder(companyId, id);
-  queueCustomerNotification(companyId, updated, `${toStatus}-${uuid()}`, {
+  // A state taken over from an imported register is not a validation made today.
+  if (input.notifyCustomer !== false) queueCustomerNotification(companyId, updated, `${toStatus}-${uuid()}`, {
     subject: `OI ${updated.clientOiNumber || updated.workOrderNumber} : état validé`,
     message: `L’état de votre intervention a été validé : ${{triaged:'prise en compte',assigned:'planifiée',acknowledged:'confirmée',en_route:'technicien en route',on_site:'technicien sur site',waiting_parts:'travaux en attente',restored:'travaux terminés par le technicien',completed:'clôturée après votre accord',cancelled:'annulée'}[toStatus] || toStatus}.`,
   });
@@ -2175,6 +2179,94 @@ export function updateQuote(companyId, quoteId, input = {}) {
   );
 }
 
+/**
+ * Records, from the desk, the report a technician brought back: the file is
+ * kept in the dossier and the visit is entered with its real arrival and
+ * departure times. The client is told the result once, not each catch-up step.
+ */
+export function recordReturnedReport(companyId, workOrderId, input = {}) {
+  return get().db.transaction(() => {
+    const wo = getWorkOrder(companyId, workOrderId);
+    if (!wo) throw new Error("Ordre d'intervention introuvable.");
+    const doc = owned("gmao_documents", companyId, input.reportDocumentId);
+    if (doc.work_order_id !== workOrderId || !doc.blob_id || !doc.blob_ext || !localBlobs.exists(doc.blob_id, doc.blob_ext)) throw new Error("Joignez le compte-rendu du technicien conservé dans ce dossier.");
+    if (!Number.isFinite(input.startedAt) || !Number.isFinite(input.endedAt) || input.startedAt <= 0 || input.endedAt < input.startedAt || input.endedAt > Date.now()) throw new Error("Les heures d’arrivée et de départ doivent être valides, ordonnées et passées.");
+    const path = { assigned: ["acknowledged", "on_site"], acknowledged: ["on_site"], en_route: ["on_site"], waiting_parts: ["on_site"], on_site: [] }[wo.status];
+    if (!path) throw new Error("Planifiez et affectez l’intervention avant d’enregistrer son compte-rendu.");
+    for (const status of path)
+      transitionWorkOrder(companyId, workOrderId, status, { actorRole: input.actorRole || "Owner", actorName: input.actorName, note: "Compte-rendu du technicien reçu", happenedAt: input.startedAt, notifyCustomer: false });
+    recordEvent(companyId, workOrderId, { eventType: "returned_report_recorded", actorRole: input.actorRole || "Owner", actorName: input.actorName, note: doc.filename, evidence: { documentId: doc.id, startedAt: input.startedAt, endedAt: input.endedAt } });
+    const { reportDocumentId, ...report } = input;
+    recordAttachmentSheet(companyId, workOrderId, report);
+    return getWorkOrder(companyId, workOrderId);
+  })();
+}
+/**
+ * Takes over a dossier that was already under way when its register was
+ * imported. The declared stage becomes a fact only with the evidence the same
+ * step needs in the app: a quote already sent needs its number, amount and the
+ * sent document or reference; a received purchase order needs its reference.
+ */
+export function confirmRegisterStage(companyId, workOrderId, input = {}) {
+  return get().db.transaction(() => {
+    const { db } = get();
+    const wo = getWorkOrder(companyId, workOrderId);
+    if (!wo || ["completed", "cancelled"].includes(wo.status)) throw new Error("Dossier introuvable ou clôturé.");
+    if (input.confirmed !== true) throw new Error("Confirmez explicitement cette reprise.");
+    if (processFact(companyId, workOrderId, "register_stage_confirmed")) return wo;
+    const line = casework.snapshot(companyId, { workOrderId }).records.find((r) => r.kind === "register" && DECLARED_STAGES[r.stage]);
+    if (!line) throw new Error("Aucun état déclaré dans le registre pour ce dossier.");
+    const stage = DECLARED_STAGES[line.stage];
+    if (!stage.confirmable) throw new Error("Cet état se confirme par le compte-rendu du technicien.");
+    if (db.prepare("SELECT 1 FROM gmao_quotes WHERE company_id=? AND work_order_id=?").get(companyId, workOrderId))
+      throw new Error("Ce dossier porte déjà un devis : poursuivez depuis ce devis.");
+    const now = Date.now();
+    const purchaseOrder = String(input.purchaseOrder || "").trim();
+    const quoted = stage.quote || !!String(input.quoteNumber || "").trim() || !!purchaseOrder;
+    const evidence = { stage: line.stage, state: line.state || null, registerId: line.id };
+    if (line.stage === "quote_to_do" || quoted) updateById("gmao_work_orders", workOrderId, { repair_mode: "with_quote" }, now);
+    if (quoted) {
+      const number = String(input.quoteNumber || "").trim();
+      const amount = Number(input.amountExclTaxCents);
+      const reference = String(input.evidenceReference || "").trim();
+      if (!number) throw new Error("Indiquez le numéro du devis déjà transmis.");
+      if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Indiquez le montant HT du devis.");
+      if (stage.order && !purchaseOrder) throw new Error("Indiquez la référence du bon de commande reçu.");
+      if (input.documentId) {
+        const doc = owned("gmao_documents", companyId, input.documentId);
+        if (doc.work_order_id !== workOrderId || !doc.blob_id || !doc.blob_ext || !localBlobs.exists(doc.blob_id, doc.blob_ext)) throw new Error("Joignez le devis conservé dans ce dossier.");
+      } else if (!reference) throw new Error("Joignez le devis transmis ou indiquez la référence de son envoi.");
+      if (db.prepare("SELECT 1 FROM gmao_quotes WHERE company_id=? AND quote_number=?").get(companyId, number)) throw new Error("Ce numéro de devis existe déjà.");
+      const contract = db.prepare("SELECT c.vat_rate FROM gmao_sites s JOIN gmao_service_contracts c ON c.id=s.service_contract_id WHERE s.id=? AND s.company_id=?").get(wo.siteId, companyId);
+      const vatRate = input.vatRate != null ? Number(input.vatRate) : Number(contract?.vat_rate ?? bootstrap(companyId).vatRate ?? 0);
+      if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) throw new Error("TVA invalide.");
+      const vatCents = Math.round((amount * vatRate) / 100);
+      const quoteId = uuid();
+      db.prepare(
+        `INSERT INTO gmao_quotes (
+        id, company_id, work_order_id, quote_number, quote_type, status,
+        parts_cents, labor_cents, travel_cents, access_cents, franchise_cents,
+        coefficient, subtotal_cents, vat_rate, vat_cents, total_cents,
+        calculation, sent_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'outside_bpu', 'sent', 0, 0, 0, 0, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        quoteId, companyId, workOrderId, number, amount, vatRate, vatCents, amount + vatCents,
+        JSON.stringify({ formula: "Devis établi avant l’import, montant HT repris tel quel", source: "register_import", documentId: input.documentId || null, evidenceReference: reference || null }),
+        now, now, now,
+      );
+      db.prepare("UPDATE gmao_work_orders SET quote_status='sent', updated_at=? WHERE id=? AND company_id=?").run(now, workOrderId, companyId);
+      Object.assign(evidence, { quoteId, quoteNumber: number, amountExclTaxCents: amount, documentId: input.documentId || null, evidenceReference: reference || null });
+      if (purchaseOrder) {
+        const proof = { documentId: input.documentId || null, evidenceReference: reference || `Bon de commande ${purchaseOrder}`, actorRole: input.actorRole };
+        updateQuote(companyId, quoteId, { ...proof, status: "accepted" });
+        updateQuote(companyId, quoteId, { ...proof, status: "purchase_order_received", purchaseOrder });
+        evidence.purchaseOrder = purchaseOrder;
+      }
+    }
+    recordEvent(companyId, workOrderId, { eventType: "process_register_stage_confirmed", actorRole: input.actorRole || "Owner", actorName: input.actorName, note: `État du registre repris : ${line.state || line.stage}`, evidence });
+    return getWorkOrder(companyId, workOrderId);
+  })();
+}
 export function recordServiceAcceptance(companyId, workOrderId, input = {}) {
   scopeInput("gmao_work_orders", companyId, { ...input, workOrderId });
   const { db } = get();

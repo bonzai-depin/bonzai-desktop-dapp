@@ -13,6 +13,18 @@ export async function processIntake(
 ) {
   if (!api || charter.demoMode) return { processed: 0 };
   await syncIntakeMailboxes(charter.id, () => run.check());
+  // Recognised tables need no model, so a long register is read in one team cycle instead
+  // of ten rows per cycle. The pass ends with the source; model-read chunks keep one step.
+  let total = 0,
+    last = { processed: 0 };
+  for (let step = 0; step < 200; step++) {
+    last = await processIntakeStep(charter, run, complete, api);
+    total += last.processed;
+    if (!last.processed || !last.deterministic || last.status !== "queued") break;
+  }
+  return { ...last, processed: total };
+}
+async function processIntakeStep(charter, run, complete, api) {
   const job = await api.claim(charter.id);
   if (!job) return { processed: 0 };
   let interrupted = "";
@@ -48,7 +60,7 @@ export async function processIntake(
       const current = await run.check();
       if (!current.ok) throw new Error(current.reason);
       await api.extracted(charter.id, { id: job.id, lease: job.lease, chunks });
-      return { processed: 1, status: "queued" };
+      return { processed: 1, status: "queued", deterministic: true };
     }
     const mapped = tableIntakeActions(job.tableChunk || job.chunk);
     const json = mapped
@@ -79,7 +91,7 @@ export async function processIntake(
       lease: job.lease,
       actions: json.actions,
     });
-    return { processed: 1, status: result.status };
+    return { processed: 1, status: result.status, deterministic: !!mapped };
   } catch (error) {
     try {
       await api.fail(charter.id, {

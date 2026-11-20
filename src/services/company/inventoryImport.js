@@ -33,6 +33,7 @@ const referenceHeaders = [
 ];
 const typeHeaders = [
   "Appareil",
+  "Appareil 2",
   "Equipements",
   "type",
   "type equipement",
@@ -47,6 +48,17 @@ const headerRow = (row) =>
   );
 
 /** Import only inventory sheets, keeping source locations and aggregate quantities intact. */
+/** "12000 BTU" is a cooling capacity, not electrical power: keep both units, labelled. */
+export function coolingCapacity(value) {
+  const m = String(value ?? "").match(/(\d[\d\s.,]*)\s*BTU/i);
+  if (!m) return {};
+  const btu = Number(m[1].replace(/[\s.,](?=\d{3}\b)/g, "").replace(",", "."));
+  if (!Number.isFinite(btu) || btu <= 0 || btu > 10_000_000) return {};
+  return {
+    coolingCapacityBtu: btu,
+    coolingCapacityKw: Math.round(btu * 0.29307107) / 1000,
+  };
+}
 export function mapInventorySheets(sheets, sites, filename = "") {
   const assets = [];
   for (const sheet of sheets) {
@@ -72,6 +84,13 @@ export function mapInventorySheets(sheets, sites, filename = "") {
     const pressure = /esp|pression|horsgazcombustibles/.test(context);
     let building = {},
       parent = null;
+    // Client asset registers carry their own master code and open each building with a
+    // count line ("35 indoor units"). The detailed lines below it are the equipment.
+    const masterCol = headers.indexOf("actifcodemaitre");
+    const detailed =
+      masterCol >= 0 &&
+      sheet.rows.slice(index + 1).some((r) => text(r[masterCol]));
+    const seen = new Map();
     for (let i = index + 1; i < sheet.rows.length; i++) {
       const row = sheet.rows[i];
       if (
@@ -95,7 +114,14 @@ export function mapInventorySheets(sheets, sites, filename = "") {
         return "";
       };
       const description = text(read(...typeHeaders));
-      const reference = text(read(...referenceHeaders, "équipement"));
+      const master = detailed ? text(row[masterCol]) : "";
+      const equipmentNumber = text(read(...referenceHeaders, "équipement"));
+      const repeated = master && seen.has(normalized(master));
+      if (master && !repeated) seen.set(normalized(master), i + 1);
+      // The same master code on several lines is several machines: none may overwrite another.
+      const reference = repeated
+        ? `${master}-L${i + 1}`
+        : master || equipmentNumber;
       const brand = text(read("Marque", "Fabricant", "Marque de l’équipement"));
       const model = text(
         read("Modèle", "Référence de l’équipement", "Référence"),
@@ -105,7 +131,7 @@ export function mapInventorySheets(sheets, sites, filename = "") {
         section === "ST2" &&
         text(read("Désignation local", "Local")) &&
         text(read("Site"));
-      const fluid = text(read("Nature du fluide"));
+      const fluid = text(read("Nature du fluide", "Fréon"));
       // Formatted blank rows and site-only separators do not create equipment.
       if (
         !locatedEquipment &&
@@ -143,11 +169,17 @@ export function mapInventorySheets(sheets, sites, filename = "") {
         const v = read(...names);
         if (text(v)) building[key] = text(v);
       }
+      // "FSL 0070 BATIMENT SERVAL" names its site when no site column is filled.
+      const prefix = (building.building || "").match(/^[A-Z]{2,6}(?=[ -])/)?.[0];
       const siteCode =
         building.trigram ||
         (sites.some((s) => normalized(s.trigram) === normalized(sheet.name))
           ? sheet.name
-          : "");
+          : !building.site &&
+              prefix &&
+              sites.some((s) => normalized(s.trigram) === normalized(prefix))
+            ? prefix
+            : "");
       const matches = sites.filter(
         (s) =>
           (siteCode && normalized(s.trigram) === normalized(siteCode)) ||
@@ -159,7 +191,7 @@ export function mapInventorySheets(sheets, sites, filename = "") {
       );
       if (matches.length !== 1)
         throw new Error(
-          `Feuille ${sheet.name}, ligne ${i + 1} : site introuvable ou ambigu (${siteCode || building.site || building.property || "non renseigné"}). Rattachez le site avant import.`,
+          `Feuille ${sheet.name}, ligne ${i + 1} : site introuvable ou ambigu (${siteCode || building.site || building.property || prefix || "non renseigné"}). Rattachez le site avant import.`,
         );
       const conditionSource = text(
         read(
@@ -180,6 +212,11 @@ export function mapInventorySheets(sheets, sites, filename = "") {
               : "unknown";
       const quantitySource = read("Quantité", "Nbre Installation");
       const qty = number(quantitySource);
+      if (detailed && !master && !brand && !model && !serial && qty != null) {
+        const level = text(read("criticité", "Niveau de criticité", "IS"));
+        if (level) building.criticality = level;
+        continue;
+      }
       if (
         (text(quantitySource) && qty == null) ||
         (qty != null && (!Number.isInteger(qty) || qty < 1))
@@ -213,8 +250,16 @@ export function mapInventorySheets(sheets, sites, filename = "") {
                 ? "HOT"
                 : "AER"
               : "IFC"),
-        buildingCode: building.code || null,
-        buildingName: building.building || null,
+        buildingCode:
+          building.code ||
+          (detailed && /^\d+$/.test(text(read("Bâtiment")))
+            ? text(read("Bâtiment"))
+            : null),
+        buildingName:
+          (detailed &&
+            text(read("Désignation du Batiment", "Identification Bâtiment"))) ||
+          building.building ||
+          null,
         occupant: building.occupant || "",
         brand,
         modelReference: model,
@@ -233,7 +278,9 @@ export function mapInventorySheets(sheets, sites, filename = "") {
         photoRef: text(read("photo")),
         comments: text(read("commentaires", "Observation(s)")),
         criticality:
-          text(read("criticité", "Niveau de criticité", "IS")) || "P2",
+          text(read("criticité", "Niveau de criticité", "IS")) ||
+          building.criticality ||
+          "P2",
         location: text(read("Désignation local", "Local")),
         metadata: {
           inventorySource: {
@@ -254,7 +301,21 @@ export function mapInventorySheets(sheets, sites, filename = "") {
           conditionSource,
           conditionVerified: condition !== "unknown",
           aggregateQuantity: qty || 1,
-          ...(!reference && parent ? { parentAssetCode: parent } : {}),
+          ...(detailed
+            ? {
+                equipmentNumber,
+                locationCode: text(read("FK_CODE_LOCATION")),
+                level: text(read("Niveau")),
+                room: text(read("Local")),
+                subtype: text(read("Type")),
+                powerSource: text(read("Puissance en KW de l’équipement")),
+                ...coolingCapacity(read("Puissance en KW de l’équipement")),
+                ...(repeated ? { duplicateOfAssetCode: master } : {}),
+              }
+            : {}),
+          ...(!reference && parent && !detailed
+            ? { parentAssetCode: parent }
+            : {}),
         },
       });
       if (reference || !parent) parent = assetCode;

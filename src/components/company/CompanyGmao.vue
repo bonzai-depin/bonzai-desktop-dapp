@@ -266,7 +266,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="w in filteredOrders.slice(0, limit)" :key="w.id" :class="'process-row process-' + processFor(w).code">
+              <tr v-for="w in filteredOrders.slice(0, limit)" :key="w.id" :class="'process-row ' + stateFor(w).cls">
                 <td>
                   <button class="ops-title-link" @click="open(w)">
                     <small
@@ -284,7 +284,7 @@
                   }}<small>{{ w.assigneeHuman || ui("Non affectée") }}</small>
                 </td>
                 <td>
-                  <span class="ops-process-state" :class="'process-' + processFor(w).code">{{ ui(processFor(w).label) }}</span>
+                  <span class="ops-process-state" :class="stateFor(w).cls">{{ stateFor(w).label }}</span>
                 </td>
                 <td>
                   <button
@@ -398,7 +398,7 @@
               v-for="w in onDay(day)"
               :key="w.id"
               class="ops-calendar-event"
-              :class="'process-' + processFor(w).code"
+              :class="stateFor(w).cls"
               @click="open(w)"
             >
               <small
@@ -406,7 +406,7 @@
                 {{ w.type === "preventive" ? ui("Préventif") : ui("Correctif") }}</small
               ><strong>{{ w.title }}</strong
               ><span>{{ w.assigneeHuman || ui("À affecter") }}</span>
-              <span class="ops-calendar-event__state">{{ ui(processFor(w).label) }}</span>
+              <span class="ops-calendar-event__state">{{ stateFor(w).label }}</span>
             </button>
           </div>
         </div>
@@ -787,7 +787,11 @@
           {{ selected.description || ui("Aucune description complémentaire.") }}
         </p>
         <CompanyWorkflowProgress :stages="processFor(selected).stages" />
-        <span class="ops-process-state" :class="'process-' + processFor(selected).code">{{ ui(processFor(selected).label) }}</span>
+        <span class="ops-process-state" :class="stateFor(selected).cls">{{ stateFor(selected).label }}</span>
+        <div v-if="processFor(selected).declared && !closed(selected)" class="ops-declared">
+          <p><strong>{{ ui("État repris du registre : {state}", {state: processFor(selected).declared.state || ui(processFor(selected).declared.label)}) }}</strong>{{ ui(processFor(selected).declared.confirmable ? "Cet état est déclaré, pas prouvé. Reprenez-le avec sa pièce pour poursuivre le dossier à cette étape." : "Cet état est déclaré, pas prouvé. Le compte-rendu du technicien le confirmera.") }}</p>
+          <button v-if="processFor(selected).declared.confirmable" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('registerStage', {workOrderId:selected.id})">{{ ui("Reprendre cet état") }}</button>
+        </div>
         <CompanyCasework :company-id="store.state.activeId" :work-order-id="selected.id" :documents="documentsFor(selected.id)" :assets="data.assets" :readonly="['completed','cancelled'].includes(selected.status)" />
         <CompanyMaintenanceControls :company-id="store.state.activeId" :work-order-id="selected.id" embedded @changed="store.refreshActive()" @open-task="$emit('open-task', $event)" />
         <CompanyRecordFlow :company-id="store.state.activeId" kind="workOrder" :record-id="selected.id" :revision="selected.updatedAt" @prepare-invoice="$emit('prepare-invoice',$event)" @open-invoice="$emit('open-invoice',$event)" @open-task="$emit('open-task',$event)" />
@@ -808,7 +812,8 @@
             >
           </button>
         </div>
-        <div class="ops-dossier-actions"><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
+        <CompanyTeamDossiers :company-id="store.state.activeId" :work-order="selected" />
+        <div class="ops-dossier-actions"><button v-if="['assigned','acknowledged','en_route','waiting_parts'].includes(selected.status)" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('field', {...selected, returned:true})">{{ ui('Enregistrer le compte-rendu reçu du technicien') }}</button><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
           <button
             class="bz-btn bz-btn--ghost"
             :disabled="closed(selected)"
@@ -1003,6 +1008,12 @@
           ><label>{{ ui("Début") }}<input v-model="form.startsAt" type="date" /></label
           ><label>{{ ui("Fin") }}<input v-model="form.endsAt" type="date" /></label>
           <CompanyContractPricing class="full" v-model="form.settings.pricingProfile" v-model:confirmed="form.pricingValidated" />
+          <fieldset class="full ops-contract-sla"><legend>{{ ui('Messages d’état au client') }}</legend>
+            <p class="ops-subtitle">{{ ui('À chaque validation, le client reçoit un message sur l’état de son intervention. Sans cette autorisation, chaque message attend votre envoi dans la boîte d’envoi.') }}</p>
+            <label class="ops-check"><input v-model="form.statusMailAuto" type="checkbox" />{{ ui('Envoyer automatiquement ces messages à l’adresse du client') }}</label>
+            <template v-if="form.statusMailAuto"><label>{{ ui('Adresse d’expédition') }}<input v-model.trim="form.statusMailSender" type="email" required /></label><label>{{ ui('Responsable qui autorise') }}<input v-model.trim="form.statusMailApprover" required /></label>
+            <label class="ops-check full"><input v-model="form.statusMailValidated" type="checkbox" :required="statusMailChanged" />{{ ui('J’autorise l’envoi sans relecture des messages d’état, sans pièce jointe, à la seule adresse enregistrée du client. Devis, bons de commande et factures restent validés un à un.') }}</label></template>
+          </fieldset>
           <fieldset class="full ops-contract-sla"><legend>{{ ui('Franchise gaz du CCTP 25-004') }}</legend>
             <label class="ops-check"><input v-model="form.useGasProfile" type="checkbox" />{{ ui('Utiliser le profil du document joint') }}</label>
             <template v-if="form.useGasProfile"><p>{{ ui('Seuil pièces : 300 € HT par appareil. Au-delà : déduction de 350 € HT, main-d’œuvre dans la limite de 8 h et déplacement. Le document porte ST 04 ; le fichier porte ST3.') }}</p>
@@ -1143,6 +1154,8 @@
           <p class="full ops-subtitle">{{ ui("Les conflits de créneau sont contrôlés avant l’enregistrement.") }}</p></template
         >
         <template v-if="editor.type === 'field'"
+          ><label v-if="editor.returned" class="full"
+            >{{ ui("Compte-rendu du technicien (PDF, image ou classeur)") }}<input type="file" :required="!form.reportDocumentId" @change="saveReturnedReport" /><span v-if="form.reportDocumentId">{{ ui("Compte-rendu conservé dans le dossier") }}</span></label
           ><label
             >{{ ui("Technicien") }}<input
               v-model.trim="form.technicianName"
@@ -1197,6 +1210,18 @@
           </label>
           <p class="full ops-subtitle">{{ ui("L’enregistrement trace ce que le technicien a réalisé ; le service fait client restera à recueillir.") }}</p></template
         >
+        <template v-if="editor.type === 'registerStage'">
+          <p class="full ops-subtitle">{{ ui("Le registre déclare : {state}. La reprise n’envoie rien au client.", {state: editor.declared?.state || ui(editor.declared?.label || '')}) }}</p>
+          <template v-if="editor.declared?.quote">
+            <label>{{ ui('Numéro du devis transmis') }}<input v-model.trim="form.quoteNumber" required /></label>
+            <label>{{ ui('Montant HT du devis (€)') }}<input v-model.number="form.amount" type="number" min="0" step="0.01" required /></label>
+            <label v-if="editor.declared?.order">{{ ui('Référence du bon de commande reçu') }}<input v-model.trim="form.purchaseOrder" required /></label>
+            <label>{{ ui('Devis ou commande conservé dans le dossier') }}<select v-model="form.documentId"><option value="">{{ ui('Aucun document') }}</option><option v-for="d in documentsFor(editor.workOrderId)" :key="d.id" :value="d.id">{{ d.filename }}</option></select></label>
+            <label class="full">{{ ui('Référence de l’envoi ou de la pièce') }}<input v-model.trim="form.evidenceReference" :required="!form.documentId" /></label>
+          </template>
+          <p v-else class="full ops-subtitle">{{ ui('Le dossier passera à « Devis à préparer » : la demande de proforma devient la prochaine étape.') }}</p>
+          <label class="ops-check full"><input v-model="form.confirmed" type="checkbox" required />{{ ui('Je confirme cet état et les pièces associées.') }}</label>
+        </template>
         <template v-if="editor.type === 'process'">
           <template v-if="editor.step === 'purchase_order_signed'"><label>{{ ui('Signataire du BC') }}<input v-model.trim="form.signer" required /></label><label>{{ ui('Bon de commande à signer ou déjà signé') }}<select v-model="form.documentId" required><option value="">{{ ui('Choisir un document') }}</option><option v-for="doc in documentsFor(editor.workOrderId)" :key="doc.id" :value="doc.id">{{ doc.filename }}</option></select></label><CompanyPdfSignature v-if="form.documentId && documentsFor(editor.workOrderId).find(d => d.id === form.documentId)?.mimeType === 'application/pdf'" :key="form.documentId" class="full" :document="documentsFor(editor.workOrderId).find(d => d.id === form.documentId)" :signer="form.signer || ''" @signed="saveSignedOrder" /><label class="full">{{ ui('Joindre le bon de commande') }}<input type="file" accept=".pdf,image/*" @change="attachDocument($event, editor.workOrderId)" /></label></template>
           <template v-if="['purchase_order_returned','service_acceptance_requested'].includes(editor.step)">
@@ -1328,6 +1353,13 @@
             "
             class="ops-check full"
             ><input v-model="form.confirmed" type="checkbox" required />{{ ui("Je confirme cette opération et ses références. Aucun achat n’est passé automatiquement.") }}</label
+          ><button
+            v-if="form.id && form.status === 'requested' && supplierEmail(form.supplierId)"
+            type="button"
+            class="bz-btn bz-btn--ghost full"
+            @click="prepareSupplierEmail"
+          >{{ ui("Préparer l’email de demande au fournisseur") }}</button
+          ><p v-else-if="form.id && form.status === 'requested'" class="full ops-subtitle">{{ ui("Choisissez un fournisseur avec une adresse email pour préparer la demande de proforma.") }}</p
           ><button
             v-if="form.status === 'proforma_received'"
             type="button"
@@ -1715,6 +1747,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
+import CompanyTeamDossiers from "./CompanyTeamDossiers.vue";
 import CompanyGmaoSettings from "./CompanyGmaoSettings.vue";
 import CompanyContractPricing from './CompanyContractPricing.vue';
 import CompanyTeamRouting from './CompanyTeamRouting.vue';
@@ -1736,6 +1769,7 @@ import {
 const statusLabel = value => ui(rawStatusLabel(value));
 const processFor = w => interventionProgress(w, data.value);
 const processActionLabel = step => ui(({purchase_order_signed:'Valider le BC signé',purchase_order_returned:'Valider le retour du BC',service_acceptance_requested:'Demander le service fait',billing_requested:'Transmettre à la facturation',close:'Clôturer après accord client',acceptance:'Enregistrer le service fait',quoteReview:'Ouvrir le devis',procurement:'Suivre la proforma'}[step]) || 'Continuer');
+const stateFor = w => { const p = processFor(w), d = p.declared; return d ? {cls:'process-' + d.code + ' is-declared', label:ui('{state} · déclaré', {state:ui(d.label)})} : {cls:'process-' + p.code, label:ui(p.label)}; };
 const nextAction = (value, purchases) => processFor(value).action !== 'advance' ? processActionLabel(processFor(value).action) : ui(rawNextAction(value,purchases));
 import { needsMessageReview } from "../../services/company/workspaceNavigation.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
@@ -1987,7 +2021,7 @@ const navigation = computed(() => [
 const legend = computed(() => [
   {label:ui('Prise en compte'),code:'received'}, {label:ui('Intervention en cours'),code:'working'},
   {label:ui('Terminée par le technicien'),code:'finished'}, {label:ui('Devis à préparer'),code:'quote_needed'},
-  {label:ui('Devis à transmettre'),code:'quote_ready'}, {label:ui('Accord client attendu'),code:'approval'},
+  {label:ui('Devis à transmettre'),code:'quote_ready'}, {label:ui('Accord client attendu'),code:'approval'}, {label:ui('Bon de commande à signer ou retourner'),code:'order'},
   {label:ui('Service fait demandé'),code:'service'}, {label:ui('À facturer'),code:'billing'}, {label:ui('Clôturée'),code:'closed'},
 ]);
 const technicians = computed(() => [
@@ -2143,6 +2177,9 @@ function eventLabel(type) {
       get scheduled() { return ui("Créneau mis à jour"); },
       attachment_recorded: "Compte-rendu terrain",
       get procurement_updated() { return ui("Achats mis à jour"); },
+      get returned_report_recorded() { return ui("Compte-rendu du technicien reçu"); },
+      get status_mail_sent() { return ui("Message d’état envoyé au client"); },
+      get process_register_stage_confirmed() { return ui("État du registre repris"); },
       get purchasing_acknowledged() { return ui("Achats pris en charge"); },
       get message_submitted() { return ui("Message accepté pour envoi"); },
       get delivery_reconciled() { return ui("Envoi rapproché"); },
@@ -2227,6 +2264,10 @@ function edit(type, row = {}) {
     form.gasValidator = form.settings?.gasFranchise?.validatedBy || '';
     form.gasValidated = false;
     form.pricingValidated = false;
+    form.statusMailAuto = !!form.settings?.statusMail?.auto;
+    form.statusMailSender = form.settings?.statusMail?.sender || '';
+    form.statusMailApprover = form.settings?.statusMail?.approvedBy || '';
+    form.statusMailValidated = false;
     form.settings ||= {};
     form.settings.sla ||= {};
     for (const p of ["P0", "P1", "P2", "P3"]) form.settings.sla[p] ||= {};
@@ -2261,6 +2302,14 @@ function edit(type, row = {}) {
   if (type === "quoteReview")
     form.nextStatus =
       row.status === "accepted" ? "purchase_order_received" : "accepted";
+  if (type === "registerStage") {
+    const declared = processFor(wo).declared;
+    editor.value.declared = declared;
+    form.quoteNumber = declared?.quoteNumber || "";
+    form.purchaseOrder = declared?.purchaseOrder || "";
+    form.amount = declared?.amountExclTaxCents != null ? declared.amountExclTaxCents / 100 : "";
+    form.documentId = "";
+  }
   if (type === "message") {
     delete form.id;
     form.channel = row.channel || "email";
@@ -2310,7 +2359,9 @@ const titles = {
   get messageReview() { return ui("Vérifier la communication"); },
   get intake() { return ui("Relire le document"); },
   get cancel() { return ui("Annuler l’intervention"); },
+  get registerStage() { return ui("Reprendre l’état du registre"); },
 };
+const statusMailChanged = computed(() => { const saved = editor.value?.settings?.statusMail; return !saved?.auto || saved.sender !== form.statusMailSender || saved.approvedBy !== form.statusMailApprover; });
 const editorTitle = computed(() => editor.value?.type === "process" ? processActionLabel(editor.value.step) : titles[editor.value?.type] || ui("Dossier"));
 const pricingAsset = computed(() => data.value.assets.find(a => a.id === woFor(editor.value || {})?.assetId));
 const pricingRules = computed(() => (quotePricingProfile.value?.rules || CCTP_PRICING_RULES).filter(rule => rule.section === pricingAsset.value?.technicalSection && (!rule.domain || rule.domain === pricingAsset.value?.domainCode)));
@@ -2382,6 +2433,8 @@ async function submitEditor() {
           f.settings ||= {};
           if (f.useGasProfile) f.settings.gasFranchise = {...GAS_CONTRACT_TERMS, technicalSection:f.gasSection, validatedBy:f.gasValidator, validatedAt: f.gasValidated ? Date.now() : null};
           else delete f.settings.gasFranchise;
+          if (f.statusMailAuto) f.settings.statusMail = {...f.settings.statusMail, auto:true, sender:f.statusMailSender, approvedBy:f.statusMailApprover};
+          else delete f.settings.statusMail;
           for (const policy of Object.values(f.settings.sla))
             for (const key of ["interventionHours", "restorationHours", "maxDowntimeHours"])
               if (policy[key] === "") policy[key] = null;
@@ -2406,7 +2459,7 @@ async function submitEditor() {
             : true;
         }
         case "field":
-          return store.recordGmaoAttachmentSheet(e.workOrderId, {
+          return store[e.returned ? 'recordGmaoReturnedReport' : 'recordGmaoAttachmentSheet'](e.workOrderId, {
             ...f,
             resolved: f.outcome === "resolved", waiting: f.outcome === "waiting",
             blocker: f.outcome === 'waiting' ? f.blocker : undefined,
@@ -2421,6 +2474,8 @@ async function submitEditor() {
           });
         case "process":
           return store.validateGmaoProcessStep(e.workOrderId, {...f, step:e.step});
+        case "registerStage":
+          return store.confirmGmaoRegisterStage(e.workOrderId, {confirmed:f.confirmed === true, quoteNumber:f.quoteNumber || null, amountExclTaxCents:f.amount === '' || f.amount == null ? null : Math.round(Number(f.amount) * 100), purchaseOrder:f.purchaseOrder || null, documentId:f.documentId || null, evidenceReference:f.evidenceReference || null});
         case "acceptance":
           return store.recordGmaoServiceAcceptance(e.workOrderId, {
             ...f,
@@ -2512,6 +2567,13 @@ function prepareProcessEmail() {
     subject:ui(step === 'purchase_order_returned' ? 'Retour du bon de commande signé' : 'Demande de service fait'),
     message: step === 'purchase_order_returned' ? ui('Veuillez trouver le bon de commande signé en pièce jointe.') : ui('Les travaux sont terminés. Merci de nous transmettre le numéro de service fait pour cette intervention.') });
 }
+const supplierEmail = id => data.value.suppliers.find(s => s.id === id)?.email || '';
+function prepareSupplierEmail() {
+  const wo = woFor(editor.value), reference = wo?.clientOiNumber || wo?.workOrderNumber || '';
+  edit('message', { workOrderId:wo.id, recipient:supplierEmail(form.supplierId),
+    subject:ui(form.requestType === 'proforma' ? 'Demande de proforma {reference}' : 'Demande de prix {reference}', {reference}),
+    message:ui('Bonjour, Merci de nous transmettre votre proforma pour : {need} Cordialement.', {need:form.description}) });
+}
 async function advance(w) {
   const process = processFor(w);
   if (['purchase_order_signed','purchase_order_returned','service_acceptance_requested','billing_requested','close'].includes(process.action)) return edit('process', {workOrderId:w.id, step:process.action});
@@ -2552,6 +2614,12 @@ async function savePhotos(event) {
     if (doc) form.photoRefs.push(doc.id);
   }
   event.target.value = "";
+}
+async function saveReturnedReport(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const doc = await act(() => store.saveGmaoDocumentFile(file, {workOrderId:editor.value.workOrderId, category:'field_report'}), ui('Compte-rendu conservé dans le dossier'));
+  if (doc) form.reportDocumentId = doc.id;
 }
 async function saveSignedOrder({file,metadata}) {
   const doc = await act(() => store.saveGmaoDocumentFile(file,{workOrderId:editor.value.workOrderId,category:'purchase_order',metadata}),ui('Copie signée conservée. Vérifiez-la avant validation.'));
@@ -3861,7 +3929,12 @@ onBeforeUnmount(() => {
   }
 }
 .ops-process-state{display:inline-flex;align-items:center;gap:8px;color:var(--bz-fg);font-size:12px;font-weight:600;line-height:1.4}.ops-process-state::before{content:'';width:10px;height:10px;flex:0 0 auto;border-radius:3px;background:var(--process-color,var(--bz-fg-mid));border:1px solid var(--bz-border-strong)}
-.process-received{--process-color:#fff}.process-working{--process-color:#16a34a}.process-finished{--process-color:#cbd5e1}.process-closed{--process-color:#52525b}.process-quote_needed{--process-color:#eab308}.process-quote_ready{--process-color:#ef4444}.process-approval{--process-color:#38bdf8}.process-service{--process-color:#a855f7}.process-billing{--process-color:#a16207}
+.process-received{--process-color:#fff}.process-working{--process-color:#16a34a}.process-finished{--process-color:#cbd5e1}.process-closed{--process-color:#52525b}.process-quote_needed{--process-color:#eab308}.process-quote_ready{--process-color:#ef4444}.process-approval{--process-color:#38bdf8}.process-order{--process-color:#1d4ed8}.process-service{--process-color:#a855f7}.process-billing{--process-color:#a16207}
 .ops-legend i{background:var(--process-color);border:1px solid var(--bz-border-strong)}
 .process-row>td:first-child{border-left:4px solid var(--process-color,var(--bz-border))}
+.process-row.is-declared>td:first-child{border-left-style:dashed}
+.ops-process-state.is-declared::before{background:transparent;border:2px dashed var(--process-color)}
+.ops-declared{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px dashed var(--bz-border-strong);border-radius:8px}
+.ops-declared p{display:grid;gap:4px;margin:0;min-width:0;flex:1 1 280px;color:var(--bz-fg-muted);font-size:13px;line-height:1.5}
+.ops-declared strong{color:var(--bz-fg)}
 </style>

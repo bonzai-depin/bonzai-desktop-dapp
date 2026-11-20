@@ -6,7 +6,7 @@ import {useCompanyDraft} from "../../services/company/viewDrafts.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { statusLabels as workStatusLabels } from "../../services/company/gmaoPresentation.js";
-import { intakeLabel, INTAKE_FIELDS } from "../../shared/companyIntake.js";
+import { intakeLabel, INTAKE_FIELDS, DETERMINISTIC_FIELDS } from "../../shared/companyIntake.js";
 import {
   importIntakeFile,
   chunkText,
@@ -196,6 +196,41 @@ async function importText() {
     pasted.value = "";
   });
 }
+// Proposals nobody objected to (finished work, reference sheets) can be decided together.
+const pendingClean = computed(() =>
+  (source.value?.actions || []).filter((a) => a.status === "review" && !a.error),
+);
+const retryable = computed(() =>
+  (source.value?.actions || []).filter(
+    (a) =>
+      a.status === "review" && a.error && !a.data.reason && a.data.confidence >= 0.9 &&
+      !["maintenance_document", "inventory_import", "plan_import"].includes(a.data.type),
+  ),
+);
+const batchArmed = ref(false);
+async function confirmBatch() {
+  if (!batchArmed.value) {
+    batchArmed.value = true;
+    return;
+  }
+  batchArmed.value = false;
+  await perform(async () => {
+    source.value = await api().reviewBatch(props.companyId, {
+      sourceId: source.value.id,
+      decision: "apply",
+      confirmed: true,
+    });
+  });
+}
+async function retryHeld() {
+  await perform(async () => {
+    source.value = await api().reapply(props.companyId, { sourceId: source.value.id });
+  });
+}
+const editable = (type) =>
+  (INTAKE_FIELDS[type] || []).filter(
+    (k) => !DETERMINISTIC_FIELDS.includes(k) && !(type === "work_order" && k === "references"),
+  );
 async function edit(a) {
   if(INTAKE_FIELDS[a.data.type]?.includes('requestId')) {
     try { partsRequests.value=(await window.electronAPI.db.purchasing.snapshot(props.companyId)).requests; }
@@ -525,6 +560,30 @@ onUnmounted(() => {
           }}
         </p>
         <button v-if="source.blobId && source.status !== 'processing' && !source.actions?.some(a=>a.data.type==='maintenance_document' && a.status!=='dismissed')" class="bz-btn" :disabled="busy" @click="perform(async()=>{source=await api().prepareArchive(companyId,{id:source.id});})">{{t('Enter archive from the original','Saisir l’archive depuis l’original')}}</button>
+        <div v-if="pendingClean.length > 1 || retryable.length" class="intake-batch">
+          <p v-if="pendingClean.length > 1">
+            {{
+              batchArmed
+                ? t(
+                    `Confirm ${pendingClean.length} proposals as read from the file? Archives become history only; rows with a reservation stay to review one by one.`,
+                    `Valider ${pendingClean.length} propositions telles que lues dans le fichier ? Les archives deviennent de l’historique seulement ; les lignes avec réserve restent à examiner une à une.`,
+                  )
+                : t(
+                    `${pendingClean.length} proposals wait with no reservation.`,
+                    `${pendingClean.length} propositions attendent sans réserve.`,
+                  )
+            }}
+          </p>
+          <div class="intake-buttons">
+            <button v-if="pendingClean.length > 1" class="bz-btn" :class="{ 'bz-btn--primary': batchArmed }" :disabled="busy" @click="confirmBatch">
+              {{ batchArmed ? t("Confirm all", "Tout valider") : t("Review together", "Valider ensemble") }}
+            </button>
+            <button v-if="batchArmed" class="bz-btn" :disabled="busy" @click="batchArmed = false">{{ t("Cancel", "Annuler") }}</button>
+            <button v-if="retryable.length" class="bz-btn" :disabled="busy" @click="retryHeld">
+              {{ t(`Retry ${retryable.length} rows after adding sites`, `Réessayer ${retryable.length} lignes après ajout des sites`) }}
+            </button>
+          </div>
+        </div>
         <section v-for="a in source.actions" :key="a.id" class="intake-action">
           <header class="intake-head">
             <h4>
@@ -550,7 +609,7 @@ onUnmounted(() => {
           <form v-if="drafts[a.id]" @submit.prevent="review(a, 'apply')">
             <MaintenanceArchiveReview v-if="a.data.type==='maintenance_document'" v-model="drafts[a.id]" :company-id="companyId" :source="source" />
             <div v-else class="intake-fields">
-              <template v-for="key in INTAKE_FIELDS[a.data.type]" :key="key"
+              <template v-for="key in editable(a.data.type)" :key="key"
                 ><fieldset v-if="key === 'lines'" class="intake-lines">
                   <legend>{{ label(key) }}</legend>
                   <div
@@ -838,6 +897,19 @@ onUnmounted(() => {
 }
 .intake-progress .bz-metric {
   margin-left: 5px;
+}
+.intake-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bz-space-3, 12px);
+  padding: var(--bz-space-3, 12px) 0;
+  border-bottom: 1px solid var(--bz-border, currentColor);
+}
+.intake-batch p {
+  margin: 0;
+  flex: 1 1 260px;
 }
 .intake-action {
   padding: 22px 0;
