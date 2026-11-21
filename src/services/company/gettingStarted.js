@@ -141,15 +141,9 @@ export const BUSINESS_FAQ = {
  support: [['When is a customer issue resolved?', 'Keep the customer request, investigation, reply and outcome together. Verify the fix and record customer confirmation where needed. Sending a reply does not by itself resolve the issue.', 'issues']]
 };
 
-// A shared finance profile does not make tax/audit/notarial teams billing teams.
+// Demonstrations can no longer be started; a rehearsal already stored keeps its walkthrough.
 export function teamDemoKinds(charter = {}) {
- if (charter.demoRun && ['hvac','billing','grants'].includes(charter.demoResult?.kind)) return [charter.demoResult.kind];
- const {profile}=teamGettingStarted(charter);
- if(profile==='hvac') return ['hvac'];
- if(profile==='grants') return ['grants'];
- const templateId=charter.template?.id || charter.workspace?.templateId;
- if(profile==='finance' && !PAPERASSE_TEMPLATES[templateId]) return ['billing'];
- return [];
+ return charter.demoRun && ['hvac','billing','grants'].includes(charter.demoResult?.kind) ? [charter.demoResult.kind] : [];
 }
 
 // Readiness is derived from records, never from a clicked tutorial checkbox.

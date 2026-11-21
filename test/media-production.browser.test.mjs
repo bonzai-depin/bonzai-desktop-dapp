@@ -242,9 +242,8 @@ test('welcome offers every workflow demo and sends the selected template straigh
   const demo=page.getByRole('combobox',{name:'Demo workflow',exact:true});await demo.waitFor();
   assert.ok(await demo.locator('option').count()>25);
   assert.equal(await page.getByRole('heading',{name:'Try A Workflow',exact:true}).count(),1);
-  assert.equal(await page.getByRole('button',{name:'Run Demo',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Run Demo',exact:true}).count(),0);
   assert.equal(await page.getByText('Run a local rehearsal',{exact:true}).count(),0);
-  assert.equal(await page.locator('.business-demo--embedded').evaluate(el=>getComputedStyle(el).padding),'0px');
   await demo.selectOption('music-video-forge-v1.0.0');
   await page.locator('.demo-stage nav button').nth(2).click();
   assert.match(await page.locator('.sample-content').innerText(),/entire song/);

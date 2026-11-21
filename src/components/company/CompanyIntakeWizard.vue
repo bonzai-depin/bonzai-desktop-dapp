@@ -71,7 +71,6 @@
             <div class="review-detail"><span class="material-symbols-outlined" aria-hidden="true">view_sidebar</span><div><h3>{{ $ui('Your workspace') }}</h3><div class="workspace-preview__channels"><span v-for="channel in previewViews" :key="channel.key"><span class="material-symbols-outlined" aria-hidden="true">{{ channel.icon }}</span>{{ $ui(channel.label) }}</span></div></div></div>
             <div class="review-detail"><span class="material-symbols-outlined" aria-hidden="true">verified_user</span><div><h3>{{ $ui(isPersonalWorkflow ? 'Review your result' : 'You approve sensitive actions') }}</h3><p>{{ $ui(isPersonalWorkflow ? selectedWorkflow.review : 'Review external actions and inspect saved results from your workspace.') }}</p></div></div>
             <div v-if="initialGoals.length" class="review-detail"><span class="material-symbols-outlined" aria-hidden="true">checklist</span><div><h3>{{ $ui('First tasks') }}</h3><ul class="first-work-list"><li v-for="goal in initialGoals" :key="goal">{{ $ui(goal) }}</li></ul></div></div>
-            <label v-if="!selectedWorkflow?.executionWorkflowId" class="demo-row"><input type="checkbox" role="switch" v-model="demoMode" /><span>{{ $ui('Show sample work immediately') }}</span></label>
           </section>
         </div>
       </div>
@@ -149,7 +148,6 @@ export default {
     watch(step, async () => { await nextTick(); contentRef.value?.scrollTo({ top: 0 }); });
     const busy = ref(false);
     // Opt-in: a sample team runs scripted work and does not analyse imported files.
-    const demoMode = ref(false);
 
     const steps = computed(() => [
       { id: "purpose", label: "Workflow", icon: "task_alt" },
@@ -219,7 +217,7 @@ export default {
       initialGoals.value = workflow.goals.map(goal => operationText(goal, locale.value));
       pickedConnectors.value = new Set(connectors);
       treasury.currency = workflow.templateId === "hvac_residential" || PAPERASSE_TEMPLATES[workflow.id] ? "EUR" : "USD";
-      if (workflow.executionWorkflowId || PAPERASSE_TEMPLATES[workflow.id] || ["purchasing_team","sales_team"].includes(workflow.id)) { treasury.reserveFloor = 0; treasury.perHeartbeatSpendCap = 0; demoMode.value = false; }
+      if (workflow.executionWorkflowId || PAPERASSE_TEMPLATES[workflow.id] || ["purchasing_team","sales_team"].includes(workflow.id)) { treasury.reserveFloor = 0; treasury.perHeartbeatSpendCap = 0; }
     }
 
     function selectWorkflow(id) {
@@ -270,10 +268,10 @@ export default {
       stakeholders: "",
       invoiceCadence: answers.invoiceCadence || "Weekly",
       operatingRule: answers.operatingRule || "Draft first. Ask before sensitive actions.",
-      metro: selectedWorkflow.value?.templateId === "hvac_residential" ? "Martinique" : undefined,
+      metro: answers.metro || undefined,
       emergencyPhone: answers.emergencyPhone || "",
       marketNumber: answers.marketNumber || "",
-      vatRate: selectedWorkflow.value?.templateId === "hvac_residential" ? 8.5 : undefined,
+      vatRate: answers.vatRate ?? undefined,
       workflowId: selectedWorkflow.value?.id,
       executionWorkflowId: selectedWorkflow.value?.executionWorkflowId,
       workspaceProfile: WORKFLOW_PROFILES[selectedWorkflow.value?.id] || workspacePreview.value.profile,
@@ -320,7 +318,6 @@ export default {
           treasury: { ...treasury },
           mode: "solo",
           includeOptionalHumans: false,
-          demoMode: demoMode.value,
           connectorKinds: [...pickedConnectors.value],
           initialGoals: [...initialGoals.value],
         });
@@ -363,7 +360,6 @@ export default {
     return {
       t, locale, dialogRef, contentRef, catalogLoading, loadWorkflowCatalog, categoryCounts, errorMessage, visibleWorkflows, templateQuery, templateCategory, templateGroups, groupedWorkflows, selectedCatalogTemplate, supportedConnectors: SUPPORTED_CONNECTORS, connectorLabel,
       step, steps, busy, answers, treasury, initialGoals, companyName,
-      demoMode,
       workflows, paperasseQuestions, selectedWorkflowId, selectedWorkflow, selectWorkflow, recommendedConnectors,
       previewOutcomes, workspacePreview, previewViews, roleLabel, isPersonalWorkflow, contextNameLabel,
       defaultName, pickedConnectors, toggleConnector,
@@ -469,11 +465,6 @@ export default {
 .workspace-preview__channels > span { display: inline-flex; align-items: center; gap: 7px; color: var(--bz-fg-mid); font-size: 13px; }
 .workspace-preview__channels .material-symbols-outlined { font-size: 18px; }
 .first-work-list { margin: 0; padding-left: 18px; display: grid; gap: 10px; color: var(--bz-fg-mid); font-size: 13px; }
-.demo-row { display: flex; align-items: center; gap: 12px; margin-top: var(--bz-space-4); color: var(--bz-fg-mid); }
-.wiz .demo-row input { appearance: none; width: 38px; min-width: 38px; height: 22px; min-height: 22px; padding: 0; border: 1px solid var(--bz-border-strong); border-radius: 14px; background: var(--bz-raised); position: relative; }
-.demo-row input::after { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--bz-fg-mid); position: absolute; left: 3px; top: 3px; transition: transform var(--bz-dur-fast); }
-.wiz .demo-row input:checked { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); }
-.demo-row input:checked::after { transform: translateX(16px); background: var(--bz-control-selected-fg); }
 .wiz__actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--bz-space-4); padding: var(--bz-space-4) var(--bz-space-6); border-top: 1px solid var(--bz-border); background: var(--bz-panel); }
 .wiz__selection-label { color: var(--bz-fg-mid); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .wiz__actions-right { margin-left: auto; min-width: 0; }

@@ -215,6 +215,19 @@ function columns(headers) {
 const has = (found, ...fields) => fields.every((f) => found[f] != null);
 
 /** Layouts this module owns. Anything else keeps the existing model-assisted reading. */
+/** What a tab is, as its owner may state it. `auto` lets the reader recognise it; `ignore` reads nothing. */
+export const SHEET_ROLES = Object.freeze({
+  auto: null,
+  corrective: "tracking_register",
+  preventive: "campaign_register",
+  slip: "intervention_slip",
+  equipment: "equipment_sheet",
+  inventory: "inventory",
+  checklist: "checklist",
+  ignore: null,
+});
+const ROLE_OF_LAYOUT = Object.fromEntries(Object.entries(SHEET_ROLES).filter(([, layout]) => layout).map(([role, layout]) => [layout, role]));
+export const roleOfLayout = (layout) => ROLE_OF_LAYOUT[layout] || null;
 export function workbookLayout(table) {
   if (table?.layout === "form") {
     const labels = (table.rows || []).flatMap((r) => (r.cells || []).map(key));
@@ -383,7 +396,7 @@ function reference(f) {
   };
 }
 
-function trackingRow(table, row, found, extras, campaign) {
+function trackingRow(table, row, found, extras, campaign, due) {
   const state = registerState(found.state == null ? "" : row.cells?.[found.state]);
   const f = facts(row, found, extras, state);
   if (f.empty) return [];
@@ -445,136 +458,76 @@ function trackingRow(table, row, found, extras, campaign) {
         0,
       ),
     ];
-  if (state === "cancelled")
-    return [
-      held(
-        "work_order",
-        { reference: ref.value || undefined, ...ref.typed, title, site, description, register: line },
-        row,
-        "Demande annulée dans le registre : aucune intervention créée. Écartez-la ou confirmez pour la rouvrir.",
-        0,
-      ),
-    ];
-  if (state === "unknown")
-    return [
-      held(
-        "work_order",
-        { reference: ref.value || undefined, ...ref.typed, title, site, description, register: line },
-        row,
-        `État non reconnu « ${clip(f.values.state, 80)} » : vérifiez si le dossier est ouvert avant de créer l’intervention.`,
-      ),
-    ];
   const visitedOn = line.visitedOn?.at(-1) || null,
     recorded = !!(f.cell("work") || f.cell("sheet") || f.cell("visitedOn")),
-    invoiced = /\bFA\s*\d{3,}/i.test(f.cell("invoice"));
-  if (state === "done" || state === "to_invoice" || (state === "blank" && invoiced)) {
-    const year = Number((visitedOn || "").slice(0, 4)) || ref.typed?.referenceYear,
-      archive = sure(
-        "maintenance_document",
-        {
-          title,
-          site,
-          occurredOn: visitedOn,
-          description,
-          register: line,
-          references: [
-            ...(ref.value && f.cell("client") && year
-              ? [
-                  {
-                    type: ref.value.slice(0, 2),
-                    value: ref.value,
-                    issuer: f.cell("client"),
-                    year: ref.typed?.referenceYear || year,
-                  },
-                ]
-              : []),
-            ...links,
-          ],
-          equipment:
-            f.cell("equipment") || campaign
-              ? [
-                  {
-                    label: clip(f.cell("equipment") || "Équipements du bâtiment", 200),
-                    building: clip(f.cell("location"), 400),
-                    task: clip(f.cell("work"), 3500),
-                    outcome: "unknown",
-                  },
-                ]
-              : [],
-        },
-        row,
-      );
-    // Invoicing is still owed: a real, reviewable piece of work for the team.
-    return state === "to_invoice" && !invoiced
-      ? [
-          archive,
-          sure(
-            "task",
-            {
-              title: clip(`Préparer la facturation — ${ref.value || title}`, 140),
-              description: `Le registre indique « ${f.values.state} » sans numéro de facture. Vérifiez le devis, le bon de commande et le service fait avant toute émission. Si la facturation est tenue par une autre équipe, transmettez-lui le dossier (team.requestInvoice).\n${description}`,
-              role: "BillingController",
-              register: line,
-            },
-            row,
-          ),
-        ]
-      : [archive];
-  }
-  if (campaign)
-    // A planned preventive visit has no client order number: the planner schedules it.
-    return recorded
-      ? [
-          held(
-            "maintenance_document",
-            { title, site, occurredOn: visitedOn, description, register: line, references: links },
-            row,
-            "Passage consigné sans état : précisez s’il est terminé avant de l’archiver.",
-          ),
-        ]
-      : [
-          sure(
-            "task",
-            {
-              title: clip(`Planifier : ${title}`, 140),
-              description: `Passage préventif à programmer d’après le registre de campagne.\n${description}`,
-              role: "MaintenancePlanner",
-              campaign: { site, building: line.building || "", location: f.cell("location") },
-              register: line,
-            },
-            row,
-          ),
-        ];
+    invoiced = /\bFA\s*\d{3,}/i.test(f.cell("invoice")),
+    finished = state === "done" || state === "to_invoice" || (state === "blank" && invoiced),
+    // Work said to be done but not invoiced is finished on site and still owed to billing.
+    registerStatus =
+      state === "cancelled"
+        ? "cancelled"
+        : finished
+          ? state === "to_invoice" && !invoiced
+            ? "restored"
+            : "completed"
+          : undefined,
+    doubt =
+      state === "unknown"
+        ? `État non reconnu dans le registre : « ${clip(f.values.state, 80)} ». À préciser.`
+        : state === "blank" && recorded
+          ? "Passage consigné sans état dans le registre : précisez si le dossier est clos."
+          : "";
+  // Every line of the register is a dossier of the team: open, finished or cancelled.
   const order = {
     reference: ref.value || undefined,
     ...ref.typed,
     title,
     site,
-    description,
+    description: doubt ? `${doubt}\n${description}` : description,
+    kind: campaign ? "preventive" : "corrective",
     // Anything past reception was already examined by the contractor: it enters as triaged.
-    status: line.stage === "to_schedule" || line.stage === "unclear" ? "reported" : "triaged",
+    status: !recorded && (line.stage === "to_schedule" || line.stage === "unclear") ? "reported" : "triaged",
+    registerStatus,
     stage: line.stage,
     requestedOn: line.requestedOn,
     timezone: table.timezone || undefined,
+    closedOn: registerStatus ? visitedOn || line.invoicedOn || line.requestedOn || undefined : undefined,
+    // A preventive passage always has a day: the visit, or the end of its campaign.
+    dueOn: campaign ? visitedOn || due : undefined,
     locationDetail: clip(f.cell("location"), 400) || undefined,
+    equipmentLabel: clip(f.cell("equipment"), 200) || undefined,
     category: line.category,
     contact: line.contact,
     references: links,
     register: line,
   };
-  return state === "blank" && recorded
+  return state === "to_invoice" && !invoiced
     ? [
-        held(
-          "work_order",
-          order,
+        sure("work_order", order, row),
+        // Invoicing is still owed: a real, reviewable piece of work for the team.
+        sure(
+          "task",
+          {
+            title: clip(`Préparer la facturation — ${ref.value || title}`, 140),
+            description: `Le registre indique « ${f.values.state} » sans numéro de facture. Vérifiez le devis, le bon de commande et le service fait avant toute émission. Si la facturation est tenue par une autre équipe, transmettez-lui le dossier (team.requestInvoice).\n${description}`,
+            role: "BillingController",
+            register: line,
+          },
           row,
-          "Intervention consignée sans état : précisez si le dossier est clos avant de créer la demande.",
         ),
       ]
     : [sure("work_order", order, row)];
 }
 
-/** Label/value forms: the value is the next filled cell on the same line. */
+/** The day a campaign's remaining passages are due: the end of its half-year. */
+function campaignDue(table, found) {
+  const days = table.rows
+    .flatMap((row) => (found.visitedOn == null ? [] : civilDates(row.cells?.[found.visitedOn])))
+    .sort();
+  const last = days.at(-1) || new Date().toISOString().slice(0, 10);
+  return Number(last.slice(5, 7)) <= 6 ? `${last.slice(0, 4)}-06-30` : `${last.slice(0, 4)}-12-31`;
+}
+
 function formReader(rows) {
   const lines = rows.map((r) => ({
     row: r,
@@ -739,17 +692,27 @@ function equipmentSheet(table) {
   ];
   if (todo)
     actions.push(
-      held(
+      // An action noted in the field is a repair to plan: it opens a corrective dossier.
+      sure(
         "work_order",
         {
           title: clip(`${todo} — ${label}`, 140),
           site,
           description: context,
           status: "reported",
+          kind: "corrective",
+          stage: "to_schedule",
+          equipmentLabel: clip(label, 200) || undefined,
+          register: {
+            sheet: table.table,
+            row: action.row.row,
+            kind: "corrective",
+            stage: "to_schedule",
+            state: "ACTION A MENER",
+            equipment: clip(label, 200),
+          },
         },
         action.row,
-        "Action à mener relevée sur le terrain : confirmez pour ouvrir la demande et la confier à la planification.",
-        0.8,
       ),
     );
   return actions;
@@ -765,7 +728,10 @@ const wholeSheet = (table, type, title, description) =>
 export function maintenanceWorkbookActions(table) {
   if (!Array.isArray(table?.rows) || !table.rows.length || table.rows.length > 80)
     return null;
-  const layout = workbookLayout(table);
+  // The owner's word on a tab wins over recognition, as long as the tab has that shape.
+  const stated = SHEET_ROLES[table.role],
+    form = table.layout === "form";
+  const layout = stated && form === ["intervention_slip", "equipment_sheet", "checklist"].includes(stated) ? stated : workbookLayout(table);
   if (!layout) return null;
   if (layout === "intervention_slip") return interventionSlip(table);
   if (layout === "equipment_sheet") return equipmentSheet(table);
@@ -784,7 +750,7 @@ export function maintenanceWorkbookActions(table) {
       "Registre d’équipements du client. À la validation, chaque machine est créée ou mise à jour par son code ; les lignes de comptage ne créent pas d’équipement et un code répété reste distinct.",
     );
   const { found, extras } = columns(table.headers);
-  return table.rows.flatMap((row) =>
-    trackingRow(table, row, found, extras, layout === "campaign_register"),
-  );
+  const campaign = layout === "campaign_register",
+    due = campaign ? campaignDue(table, found) : undefined;
+  return table.rows.flatMap((row) => trackingRow(table, row, found, extras, campaign, due));
 }

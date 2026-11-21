@@ -17,8 +17,8 @@ test('French guide links, searchable answers and narrow layouts',{skip:!url},asy
    const app=createApp(View,{charter:{workspace:{profile:'grants'}},views:[{key:'grants',label:'Grant dossiers',icon:'account_balance'}],onOpenView:key=>window.destination=key});
    app.config.globalProperties.$ui=s=>operationText(s,'fr');app.mount('#app');
   });
-  assert.equal(await page.locator('.business-demo .demo-actions button').count(),1);
-  await page.getByRole('button',{name:'Du dossier de prime au versement',exact:true}).waitFor();
+  await page.locator('.guide-steps button').first().waitFor();
+  assert.equal(await page.locator('.business-demo').count(),0,'a team offers no demonstration run');
   await page.locator('.guide-steps button').first().click();
   assert.equal(await page.evaluate(()=>window.destination),'intake');
   await page.getByRole('textbox').fill('réutiliser');

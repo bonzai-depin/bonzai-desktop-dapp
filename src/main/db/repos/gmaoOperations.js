@@ -1,5 +1,6 @@
 /** Operational records share the company's local boundary, including maintenance ↔ purchasing. */
 import * as casework from './gmaoCasework.js';
+import { normalizeStatusPolicy, STATUS_UPDATE_CHANNELS } from "../../../shared/statusUpdates.js";
 import { GAS_CONTRACT_TERMS, interventionProgress } from "../../../services/company/gmaoProcess.js";
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
@@ -109,14 +110,21 @@ export function saveServiceContract(id, input = {}) {
   // A standing approval covers plain status messages to the client's recorded
   // address only. It is given by a named person and restarts when it changes.
   if (input.settings?.statusMail?.auto) {
-    const policy = input.settings.statusMail,
-      sender = String(policy.sender || "").trim(),
-      approvedBy = String(policy.approvedBy || "").trim();
-    const previous = input.id ? JSON.parse(owned("gmao_service_contracts", id, input.id).settings || "{}").statusMail : null;
-    const same = previous?.auto && previous.sender === sender && previous.approvedBy === approvedBy;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) || !approvedBy) throw new Error("Indiquez l’adresse d’expédition et le responsable qui autorise les messages d’état.");
+    const policy = normalizeStatusPolicy(input.settings.statusMail);
+    const stored = input.id ? JSON.parse(owned("gmao_service_contracts", id, input.id).settings || "{}").statusMail : null;
+    const previous = stored?.auto ? normalizeStatusPolicy(stored) : null;
+    const scope = (p) => JSON.stringify([p.channels, p.events, p.sender, p.smsSender, p.approvedBy]);
+    const same = previous && scope(previous) === scope(policy);
+    if (!policy.channels.length || !policy.events.length) throw new Error("Choisissez au moins un canal et un moment à annoncer.");
+    if (!policy.approvedBy) throw new Error("Indiquez le responsable qui autorise les messages d’état.");
+    if (policy.channels.includes("email") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(policy.sender)) throw new Error("Indiquez l’adresse d’expédition des messages d’état.");
+    if (policy.channels.includes("sms") && !/^\+[1-9]\d{7,14}$/.test(policy.smsSender)) throw new Error("Indiquez le numéro d’expédition des SMS au format international (+…).");
+    // A channel can only be approved when the team has its connector.
+    for (const channel of policy.channels)
+      if (!get().db.prepare("SELECT 1 FROM connectors WHERE company_id=? AND kind=? AND status='active'").get(id, STATUS_UPDATE_CHANNELS[channel]))
+        throw new Error(channel === "sms" ? "Configurez le compte SMS (Twilio) avant d’autoriser ce canal." : "Configurez le compte email (SendGrid) avant d’autoriser ce canal.");
     if (!same && input.statusMailValidated !== true) throw new Error("Confirmez l’envoi automatique des messages d’état au client.");
-    input = { ...input, settings: { ...input.settings, statusMail: { auto: true, sender, approvedBy, approvedAt: same ? previous.approvedAt : Date.now() } } };
+    input = { ...input, settings: { ...input.settings, statusMail: { ...policy, approvedAt: same ? previous.approvedAt : Date.now() } } };
   } else if (input.settings?.statusMail) {
     const { statusMail, ...rest } = input.settings;
     input = { ...input, settings: rest };

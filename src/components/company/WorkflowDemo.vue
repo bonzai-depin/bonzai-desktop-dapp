@@ -1,7 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { workflowDemo } from '../../services/company/workflowDemo.js';
-import CompanyBusinessDemo from './CompanyBusinessDemo.vue';
 const props = defineProps({ workflows: { type: Array, default: () => [] }, initialId: String });
 const emit = defineEmits(['choose-template']);
 const selectedId = ref(props.initialId || ''), step = ref(0);
@@ -18,7 +17,6 @@ const steps = computed(() => selected.value ? workflowDemo(selected.value) : [])
       <nav :aria-label="$ui('Demo steps')"><button v-for="(item,index) in steps" :key="item.title" :aria-current="step === index ? 'step' : undefined" @click="step = index"><span class="bz-metric">{{ index + 1 }}</span>{{ $ui(item.title) }}<span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span></button></nav>
       <article aria-live="polite"><span class="demo-label">{{ $ui('Illustrative Example') }} · {{ step + 1 }} / {{ steps.length }}</span><h3>{{ $ui(steps[step].title) }}</h3><p class="sample-content">{{ $ui(steps[step].text) }}</p><ul><li v-for="item in steps[step].items" :key="item"><span class="material-symbols-outlined" aria-hidden="true">{{ step === 2 ? 'draft' : 'chevron_right' }}</span>{{ $ui(item) }}</li></ul><footer><button class="bz-btn bz-btn--ghost" :disabled="step === 0" @click="step--">{{ $ui('Previous') }}</button><button v-if="step < steps.length - 1" class="bz-btn bz-btn--primary" @click="step++">{{ $ui('Next step') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button v-else class="bz-btn bz-btn--primary" @click="emit('choose-template', selected.id)">{{ $ui('Use this template') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button></footer></article>
     </div>
-    <CompanyBusinessDemo v-if="selected.demoKind" :key="selected.id" :kinds="[selected.demoKind]" embedded />
   </section>
 </template>
 <style scoped>

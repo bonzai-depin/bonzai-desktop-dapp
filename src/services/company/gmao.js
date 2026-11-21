@@ -55,6 +55,18 @@ export const saveBillingLine = (companyId, input) => requireApi().saveBillingLin
 export const reconcileBilling = (companyId, workOrderId) => requireApi().reconcileBilling(companyId, workOrderId);
 export const runAutomation = (companyId, now = Date.now()) => requireApi().runAutomation(companyId, now);
 export const exportWeeklyRegister = (companyId, options = {}) => requireApi().exportWeeklyRegister(companyId, options);
+export const clientView = (companyId, clientId, options = {}) => requireApi().clientView(companyId, clientId, options);
+export const clientLinks = (companyId, clientId) => requireApi().clientLinks(companyId, clientId);
+export const createClientLink = (companyId, clientId, input) => requireApi().createClientLink(companyId, clientId, input);
+export const revokeClientLink = (companyId, linkId, input) => requireApi().revokeClientLink(companyId, linkId, input);
+export const saveClientPortal = (settings) => requireApi().saveClientPortal(settings);
+/** Writes the client view as a workbook: one sheet for the preventive planning, one for the work orders. */
+export async function downloadClientWorkbook(workbook) {
+  const XLSX = await import("xlsx");
+  const book = XLSX.utils.book_new();
+  for (const sheet of workbook.sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name.slice(0, 31));
+  XLSX.writeFile(book, workbook.filename, { compression: true });
+}
 export const exportInventory = (companyId) => requireApi().exportInventory(companyId);
 
 export function onChanged(callback) {

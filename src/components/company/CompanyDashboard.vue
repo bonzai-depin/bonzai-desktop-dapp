@@ -38,7 +38,7 @@
 
 
     <div v-if="charter.demoMode" class="bz-notice bz-notice--warning company-sample-notice" role="status">
-      <span><strong>{{ $ui('Sample team') }}</strong> · {{ $ui('Its activity is scripted and imported files are not analysed.') }}</span>
+      <span><strong>{{ $ui('Sample team') }}</strong> · {{ $ui('Its activity is scripted. Files you import are analysed as in any team.') }}</span>
       <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="leavingSample" @click="leaveSampleMode">{{ $ui('Switch to real work') }}</button>
       <span v-if="sampleError" class="company-sample-notice__error" role="alert">{{ sampleError }}</span>
     </div>
@@ -2395,17 +2395,6 @@ export default {
       return actionDisplayName(value, i18n.state.locale);
     }
 
-    /**
-     * Flip demoMode on the charter at runtime. The store's update()
-     * persists the charter, re-validates, and restarts the heartbeat
-     * with the new (fast or normal) cadence.
-     */
-    async function toggleDemoMode() {
-      const next = JSON.parse(JSON.stringify(props.charter));
-      next.demoMode = !next.demoMode;
-      try { await store.update(next); }
-      catch (err) { alert("Could not toggle demo mode: " + (err.message || err)); }
-    }
     const leavingSample = ref(false), sampleError = ref("");
     /** A sample team becomes a working one; records already created stay for the owner to review. */
     async function leaveSampleMode() {
@@ -2548,7 +2537,7 @@ export default {
       pendingDelete, dismissDelete, confirmDelete,
       downloadDeliverable, copyDeliverable, toggleWorkResult, openWorkResult, openResultTask, humanizeAction,
       exportAuditTrail, auditExportMessage,
-      recordRevenue, recordSpend, copy, toggleDemoMode, leaveSampleMode, leavingSample, sampleError,
+      recordRevenue, recordSpend, copy, leaveSampleMode, leavingSample, sampleError,
       toggleExecution, exportCompany,
       // live execution
       runtime, refreshRuntime,

@@ -1,0 +1,90 @@
+import http from "node:http";
+import * as links from "../db/repos/gmaoClientLinks.js";
+import { exportClientView } from "../db/repos/gmaoClientPortal.js";
+import { clientPortalHtml } from "../../shared/clientPortal.js";
+
+/**
+ * Serves a client its own view through a revocable link. The listener binds to
+ * this computer only: it is reachable from outside solely through the tunnel
+ * or reverse proxy the owner sets up, and it runs only while a link is usable.
+ */
+const HEADERS = {
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+};
+const FILES = { "planning.csv": "planningCsv", "interventions.csv": "workOrdersCsv", "suivi.xlsx": "workbook" };
+const MAX_MISSES = 30, WINDOW = 60000;
+
+async function workbookBytes(file) {
+  const XLSX = await import("xlsx"), book = XLSX.utils.book_new();
+  for (const sheet of file.sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name.slice(0, 31));
+  return XLSX.write(book, { type: "buffer", bookType: "xlsx", compression: true });
+}
+
+export function createClientPortal({ onAccess = () => {}, log = console } = {}) {
+  let server = null, port = null, timer = null, misses = [];
+  const send = (res, status, type, body, extra = {}) => {
+    res.writeHead(status, { ...HEADERS, "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...extra });
+    res.end(body);
+  };
+  // One answer for every refusal: an unknown, expired or revoked link cannot be told apart.
+  const refuse = (res, status = 404) => send(res, status, "text/plain; charset=utf-8", status === 429 ? "Trop de tentatives.\n" : "Lien inconnu ou expiré.\n");
+
+  /** Answers one request. Returns the status, for tests. */
+  async function handle(req, res, now = Date.now()) {
+    try {
+      if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
+      misses = misses.filter((t) => now - t < WINDOW);
+      if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
+      const match = /^\/c\/([A-Za-z0-9_-]{43})(?:\/([a-z.]*))?$/.exec(String(req.url || "").split("?")[0]),
+        link = match ? links.resolve(match[1], now) : null;
+      if (!link || (match[2] && !FILES[match[2]])) { misses.push(now); return refuse(res), 404; }
+      // Relative download links need the trailing slash.
+      if (match[2] === undefined) return send(res, 308, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/` }), 308;
+      const locale = /^\s*en\b/i.test(String(req.headers?.["accept-language"] || "")) ? "en" : "fr",
+        out = exportClientView(link.companyId, link.clientId, { locale });
+      if (!match[2]) {
+        const body = clientPortalHtml(out.view, locale, { downloads: true });
+        if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
+        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body), 200;
+      }
+      const file = out.files[FILES[match[2]]],
+        body = file.sheets ? await workbookBytes(file) : Buffer.from(file.csv, "utf8"),
+        type = file.sheets ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
+      if (req.method === "GET") { links.recordAccess(link, match[2], now); onAccess(link); }
+      return send(res, 200, type, req.method === "HEAD" ? "" : body, { "Content-Disposition": `attachment; filename="${match[2]}"` }), 200;
+    } catch (error) {
+      log.warn?.("[client-portal]", error?.message);
+      if (!res.headersSent) refuse(res);
+      return 404;
+    }
+  }
+  const stop = () => new Promise((done) => {
+    if (!server) return done();
+    const old = server; server = null; port = null;
+    old.close(() => done()); old.closeAllConnections?.();
+  });
+  /** Starts, moves or stops the listener to match the usable links. */
+  async function sync() {
+    const wanted = links.activeCount() > 0 ? links.portalSettings().port : null;
+    if (wanted === port) return status();
+    await stop();
+    if (wanted) {
+      await new Promise((done) => {
+        const next = http.createServer({ requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 8192 }, (req, res) => { handle(req, res); });
+        next.once("error", (error) => { log.warn?.("[client-portal] listen:", error?.message); lastError = error?.code || "ERROR"; done(); });
+        // Loopback only: nothing on the network reaches this port directly.
+        next.listen(wanted, "127.0.0.1", () => { server = next; port = wanted; lastError = null; done(); });
+      });
+    }
+    if (!timer) { timer = setInterval(() => { sync().catch(() => {}); }, 300000); timer.unref?.(); }
+    return status();
+  }
+  let lastError = null;
+  const status = () => ({ listening: !!server, port, address: server ? `http://127.0.0.1:${port}` : null, error: lastError, ...links.portalSettings(), activeLinks: links.activeCount() });
+  return { handle, sync, stop: async () => { clearInterval(timer); timer = null; await stop(); }, status };
+}

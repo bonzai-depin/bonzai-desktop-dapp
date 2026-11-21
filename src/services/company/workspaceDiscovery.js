@@ -2,7 +2,6 @@ import { WORKFLOW_PRESETS } from './workspacePresets.js';
 import { workflowTeamPresets } from './workflowTeams.js';
 import { templatePresentation } from './templateCatalog.js';
 
-const DEMOS = { hvac_gmao: 'hvac', invoice: 'billing', government_grants: 'grants' };
 const INPUTS = {
   hvac_gmao: ['Equipment and sites', 'Service requests'],
   government_grants: ['Application details', 'Supporting documents'],
@@ -42,7 +41,6 @@ export function workspaceDiscovery(catalog = [], locale = 'en') {
       ...templatePresentation(preset, locale),
       catalogInputs: inputs.length ? inputs : ['Your instructions'],
       catalogTools: [...new Set((skill?.requirements?.requiredApis || []).map(api => MEDIA[api] || friendly(api)))],
-      demoKind: DEMOS[preset.id] || null,
       hasInstalledWorkflow: Boolean(skill),
       catalogSetup: skill ? SETUP[skill.id.replace(/-v\d.*$/, '')] || '' : '',
     };

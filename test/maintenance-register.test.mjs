@@ -93,22 +93,21 @@ test("a tracking register is read the same from .xlsx and legacy .xls, without a
     assert.deepEqual(quote.data.register.visitedOn, ["2026-11-12"]);
     assert.deepEqual(quote.data.register.sheetNumbers, ["4101"]);
 
-    // Finished work is history: proposed as an archive that a person validates, never a live order.
+    // Finished work is a closed dossier of the team, with its day, crew and client numbers.
     const [done] = row(5);
-    assert.equal(done.type, "maintenance_document");
-    assert.equal(done.data.occurredOn, "2026-11-06");
-    assert.deepEqual(done.data.references.map((r) => [r.type, r.issuer, r.year]), [
-      ["OI", "ACME", 2026],
-      ["EUREKA", "ACME", 2026],
-    ]);
+    assert.deepEqual(
+      [done.type, done.confidence, done.reason, done.data.kind, done.data.registerStatus, done.data.closedOn],
+      ["work_order", 1, undefined, "corrective", "completed", "2026-11-06"],
+    );
+    assert.deepEqual(done.data.references.map((r) => r.type), ["EUREKA"]);
     assert.deepEqual(done.data.register.technicians, ["DUPONT", "MARTIN"]);
     assert.equal(done.data.register.stage, "done");
     assert.match(done.data.description, /Technicien\(s\) : DUPONT - MARTIN/);
-    normalizeMaintenanceDocument(done.data);
 
-    // Accepted but not invoiced: history plus a real billing task, with the amounts kept.
+    // Done but not invoiced: finished on site, owed to billing, plus a real billing task.
     const billing = row(6);
-    assert.deepEqual(billing.map((a) => a.type), ["maintenance_document", "task"]);
+    assert.deepEqual(billing.map((a) => a.type), ["work_order", "task"]);
+    assert.equal(billing[0].data.registerStatus, "restored");
     assert.match(billing[1].data.title, /^Préparer la facturation — OI_000100004/);
     assert.match(billing[1].data.description, /Service fait : SF_00000001/);
     assert.match(billing[1].data.description, /Coût HT : 1,000\.00 €/);
@@ -124,14 +123,15 @@ test("a tracking register is read the same from .xlsx and legacy .xls, without a
     );
     assert.equal(billing[1].data.role, "BillingController");
 
-    // Already invoiced: nothing left to do.
-    assert.deepEqual(row(7).map((a) => a.type), ["maintenance_document"]);
+    // Already invoiced: closed, and the invoice number travels with the dossier.
+    assert.deepEqual(row(7).map((a) => [a.type, a.data.registerStatus, !!a.data.register.invoiceNumber]), [["work_order", "completed", true]]);
 
-    // Lines that cannot be mapped are held with their reason instead of disappearing.
-    assert.match(row(8)[0].reason, /annulée/);
-    assert.match(row(9)[0].reason, /État non reconnu « SPLIT 12000 BTU »/);
-    assert.match(row(10)[0].reason, /sans état/);
-    for (const n of [8, 9, 10]) assert.ok(row(n)[0].confidence < 0.9);
+    // No line waits on a person to exist: cancelled, unreadable and stateless lines are filed as such.
+    assert.deepEqual([row(8)[0].data.registerStatus, row(8)[0].reason], ["cancelled", undefined]);
+    assert.match(row(9)[0].data.description, /^État non reconnu dans le registre : « SPLIT 12000 BTU »/);
+    assert.match(row(10)[0].data.description, /^Passage consigné sans état/);
+    assert.deepEqual([row(10)[0].data.status, row(10)[0].data.registerStatus], ["triaged", undefined]);
+    for (const n of [8, 9, 10]) assert.equal(row(n)[0].confidence, 1);
     // An invoice with no intervention is not dropped: billing reconciles it.
     assert.deepEqual([row(12)[0].type, row(12)[0].data.title], ["task", "Rapprocher la facture FA000002 — ACME"]);
 
@@ -150,21 +150,24 @@ test("a tracking register is read the same from .xlsx and legacy .xls, without a
       [campaign(3)[0].type, campaign(3)[0].data.role, campaign(3)[0].data.register.invoiceNumber, campaign(3)[0].data.register.amountExclTaxCents],
       ["task", "BillingController", "FA000010", 900000],
     );
-    assert.equal(campaign(4)[0].type, "maintenance_document");
-    assert.match(campaign(4)[0].data.description, /Quantité \(colonne sans titre\) : 7/);
-    assert.equal(campaign(5)[0].type, "task");
-    assert.equal(
-      campaign(5)[0].data.title,
-      "Planifier : Maintenance préventive — NRD 0002 BUREAUX",
+    // A finished building is a closed preventive passage on its visit day.
+    assert.deepEqual(
+      [campaign(4)[0].type, campaign(4)[0].data.kind, campaign(4)[0].data.registerStatus, campaign(4)[0].data.dueOn],
+      ["work_order", "preventive", "completed", "2026-11-05"],
     );
-    assert.deepEqual(campaign(5)[0].data.campaign, { site: "NRD", building: "0002", location: "NRD 0002 BUREAUX" });
+    assert.match(campaign(4)[0].data.description, /Quantité \(colonne sans titre\) : 7/);
+    // A remaining building is preventive work that always has a day: the end of its campaign.
+    assert.deepEqual(
+      [campaign(5)[0].type, campaign(5)[0].data.kind, campaign(5)[0].data.title, campaign(5)[0].data.dueOn, campaign(5)[0].data.registerStatus],
+      ["work_order", "preventive", "Maintenance préventive — NRD 0002 BUREAUX", "2026-12-31", undefined],
+    );
     assert.equal(campaign(5)[0].data.register.units, 83);
     assert.equal(campaign(6)[0].data.site, "SUD");
     assert.equal(campaign(7).length, 0);
 
-    // Every archive proposal satisfies the evidence schema it will be reviewed against.
-    for (const a of actions.filter((a) => a.type === "maintenance_document"))
-      normalizeMaintenanceDocument(a.data);
+    // Every line of a tracking sheet is corrective, every line of a campaign preventive.
+    for (const a of actions.filter((a) => a.type === "work_order" && a.data.register))
+      assert.equal(a.data.kind, a.data.register.sheet === "MAINTENANCE" ? "preventive" : "corrective");
   }
   assert.deepEqual(outcomes[0], outcomes[1]);
 });
@@ -188,14 +191,16 @@ test("an intervention report workbook yields the slip, the follow-up and pointer
   assert.equal(slip.data.visits, undefined);
   normalizeMaintenanceDocument(slip.data);
 
-  // A field finding does not open work by itself: the owner confirms it.
+  // The sheet's own code disagrees with the inventory, so the machine is reconciled by a person;
+  // the action noted in the field is a repair to plan and opens a corrective dossier.
   const sheet = actions.filter((a) => a.sheet === "Groupe");
   assert.deepEqual(sheet.map((a) => a.type), ["equipment", "work_order"]);
   assert.equal(sheet[0].data.serialNumber, "9900001");
   assert.match(sheet[0].reason, /rapprochez/);
   assert.match(sheet[1].data.title, /^Prévoir le remplacement à court terme/);
   assert.match(sheet[1].data.description, /fuites sur le condenseur/);
-  assert.ok(sheet.every((a) => a.confidence < 0.9));
+  assert.deepEqual(sheet.map((a) => a.confidence), [0.8, 1]);
+  assert.deepEqual([sheet[1].data.kind, sheet[1].data.status], ["corrective", "reported"]);
 
   assert.deepEqual(
     [slip.data.register.building, slip.data.register.sheetNumbers, slip.data.register.visitedOn],
@@ -346,7 +351,7 @@ async function runFixture(entry, passed) {
   }
 }
 
-test("an imported register creates received work orders, dispatches them and keeps history for review", () =>
+test("an imported register files every dossier, open or closed, with its sites, machines and invoices", () =>
   runFixture("test/fixtures/company/maintenance-register.js", /Maintenance register import passed/));
 
 test("maintenance hands a dossier to billing or sales and gets every outcome back on the work order", () =>
@@ -354,3 +359,14 @@ test("maintenance hands a dossier to billing or sales and gets every outcome bac
 
 test("a declared register stage is confirmed with its evidence, and status mails leave only under a standing approval", () =>
   runFixture("test/fixtures/company/register-takeover.js", /Register takeover passed/));
+
+test("a client sees only its own preventive planning and work orders, and can export them", () =>
+  runFixture("test/fixtures/company/client-portal.js", /Client portal passed/));
+
+test("a client link opens one client's view on this computer only, expires, and is revoked at once", () =>
+  runFixture("test/fixtures/company/client-links.js", /Client links passed/));
+
+test("a new installation and a new maintenance team hold no built-in data", () =>
+  runFixture("test/fixtures/company/first-run.js", /First run passed/));
+test("a workbook is read at import, tab by tab, and an import can be deleted", () =>
+  runFixture("test/fixtures/company/import-control.js", /Import control passed/));

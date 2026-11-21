@@ -68,7 +68,9 @@ assert.deepEqual(await delivery.sendStatusMails(id), { sent: 0, held: 0 });
 assert.equal(requests.length, 0, "no approval, nothing leaves");
 
 assert.throws(() => ops.saveServiceContract(id, { ...contract, clientId: client.id, settings: { statusMail: { auto: true, sender: "sav@example.test", approvedBy: "R. Martin" } } }), /Confirmez/);
-assert.throws(() => ops.saveServiceContract(id, { ...contract, clientId: client.id, statusMailValidated: true, settings: { statusMail: { auto: true, sender: "sav", approvedBy: "" } } }), /adresse/);
+assert.throws(() => ops.saveServiceContract(id, { ...contract, clientId: client.id, statusMailValidated: true, settings: { statusMail: { auto: true, sender: "sav", approvedBy: "R. Martin" } } }), /adresse/);
+// A channel is only offered with its connector: SMS cannot be approved without the SMS account.
+assert.throws(() => ops.saveServiceContract(id, { ...contract, clientId: client.id, statusMailValidated: true, settings: { statusMail: { auto: true, channels: ["sms"], smsSender: "+33100000000", approvedBy: "R. Martin" } } }), /Twilio/);
 await new Promise((r) => setTimeout(r, 5));
 const approved = ops.saveServiceContract(id, { ...contract, clientId: client.id, statusMailValidated: true, settings: { statusMail: { auto: true, sender: "sav@example.test", approvedBy: "R. Martin" } } });
 const policy = JSON.parse(db.prepare("SELECT settings FROM gmao_service_contracts WHERE id=?").get(approved.id).settings).statusMail;
@@ -97,6 +99,24 @@ const refusing = createDeliveryService({ request: async () => ({ status: 401, he
 gmao.transitionWorkOrder(id, fresh.id, "acknowledged", {});
 assert.deepEqual(await refusing.sendStatusMails(id), { sent: 0, held: 1 });
 assert.deepEqual(await refusing.sendStatusMails(id), { sent: 0, held: 0 });
+
+// The contract chooses which moments are announced and on which channels.
+db.prepare("INSERT INTO connectors(id,company_id,kind,auth_type,account_identifier,status,created_at,updated_at) VALUES('tw',?,'twilio','api_key',?,'active',1,1)").run(id, "AC" + "0".repeat(32));
+ops.saveClient(id, { ...client, phone: "+33600000000" });
+const selective = ops.saveServiceContract(id, { ...approved, clientId: client.id, statusMailValidated: true, settings: { statusMail: { auto: true, channels: ["email", "sms"], events: ["finished"], sender: "sav@example.test", smsSender: "+33100000000", approvedBy: "R. Martin" } } });
+assert.deepEqual(JSON.parse(db.prepare("SELECT settings FROM gmao_service_contracts WHERE id=?").get(selective.id).settings).statusMail.events, ["finished"]);
+const both = [];
+const multi = createDeliveryService({ request: async (spec) => { both.push(spec.url); return { status: 201, headers: { "x-message-id": "m" + both.length }, data: { sid: "SM" + both.length } }; }, printPdf: async () => Buffer.from("") });
+await new Promise((r) => setTimeout(r, 5));
+const chosen = gmao.createWorkOrder(id, { siteId: site.id, title: "Climatisation en panne", clientOiNumber: "OI_000400001" });
+// "Acknowledged" was not chosen: the message is prepared and waits for a person.
+gmao.transitionWorkOrder(id, chosen.id, "triaged", {});
+assert.deepEqual(await multi.sendStatusMails(id), { sent: 0, held: 0 });
+// "Finished" was chosen on both channels: one email and one SMS leave.
+gmao.saveNotification(id, { workOrderId: chosen.id, notificationType: "restored-test", message: "Travaux terminés." });
+assert.deepEqual(await multi.sendStatusMails(id), { sent: 2, held: 0 });
+assert.deepEqual(both.map((u) => (/sendgrid/.test(u) ? "email" : "sms")).sort(), ["email", "sms"]);
+assert.deepEqual(await multi.sendStatusMails(id), { sent: 0, held: 0 });
 
 // A report brought back by the technician is entered from the desk with its file and real times.
 const visit = gmao.createWorkOrder(id, { siteId: site.id, title: "Fuite local technique", clientOiNumber: "OI_000300001" });

@@ -124,5 +124,8 @@ export function workOrderIntakePayload(form) {
     description: form.description,
     requestKey: form.requestKey,
     receivedAt: new Date(form.receivedAt).getTime(),
+    // Preventive or corrective, with the planned day: required for preventive work.
+    type: form.type === "preventive" ? "preventive" : "corrective",
+    preventiveDueAt: form.plannedOn ? new Date(`${form.plannedOn}T12:00:00`).getTime() : undefined,
   };
 }

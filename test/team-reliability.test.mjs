@@ -58,10 +58,12 @@ test("a new operational team opens on its own workspace, not on a workflow studi
   assert.equal(findWorkflowTeam([maintenance, podcast], { skillId: "podcast-studio" }), podcast);
 });
 
-test("sample work is opt-in: a new team analyses the owner's imports unless they ask for a sample", () => {
+test("a team is never created as a sample; one already stored as a sample says so and offers the way out", () => {
   const wizard = fs.readFileSync("src/components/company/CompanyIntakeWizard.vue", "utf8");
-  assert.match(wizard, /const demoMode = ref\(false\);/);
-  assert.doesNotMatch(wizard, /demoMode\.value = true/);
+  assert.doesNotMatch(wizard, /demoMode|sample work/i, "the wizard offers no sample team");
+  const service = fs.readFileSync("src/services/company.service.js", "utf8");
+  assert.doesNotMatch(service, /demoMode: cleanOverrides|demoData/, "creation cannot ask for sample data");
+  assert.doesNotMatch(fs.readFileSync("src/preload.js", "utf8"), /'demo',/, "no demonstration can be started");
   const dashboard = fs.readFileSync("src/components/company/CompanyDashboard.vue", "utf8");
   assert.match(dashboard, /v-if="charter\.demoMode"[^>]*company-sample-notice/, "a sample team says so and offers the way out");
 });

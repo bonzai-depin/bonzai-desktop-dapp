@@ -705,6 +705,12 @@ export async function exportGmaoWeeklyRegister(options = {}) {
   svc.downloadGmaoCsv(result);
   return result;
 }
+export const gmaoClientView = (clientId, options = {}) => (_state.activeId ? svc.gmaoClientView(_state.activeId, clientId, plain(options)) : null);
+export const downloadGmaoClientFile = (file) => (file?.sheets ? svc.downloadGmaoClientWorkbook(plain(file)) : svc.downloadGmaoCsv(file));
+export const gmaoClientLinks = (clientId) => svc.gmaoClientLinks(_state.activeId, clientId);
+export const createGmaoClientLink = (clientId, input) => svc.createGmaoClientLink(_state.activeId, clientId, plain(input));
+export const revokeGmaoClientLink = (linkId, input) => svc.revokeGmaoClientLink(_state.activeId, linkId, plain(input));
+export const saveGmaoClientPortal = (settings) => svc.saveGmaoClientPortal(plain(settings));
 export async function exportGmaoInventory() {
   if (!_state.activeId) return null;
   const result = await svc.exportGmaoInventory(_state.activeId);
@@ -807,6 +813,12 @@ export const companyStore = {
   generateGmaoPreventive,
   evaluateGmaoSla,
   exportGmaoWeeklyRegister,
+  gmaoClientView,
+  downloadGmaoClientFile,
+  gmaoClientLinks,
+  createGmaoClientLink,
+  revokeGmaoClientLink,
+  saveGmaoClientPortal,
   exportGmaoInventory,
   // templates
   formFromTemplate,

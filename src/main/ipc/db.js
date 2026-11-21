@@ -1,3 +1,4 @@
+import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
 import * as companySales from '../db/repos/companySales.js';
@@ -43,6 +44,9 @@ import * as gmaoOps from "../db/repos/gmaoOperations.js";
 import { printLocalPdf } from "../gmao/pdf.js";
 import { createDeliveryService } from "../gmao/delivery.js";
 import * as gmaoRepo from "../db/repos/gmao.js";
+import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
+import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
+import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
 import * as approvalsRepo from "../db/repos/approvals.js";
 import * as distributionRepo from "../db/repos/distribution.js";
@@ -171,7 +175,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     return companyGrants.persist(companyId,'document',{label:input.label || path.basename(file),...context,validUntil:input.validUntil || null,documentType:String(input.documentType || '').trim(),blob_id:blob.id,ext});
   }};
   const tenders = createTenderWorkspace({repo:companyTenders,blobs:blobStore,dialog,audit:auditRepo});
-  const intake = {...companyIntake, importBatch: async (companyId, options={}) => {
+  const intake = {...companyIntake, ingest: async (companyId, input) => readWorkbookNow(companyId, companyIntake.ingest(companyId, input)), importBatch: async (companyId, options={}) => {
     const choice=await dialog.showOpenDialog({title:'Importer les documents',properties: options.folder ? ['openDirectory'] : ['openFile','multiSelections']});
     if(choice.canceled) return null;
     return importBatch(companyId,choice.filePaths,{mode:options.mode,onProgress:()=>broadcast('db:companyIntake:changed',{companyId})});
@@ -536,6 +540,19 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:runAutomation", gmaoMutation(gmaoRepo.runAutomation));
   ipcMain.handle("db:gmao:exportWeeklyRegister", (_e, companyId, options) => gmaoRepo.exportWeeklyRegister(companyId, options));
   ipcMain.handle("db:gmao:exportInventory", (_e, companyId) => gmaoRepo.exportInventory(companyId));
+  ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
+  // Remote client access: a loopback listener that only runs while a link is usable.
+  const clientPortal = createClientPortal({ onAccess: (link) => { broadcast("db:audit:changed", { companyId: link.companyId }); } });
+  clientPortal.sync().catch((error) => console.warn("[client-portal]", error?.message));
+  const portalChange = (operation) => async (_e, companyId, ...args) => {
+    const result = operation(companyId, ...args), portal = await clientPortal.sync();
+    broadcast("db:audit:changed", { companyId });
+    return { ...result, portal };
+  };
+  ipcMain.handle("db:gmao:clientLinks", (_e, companyId, clientId) => ({ links: gmaoClientLinks.listLinks(companyId, clientId), portal: clientPortal.status() }));
+  ipcMain.handle("db:gmao:createClientLink", portalChange((companyId, clientId, input) => gmaoClientLinks.createLink(companyId, clientId, input)));
+  ipcMain.handle("db:gmao:revokeClientLink", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.revokeLink(companyId, linkId, input) })));
+  ipcMain.handle("db:gmao:saveClientPortal", async (_e, settings) => { gmaoClientLinks.savePortalSettings(settings); return clientPortal.sync(); });
 
   // ─── treasury ─────────────────────────────────────────────────────
   ipcMain.handle("db:treasury:getState", (_e, companyId) => treasuryRepo.getState(companyId));

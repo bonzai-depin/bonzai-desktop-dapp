@@ -13,9 +13,6 @@ import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import * as purchasingTeams from "./teamCommunication.js";
 import {
-  STANDARD_MAINTENANCE_PLANS,
-  STANDARD_FRANCHISE_RULES,
-  GMAO_REFERENCE_SITES,
   assertQuoteTransition,
   assertTransition,
   calculateQuote as calculateQuoteDomain,
@@ -124,118 +121,11 @@ export function bootstrap(companyId, input = {}) {
       @clientEmail, @clientPhone, @config, @createdAt, @updatedAt
     )
   `);
-  const insertPlan = db.prepare(`
-    INSERT INTO gmao_maintenance_plans (
-      id, company_id, asset_id, technical_section, equipment_type, name,
-      description, periodicity_months, checklist, evidence_requirements,
-      active, next_due_at, last_generated_at, created_at, updated_at
-    ) VALUES (
-      @id, @companyId, NULL, @technicalSection, @equipmentType, @name,
-      @description, @periodicityMonths, @checklist, @evidenceRequirements,
-      1, @nextDueAt, NULL, @createdAt, @updatedAt
-    )
-  `);
-  const insertRate = db.prepare(`INSERT INTO gmao_rate_rules (
-    id, company_id, label, technical_section, equipment_type, rate_type,
-    amount_cents, coefficient, vat_rate, included, effective_from, effective_until,
-    metadata, created_at, updated_at
-  ) VALUES (?, ?, ?, ?, ?, 'franchise', ?, NULL, ?, 1, ?, NULL, ?, ?, ?)`);
-  db.transaction(() => {
-    insertContract.run(contract);
-    for (const plan of input.demoData === true
-      ? STANDARD_MAINTENANCE_PLANS
-      : []) {
-      insertPlan.run({
-        id: uuid(),
-        companyId,
-        technicalSection: plan.technicalSection,
-        equipmentType: plan.equipmentType,
-        name: plan.name,
-        description:
-          "Gamme contractuelle standard à adapter au patrimoine réel.",
-        periodicityMonths: plan.periodicityMonths,
-        checklist: JSON.stringify(plan.checklist),
-        evidenceRequirements: JSON.stringify([
-          "compte_rendu",
-          "photo_avant",
-          "photo_apres",
-          "mesures",
-          "service_fait",
-        ]),
-        nextDueAt: input.firstPreventiveDueAt ?? addMonths(now, 1),
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-    for (const rule of input.demoData === true
-      ? STANDARD_FRANCHISE_RULES
-      : []) {
-      insertRate.run(
-        uuid(),
-        companyId,
-        rule.label,
-        rule.technicalSection,
-        rule.equipmentType,
-        rule.amountCents,
-        contract.vatRate,
-        now,
-        JSON.stringify({ source: "cahier_parametrage" }),
-        now,
-        now,
-      );
-    }
-    if (input.demoData === true) seedReferenceData(db, companyId, id, now);
-  })();
+  // A new team starts empty: sites, equipment, plans and rates come from what its owner enters or imports.
+  insertContract.run(contract);
   return contractRow(
     db.prepare("SELECT * FROM gmao_contracts WHERE id = ?").get(id),
   );
-}
-
-function seedReferenceData(db, companyId, contractId, now) {
-  const insertSite = db.prepare(`INSERT INTO gmao_sites (
-    id, company_id, contract_id, name, trigram, department, commune, address,
-    kind, scope, exclusions, active, metadata, antenna, reference_organization,
-    g2d_number, created_at, updated_at
-  ) VALUES (?, ?, ?, ?, ?, '972', ?, NULL, 'defense', 'ST1, ST2, ST3', NULL, 1,
-    ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(company_id, trigram) DO UPDATE SET
-    contract_id=excluded.contract_id, antenna=excluded.antenna,
-    reference_organization=excluded.reference_organization, updated_at=excluded.updated_at`);
-  for (const site of GMAO_REFERENCE_SITES) {
-    insertSite.run(
-      uuid(),
-      companyId,
-      contractId,
-      site.name,
-      site.trigram,
-      site.commune,
-      JSON.stringify({ source: "marche_25_004_lot_03" }),
-      site.antenna,
-      site.referenceOrganization,
-      site.g2dNumber || null,
-      now,
-      now,
-    );
-  }
-  const updatePlan =
-    db.prepare(`UPDATE gmao_maintenance_plans SET checklist = ?,
-    evidence_requirements = ?, updated_at = ? WHERE company_id = ? AND technical_section = ?`);
-  for (const plan of STANDARD_MAINTENANCE_PLANS) {
-    updatePlan.run(
-      JSON.stringify(plan.checklist),
-      JSON.stringify([
-        "compte_rendu",
-        "photo_avant",
-        "photo_apres",
-        "mesures",
-        "service_fait",
-        "sticker_campagne",
-      ]),
-      now,
-      companyId,
-      plan.technicalSection,
-    );
-  }
 }
 
 export function snapshot(companyId, now = Date.now()) {
@@ -815,6 +705,12 @@ export function createWorkOrder(companyId, input = {}) {
   validateSchedule(companyId, input.id, input);
   if (!input.siteId) throw new Error("Le site est obligatoire.");
   if (!input.title?.trim()) throw new Error("L'objet de l'OT est obligatoire.");
+  // An intervention is preventive or corrective, nothing else. Preventive work is
+  // planned work: it always carries its day; a repair gets one when it is scheduled.
+  const type = input.type || "corrective";
+  if (!WORK_ORDER_TYPES.includes(type)) throw new Error("Une intervention est préventive ou corrective.");
+  if (type === "preventive" && !(Number(input.preventiveDueAt) > 0) && !(Number(input.scheduledAt) > 0))
+    throw new Error("Une intervention préventive a toujours une date prévue.");
   const contract = bootstrap(companyId);
   const { db } = get();
   const site = db
@@ -873,7 +769,7 @@ export function createWorkOrder(companyId, input = {}) {
     maintenancePlanId: input.maintenancePlanId ?? null,
     issueId: input.issueId ?? null,
     workOrderNumber: number,
-    type: input.type || "corrective",
+    type,
     status: input.status || "reported",
     priority: schedule.priority,
     title: input.title.trim(),
@@ -2179,6 +2075,44 @@ export function updateQuote(companyId, quoteId, input = {}) {
   );
 }
 
+export const WORK_ORDER_TYPES = Object.freeze(["preventive", "corrective"]);
+/**
+ * Places a dossier imported from a register where the register says it already
+ * is: finished, finished and owed to billing, or cancelled, with its invoice when
+ * one is noted. These are declared facts of the past: the event says so, nothing
+ * is sent, and no evidence step is marked as validated.
+ */
+export function recordRegisterHistory(companyId, workOrderId, input = {}) {
+  return get().db.transaction(() => {
+    const { db } = get();
+    const wo = getWorkOrder(companyId, workOrderId);
+    if (!wo) throw new Error("Ordre d'intervention introuvable.");
+    if (wo.source !== "register_import") throw new Error("Seul un dossier importé d’un registre peut reprendre son historique.");
+    if (!["completed", "restored", "cancelled"].includes(input.status)) throw new Error("État repris invalide.");
+    const at = Number(input.closedAt) > 0 ? Math.min(Number(input.closedAt), Date.now()) : wo.receivedAt || wo.reportedAt;
+    if (["reported", "triaged"].includes(wo.status)) {
+      const fields = { status: input.status, receipt_confirmed_at: wo.receiptConfirmedAt || wo.receivedAt || at };
+      if (input.status !== "cancelled") Object.assign(fields, { restored_at: at, intervention_started_at: wo.interventionStartedAt || at });
+      if (input.status === "completed") Object.assign(fields, { completed_at: at, closure_status: "closed", billing_status: "not_billable" });
+      if (input.status === "restored") Object.assign(fields, { closure_status: "to_close", billing_status: "ready_to_invoice" });
+      updateById("gmao_work_orders", workOrderId, fields, Date.now());
+      recordEvent(companyId, workOrderId, { eventType: "history_imported", fromStatus: wo.status, toStatus: input.status, actorRole: "Owner", note: input.note || null, evidence: { declared: true, status: input.status, stage: input.stage || null }, happenedAt: at });
+    }
+    const invoice = input.invoice;
+    if (invoice?.number && !db.prepare("SELECT 1 FROM gmao_invoices WHERE company_id=? AND invoice_number=?").get(companyId, invoice.number)) {
+      const subtotal = Number.isSafeInteger(invoice.subtotalCents) ? invoice.subtotalCents : 0,
+        vat = Number.isSafeInteger(invoice.vatCents) ? invoice.vatCents : 0,
+        total = Number.isSafeInteger(invoice.totalCents) ? invoice.totalCents : subtotal + vat,
+        issued = Number(invoice.issuedAt) > 0 ? Number(invoice.issuedAt) : at;
+      db.prepare(
+        `INSERT INTO gmao_invoices (id, company_id, work_order_id, invoice_number, status, subtotal_cents, vat_rate, vat_cents, total_cents, issued_at, sent_at, notes, planning_export_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?, 'not_required', ?, ?)`,
+      ).run(uuid(), companyId, workOrderId, invoice.number, subtotal, subtotal ? Math.round((vat / subtotal) * 1000) / 10 : 0, vat, total, issued, issued, "Facture reprise du registre de suivi : montants déclarés, document à joindre.", Date.now(), Date.now());
+      if (input.status !== "cancelled") updateById("gmao_work_orders", workOrderId, { billing_status: "invoice_sent" }, Date.now());
+    }
+    return getWorkOrder(companyId, workOrderId);
+  })();
+}
 /**
  * Records, from the desk, the report a technician brought back: the file is
  * kept in the dossier and the visit is entered with its real arrival and

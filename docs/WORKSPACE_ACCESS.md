@@ -1,14 +1,12 @@
-# Company workspace activation and business rehearsals
+# Company workspace activation
 
 The company workspace is a separate perpetual entitlement covering every local team. Personal inference, creation and records export remain available without it. The displayed standard unlock price is **1 ETH**. The clearly disclosed current test charge is **1 USDC by wallet or USD 1 by card**. It is not the protocol's existing unlock contract and grants no minting rights.
 
-## Client demonstration
+## No built-in data
 
-1. Restart Desktop after building main/preload. Open Company.
-2. In **Try a business workflow**, choose Maintenance intervention, Invoice to payment, or Grant application to settlement. The same controls appear in every team's Getting Started section.
-3. Each run creates a **separate paused DEMO team**, using actual SQLite repositories and business validation. It saves success/failure and step evidence. **Open demo records** navigates to that team; no client records are edited.
-4. Maintenance records scheduling, technician arrival, completed work, acceptance and billing handoff. Billing produces a real PDF and checks partial then final payment. Grants prepare reusable documents and record a sample submission, award, bank reconciliation and settlement.
-5. All external evidence is explicitly simulated. No emails, SMS, portal submissions or money movements occur. These are deterministic business rehearsals, **not tests of autonomous LLM decisions or live provider availability**. Real sends still require configured connectors, recipients and approval.
+A new installation holds no team and no business record. A team is created by its owner and starts empty: clients, sites, equipment, plans, rates, invoices and dossiers come from what the owner enters or imports. Teams cannot be created as sample teams, and demonstrations cannot be started. The catalogue's guided examples are static text and save nothing.
+
+Data already on the computer is kept and used as it is. A team stored as a sample team before this change keeps its banner and simulated external actions until its owner chooses **Switch to real work**.
 
 ## Activation deployment
 
@@ -28,16 +26,14 @@ The issuer signs a receipt bound to a random local workspace ID. Desktop verifie
 
 ## Validation
 
-`node --test test/workspace-license.test.mjs test/business-demo.test.mjs test/company-billing.test.mjs test/company-grants-db.test.mjs test/gmao-operations.test.mjs test/grant-preparation.test.mjs`
+`node --test test/workspace-license.test.mjs test/maintenance-register.test.mjs test/company-billing.test.mjs test/company-grants-db.test.mjs test/gmao-operations.test.mjs test/grant-preparation.test.mjs`
 
-The business demo test uses an isolated production-schema SQLite database and valid PDF bytes. Desktop renders invoice HTML using the existing Chromium PDF service. Live Stripe/USDC settlement, real grant portals, bank transactions and message delivery require separately configured integration checks; simulated evidence must never be presented as those checks.
+`test/fixtures/company/first-run.js` checks that the schema ships without a row and that a new maintenance team holds only its settings. Desktop renders invoice HTML using the existing Chromium PDF service. Live Stripe/USDC settlement, real grant portals, bank transactions and message delivery require separately configured integration checks.
 
 ## Temporary access
 
 Payment enforcement is currently disabled by default. Unlicensed users still see the workspace introduction; its temporary Skip button opens existing teams and permits new team creation without checkout. Skipping lasts for the mounted workspace session; no paid receipt is created. All company writes, connectors and background execution remain available without a receipt. Set `BONZAI_WORKSPACE_PAYMENT_REQUIRED=1` in the main-process environment and restart to restore payment enforcement. Existing signed licenses are preserved; temporary access never creates a paid receipt.
 
-## Guided rehearsals
+## Rehearsals from earlier versions
 
-Getting started contains maintenance, billing and grants walkthroughs with step explanations and local saved evidence. Rehearsal charters are excluded from operating team lists and runtime discovery; their records can be inspected during the current session and are cleared at the next app launch. There is no demo-history list. They run real repository transitions and PDF creation, with explicitly simulated external evidence. They do not certify autonomous model execution or live portal, messaging or banking integrations.
-
-Open demo workspace selects a rehearsal without adding it to operating teams. Its normal business views remain available, alongside a demo banner and a return action. View demo deliverables opens locally saved step reports and the generated billing PDF. Opening older rehearsals fills their deliverables once without duplicating them.
+A rehearsal team created by an earlier version is removed at the next launch, as before (`clearBusinessDemos`). Nothing creates new ones.

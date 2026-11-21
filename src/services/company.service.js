@@ -589,7 +589,8 @@ export const getTemplate = (id) => templates.getTemplate(id);
  * humanRoster) merge into the draft before validation.
  */
 export async function formFromTemplate(templateId, answers, ownerOverrides = {}) {
-  const cleanOverrides = _plain(ownerOverrides);
+  // Teams are created for real work: nothing can ask for a sample team.
+  const { demoMode: _ignored, ...cleanOverrides } = _plain(ownerOverrides) || {};
   const { draft } = templates.applyTemplate(templateId, _plain(answers), cleanOverrides);
   // Merge into a charter cfg the existing factory understands.
   const cfg = {
@@ -612,7 +613,6 @@ export async function formFromTemplate(templateId, answers, ownerOverrides = {})
     reserveFloor: draft.rules?.reserveFloor,
     perHeartbeatSpendCap: draft.rules?.perHeartbeatSpendCap,
     vetoMode: { ..._defaultVetoMap(), ...(draft.rules?.vetoOverrides || {}) },
-    demoMode: cleanOverrides.demoMode === true,
   };
   const company = await formCompany(cfg);
   if (templateId === "hvac_residential") {
@@ -623,7 +623,6 @@ export async function formFromTemplate(templateId, answers, ownerOverrides = {})
       emergencyPhone: answers?.emergencyPhone || null,
       currency: "EUR",
       vatRate: answers?.vatRate ?? 0,
-      demoData: cleanOverrides.demoMode === true,
     });
   }
   return company;
@@ -736,6 +735,12 @@ export const reconcileGmaoBilling = (id, workOrderId) => gmao.reconcileBilling(i
 export const runGmaoAutomation = (id, now) => gmao.runAutomation(id, now);
 export const exportGmaoWeeklyRegister = (id, options) => gmao.exportWeeklyRegister(id, _plain(options));
 export const exportGmaoInventory = (id) => gmao.exportInventory(id);
+export const gmaoClientView = (id, clientId, options) => gmao.clientView(id, clientId, _plain(options));
+export const downloadGmaoClientWorkbook = gmao.downloadClientWorkbook;
+export const gmaoClientLinks = (id, clientId) => gmao.clientLinks(id, clientId);
+export const createGmaoClientLink = (id, clientId, input) => gmao.createClientLink(id, clientId, _plain(input));
+export const revokeGmaoClientLink = (id, linkId, input) => gmao.revokeClientLink(id, linkId, _plain(input));
+export const saveGmaoClientPortal = (settings) => gmao.saveClientPortal(_plain(settings));
 export const downloadGmaoCsv = gmao.downloadCsv;
 export const onGmaoChange = gmao.onChanged;
 

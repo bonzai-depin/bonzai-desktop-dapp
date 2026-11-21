@@ -1,5 +1,5 @@
 /** Conservative header mapping for recurring imports. Unknown layouts use the model. */
-import { maintenanceWorkbookActions } from "./maintenanceRegister.js";
+import { maintenanceWorkbookActions, workbookLayout, roleOfLayout, SHEET_ROLES } from "./maintenanceRegister.js";
 const key = (value) =>
   String(value ?? "")
     .normalize("NFD")
@@ -145,7 +145,36 @@ export function tableIntakeActions(chunk) {
     return null;
   }
   if (!table || typeof table !== "object") return null;
+  // A tab the owner set aside is read as empty; a tab with a stated meaning is read as that.
+  if (table.role === "ignore") return [];
+  if (table.role && table.role !== "auto") return maintenanceWorkbookActions(table) || simpleTableActions(table);
   return simpleTableActions(table) || maintenanceWorkbookActions(table);
+}
+const parse = (chunk) => { try { const t = JSON.parse(chunk); return t && typeof t === "object" && typeof t.table === "string" ? t : null; } catch { return null; } };
+/** The tabs of a workbook: what each was recognised as, and what its owner said it is. */
+export function sheetSummary(chunks = []) {
+  const sheets = new Map();
+  for (const chunk of chunks) {
+    const table = parse(chunk);
+    if (!table) continue;
+    const seen = sheets.get(table.table) || { name: table.table, detected: null, role: "auto", rows: 0 };
+    seen.detected ||= roleOfLayout(workbookLayout(table));
+    if (table.role) seen.role = table.role;
+    seen.rows += (table.rows || []).length;
+    sheets.set(table.table, seen);
+  }
+  return [...sheets.values()];
+}
+/** Writes the owner's meaning of each tab into its chunks, so every later reading agrees. */
+export function stampSheetRoles(chunks = [], roles = {}) {
+  return chunks.map((chunk) => {
+    const table = parse(chunk),
+      role = table && roles[table.table];
+    if (!table || !Object.hasOwn(SHEET_ROLES, role || "")) return chunk;
+    if (role === "auto") delete table.role; else table.role = role;
+    const next = JSON.stringify(table);
+    return next.length > 18000 ? chunk : next;
+  });
 }
 function simpleTableActions(table) {
   if (

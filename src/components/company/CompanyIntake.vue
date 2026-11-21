@@ -9,8 +9,10 @@ import { statusLabels as workStatusLabels } from "../../services/company/gmaoPre
 import { intakeLabel, INTAKE_FIELDS, DETERMINISTIC_FIELDS } from "../../shared/companyIntake.js";
 import {
   importIntakeFile,
+  extractIntakeFile,
   chunkText,
 } from "../../services/company/intakeFiles.js";
+import { sheetSummary } from "../../shared/intakeTables.js";
 import * as connectors from "../../services/company/connectors.js";
 import CompanyProviderConnect from './CompanyProviderConnect.vue';
 const props = defineProps({ companyId: { type: String, required: true } });
@@ -171,20 +173,84 @@ async function select(row) {
     savedRecord.value = null;
   });
 }
+// What a tab of a workbook can be. "auto" keeps what the reader recognised.
+const sheetRoleLabel = (role) =>
+  ({
+    auto: t("Automatic", "Automatique"),
+    corrective: t("Corrective register", "Suivi correctif"),
+    preventive: t("Preventive campaign", "Campagne préventive"),
+    slip: t("Intervention slip", "Bon d’intervention"),
+    equipment: t("Equipment sheet", "Fiche équipement"),
+    inventory: t("Equipment inventory", "Inventaire des équipements"),
+    checklist: t("Maintenance checklist", "Gamme de maintenance"),
+    ignore: t("Do not import", "Ne pas importer"),
+  })[role] || role;
+const SHEET_CHOICES = ["auto", "corrective", "preventive", "slip", "equipment", "inventory", "checklist", "ignore"];
+const detectedLabel = (sheet) => (sheet.detected ? sheetRoleLabel(sheet.detected) : t("not recognised", "non reconnu"));
+const pendingImport = ref(null);
 async function importFiles(event) {
   const files = [...event.target.files];
   event.target.value = "";
+  // A workbook with several tabs, or a tab the reader does not recognise, is shown first so each
+  // tab can be given its meaning. Nothing is saved until the import is confirmed.
+  const books = [];
+  for (const file of files) {
+    if (!/\.(xlsx|xlsm|xls)$/i.test(file.name)) continue;
+    try {
+      const sheets = sheetSummary(await extractIntakeFile(file));
+      if (sheets.length > 1 || sheets.some((x) => !x.detected)) books.push({ file, sheets: sheets.map((x) => ({ ...x, role: "auto" })) });
+    } catch { /* an unreadable workbook is imported as before and reported by the analysis */ }
+  }
+  if (books.length) pendingImport.value = { files, books };
+  else await saveFiles(files);
+}
+async function confirmImport() {
+  const { files, books } = pendingImport.value;
+  pendingImport.value = null;
+  await saveFiles(files, new Map(books.map((b) => [b.file, Object.fromEntries(b.sheets.map((x) => [x.name, x.role]))])));
+}
+async function saveFiles(files, roles = new Map()) {
   await perform(async () => {
-    let duplicates = 0; const failures=[];const batchId=crypto.randomUUID();
+    let duplicates = 0, read = 0; const failures=[];const batchId=crypto.randomUUID();
     for (const f of files) {
-      try { const s = await importIntakeFile(props.companyId, f,{mode:importMode.value,batchId,relativePath:f.webkitRelativePath||f.name}); duplicates += Number(!!s.duplicate);source.value = s; }
+      try { const s = await importIntakeFile(props.companyId, f,{mode:importMode.value,batchId,relativePath:f.webkitRelativePath||f.name,sheets:roles.get(f)}); duplicates += Number(!!s.duplicate);read += Number(!s.duplicate && s.chunkCount > 0 && s.cursor >= s.chunkCount);source.value = s; }
       catch(e){failures.push(f.name+': '+e.message);}
     }
     if(failures.length) error.value=failures.join('\n');
     notice.value = t(
-      `${files.length} file(s) saved locally; ${duplicates} already imported. The team processes them in the background.`,
-      `${files.length} fichier(s) enregistré(s) ; ${duplicates} déjà importé(s). L’équipe les traite en arrière-plan.`,
+      `${files.length} file(s) saved locally; ${duplicates} already imported; ${read} read at once. Other documents are analysed by the team while it runs.`,
+      `${files.length} fichier(s) enregistré(s) ; ${duplicates} déjà importé(s) ; ${read} lu(s) immédiatement. Les autres documents sont analysés par l’équipe lorsqu’elle est en marche.`,
     );
+  });
+}
+const sheetDraft = ref({});
+watch(() => source.value?.id, () => { sheetDraft.value = {}; removal.value = null; });
+const canReread = computed(() => !!source.value?.sheets?.length && !source.value.actions?.some((a) => a.status === "applied"));
+async function reread() {
+  await perform(async () => {
+    source.value = await api().rereadTables(props.companyId, { id: source.value.id, sheets: { ...sheetDraft.value } });
+    sheetDraft.value = {};
+  });
+}
+// Deleting is two steps: the count of what would go is shown before anything is removed.
+const removal = ref(null);
+async function askRemoval() {
+  await perform(async () => {
+    removal.value = { preview: await api().removalPreview(props.companyId, { id: source.value.id }), records: false };
+  });
+}
+async function removeImport() {
+  await perform(async () => {
+    const done = await api().removeSource(props.companyId, { id: source.value.id, records: removal.value.records, confirmed: true });
+    const d = done.deleted, k = done.keptRecords;
+    notice.value = done.records
+      ? t(
+          `Import deleted with ${d.workOrders} work order(s), ${d.tasks} task(s), ${d.equipment} equipment item(s), ${d.sites} site(s). Kept because still in use: ${k.workOrders + k.tasks + k.equipment + k.sites + k.clients}.`,
+          `Import supprimé avec ${d.workOrders} intervention(s), ${d.tasks} tâche(s), ${d.equipment} équipement(s), ${d.sites} site(s). Conservés car encore utilisés : ${k.workOrders + k.tasks + k.equipment + k.sites + k.clients}.`,
+        )
+      : t("Import deleted. The records it created are kept.", "Import supprimé. Les dossiers créés sont conservés.");
+    removal.value = null;
+    source.value = null;
   });
 }
 async function importText() {
@@ -357,6 +423,21 @@ onUnmounted(() => {
     </header>
     <p v-if="error" class="intake-error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
+    <section v-if="pendingImport" class="intake-card intake-sheets" role="dialog" :aria-label="t('Workbook tabs', 'Onglets du classeur')">
+      <h3>{{ t("What does each tab contain?", "Que contient chaque onglet ?") }}</h3>
+      <p>{{ t("Leave a tab on Automatic to keep what was recognised.", "Laissez Automatique pour garder ce qui a été reconnu.") }}</p>
+      <div v-for="book in pendingImport.books" :key="book.file.name">
+        <strong>{{ book.file.name }}</strong>
+        <label v-for="sheet in book.sheets" :key="sheet.name" class="intake-sheet">
+          <span>{{ sheet.name }} <small>· {{ sheet.rows }} {{ t("rows", "lignes") }} · {{ detectedLabel(sheet) }}</small></span>
+          <select v-model="sheet.role"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
+        </label>
+      </div>
+      <div class="intake-buttons">
+        <button class="bz-btn bz-btn--primary" :disabled="busy" @click="confirmImport">{{ t("Import", "Importer") }}</button>
+        <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="pendingImport = null">{{ t("Cancel", "Annuler") }}</button>
+      </div>
+    </section>
     <details v-if="state.batches?.length" class="intake-card"><summary>{{t('Import batches','Lots d’import')}}</summary><section v-for="batch in state.batches" :key="batch.id"><strong>{{batch.items.filter(i=>i.status==='saved').length}} {{t('saved','enregistrés')}} · {{batch.items.filter(i=>i.status==='duplicate').length}} {{t('duplicates','doublons')}} · {{batch.items.filter(i=>i.status==='failed').length}} {{t('failed','échecs')}}</strong><p v-if="batch.error">{{batch.error}}</p><ul><li v-for="(item,index) in batch.items" :key="index">{{item.name}} · {{item.error || ({saved:t('Saved','Enregistré'),duplicate:t('Already imported','Déjà importé'),pending:t('Pending','En attente'),skipped:t('Skipped','Ignoré')})[item.status]}}</li></ul></section></details>
     <section v-if="mail" class="intake-card">
       <header class="intake-head">
@@ -538,6 +619,35 @@ onUnmounted(() => {
         <p v-if="source.error" class="intake-error">
           {{ operationError(source.error, i18n.state.locale) }}
         </p>
+        <section v-if="source.sheets?.length" class="intake-sheets">
+          <h4>{{ t("Tabs", "Onglets") }}</h4>
+          <label v-for="sheet in source.sheets" :key="sheet.name" class="intake-sheet">
+            <span>{{ sheet.name }} <small>· {{ sheet.rows }} {{ t("rows", "lignes") }} · {{ sheet.role === 'auto' ? detectedLabel(sheet) : sheetRoleLabel(sheet.role) }}</small></span>
+            <select v-if="canReread" :value="sheetDraft[sheet.name] ?? sheet.role" @change="sheetDraft[sheet.name] = $event.target.value"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
+          </label>
+          <button v-if="canReread" class="bz-btn" :disabled="busy || !Object.keys(sheetDraft).length" @click="reread">{{ t("Read again with these tabs", "Relire avec ces onglets") }}</button>
+          <p v-else><small>{{ t("This import created records. To read it differently, delete it with its records and import the file again.", "Cet import a créé des dossiers. Pour le lire autrement, supprimez-le avec ses dossiers puis réimportez le fichier.") }}</small></p>
+        </section>
+        <section class="intake-sheets">
+          <button v-if="!removal" class="bz-btn bz-btn--ghost" :disabled="busy || source.status === 'processing'" @click="askRemoval">
+            <span class="material-symbols-outlined" aria-hidden="true">delete</span>{{ t("Delete this import", "Supprimer cet import") }}
+          </button>
+          <template v-else>
+            <h4>{{ t("Delete this import?", "Supprimer cet import ?") }}</h4>
+            <p>{{ t("The file leaves this list with its proposals and archived readings. This cannot be undone.", "Le fichier quitte cette liste avec ses propositions et ses lectures archivées. Cette action est définitive.") }}</p>
+            <label class="intake-sheet intake-sheet--check"><input type="checkbox" v-model="removal.records" />
+              <span>{{ t(
+                `Also delete what it created: ${removal.preview.workOrders} work order(s), ${removal.preview.tasks} task(s), ${removal.preview.equipment} equipment item(s), ${removal.preview.sites} site(s), ${removal.preview.clients} client(s).`,
+                `Supprimer aussi ce qu’il a créé : ${removal.preview.workOrders} intervention(s), ${removal.preview.tasks} tâche(s), ${removal.preview.equipment} équipement(s), ${removal.preview.sites} site(s), ${removal.preview.clients} client(s).`) }}</span></label>
+            <p v-if="removal.preview.shared || removal.preview.financial"><small>{{ t(
+              `Always kept: ${removal.preview.shared} record(s) another import also confirmed, ${removal.preview.financial} invoice or purchasing record(s).`,
+              `Toujours conservés : ${removal.preview.shared} dossier(s) confirmé(s) par un autre import, ${removal.preview.financial} facture(s) ou pièce(s) d’achat.`) }}</small></p>
+            <div class="intake-buttons">
+              <button class="bz-btn bz-btn--destructive" :disabled="busy" @click="removeImport">{{ t("Delete permanently", "Supprimer définitivement") }}</button>
+              <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="removal = null">{{ t("Cancel", "Annuler") }}</button>
+            </div>
+          </template>
+        </section>
         <button
           v-if="source.status === 'review' && source.cursor < source.chunkCount"
           class="bz-btn"
@@ -554,8 +664,8 @@ onUnmounted(() => {
                   "Aucun dossier à créer identifié. L’original reste disponible.",
                 )
               : t(
-                  "Processing continues while you use the rest of BonzAI. Paused teams resume when you press Play.",
-                  "Le traitement continue pendant votre navigation. Une équipe en pause reprend lorsque vous appuyez sur Lecture.",
+                  "This document needs the team's analysis. It is processed while the team runs: press Play if the team is paused.",
+                  "Ce document demande l’analyse de l’équipe. Il est traité lorsque l’équipe est en marche : appuyez sur Lecture si elle est en pause.",
                 )
           }}
         </p>
@@ -938,6 +1048,24 @@ onUnmounted(() => {
 }
 .intake-error {
   color: var(--bz-warning) !important;
+}
+.intake-sheets {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.intake-sheet {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.intake-sheet--check {
+  justify-content: flex-start;
+}
+.intake-sheet small {
+  color: var(--bz-text-muted);
 }
 .intake-mail {
   display: flex;

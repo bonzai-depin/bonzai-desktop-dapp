@@ -8,13 +8,12 @@ async function mount(page, bypass = false) {
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>html,body,#app{height:100%;overflow:hidden}.bz-tab-shell{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}.company-tab{height:calc(100vh - 32px);min-height:calc(100vh - 32px);overflow:auto}body{margin:0;background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}*{box-sizing:border-box}</style><div id="app"></div>');
   await page.evaluate(async bypass => {
-    let progress; window.checkoutCalls = 0; window.selectedTemplate = null;
+    window.checkoutCalls = 0; window.selectedTemplate = null;
     window.electronAPI = { store: { get: async () => [] }, workspace: {
       status: async () => ({ unlocked: bypass, bypassed: bypass, configured: true }),
       checkout: async () => { window.checkoutCalls++; return { id: 'order-test' }; },
       verify: async () => ({ unlocked: true }), restore: async () => ({ unlocked: true }), backup: async () => {},
-      demo: async kind => { const result = { id: 'test-demo', kind, steps: [{ label: 'Prepare invoice', status: 'passed', evidence: { id: 'invoice-demo', status: 'draft' } }, { label: 'Validate and number invoice', status: 'passed', evidence: { id: 'invoice-demo', status: 'validated' } }], status: 'passed' }; progress(result); return result; },
-    }, onWorkspaceDemo: callback => { progress = callback; return () => {}; } };
+    } };
     const { skillService } = await import('/src/services/skill.service.js');
     skillService.initializeSkills = async () => {}; skillService.getAllSkills = () => [
       { id: 'meditation-forge-v1.0.0', name: 'Meditation Forge', inputs: { intention: { label: 'Intention' }, duration: { label: 'Minutes' } }, requirements: { requiredApis: ['llm', 'audio', 'image'] } },
@@ -50,11 +49,6 @@ test('locked users discover concrete workflows before paying; demos, read-only r
     assert.equal(await page.evaluate(() => window.checkoutCalls), 0, 'inspecting unlock options must not create checkout');
     await page.getByRole('searchbox').fill('invoice');
     await page.locator('.discovery-item').filter({ hasText: 'Invoicing' }).click();
-    await page.getByRole('button', { name: 'Try the guided demo', exact: true }).click();
-    await page.getByRole('button', { name: 'Invoice to payment', exact: true }).click();
-    await page.getByText('Workflow checks passed', { exact: false }).waitFor();
-    await page.locator('.demo-layout article footer button').last().click();
-    await page.getByText('validated', { exact: true }).waitFor();
     for (const [width, theme, language] of [[1440, 'dark', 'en'], [1440, 'light', 'fr'], [390, 'dark', 'fr'], [390, 'light', 'fr']]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.evaluate(({ theme, language }) => { document.documentElement.dataset.theme = theme; window.testLocale.setLocale(language); document.querySelector('.workspace-access').scrollTo(0, 0); }, { theme, language });
@@ -64,7 +58,6 @@ test('locked users discover concrete workflows before paying; demos, read-only r
       await page.screenshot({ path: `/tmp/workspace-discovery-${theme}-${width}.png` });
     }
     await page.evaluate(() => window.testLocale.setLocale('en'));
-    await page.getByRole('button', { name: 'Open demo workspace', exact: true }).click();
     await page.getByText('Workspace records').waitFor();
     assert.equal(await page.evaluate(() => window.checkoutCalls), 0);
     await page.locator('.company-tab').evaluate(element => { element.scrollTop = element.scrollHeight; });

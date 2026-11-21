@@ -36,19 +36,6 @@ export const ON_CALL_WINDOWS = Object.freeze([
   { days: [3, 4, 5, 6, 0], startsAt: "13:00", endsAt: "06:30", label: "Mercredi au lundi matin" },
 ]);
 
-export const GMAO_REFERENCE_SITES = Object.freeze([
-  { name: "Fort et Morne Desaix", trigram: "FMD", commune: "Fort-de-France", antenna: "IA1", referenceOrganization: "DICOM" },
-  { name: "Fort Saint-Louis", trigram: "FSL", commune: "Fort-de-France", antenna: "IA1", referenceOrganization: "Base Navale" },
-  { name: "Quartier Gerbault", trigram: "QGE", commune: "Fort-de-France", antenna: "IA1", referenceOrganization: "CSN" },
-  { name: "Parc aux Huiles", trigram: "PAH", commune: "Fort-de-France", antenna: "IA1", referenceOrganization: "Base Navale" },
-  { name: "Pointe des Nègres", trigram: "PDN", commune: "Fort-de-France", antenna: "IA1", referenceOrganization: "Base Navale" },
-  { name: "Pointe des Sables", trigram: "PDS", commune: "Fort-de-France", antenna: "IA2", referenceOrganization: "DANZ" },
-  { name: "CAOME", trigram: "CAOME", commune: "Le François", antenna: "IA2", referenceOrganization: "33ème RIMA" },
-  { name: "Pôle Aéronautique Étatique", trigram: "PAE", commune: "Le Lamentin", antenna: "IA2", referenceOrganization: "EMIA" },
-  { name: "Station Rivière Salée", trigram: "SRS", commune: "Rivière-Salée", antenna: "IA2", referenceOrganization: "DANZ" },
-  { name: "Village Caritan", trigram: "VVF", commune: "Sainte-Anne", antenna: "Logement", referenceOrganization: "IGESA" },
-]);
-
 export const PENALTY_POLICIES = Object.freeze({
   late_document: { rateCents: 5000, unit: "day", label: "Document contractuel en retard" },
   late_visit_notice: { rateCents: 10000, unit: "day", label: "Préavis de visite en retard" },
@@ -57,58 +44,6 @@ export const PENALTY_POLICIES = Object.freeze({
   late_p0_preventive: { rateCents: 50000, unit: "day", label: "Préventif P0 en retard" },
   p0_downtime: { rateCents: 5000, unit: "hour", label: "Indisponibilité P0" },
 });
-
-export const STANDARD_MAINTENANCE_PLANS = Object.freeze([
-  {
-    technicalSection: "ST1", equipmentType: "climatisation",
-    name: "Préventif climatisation et groupes froids", periodicityMonths: 6,
-    checklist: [
-      "Consigner l'installation et sécuriser la zone",
-      "Contrôler températures hydrauliques et frigorifiques, pressions HP/BP et pressostats",
-      "Contrôler circuits hydrauliques, pertes de charge, antigel et approches échangeurs",
-      "Contrôler batteries, condensats, pompes de relevage, courroies et silentblocs",
-      "Contrôler moteurs, compresseurs, ventilateurs, intensités, tensions et isolements",
-      "Nettoyer et détartrer condenseurs et évaporateurs, traiter ou remplacer les filtres",
-      "Contrôler déshydrateurs, voyants liquides, commandes, sécurités et programmation",
-      "Relever les paramètres, analyser les dérives et mettre à jour le livret de climatisation",
-    ],
-  },
-  {
-    technicalSection: "ST2", equipmentType: "ventilation",
-    name: "Préventif ventilation et hottes", periodicityMonths: 6,
-    checklist: [
-      "Contrôler débits, sens de rotation et vibrations",
-      "Contrôler bouches, VMC, gaines, moteurs, centrales d'aspiration et CTA",
-      "Protéger la zone puis vérifier l'étanchéité et ouvrir les trappes de visite",
-      "Dégraisser hottes, gaines, extracteurs, turbines, filtres, murs, sols et caniveaux",
-      "Désinfecter selon les produits et normes applicables puis récupérer les déchets",
-      "Rincer, remonter les filtres et remettre l'installation en état de fonctionnement",
-    ],
-  },
-  {
-    technicalSection: "ST3", equipmentType: "gaz et pression",
-    name: "Préventif gaz, équipements sous pression et compresseurs", periodicityMonths: 12,
-    checklist: [
-      "Vérifier la marche des équipements de sécurité et l'étanchéité globale du réseau gaz",
-      "Contrôler les vannes de sécurité, le détendeur, les organes de coupure et la signalétique",
-      "Nettoyer les filtres et remettre les réseaux GPL en service",
-      "Contrôler production, stockage et distribution d'air comprimé jusqu'aux points de puisage",
-      "Contrôler puissance, commande électrique, cuves, ballons et réservoirs",
-      "Tracer les non-conformités, mesures, photos et directives dans le rapport de visite",
-    ],
-  },
-]);
-
-export const STANDARD_FRANCHISE_RULES = Object.freeze([
-  { technicalSection: "ST1", equipmentType: "groupe froid", label: "Franchise groupes froids", amountCents: 150_000 },
-  { technicalSection: "ST1", equipmentType: "climat", label: "Franchise climatiseurs et déshumidificateurs", amountCents: 50_000 },
-  { technicalSection: "ST1", equipmentType: null, label: "Franchise autres équipements ST1", amountCents: 10_000 },
-  { technicalSection: "ST2", equipmentType: "hotte", label: "Franchise hottes de cuisine", amountCents: 30_000 },
-  { technicalSection: "ST2", equipmentType: "cta", label: "Franchise CTA", amountCents: 30_000 },
-  { technicalSection: "ST2", equipmentType: null, label: "Franchise autres équipements ST2", amountCents: 10_000 },
-  { technicalSection: "ST3", equipmentType: "gaz", label: "Franchise équipements gaz", amountCents: 30_000 },
-  { technicalSection: "ST3", equipmentType: "compresseur", label: "Franchise compresseurs", amountCents: 30_000 },
-]);
 
 const TRANSITIONS = Object.freeze({
   reported: ["triaged", "assigned", "cancelled"],

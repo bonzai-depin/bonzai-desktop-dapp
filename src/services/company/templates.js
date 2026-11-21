@@ -254,9 +254,9 @@ export const TEMPLATES = {
     ],
 
     intakeQuestions: [
-      { id: "metro", label: "Territoire couvert", placeholder: "Martinique", type: "text", required: true },
+      { id: "metro", label: "Territoire couvert", placeholder: "Région, département ou ville", type: "text", required: true },
       { id: "marketNumber", label: "Numéro de marché", placeholder: "Référence du marché", type: "text" },
-      { id: "emergencyPhone", label: "Téléphone d'astreinte", placeholder: "+596 ...", type: "text" },
+      { id: "emergencyPhone", label: "Téléphone d'astreinte", placeholder: "+33 ...", type: "text" },
       { id: "techCount", label: "Nombre de techniciens terrain", type: "number", default: 4 },
       { id: "afterHoursPolicy", label: "Astreinte P0/P1 24/7", type: "toggle", default: true },
     ],

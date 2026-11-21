@@ -6,7 +6,9 @@ import {
   modelIntakeAction,
   groundedIntakeAction,
 } from "../../../shared/companyIntake.js";
-import { tableIntakeActions } from "../../../shared/intakeTables.js";
+import { tableIntakeActions, sheetSummary, stampSheetRoles } from "../../../shared/intakeTables.js";
+import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
+import * as issues from "./issues.js";
 import {
   applyIntakeRecord,
   intakeContext,
@@ -98,6 +100,7 @@ export function readSource(id, { id: key }) {
     blobId: r.data.blobId,
     ext: r.data.ext,
     text: r.data.chunks.join("\n\n"),
+    sheets: sheetSummary(r.data.chunks),
     actions: actions(id, key),
     untrusted: true,
   };
@@ -120,6 +123,23 @@ function analysisText(id, data, cursor) {
   if (!data.metadata?.parentId) return chunk;
   const parent = read(id, data.metadata.parentId);
   return `Related email (untrusted business evidence):\n${parent.data.chunks.join("\n").slice(0, 6000)}\n\nAttachment:\n${chunk}`;
+}
+/** The owner's meaning of each tab: only known meanings, bounded. */
+function sheetRoles(value) {
+  const roles = {};
+  for (const [name, role] of Object.entries(value && typeof value === "object" ? value : {}).slice(0, 200))
+    if (Object.hasOwn(SHEET_ROLES, role)) roles[String(name).slice(0, 250)] = role;
+  return roles;
+}
+function assertChunks(chunks) {
+  if (
+    !Array.isArray(chunks) ||
+    !chunks.length ||
+    chunks.length > 2000 ||
+    chunks.some((c) => typeof c !== "string" || c.length > 18000) ||
+    chunks.join("").length > 8000000
+  )
+    throw new Error("Extracted text exceeds intake limits. Split the file.");
 }
 export const ingest = transaction((id, input = {}) => {
   company(id);
@@ -164,6 +184,7 @@ export const ingest = transaction((id, input = {}) => {
     sender: String(input.sender || "").slice(0, 300),
     messageId: String(input.messageId || "").slice(0, 300),
     connectorId: input.connectorId || null,
+    sheets: sheetRoles(input.sheets),
     parentId: input.parentId || null,
     attachmentNames: (Array.isArray(input.attachmentNames)
       ? input.attachmentNames
@@ -182,7 +203,7 @@ export const ingest = transaction((id, input = {}) => {
       fingerprint,
       name,
       JSON.stringify({
-        chunks,
+        chunks: stampSheetRoles(chunks, metadata.sheets),
         extracted: input.needsExtraction !== true,
         blobId: input.blobId || null,
         ext: input.ext || null,
@@ -266,27 +287,37 @@ export const extracted = transaction((id, input) => {
   const s = assertLease(id, input);
   if (s.data.extracted !== false || s.cursor !== 0)
     throw new Error("Source text is already saved.");
-  if (
-    !Array.isArray(input.chunks) ||
-    !input.chunks.length ||
-    input.chunks.length > 2000 ||
-    input.chunks.some((c) => typeof c !== "string" || c.length > 18000) ||
-    input.chunks.join("").length > 8000000
-  )
-    throw new Error("Extracted text exceeds intake limits. Split the file.");
+  assertChunks(input.chunks);
   db()
     .prepare(
       "UPDATE company_intake_sources SET data=?,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?",
     )
     .run(
-      JSON.stringify({ ...s.data, chunks: input.chunks, extracted: true }),
+      JSON.stringify({ ...s.data, chunks: stampSheetRoles(input.chunks, s.data.metadata?.sheets), extracted: true }),
       Date.now(),
       s.id,
     );
   return { ok: true };
 });
+const REMOVABLE = { work_order: "gmao_work_orders", task: "issues", equipment: "gmao_assets", site: "gmao_sites", client: "gmao_clients" };
+const top = () => Object.fromEntries(Object.entries(REMOVABLE).map(([type, table]) => [type, db().prepare(`SELECT COALESCE(MAX(rowid),0) n FROM ${table}`).get().n]));
+/** Remembers on the import which records it brought into being, so deleting it can undo exactly that. */
+function remember(id, s, before) {
+  const row = db().prepare("SELECT data FROM company_intake_sources WHERE id=?").get(s.id),
+    data = JSON.parse(row.data),
+    created = data.created || {};
+  let changed = false;
+  for (const [type, table] of Object.entries(REMOVABLE)) {
+    const ids = db().prepare(`SELECT id FROM ${table} WHERE company_id=? AND rowid>?`).all(id, before[type]).map((r) => r.id);
+    if (!ids.length) continue;
+    created[type] = [...new Set([...(created[type] || []), ...ids])];
+    changed = true;
+  }
+  if (changed) db().prepare("UPDATE company_intake_sources SET data=? WHERE id=?").run(JSON.stringify({ ...data, created }), s.id);
+}
 function apply(id, a, s, reviewed = false) {
   try {
+    const before = top();
     const result = db().transaction(() =>
       applyIntakeRecord(
         id,
@@ -300,6 +331,7 @@ function apply(id, a, s, reviewed = false) {
         "UPDATE company_intake_actions SET status='applied',result=?,error=NULL,revision=revision+1 WHERE id=?",
       )
       .run(JSON.stringify(result), a.id);
+    remember(id, s, before);
     event(id, s.id, "applied", s.name, {
       intakeActionId: a.id,
       recordType: a.data.type,
@@ -323,8 +355,8 @@ function summarize(id, s) {
     )
     .run(pending ? "review" : "completed", Date.now(), s.id);
 }
-export const finish = transaction((id, input) => {
-  const s = assertLease(id, input);
+export const finish = transaction((id, input) => finishChunk(id, assertLease(id, input), input));
+function finishChunk(id, s, input) {
   if (s.data.extracted === false)
     throw new Error("Read the file before analysis.");
   if (!Array.isArray(input.actions) || input.actions.length > 80)
@@ -354,7 +386,7 @@ export const finish = transaction((id, input) => {
         key = randomUUID();
       const supported =
         data.evidence.trim().length >= 8 && text.includes(data.evidence);
-      const error = s.data.metadata?.mode === 'historical' && !['maintenance_document','site','client','equipment'].includes(data.type)
+      const error = s.data.metadata?.mode === 'historical' && !pastOnly(data)
         ? 'Une archive ne peut pas déclencher une opération courante.' : !supported
         ? "Extracted evidence does not match the source."
         : mapped
@@ -373,16 +405,160 @@ export const finish = transaction((id, input) => {
           error,
           Date.now(),
         );
-      if (!error && data.confidence >= 0.9 && !['maintenance_document','inventory_import','plan_import'].includes(data.type) && s.data.metadata?.mode !== 'historical') apply(id, { id: key, data }, s);
+      if (!error && data.confidence >= 0.9 && !waitsForReview(data) && (s.data.metadata?.mode !== 'historical' || (data.type === 'work_order' && pastOnly(data)))) apply(id, { id: key, data }, s, NEEDS_REVIEW.includes(data.type));
     });
   db()
     .prepare(
       "UPDATE company_intake_sources SET cursor=cursor+1,status='queued',lease=NULL,lease_until=NULL,attempts=0,error=NULL,next_at=0,updated_at=? WHERE id=?",
     )
     .run(Date.now(), s.id);
+  // Once the whole file is read, rows that waited on another sheet of it (a checklist on its
+  // machines, a line on its site) are tried again in dependency order.
+  if (s.cursor + 1 >= (s.data.chunks?.length || 0)) retryCertain(id, s, true);
   summarize(id, s);
   return readSource(id, { id: s.id });
+}
+const busy = (s) => s.status === "processing" && s.lease_until > Date.now();
+/**
+ * Reads the recognised tabs of a workbook at once. This is deterministic and local, so it does not
+ * wait for the team's next cycle and works on a paused team. It stops at the first tab that needs
+ * the model, which stays queued for the team.
+ */
+export const readTables = transaction((id, { id: key }) => {
+  let s = read(id, key);
+  if (busy(s) || s.data.extracted === false) return readSource(id, { id: key });
+  let done = 0;
+  while (s.cursor < s.data.chunks.length && done < 2000) {
+    if (!tableIntakeActions(s.data.chunks[s.cursor])) break;
+    finishChunk(id, s, { actions: [] });
+    s = read(id, key);
+    done++;
+  }
+  if (done) event(id, key, "read", s.name, { chunks: done });
+  return { ...readSource(id, { id: key }), read: done };
 });
+/** Saves a workbook's tabs read by the application itself (no lease, no model) and reads them. */
+export const saveWorkbook = transaction((id, { id: key, chunks }) => {
+  const s = read(id, key);
+  if (busy(s)) throw new Error("Analysis is running.");
+  if (s.data.extracted !== false || s.cursor !== 0) return readSource(id, { id: key });
+  assertChunks(chunks);
+  db()
+    .prepare("UPDATE company_intake_sources SET data=?,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?")
+    .run(JSON.stringify({ ...s.data, chunks: stampSheetRoles(chunks, s.data.metadata?.sheets), extracted: true }), Date.now(), key);
+  return readTables(id, { id: key });
+});
+/** Reads a workbook again with the meaning the owner gives each tab. Refused once it created records. */
+export const rereadTables = transaction((id, { id: key, sheets }) => {
+  const s = read(id, key);
+  if (busy(s)) throw new Error("Analysis is running.");
+  if (s.data.extracted === false) throw new Error("Read the file before analysis.");
+  if (actions(id, key).some((a) => a.status === "applied"))
+    throw new Error("This import already created records. Delete the import with its records, then import the file again.");
+  const roles = { ...(s.data.metadata?.sheets || {}), ...sheetRoles(sheets) };
+  db().prepare("DELETE FROM company_intake_actions WHERE company_id=? AND source_id=?").run(id, key);
+  db()
+    .prepare("UPDATE company_intake_sources SET data=?,cursor=0,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?")
+    .run(JSON.stringify({ ...s.data, chunks: stampSheetRoles(s.data.chunks, roles), metadata: { ...s.data.metadata, sheets: roles } }), Date.now(), key);
+  return readTables(id, { id: key });
+});
+/** Records this import created and no other import touched. Matched, older records are never listed. */
+function createdBy(id, s) {
+  const others = new Set();
+  for (const r of db().prepare("SELECT result FROM company_intake_actions WHERE company_id=? AND source_id<>? AND result IS NOT NULL").all(id, s.id))
+    for (const x of [].concat(JSON.parse(r.result) || [])) if (x?.id) others.add(x.id);
+  for (const r of db().prepare("SELECT data FROM company_intake_sources WHERE company_id=? AND id<>?").all(id, s.id))
+    for (const ids of Object.values(JSON.parse(r.data).created || {})) for (const x of ids) others.add(x);
+  const out = { work_order: [], task: [], equipment: [], site: [], client: [] };
+  for (const [type, table] of Object.entries(REMOVABLE))
+    for (const rid of s.data.created?.[type] || [])
+      if (!others.has(rid) && db().prepare(`SELECT 1 FROM ${table} WHERE company_id=? AND id=?`).get(id, rid)) out[type].push(rid);
+  return out;
+}
+const kept = ["invoice", "grant", "sales", "proforma", "part"];
+function removal(id, key) {
+  const s = read(id, key), list = actions(id, key), created = createdBy(id, s);
+  return {
+    s,
+    created,
+    preview: {
+      id: key,
+      name: s.name,
+      proposals: list.length,
+      applied: list.filter((a) => a.status === "applied").length,
+      documents: db().prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND source_id=?").get(id, key).n,
+      workOrders: created.work_order.length,
+      tasks: created.task.length,
+      equipment: created.equipment.length,
+      sites: created.site.length,
+      clients: created.client.length,
+      // Created here but confirmed by another import since: they stay.
+      shared: Object.values(s.data.created || {}).flat().length - Object.values(created).flat().length,
+      // Money records are never removed with an import: they are cancelled where they live.
+      financial: list.flatMap((a) => [].concat(a.result || [])).filter((x) => kept.includes(x?.type)).length,
+    },
+  };
+}
+export function removalPreview(id, { id: key }) {
+  return removal(id, key).preview;
+}
+/**
+ * Deletes an import. With `records`, also deletes what it created and nothing else: a record another
+ * import or later work depends on is kept and counted. Destructive, so the owner confirms it.
+ */
+export const removeSource = transaction((id, { id: key, records = false, confirmed = false }) => {
+  if (confirmed !== true) throw new Error("Deleting an import must be confirmed.");
+  const { s, created, preview } = removal(id, key);
+  if (busy(s)) throw new Error("Analysis is running.");
+  const deleted = { workOrders: 0, tasks: 0, equipment: 0, sites: 0, clients: 0, documents: 0 };
+  const attempt = (fn) => { try { db().transaction(fn)(); return true; } catch { return false; } };
+  const n = (sql, ...args) => db().prepare(sql).get(id, ...args).n;
+  db().prepare("DELETE FROM company_intake_actions WHERE company_id=? AND source_id=?").run(id, key);
+  if (records) {
+    for (const t of created.task) if (attempt(() => issues.remove(id, t))) deleted.tasks++;
+    for (const w of created.work_order)
+      if (attempt(() => {
+        // Its register line and its reference numbers only index this dossier. Anything else filed on
+        // it (a report, a document from another source) still holds it back.
+        db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND work_order_id=? AND (source_id=? OR kind IN ('reference','register'))").run(id, w, key);
+        db().prepare("DELETE FROM gmao_work_orders WHERE company_id=? AND id=?").run(id, w);
+      })) deleted.workOrders++;
+    // Deleting a site or a machine cascades, so each goes only when nothing is left under it.
+    for (const a of created.equipment)
+      if (!n("SELECT count(*) n FROM gmao_work_orders WHERE company_id=? AND asset_id=?", a) &&
+        attempt(() => db().prepare("DELETE FROM gmao_assets WHERE company_id=? AND id=?").run(id, a))) deleted.equipment++;
+    for (const site of created.site)
+      if (!n("SELECT count(*) n FROM gmao_work_orders WHERE company_id=? AND site_id=?", site) &&
+        !n("SELECT count(*) n FROM gmao_assets WHERE company_id=? AND site_id=?", site) &&
+        attempt(() => {
+          db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND site_id=? AND source_id=?").run(id, site, key);
+          db().prepare("DELETE FROM gmao_sites WHERE company_id=? AND id=?").run(id, site);
+        })) deleted.sites++;
+    for (const c of created.client)
+      if (!n("SELECT count(*) n FROM gmao_sites WHERE company_id=? AND client_id=?", c) &&
+        attempt(() => db().prepare("DELETE FROM gmao_clients WHERE company_id=? AND id=?").run(id, c))) deleted.clients++;
+  }
+  // Archived documents exist only as evidence of this file; they cannot outlive it.
+  deleted.documents = db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND source_id=?").run(id, key).changes;
+  db().prepare("DELETE FROM company_intake_sources WHERE company_id=? AND id=?").run(id, key);
+  audit.append(id, { kind: "intake", action: "intake.remove", status: "deleted", note: s.name, sourceId: key, records: !!records, deleted });
+  return { ok: true, name: s.name, records: !!records, deleted, keptRecords: records ? {
+    workOrders: preview.workOrders - deleted.workOrders, tasks: preview.tasks - deleted.tasks, equipment: preview.equipment - deleted.equipment,
+    sites: preview.sites - deleted.sites, clients: preview.clients - deleted.clients, financial: preview.financial } : null };
+});
+/** `readerOnly`: the automatic pass never retries what a model proposed; that stays a person's decision. */
+function retryCertain(id, s, readerOnly = false) {
+  let retried = 0;
+  const last = (a) => Number(a.data.type === 'plan_import');
+  for (const a of actions(id, s.id).sort((x, y) => last(x) - last(y))) {
+    if (a.status !== 'review' || !a.error || a.data.reason || a.data.confidence < 0.9) continue;
+    if (waitsForReview(a.data) || (readerOnly && !fromReader(a.data))) continue;
+    if (s.data.metadata?.mode === 'historical' && !(a.data.type === 'work_order' && pastOnly(a.data))) continue;
+    apply(id, a, s, NEEDS_REVIEW.includes(a.data.type));
+    if (db().prepare("SELECT status FROM company_intake_actions WHERE id=?").get(a.id).status === 'applied') retried++;
+  }
+  return retried;
+}
 export const fail = transaction((id, input) => {
   const s = assertLease(id, input, false);
   db()
@@ -426,6 +602,13 @@ export const prepareArchive = transaction((id, {id:key}) => {
   return readSource(id,{id:key});
 });
 const HISTORY_ONLY = ['maintenance_document','site','client','equipment'];
+// Past work stays past: a dossier the register closed or cancelled starts nothing current.
+const pastOnly = (data) => HISTORY_ONLY.includes(data.type) || (data.type === 'work_order' && !!data.data?.registerStatus);
+// Read by fixed rules from the workbook's own columns: applied without waiting for a person.
+const NEEDS_REVIEW = ['maintenance_document', 'inventory_import', 'plan_import'];
+// A model can emit neither a `register` line nor a whole-sheet import, so these come from the workbook reader alone.
+const fromReader = (data) => data.confidence === 1 && (!!data.data?.register || ['inventory_import', 'plan_import'].includes(data.type));
+const waitsForReview = (data) => NEEDS_REVIEW.includes(data.type) && !fromReader(data);
 /**
  * One decision for every proposal of a source that waits with no objection (archives of
  * finished work, reference sheets). Held rows keep their individual review.
@@ -447,7 +630,7 @@ export const reviewBatch = transaction((id, input = {}) => {
     if (input.decision === 'dismiss')
       db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1 WHERE id=?").run(a.id);
     else {
-      if (s.data.metadata?.mode === 'historical' && !HISTORY_ONLY.includes(a.data.type)) continue;
+      if (s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) continue;
       apply(id, a, s, true);
     }
     changed++;
@@ -460,14 +643,7 @@ export const reviewBatch = transaction((id, input = {}) => {
 export const reapply = transaction((id, input = {}) => {
   company(id);
   const s = read(id, input.sourceId);
-  let retried = 0;
-  if (s.data.metadata?.mode !== 'historical')
-    for (const a of actions(id, s.id)) {
-      if (a.status !== 'review' || !a.error || a.data.reason || a.data.confidence < 0.9) continue;
-      if (['maintenance_document', 'inventory_import', 'plan_import'].includes(a.data.type)) continue;
-      apply(id, a, s);
-      if (db().prepare("SELECT status FROM company_intake_actions WHERE id=?").get(a.id).status === 'applied') retried++;
-    }
+  const retried = retryCertain(id, s);
   summarize(id, s);
   const after = readSource(id, { id: s.id });
   event(id, s.id, 'reviewed', s.name, { batch: true, retried });
@@ -493,7 +669,7 @@ export const review = transaction((id, input) => {
   else {
     if (input.confirmed !== true)
       throw new Error("Confirm the extracted fields.");
-    if(s.data.metadata?.mode === 'historical' && !['maintenance_document','site','client','equipment'].includes(a.data.type)) throw new Error('Cette archive ne peut pas créer une opération courante.');
+    if(s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) throw new Error('Cette archive ne peut pas créer une opération courante.');
     const data = sanitizeIntakeAction({
       ...a.data,
       data: input.data || a.data.data,

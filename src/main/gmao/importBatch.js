@@ -1,3 +1,4 @@
+import { readWorkbookNow } from "./readWorkbook.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -96,6 +97,7 @@ export async function importBatch(
         batchId: id,
         relativePath: relative,
       });
+      await readWorkbookNow(companyId, result);
       item.status = result.duplicate ? "duplicate" : "saved";
       item.sourceId = result.id;
     } catch (e) {

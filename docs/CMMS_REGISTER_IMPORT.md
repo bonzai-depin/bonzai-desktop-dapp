@@ -1,10 +1,12 @@
 # GMAO : import des classeurs de suivi et des rapports d’intervention
 
-Référence d’ingénierie. Complète [preuves terrain et reprise d’archives](CMMS_CASEWORK.md). Les classeurs client restent locaux et ne font pas partie des fixtures : `test/fixtures/company/maintenance-workbooks.mjs` en reproduit la structure avec des données inventées.
+Référence d’ingénierie. Complète [preuves terrain et reprise d’archives](CMMS_CASEWORK.md) ; la restitution au client est décrite dans [vue client](CMMS_CLIENT_VIEW.md). Les classeurs client restent locaux et ne font pas partie des fixtures : `test/fixtures/company/maintenance-workbooks.mjs` en reproduit la structure avec des données inventées.
 
 ## Principe
 
-Un classeur `.xls`, `.xlsx` ou `.xlsm` déposé dans **Réception documentaire** est lu sur l’appareil, sans modèle et sans envoi. Chaque ligne renseignée a exactement une issue : enregistrée, proposée à la validation, retenue avec son motif, ou reconnue vide (total de colonne, résidu de formule). Un registre dit ce qui a été saisi, pas ce qui est prouvé : devis, bon de commande, service fait, facture et montants sont structurés comme **déclarés**, jamais inscrits comme preuves ni comme clôture.
+Un classeur `.xls`, `.xlsx` ou `.xlsm` déposé dans **Réception documentaire** est lu sur l’appareil, sans modèle et sans envoi. Chaque ligne renseignée a exactement une issue : enregistrée, retenue avec son motif, ou reconnue vide (total de colonne, résidu de formule). Un classeur de suivi reprend l’historique et l’en-cours d’une entreprise : chaque ligne localisée devient une intervention, **préventive** ou **corrective**, et ce qui manque pour la porter est créé — client, site, bâtiment, local, équipement, facture. Ce que le registre dit sans le prouver (devis, bon de commande, service fait, montants) reste structuré comme **déclaré**.
+
+Une équipe en démonstration reçoit les fichiers comme les autres : seule la relève des boîtes mail est suspendue.
 
 Les cellules de date Excel sont converties en `AAAA-MM-JJ` avant lecture. Le format court par défaut d’Excel s’affiche selon la langue du lecteur (`11/10/26`) et ne se distingue pas d’une date saisie en texte au format jour/mois.
 
@@ -13,13 +15,23 @@ Les cellules de date Excel sont converties en `AAAA-MM-JJ` avant lecture. Le for
 | Feuille | Reconnue par | Résultat |
 | --- | --- | --- |
 | Registre de suivi | colonnes localisation, demande, et état ou intervention | une issue par ligne, voir ci-dessous |
-| Registre de campagne préventive | localisation, technicien, état, sans colonne demande | bâtiment terminé : archive à valider ; bâtiment restant : tâche « Planifier » ; facture contractuelle : tâche de rapprochement pour la facturation |
-| Bon d’intervention | formulaire avec `BON N°` et `INTERVENTIONS` | une archive à valider, référence `BON` typée par émetteur et année |
-| Fiche équipement | formulaire avec `Référence` et `OBSERVATION(S) AVANT PRISE EN CHARGE` | équipement et action à mener retenus pour confirmation |
-| Inventaire | `Identification Bâtiment` | une proposition `inventory_import` : à la validation, l’import d’équipements s’exécute sur la feuille |
-| Gamme | matrice de fréquences | une proposition `plan_import` : à la validation, la gamme est affectée aux équipements du bâtiment du bon du même classeur, première échéance = date du bon + périodicité |
+| Registre de campagne préventive | localisation, technicien, état, sans colonne demande | une intervention **préventive** par bâtiment, toujours datée : le jour du passage, sinon la fin du semestre de la campagne ; bâtiment restant : tâche « Planifier » ; facture contractuelle : tâche de rapprochement pour la facturation |
+| Bon d’intervention | formulaire avec `BON N°` et `INTERVENTIONS` | le passage est archivé, référence `BON` typée par émetteur et année |
+| Fiche équipement | formulaire avec `Référence` et `OBSERVATION(S) AVANT PRISE EN CHARGE` | l’action à mener devient une intervention **corrective** sans date ; l’équipement reste à confirmer quand son code ne se retrouve pas dans l’inventaire |
+| Inventaire | `Identification Bâtiment` | les équipements sont importés ; un site nommé et inconnu est créé |
+| Gamme | matrice de fréquences | la gamme est affectée, après l’inventaire, aux équipements du bâtiment du bon du même classeur ; première échéance = date du bon + périodicité |
 
 Toute autre feuille conserve la lecture existante (colonnes simples, sinon modèle local).
+
+## Lecture immédiate et sens des onglets
+
+Un classeur (`xlsx`, `xlsm`, `xls`, `csv`, `tsv`) est lu dès son import par le processus principal (`src/main/gmao/readWorkbook.js`), que l’équipe soit en marche ou en pause : la lecture des feuilles reconnues suit des règles fixes et n’utilise ni modèle ni réseau. La lecture s’arrête au premier onglet non reconnu, qui reste en file pour l’analyse de l’équipe.
+
+Avant l’import d’un classeur à plusieurs onglets, ou dont un onglet n’est pas reconnu, l’écran d’import demande le sens de chaque onglet : suivi correctif, campagne préventive, bon d’intervention, fiche équipement, inventaire, gamme, « ne pas importer », ou automatique. Le choix est inscrit dans les données de l’import (`SHEET_ROLES`, `stampSheetRoles`) et prime sur la détection. Tant qu’un import n’a créé aucun dossier, il peut être relu avec d’autres choix (`rereadTables`).
+
+## Suppression d’un import
+
+`removalPreview` puis `removeSource` (confirmation obligatoire, action du propriétaire uniquement, jamais d’un agent). Sans option, l’import quitte la liste avec ses propositions et ses lectures archivées ; les dossiers créés restent. Avec l’option « supprimer aussi ce qu’il a créé », sont supprimés les interventions, tâches, équipements, sites et clients que cet import a fait naître (liste tenue par import dans `created`). Sont toujours conservés : ce qui existait avant, ce qu’un autre import a confirmé, une intervention portant un document d’une autre source, un site ou un équipement encore utilisé, et toute pièce financière. La suppression est tracée dans le journal d’audit.
 
 ## Lignes d’un registre de suivi
 
@@ -29,13 +41,15 @@ Toute autre feuille conserve la lecture existante (colonnes simples, sinon modè
 | `DEVIS…` | intervention **qualifiée**, stade `quote_to_do` (ou `awaiting_order` si un n° de devis est noté « TRANSMIS », `works_to_schedule` si un bon de commande `EJ…` est saisi) |
 | `ATTENTE BdeC`, `DEVIS ENVOYE`, `TRANSMIS` | qualifiée, stade `awaiting_order`, tâche pour le responsable de contrat |
 | `A PLANIFIER`, `EN COURS`, `EN TRAVAUX`, `EN ATTENTE` | qualifiée, stades `works_to_schedule`, `in_progress`, `waiting` |
-| `TERMINER`, `CLOTURER`, `FINI`, ou facture `FA…` | proposition d’archive, validée par une personne |
-| `FACTURER`, `FACTURATION` sans n° de facture | proposition d’archive et tâche « Préparer la facturation » |
-| `ANNULER` | retenue : aucune intervention créée |
-| vide avec passage consigné, ou libellé inconnu | retenue : l’état doit être précisé |
+| `TERMINER`, `CLOTURER`, `FINI`, ou facture `FA…` | intervention **clôturée** à la date du registre ; la facture `FA…` et ses montants sont enregistrés |
+| `FACTURER`, `FACTURATION` sans n° de facture | intervention **terminée, à facturer**, et tâche « Préparer la facturation » |
+| `ANNULER` | intervention **annulée**, conservée dans l’historique |
+| vide avec passage consigné, ou libellé inconnu | intervention ouverte ; le doute est écrit en tête de sa description |
 | ligne sans site ni localisation | facture seule : tâche de rapprochement ; sinon retenue |
 
-Le site est le code en tête de localisation (`FMD-BAT 0200 - …`, `LAC-0012 - …`, `FMD 0001 …`), à défaut la colonne site. Il doit exister dans l’équipe par son trigramme, son nom ou un alias : un site inconnu retient la ligne, il n’est jamais créé.
+Le site est le code en tête de localisation (`FMD-BAT 0200 - …`, `LAC-0012 - …`, `FMD 0001 …`), à défaut la colonne site. Il est reconnu par son trigramme, son nom ou un alias. **Un site inconnu est créé**, rattaché au client du registre (à défaut au seul client de l’équipe) et marqué `metadata.source = register_import` ; ses bâtiments et locaux sont consignés dans `metadata.buildings`, et l’équipement nommé par la ligne est créé une fois par site, bâtiment, local et libellé (`metadata.registerKey`).
+
+Une intervention reprise comme clôturée, à facturer ou annulée l’est par `gmao.recordRegisterHistory` : l’événement `history_imported` porte `declared: true`, aucun message client n’est préparé et aucune échéance contractuelle ne démarre. Réimporter le même classeur ne crée rien en double (clé `register:<site>:<feuille>:<référence ou ligne>:<objet>`).
 
 ### Faits structurés d’une ligne
 
@@ -55,7 +69,8 @@ Un dossier importé avec une date de demande passée garde son ancienneté mais 
 ### Rapprochements
 
 - Le n° EUREKA (type de référence `EUREKA`, émetteur = client) et la fiche d’attachement (type `BON`) indexent le dossier. Un bon est rapproché par numéro et année sur le site, quel que soit l’émetteur imprimé : une ligne de registre et le bon d’intervention de même numéro complètent le même dossier.
-- Une seconde ligne portant un n° OI déjà utilisé avec un autre objet rejoint l’intervention existante comme équipement supplémentaire, avec sa propre ligne `register`.
+- Une seconde ligne portant un n° OI déjà utilisé avec un autre objet rejoint l’intervention existante comme équipement supplémentaire, y compris quand le registre l’a reprise clôturée.
+- Un site créé reçoit un code libre : les premières lettres du nom, sinon ses initiales, sinon un code numéroté. Un site d’abord connu par son seul code prend son nom complet quand un fichier ultérieur l’écrit en toutes lettres et que ses initiales sont ce code.
 - Une tâche « Planifier » porte l’étiquette `campaign:<site>:<bâtiment>`. Si un passage préventif de moins de 150 jours est déjà archivé pour ce bâtiment, la ligne est retenue ; si l’archive arrive ensuite, la tâche ouverte est annotée.
 
 ### Suite donnée à chaque dossier ouvert
@@ -64,8 +79,9 @@ La tâche de suivi est confiée au rôle que le stade appelle, à défaut au sui
 
 ## Revue
 
-- **Valider ensemble** (`companyIntake.reviewBatch`) applique en une décision toutes les propositions sans réserve d’un fichier (archives, feuilles de référentiel). Les lignes retenues avec un motif se décident une à une ; le lot ne peut pas les confirmer.
-- **Réessayer** (`companyIntake.reapply`) rejoue les lignes certaines qui n’ont pas pu être écrites (site ou client ajouté depuis). Les lignes retenues par le lecteur ne sont pas rejouées.
+- Les lignes lues sans réserve par le lecteur de classeurs s’appliquent sans attendre ; en fin de fichier, celles qui dépendaient d’une autre (gamme après inventaire) sont rejouées.
+- **Valider ensemble** (`companyIntake.reviewBatch`) applique en une décision les propositions restantes sans réserve. Les lignes retenues avec un motif se décident une à une ; le lot ne peut pas les confirmer.
+- **Réessayer** (`companyIntake.reapply`) rejoue les lignes certaines qui n’ont pas pu être écrites. Les lignes retenues par le lecteur ne sont pas rejouées.
 - Un modèle ne peut ni émettre les champs déterministes (`register`, `stage`, `requestedOn`…) ni les types `inventory_import` et `plan_import`.
 
 ## Dossiers repris en cours de route
@@ -87,7 +103,7 @@ Sans tablette, le compte-rendu est saisi au bureau depuis le dossier (**Enregist
 
 ## Messages d’état au client
 
-Chaque validation prépare un message d’état. Par défaut il attend un envoi explicite dans la boîte d’envoi. Un contrat peut porter une autorisation permanente (`settings.statusMail`, donnée par un responsable nommé, avec l’adresse d’expédition) : `delivery.sendStatusMails` envoie alors, une seule fois chacun, les messages préparés après l’autorisation, sans pièce jointe, à la seule adresse enregistrée du client, et trace l’autorisation sur le dossier. Un refus du fournisseur laisse le message dans la boîte d’envoi. Devis, bons de commande signés, demandes de service fait et factures restent validés un à un.
+Chaque validation prépare un message d’état. Par défaut il attend un envoi explicite dans la boîte d’envoi. Un contrat peut porter une autorisation permanente (`settings.statusMail`, donnée par un responsable nommé) qui choisit **les canaux** — email (connecteur SendGrid) et SMS (connecteur Twilio), proposés seulement quand le connecteur est actif — et **les moments annoncés** (prise en compte, planification, technicien en route, attente, fin des travaux, document, clôture ; `src/shared/statusUpdates.js`). `delivery.sendStatusMails` envoie alors, une seule fois par canal, les messages préparés après l’autorisation, sans pièce jointe, à la seule adresse ou au seul numéro enregistrés du client, et trace l’autorisation et le canal sur le dossier. Élargir les canaux ou les moments demande une nouvelle confirmation. Un refus du fournisseur laisse le message dans la boîte d’envoi. Devis, bons de commande signés, demandes de service fait et factures restent validés un à un.
 
 La demande de proforma se prépare depuis la demande d’achat du dossier vers l’adresse du fournisseur choisi, sans équipe Achats ; elle part par la même boîte d’envoi.
 
@@ -97,6 +113,8 @@ Les registres d’actifs portant une colonne `Actif Code Maître` sont lus depui
 
 ## Implémentation et tests
 
+`test/fixtures/company/import-control.js` couvre la lecture immédiate sur une équipe en pause, le sens des onglets, la relecture et la suppression.
+
 - `src/shared/maintenanceRegister.js` : reconnaissance des feuilles et issue de chaque ligne.
 - `src/shared/intakeTables.js` : point d’entrée commun au moteur de réception et au processus principal, qui recalcule les lignes.
 - `src/services/company/intakeFiles.js` : dates, formulaires en un seul bloc, en-tête précédé d’un titre.
@@ -104,7 +122,8 @@ Les registres d’actifs portant une colonne `Actif Code Maître` sont lus depui
 - `src/services/company/inventoryImport.js` : registre d’actifs à code maître.
 - `src/shared/maintenanceEvidence.js` : `normalizeRegisterLine`, référence `EUREKA`, fin de jour civil.
 - `src/main/db/repos/intakeRecords.js` : stade, date de demande, rapprochements, imports de feuilles entières.
-- `src/main/db/repos/companyIntake.js` : `reviewBatch`, `reapply`.
+- `src/main/db/repos/companyIntake.js` : application directe des lignes certaines, `reviewBatch`, `reapply`.
+- `src/main/db/repos/gmao.js` : `recordRegisterHistory`, nature et date obligatoire du préventif dans `createWorkOrder`.
 
 ```sh
 node --test test/maintenance-register.test.mjs test/company-intake.test.mjs test/maintenance-rules.test.mjs

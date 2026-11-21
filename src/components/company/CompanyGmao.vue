@@ -154,7 +154,7 @@
                   >{{ siteName(w.siteId) }} ·
                   {{ w.assigneeHuman || ui("Intervenant à affecter") }}</span
                 ></span
-              ><span class="ops-next"
+              ><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span><span class="ops-process-state" :class="stateFor(w).cls">{{ stateFor(w).label }}</span><span class="ops-next"
                 >{{ nextAction(w, scoped.procurements)
                 }}<span class="material-symbols-outlined" aria-hidden="true"
                   >arrow_forward</span
@@ -243,6 +243,10 @@
             <option value="waiting_parts">{{ ui("Pièces attendues") }}</option>
             <option value="restored">{{ ui("Service fait attendu") }}</option>
             <option value="completed">{{ ui("Terminées") }}</option></select
+          ><select v-model="kindFilter" :aria-label='ui("Nature des interventions")'>
+            <option value="all">{{ ui("Préventif et correctif") }}</option>
+            <option value="preventive">{{ ui("Préventif") }}</option>
+            <option value="corrective">{{ ui("Correctif") }}</option></select
           ><button
             class="bz-btn bz-btn--ghost"
             :disabled="busy"
@@ -259,8 +263,9 @@
             <thead>
               <tr>
                 <th>{{ ui("Intervention") }}</th>
+                <th>{{ ui("Nature") }}</th>
                 <th>{{ ui("Client / site") }}</th>
-                <th>{{ ui("Créneau / intervenant") }}</th>
+                <th>{{ ui("Date / intervenant") }}</th>
                 <th>{{ ui("Avancement") }}</th>
                 <th></th>
               </tr>
@@ -275,12 +280,13 @@
                     ><strong>{{ w.title }}</strong>
                   </button>
                 </td>
+                <td><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span></td>
                 <td>
                   {{ clientFor(w)?.name || ui("Client à renseigner")
                   }}<small>{{ siteName(w.siteId) }}</small>
                 </td>
                 <td>
-                  {{ date(w.scheduledAt)
+                  {{ planningDate(w) ? date(planningDate(w), !!w.scheduledAt) : ui("Sans date")
                   }}<small>{{ w.assigneeHuman || ui("Non affectée") }}</small>
                 </td>
                 <td>
@@ -402,8 +408,7 @@
               @click="open(w)"
             >
               <small
-                >{{ w.scheduledAt ? time(w.scheduledAt) : ui("Échéance") }} ·
-                {{ w.type === "preventive" ? ui("Préventif") : ui("Correctif") }}</small
+                ><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span>{{ w.scheduledAt ? time(w.scheduledAt) : ui("Échéance") }}</small
               ><strong>{{ w.title }}</strong
               ><span>{{ w.assigneeHuman || ui("À affecter") }}</span>
               <span class="ops-calendar-event__state">{{ stateFor(w).label }}</span>
@@ -429,9 +434,7 @@
                 >{{ siteName(w.siteId) }} ·
                 {{ w.assigneeHuman || ui("À affecter") }}</small
               ></span
-            ><span class="ops-status" :class="'tone-' + statusTone(w)">{{
-              statusLabel(w.status)
-            }}</span>
+            ><span class="ops-kind" :class="'kind-' + w.type">{{ kindLabel(w) }}</span><span class="ops-process-state" :class="stateFor(w).cls">{{ stateFor(w).label }}</span>
           </button>
           <p v-if="!planned.length" class="ops-empty-text">{{ ui("Aucun créneau sur cette période.") }}</p>
         </div>
@@ -449,7 +452,7 @@
             <span class="material-symbols-outlined" aria-hidden="true"
               >add_task</span
             ><span
-              >{{ w.title }}<small>{{ siteName(w.siteId) }}</small></span
+              >{{ w.title }}<small>{{ kindLabel(w) }} · {{ siteName(w.siteId) }}</small></span
             >
           </button>
           <p v-if="!unplanned.length" class="ops-empty-text">{{ ui("Tous les dossiers ouverts disposent d’un créneau.") }}</p>
@@ -507,6 +510,10 @@
                   aria-hidden="true"
                   >arrow_forward</span
                 ></button
+              ><button
+                class="bz-btn bz-btn--ghost"
+                @click="openClientView(c)"
+              >{{ ui("Vue client") }}</button
               ><button
                 class="bz-btn bz-btn--ghost"
                 @click="edit('site', { clientId: c.id })"
@@ -1010,9 +1017,16 @@
           <CompanyContractPricing class="full" v-model="form.settings.pricingProfile" v-model:confirmed="form.pricingValidated" />
           <fieldset class="full ops-contract-sla"><legend>{{ ui('Messages d’état au client') }}</legend>
             <p class="ops-subtitle">{{ ui('À chaque validation, le client reçoit un message sur l’état de son intervention. Sans cette autorisation, chaque message attend votre envoi dans la boîte d’envoi.') }}</p>
-            <label class="ops-check"><input v-model="form.statusMailAuto" type="checkbox" />{{ ui('Envoyer automatiquement ces messages à l’adresse du client') }}</label>
-            <template v-if="form.statusMailAuto"><label>{{ ui('Adresse d’expédition') }}<input v-model.trim="form.statusMailSender" type="email" required /></label><label>{{ ui('Responsable qui autorise') }}<input v-model.trim="form.statusMailApprover" required /></label>
-            <label class="ops-check full"><input v-model="form.statusMailValidated" type="checkbox" :required="statusMailChanged" />{{ ui('J’autorise l’envoi sans relecture des messages d’état, sans pièce jointe, à la seule adresse enregistrée du client. Devis, bons de commande et factures restent validés un à un.') }}</label></template>
+            <p v-if="!statusChannels.length" class="ops-subtitle">{{ ui('Aucun compte d’envoi n’est configuré. Ajoutez un compte email (SendGrid) ou SMS (Twilio) dans Outils pour proposer l’envoi automatique.') }}</p>
+            <label v-else class="ops-check"><input v-model="form.statusMailAuto" type="checkbox" />{{ ui('Envoyer automatiquement les messages choisis au client') }}</label>
+            <template v-if="form.statusMailAuto && statusChannels.length">
+              <div class="full ops-choice-row"><span>{{ ui('Canaux') }}</span><label v-for="c in statusChannels" :key="c" class="ops-check"><input v-model="form.statusMailChannels" type="checkbox" :value="c" />{{ c === 'sms' ? ui('SMS') : ui('Email') }}</label></div>
+              <div class="full ops-choice-row"><span>{{ ui('Moments annoncés') }}</span><label v-for="(e, key) in STATUS_UPDATE_EVENTS" :key="key" class="ops-check"><input v-model="form.statusMailEvents" type="checkbox" :value="key" />{{ e.label[i18n.state.locale.startsWith('fr') ? 1 : 0] }}</label></div>
+              <label v-if="form.statusMailChannels.includes('email')">{{ ui('Adresse d’expédition') }}<input v-model.trim="form.statusMailSender" type="email" required /></label>
+              <label v-if="form.statusMailChannels.includes('sms')">{{ ui('Numéro d’expédition des SMS') }}<input v-model.trim="form.statusMailSmsSender" type="tel" required placeholder="+33…" /></label>
+              <label>{{ ui('Responsable qui autorise') }}<input v-model.trim="form.statusMailApprover" required /></label>
+              <label class="ops-check full"><input v-model="form.statusMailValidated" type="checkbox" :required="statusMailChanged" />{{ ui('J’autorise l’envoi sans relecture des messages d’état choisis, sans pièce jointe, aux seules coordonnées enregistrées du client. Devis, bons de commande et factures restent validés un à un.') }}</label>
+            </template>
           </fieldset>
           <fieldset class="full ops-contract-sla"><legend>{{ ui('Franchise gaz du CCTP 25-004') }}</legend>
             <label class="ops-check"><input v-model="form.useGasProfile" type="checkbox" />{{ ui('Utiliser le profil du document joint') }}</label>
@@ -1106,6 +1120,14 @@
                 {{ a.assetCode }} · {{ a.equipmentType }}
               </option>
             </select></label
+          ><label
+            >{{ ui("Nature") }}<select v-model="form.type" required>
+              <option value="corrective">{{ ui("Correctif") }}</option>
+              <option value="preventive">{{ ui("Préventif") }}</option>
+            </select></label
+          ><label
+            >{{ form.type === 'preventive' ? ui("Date prévue") : ui("Date prévue (facultative)") }}<input
+              v-model="form.plannedOn" type="date" :required="form.type === 'preventive'" /></label
           ><label
             >{{ ui("Référence OI client") }}<input
               v-model.trim="form.clientOiNumber" /></label
@@ -1467,8 +1489,8 @@
         <template v-if="editor.type === 'message'"
           ><label
             >{{ ui("Canal") }}<select v-model="form.channel" @change="changeChannel">
-              <option value="email">{{ ui("Email · avec PDF possible") }}</option>
-              <option value="sms">{{ ui("SMS · texte") }}</option>
+              <option value="email" :disabled="!statusChannels.includes('email')">{{ ui("Email · avec PDF possible") }}{{ statusChannels.includes('email') ? '' : " " + ui("· compte non configuré") }}</option>
+              <option value="sms" :disabled="!statusChannels.includes('sms')">{{ ui("SMS · texte") }}{{ statusChannels.includes('sms') ? '' : " " + ui("· compte non configuré") }}</option>
             </select></label
           ><label
             >{{ ui("Destinataire") }}<input
@@ -1698,6 +1720,55 @@
       </form>
     </GmaoDialog>
     <GmaoDialog
+      v-if="clientPortal"
+      :title="clientPortal.view.client.name"
+      :eyebrow='ui("VUE CLIENT · PLANNING PRÉVENTIF ET INTERVENTIONS")'
+      :busy="busy"
+      @close="clientPortal = null"
+      ><p class="ops-portal-note">{{ ui("Ce que ce client peut voir : ses sites, le planning préventif et l’état de ses interventions. Ni prix, ni noms des techniciens, ni notes internes.") }}</p>
+      <iframe class="ops-portal" sandbox="" :srcdoc="clientPortal.html" :title='ui("Vue client")'></iframe>
+      <div class="ops-dossier-actions">
+        <button class="bz-btn bz-btn--ghost" @click="clientFile('planningCsv')">{{ ui("Planning préventif (CSV)") }}</button>
+        <button class="bz-btn bz-btn--ghost" @click="clientFile('workOrdersCsv')">{{ ui("Interventions (CSV)") }}</button>
+        <button class="bz-btn bz-btn--primary" @click="clientFile('workbook')">{{ ui("Classeur complet (XLSX)") }}</button>
+      </div>
+      <section class="ops-remote">
+        <h3>{{ ui("Accès à distance") }}</h3>
+        <p class="ops-portal-note">{{ ui("Un lien donne à ce client la vue ci-dessus et ses exports, en lecture seule. Il est servi par cet ordinateur : l’application doit rester ouverte, et le lien n’est joignable de l’extérieur que par le tunnel ou le serveur mandataire que vous installez.") }}</p>
+        <p class="ops-remote-state" :class="{ on: remote.portal?.listening }">
+          {{ remote.portal?.listening ? ui("En écoute sur cet ordinateur seulement : {address}", { address: remote.portal.address }) : remote.portal?.error ? ui("Le port {port} est indisponible. Choisissez-en un autre.", { port: remote.portal.port }) : ui("Aucune écoute : aucun lien actif.") }}
+        </p>
+        <form class="ops-remote-form" @submit.prevent="saveRemoteSettings">
+          <label>{{ ui("Adresse publique de votre tunnel") }}<input v-model.trim="remote.publicUrl" type="url" placeholder="https://suivi.exemple.fr" /></label>
+          <label>{{ ui("Port local") }}<input v-model.number="remote.port" type="number" min="1024" max="65535" required /></label>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy">{{ ui("Enregistrer") }}</button>
+        </form>
+        <form class="ops-remote-form" @submit.prevent="createRemoteLink">
+          <label>{{ ui("Responsable qui ouvre l’accès") }}<input v-model.trim="remote.approvedBy" required /></label>
+          <label>{{ ui("Validité") }}<select v-model.number="remote.days"><option :value="30">{{ ui("30 jours") }}</option><option :value="90">{{ ui("90 jours") }}</option><option :value="365">{{ ui("1 an") }}</option></select></label>
+          <label class="ops-check ops-remote-confirm"><input v-model="remote.confirmed" type="checkbox" required />{{ ui("J’ouvre à {client} un accès à distance à son planning et à ses interventions.", { client: clientPortal.view.client.name }) }}</label>
+          <button class="bz-btn bz-btn--primary" :disabled="busy || !remote.confirmed">{{ ui("Créer un lien") }}</button>
+        </form>
+        <div v-if="remote.created" class="ops-remote-new" role="status">
+          <strong>{{ ui("Lien créé. Copiez-le maintenant : il ne sera plus affiché.") }}</strong>
+          <code>{{ remote.created }}</code>
+          <button class="bz-btn bz-btn--ghost" @click="copyRemoteLink">{{ ui("Copier le lien") }}</button>
+          <small v-if="!remote.portal?.publicUrl">{{ ui("Sans adresse publique, ce lien ne fonctionne que sur cet ordinateur.") }}</small>
+        </div>
+        <ul v-if="remote.links.length" class="ops-remote-links">
+          <li v-for="l in remote.links" :key="l.id" :class="{ off: linkState(l) !== 'active' }">
+            <div>
+              <strong>{{ linkState(l) === 'active' ? ui("Actif") : linkState(l) === 'revoked' ? ui("Révoqué") : ui("Expiré") }}</strong>
+              <small>{{ ui("Ouvert par {name} le {date}, valable jusqu’au {until}", { name: l.createdBy, date: date(l.createdAt, false), until: date(l.expiresAt, false) }) }}</small>
+              <small>{{ l.accessCount ? ui("{count} consultation(s), la dernière le {date}", { count: l.accessCount, date: date(l.lastAccessAt) }) : ui("Jamais consulté") }}</small>
+            </div>
+            <button v-if="linkState(l) === 'active'" class="bz-btn bz-btn--ghost" :disabled="busy" @click="revokeRemoteLink(l)">{{ ui("Révoquer") }}</button>
+          </li>
+        </ul>
+        <p v-else class="ops-portal-note">{{ ui("Aucun lien n’a été créé pour ce client.") }}</p>
+      </section></GmaoDialog
+    >
+    <GmaoDialog
       v-if="previewDoc"
       :title="previewDoc.filename"
       :eyebrow='ui("DOCUMENT LOCAL · VERSION CONSERVÉE")'
@@ -1773,6 +1844,7 @@ const stateFor = w => { const p = processFor(w), d = p.declared; return d ? {cls
 const nextAction = (value, purchases) => processFor(value).action !== 'advance' ? processActionLabel(processFor(value).action) : ui(rawNextAction(value,purchases));
 import { needsMessageReview } from "../../services/company/workspaceNavigation.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
+import { STATUS_UPDATE_EVENTS, STATUS_UPDATE_CHANNELS } from "../../shared/statusUpdates.js";
 import { calculateQuote } from "../../services/company/gmaoDomain.js";
 const props = defineProps({
   gmao: Object,
@@ -1934,6 +2006,8 @@ const todayOrders = computed(() =>
     )
     .sort((a, b) => a.scheduledAt - b.scheduledAt),
 );
+const kindFilter = ref("all");
+const kindLabel = (w) => (w.type === "preventive" ? ui("Préventif") : ui("Correctif"));
 const filteredOrders = computed(() =>
   orders.value.filter((w) => {
     const match =
@@ -1943,6 +2017,7 @@ const filteredOrders = computed(() =>
       filter.value === w.status;
     return (
       match &&
+      (kindFilter.value === "all" || w.type === kindFilter.value) &&
       [
         w.title,
         w.workOrderNumber,
@@ -2193,6 +2268,33 @@ function eventLabel(type) {
 function open(w) {
   if (w) selectedId.value = w.id;
 }
+const clientPortal = ref(null);
+const remote = reactive({ clientId: null, links: [], portal: null, publicUrl: "", port: 47831, approvedBy: "", days: 90, confirmed: false, created: "" });
+const linkState = (l) => (l.revokedAt ? "revoked" : l.expiresAt <= now.value ? "expired" : "active");
+function remoteLoaded(result) {
+  if (result.links) remote.links = result.links;
+  else if (result.link) remote.links = [result.link, ...remote.links.filter((l) => l.id !== result.link.id)];
+  const portal = result.portal || result;
+  remote.portal = portal; remote.publicUrl = portal.publicUrl || ""; remote.port = portal.port || remote.port;
+}
+const openClientView = (c) =>
+  act(async () => {
+    Object.assign(remote, { clientId: c.id, links: [], confirmed: false, created: "" });
+    clientPortal.value = await store.gmaoClientView(c.id, { locale: i18n.state.locale });
+    remoteLoaded(await store.gmaoClientLinks(c.id));
+  }, ui("Vue client préparée."));
+const saveRemoteSettings = () =>
+  act(async () => remoteLoaded(await store.saveGmaoClientPortal({ port: remote.port, publicUrl: remote.publicUrl })), ui("Enregistré."));
+const createRemoteLink = () =>
+  act(async () => {
+    const result = await store.createGmaoClientLink(remote.clientId, { approvedBy: remote.approvedBy, days: remote.days, confirmed: remote.confirmed });
+    remoteLoaded(result); remote.created = result.url; remote.confirmed = false;
+  }, ui("Lien créé."));
+const revokeRemoteLink = (l) =>
+  act(async () => { remoteLoaded(await store.revokeGmaoClientLink(l.id, { revokedBy: remote.approvedBy || "Owner" })); remote.created = ""; }, ui("Lien révoqué."));
+const copyRemoteLink = () => act(() => navigator.clipboard.writeText(remote.created), ui("Lien copié."));
+const clientFile = (key) =>
+  act(() => store.downloadGmaoClientFile(clientPortal.value.files[key]), ui("Fichier exporté."));
 async function act(fn, success) {
   if (busy.value) return;
   busy.value = true;
@@ -2234,6 +2336,8 @@ function edit(type, row = {}) {
   Object.assign(form, {
     clientId: clientId.value,
     priority: "P2",
+    type: "corrective",
+    plannedOn: "",
     durationMinutes: 60,
     quoteType: "bpu",
     parts: 0,
@@ -2268,6 +2372,10 @@ function edit(type, row = {}) {
     form.statusMailSender = form.settings?.statusMail?.sender || '';
     form.statusMailApprover = form.settings?.statusMail?.approvedBy || '';
     form.statusMailValidated = false;
+    form.statusMailSmsSender = form.settings?.statusMail?.smsSender || '';
+    form.statusMailChannels = (form.settings?.statusMail?.channels || ['email']).filter(c => statusChannels.value.includes(c));
+    if (!form.statusMailChannels.length) form.statusMailChannels = statusChannels.value.slice(0, 1);
+    form.statusMailEvents = [...(form.settings?.statusMail?.events || Object.keys(STATUS_UPDATE_EVENTS))];
     form.settings ||= {};
     form.settings.sla ||= {};
     for (const p of ["P0", "P1", "P2", "P3"]) form.settings.sla[p] ||= {};
@@ -2312,7 +2420,8 @@ function edit(type, row = {}) {
   }
   if (type === "message") {
     delete form.id;
-    form.channel = row.channel || "email";
+    // Offer the channel the team can actually send on.
+    form.channel = row.channel || (statusChannels.value.includes("email") || !statusChannels.value.length ? "email" : statusChannels.value[0]);
     form.recipient = row.recipient || client?.email || "";
     form.sender = "";
     form.subject =
@@ -2361,7 +2470,9 @@ const titles = {
   get cancel() { return ui("Annuler l’intervention"); },
   get registerStage() { return ui("Reprendre l’état du registre"); },
 };
-const statusMailChanged = computed(() => { const saved = editor.value?.settings?.statusMail; return !saved?.auto || saved.sender !== form.statusMailSender || saved.approvedBy !== form.statusMailApprover; });
+// A channel is offered only when the team has its connector.
+const statusChannels = computed(() => Object.entries(STATUS_UPDATE_CHANNELS).filter(([, kind]) => (store.state.connectors || []).some(c => c.kind === kind && c.status === 'active')).map(([channel]) => channel));
+const statusMailChanged = computed(() => { const saved = editor.value?.settings?.statusMail; return !saved?.auto || JSON.stringify([saved.channels || ['email'], saved.events || Object.keys(STATUS_UPDATE_EVENTS), saved.sender || '', saved.smsSender || '', saved.approvedBy]) !== JSON.stringify([form.statusMailChannels, form.statusMailEvents, form.statusMailChannels?.includes('email') ? form.statusMailSender : (saved.sender || ''), form.statusMailChannels?.includes('sms') ? form.statusMailSmsSender : (saved.smsSender || ''), form.statusMailApprover]); });
 const editorTitle = computed(() => editor.value?.type === "process" ? processActionLabel(editor.value.step) : titles[editor.value?.type] || ui("Dossier"));
 const pricingAsset = computed(() => data.value.assets.find(a => a.id === woFor(editor.value || {})?.assetId));
 const pricingRules = computed(() => (quotePricingProfile.value?.rules || CCTP_PRICING_RULES).filter(rule => rule.section === pricingAsset.value?.technicalSection && (!rule.domain || rule.domain === pricingAsset.value?.domainCode)));
@@ -2433,7 +2544,7 @@ async function submitEditor() {
           f.settings ||= {};
           if (f.useGasProfile) f.settings.gasFranchise = {...GAS_CONTRACT_TERMS, technicalSection:f.gasSection, validatedBy:f.gasValidator, validatedAt: f.gasValidated ? Date.now() : null};
           else delete f.settings.gasFranchise;
-          if (f.statusMailAuto) f.settings.statusMail = {...f.settings.statusMail, auto:true, sender:f.statusMailSender, approvedBy:f.statusMailApprover};
+          if (f.statusMailAuto && statusChannels.value.length) f.settings.statusMail = {...f.settings.statusMail, auto:true, channels:f.statusMailChannels, events:f.statusMailEvents, sender:f.statusMailSender, smsSender:f.statusMailSmsSender, approvedBy:f.statusMailApprover};
           else delete f.settings.statusMail;
           for (const policy of Object.values(f.settings.sla))
             for (const key of ["interventionHours", "restorationHours", "maxDowntimeHours"])
@@ -3734,6 +3845,22 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .operations :is(.ops-task, .ops-calendar-event, .ops-summary, .ops-agenda-item, .ops-client, .ops-plan-chip) { transition: none; }
 }
+.ops-portal-note { margin: 0 0 12px; color: var(--bz-fg-mid); }
+.ops-portal { width: 100%; height: min(58dvh, 640px); border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.ops-remote { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--bz-border); }
+.ops-remote h3 { margin: 0 0 8px; font-size: 15px; }
+.ops-remote-state { margin: 0 0 12px; color: var(--bz-fg-mid); }
+.ops-remote-state.on { color: var(--bz-fg); font-weight: 600; }
+.ops-remote-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.ops-remote-form label { display: grid; gap: 4px; flex: 1 1 180px; color: var(--bz-fg-mid); font-size: 12px; }
+.ops-remote-form .ops-remote-confirm { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; color: var(--bz-fg); font-size: 14px; }
+.ops-remote-new { display: grid; gap: 8px; justify-items: start; padding: 12px; margin-bottom: 12px; border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r); background: var(--bz-raised); }
+.ops-remote-new code { max-width: 100%; overflow-wrap: anywhere; user-select: all; }
+.ops-remote-new small { color: var(--bz-fg-mid); }
+.ops-remote-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ops-remote-links li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--bz-border); border-radius: var(--bz-r); }
+.ops-remote-links li.off { color: var(--bz-fg-mid); }
+.ops-remote-links small { display: block; color: var(--bz-fg-mid); }
 .ops-pdf {
   width: 100%;
   height: 58dvh;
@@ -3931,6 +4058,10 @@ onBeforeUnmount(() => {
 .ops-process-state{display:inline-flex;align-items:center;gap:8px;color:var(--bz-fg);font-size:12px;font-weight:600;line-height:1.4}.ops-process-state::before{content:'';width:10px;height:10px;flex:0 0 auto;border-radius:3px;background:var(--process-color,var(--bz-fg-mid));border:1px solid var(--bz-border-strong)}
 .process-received{--process-color:#fff}.process-working{--process-color:#16a34a}.process-finished{--process-color:#cbd5e1}.process-closed{--process-color:#52525b}.process-quote_needed{--process-color:#eab308}.process-quote_ready{--process-color:#ef4444}.process-approval{--process-color:#38bdf8}.process-order{--process-color:#1d4ed8}.process-service{--process-color:#a855f7}.process-billing{--process-color:#a16207}
 .ops-legend i{background:var(--process-color);border:1px solid var(--bz-border-strong)}
+.ops-choice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.ops-choice-row>span{flex:0 0 100%;color:var(--bz-fg-mid);font-size:12px}
+.ops-kind{display:inline-flex;align-items:center;margin-right:6px;padding:2px 8px;border-radius:var(--bz-r-sm);border:1px solid var(--bz-border-strong);color:var(--bz-fg);font-size:11px;font-weight:600;line-height:1.5;white-space:nowrap}
+.ops-kind.kind-preventive{background:var(--bz-accent-soft);border-color:var(--bz-accent)}
+.ops-kind.kind-corrective{background:transparent;border-style:dashed}
 .process-row>td:first-child{border-left:4px solid var(--process-color,var(--bz-border))}
 .process-row.is-declared>td:first-child{border-left-style:dashed}
 .ops-process-state.is-declared::before{background:transparent;border:2px dashed var(--process-color)}

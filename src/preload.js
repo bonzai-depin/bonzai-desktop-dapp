@@ -16,8 +16,7 @@ const operationalApi = Object.fromEntries(Object.entries(COMPANY_OPERATIONS).map
 // The page reaches this through window.electronAPI, published by the guard below.
 contextBridge.exposeInMainWorld("__bonzaiBridge", {
   publicStorage: Object.fromEntries(['status', 'receipts', 'configure', 'disconnect', 'upload', 'uploadMetadata'].map(method => [method, payload => ipcRenderer.invoke(`public-storage:${method}`, payload)])),
-  workspace: Object.fromEntries(['status','checkout','verify','backup','restore','demo','demoOpen'].map(method => [method, (...args) => ipcRenderer.invoke('workspace:'+method,...args)])),
-  onWorkspaceDemo: cb => { const h=(_e,v)=>cb(v); ipcRenderer.on('workspace:demo-progress',h); return ()=>ipcRenderer.removeListener('workspace:demo-progress',h); },
+  workspace: Object.fromEntries(['status','checkout','verify','backup','restore','demoOpen'].map(method => [method, (...args) => ipcRenderer.invoke('workspace:'+method,...args)])),
   companyRuntime: {
     invoke: (name, args = []) => ipcRenderer.invoke('company-runtime:invoke', name, args),
     ready: error => ipcRenderer.send('company-runtime:ready', error),
@@ -362,6 +361,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       runAutomation: (companyId, now) => ipcRenderer.invoke("db:gmao:runAutomation", companyId, now),
       exportWeeklyRegister: (companyId, options) => ipcRenderer.invoke("db:gmao:exportWeeklyRegister", companyId, options),
       exportInventory: (companyId) => ipcRenderer.invoke("db:gmao:exportInventory", companyId),
+      clientView: (companyId, clientId, options) => ipcRenderer.invoke("db:gmao:clientView", companyId, clientId, options),
+      clientLinks: (companyId, clientId) => ipcRenderer.invoke("db:gmao:clientLinks", companyId, clientId),
+      createClientLink: (companyId, clientId, input) => ipcRenderer.invoke("db:gmao:createClientLink", companyId, clientId, input),
+      revokeClientLink: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:revokeClientLink", companyId, linkId, input),
+      saveClientPortal: (settings) => ipcRenderer.invoke("db:gmao:saveClientPortal", settings),
       onChanged: (cb) => {
         const h = (_e, payload) => cb(payload);
         ipcRenderer.on("db:gmao:changed", h);

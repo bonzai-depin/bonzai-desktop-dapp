@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  STANDARD_FRANCHISE_RULES,
   assertQuoteTransition,
   assertTransition,
   calculateQuote,
@@ -56,23 +55,6 @@ test("un correctif sous franchise est intégralement inclus", () => {
 test("un amélioratif conserve main-d'œuvre, déplacement et accès", () => {
   const quote = calculateQuote({ quoteType: "improvement", partsCents: 10_000, laborCents: 5_000, travelCents: 2_000, accessCents: 1_000, coefficient: 1.2, vatRate: 0 });
   assert.equal(quote.subtotalCents, 20_000);
-});
-
-test("les franchises ST1, ST2 et ST3 reprennent les seuils contractuels", () => {
-  const rules = Object.fromEntries(STANDARD_FRANCHISE_RULES.map((rule) => [
-    `${rule.technicalSection}:${rule.equipmentType || "autre"}`,
-    rule.amountCents,
-  ]));
-  assert.deepEqual(rules, {
-    "ST1:groupe froid": 150_000,
-    "ST1:climat": 50_000,
-    "ST1:autre": 10_000,
-    "ST2:hotte": 30_000,
-    "ST2:cta": 30_000,
-    "ST2:autre": 10_000,
-    "ST3:gaz": 30_000,
-    "ST3:compresseur": 30_000,
-  });
 });
 
 test("la clôture impose rétablissement, compte-rendu, photo si exigée et accord client", () => {

@@ -169,7 +169,7 @@ export function mapInventorySheets(sheets, sites, filename = "") {
         const v = read(...names);
         if (text(v)) building[key] = text(v);
       }
-      // "FSL 0070 BATIMENT SERVAL" names its site when no site column is filled.
+      // "NRD 0070 BATIMENT EXEMPLE" names its site when no site column is filled.
       const prefix = (building.building || "").match(/^[A-Z]{2,6}(?=[ -])/)?.[0];
       const siteCode =
         building.trigram ||

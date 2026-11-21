@@ -53,6 +53,12 @@ export const INTAKE_FIELDS = Object.freeze({
     "stage",
     "references",
     "register",
+    // What the register says the dossier already is: its nature, due day and closing.
+    "kind",
+    "dueOn",
+    "closedOn",
+    "registerStatus",
+    "equipmentLabel",
   ],
   proforma: [
     "reference",
@@ -81,7 +87,7 @@ export const INTAKE_FIELDS = Object.freeze({
   task: ["title", "description", "role", "dueAt", "campaign", "register"],
 });
 /** Facts only a deterministic reader may state; a model is never offered these fields or types. */
-export const DETERMINISTIC_FIELDS = Object.freeze(["requestedOn","timezone","locationDetail","category","contact","stage","register","campaign"]);
+export const DETERMINISTIC_FIELDS = Object.freeze(["requestedOn","timezone","locationDetail","category","contact","stage","register","campaign","kind","dueOn","closedOn","registerStatus","equipmentLabel"]);
 export const DETERMINISTIC_TYPES = Object.freeze(["inventory_import", "plan_import"]);
 const MODEL_FIELDS = Object.fromEntries(
   Object.entries(INTAKE_FIELDS)

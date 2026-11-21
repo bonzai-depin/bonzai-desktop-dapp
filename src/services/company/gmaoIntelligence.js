@@ -42,7 +42,7 @@ export function extractDocumentFields(text, documentType = "unknown") {
     purchaseOrder: field([/bon de commande\s*(?:n[°o]|#)?\s*[:#-]?\s*([A-Z0-9/-]{3,})/i]),
     serviceAcceptanceReference: field([/(?:service fait|\bSF)\s*(?:n[°o]|#)?\s*[:#-]?\s*([A-Z0-9/-]{3,})/i]),
     invoiceNumber: field([/facture\s*(?:n[°o]|#)?\s*[:#-]?\s*([A-Z0-9/-]{3,})/i]),
-    siteTrigram: field([/(?:site|formation|organisme)\s*[:#-]\s*([A-Z]{2,5})\b/, /^\s*(FMD|FSL|GER|PAE|PAH|PDS|SRS|CAOME)\s*$/m]),
+    siteTrigram: field([/(?:site|formation|organisme)\s*[:#-]\s*([A-Z]{2,5})\b/]),
     buildingCode: field([/\b(?:b[aâ]timent|composant)\s*[:#-]?\s*([A-Z0-9]{3,12})/i]),
     equipmentNumber: field([/n(?:um[ée]ro|[°o])\s*(?:de l['’ ]?)?[ée]quipement\s*[:#-]?\s*([A-Z0-9/-]{3,})/i]),
     requester: field([/(?:demandeur|client|raison sociale)\s*[:#-]?\s*([^\n;]{3,80})/i]),

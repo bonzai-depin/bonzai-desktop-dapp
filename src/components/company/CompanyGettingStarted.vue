@@ -85,7 +85,7 @@ const destinations=computed(()=>props.views.filter(v=>!v.utility && v.key!=='get
     </div>
    </section>
   </template>
-  <CompanyBusinessDemo v-if="demoKinds.length" :key="charter.id" :kinds="demoKinds" :saved-result="charter.demoResult" />
+  <CompanyBusinessDemo v-if="demoKinds.length && charter.demoResult" :key="charter.id" :saved-result="charter.demoResult" />
   <section><h2 class="fira-sans-condensed-black-italic">{{ $ui('Explore this workflow') }}</h2><div class="guide-shortcuts"><button v-for="view in destinations" :key="view.key" class="bz-btn" @click="$emit('open-view',view.key)"><span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span>{{ $ui(view.label) }}</button></div></section>
   <section><h2 class="fira-sans-condensed-black-italic">{{ $ui('Questions and answers') }}</h2><input v-model="query" :placeholder="$ui('Search help')" :aria-label="$ui('Search help')" class="input"/><details v-for="[question,answer,target] in faqs.filter(f=>!query || ($ui(f[0])+' '+$ui(f[1])).toLocaleLowerCase().includes(query.toLocaleLowerCase()))" :key="question"><summary>{{ $ui(question) }}</summary><p>{{ $ui(answer) }}</p><button class="bz-btn" @click="$emit('open-view',target)">{{ $ui('Open workspace') }}</button></details><p v-if="query && !faqs.some(f=>($ui(f[0])+' '+$ui(f[1])).toLocaleLowerCase().includes(query.toLocaleLowerCase()))">{{ $ui('No matching questions. Clear the search or ask the team in Chat.') }}</p></section>
  </section>

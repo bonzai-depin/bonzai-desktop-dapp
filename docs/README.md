@@ -17,6 +17,7 @@ This directory contains concise references for implemented BonzAI systems. Publi
 | [Chorus Pro invoicing and public tenders](PUBLIC_MARKETS.md) | What Chorus Pro and BOAMP allow, credentials, invoice status, tender search, response approval and deposit receipts |
 | [CMMS casework and archive acceptance](CMMS_CASEWORK.md) | Historical imports, field evidence, equipment outcomes, parts, refrigerants and versioned contract pricing |
 | [CMMS register and report import](CMMS_REGISTER_IMPORT.md) | Tracking registers, intervention slips and client asset registers read locally from `.xls`/`.xlsx`, with the outcome of every row |
+| [CMMS client view and export](CMMS_CLIENT_VIEW.md) | What a client may see of its preventive planning and work orders, the CSV/XLSX export for a third-party CMMS, and remote access through revocable links served on loopback behind the owner's tunnel |
 | [Maintenance, billing and sales handoffs](TEAM_DOSSIERS.md) | Work orders shared for a quote or an invoice, what the receiving team sees, and outcomes returned to the work order |
 | [Workflow acceptance](WORKFLOW_ACCEPTANCE.md) | User acceptance cases, outcome evidence, failure recovery and release sign-off |
 | [BonzAI Company](BONZAI_BACK_OFFICE.md) | Company rooms, work records, artifacts, connectors, and local persistence |
@@ -38,7 +39,7 @@ Markdown under `openclaw/`, `hermes/`, and `src/skills/threejs/` is packaged or 
 
 Do not add completed plans, speculative proposals, duplicate user manuals, meeting notes, or generated research reports here. Update the relevant canonical document when implemented behavior changes.
 
-- [Company workspace activation and business rehearsals](WORKSPACE_ACCESS.md) — payment authority setup, offline licenses, isolated demo workflows and validation boundaries.
+- [Company workspace activation](WORKSPACE_ACCESS.md) — payment authority setup, offline licenses, the no-built-in-data rule for new installations and teams, and validation boundaries.
 
 - [Application activity](APPLICATION_ACTIVITY.md): global operation reporting, sources, recovery and verification.
 

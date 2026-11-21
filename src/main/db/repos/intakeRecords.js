@@ -44,6 +44,82 @@ const STAGE_FOLLOWUP = {
     "The register says this dossier is waiting. Identify what it waits for (client, parts, access), record it as a blocker with an owner and a date, and prepare the reminder.",
   ],
 };
+/**
+ * A register names the places it covers. A site it names that is not filed yet is
+ * created with its client, so that no line of an import waits on a setup step.
+ */
+/** A site code no other site of the team carries: the first letters, then the initials, then a numbered code. */
+function freeSiteCode(id, name) {
+  const taken = new Set(sqlRows("gmao_sites", id).map((r) => String(r.trigram).toUpperCase())),
+    plain = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(),
+    words = plain.split(/[^A-Z0-9]+/).filter(Boolean),
+    letters = words.join(""),
+    candidates = [letters.slice(0, 3), words.map((w) => w[0]).join("").slice(0, 4), letters.slice(0, 4), letters.slice(0, 5)];
+  for (let n = 2; n < 100; n++) candidates.push(letters.slice(0, 3) + n);
+  const code = candidates.find((c) => c.length >= 2 && !taken.has(c));
+  if (!code) throw new Error("Site : choisissez un code pour ce site.");
+  return code;
+}
+function registerSite(id, d) {
+  const name = String(d.site || "").trim().slice(0, 120);
+  if (!name) throw new Error("Site is missing.");
+  // A site first met by its code alone takes its full name when a later file spells it out.
+  const initials = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map((w) => w[0]).join(""),
+    coded = initials.length >= 3 ? sqlRows("gmao_sites", id).filter((r) => r.trigram === initials && r.name === r.trigram && JSON.parse(r.metadata || "{}").source === "register_import") : [];
+  if (coded.length === 1) {
+    db().prepare("UPDATE gmao_sites SET name=?, updated_at=? WHERE id=?").run(name, Date.now(), coded[0].id);
+    return db().prepare("SELECT * FROM gmao_sites WHERE id=?").get(coded[0].id);
+  }
+  const clientName = String(d.register?.client || d.referenceIssuer || "").trim().slice(0, 200);
+  let client = clientName ? sqlRows("gmao_clients", id).find((c) => norm(c.name) === norm(clientName)) : null;
+  if (!client && clientName) client = operations.saveClient(id, { name: clientName });
+  // A lone client of the team owns the sites its register names.
+  if (!client) { const all = sqlRows("gmao_clients", id); if (all.length === 1) client = all[0]; }
+  const contract = client ? sqlRows("gmao_service_contracts", id).filter((c) => c.client_id === client.id) : [];
+  return db().prepare("SELECT * FROM gmao_sites WHERE id=?").get(
+    gmao.saveSite(id, {
+      name,
+      trigram: /^[A-Z0-9]{2,6}$/i.test(name) ? name : freeSiteCode(id, name),
+      clientId: client?.id,
+      serviceContractId: contract.length === 1 ? contract[0].id : undefined,
+      metadata: { source: "register_import" },
+    }).id,
+  );
+}
+/** The machine a register line names, filed once per site, building, room and label. */
+function registerAsset(id, site, d) {
+  const label = String(d.equipmentLabel || "").trim();
+  if (!label) return null;
+  const line = d.register || {},
+    building = String(line.building || "").trim(),
+    room = String(d.locationDetail || line.location || "").trim(),
+    key = [site.id, bcode(building), norm(room), norm(label)].join("|");
+  const known = sqlRows("gmao_assets", id).find((a) => a.site_id === site.id && JSON.parse(a.metadata || "{}").registerKey === key);
+  if (known) return known;
+  return db().prepare("SELECT * FROM gmao_assets WHERE id=?").get(
+    gmao.saveAsset(id, {
+      siteId: site.id,
+      equipmentType: label.slice(0, 120),
+      buildingCode: building || undefined,
+      location: room.slice(0, 400) || undefined,
+      metadata: { registerKey: key, source: "register_import" },
+    }).id,
+  );
+}
+/** Buildings and rooms named by a register are kept as the site's directory of places. */
+function registerPlace(id, site, d) {
+  const building = String(d.register?.building || "").trim(),
+    room = String(d.locationDetail || d.register?.location || "").trim().slice(0, 400);
+  if (!building && !room) return;
+  const row = db().prepare("SELECT metadata FROM gmao_sites WHERE id=?").get(site.id),
+    metadata = JSON.parse(row?.metadata || "{}") || {},
+    places = (metadata.buildings ||= []),
+    code = building || "—";
+  let entry = places.find((b) => bcode(b.code) === bcode(code));
+  if (!entry) places.push((entry = { code, rooms: [] }));
+  if (room && !entry.rooms.some((r) => norm(r) === norm(room)) && entry.rooms.length < 500) entry.rooms.push(room);
+  db().prepare("UPDATE gmao_sites SET metadata=? WHERE id=?").run(JSON.stringify(metadata), site.id);
+}
 /** Declared register facts become one casework record per source line, never duplicated. */
 function saveRegisterLine(id, workOrderId, line, sourceId) {
   if (!line) return null;
@@ -219,7 +295,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
     output = [];
   switch (action.type) {
     case "maintenance_document": {
-      if (!reviewed) throw new Error("Les archives terrain exigent une vérification humaine.");
+      if (!reviewed && !d.register) throw new Error("Les archives terrain exigent une vérification humaine.");
       const charter = charterOf(id),
         site = d.siteId ? null : casework.resolveSite(id, d.site),
         byNumber = site && d.register ? sheetDossiers(id, site.id, d.register) : [],
@@ -266,11 +342,19 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
       if (!reviewed) throw new Error("Vérifiez le registre d’équipements avant de l’importer.");
       const tables = sourceTables(source).filter((t) => t.table === d.sheet && Array.isArray(t.headers));
       if (!tables.length) throw new Error("La feuille d’origine n’est plus disponible : réimportez le classeur.");
-      const assets = mapInventorySheets(
-        [{ name: d.sheet, rows: [tables[0].headers, ...tables.flatMap((t) => t.rows.map((r) => r.cells))] }],
-        camelRows(sqlRows("gmao_sites", id)),
-        source.name || "",
-      );
+      const sheets = [{ name: d.sheet, rows: [tables[0].headers, ...tables.flatMap((t) => t.rows.map((r) => r.cells))] }];
+      let assets;
+      // A register naming a site that is not filed yet creates it, then reads on.
+      for (let created = 0; ; created++) {
+        try {
+          assets = mapInventorySheets(sheets, camelRows(sqlRows("gmao_sites", id)), source.name || "");
+          break;
+        } catch (e) {
+          const code = /site introuvable ou ambigu \(([^)]+)\)/.exec(e.message)?.[1];
+          if (!code || code === "non renseigné" || created >= 50 || casework.resolveSite(id, code)) throw e;
+          registerSite(id, { site: code });
+        }
+      }
       const result = gmao.importAssets(id, assets);
       output.push({ type: "inventory_import", id: source.actionId, count: result.imported });
       break;
@@ -399,8 +483,11 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
     }
     case "work_order": {
       if(d.reference && !/\d/.test(d.reference)) throw new Error('Renseignez un numéro de référence, pas le libellé du champ.');
-      const site = casework.resolveSite(id,d.site) || exact(sqlRows("gmao_sites", id), "name", d.site, "Site"),
+      const site = casework.resolveSite(id,d.site) || (d.register ? registerSite(id, d) : exact(sqlRows("gmao_sites", id), "name", d.site, "Site")),
         status = d.status || "reported";
+      if (d.register) registerPlace(id, site, d);
+      const asset = d.register ? registerAsset(id, site, d) : null,
+        dueAt = d.dueOn && d.timezone ? endOfCivilDay(d.dueOn, d.timezone) : d.dueOn ? Date.parse(d.dueOn + "T12:00:00Z") : undefined;
       if (!["reported", "triaged", "assigned"].includes(status))
         throw new Error(
           `Imported status “${status}” needs operational evidence. Record the field report or approval in the work order.`,
@@ -412,7 +499,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
           d.requestedOn && d.timezone
             ? Math.min(endOfCivilDay(d.requestedOn, d.timezone), Date.now())
             : undefined;
-      if (!d.reference && !scheduledAt && !reviewed)
+      if (!d.reference && !scheduledAt && !reviewed && !d.register)
         throw new Error(
           "Add a work-order reference or an explicit visit time to avoid duplicate requests.",
         );
@@ -446,8 +533,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
       let row;
       // One client order number can cover several machines: each line joins the same dossier.
       const sibling =
-        old && d.register && old.site_id === site.id && norm(old.title) !== norm(d.title) &&
-        !["completed", "cancelled"].includes(old.status);
+        old && d.register && old.site_id === site.id && norm(old.title) !== norm(d.title);
       if (sibling) {
         row = gmao.getWorkOrder(id, old.id);
         const known = casework
@@ -458,6 +544,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
             kind: "equipment",
             workOrderId: old.id,
             sourceId: source.id,
+            history: true,
             data: {
               label: String(d.register.equipment || d.title).slice(0, 200),
               building: String(d.locationDetail || "").slice(0, 400),
@@ -500,12 +587,17 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
           predictedCategory: d.category,
           requesterName: d.contact,
           source: d.register ? "register_import" : undefined,
-          type: d.type || "corrective",
+          assetId: asset?.id,
+          type: d.kind || d.type || "corrective",
+          preventiveDueAt: (d.kind || d.type) === "preventive" ? dueAt || scheduledAt || requested || Date.now() : undefined,
           priority: d.priority || "P2",
           scheduledAt,
           durationMinutes: d.durationMinutes,
           assigneeHuman: d.technician,
-          requestKey: `${proof}:${source.actionId}`,
+          // The same line of the same register is one dossier, however often the file is dropped.
+          requestKey: d.register
+            ? `register:${site.id}:${norm(d.register.sheet)}:${d.reference || d.register.row}:${norm(d.title)}`.slice(0, 400)
+            : `${proof}:${source.actionId}`,
         });
       if(typed && !matched.length) casework.saveRecord(id,{kind:'reference',workOrderId:row.id,data:typed});
       if (!["completed", "cancelled"].includes(row.status)) {
@@ -517,7 +609,22 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
         );
         saveRegisterLine(id, row.id, d.register, source.id);
       }
-      if (status !== "reported" && row.status === "reported")
+      if (d.register && d.registerStatus && ["reported", "triaged"].includes(row.status)) {
+        // What the register says is over is filed as over, with its invoice, and sends nothing.
+        linkReferences(id, row, d.references || [], charter);
+        saveRegisterLine(id, row.id, d.register, source.id);
+        const line = d.register,
+          day = (value) => (value ? (d.timezone ? Math.min(endOfCivilDay(value, d.timezone), Date.now()) : Date.parse(value + "T12:00:00Z")) : undefined);
+        row = gmao.recordRegisterHistory(id, row.id, {
+          status: d.registerStatus,
+          stage: d.stage,
+          closedAt: day(d.closedOn),
+          note: proof,
+          invoice: line.invoiceNumber
+            ? { number: line.invoiceNumber, issuedAt: day(line.invoicedOn), subtotalCents: line.amountExclTaxCents, vatCents: line.taxCents, totalCents: line.amountInclTaxCents }
+            : null,
+        });
+      } else if (status !== "reported" && row.status === "reported")
         row = gmao.transitionWorkOrder(id, row.id, "triaged", {
           note: proof,
           // The register's state was reached before the import: the client is not told again.
@@ -879,6 +986,8 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
       db().prepare("SELECT charter FROM companies WHERE id=?").get(id).charter,
     );
     const staged = action.type === "work_order" ? STAGE_FOLLOWUP[d.stage] : null;
+    // A dossier the register closed leaves nothing to prepare.
+    if (action.type === "work_order" && d.registerStatus) return output;
     const choices = {
       work_order: staged?.[0] || ["MaintenancePlanner", "MaintenanceContractManager"],
       invoice: ["CFO"],

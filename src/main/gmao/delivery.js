@@ -5,9 +5,12 @@ import * as gmao from "../db/repos/gmao.js";
 import * as blobs from "../db/blobs.js";
 import { documentHtml } from "../../services/company/gmaoDocuments.js";
 import crypto from "node:crypto";
+import { normalizeStatusPolicy, statusUpdateEvent, STATUS_UPDATE_CHANNELS } from "../../shared/statusUpdates.js";
 const inFlight = new Set();
 const messageLocks = new Set();
 const statusRuns = new Set();
+// A message sent under a standing approval is attempted once per app session.
+const attempted = new Set();
 const publicError = (err) =>
   err?.status
     ? `Le fournisseur a refusé la demande (HTTP ${err.status}). Vérifiez sa configuration.`
@@ -379,7 +382,7 @@ export function createDeliveryService({ request, printPdf }) {
     try {
       const rows = get()
         .db.prepare(
-          `SELECT n.*, c.email AS client_email, sc.id AS contract_id, sc.settings AS contract_settings
+          `SELECT n.*, c.email AS client_email, c.phone AS client_phone, sc.id AS contract_id, sc.settings AS contract_settings
            FROM gmao_customer_notifications n
            JOIN gmao_work_orders w ON w.id=n.work_order_id AND w.company_id=n.company_id
            JOIN gmao_sites s ON s.id=w.site_id
@@ -389,10 +392,13 @@ export function createDeliveryService({ request, printPdf }) {
            ORDER BY n.created_at`,
         )
         .all(companyId);
+      const connectors = new Set(
+        get().db.prepare("SELECT kind FROM connectors WHERE company_id=? AND status='active'").all(companyId).map((c) => c.kind),
+      );
       for (const n of rows) {
         let policy;
         try {
-          policy = JSON.parse(n.contract_settings || "{}").statusMail;
+          policy = normalizeStatusPolicy(JSON.parse(n.contract_settings || "{}").statusMail);
         } catch {
           policy = null;
         }
@@ -400,34 +406,47 @@ export function createDeliveryService({ request, printPdf }) {
           !policy?.auto ||
           !policy.approvedAt ||
           n.created_at < policy.approvedAt ||
-          !n.client_email ||
-          String(n.recipient || "").toLowerCase() !== n.client_email.toLowerCase()
+          !policy.events.includes(statusUpdateEvent(n.notification_type)) ||
+          // A message a person readdressed is theirs to send.
+          String(n.recipient || "").toLowerCase() !== String(n.client_email || "").toLowerCase()
         )
           continue;
-        let draft;
-        try {
-          draft = saveOutbox(companyId, {
-            workOrderId: n.work_order_id,
-            notificationId: n.id,
-            channel: "email",
-            recipient: n.recipient,
-            sender: policy.sender,
-            subject: n.subject,
-            message: n.message,
-          });
-          if (draft.status !== "draft") continue;
-          await sendOutbox(companyId, draft.id, { confirmed: true, revision: draft.revision });
-          gmao.addEvent(companyId, n.work_order_id, {
-            eventType: "status_mail_sent",
-            actorRole: "Owner",
-            actorName: policy.approvedBy,
-            note: n.subject,
-            evidence: { outboxId: draft.id, notificationId: n.id, standingApproval: { contractId: n.contract_id, approvedBy: policy.approvedBy, approvedAt: policy.approvedAt } },
-          });
-          sent++;
-        } catch {
-          held++;
+        const targets = policy.channels
+          .map((channel) => ({
+            channel,
+            recipient: channel === "sms" ? n.client_phone : n.client_email,
+            sender: channel === "sms" ? policy.smsSender : policy.sender,
+          }))
+          .filter((t) => t.recipient && t.sender && connectors.has(STATUS_UPDATE_CHANNELS[t.channel]));
+        for (const target of targets) {
+          try {
+            const draft = saveOutbox(companyId, {
+              workOrderId: n.work_order_id,
+              // The notification is tied to its first channel; the other is its own message.
+              notificationId: target === targets[0] ? n.id : undefined,
+              requestKey: target === targets[0] ? undefined : `notification-${target.channel}-${n.id}`,
+              channel: target.channel,
+              recipient: target.recipient,
+              sender: target.sender,
+              subject: n.subject,
+              message: n.message,
+            });
+            if (draft.status !== "draft" || attempted.has(draft.id)) continue;
+            attempted.add(draft.id);
+            await sendOutbox(companyId, draft.id, { confirmed: true, revision: draft.revision });
+            gmao.addEvent(companyId, n.work_order_id, {
+              eventType: "status_mail_sent",
+              actorRole: "Owner",
+              actorName: policy.approvedBy,
+              note: n.subject,
+              evidence: { outboxId: draft.id, notificationId: n.id, channel: target.channel, standingApproval: { contractId: n.contract_id, approvedBy: policy.approvedBy, approvedAt: policy.approvedAt } },
+            });
+            sent++;
+          } catch {
+            held++;
+          }
         }
+        // Covered by the approval but no usable channel: it waits in the outbox for a person.
       }
     } finally {
       statusRuns.delete(companyId);

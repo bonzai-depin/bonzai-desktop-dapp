@@ -21,9 +21,9 @@ const charter = {
   roles: { CEO: { companion: "a" }, MaintenancePlanner: { companion: "planner" } },
 };
 companies.save(charter);
+// Only one of the register's sites is filed beforehand: the others must be created by the import.
 const client = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
-for (const [name, trigram] of [["SITE NORD", "NRD"], ["SITE SUD", "SUD"]])
-  gmao.saveSite(id, { name, trigram, clientId: client.id });
+gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: client.id });
 
 // The renderer reaches the repositories through IPC; the fixture calls them directly.
 globalThis.window = {};
@@ -54,191 +54,117 @@ const tasks = () => db.prepare("SELECT * FROM issues WHERE company_id=?").all(id
 const tracking = trackingWorkbook("xlsx");
 const { source, chunks, result } = await load(tracking);
 // A long register is read in one team cycle, not one chunk per cycle.
-assert.equal(result.processed, chunks.length, JSON.stringify(result));
-assert.equal(source.cursor, chunks.length);
-assert.equal(source.status, "review");
+assert.equal(result.processed, chunks.length, JSON.stringify([result, source.status, source.error, source.cursor]));
+assert.equal(source.cursor, chunks.length, JSON.stringify([result, source.status, source.error]));
+// Nothing waits for a person except what cannot be a dossier at all (a line with no place).
+const waiting = source.actions.filter((a) => a.status === "review");
+assert.ok(waiting.every((a) => /sans site ni localisation/.test(a.data.reason || "")), JSON.stringify(waiting.map((a) => a.error)));
+const byRef = (ref) => orders().find((o) => o.client_oi_number === ref);
+const all = orders();
+assert.ok(all.every((o) => o.source === "register_import"));
+// Every dossier is preventive or corrective, and says so.
+assert.ok(all.every((o) => ["preventive", "corrective"].includes(o.type)));
 
-// Open requests are live work orders carrying the client's order number.
-const live = orders();
-assert.deepEqual(
-  live.map((o) => o.client_oi_number).sort(),
-  ["OI_000100001", "OI_000100002"],
-);
-assert.ok(live.every((o) => o.source === "register_import"));
-const fresh = live.find((o) => o.client_oi_number === "OI_000100001");
-const quoteStage = live.find((o) => o.client_oi_number === "OI_000100002");
-// Nothing done yet stays "received"; a dossier the contractor already examined is triaged.
-assert.deepEqual([fresh.status, quoteStage.status], ["reported", "triaged"]);
-// The request keeps its real age: received at the end of the day written in the register.
-assert.equal(new Date(fresh.received_at).toISOString().slice(0, 10) >= "2026-10-28", true);
+// Sites the register names and the team had not filed are created, under the register's client.
+const sites = db.prepare("SELECT * FROM gmao_sites WHERE company_id=?").all(id);
+assert.deepEqual(sites.map((s) => s.trigram).sort(), ["NRD", "SUD", "ZZZ"]);
+assert.ok(sites.every((s) => s.client_id === client.id), "created sites belong to the register's client");
+// Buildings and rooms are kept as the site's places; machines are filed once.
+const north = JSON.parse(sites.find((s) => s.trigram === "NRD").metadata);
+assert.ok(north.buildings.some((b) => b.code === "0200" && b.rooms.includes("NRD-BAT 0200 - BATIMENT ADMINISTRATIF")));
+const machines = db.prepare("SELECT * FROM gmao_assets WHERE company_id=?").all(id);
+assert.ok(machines.length > 0 && machines.every((m) => JSON.parse(m.metadata).source === "register_import"));
+assert.equal(new Set(machines.map((m) => JSON.parse(m.metadata).registerKey)).size, machines.length, JSON.stringify(machines.map((m) => JSON.parse(m.metadata).registerKey)));
+
+// Open requests carry the client's order number and their real age, with no retroactive clock.
+const fresh = byRef("OI_000100001"),
+  quoteStage = byRef("OI_000100002");
+assert.deepEqual([fresh.status, fresh.type, quoteStage.status], ["reported", "corrective", "triaged"]);
+assert.ok(fresh.asset_id, "the machine named by the line is attached");
 assert.ok(fresh.received_at < Date.parse("2026-10-30T00:00:00Z"));
-// … but an imported backlog starts no contractual clock retroactively.
-assert.deepEqual(
-  [fresh.intervention_due_at, fresh.restoration_due_at, fresh.max_unavailability_at],
-  [null, null, null],
-);
+assert.deepEqual([fresh.intervention_due_at, fresh.restoration_due_at, fresh.max_unavailability_at], [null, null, null]);
 assert.equal(fresh.location_detail, "NRD-BAT 0200 - BATIMENT ADMINISTRATIF");
-assert.match(quoteStage.description, /DEVIS A FAIRE/);
-// A register is not proof: no quote, purchase order, acceptance or invoice state is asserted.
-assert.deepEqual(
-  [quoteStage.quote_status, quoteStage.purchase_order, quoteStage.service_acceptance, quoteStage.completed_at],
-  ["not_required", null, 0, null],
-);
+// A register is not proof: an open dossier asserts no quote, order or acceptance.
+assert.deepEqual([quoteStage.quote_status, quoteStage.purchase_order, quoteStage.service_acceptance, quoteStage.completed_at], ["not_required", null, 0, null]);
 assert.equal(count("SELECT count(*) n FROM gmao_quotes WHERE company_id=?", id), 0);
-assert.equal(count("SELECT count(*) n FROM gmao_invoices WHERE company_id=?", id), 0);
-// What it declares is structured in the dossier, marked as declared.
 const dossier = (order) => casework.snapshot(id, { workOrderId: order.id }).records;
 const declared = dossier(quoteStage).find((r) => r.kind === "register");
-assert.deepEqual(
-  [declared.declared, declared.stage, declared.quoteNumber, declared.sheetNumbers, declared.visitedOn],
-  [true, "awaiting_order", "D-0001-26", ["4101"], ["2026-11-12"]],
-);
-// The client ticket and the attachment sheet find the dossier again.
-assert.deepEqual(
-  dossier(quoteStage).filter((r) => r.kind === "reference").map((r) => r.type).sort(),
-  ["BON", "EUREKA", "OI"],
-);
+assert.deepEqual([declared.declared, declared.stage, declared.quoteNumber, declared.sheetNumbers, declared.visitedOn], [true, "awaiting_order", "D-0001-26", ["4101"], ["2026-11-12"]]);
 // A second machine under the same order number joins the dossier instead of being refused.
-assert.deepEqual(
-  dossier(fresh).filter((r) => r.kind === "equipment").map((r) => r.task),
-  ["Clim : Seconde unité à contrôler"],
-);
-assert.equal(dossier(fresh).filter((r) => r.kind === "register").length, 2);
+assert.deepEqual(dossier(fresh).filter((r) => r.kind === "equipment").map((r) => r.task), ["Clim : Seconde unité à contrôler"]);
 
-// Each open request is handed over as queued work, to the role its stage calls for.
-for (const order of live) {
-  const followup = tasks().find((t) =>
-    JSON.parse(t.labels).includes(`intake-followup:work_order:${order.id}`),
-  );
-  assert.ok(followup, `no dispatched task for ${order.client_oi_number}`);
-  assert.equal(followup.assignee_role, "MaintenancePlanner");
-  assert.equal(followup.assignee_companion, "planner");
-  if (order === quoteStage) assert.match(followup.description, /^Declared stage: Awaiting purchase order/);
+// Finished work is a closed dossier dated on its visit; nothing is re-run and nobody is told.
+const done = byRef("OI_000100003");
+assert.deepEqual([done.status, done.closure_status, new Date(done.completed_at).toISOString().slice(0, 10) <= "2026-11-07"], ["completed", "closed", true]);
+assert.ok(db.prepare("SELECT 1 FROM gmao_work_order_events WHERE work_order_id=? AND event_type='history_imported'").get(done.id));
+// Done but not invoiced: finished on site and owed to billing.
+const owed = byRef("OI_000100004");
+assert.deepEqual([owed.status, owed.billing_status], ["restored", "ready_to_invoice"]);
+// Invoiced: the invoice exists with the register's number, day and amounts.
+const invoices = db.prepare("SELECT i.*, w.status AS order_status, w.billing_status FROM gmao_invoices i JOIN gmao_work_orders w ON w.id=i.work_order_id WHERE i.company_id=?").all(id);
+const paid = invoices.find((i) => i.invoice_number === "FA000001");
+assert.deepEqual([paid.status, paid.subtotal_cents, paid.order_status, paid.billing_status], ["sent", 50000, "completed", "invoice_sent"]);
+// Cancelled, unreadable and stateless lines are filed for what they are.
+assert.equal(all.filter((o) => o.status === "cancelled").length, 1);
+assert.ok(all.some((o) => /^État non reconnu dans le registre/.test(o.description || "")));
+assert.ok(all.some((o) => /^Passage consigné sans état/.test(o.description || "") && o.status === "triaged"));
+
+// Preventive campaign: every passage is preventive and has its day.
+const preventive = all.filter((o) => o.type === "preventive");
+assert.ok(preventive.length >= 3);
+assert.ok(preventive.every((o) => o.preventive_due_at > 0), "a preventive dossier always has a date");
+const remaining = preventive.find((o) => o.title === "Maintenance préventive — NRD 0002 BUREAUX");
+assert.deepEqual([remaining.status, new Date(remaining.preventive_due_at).toISOString().slice(0, 7)], ["reported", "2026-12"]);
+assert.equal(preventive.find((o) => o.title === "Maintenance préventive — NRD 0001 STOCKAGE").status, "completed");
+
+// Each open request is handed over as queued work; closed ones leave nothing to prepare.
+const followup = (order) => tasks().find((t) => JSON.parse(t.labels).includes(`intake-followup:work_order:${order.id}`));
+for (const order of [fresh, quoteStage, remaining]) {
+  assert.ok(followup(order), `no dispatched task for ${order.title}`);
+  assert.equal(followup(order).assignee_companion, "planner");
 }
-// Owed invoicing, contract invoices and unscheduled preventive visits are tasks too.
+assert.match(followup(quoteStage).description, /^Declared stage: Awaiting purchase order/);
+assert.equal(followup(done), undefined);
 const titles = tasks().map((t) => t.title);
 assert.ok(titles.includes("Préparer la facturation — OI_000100004"));
 assert.ok(titles.includes("Rapprocher la facture FA000002 — ACME"));
-assert.ok(titles.includes("Planifier : Maintenance préventive — NRD 0002 BUREAUX"));
-assert.ok(titles.includes("Planifier : Maintenance préventive — NRD 0070 ATELIER"));
 
-// Finished lines wait for a person: nothing is archived, and nothing is re-run as live work.
-assert.equal(count("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND kind='archive'", id), 0);
-const archives = source.actions.filter((a) => a.data.type === "maintenance_document");
-assert.equal(archives.length, 5);
-assert.ok(archives.every((a) => a.status === "review"));
-
-// Rows that could not be written keep their reason.
-const reasons = source.actions.filter((a) => a.status === "review" && a.error).map((a) => a.error);
-for (const expected of [
-  /annulée/,
-  /État non reconnu/,
-  /sans état/,
-  // No order number: the existing duplicate guard asks for one.
-  /work-order reference or an explicit visit time/,
-  // Unknown site: the row is reported, the site is not invented.
-  /ZZZ/,
-])
-  assert.ok(reasons.some((r) => expected.test(r)), `missing reason ${expected}: ${reasons.join(" | ")}`);
-const unresolved = source.actions.filter((a) => a.status === "review");
-assert.equal(
-  source.actions.length,
-  unresolved.length + source.actions.filter((a) => a.status === "applied").length,
-);
-
-// Once the missing site exists, the certain rows are retried together; held rows are untouched.
-gmao.saveSite(id, { name: "SITE ANNEXE", trigram: "ZZZ", clientId: client.id });
-const retried = intake.reapply(id, { sourceId: source.id });
-assert.equal(retried.batch.retried, 1);
-assert.equal(orders().length, 3);
-assert.ok(retried.actions.some((a) => /annulée/.test(a.error || "") && a.status === "review"));
-
-// Confirming a held row stays an individual decision, never part of a batch.
-assert.throws(
-  () => intake.reviewBatch(id, { sourceId: source.id, decision: "apply", confirmed: true, scope: "held" }),
-  /one by one/,
-);
-const cancelled = retried.actions.find((a) => /annulée/.test(a.error || ""));
-intake.review(id, { actionId: cancelled.id, revision: cancelled.revision, decision: "dismiss" });
-
-// The proposals nobody objected to are validated in one decision: history only.
-assert.throws(() => intake.reviewBatch(id, { sourceId: source.id, decision: "apply" }), /Confirm/);
-const batch = intake.reviewBatch(id, { sourceId: source.id, decision: "apply", confirmed: true });
-assert.equal(batch.batch.changed, 5);
-assert.equal(count("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND kind='archive'", id), 5);
-assert.equal(orders().length, 3);
-const kept = casework.snapshot(id).records.filter((r) => r.kind === "archive").flatMap((r) => r.documents);
-const invoiced = kept.find((d) => d.register?.invoiceNumber === "FA000001");
-assert.deepEqual([invoiced.register.stage, invoiced.register.amountExclTaxCents], ["closed", 50000]);
-// The one line still waiting had a reservation (visit recorded, no state).
-assert.ok(batch.actions.filter((a) => a.status === "review").every((a) => a.error));
-
-// Loading the same file again creates nothing.
+// Loading the same file again creates nothing; nor does the same register under another name.
+const total = orders().length;
 const again = await load(trackingWorkbook("xlsx"));
 assert.equal(again.source.duplicate, true);
-assert.equal(orders().length, 3);
+const renamed = trackingWorkbook("biff8");
+await load(renamed);
+assert.equal(orders().length, total, "the same lines are the same dossiers");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_invoices WHERE company_id=?").get(id).n, invoices.length);
 
-// ── The same register loaded as history must not start any current work ─────
-const before = { orders: orders().length, tasks: tasks().length };
-const historical = await load(trackingWorkbook("biff8"), "historical");
-assert.equal(historical.result.processed, historical.chunks.length);
-assert.deepEqual({ orders: orders().length, tasks: tasks().length }, before);
-assert.ok(
-  historical.source.actions
-    .filter((a) => ["work_order", "task"].includes(a.data.type))
-    .every((a) => a.status === "review" && a.error),
-);
+// ── A register loaded as history files what is over and starts nothing current ──
+const other = "register-history";
+companies.save({ ...charter, id: other, name: other });
+const past = intake.ingest(other, { name: "historique.xlsx", blobId: blobs.write(tracking.bytes, "xlsx", { source: "company-intake", sourceId: other }).id, ext: "xlsx", chunks: await extractIntakeFile(tracking), mode: "historical" });
+await processIntake({ ...charter, id: other, name: other }, run, noModel, api);
+const pastOrders = db.prepare("SELECT status FROM gmao_work_orders WHERE company_id=?").all(other);
+assert.ok(pastOrders.length > 0 && pastOrders.every((o) => ["completed", "restored", "cancelled"].includes(o.status)), JSON.stringify(pastOrders));
+assert.ok(intake.readSource(other, { id: past.id }).actions.some((a) => a.status === "review" && /opération courante/.test(a.error || "")));
 
 // ── Intervention report (.xls) ───────────────────────────────────────────────
 const report = await load(reportWorkbook("biff8"));
 assert.equal(report.result.processed, report.chunks.length);
-assert.equal(orders().length, 3, "a field finding must wait for the owner");
-const finding = report.source.actions.find((a) => a.data.type === "work_order");
-assert.match(finding.error, /confirmez/);
-intake.review(id, {
-  actionId: finding.id,
-  revision: finding.revision,
-  decision: "apply",
-  confirmed: true,
-});
-const opened = orders().find((o) => /^Prévoir le remplacement/.test(o.title));
-assert.ok(opened, "the confirmed finding becomes a received work order");
-assert.equal(opened.status, "reported");
-assert.ok(
-  tasks().some((t) => JSON.parse(t.labels).includes(`intake-followup:work_order:${opened.id}`)),
-  "and is dispatched like any other request",
-);
-const slip = report.source.actions.find((a) => a.data.type === "maintenance_document");
-intake.review(id, { actionId: slip.id, revision: slip.revision, decision: "apply", confirmed: true });
-assert.equal(count("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND kind='archive'", id), 6);
-assert.equal(
-  count("SELECT count(*) n FROM gmao_case_references WHERE company_id=? AND type='BON' AND value='4200'", id),
-  1,
-);
-// The slip answers the campaign line still blank in the register: the scheduling task says so.
-const planned = tasks().find((t) => t.title === "Planifier : Maintenance préventive — NRD 0070 ATELIER");
-assert.match(planned.description, /Passage archivé le 2026-11-10/);
-assert.doesNotMatch(
-  tasks().find((t) => t.title === "Planifier : Maintenance préventive — NRD 0002 BUREAUX").description,
-  /Passage archivé/,
-);
-
-// Reference sheets wait for the owner, then go through the dedicated importers from here.
-assert.equal(count("SELECT count(*) n FROM gmao_assets WHERE company_id=?", id), 0);
-const sheetAction = (type) => intake.readSource(id, { id: report.source.id }).actions.find((a) => a.data.type === type);
-const confirm = (a) => intake.review(id, { actionId: a.id, revision: a.revision, decision: "apply", confirmed: true });
-// The checklist needs the machines of its building first.
-let outcome = confirm(sheetAction("plan_import"));
-assert.match(outcome.actions.find((a) => a.data.type === "plan_import").error, /validez d’abord le registre/);
-outcome = confirm(sheetAction("inventory_import"));
-assert.equal(outcome.actions.find((a) => a.data.type === "inventory_import").status, "applied");
-assert.equal(count("SELECT count(*) n FROM gmao_assets WHERE company_id=?", id), 4);
-outcome = confirm(sheetAction("plan_import"));
-assert.equal(outcome.actions.find((a) => a.data.type === "plan_import").status, "applied", JSON.stringify(outcome.actions.find((a) => a.data.type === "plan_import")));
+const outcome = (type) => report.source.actions.filter((a) => a.data.type === type);
+// The slip is kept as the passage's document, the machines and their checklist are filed.
+assert.deepEqual(outcome("maintenance_document").map((a) => a.status), ["applied"], JSON.stringify(outcome("maintenance_document")));
+assert.equal(count("SELECT count(*) n FROM gmao_case_references WHERE company_id=? AND type='BON' AND value='4200'", id), 1);
+assert.deepEqual(outcome("inventory_import").map((a) => a.status), ["applied"], JSON.stringify(outcome("inventory_import")));
+assert.equal(count("SELECT count(*) n FROM gmao_assets WHERE company_id=? AND json_extract(metadata,'$.registerKey') IS NULL", id), 4);
+assert.deepEqual(outcome("plan_import").map((a) => a.status), ["applied"], JSON.stringify(outcome("plan_import")));
 const plans = db.prepare("SELECT * FROM gmao_maintenance_plans WHERE company_id=?").all(id);
 assert.equal(plans.length, 4);
 // The first due date follows the last real visit: six months after the slip.
 assert.ok(plans.every((p) => new Date(p.next_due_at).toISOString().slice(0, 10) === "2027-05-10"));
+// The action noted on the equipment sheet opens a corrective dossier for the planner.
+const opened = orders().find((o) => /^Prévoir le remplacement/.test(o.title));
+assert.deepEqual([opened.status, opened.type], ["reported", "corrective"]);
+assert.ok(followup(opened), "and is dispatched like any other request");
 
 // States reached before the import are not announced to the client again.
 assert.equal(db.prepare("SELECT COUNT(*) n FROM gmao_customer_notifications").get().n, 0);

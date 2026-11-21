@@ -18,10 +18,8 @@ test('pre-purchase discovery lists the real setup catalog and excludes disabled 
   assert.deepEqual(meditation.catalogInputs, ['Minutes', 'Intention']);
   assert.deepEqual(meditation.catalogTools, ['Text', 'Audio', 'Images']);
   assert.ok(meditation.catalogDeliverables.includes('Guided narration'));
-  assert.equal(meditation.demoKind, null, 'do not pretend a live-generation demo exists');
   assert.equal(cards.find(item => item.id === 'local-import').catalogInputs[0], 'Source File');
-  assert.equal(cards.find(item => item.id === 'government_grants').demoKind, 'grants');
-  assert.equal(cards.find(item => item.id === 'invoice').demoKind, 'billing');
+  assert.ok(cards.every(item => !('demoKind' in item)), 'the catalogue offers no demonstration run');
 });
 test('outcome search and localized catalog work without a workspace license', () => {
   const cards = workspaceDiscovery([], 'fr');

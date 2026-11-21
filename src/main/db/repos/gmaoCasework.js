@@ -360,7 +360,9 @@ export const saveRecord = tx((id, input = {}) => {
   company(id);
   if (!normalizers[input.kind]) throw new Error("Type de preuve inconnu.");
   const wo = owned("gmao_work_orders", id, input.workOrderId);
-  if (["completed", "cancelled"].includes(wo.status))
+  // A dossier taken over as closed still receives the other lines of its register.
+  const takeover = input.history === true && wo.source === "register_import" && input.kind === "equipment";
+  if (["completed", "cancelled"].includes(wo.status) && !takeover)
     throw new Error("Le dossier clôturé est en lecture seule.");
   const data = normalizers[input.kind](input.data || {});
   scopeFacts(id, data);

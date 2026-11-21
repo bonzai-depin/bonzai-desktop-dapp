@@ -11,8 +11,10 @@ export async function processIntake(
   complete,
   api = globalThis.window?.electronAPI?.db?.companyIntake,
 ) {
-  if (!api || charter.demoMode) return { processed: 0 };
-  await syncIntakeMailboxes(charter.id, () => run.check());
+  if (!api) return { processed: 0 };
+  // A file the user drops is real work even while sample work is on: it is always read.
+  // Only the mailbox connector, which sample mode simulates, is left alone.
+  if (!charter.demoMode) await syncIntakeMailboxes(charter.id, () => run.check());
   // Recognised tables need no model, so a long register is read in one team cycle instead
   // of ten rows per cycle. The pass ends with the source; model-read chunks keep one step.
   let total = 0,
