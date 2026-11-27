@@ -43,7 +43,7 @@ import { constructionHelpers } from './gen3d/constructionHelpers.js';
 import { productionGeometry } from './gen3d/productionGeometry.js';
 import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
-import { prepareGeneratedSurfaces, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
+import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -6073,6 +6073,8 @@ export default {
             const gameplay = inspectGameSession(_engine.GAME?.active, result);
             if (gameplay.errors.length) throw new Error(gameplay.errors.join('; '));
           }
+          // Props and characters only: a level's thousands of blocks keep their triangle budget.
+          if (!result.userData.worldScale && options.kind !== 'game') softenBoxEdges(result);
           this.autoEnhanceObject(result, THREE);
           // An empty vessel is valid; only explicit fluid tags opt into normalization.
 

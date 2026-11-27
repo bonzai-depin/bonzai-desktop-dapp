@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 // Frame the actual box from the chosen view, rather than a bounding sphere.
 // Shallow levels otherwise occupy a small island in the middle of the preview.
@@ -47,6 +48,51 @@ export function prepareGeneratedSurfaces(root, maxAnisotropy = 8) {
       }
     }
   });
+}
+
+// A machined or sawn edge is never perfectly sharp, and that thin rounded
+// edge is what catches the light and lets a form read. Models build mostly
+// from plain boxes, so an untouched box gets a bevel sized to the whole object.
+// Boxes that were reshaped, subdivided, or marked `userData.sharp` are left alone.
+export function softenBoxEdges(root, { budget = 150000 } = {}) {
+  if (root.userData?.sharp) return 0;
+  root.updateWorldMatrix(true, true);
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).length();
+  if (!(size > 0)) return 0;
+  const cache = new Map(), scale = new THREE.Vector3(), extent = new THREE.Vector3(), centre = new THREE.Vector3();
+  let softened = 0, spent = 0;
+  root.traverse(node => {
+    const geometry = node.geometry, q = geometry?.parameters;
+    if (!node.isMesh || geometry.type !== 'BoxGeometry' || node.userData.sharp || geometry.morphAttributes?.position) return;
+    if (geometry.attributes.position?.count !== 24 || (q.widthSegments || 1) * (q.heightSegments || 1) * (q.depthSegments || 1) !== 1) return;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    geometry.boundingBox.getSize(extent); geometry.boundingBox.getCenter(centre);
+    const authored = [q.width, q.height, q.depth];
+    if (authored.some((value, axis) => !(value > 0) || Math.abs(extent.getComponent(axis) - value) > value * 1e-4)) return;
+    // Every vertex still on a corner: a tapered or sculpted box keeps the shape its author gave it.
+    const position = geometry.attributes.position;
+    for (let i = 0; i < 24; i++) for (let axis = 0; axis < 3; axis++) {
+      if (Math.abs(Math.abs(position.getComponent(i, axis) - centre.getComponent(axis)) - authored[axis] / 2) > authored[axis] * 1e-4) return;
+    }
+    node.getWorldScale(scale);
+    const world = authored.map((value, axis) => value * Math.abs(scale.getComponent(axis)));
+    const radius = Math.min(Math.min(...world) * .12, size * .006);
+    // A bevel thinner than a pixel at any sensible framing only costs triangles.
+    if (!(radius > size * .0008)) return;
+    const instances = node.isInstancedMesh ? node.count : 1;
+    if (spent + 96 * instances > budget) return;
+    const key = `${geometry.uuid}:${world.map(value => value.toFixed(5)).join(':')}`;
+    if (!cache.has(key)) {
+      const rounded = new RoundedBoxGeometry(world[0], world[1], world[2], 1, radius);
+      // Built at world size so the bevel is even on a stretched box, then returned to the mesh's own scale.
+      rounded.scale(1 / Math.abs(scale.x), 1 / Math.abs(scale.y), 1 / Math.abs(scale.z)).translate(centre.x, centre.y, centre.z);
+      rounded.name = geometry.name; rounded.userData = { ...geometry.userData, softened: true };
+      cache.set(key, rounded);
+    }
+    node.geometry = cache.get(key);
+    spent += 96 * instances; softened++;
+  });
+  return softened;
 }
 
 // Fit in light space, not in camera space. Fixed +/-4m shadow bounds silently

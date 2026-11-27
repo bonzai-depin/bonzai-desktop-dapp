@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { prepareGeneratedSurfaces, fitDirectionalShadow, fitLevelOrbit } from '../src/components/gen3d/renderQuality.js';
+import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from '../src/components/gen3d/renderQuality.js';
 import { surfacePixels, createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
 
 test('shallow levels fill the orbital preview without clipping at wide or constrained widths', () => {
@@ -32,6 +32,51 @@ test('generated lit surfaces participate in shadows without restyling glass or a
   assert.equal(glass.castShadow, false); assert.equal(glass.material.transmission, .95);
   assert.equal(glow.receiveShadow, false); assert.equal(proxy.castShadow, false);
   assert.equal(stone.material.roughness, .94);
+});
+
+test('plain boxes gain an edge that catches light, at the same size and place', () => {
+  const root = new THREE.Group(), material = new THREE.MeshStandardMaterial();
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(1.2, .07, .3).translate(0, .4, 0), material);
+  const stretched = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); stretched.scale.set(2, .1, .5); stretched.position.set(0, 1, 0);
+  const twin = new THREE.Mesh(plank.geometry, material); twin.position.x = 2;
+  root.add(plank, stretched, twin);
+  const before = [plank, stretched].map(mesh => new THREE.Box3().setFromObject(mesh));
+  assert.equal(softenBoxEdges(root), 3);
+  [plank, stretched].forEach((mesh, i) => {
+    const after = new THREE.Box3().setFromObject(mesh);
+    assert.ok(after.min.distanceTo(before[i].min) < 1e-5 && after.max.distanceTo(before[i].max) < 1e-5, 'bounds are unchanged');
+    assert.ok(mesh.geometry.attributes.position.count > 24 && mesh.geometry.attributes.uv, 'rounded, still textured');
+    assert.equal(mesh.geometry.groups.length, 6, 'per-face materials still apply');
+  });
+  assert.equal(twin.geometry, plank.geometry, 'boxes that shared a geometry still share one');
+  // The bevel is the same width on every axis of a stretched box: measure the corner cut in world space.
+  stretched.updateWorldMatrix(true, false);
+  const corner = new THREE.Vector3(), position = stretched.geometry.attributes.position, cut = new THREE.Vector3(Infinity, Infinity, Infinity);
+  for (let i = 0; i < position.count; i++) {
+    corner.fromBufferAttribute(position, i).applyMatrix4(stretched.matrixWorld);
+    // On the top face, how far in from the +X and +Z sides the flat area starts.
+    if (Math.abs(corner.y - 1.05) < 1e-6) { cut.x = Math.min(cut.x, 1 - corner.x); cut.z = Math.min(cut.z, .25 - corner.z); }
+  }
+  assert.ok(cut.x > 0 && Math.abs(cut.x - cut.z) < 1e-5, `bevel ${cut.x} by ${cut.z}`);
+});
+
+test('deliberate shapes are not softened: reshaped, subdivided, paper-thin or marked sharp', () => {
+  const material = new THREE.MeshStandardMaterial(), root = new THREE.Group();
+  const tapered = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); tapered.geometry.attributes.position.setX(0, .2);
+  tapered.geometry.computeBoundingBox();
+  const subdivided = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), material);
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(1, .0005, 1), material);
+  const voxel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); voxel.userData.sharp = true;
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(.5), material);
+  root.add(tapered, subdivided, sheet, voxel, ball);
+  const geometries = root.children.map(mesh => mesh.geometry);
+  assert.equal(softenBoxEdges(root), 0);
+  assert.deepEqual(root.children.map(mesh => mesh.geometry), geometries);
+  const blocks = new THREE.Group();
+  for (let i = 0; i < 50; i++) { const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); block.position.x = i * 2; blocks.add(block); }
+  assert.equal(softenBoxEdges(blocks, { budget: 960 }), 10, 'a build of many blocks stays within its triangle budget');
+  blocks.userData.sharp = true;
+  assert.equal(softenBoxEdges(blocks), 0, 'a whole build can opt out');
 });
 
 test('shadow coverage fits every corner of an off-centre level, not only the origin', () => {
