@@ -400,6 +400,28 @@ Generated lit meshes cast and receive shadows by default; transmissive and unlit
 
 `H.bevelBox(width,height,depth,radius,segments=3)` returns reusable chamfered geometry. `MAT.surface(kind,{color,roughness,metalness,repeat:[u,v],relief,seed})` supplies matched local colour, bump and roughness maps for stone, concrete, wood, metal, fabric, ground and sand. Maps are shared for matching parameters, seeded for repeatable detail, embedded in GLB exports, and released with the generation. Relief uses scene units; object-scale parts need much smaller relief than architecture. Use custom profiles and materials for distinctive forms rather than substituting these helpers for modelling.
 
+Shadows are filtered (`PCFShadowMap`). The viewer used to ask for
+`PCFSoftShadowMap`, which this Three.js release no longer has and silently draws
+unfiltered.
+
+On the High and Ultra tiers, bundled photographic surfaces with real depth (brick,
+cobbles, stone, bark, gravel and others in `RELIEF_DEPTH`) are traced through a
+height field for every pixel, so mortar sits behind the brick face and a cobble
+hides the joint beyond it. The scans carry no height map; one is worked out from
+each normal map after it loads (`gen3d/relief.js`). `MAT.scanned(id, {relief:
+false})` keeps a surface flat. The effect fades with distance and costs nothing on
+Low and Medium.
+
+Generated objects (not levels or games) are aged where they are drawn, on every
+tier except Low: edges rub pale, or bright on metal, in patches; creases gather
+dirt; dust rises a little from the ground; and each face gets uneven tone, sheen
+and a slightly uneven surface, so highlights break up instead of lying flat
+(`gen3d/weathering.js`). It reads curvature and position in the shader, so it needs
+no masks, adds no geometry and leaves saved projects and GLB exports as generated.
+`root.userData.weathering` sets the amount from 0 to 1 (default 0.7) or `false`
+switches it off; the same flag works on a mesh or a material. Glass, cut-out cards
+and unlit materials never wear.
+
 ### Level atmosphere
 
 A level is lit and read differently from an object. When a level loads, the viewer
@@ -407,8 +429,8 @@ replaces the object lookdev rig (fills, rim, bounce) with one sun, sky light and
 distance haze, taken from `root.userData.atmosphere`:
 
 - A mood ID (`clear`, `forest`, `desert`, `snow`, `misty`, `alien`, `dungeon`,
-  `station`, `temple`, `cave`) or an object: `{preset, haze, sun, ambient, clouds,
-  exposure, interior, sky:[zenith, middle, horizon], hazeColor, color}`. Unknown IDs
+  `station`, `temple`, `cave`) or an object: `{preset, haze, air, sun, ambient,
+  clouds, exposure, interior, sky:[zenith, middle, horizon], hazeColor, color}`. Unknown IDs
   and out-of-range numbers fall back to a sunlit exterior; nothing throws.
 - Outdoors, haze takes the sky's horizon colour and is tuned so half a level away
   stays clear while the horizon dissolves. It thins as the camera leaves the level
@@ -418,6 +440,19 @@ distance haze, taken from `root.userData.atmosphere`:
   use it, with a downward-facing ceiling so an overview and the third-person game
   camera still see into the rooms.
 - `sky` overrides the time-of-day sky (the `alien` mood keeps a black sky by day).
+- `air` (0 to 1) scales the light caught in the haze itself. On High and Ultra the
+  view is marched at half resolution through the haze and each step asks the sun's
+  shadow map whether the sun reaches it, so trunks, crowns and walls cut shafts.
+  Up to four lamps nearest the camera add a halo at no extra steps. An airless
+  mood (`alien`) sets it to 0 (`gen3d/volumetric.js`).
+- A level is lit by its own surroundings. Three frames after it loads, the viewer
+  captures the lit level twice from where the player starts and uses the result as
+  the environment, so shade takes the colour of the ground, walls and lamps around
+  it and a sealed room gets no sky light at all. A planned world is sampled at its
+  spawn; a hand-built level sets `root.userData.entry = {x, y, z}` in world metres
+  at eye height. Without either, the level keeps the sky environment.
+- On High the three lamps nearest the start cast shadows, on Ultra five. Their
+  shadow maps are drawn once, not every frame. Low and Medium keep unshadowed lamps.
 
 `gen3d/atmosphere.js` is plain data and arithmetic with no Three.js, so the mood
 survives cloning, saved projects and GLB export. The level contract lists the moods
@@ -546,8 +581,12 @@ brief -> planWorld() -> blueprint {v, theme, size, seed, title}
 | --- | --- |
 | `gen3d/worldLayout.js` | Themes, sizes, seeded planning, layout and the reachability check. Pure, no Three.js. |
 | `gen3d/worldKit.js` | `H.world`, `H.worldColliders`, `H.worldGround`. |
-| `gen3d/foliage.js` | Leaf, needle and grass cards: generated textures with coverage-preserving mipmaps, crown and tuft geometry, wind. |
+| `gen3d/trees.js` | Grown trees: limbs, forks and thickness from a spec, bark tubes, crowns of sprig, needle or frond cards, three detail levels, leaf light and wind. |
+| `gen3d/foliage.js` | Sprig, needle, frond and grass card textures with coverage-preserving mipmaps, tuft geometry, grass wind. |
 | `gen3d/atmosphere.js` | Level moods, haze and light balance. Pure, no Three.js. |
+| `gen3d/volumetric.js` | Sun shafts and lamp halos in the haze, as one post-processing pass. |
+| `gen3d/relief.js` | Per-pixel depth for photographic surfaces. |
+| `gen3d/weathering.js` | Wear on generated objects. |
 | `gen3d/actorKit.js` | `H.actor(kind, options)`: `hero`, `sentinel`, `slime`, `crystal`, `coin`, `orb`, `portal`, `spikes`, `beacon`. |
 | `gen3d/gameTemplates.js` | `createInstantLevel`, `createInstantGame`, `addGamePieces`, `ruleCondition`. |
 
@@ -565,10 +604,15 @@ Rules that keep it correct:
   about 1.4 km out, with scattered trees on it. That scenery is marked
   `excludeFromBBox` and casts no shadows, so framing and the sun's shadow map still
   fit the playable level. Distant trees sit on a soft blot instead.
-- Broadleaf and pine crowns are alpha-tested cards around a dark core, with normals
-  pointing away from the crown centre. Grass is instanced tufts, absent from the
-  track, the start and the finish. Card textures are generated as raw pixels, so
-  worlds build identically in headless tests.
+- Trees are grown, not assembled: a trunk forks into limbs whose thickness follows
+  the shoots they carry, and twigs hold cards of several leaves. Leaves are lit
+  from both sides, glow when the sun is behind them, darken towards the middle of
+  the crown and move in the wind with their branch. Broadleaf, pine and palm share
+  the code. The 30 trees nearest the route are built in full, the next 110 with
+  fewer, larger cards, and the rest with a bare trunk and a thin crown.
+- Grass is instanced tufts, absent from the track, the start and the finish. Card
+  textures are generated as raw pixels, so worlds build identically in headless
+  tests.
 - A game template (`collect`, `hunt`, `survive`, `escape`) places built-in actors on
   layout slots and writes ordinary World Forge placements, roles and clear
   conditions. Objective pieces take their slots first so every game can be won.
@@ -586,11 +630,13 @@ view, 16 November 2026:
 | Model-written game (17 October record, 27B) | 19 min 15 s | Runtime failure, not playable |
 | Instant game, click to playable | 0.9–2.0 s | Playable, collision and win verified, 58–61 FPS |
 
-After the 27 November 2026 vegetation, horizon and atmosphere work an instant level
-is 11–19 draw calls and 3k–280k triangles, counting the scenery beyond the play
-area (every theme and size, three seeds). `test/world-kit.test.mjs` holds the whole
-frame to 300k triangles. Frame rate was re-checked only in headless Chrome on Apple
-silicon (60 FPS in a medium forest); integrated GPUs were not re-measured.
+After the 27 November 2026 vegetation, horizon, atmosphere and lighting work an
+instant level is 11–23 draw calls and 3k–295k triangles, counting the scenery
+beyond the play area (every theme and size, three seeds). `test/world-kit.test.mjs`
+holds the whole frame to 300k triangles and 28 draws. Frame rate was re-checked
+only in headless Chrome on Apple silicon at the High tier (60 FPS in a medium
+level of each theme, with relief, light in the air, the level probe and lamp
+shadows on); integrated GPUs and Windows and Linux drivers were not re-measured.
 
 The first build in a session is the slow end of each range because it loads the
 material textures. A sweep of 10,080 generated games (every template, theme, size,
@@ -600,10 +646,15 @@ Limits, stated plainly:
 
 - Instant worlds are stylised geometry with photographic surfaces. They are not
   AAA assets: no authored meshes, skeletal animation, baked lighting or audio.
-- Vegetation is stylised: generated leaf cards, no authored tree meshes, no
-  subsurface light through leaves. Interior lamps cast no shadows. The model path
-  for levels has no vegetation helper yet, so model-written trees are still
-  whatever the model builds.
+- Vegetation is generated: three kinds of tree and one grass, no authored tree
+  meshes and no undergrowth beyond bushes. The model path for levels has no
+  vegetation helper yet, so model-written trees are still whatever the model
+  builds.
+- The level probe is taken once, at the start point. It does not follow the player
+  or update when lights change, so a far room is lit by the first room's bounce.
+- Wear is the same recipe for every object. It cannot tell paint from bare wood
+  and adds no chips, dents or decals to the geometry.
+- Rooms are still sparsely furnished, and floors have no reflections.
 - Variety is seven themes and two layouts. A brief outside them falls back to a
   theme chosen from the seed.
 - Object generation is unchanged and still bound by local model speed.
