@@ -274,13 +274,16 @@ jobs:
 
       # CUDA 13.0 is the oldest 13.x toolkit, so the backend loads against any
       # CUDA 13 runtime. GCC 14 is required for the ARMv9.2 (SME) CPU variant.
+      # llama.cpp compiles against nvml.h and opens the driver's NVML library at
+      # runtime, so only the header package is needed and nothing new is linked.
       - name: Install CUDA build toolchain
         run: |
           curl -fsSLO https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/sbsa/cuda-keyring_1.1-1_all.deb
           sudo dpkg -i cuda-keyring_1.1-1_all.deb && rm cuda-keyring_1.1-1_all.deb
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake gcc-14 g++-14 \
-            "cuda-nvcc-${CUDA_APT_VERSION}" "cuda-cudart-dev-${CUDA_APT_VERSION}" "libcublas-dev-${CUDA_APT_VERSION}"
+            "cuda-nvcc-${CUDA_APT_VERSION}" "cuda-cudart-dev-${CUDA_APT_VERSION}" "libcublas-dev-${CUDA_APT_VERSION}" \
+            "cuda-nvml-dev-${CUDA_APT_VERSION}"
           CUDA_ROOT="/usr/local/cuda-${CUDA_APT_VERSION/-/.}"
           test -x "$CUDA_ROOT/bin/nvcc"
           echo "$CUDA_ROOT/bin" >> "$GITHUB_PATH"
