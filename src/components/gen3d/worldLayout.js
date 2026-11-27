@@ -9,25 +9,28 @@ export const WORLD_VERSION = 1;
 /** Material IDs refer to the bundled scanned catalogue (MAT.scanned). */
 export const WORLD_THEMES = Object.freeze({
   dungeon: { label: 'Stone dungeon', layout: 'rooms', floor: 'cobblestone_floor_01', wall: 'castle_brick_01', trim: 'dark_rock', prop: 'dark_planks',
-    light: 0xffb066, lightIntensity: 22, wallHeight: 3.4, props: ['crate', 'barrel', 'rubble'],
+    light: 0xffb066, lightIntensity: 46, wallHeight: 3.4, props: ['crate', 'barrel', 'rubble'], atmosphere: 'dungeon', flicker: true,
     words: 'dungeon crypt castle keep medieval catacomb cellar prison donjon chateau cachot tomb' },
   station: { label: 'Space station', layout: 'rooms', floor: 'anti_slip_concrete', wall: 'blue_metal_plate', trim: 'metal_plate', prop: 'container_side',
-    light: 0x7fd8ff, lightIntensity: 20, wallHeight: 3.2, props: ['crate', 'canister'], strips: 0x39c8ff,
+    light: 0x7fd8ff, lightIntensity: 42, wallHeight: 3.2, props: ['crate', 'canister'], strips: 0x39c8ff, atmosphere: 'station',
     words: 'station space ship spaceship scifi sci-fi lab laboratory bunker reactor facility cyber futuristic vaisseau spatial base corridor' },
   temple: { label: 'Marble temple', layout: 'rooms', floor: 'marble_tiles', wall: 'granite_wall', trim: 'marble_01', prop: 'terracotta_floor_tiles',
-    light: 0xffd9a0, lightIntensity: 24, wallHeight: 4.2, props: ['urn', 'rubble'], pillars: true,
+    light: 0xffd9a0, lightIntensity: 52, wallHeight: 4.2, props: ['urn', 'rubble'], pillars: true, atmosphere: 'temple', flicker: true,
     words: 'temple palace shrine museum hall sanctuary cathedral marble palais sanctuaire tomb pyramid' },
   forest: { label: 'Forest clearing', layout: 'terrain', ground: 'forest_floor', rock: 'mossy_rock', bark: 'bark_brown_01', stone: 'stacked_stone_wall',
-    foliage: [0x3f6b2f, 0x55803a, 0x2f5a2b], tree: 'broadleaf', density: 1, relief: 1.3, light: 0xffc27a,
+    foliage: [0x3f6b2f, 0x55803a, 0x2f5a2b], tree: 'broadleaf', density: 1, relief: 1.3, light: 0xffc27a, atmosphere: 'forest',
+    grass: { density: 7, height: .36, colors: [0x7da343, 0x93b052, 0x6a9238] }, bushes: .6, horizon: 0x66703f, soil: 0xa88d6c,
     words: 'forest wood woods jungle grove garden park meadow clearing nature foret bois jardin prairie swamp' },
   desert: { label: 'Desert ruins', layout: 'terrain', ground: 'sand_01', rock: 'sandstone_cracks', bark: 'bark_willow', stone: 'sandstone_cracks',
-    foliage: [0x8a8f4a, 0x9a8f52], tree: 'palm', density: 0.3, relief: 1.8, light: 0xffb060, ruins: 2,
+    foliage: [0x8a8f4a, 0x9a8f52], tree: 'palm', density: 0.3, relief: 1.8, light: 0xffb060, ruins: 2, atmosphere: 'desert',
+    grass: { density: .3, height: .4, colors: [0xb7a36a, 0x9c8f58] }, horizon: 0xcdb083, soil: 0xcdb083,
     words: 'desert dune sand oasis canyon ruin ruins egypt arid wasteland sable dunes mesa' },
   snow: { label: 'Snowfield', layout: 'terrain', ground: 'snow_02', rock: 'rock_boulder_cracked', bark: 'bark_brown_01', stone: 'castle_wall_slates',
-    foliage: [0x2f5240, 0x3d6350, 0xdfe9ee], tree: 'pine', density: 0.8, relief: 1.6, light: 0xbfe0ff,
+    foliage: [0x2f5240, 0x3d6350, 0xdfe9ee], tree: 'pine', density: 0.8, relief: 1.6, light: 0xbfe0ff, atmosphere: 'snow',
+    grass: { density: .25, height: .34, colors: [0xb9c4b0, 0x8f9d86] }, horizon: 0xe3eaf0, soil: 0xe3eaf0,
     words: 'snow snowy ice icy winter arctic tundra glacier frozen mountain neige enneige enneigee hiver glace montagne alpine' },
   moon: { label: 'Alien surface', layout: 'terrain', ground: 'moon_01', rock: 'moon_meteor_01', bark: 'dark_rock', stone: 'moon_meteor_01',
-    foliage: [0x53e0c8, 0x8a6bff], tree: 'crystal', density: 0.35, relief: 2.2, light: 0x66e8ff,
+    foliage: [0x53e0c8, 0x8a6bff], tree: 'crystal', density: 0.35, relief: 2.2, light: 0x66e8ff, atmosphere: 'alien', horizon: 0x7f848e, soil: 0x8b9099,
     words: 'moon lunar alien planet mars crater asteroid lune planete extraterrestrial' },
 });
 
@@ -82,7 +85,7 @@ export function validateBlueprint(blueprint) {
 }
 
 // Smooth value noise: enough relief for terrain without a dependency.
-function noise2(seed) {
+export function noise2(seed) {
   const hash = (x, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ seed; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const fade = t => t * t * (3 - 2 * t);
   return (x, z) => {
@@ -180,7 +183,7 @@ function roomsLayout(blueprint, theme) {
   const props = [], pillars = [], lights = [], slots = [];
   for (const room of order) {
     const centre = world(room.cx, room.cz);
-    if (lights.length < 8) lights.push({ x: (room.x + room.w / 2 - grid / 2) * CELL, y: height - .7, z: (room.z + room.d / 2 - grid / 2) * CELL, color: theme.light, intensity: theme.lightIntensity, range: Math.max(room.w, room.d) * CELL * 1.1 });
+    if (lights.length < 8) lights.push({ x: (room.x + room.w / 2 - grid / 2) * CELL, y: height - .7, z: (room.z + room.d / 2 - grid / 2) * CELL, color: theme.light, intensity: theme.lightIntensity, range: Math.max(room.w, room.d) * CELL * 1.7 });
     const corners = [[room.x, room.z, -1, -1], [room.x + room.w - 1, room.z, 1, -1], [room.x, room.z + room.d - 1, -1, 1], [room.x + room.w - 1, room.z + room.d - 1, 1, 1]];
     for (const [x, z, sx, sz] of corners) {
       const p = world(x, z);
@@ -238,7 +241,12 @@ function terrainLayout(blueprint, theme) {
   for (let x = -half - 17; x <= half + 17; x += spacing) for (let z = -half - 17; z <= half + 17; z += spacing) {
     const p = { x: x + random.range(-1.7, 1.7), z: z + random.range(-1.7, 1.7) }, s = random.range(.75, 1.45), r = random.range(0, Math.PI * 2);
     const inside = Math.max(Math.abs(p.x), Math.abs(p.z)) < playable;
-    if (!inside) { if (Math.max(Math.abs(p.x), Math.abs(p.z)) > half - 1 && random() < Math.min(1, theme.density + .25)) backdrop.push({ x: p.x, y: heightAt(p.x, p.z), z: p.z, s: s * 1.25, r }); continue; }
+    if (!inside) {
+      // The tree line frays toward the hills; a forest that ends on a square gives the level away as a tile.
+      const edge = Math.max(Math.abs(p.x), Math.abs(p.z)), fray = (edge - half - 7) / 10;
+      if (edge > half - 1 && random() < Math.min(1, theme.density + .25) && density(p.x / 11 + 40, p.z / 11 - 17) > fray) backdrop.push({ x: p.x, y: heightAt(p.x, p.z), z: p.z, s: s * 1.25, r });
+      continue;
+    }
     if (density(p.x / 14, p.z / 14) > .25 + theme.density * .5 || !open(p, 3.6) || !clear(p, 1.2)) continue;
     trees.push({ x: p.x, y: heightAt(p.x, p.z), z: p.z, s, r }); block(p.x, p.z, .32 * s, 30);
   }

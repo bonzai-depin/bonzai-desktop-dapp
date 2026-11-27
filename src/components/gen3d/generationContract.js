@@ -1,3 +1,4 @@
+import { ATMOSPHERES } from './atmosphere.js';
 import { constructionHelperContext } from './constructionCatalogue.js';
 import { materialContext, materialFamilies } from './materialCatalogue.js';
 import { constructionRecipes } from './constructionRecipes.js';
@@ -119,6 +120,7 @@ Terrain uses shaped elevations, edge treatment, material transitions and grounde
 Build repeated structures with loops, shared geometry/materials and InstancedMesh. Finish the secondary architectural or organic forms before decorative effects. No coplanar overlays: inset or offset path, trim and decal surfaces to prevent z-fighting. Never hide weak geometry behind fog, bloom or arbitrary glowing markers.
 Use a coherent material palette with visible roughness/relief differences. Repeat procedural textures at metre-scale; choose wall/floor module UVs deliberately. Anchor every prop to the local surface. Keep a single readable composition when viewed in orbit as well as from entry height.
 Optional entry: root.userData.entry = {x, y, z} in world metres, positioned in open space at eye height. Never depend on unavailable terrain/navigation libraries.
+Atmosphere: set root.userData.atmosphere to a mood ID (${Object.keys(ATMOSPHERES).join(', ')}) or {preset, haze:0-1, sun:0-3, ambient:0-2, clouds:0-1, interior:true}. The viewer supplies the sun, sky, clouds and distance haze from it: do not add scene.fog, a sky dome or a sun light. An interior has no sun or sky, so give every room an authored PointLight with a visible fixture.
 ` : '');
 }
 

@@ -400,6 +400,42 @@ Generated lit meshes cast and receive shadows by default; transmissive and unlit
 
 `H.bevelBox(width,height,depth,radius,segments=3)` returns reusable chamfered geometry. `MAT.surface(kind,{color,roughness,metalness,repeat:[u,v],relief,seed})` supplies matched local colour, bump and roughness maps for stone, concrete, wood, metal, fabric, ground and sand. Maps are shared for matching parameters, seeded for repeatable detail, embedded in GLB exports, and released with the generation. Relief uses scene units; object-scale parts need much smaller relief than architecture. Use custom profiles and materials for distinctive forms rather than substituting these helpers for modelling.
 
+### Level atmosphere
+
+A level is lit and read differently from an object. When a level loads, the viewer
+replaces the object lookdev rig (fills, rim, bounce) with one sun, sky light and
+distance haze, taken from `root.userData.atmosphere`:
+
+- A mood ID (`clear`, `forest`, `desert`, `snow`, `misty`, `alien`, `dungeon`,
+  `station`, `temple`, `cave`) or an object: `{preset, haze, sun, ambient, clouds,
+  exposure, interior, sky:[zenith, middle, horizon], hazeColor, color}`. Unknown IDs
+  and out-of-range numbers fall back to a sunlit exterior; nothing throws.
+- Outdoors, haze takes the sky's horizon colour and is tuned so half a level away
+  stays clear while the horizon dissolves. It thins as the camera leaves the level
+  bounds, so the opening overview is not buried.
+- `interior: true` removes the sun, sky and clouds and surrounds the level with a
+  dark void; only authored lamps light it. Themes `dungeon`, `station` and `temple`
+  use it, with a downward-facing ceiling so an overview and the third-person game
+  camera still see into the rooms.
+- `sky` overrides the time-of-day sky (the `alien` mood keeps a black sky by day).
+
+`gen3d/atmosphere.js` is plain data and arithmetic with no Three.js, so the mood
+survives cloning, saved projects and GLB export. The level contract lists the moods
+for model-written levels. Opening an object afterwards restores the studio rig.
+
+### Edge softening and helper names
+
+- `softenBoxEdges(root)` runs on object builds (not levels or games). An untouched
+  `BoxGeometry` becomes a rounded box with a bevel sized to the whole object, built
+  at world scale so stretched boxes get an even edge. Bounds, UVs and face groups
+  are kept. Boxes that were reshaped, subdivided or are paper-thin are skipped, as
+  is anything with `userData.sharp = true` (on a mesh or on the root). GLB export
+  rebuilds through the same path, so the exported asset matches the preview.
+- `renameShadowedHelpers(code)` runs during normalisation. A model's own top-level
+  `const H = 0.6`, `const P = {...}` or `function P()` is renamed (`H_`), because the
+  wrapper already declares those namespaces and the build would not load. For a
+  number, `H.roundedBox(...)` still reaches the helper library.
+
 Planning and visual review distinguish finished primary/secondary/detail construction from blockouts. Level review additionally checks layout, material scale, supporting ground/floors, ground contact and z-fighting. The generation contract explicitly requires authored terrain because the viewer hides its object display floor for levels. Review passes require an overall score of 0.85, every category at least 0.75, and no reported defects; absent vision remains unreviewed. Controlled rendering tests do not establish an AAA quality guarantee for arbitrary model outputs.
 
 ## Default asset model
@@ -510,6 +546,8 @@ brief -> planWorld() -> blueprint {v, theme, size, seed, title}
 | --- | --- |
 | `gen3d/worldLayout.js` | Themes, sizes, seeded planning, layout and the reachability check. Pure, no Three.js. |
 | `gen3d/worldKit.js` | `H.world`, `H.worldColliders`, `H.worldGround`. |
+| `gen3d/foliage.js` | Leaf, needle and grass cards: generated textures with coverage-preserving mipmaps, crown and tuft geometry, wind. |
+| `gen3d/atmosphere.js` | Level moods, haze and light balance. Pure, no Three.js. |
 | `gen3d/actorKit.js` | `H.actor(kind, options)`: `hero`, `sentinel`, `slime`, `crystal`, `coin`, `orb`, `portal`, `spikes`, `beacon`. |
 | `gen3d/gameTemplates.js` | `createInstantLevel`, `createInstantGame`, `addGamePieces`, `ruleCondition`. |
 
@@ -523,6 +561,14 @@ Rules that keep it correct:
   exit cannot be reached. Slots offered to gameplay are reachable ones only.
 - Themes are `dungeon`, `station`, `temple` (rooms) and `forest`, `desert`, `snow`,
   `moon` (terrain). Surfaces use the bundled photographic materials.
+- Terrain worlds continue past the play area: a coarse ground ring runs to hills
+  about 1.4 km out, with scattered trees on it. That scenery is marked
+  `excludeFromBBox` and casts no shadows, so framing and the sun's shadow map still
+  fit the playable level. Distant trees sit on a soft blot instead.
+- Broadleaf and pine crowns are alpha-tested cards around a dark core, with normals
+  pointing away from the crown centre. Grass is instanced tufts, absent from the
+  track, the start and the finish. Card textures are generated as raw pixels, so
+  worlds build identically in headless tests.
 - A game template (`collect`, `hunt`, `survive`, `escape`) places built-in actors on
   layout slots and writes ordinary World Forge placements, roles and clear
   conditions. Objective pieces take their slots first so every game can be won.
@@ -540,6 +586,12 @@ view, 16 November 2026:
 | Model-written game (17 October record, 27B) | 19 min 15 s | Runtime failure, not playable |
 | Instant game, click to playable | 0.9–2.0 s | Playable, collision and win verified, 58–61 FPS |
 
+After the 27 November 2026 vegetation, horizon and atmosphere work an instant level
+is 11–19 draw calls and 3k–280k triangles, counting the scenery beyond the play
+area (every theme and size, three seeds). `test/world-kit.test.mjs` holds the whole
+frame to 300k triangles. Frame rate was re-checked only in headless Chrome on Apple
+silicon (60 FPS in a medium forest); integrated GPUs were not re-measured.
+
 The first build in a session is the slow end of each range because it loads the
 material textures. A sweep of 10,080 generated games (every template, theme, size,
 difficulty and 30 seeds) found none that could not be won.
@@ -548,6 +600,10 @@ Limits, stated plainly:
 
 - Instant worlds are stylised geometry with photographic surfaces. They are not
   AAA assets: no authored meshes, skeletal animation, baked lighting or audio.
+- Vegetation is stylised: generated leaf cards, no authored tree meshes, no
+  subsurface light through leaves. Interior lamps cast no shadows. The model path
+  for levels has no vegetation helper yet, so model-written trees are still
+  whatever the model builds.
 - Variety is seven themes and two layouts. A brief outside them falls back to a
   theme chosen from the seed.
 - Object generation is unchanged and still bound by local model speed.

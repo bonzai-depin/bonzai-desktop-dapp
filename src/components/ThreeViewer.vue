@@ -44,6 +44,7 @@ import { productionGeometry } from './gen3d/productionGeometry.js';
 import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
+import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -3075,12 +3076,14 @@ export default {
       const target = weatherTints[this.currentWeather || "sunny"] || weatherTints.sunny;
       const weatherDim = this.weather?.ambientDim ?? weather.ambientDim ?? 1;
       const u = this._skyMesh.material.uniforms;
-      u.topColor?.value.set(p.skyTop);
-      u.midColor?.value.set(p.skyMid);
-      u.bottomColor?.value.set(p.skyBottom);
+      // A level may bring its own sky, such as the black sky of an airless world.
+      const sky = this._atmosphere?.sky;
+      u.topColor?.value.set(sky?.[0] ?? p.skyTop);
+      u.midColor?.value.set(sky?.[1] ?? p.skyMid);
+      u.bottomColor?.value.set(sky?.[2] ?? p.skyBottom);
       u.horizonColor?.value.set(p.horizonGlow);
       if (u.horizonWidth) u.horizonWidth.value = p.horizonWidth ?? 0.012;
-      if (u.horizonIntensity) u.horizonIntensity.value = p.horizonIntensity ?? 0.45;
+      if (u.horizonIntensity) u.horizonIntensity.value = sky ? 0 : p.horizonIntensity ?? 0.45;
       u.uWeatherTint?.value.set(target.tint);
       if (u.uWeatherMix) u.uWeatherMix.value = target.mix;
       if (u.uWeatherDim) u.uWeatherDim.value = THREE.MathUtils.clamp(weatherDim, 0.24, 1.08);
@@ -3089,7 +3092,7 @@ export default {
     _updateCloudShell(time = this.clock?.elapsedTime || 0) {
       if (!this._cloudShell?.material?.uniforms) return;
       const preset = this._weatherPresets[this.currentWeather || "sunny"] || this._weatherPresets.sunny || {};
-      const clouds = Math.max(this.weather?.clouds ?? 0, preset.cloudOpacity ?? 0);
+      const clouds = Math.max(this.weather?.clouds ?? 0, preset.cloudOpacity ?? 0, this._atmosphere?.clouds ?? 0);
       const wind = this.weather?.windStrength ?? preset.windStrength ?? 0.2;
       const u = this._cloudShell.material.uniforms;
       u.uTime.value = time;
@@ -5271,6 +5274,7 @@ export default {
         if (this._lightningBolt) this._lightningBolt.update(dt);
         this._updateSkyDome(t);
         this._updateCloudShell(t);
+        this._updateLevelHaze();
         this._restoreViewerAtmosphere();
         // Ground wet/snow shader uniforms track WeatherSystem values
         // each frame so the ground reacts smoothly as weather tweens.
@@ -5360,6 +5364,7 @@ export default {
       const p = this._presets[this.currentTimeOfDay] || this._presets.day;
       const dim = this._weatherPresets[this.currentWeather]?.ambientDim ?? 1;
       const L = this._lights;
+      if (this._atmosphere) return this._applyLevelLighting(p, dim);
       if (L.main) { L.main.intensity = p.main.intensity * this.lightIntensity; L.main.color.set(p.main.color); }
       if (L.ambient) L.ambient.intensity = p.ambient.intensity * .1 * dim * this.lightIntensity;
       if (L.hemi) L.hemi.intensity = p.hemisphere.intensity * .22 * this.lightIntensity;
@@ -5369,6 +5374,60 @@ export default {
       if (L.bounce) L.bounce.intensity = .05 * this.lightIntensity;
       this.scene.environmentIntensity = this.currentTimeOfDay === 'night' ? .25 : .65;
       this.renderer.toneMappingExposure = (this.currentTimeOfDay === 'night' ? 1.05 : 1) * this.lightIntensity;
+    },
+    // A level is lit by its sun, sky and own lamps, and read through haze.
+    // The object lookdev fills would flatten it, so they are switched off.
+    _applyLevelLighting(p, weatherDim) {
+      const a = this._atmosphere, L = this._lights;
+      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night' });
+      if (L.main) { L.main.intensity = balance.main; L.main.color.set(p.main.color); }
+      for (const [name, key] of [['ambient','ambient'],['hemi','hemi'],['fill','fill'],['fill2','fill2'],['rim','rim'],['bounce','bounce']]) {
+        if (L[name]) L[name].intensity = balance[key];
+      }
+      this.scene.environmentIntensity = balance.environment;
+      this.renderer.toneMappingExposure = balance.exposure;
+      this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100);
+      if (this._hazeDensity <= 0) { this.scene.fog = null; return; }
+      const color = hazeColor(p, a);
+      if (this.scene.fog?.isFogExp2) this.scene.fog.color.setHex(color);
+      else this.scene.fog = new THREE.FogExp2(color, this._hazeDensity);
+      this._updateLevelHaze();
+    },
+    // Called every frame: the haze a camera looks through depends on where it stands.
+    _updateLevelHaze() {
+      const fog = this.scene?.fog;
+      if (!this._atmosphere || !fog?.isFogExp2 || !this._levelBounds || !this.camera) return;
+      fog.density = hazeFrom(this._hazeDensity, this._levelBounds.distanceToPoint(this.camera.position), this._atmosphereExtent);
+    },
+    _applyLevelAtmosphere(root, bounds) {
+      this._clearLevelAtmosphere(false);
+      const size = bounds.getSize(new THREE.Vector3());
+      this._atmosphere = resolveAtmosphere(findAtmosphere(root));
+      this._atmosphereExtent = Math.max(size.x, size.z, 1);
+      this._levelBounds = bounds.clone();
+      if (this._atmosphere.interior) {
+        // An opaque shell inside the sky layers: an interior has no sky, at any time of day.
+        const shell = new THREE.Mesh(
+          new THREE.SphereGeometry(Math.min(600, Math.max(60, size.length() * 8)), 24, 16),
+          new THREE.MeshBasicMaterial({ color: this._atmosphere.color, side: THREE.BackSide, fog: false }));
+        shell.name = 'InteriorVoid';
+        shell.position.copy(bounds.getCenter(new THREE.Vector3()));
+        shell.renderOrder = -900; shell.frustumCulled = false; shell.userData.excludeFromBBox = true;
+        this.scene.add(shell);
+        this._interiorShell = shell;
+      }
+      this._applyLightingBalance();
+    },
+    _clearLevelAtmosphere(rebalance = true) {
+      if (this._interiorShell) {
+        this.scene?.remove(this._interiorShell);
+        this._interiorShell.geometry.dispose(); this._interiorShell.material.dispose();
+        this._interiorShell = null;
+      }
+      const had = !!this._atmosphere;
+      this._atmosphere = null;
+      if (had && this.scene) this.scene.fog = null;
+      if (had && rebalance && this._lights) this._applyLightingBalance();
     },
     setAutoRotate(enabled) {
       if (this.controls) {
@@ -5407,6 +5466,7 @@ export default {
       this._levelNavigation?.setSpeed(this.navigationSpeed);
       this._lightingMetrics = { box: bounds.clone(), center: bounds.getCenter(new THREE.Vector3()), size, radius: size.length()/2 };
       this._retargetLookdevRig(this._lightingMetrics);
+      this._applyLevelAtmosphere(root, bounds);
       this.frameLevel();
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=false;}
     },
@@ -5510,6 +5570,7 @@ export default {
     clear() {
       if (!this.scene) return;
       this._levelNavigation?.setEnabled(false);this.isLevelScene=false;this.navigationMode='orbit';this._levelBounds=null;
+      this._clearLevelAtmosphere();
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=key==='ground';}
       this._activeEngine?.GAME?.dispose?.();
       this._activeEngine?.disposeSurfaces?.();
@@ -6121,6 +6182,7 @@ export default {
             let world = false;
             result.traverse((node) => { if (node.userData?.worldScale) world = true; });
             if (world) for (const key of ['ground','groundTint','grid']) { const item = this._sceneObjects.get(key); if (item) item.visible = false; }
+            if (world) this._applyLevelAtmosphere(result, this._getHeroBounds(result)?.box || generatedBounds);
           }
           // Validate animation and compile an actual frame before emitting success.
           // Three.js normally only logs shader failures, leaving a blank "success".

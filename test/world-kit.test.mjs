@@ -28,6 +28,55 @@ test('every theme builds a clean level within an integrated-GPU budget', async (
   for (const id of new Set(requested)) assert.match(id, /^[a-z0-9_]+$/);
 });
 
+test('scenery beyond the level is counted, unshadowed and never framed', async () => {
+  for (const theme of Object.keys(WORLD_THEMES)) {
+    const root = await buildWorld({ v: 1, theme, size: 'large', seed: 11 }, MAT), terrain = WORLD_THEMES[theme].layout === 'terrain';
+    let triangles = 0, draws = 0;
+    const far = [];
+    root.traverse(node => {
+      if (!node.isMesh) return;
+      draws++; triangles += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3 * (node.isInstancedMesh ? node.count : 1);
+      if (node.userData.excludeFromBBox) far.push(node);
+    });
+    // The whole frame, including what the scene report leaves out of the level's bounds.
+    assert.ok(draws <= 28 && triangles <= 300000, `${theme}: ${draws} draws, ${Math.round(triangles)} triangles`);
+    assert.equal(!!root.getObjectByName('terrain_horizon'), terrain, `${theme}: open levels reach the horizon; interiors have none`);
+    if (!terrain) continue;
+    assert.ok(far.length >= 1);
+    // The sun's shadow map and the opening camera fit the playable level, not the hills.
+    assert.ok(far.every(node => node.castShadow === false && node.userData.castShadow === false), theme);
+    const horizon = new THREE.Box3().setFromObject(root.getObjectByName('terrain_horizon')).getSize(new THREE.Vector3());
+    assert.ok(horizon.x > 2000, 'ground continues to the haze instead of ending at the play area');
+    const seam = root.getObjectByName('terrain_horizon').geometry.attributes.position, land = new THREE.Box3().setFromObject(root.getObjectByName('terrain'));
+    for (let i = 0; i < seam.count; i++) if (Math.max(Math.abs(seam.getX(i)), Math.abs(seam.getZ(i))) < land.max.x - 1) assert.ok(seam.getY(i) <= heightField({ v: 1, theme, size: 'large', seed: 11 })(seam.getX(i), seam.getZ(i)), 'far ground never pokes through the detailed terrain');
+  }
+});
+
+test('interiors are enclosed and every level names its mood', async () => {
+  for (const theme of Object.keys(WORLD_THEMES)) {
+    const root = await buildWorld({ v: 1, theme, size: 'small', seed: 3 }, MAT);
+    assert.equal(root.userData.atmosphere, WORLD_THEMES[theme].atmosphere);
+    if (WORLD_THEMES[theme].layout === 'terrain') continue;
+    const ceiling = root.getObjectByName('ceiling'), normal = ceiling.geometry.attributes.normal;
+    assert.equal(ceiling.material.side, THREE.FrontSide, 'an overview from above still looks into the rooms');
+    for (let i = 0; i < normal.count; i += 7) assert.ok(normal.getY(i) < -.99, 'the ceiling faces the player below it');
+  }
+});
+
+test('a forest has ground cover and foliage, not bare soil under blobs', async () => {
+  const root = await buildWorld({ v: 1, theme: 'forest', size: 'medium', seed: 7 }, MAT), layout = layoutWorld({ v: 1, theme: 'forest', size: 'medium', seed: 7 });
+  const grass = root.getObjectByName('grass'), crowns = root.getObjectByName('tree_crowns');
+  assert.ok(grass.count > 5000, `${grass.count} tufts`);
+  assert.equal(grass.castShadow, false, 'thousands of blades in the shadow pass buy nothing');
+  assert.ok(crowns.material.alphaTest > 0 && crowns.customDepthMaterial, 'leaf cards with a matching cutout shadow');
+  // Nothing grows on the track or where the player starts and finishes.
+  const matrix = new THREE.Matrix4(), at = new THREE.Vector3();
+  for (let i = 0; i < grass.count; i += 13) {
+    grass.getMatrixAt(i, matrix); at.setFromMatrixPosition(matrix);
+    assert.ok(Math.hypot(at.x - layout.spawn.x, at.z - layout.spawn.z) >= 2.6 && Math.hypot(at.x - layout.exit.x, at.z - layout.exit.z) >= 3.4);
+  }
+});
+
 test('a built level carries its own collision and ground as plain data', async () => {
   const blueprint = { v: 1, theme: 'forest', size: 'small', seed: 5 }, root = await buildWorld(blueprint, MAT), layout = layoutWorld(blueprint);
   assert.deepEqual(JSON.parse(JSON.stringify(root.userData)), root.userData, 'survives saving, cloning and GLB export');
