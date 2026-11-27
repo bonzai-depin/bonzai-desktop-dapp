@@ -696,6 +696,7 @@ import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import ExampleLibrary from "./gen3d/ExampleLibrary.vue";
 import { parse as parseJavaScript } from 'acorn';
+import { renameShadowedHelpers } from './gen3d/helperNames.js';
 import { requestAssemblyPlan, repairAssembly, assemblyInstructions, inspectAssembly } from './gen3d/assemblyContract.js';
 import { aggregateViewReviews, resizeReviewImage, visualReviewPrompt, parseVisualReview, reviewSceneQuality } from "./gen3d/visualQuality.js";
 import { renderWithRecovery, awaitSceneConstruction } from "./gen3d/runtimeRecovery.js";
@@ -917,6 +918,11 @@ export function normalizeLLMCode(code) {
     new RegExp(`\\b(?:const|let|var)\\s+(${NAMESPACE_NAMES})\\.(\\w+)\\s*=`, "g"),
     "$1.$2 =",
   );
+
+  // A model's own `const H = 0.6` or `function P()` is its value, not a
+  // re-acquired namespace: rename it so the build loads and the stripper
+  // below does not delete a dimension the geometry depends on.
+  out = renameShadowedHelpers(out);
 
   // STEP 3.5: Strip ALL declarations of wrapper-reserved variables.
   // The wrapper already declares these — any LLM redeclaration (via params, window,
