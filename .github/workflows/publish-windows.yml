@@ -296,16 +296,29 @@ jobs:
           $ROOT = (Get-Location).Path
           New-Item -ItemType Directory -Force -Path "$ROOT\out\make"
 
-          # Pass absolute paths to avoid relative path resolution issues
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
-            /DMyAppVersion="$TAG" `
-            /DMySourceDir="$ROOT\out\BonzAI-win32-x64" `
-            /DMyOutputDir="$ROOT\out\make" `
-            /DMyIconFile="$ROOT\src\assets\logo.ico" `
-            /F"BonzAI-$TAG-windows-x64-setup" `
-            "$ROOT\installer\windows\setup.iss"
+          # Inno Setup cannot read sources past the 260-character Windows path
+          # limit, and PyTorch's nested third-party licence files exceed it under
+          # the checkout path. Read the staged app through a short drive letter
+          # so every file, licences included, is packaged. Installed paths are
+          # unaffected: they are relative to the install directory.
+          $SOURCE_DRIVE = "X:"
+          subst $SOURCE_DRIVE "$ROOT\out\BonzAI-win32-x64"
+          if ($LASTEXITCODE -ne 0) { throw "Could not map the staged app to $SOURCE_DRIVE" }
+          try {
+            # Pass absolute paths to avoid relative path resolution issues
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+              /DMyAppVersion="$TAG" `
+              /DMySourceDir="$SOURCE_DRIVE" `
+              /DMyOutputDir="$ROOT\out\make" `
+              /DMyIconFile="$ROOT\src\assets\logo.ico" `
+              /F"BonzAI-$TAG-windows-x64-setup" `
+              "$ROOT\installer\windows\setup.iss"
+            $ISCC_EXIT = $LASTEXITCODE
+          } finally {
+            subst $SOURCE_DRIVE /D
+          }
 
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
+          if ($ISCC_EXIT -ne 0) { throw "Inno Setup failed: $ISCC_EXIT" }
           Write-Host "Installer created:"
           Get-ChildItem "$ROOT\out\make\" | Format-Table Name, Length
 
