@@ -168,9 +168,9 @@ jobs:
 
       # Install nightly CUDA-enabled PyTorch for full GPU performance on NVIDIA
       # GPUs. The PyInstaller binary falls back to CPU when CUDA is unavailable.
-      - name: Install nightly PyTorch (CUDA 13.0)
+      - name: Install nightly PyTorch (CUDA 13.2)
         run: |
-          pip install --no-cache-dir --upgrade --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu130
+          pip install --no-cache-dir --upgrade --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu132
 
       - name: Install Python deps
         run: |

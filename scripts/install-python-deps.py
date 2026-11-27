@@ -28,8 +28,9 @@ def default_torch_index() -> str:
     if platform.system() == "Darwin":
         return f"{TORCH_NIGHTLY_ROOT}/cpu"
     # NVIDIA is the default packaged accelerator on Windows and Linux. ROCm
-    # builds pass their matrix-specific index and --skip-torch in CI.
-    return f"{TORCH_NIGHTLY_ROOT}/cu130"
+    # builds pass their matrix-specific index and --skip-torch in CI. PyTorch
+    # stopped publishing cu130 nightlies (no Windows torchvision wheel remains).
+    return f"{TORCH_NIGHTLY_ROOT}/cu132"
 
 
 if __name__ == "__main__":
