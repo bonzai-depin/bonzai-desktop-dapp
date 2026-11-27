@@ -41,7 +41,7 @@ FLUID.tieredFountain({ tiers: 3, baseRadius: 0.5, spacing: 0.32, pillar: true,
     // clear jets between tiers. Author custom profiles for bespoke architecture.
 FLUID.basinWater({ radius: 0.4, y: 0.1, depth: 0.08 }) // add inside a bespoke stone basin
 FLUID.fountainBasin({ radius: 0.5, y: 0 })  // single bowl + water pool
-FLUID.oceanWater(geometry, { color: 0x0a86c8, ... })  // flat pool / moat
+FLUID.oceanWater(geometry, { color: 0x0d5f6e, clarity: 6, waves: 0.4 })  // sea, lake, pool or moat: waves, depth colour, caustics, foam
 FLUID.jet({ from: Vector3, to: Vector3, radius: 0.008, color: 0xe2f0eb }) // clear cascade
 FLUID.stream({ from: Vector3, to: Vector3, radius: 0.02 }) // stylized waterfall sheets
 H.fillLiquid(vesselMesh, color, { fillLevel: 0.6 })   // liquid inside a container

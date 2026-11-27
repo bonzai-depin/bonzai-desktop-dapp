@@ -20,8 +20,8 @@ demo is added; prompt-injection and codegen both rely on it.
 - Technique notes we've adopted:
   - Multi-layer scrolling normal-map UDN blend for ocean surface
   - Fresnel halo color mixing on water edges
-  - "Planar reflection into RT" used by our `FLUID.oceanWater` (via
-    `three/examples/jsm/objects/Water.js`)
+  - Depth-coloured refraction, caustics on the bed and shore foam in our
+    `FLUID.oceanWater` (`gen3d/water.js`)
 
 ### Faraz Shaikh — reflective + refractive water
 - Portfolio: https://farazzshaikh.com/demos
@@ -52,19 +52,21 @@ demo is added; prompt-injection and codegen both rely on it.
     pan-noise for streaks; same ideas ported to Three.js here.
 
 ### pmndrs / three.js built-ins
-- `three/examples/jsm/objects/Water.js` — reflector-based ocean. What
-  `FLUID.oceanWater` wraps. Renders the scene into a mirror RT each
-  frame, samples an animated normalmap, fresnel-mixes the reflection
-  with the water color.
+- `three/examples/jsm/objects/Water.js` — reflector-based ocean. Renders
+  the scene into a mirror RT each frame, samples an animated normalmap,
+  fresnel-mixes the reflection with the water color. `FLUID.oceanWater`
+  no longer wraps it: it draws its own surface after the scene and reads
+  the finished frame for refraction, depth colour, caustics and foam.
 
 ## Engine primitives — what to use when
 
 ### Scene-wide surfaces (open horizontal water)
 - Fountain basin water pool, moat, lake, puddle, pond, tub, sink:
   → **`FLUID.oceanWater(geom, opts)`**
-- Tessellate with `new THREE.RingGeometry(0.02 * r, r, 128, 4+)` so the
-  ripple shader has vertices to displace. A plain `CircleGeometry` has
-  only 1 radial segment and reads as a flat disc.
+- Ripples and waves are worked out per pixel, so any flat sheet works. An
+  untouched `PlaneGeometry` is cut finely enough for its waves to rise.
+- Model the bed, the banks and anything submerged: the water shows them
+  through itself. Do not add caustic planes, foam meshes or a second surface.
 - Bake horizontal rotation into the geometry (`geom.rotateX(-Math.PI/2)`)
   rather than on the mesh — prevents vertical-water bugs from accidental
   rotation.z mutations.

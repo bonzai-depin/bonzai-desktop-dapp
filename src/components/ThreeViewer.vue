@@ -48,6 +48,7 @@ import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, le
 import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
+import { WaterPass } from './gen3d/water.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -3785,7 +3786,12 @@ export default {
       const rw = Math.min(cssSize.x, 3000);
       const rh = Math.min(cssSize.y, 3000);
       composer.setSize(rw, rh);
+      // Water is taken out of the scene pass and drawn over the finished frame, which it reads to look through itself.
+      const water = new WaterPass(this.scene, this.camera);
+      this._waterPass = water;
+      composer.addPass(water.hold);
       composer.addPass(new RenderPass(this.scene, this.camera));
+      composer.addPass(water);
 
       // ── N8AO: screen-space ambient occlusion ────────────────────────
       // The single biggest quality win in this migration. Grounds every
@@ -4353,7 +4359,8 @@ export default {
       if (planeY === undefined) return;
       const dy = this.camera.position.y - planeY;
       const t = 1.0 - Math.min(1.0, Math.max(0.0, (dy + 0.1) / 0.2));
-      this._underwaterPass.uniforms.get("uActive").value = t;
+      // A water surface drawn by the water pass fills the view with its own depth and light; the lens effect only adds its wobble.
+      this._underwaterPass.uniforms.get("uActive").value = this._waterPass?.submerged ? t * 0.25 : t;
     },
     setScreenDroplets(density = 1.0, opts = {}) {
       if (!this._dropletPass) return;
@@ -5295,6 +5302,7 @@ export default {
         this._updateLevelHaze();
         this._applyRelief();
         this._updateLevelAir();
+        if (this._waterPass) this._waterPass.viewCamera = this.camera;
         this._restoreViewerAtmosphere();
         // Ground wet/snow shader uniforms track WeatherSystem values
         // each frame so the ground reacts smoothly as weather tweens.

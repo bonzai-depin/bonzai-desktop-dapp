@@ -12,7 +12,7 @@ import { createGameRuntime } from "./gameRuntime.js";
 import { createSurfaceLibrary } from './surfaceMaterials.js';
 import { findMaterials } from './materialCatalogue.js';
 import { createScannedLibrary } from './scannedMaterials.js';
-import { Water } from 'three/examples/jsm/objects/Water.js';
+import { waterSurface } from './water.js';
 // Faraz Shaikh's toolkit — TCSM patches built-in PBR materials with
 // custom shader snippets (csm_DiffuseColor, csm_Roughness, csm_Bump, etc.),
 // glNoise provides the shared GLSL noise functions, shader-baker bakes a
@@ -1798,18 +1798,16 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
     //
     // opts: { radius, y?, depth?, rim?, waterColor?, floorColor? }
     basinWater(opts = {}) {
-      const normals = TEX.waterNormal(128);
-      normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-      normals.repeat.set(3, 3);
-      const water = new THREE.Mesh(new THREE.CircleGeometry(opts.radius ?? 0.5, 64), new THREE.MeshPhysicalMaterial({
-        color: opts.color ?? 0xe2f0eb, metalness: 0, roughness: 0.09,
-        transmission: 0.92, thickness: (opts.depth ?? 0.12) * 0.6, ior: 1.333,
-        attenuationColor: new THREE.Color(0x8cb6ad), attenuationDistance: 1.5,
-        normalMap: normals, normalScale: new THREE.Vector2(0.12, 0.12),
-        side: THREE.DoubleSide,
-      }));
-      addUpdateCallback?.(({ time }) => { normals.offset.set(time * 0.018, time * 0.011); });
-      water.userData.isWaterPlane = true;
+      const radius = opts.radius ?? 0.5, depth = opts.depth ?? 0.12;
+      // A pale tint means clear water; any other colour is taken as the colour of the water itself.
+      const tint = new THREE.Color(opts.color ?? 0xe2f0eb), pale = tint.r + tint.g + tint.b > 2.1;
+      const water = waterSurface(new THREE.CircleGeometry(radius, 64), {
+        color: pale ? 0x2b8f96 : tint.getHex(), clarity: Math.max(0.8, depth * 10),
+        waves: 0.12, wavelength: Math.max(0.08, radius * 0.5), shore: Math.max(0.006, depth * 0.12), foam: 0.5, caustics: 0.5,
+        // Outside the water pass the surface falls back to plain physical transmission.
+        physical: { color: pale ? tint : 0xe2f0eb, roughness: 0.09, transmission: 0.92, thickness: depth * 0.6,
+          attenuationColor: new THREE.Color(0x8cb6ad), attenuationDistance: 1.5 },
+      });
       water.rotation.x = -Math.PI / 2;
       water.position.y = opts.y ?? 0;
       water.name = 'BasinWater';
@@ -2404,51 +2402,26 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
       return mesh;
     },
 
-    // ─── OCEAN WATER — THREE.Water with reflection RT (AAA) ─────────────
-    // This is the exact technique used by water-simulation.vercel.app:
-    // - A hidden Reflector renders the scene into an RT each frame.
-    // - The water fragment shader samples that RT with UVs perturbed by
-    //   two animated offsets into an RGB-normalmap texture, which
-    //   simulates ripple-driven reflection distortion.
-    // - Fresnel mixes reflection intensity with a clear water color.
-    // - Per-frame `uTime` advancement drives the normalmap scroll.
+    // ─── OPEN WATER — seas, lakes, pools, moats ─────────────────────────
+    // A surface that heaves with waves, breaks the sun into glitter, shows
+    // the bed through water that turns teal with depth, lays caustics on
+    // that bed and foams where it meets a shore or a hull (gen3d/water.js).
+    // The geometry is a flat sheet: a plane, ring or any shape lying in XZ,
+    // or a PlaneGeometry on a mesh turned with rotation.x = -Math.PI / 2.
+    // Everything scales from the sheet's size unless set.
     //
-    // Use this for mirror-pools, lakes, the surface of a scrying basin —
-    // anywhere the hero visual is "you see the scene reflected in the
-    // water". Use FLUID.surface for a refractive fluid (inside a bowl,
-    // an acid pool, a potion surface).
-    //
-    // opts: { color?, sunColor?, sunDirection?, distortionScale?,
-    //         textureWidth?, textureHeight?, normalMap?, speed?, size? }
+    // opts: { color? (deep water), clarity? (metres until the bed is lost),
+    //         waves? (0 still .. 1 rough), wavelength? (longest wave, metres),
+    //         direction? ([x, z]), foam?, caustics?, ripples? }
     oceanWater(geometry, opts = {}) {
-      const normals = opts.normalMap || TEX.waterNormal(opts.normalMapSize || 512);
-      normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-      const water = new Water(geometry, {
-        textureWidth:  opts.textureWidth  ?? 1024,
-        textureHeight: opts.textureHeight ?? 1024,
-        waterNormals:  normals,
-        sunDirection:  opts.sunDirection || new THREE.Vector3(0.35, 0.78, 0.51).normalize(),
-        sunColor:      opts.sunColor || 0xffffff,
-        // Clear blue default — water-simulation uses a similar hue.
-        waterColor:    opts.color ?? 0x0a86c8,
-        distortionScale: opts.distortionScale ?? 3.2,
-        fog: opts.fog ?? false,
-        alpha: opts.alpha ?? 1.0,
-        side: THREE.DoubleSide,
+      const water = waterSurface(geometry, {
+        color: opts.color ?? 0x0d5f6e, clarity: opts.clarity, waves: opts.waves, wavelength: opts.wavelength, direction: opts.direction,
+        foam: opts.foam, caustics: opts.caustics, ripples: opts.ripples, shore: opts.shore, roughness: opts.roughness,
       });
-      // Ripple tiling density — the Water shader multiplies worldPos.xz
-      // by this uniform before sampling the normalmap. Default is 1.0,
-      // which is too sparse for sub-meter scenes; 6-12 works for small
-      // pools, 1-3 for large lakes.
-      water.material.uniforms.size.value = opts.rippleDensity ?? 6.0;
-      const speed = opts.speed ?? 1.0;
-      addUpdateCallback?.(({ deltaTime }) => {
-        water.material.uniforms.time.value += (deltaTime || 1 / 60) * speed;
-      });
+      // Older builds set uniforms of the reflector this helper used to wrap; keep those writes harmless.
+      water.material.uniforms = Object.fromEntries(['time', 'size', 'distortionScale', 'sunDirection', 'sunColor', 'waterColor', 'alpha']
+        .map(name => [name, { value: name === 'sunDirection' ? new THREE.Vector3(0, 1, 0) : name.endsWith('Color') ? new THREE.Color() : 1 }]));
       water.receiveShadow = true;
-      // Mark as a water plane so ThreeViewer's underwater-pass auto-detect
-      // can find the water surface Y in world space.
-      water.userData.isWaterPlane = true;
       return water;
     },
 

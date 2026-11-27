@@ -29,10 +29,13 @@ test('fountain rendering preserves physical water, animation and authored materi
       const before = v._updateCallbacks.length;
       const water = [];
       root.traverse(n => { if(n.userData?.isWaterPlane) water.push(n); });
-      const old = water[0].material.normalMap.offset.x;
+      // Basin water moves with the frames that draw it, not with a scrolling texture.
+      const clock = water[0].material.waterUniforms.uWaterTime;
+      v._renderScene(); const old = clock.value;
+      await new Promise(resolve => setTimeout(resolve, 80)); v._renderScene();
       v._updateCallbacks.forEach(cb => cb({ time: 4, deltaTime: 0.016 }));
       window.fixtureRoot = root;
-      return { waters, added, before, animated: water[0].material.normalMap.offset.x !== old, gridDrawables: v._sceneObjects.get('grid').isLineSegments };
+      return { waters, added, before, animated: clock.value > old, gridDrawables: v._sceneObjects.get('grid').isLineSegments };
     });
     assert.equal(result.waters.length, 3);
     assert.ok(result.waters.every(w => w.physical && w.transmission > .8 && w.emission === 0 && !w.reflector));
