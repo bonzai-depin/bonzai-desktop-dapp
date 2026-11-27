@@ -458,6 +458,53 @@ distance haze, taken from `root.userData.atmosphere`:
 survives cloning, saved projects and GLB export. The level contract lists the moods
 for model-written levels. Opening an object afterwards restores the studio rig.
 
+### Water
+
+Water in generated objects and levels is one surface (`gen3d/water.js`, 28 November
+2026) that the model reaches through two helpers. It is drawn after everything else
+in a pass of its own, reading the finished frame and its depth, so you see the bed
+through it rather than a mirror laid over the scene.
+
+- `FLUID.oceanWater(geometry, {color, clarity, waves, wavelength, direction, foam,
+  caustics, ripples, shore})` is for a sea, lake, pond, pool or moat. `geometry` is
+  a flat sheet at the water level. `color` is the colour of deep water, `clarity`
+  the metres until the bed is lost, `waves` runs from 0 (still) to 1 (rough).
+  Defaults follow the size of the sheet, so a pond gets ripples and a bay gets
+  swell.
+- `FLUID.basinWater({radius, y, depth, color})` is the same surface tuned for a
+  fountain basin or a filled vessel: clear, nearly still, with light on the bed.
+
+What it draws: trochoidal waves that move the surface where the sheet is fine enough
+to bend, wave and ripple normals for every pixel, the scene refracted through it,
+colour lost with depth (red first), light gathered into drifting streaks on the bed,
+lace foam where it meets a shore or a hull and on steep crests, and the sky and sun
+mirrored more at a shallow angle, which is what gives a low sun its glitter path.
+With the camera below the surface the whole view is hazed, lit from above and
+crossed by sun shafts.
+
+Everything is measured in the model's own metres: an object that the viewer rescales
+keeps its waves, depth colour and foam in proportion. Water casts no shadow, is lit
+by the scene's lights with the shadows already drawn that frame, is found by its
+material each frame (so an editor's copy of a water mesh is water too) and keeps
+only plain flags in `userData`. Outside the pass (a light probe, a GLB export, a
+viewer without post-processing) the same material falls back to its own lit colour;
+basin water keeps its physical transmission there.
+
+A model should build the bed, the banks and whatever is submerged, and must not add
+reflection planes, caustic planes, foam meshes or a second surface; the generation
+contract and `src/skills/threejs/recipes/water.md` say so.
+
+Limits: water is not clipped out of an open hull that sits below the waterline, so
+a low boat shows water inside it. The submerged view switches on by camera height
+and has no split waterline. Ambient occlusion, depth of field and level air run
+before the water and treat it as absent. Instant worlds (`H.world`) have no water
+yet. In headless Chrome on an Apple M1 Max at 1280×760, High tier, the cove fixture
+stays at the 60 FPS frame cap with the water on, which shows no shortfall but not
+how much headroom is left; nothing slower has been measured.
+
+Tests: `node --test test/water.test.mjs`; with the preview running,
+`test/generation-rendering.browser.test.mjs` checks fountain water in real WebGL.
+
 ### Edge softening and helper names
 
 - `softenBoxEdges(root)` runs on object builds (not levels or games). An untouched
@@ -483,7 +530,7 @@ Object-generation planning and code generation default to `inkling_2_mini` (Thin
 
 The renderer preserves authored roughness, transmission, unlit materials and emission. It no longer fills arbitrary empty vessels or adds fallback stars, glow and lens flares. Postprocessing resets to neutral before execution and does not overwrite authored settings afterwards. Performance presets control sampling and shadow resolution rather than color grading. Object generation defaults to Studio presentation; Environment exposes the existing lighting/weather backdrop. Build/game worlds retain their scale and camera.
 
-`FLUID.basinWater({radius,y,depth,color})` adds a water surface to bespoke basin geometry. Small fountain basins use physical transmissive water with animated normals, stone interiors and no separate ocean reflection pass. `FLUID.jet({from,to,radius,color})` provides curved clear jets and instanced moving droplets. `FLUID.stream` remains available for stylized waterfall sheets, while `FLUID.oceanWater` remains appropriate for larger reflective water bodies. Fountain helpers accept `stoneColor`, `waterColor` and `rim`; bespoke architecture still needs authored geometry.
+`FLUID.basinWater({radius,y,depth,color})` adds a water surface to bespoke basin geometry and `FLUID.oceanWater` covers open water; both draw the see-through surface described under [Water](#water). `FLUID.jet({from,to,radius,color})` provides curved clear jets and instanced moving droplets. `FLUID.stream` remains available for stylized waterfall sheets. Fountain helpers accept `stoneColor`, `waterColor` and `rim`; bespoke architecture still needs authored geometry.
 
 Validation: `node --test test/generation-contract.test.mjs test/model-context.test.mjs test/game-runtime.test.mjs`. With the Vite preview running, `BONZAI_UI_URL=http://127.0.0.1:5179 node --test test/generation-rendering.browser.test.mjs` executes real WebGL fixtures and checks fluid optics, animation, material preservation and constrained widths. These fixtures do not establish general model quality or device FPS. Existing saved code keeps its authored decoration; regenerate or refine it to adopt the new generation contract.
 
@@ -587,6 +634,7 @@ brief -> planWorld() -> blueprint {v, theme, size, seed, title}
 | `gen3d/volumetric.js` | Sun shafts and lamp halos in the haze, as one post-processing pass. |
 | `gen3d/relief.js` | Per-pixel depth for photographic surfaces. |
 | `gen3d/weathering.js` | Wear on generated objects. |
+| `gen3d/water.js` | The water surface and the pass that draws it over the finished frame. |
 | `gen3d/actorKit.js` | `H.actor(kind, options)`: `hero`, `sentinel`, `slime`, `crystal`, `coin`, `orb`, `portal`, `spikes`, `beacon`. |
 | `gen3d/gameTemplates.js` | `createInstantLevel`, `createInstantGame`, `addGamePieces`, `ruleCondition`. |
 
