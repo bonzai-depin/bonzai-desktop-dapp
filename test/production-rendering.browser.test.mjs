@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
+import { resolveAtmosphere, levelLightBalance } from '../src/components/gen3d/atmosphere.js';
 
 const url = process.env.BONZAI_UI_URL;
 // Controlled scenes exercise the production renderer; they are not model-output
@@ -95,7 +96,9 @@ test('production surfaces, bevels and fitted shadows work for objects and world-
         key:viewer._lights.main.intensity, environment:viewer.scene.environmentIntensity };
     });
     assert.equal(level.orbit, true); assert.ok(level.width > 20); assert.ok(level.depth > 10);
-    assert.equal(level.shadowed, true); assert.ok(level.ambient < level.key*.1); assert.equal(level.environment,.65);
+    assert.equal(level.shadowed, true); assert.ok(level.ambient < level.key*.1);
+    // A level that names no mood is lit as a clear day outdoors, not on the object stage.
+    assert.equal(level.environment, levelLightBalance({ main: { intensity: 1 }, hemisphere: { intensity: 1 } }, resolveAtmosphere(null)).environment);
     await page.screenshot({ path: '/tmp/bonzai-production-level.png' });
     const views=await page.evaluate(async()=>{
       const v=window.viewer;
