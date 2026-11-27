@@ -101,11 +101,19 @@ test('an available workflow executes without legacy agent or role assignments', 
   const partial = await executeCompanyWorkflow(charter, 'CFO', 'agent', { workflowId: skill.id }, { issueId: 'task', pendingId: 'approved' }, deps);
   assert.equal(partial.ok, false); assert.equal(partial.status, 'requires_input'); assert.match(JSON.stringify(partial.partialResult), /Model unavailable/);
 });
-test('company 3D assets use Qwen3.8 Q4 K XL by default while preserving original source code', async () => {
-  let options;
-  const artifact = await executeCreation({ type: 'produce', pipeline: '3d', prompt: 'Create an asset' }, {}, { acquire: () => true, release() {}, chat: async (_prompt, opts) => { options = opts; return 'export default async function generate(params) { return new params.THREE.Group(); }'; } });
-  assert.equal(options.llmModel, `llm_${DEFAULT_3D_LLM_ID}_${DEFAULT_3D_LLM_TIER}`);
-  assert.equal(options.llmModel, 'llm_qwen3_8_27b_low_q4'); assert.equal(artifact.meta.format, 'javascript');
+test('company 3D assets use Inkling 2 Mini at the quant the device fits while preserving original source code', async () => {
+  const run = async hardware => {
+    let options;
+    const artifact = await executeCreation({ type: 'produce', pipeline: '3d', prompt: 'Create an asset' }, {}, { acquire: () => true, release() {}, ...(hardware ? { hardware: async () => hardware } : {}), chat: async (_prompt, opts) => { options = opts; return 'export default async function generate(params) { return new params.THREE.Group(); }'; } });
+    assert.equal(artifact.meta.format, 'javascript');
+    return options.llmModel;
+  };
+  const mac = gib => ({ platform: 'darwin', gpu: 'Apple M4 Max', memBudget: gib * 1024 ** 3 * 0.7 });
+  assert.equal(await run(null), `llm_${DEFAULT_3D_LLM_ID}_${DEFAULT_3D_LLM_TIER}`);
+  assert.equal(await run(null), 'llm_inkling_2_mini_q2');
+  assert.equal(await run(mac(16)), 'llm_inkling_2_mini_q2');
+  assert.equal(await run(mac(32)), 'llm_inkling_2_mini_q4');
+  assert.equal(await run(mac(64)), 'llm_inkling_2_mini_q8');
 });
 
 

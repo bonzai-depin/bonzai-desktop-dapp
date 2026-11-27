@@ -144,6 +144,7 @@
                     <span class="bz-row__meta bz-mono bz-meta">
                       {{ shortFilename(model.filename) }}
                     </span>
+                    <span v-if="loadErrors[model.filename]" class="bz-row__error bz-meta" role="alert">{{ loadErrors[model.filename] }}</span>
                   </div>
 
                   <!-- Stats — mono, tabular -->
@@ -268,6 +269,7 @@ const availability = reactive({});
 const downloading = reactive({});
 const downloadErrors = reactive({});
 const loading = reactive({});
+const loadErrors = reactive({});
 const customModels = ref([]);
 const activeIndex = ref(0);
 const currentFilename = computed(() => modelStore.state.current?.filename || null);
@@ -503,6 +505,7 @@ async function onLoad(model) {
   if (!window.electronAPI?.loadModel) return;
   if (model.fitTier === 3) return; // can't fit — block silently
   loading[model.filename] = true;
+  delete loadErrors[model.filename];
   try {
     await window.electronAPI.loadModel({
       modelname: model.modelname,
@@ -523,9 +526,12 @@ async function onLoad(model) {
     });
     modelStore.setPreferred(model);
     modelStore.setCurrent(model);
+    // Loaded: hand the model to the caller and close the picker.
     modelPicker._resolve(model);
   } catch (e) {
     console.error("[ModelPicker] Load failed:", e);
+    // Stay open on failure so the reason is visible next to the model.
+    loadErrors[model.filename] = String(e?.message || "Unable to load model").replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
   } finally {
     loading[model.filename] = false;
   }
@@ -695,6 +701,7 @@ onUnmounted(() => {
 }
 
 .bz-picker__close { align-self: start; }
+.bz-row__error { color: var(--bz-danger); overflow-wrap: anywhere; }
 
 /* ─── Toolbar ─────────────────────────────────────────────────── */
 .bz-picker__toolbar {

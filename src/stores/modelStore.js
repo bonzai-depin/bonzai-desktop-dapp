@@ -5,7 +5,7 @@
  */
 
 import { reactive, readonly } from 'vue';
-import { MODEL_PREFERENCE_KEY, preferredModelFilename } from '../config/modelDefaults.js';
+import { saveModelPreference, preferredModelFilename } from '../config/modelDefaults.js';
 
 const preferenceStorage = () => {
   try { return globalThis.localStorage; } catch { return undefined; }
@@ -72,7 +72,7 @@ const setCurrent = (model) => {
 const setPreferred = model => {
   if (!model?.filename) return;
   state.preferredFilename = model.filename;
-  try { preferenceStorage()?.setItem(MODEL_PREFERENCE_KEY, model.filename); } catch { /* Session preference still works. */ }
+  saveModelPreference(preferenceStorage(), model.filename);
 };
 
 export const modelStore = {

@@ -5,20 +5,48 @@ import * as vue from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { parse, compileScript } from '@vue/compiler-sfc';
 import * as presentation from '../src/utils/downloadPresentation.js';
-import { DEFAULT_LLM_FILENAME, DEFAULT_3D_LLM_FILENAME, MODEL_PREFERENCE_KEY, preferredModelFilename, selectPreferredModel } from '../src/config/modelDefaults.js';
+import { DEFAULT_LLM_FILENAME, MODEL_PREFERENCE_KEY, MODEL_PREFERENCE_DEFAULT_KEY, preferredModelFilename, savedModelPreference, saveModelPreference, selectPreferredModel, canAutoLoadSelection } from '../src/config/modelDefaults.js';
 import { rcDownloadMessages } from '../src/i18n/rc-downloads.js';
 
-test('first launch selects Qwen3.5 9B q4 without overriding an existing preference', () => {
+const stored = (filename, marker = DEFAULT_LLM_FILENAME) => ({ getItem: key => key === MODEL_PREFERENCE_KEY ? filename : key === MODEL_PREFERENCE_DEFAULT_KEY ? marker : null });
+
+test('first launch selects Inkling 2 Mini Q2_K_XL and keeps a choice made since', () => {
   assert.equal(preferredModelFilename(), DEFAULT_LLM_FILENAME);
-  assert.match(DEFAULT_LLM_FILENAME, /qwen3\.5-9b-ud-q4_k_xl/);
-  assert.equal(preferredModelFilename({ getItem: () => "qwen3.8-27b-ud-q4_k_xl.gguf" }), DEFAULT_3D_LLM_FILENAME);
-  assert.equal(preferredModelFilename({ getItem: () => '' }), DEFAULT_LLM_FILENAME);
+  assert.equal(DEFAULT_LLM_FILENAME, 'inkling-2-mini-ud-q2_k_xl.gguf');
+  assert.match(preferredModelFilename(stored('qwen3.8-27b-ud-q4_k_xl.gguf')), /^qwen3\.8-27b-.*-low-mtp-iq4_xs\.gguf$/);
+  assert.equal(preferredModelFilename(stored('qwen3.5-9b-ud-q4_k_xl.gguf')), 'qwen3.5-9b-ud-q4_k_xl.gguf', 'choosing the previous default again keeps it');
+  assert.equal(preferredModelFilename(stored('my-custom-model.gguf')), 'my-custom-model.gguf');
+  assert.equal(preferredModelFilename(stored('')), DEFAULT_LLM_FILENAME);
   assert.equal(preferredModelFilename({ getItem: () => { throw Error('blocked'); } }), DEFAULT_LLM_FILENAME);
-  assert.equal(preferredModelFilename({ getItem: key => key === MODEL_PREFERENCE_KEY ? 'my-custom-model.gguf' : null }), 'my-custom-model.gguf');
   const preferred = { filename: 'my-custom-model.gguf' };
   const fallback = { filename: DEFAULT_LLM_FILENAME };
   assert.equal(selectPreferredModel([fallback, preferred], 'MY-CUSTOM-MODEL.GGUF'), preferred);
   assert.equal(selectPreferredModel([preferred, fallback], 'removed-model.gguf'), fallback);
+});
+
+test('a preference saved before Inkling became the default gives way to it once', () => {
+  // Onboarding saved its recommendation automatically, so existing installs all
+  // hold a preference and would never see the new default otherwise.
+  for (const legacy of ['qwen3.5-9b-ud-q4_k_xl.gguf', 'qwen3.5-27b-ud-q4_k_xl.gguf']) {
+    assert.equal(preferredModelFilename(stored(legacy, null)), DEFAULT_LLM_FILENAME);
+    assert.equal(savedModelPreference(stored(legacy, null)), '', 'onboarding may recommend again');
+  }
+  const data = new Map([[MODEL_PREFERENCE_KEY, 'qwen3.5-9b-ud-q4_k_xl.gguf']]);
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  assert.equal(preferredModelFilename(storage), DEFAULT_LLM_FILENAME);
+  saveModelPreference(storage, 'qwen3.5-9b-ud-q4_k_xl.gguf');
+  assert.equal(preferredModelFilename(storage), 'qwen3.5-9b-ud-q4_k_xl.gguf', 'a choice made afterwards sticks');
+});
+
+test('opening chat loads a downloaded selection and never downloads or replaces a model', () => {
+  const model = { filename: DEFAULT_LLM_FILENAME };
+  assert.equal(canAutoLoadSelection({ model, available: true }), true, 'no Load model step when the file is on disk');
+  assert.equal(canAutoLoadSelection({ model, available: false }), false, 'a missing file still needs an explicit download');
+  assert.equal(canAutoLoadSelection({ model, available: true, loaded: { filename: 'other.gguf' } }), false, 'a model in use is not swapped out');
+  assert.equal(canAutoLoadSelection({ model, available: true, loading: true }), false);
+  assert.equal(canAutoLoadSelection({ model, available: true, remote: true }), false, 'remote inference needs no local model');
+  assert.equal(canAutoLoadSelection({ model: { ...model, isMultimodal: true }, available: true, mmprojReady: false }), false);
+  assert.equal(canAutoLoadSelection({ available: true }), false);
 });
 
 test('selecting a default never reports a loaded runtime or starts a download', async () => {

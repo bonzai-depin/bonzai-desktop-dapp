@@ -36,7 +36,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT } from './main/modelContext.js';
+import { qwen38ContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -6391,6 +6391,7 @@ const MODEL_SPECS = {
   "glm-4.7-flash-ud-q8_k_xl": { parameters: 30e9, activeParameters: 3e9, isMoE: true, context: 200000 },
   "qwen3-coder-next":        { parameters: 80e9, activeParameters: 3e9, isMoE: true, context: 131072 },
   "nanbeige4.1-3b":                 { parameters: 3e9, context: 32768 },
+  "inkling-2-mini":                 { parameters: 26.2e9, activeParameters: 5.4e9, isMoE: true, context: 1048576 },
   "qwen3.5-0.8b":                   { parameters: 0.8e9, context: 131072 },
   "qwen3.5-2b":                     { parameters: 2e9, context: 131072 },
   "qwen3.5-4b":                     { parameters: 4e9, context: 262144 },
@@ -6488,6 +6489,7 @@ const MODEL_NAMES = {
   "nemotron-3-nano-30b-a3b":       "Nemotron 3 Nano 30B A3B",
   "nanbeige4.1-3b":                "Nanbeige 4.1 3B",
   "qwen2.5-coder-7b":              "Qwen Coder 7B",
+  "inkling-2-mini":                "Inkling 2 Mini",
 };
 
 function resolveModelName(filename) {
@@ -6648,6 +6650,7 @@ async function loadModel(_event, currentModel) {
   if (isQwen38LowMtp(incomingFilename)) {
     currentModel = { ...currentModel, context: Math.min(currentModel.context || LOW_MTP_CONTEXT, LOW_MTP_CONTEXT), kvCacheTypeK: currentModel.kvCacheTypeK || "q8_0", kvCacheTypeV: currentModel.kvCacheTypeV || "q8_0" };
   }
+  if (isInkling2(incomingFilename)) currentModel = { ...currentModel, ...INKLING2_RUNTIME };
   const isQwenMtpGguf = (
     isQwen38LowMtp(incomingFilename) ||
     /^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-(?:iq[23]_m|q[45]_k_m|q6_k|q8_0)\.gguf$/.test(incomingFilename) ||
@@ -6806,6 +6809,9 @@ async function loadModel(_event, currentModel) {
     specType: currentModel.specType || null,
     specDraftNMax: currentModel.specDraftNMax || null,
     mtp: currentModel.mtp === true,
+    sampling: currentModel.sampling || null,
+    reasoningFormat: currentModel.reasoningFormat || undefined,
+    reasoningEffort: currentModel.reasoningEffort === true,
   };
   // A model too large for this device borrows memory from linked devices.
   // llama.cpp places layers by the memory each device reports, so no manual

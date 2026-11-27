@@ -852,6 +852,27 @@ export const LLM_BASE_MODELS = {
       },
     },
   },
+  inkling_2_mini: {
+    name: "Inkling 2 Mini",
+    description:
+      "Thinking Machines Inkling 2 Mini: looped sparse-MoE model (26.2B total, 5.4B effective active) for chat, reasoning and code. Native context: 1M.",
+    parameters: 26.2e9,
+    // 3.4B routed per pass; the looped middle layers bring it to ~5.4B per token.
+    activeParameters: 5.4e9,
+    isMoE: true,
+    context: 1048576,
+    thinking: true,
+    license: "Apache-2.0",
+    licenseUrl: "https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+    // Mainline llama.cpp (b12611+) reads the `inkling2_loop` layout published
+    // under Mainline_Support/ with a `.gguf_file` extension; the root files
+    // need Unsloth's own runtime. `localFile` restores the `.gguf` name on disk.
+    tiers: {
+      q2: { repo: "unsloth/Inkling-2-Mini-GGUF", file: "Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file", localFile: "Inkling-2-Mini-UD-Q2_K_XL.gguf", size: 9.14, vram: 12, displayName: "Inkling 2 Mini Q2_K_XL" },
+      q4: { repo: "unsloth/Inkling-2-Mini-GGUF", file: "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file", localFile: "Inkling-2-Mini-UD-Q4_K_XL.gguf", size: 17.63, vram: 21, displayName: "Inkling 2 Mini Q4_K_XL" },
+      q8: { repo: "unsloth/Inkling-2-Mini-GGUF", file: "Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file", localFile: "Inkling-2-Mini-UD-Q8_K_XL.gguf", size: 22.87, vram: 27, displayName: "Inkling 2 Mini Q8_K_XL" },
+    },
+  },
   qwen3_8_27b_low: {
     name: "Qwen3.8 27B Turbo Fable LOW MTP",
     description: "DavidAU LOW MTP with a 32K runtime context for lower memory use. Native model context: 262K.",
@@ -1691,7 +1712,8 @@ export function resolveLLM(baseKey, tier = "q4") {
   if (!spec) return null;
 
   const url = `https://huggingface.co/${spec.repo}/resolve/main/${spec.file}`;
-  const filename = spec.file.split("/").pop().toLowerCase();
+  // `localFile` names the file on disk when the published name is not a loadable `.gguf`.
+  const filename = (spec.localFile || spec.file.split("/").pop()).toLowerCase();
   const tierLabel = LLM_TIER_LABELS[tier];
   const availableTiers = Object.keys(model.tiers);
   const hasMultipleTiers = availableTiers.length > 1;

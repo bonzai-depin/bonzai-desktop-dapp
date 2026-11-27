@@ -1,5 +1,6 @@
 import { routeFlaskRequest } from '../inferenceRouter.service.js';
 import { DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER } from '../../config/modelDefaults.js';
+import { pick3dLlmTier } from '../modelRecommendation.js';
 import { visibleText } from '../../shared/visibleText.js';
 /** The same local creation engines used by Create, exposed as typed agent actions. */
 export const CREATE_PIPELINES = Object.freeze(['text', 'image', 'audio', 'video', '3d', 'music', 'vision', 'fineTune', 'skill']);
@@ -53,7 +54,7 @@ export async function executeCreation(action, context = {}, dependencies = {}) {
       const system = request.pipeline === '3d'
         ? 'Return only JavaScript: export default async function generate(params) { const THREE = params.THREE; const root = new THREE.Group(); /* build the complete scene here */ params.scene.add(root); return root; }. No imports, fetch, network, filesystem, eval, or external assets. Use built-in Three.js geometry and materials. Only THREE and scene are supplied. Do not assume a gameplay runtime or other injected helpers.'
         : request.pipeline === 'skill' ? 'Draft a complete, readable skill specification in Markdown with inputs, steps, permissions and outputs. Do not execute it or claim it is installed.' : '';
-      const response = await deps.chat([system, context.instructions, request.prompt].filter(Boolean).join('\n\n'), { maxTokens: request.pipeline === '3d' ? 8192 : 4096, localOnly:context.localOnly, serviceModel:context.serviceModel, llmModel: request.pipeline === '3d' ? `llm_${DEFAULT_3D_LLM_ID}_${DEFAULT_3D_LLM_TIER}` : context.llm || undefined });
+      const response = await deps.chat([system, context.instructions, request.prompt].filter(Boolean).join('\n\n'), { maxTokens: request.pipeline === '3d' ? 8192 : 4096, localOnly:context.localOnly, serviceModel:context.serviceModel, llmModel: request.pipeline === '3d' ? `llm_${DEFAULT_3D_LLM_ID}_${await threeDTier(deps)}` : context.llm || undefined });
       const text = visibleText(typeof response === 'string' ? response : response?.text);
       if (!String(text || '').trim()) throw new Error('The creation engine returned no output.');
       result = { text, ...(response?.source === "openrouter" ? { metadata: { source: response.source, model: response.model, usage: response.usage, elapsedMs: response.elapsedMs } } : {}) };
@@ -94,6 +95,16 @@ export async function executeCreation(action, context = {}, dependencies = {}) {
   } finally { deps.release(request.pipeline); }
 }
 
+/** 3D runs the default model at the best quant the device fits. */
+async function threeDTier(deps) {
+  try {
+    const hardware = await deps.hardware?.();
+    if (!hardware) return DEFAULT_3D_LLM_TIER;
+    const { listAllLLMs } = await import('../../skills/flagship.js');
+    return pick3dLlmTier(listAllLLMs(), hardware);
+  } catch { return DEFAULT_3D_LLM_TIER; }
+}
+
 async function defaultDependencies() {
   const generation = await import('../../stores/generationStore.js');
   const history = await import('../../stores/inferenceStore.js');
@@ -101,6 +112,7 @@ async function defaultDependencies() {
   return {
     acquire: pipeline => generation.startGeneration(modality(pipeline)),
     release: pipeline => generation.stopGeneration(modality(pipeline)),
+    hardware: () => window.electronAPI?.systemInformation?.(),
     async chat(prompt, options) {
       if (options.serviceModel) return window.electronAPI.agentServiceAssetUse(options.serviceModel.binding,options.serviceModel.asset,prompt);
       if (options.llmModel && window.electronAPI?.ensureModel) {

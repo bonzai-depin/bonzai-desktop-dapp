@@ -66,7 +66,7 @@ import { computed, ref, useId, onMounted } from 'vue'
 import { recommendFirstRunModel } from '../services/modelRecommendation.js'
 import { listAllLLMs } from '../skills/flagship.js'
 import modelStore from '../stores/modelStore.js'
-import { MODEL_PREFERENCE_KEY } from '../config/modelDefaults.js'
+import { savedModelPreference } from '../config/modelDefaults.js'
 import { version } from '../../package.json'
 import { useModalAccessibility } from '../composables/useModalAccessibility.js'
 import LanguageSelector from './LanguageSelector.vue'
@@ -99,7 +99,7 @@ const tools = [
 ]
 
 function start(mode) {
-  try { if (recommendation.value && !localStorage.getItem(MODEL_PREFERENCE_KEY)) modelStore.setPreferred(recommendation.value.model) } catch { /* Keep onboarding usable with unavailable storage. */ }
+  try { if (recommendation.value && !savedModelPreference(localStorage)) modelStore.setPreferred(recommendation.value.model) } catch { /* Keep onboarding usable with unavailable storage. */ }
   emit('complete', mode)
 }
 </script>

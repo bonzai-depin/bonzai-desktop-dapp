@@ -712,8 +712,9 @@ import GenerativeActions from "./generative/GenerativeActions.vue";
 import { requestOpenNetworkModal } from "../services/level.service.js";
 import { fetchNFT3DCode } from "../services/contentNFT.service.js";
 import { inspector as generationInspector } from "../services/generationInspector.service.js";
-import { resolveLLM } from "../skills/flagship.js";
+import { resolveLLM, listAllLLMs } from "../skills/flagship.js";
 import { DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER } from "../config/modelDefaults.js";
+import { pick3dLlmTier } from "../services/modelRecommendation.js";
 import { validateGeneratedGameCode } from "./gen3d/gameRuntime.js";
 import {
   applyGameplayPatch,
@@ -2384,11 +2385,23 @@ export default {
     // 3D model split:
     // - Planner rewrites the prompt into a geometric blueprint.
     // - Codegen writes the actual Three.js object.
+    // Both run the default 3D model at the best quant this device fits.
+    // Until hardware is known the smallest quant is assumed.
+    const llmTier = ref(DEFAULT_3D_LLM_TIER);
+    Promise.resolve(window.electronAPI?.systemInformation?.())
+      .then((hardware) => {
+        const tier = pick3dLlmTier(listAllLLMs(), hardware);
+        if (tier === llmTier.value) return;
+        llmTier.value = tier;
+        // Availability was checked for the assumed quant; check the chosen one.
+        return refreshRequiredModelAvailability();
+      })
+      .catch(() => {});
     const plannerModel = computed(() =>
-      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER), "Planner"),
+      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, llmTier.value), "Planner"),
     );
     const codeModel = computed(() =>
-      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER), "Codegen"),
+      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, llmTier.value), "Codegen"),
     );
     const requiredModels = computed(() => [plannerModel.value, codeModel.value]);
     const requiredModelFiles = computed(() => {

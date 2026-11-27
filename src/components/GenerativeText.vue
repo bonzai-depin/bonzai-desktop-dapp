@@ -92,7 +92,7 @@
             </div>
           </div>
 
-          <!-- A selection never downloads or loads a model without an explicit action. -->
+          <!-- A downloaded selection loads on its own; a download always needs an explicit action. -->
           <div v-if="!isChatReady" class="bz-text-chat__setup">
             <DownloadRequirement category="language"
               :items="[currentModel]"
@@ -103,7 +103,7 @@
               :disabled="!desktopModelsAvailable || isLoading"
               :error="modelDownloadErrors[currentModel.filename] || ''"
               :title="modelAvailabilityMap[currentModel.filename] ? $t('rcDownloads.modelRequired') : ''"
-              :action-label="modelAvailabilityMap[currentModel.filename] ? $t('rcDownloads.loadModel') : ''"
+              :action-label="modelAvailabilityMap[currentModel.filename] ? $t(isLoading ? 'common.loading' : 'rcDownloads.loadModel') : ''"
               @download="handleRecommendedModel(currentModel)"
             />
             <button type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
@@ -413,7 +413,7 @@ import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import { remoteInference, refreshRemoteInference } from '../stores/remoteInference.js';
 import DownloadRequirement from "./DownloadRequirement.vue";
-import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, selectPreferredModel } from "../config/modelDefaults.js";
+import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, selectPreferredModel, canAutoLoadSelection } from "../config/modelDefaults.js";
 import { modelStore } from "../stores/modelStore.js";
 import { memoryService } from "../services/memory.service.js";
 import {
@@ -716,7 +716,7 @@ export default {
       });
       return enriched;
     });
-    // The first launch selects Qwen3.5 9B; a remembered choice takes precedence.
+    // The first launch selects the default (Inkling 2 Mini Q2_K_XL); a remembered choice takes precedence.
     // Selected and loaded are separate states, so this cannot trigger inference or a download.
     const currentModel = ref(selectPreferredModel(availableModels.value, modelStore.state.preferredFilename)
       || _entryFromResolved(resolveLLM(DEFAULT_LLM_ID, DEFAULT_LLM_TIER)));
@@ -1068,6 +1068,19 @@ export default {
       } finally {
         isLoading.value = false;
       }
+    };
+
+    // Opening chat with the selected model already on disk loads it. Nothing is
+    // downloaded here, and a model another view already loaded is left in place.
+    const loadSelectedIfDownloaded = async () => {
+      const model = currentModel.value;
+      const state = () => ({
+        model, loaded: loadedModel.value, loading: isLoading.value, remote: remoteInference.active,
+        available: modelAvailabilityMap[model?.filename] && sameModelFile(currentModel.value?.filename, model?.filename),
+      });
+      if (!canAutoLoadSelection(state())) return;
+      await checkMmprojAvailability(model);
+      if (canAutoLoadSelection({ ...state(), mmprojReady: isMmprojAvailable.value })) await loadModel(model);
     };
 
     const handleRecommendedModel = async (model) => {
@@ -2110,7 +2123,7 @@ export default {
       }
     };
     onMounted(() => {
-      refreshRemoteInference().catch(() => {});
+      const remoteReady = refreshRemoteInference().catch(() => {});
       window.addEventListener("bonzai:show-browse-models", handleShowBrowseModels);
       window.addEventListener("keydown", handleChatShortcuts);
       pipelineErrorUnsub = window.electronAPI?.onPipelineError?.((err) => {
@@ -2124,7 +2137,7 @@ export default {
           isModel.value = true;
         }
       });
-      refreshLoadedModel().catch((e) => {
+      const loadedReady = refreshLoadedModel().catch((e) => {
         console.warn("[GenerativeText] getLoadedModel failed:", e?.message);
       });
       const restoreModelSelection = async () => {
@@ -2142,9 +2155,12 @@ export default {
         }
         await checkAllModelAvailability();
       };
-      restoreModelSelection().catch((e) => {
-        console.warn("[GenerativeText] model availability scan failed:", e?.message);
-      });
+      Promise.all([remoteReady, loadedReady])
+        .then(restoreModelSelection)
+        .then(loadSelectedIfDownloaded)
+        .catch((e) => {
+          console.warn("[GenerativeText] model availability scan failed:", e?.message);
+        });
       // Fetch hardware profile so the picker can rank models by fit. The
       // detail (gpu name, exact vram) lands on a second call once the
       // si.* probes finish in main; the first call returns instantly with
@@ -2427,10 +2443,8 @@ export default {
       this.modelDir = await window.electronAPI.getModelDir();
     }
 
-    // Check availability so the UI reflects downloaded-vs-not state, but DO
-    // NOT auto-load. llama-server is lazy-spawned — it only starts when the
-    // user actually runs inference (on their first message). This keeps boot
-    // clean even when no model exists on disk.
+    // Check availability so the UI reflects downloaded-vs-not state. Loading a
+    // model that is already on disk happens in loadSelectedIfDownloaded.
     const readyToPrompt = await this.isModelAvailable(
       this.currentModel.filename,
     );

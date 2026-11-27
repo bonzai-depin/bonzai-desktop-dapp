@@ -187,6 +187,38 @@ async function pickFreePort() {
  *                                          that don't reference the variable
  *                                          ignore it harmlessly.
  */
+/**
+ * Chat-template variables that switch thinking on or off. Most templates read
+ * `enable_thinking`. Models flagged `reasoningEffort` (Inkling 2) read
+ * `reasoning_effort` instead; it is only sent to those, because other
+ * templates (e.g. GPT-OSS) give the same variable a different value set.
+ */
+export function thinkingKwargs(enableThinking, spec = activeSpec) {
+  const kwargs = { enable_thinking: enableThinking };
+  if (spec?.reasoningEffort) kwargs.reasoning_effort = enableThinking ? "high" : "none";
+  return kwargs;
+}
+
+/**
+ * When llama-server splits reasoning into `reasoning_content`, restore the
+ * `<think>…</think>` framing the app's single text channel expects. With the
+ * default `--reasoning-format none` reasoning is already inline and passes through.
+ */
+export function createReasoningJoiner(spec = activeSpec) {
+  const wrap = !!spec?.reasoningFormat && spec.reasoningFormat !== "none";
+  let open = false;
+  return {
+    push(reasoning = "", content = "") {
+      if (!wrap) return (reasoning ?? "") + (content ?? "");
+      let out = "";
+      if (reasoning) { out += (open ? "" : "<think>") + reasoning; open = true; }
+      if (content) { out += (open ? "</think>" : "") + content; open = false; }
+      return out;
+    },
+    close() { if (!open) return ""; open = false; return "</think>"; },
+  };
+}
+
 export function buildArgs(spec) {
   const isMtpSpecDecode = spec.specType !== 'none' && (spec.specType === "draft-mtp" || spec.mtp === true);
   const requestedParallelSlots = spec.parallelSlots && spec.parallelSlots >= 1 ? spec.parallelSlots : 1;
@@ -236,7 +268,15 @@ export function buildArgs(spec) {
   // for typical chat use. Templates without the variable ignore the kwarg.
   // child_process.spawn doesn't shell-parse, so the JSON is passed literally.
   const enableThinking = spec.enableThinking === true;
-  args.push("--chat-template-kwargs", JSON.stringify({ enable_thinking: enableThinking }));
+  args.push("--chat-template-kwargs", JSON.stringify(thinkingKwargs(enableThinking, spec)));
+
+  // Model-recommended sampling becomes the server default; a request that
+  // sets its own temperature still overrides it.
+  const sampling = spec.sampling || {};
+  if (typeof sampling.temperature === "number") args.push("--temp", String(sampling.temperature));
+  if (typeof sampling.topP === "number") args.push("--top-p", String(sampling.topP));
+  if (typeof sampling.topK === "number") args.push("--top-k", String(sampling.topK));
+  if (typeof sampling.minP === "number") args.push("--min-p", String(sampling.minP));
 
   if (spec.mmprojPath && !isMtpSpecDecode) {
     args.push("--mmproj", spec.mmprojPath);
@@ -555,7 +595,7 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
   if (toolChoice) body.tool_choice = toolChoice;
   body.seed = freshGenerationSeed();
   if (typeof enableThinking === "boolean") {
-    body.chat_template_kwargs = { enable_thinking: enableThinking };
+    body.chat_template_kwargs = thinkingKwargs(enableThinking);
   }
 
   _inFlight++;
@@ -570,7 +610,13 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
       const text = await res.text().catch(() => "");
       throw new Error(`llama-server /v1/chat/completions ${res.status}: ${text}`);
     }
-    return await res.json();
+    const json = await res.json();
+    const message = json?.choices?.[0]?.message;
+    if (message?.reasoning_content) {
+      const joiner = createReasoningJoiner();
+      message.content = joiner.push(message.reasoning_content, message.content || "") + joiner.close();
+    }
+    return json;
   } finally {
     _inFlight = Math.max(0, _inFlight - 1);
   }
@@ -593,14 +639,20 @@ async function chatStreamUnmeasured({ messages, temperature, maxTokens, stop, se
   if (stop) body.stop = stop;
   body.seed = freshGenerationSeed();
   if (typeof enableThinking === "boolean") {
-    body.chat_template_kwargs = { enable_thinking: enableThinking };
+    body.chat_template_kwargs = thinkingKwargs(enableThinking);
   }
 
   _inFlight++;
   let buffer = "";
   let full = "";
   const metrics = collectCompletionMetrics();
-  const result = () => returnMetadata ? { text: full, ...metrics.result() } : full;
+  const reasoning = createReasoningJoiner();
+  // A stream cut inside reasoning still closes its block.
+  const result = () => {
+    const tail = reasoning.close();
+    if (tail) { full += tail; onChunk?.(tail, null); }
+    return returnMetadata ? { text: full, ...metrics.result() } : full;
+  };
   try {
     const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: "POST",
@@ -640,7 +692,7 @@ async function chatStreamUnmeasured({ messages, temperature, maxTokens, stop, se
           // `--reasoning-format none` everything already arrives in
           // `content`; this is a safety net for callers that override the
           // flag or for future llama-server defaults.
-          const delta = (deltaObj.reasoning_content ?? "") + (deltaObj.content ?? "");
+          const delta = reasoning.push(deltaObj.reasoning_content, deltaObj.content);
           metrics.observe(parsed, delta);
           if (delta) {
             full += delta;

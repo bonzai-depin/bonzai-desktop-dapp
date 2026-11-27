@@ -1,27 +1,47 @@
-export const DEFAULT_LLM_ID = 'qwen3_5_9b';
-export const DEFAULT_LLM_TIER = 'q4';
-export const DEFAULT_LLM_FILENAME = 'qwen3.5-9b-ud-q4_k_xl.gguf';
-// Keep the 3D release and migrations independent of the first-run chat choice.
-export const DEFAULT_3D_LLM_FILENAME = 'qwen3.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-low-mtp-iq4_xs.gguf';
-export const DEFAULT_3D_LLM_ID = 'qwen3_8_27b_low';
-export const DEFAULT_3D_LLM_TIER = 'q4';
+export const DEFAULT_LLM_ID = 'inkling_2_mini';
+export const DEFAULT_LLM_TIER = 'q2';
+export const DEFAULT_LLM_FILENAME = 'inkling-2-mini-ud-q2_k_xl.gguf';
+// 3D uses the same model at the best quant the device fits (see pick3dLlmTier),
+// best first. The fallback tier is the chat default, so one download serves both.
+export const DEFAULT_3D_LLM_ID = 'inkling_2_mini';
+export const DEFAULT_3D_LLM_TIERS = Object.freeze(['q8', 'q4', 'q2']);
+export const DEFAULT_3D_LLM_TIER = 'q2';
+export const DEFAULT_3D_LLM_FILENAME = 'inkling-2-mini-ud-q2_k_xl.gguf';
+const QWEN38_LOW_FILENAME = 'qwen3.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-low-mtp-iq4_xs.gguf';
 export const MODEL_PREFERENCE_KEY = 'bonzai.preferredLlm';
+// Saved with every choice since Inkling 2 Mini became the default. Onboarding
+// used to save its recommendation as a preference, so an unmarked one cannot be
+// told from a deliberate pick: the default applies until the next choice.
+export const MODEL_PREFERENCE_DEFAULT_KEY = 'bonzai.preferredLlm.default';
 
-export function preferredModelFilename(storage) {
+/** The remembered choice, or '' when none was made under the current default. */
+export function savedModelPreference(storage) {
   try {
     const saved = storage?.getItem(MODEL_PREFERENCE_KEY);
-    if (typeof saved === 'string' && saved.trim()) return migrateModelPreference(saved.trim());
-  } catch { /* Storage can be unavailable in restricted browser contexts. */ }
-  return DEFAULT_LLM_FILENAME;
+    if (typeof saved !== 'string' || !saved.trim()) return '';
+    return storage.getItem(MODEL_PREFERENCE_DEFAULT_KEY) === DEFAULT_LLM_FILENAME ? saved.trim() : '';
+  } catch { return ''; /* Storage can be unavailable in restricted browser contexts. */ }
+}
+
+export function saveModelPreference(storage, filename) {
+  try {
+    storage?.setItem(MODEL_PREFERENCE_KEY, filename);
+    storage?.setItem(MODEL_PREFERENCE_DEFAULT_KEY, DEFAULT_LLM_FILENAME);
+  } catch { /* Session preference still works. */ }
+}
+
+export function preferredModelFilename(storage) {
+  const saved = savedModelPreference(storage);
+  return saved ? migrateModelPreference(saved) : DEFAULT_LLM_FILENAME;
 }
 
 // Upgrade the replaced Qwen3.8 release; preserve unrelated explicit choices.
 export function migrateModelPreference(filename) {
-  if (/^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-q4_k_m\.gguf$/i.test(filename || '')) return DEFAULT_3D_LLM_FILENAME;
+  if (/^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-q4_k_m\.gguf$/i.test(filename || '')) return QWEN38_LOW_FILENAME;
   const legacy = /^qwen3\.8-27b-ud-q([248])_k_xl\.gguf$/i.exec(filename || '');
   if (!legacy) return filename;
   const quant = { 2: 'iq2_m', 4: 'q4_k_m', 8: 'q8_0' }[legacy[1]];
-  if (legacy[1] === '4') return DEFAULT_3D_LLM_FILENAME;
+  if (legacy[1] === '4') return QWEN38_LOW_FILENAME;
   return `qwen3.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-${quant}.gguf`;
 }
 
@@ -30,4 +50,10 @@ export function selectPreferredModel(models, filename = DEFAULT_LLM_FILENAME) {
   const entries = Array.isArray(models) ? models : Object.values(models || {});
   const match = target => entries.find(model => model.filename?.toLowerCase() === target?.toLowerCase());
   return match(migrateModelPreference(filename)) || match(DEFAULT_LLM_FILENAME) || null;
+}
+
+/** Opening chat loads the selected model only when it is already on disk and nothing else is in use. */
+export function canAutoLoadSelection({ model, loaded, loading, remote, available, mmprojReady = true } = {}) {
+  if (!model?.filename || loaded || loading || remote || !available) return false;
+  return !model.isMultimodal || !!mmprojReady;
 }

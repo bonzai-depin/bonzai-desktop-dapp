@@ -3,6 +3,23 @@ export function isQwen38LowMtp(filename) {
   return /^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-low-mtp-(iq4_xs|q6_k)\.gguf$/i.test(filename || '');
 }
 
+// Inkling 2 Mini runtime profile, keyed by filename so every load path
+// (picker, ensureModel, auto-reload) applies it.
+// - Sampling: the publisher recommends temperature 1.0 with no truncation.
+// - Its template has no `enable_thinking`; thinking is set by `reasoning_effort`
+//   and written to a separate channel, so llama-server must split it out.
+export function isInkling2(filename) {
+  return /^inkling-2-mini-/i.test(filename || '');
+}
+export const INKLING2_RUNTIME = Object.freeze({
+  parameters: 26.2e9,
+  activeParameters: 5.4e9,
+  isMoE: true,
+  sampling: Object.freeze({ temperature: 1, topP: 1, topK: 0, minP: 0 }),
+  reasoningFormat: 'auto',
+  reasoningEffort: true,
+});
+
 const GiB = 1024 ** 3;
 // Qwen3.8-27B: 64 layers, one full-attention layer per four blocks,
 // 4 KV heads × 256 dimensions. The recurrent state belongs in the scratch reserve.

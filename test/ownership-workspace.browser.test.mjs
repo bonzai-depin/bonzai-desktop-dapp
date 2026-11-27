@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { parse } from '@vue/compiler-sfc';
 const url = process.env.BONZAI_UI_URL;
 
-test('ownership explores real asset shapes, handles unavailable data and fits every theme; 3D resolves Qwen Q4 K XL', { skip: !url, timeout: 90000 }, async () => {
+test('ownership explores real asset shapes, handles unavailable data and fits every theme; 3D resolves Inkling 2 Mini', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
@@ -76,9 +76,9 @@ test('ownership explores real asset shapes, handles unavailable data and fits ev
       const { resolveLLM } = await import('/src/skills/flagship.js');
       return { id: DEFAULT_3D_LLM_ID, tier: DEFAULT_3D_LLM_TIER, main: DEFAULT_LLM_ID, model: resolveLLM(DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER) };
     });
-    assert.equal(model.id, 'qwen3_8_27b_low'); assert.equal(model.tier, 'q4');
-    assert.match(model.model.filename, /qwen3\.8-27b-.*-low-mtp-iq4_xs\.gguf/);
-    assert.match(JSON.stringify(model.model), /DavidAU\/Qwen3.8-27B-TURBO/);
+    assert.equal(model.id, 'inkling_2_mini'); assert.equal(model.tier, 'q2');
+    assert.equal(model.model.filename, 'inkling-2-mini-ud-q2_k_xl.gguf');
+    assert.match(JSON.stringify(model.model), /unsloth\/Inkling-2-Mini-GGUF/);
     assert.equal(await page.evaluate(() => window.ownershipFixture.connections), 0);
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
   } finally { await browser.close(); }

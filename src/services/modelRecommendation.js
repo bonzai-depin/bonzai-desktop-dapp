@@ -1,8 +1,36 @@
 import { computeMemoryRequirements } from './modelFit.service.js';
+import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS } from '../config/modelDefaults.js';
 
-/** Quality-oriented first-run shortlist. Not a benchmark ranking: compare sizes
- * within the same general-purpose family, at Q4 or better, with full weights
- * and context included. memBudget already reserves memory for the OS.
+/** Memory this device can give one model. `vram` is reported in MiB. */
+function deviceBudget(hardware) {
+  const unified = hardware.platform === 'darwin' && /apple|m[1-9]/i.test(hardware.gpu || hardware.cpu || '');
+  const vramBytes = (Number(hardware.vram) || 0) * 1024 ** 2;
+  return Math.min(hardware.memBudget, unified ? hardware.memBudget : vramBytes > 0 ? vramBytes * 0.9 : hardware.memBudget * 0.8);
+}
+
+/** Full weights plus an 8K context, with working headroom. */
+function requiredMemory(model) {
+  const memory = computeMemoryRequirements(model, { contextSize: 8192 });
+  const weights = Math.max(Number(model.filesizeBytes) || 0, memory.modelWeightsBytes);
+  return (weights + memory.kvCacheGB * 1e9) * 1.1 + 0.5e9;
+}
+
+/** Best quant of the 3D default model that fits this device. With unknown
+ * hardware, or when nothing fits, it stays on the smallest quant: the same
+ * file as the chat default. Selecting a tier never starts a download. */
+export function pick3dLlmTier(models, hardware) {
+  if (!hardware?.memBudget) return DEFAULT_3D_LLM_TIER;
+  const budget = deviceBudget(hardware);
+  for (const tier of DEFAULT_3D_LLM_TIERS) {
+    const model = models.find(m => m.baseKey === DEFAULT_3D_LLM_ID && m.tier === tier);
+    if (model && requiredMemory(model) <= budget) return tier;
+  }
+  return DEFAULT_3D_LLM_TIER;
+}
+
+/** Quality-oriented first-run shortlist. Not a benchmark ranking: the chat
+ * default when it fits, otherwise sizes within the Qwen3.5 family at Q4, with
+ * full weights and context included. memBudget already reserves memory for the OS.
  *
  * `pooledBudget` is this device's budget plus what linked devices can lend.
  * When that unlocks a larger model the result is marked `pooled` and carries
@@ -10,20 +38,19 @@ import { computeMemoryRequirements } from './modelFit.service.js';
  * start without the other devices. */
 export function recommendFirstRunModel(models, hardware, { pooledBudget = 0 } = {}) {
   if (!hardware?.memBudget) return null;
-  const unified = hardware.platform === 'darwin' && /apple|m[1-9]/i.test(hardware.gpu || hardware.cpu || '');
-  const budget = Math.min(hardware.memBudget, unified ? hardware.memBudget : hardware.vram > 0 ? hardware.vram * 0.9 : hardware.memBudget * 0.8);
-  const candidates = models.filter(m => /^qwen3_5_(?:0_8|2|4|9|27)b$/.test(m.baseKey || '') && /q4_/i.test(m.filename || ''))
-    .map(model => {
-      const memory = computeMemoryRequirements(model, { contextSize: 8192 });
-      const weights = Math.max(Number(model.filesizeBytes) || 0, memory.modelWeightsBytes);
-      const required = (weights + memory.kvCacheGB * 1e9) * 1.1 + 0.5e9;
-      return { model, required, budget, context: 8192 };
-    }).filter(item => Number.isFinite(item.required))
-    .sort((a, b) => b.model.parameters - a.model.parameters);
+  const budget = deviceBudget(hardware);
+  // The chat default leads when this device can hold it; smaller devices fall
+  // back to the largest Qwen3.5 that fits.
+  const isDefault = m => m.baseKey === DEFAULT_LLM_ID && m.tier === DEFAULT_LLM_TIER;
+  const candidates = models.filter(m => isDefault(m) || (/^qwen3_5_(?:0_8|2|4|9|27)b$/.test(m.baseKey || '') && /q4_/i.test(m.filename || '')))
+    .map(model => ({ model, required: requiredMemory(model), budget, context: 8192 }))
+    .filter(item => Number.isFinite(item.required))
+    .sort((a, b) => isDefault(b.model) - isDefault(a.model) || b.model.parameters - a.model.parameters);
   const local = candidates.find(item => item.required <= budget) || null;
   // Linked devices add memory on top of what this device can use by itself.
   const poolTotal = budget + Math.max(0, Number(pooledBudget) - hardware.memBudget);
-  const pooled = poolTotal > budget ? candidates.find(item => item.required <= poolTotal) : null;
+  // The pool is for a larger model than this device holds alone, so it ranks by size.
+  const pooled = poolTotal > budget ? [...candidates].sort((a, b) => b.model.parameters - a.model.parameters).find(item => item.required <= poolTotal) : null;
   if (pooled && (!local || pooled.model.parameters > local.model.parameters)) {
     return { ...pooled, budget: poolTotal, pooled: true, local };
   }
