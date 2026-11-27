@@ -10,7 +10,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DIFFUSERS_REVISION = "0377f0c1b34e3ff313d41edad1bd79c2ed8bb5ec"
+DIFFUSERS_REVISION = "16eb5cc4fd8262fd33b3c9119a12977c25cc4985"
 DIFFUSERS_URL = f"git+https://github.com/huggingface/diffusers.git@{DIFFUSERS_REVISION}"
 CHATTERBOX_REVISION = "5de7a54aa4e5e2baadb0182dde554908b48b85c2"
 CHATTERBOX_URL = f"git+https://github.com/resemble-ai/chatterbox.git@{CHATTERBOX_REVISION}"

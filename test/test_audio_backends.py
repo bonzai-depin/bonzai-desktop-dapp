@@ -40,7 +40,7 @@ class AudioBackendContractTest(unittest.TestCase):
     def test_shared_ml_stack_is_current_and_reproducible(self):
         self.assertIn('"--no-cache-dir"', INSTALLER)
         self.assertIn('"--pre"', INSTALLER)
-        self.assertIn("0377f0c1b34e3ff313d41edad1bd79c2ed8bb5ec", INSTALLER)
+        self.assertIn("16eb5cc4fd8262fd33b3c9119a12977c25cc4985", INSTALLER)
         self.assertIn("5de7a54aa4e5e2baadb0182dde554908b48b85c2", INSTALLER)
 
 
