@@ -46,6 +46,7 @@ import { inspectGameSession } from './gen3d/gameRuntime.js';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
 import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
 import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
+import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -3799,6 +3800,11 @@ export default {
       n8ao.setQualityMode("High");
       this._n8aoPass = n8ao;
       composer.addPass(n8ao);
+      // Sun shafts and lamp halos in the air of a level. Off until a level sets its air.
+      const volumetric = new VolumetricPass(this.camera);
+      volumetric.enabled = false;
+      this._volumetricPass = volumetric;
+      composer.addPass(volumetric);
 
       // ── Custom effects packed into a single EffectPass ─────────────
       // postprocessing merges multiple Effects into ONE fragment shader
@@ -4989,7 +4995,7 @@ export default {
           dofAllowed: false,
           bvhTriThreshold: Infinity,   // never build BVHs
           shadowMapSize: 1024,
-          relief: null,
+          relief: null, air: false, lampShadows: 0,
         },
         medium: {
           pixelRatio: Math.min(window.devicePixelRatio, 1.25),
@@ -4998,7 +5004,7 @@ export default {
           dofAllowed: false,
           bvhTriThreshold: 2000,
           shadowMapSize: 2048,
-          relief: null,
+          relief: null, air: false, lampShadows: 0,
         },
         high: {
           pixelRatio: Math.min(window.devicePixelRatio, 2),
@@ -5007,7 +5013,7 @@ export default {
           dofAllowed: true,
           bvhTriThreshold: 500,
           shadowMapSize: 4096,
-          relief: { steps: 18, far: 14 },
+          relief: { steps: 18, far: 14 }, air: true, lampShadows: 3,
         },
         ultra: {
           pixelRatio: Math.min(window.devicePixelRatio, 2),
@@ -5016,7 +5022,7 @@ export default {
           dofAllowed: true,
           bvhTriThreshold: 300,
           shadowMapSize: 4096,
-          relief: { steps: 28, far: 22 },
+          relief: { steps: 28, far: 22 }, air: true, lampShadows: 5,
         },
       };
       const q = presets[level] || presets.high;
@@ -5024,6 +5030,8 @@ export default {
       this._bvhTriThreshold = q.bvhTriThreshold;
       // Materials already traced keep their program; the tier decides for surfaces met from now on.
       this._reliefOptions = q.relief; this._reliefDirty = true;
+      this._airEnabled = q.air; this._lampShadows = q.lampShadows;
+      if (this._atmosphere) this._applyLevelAir();
       // Renderer + composer resolution.
       if (this.renderer) {
         this.renderer.setPixelRatio(q.pixelRatio);
@@ -5285,6 +5293,7 @@ export default {
         this._updateCloudShell(t);
         this._updateLevelHaze();
         this._applyRelief();
+        this._updateLevelAir();
         this._restoreViewerAtmosphere();
         // Ground wet/snow shader uniforms track WeatherSystem values
         // each frame so the ground reacts smoothly as weather tweens.
@@ -5377,7 +5386,7 @@ export default {
       if (this._atmosphere) return this._applyLevelLighting(p, dim);
       if (L.main) { L.main.intensity = p.main.intensity * this.lightIntensity; L.main.color.set(p.main.color); }
       if (L.ambient) L.ambient.intensity = p.ambient.intensity * .1 * dim * this.lightIntensity;
-      if (L.hemi) L.hemi.intensity = p.hemisphere.intensity * .22 * this.lightIntensity;
+      if (L.hemi) { L.hemi.intensity = p.hemisphere.intensity * .22 * this.lightIntensity; L.hemi.color.set(p.hemisphere.sky); L.hemi.groundColor.set(p.hemisphere.ground); }
       if (L.fill) L.fill.intensity = p.fill.intensity * .18 * this.lightIntensity;
       if (L.fill2) L.fill2.intensity = .1 * this.lightIntensity;
       if (L.rim) L.rim.intensity = .28 * this.lightIntensity;
@@ -5389,14 +5398,20 @@ export default {
     // The object lookdev fills would flatten it, so they are switched off.
     _applyLevelLighting(p, weatherDim) {
       const a = this._atmosphere, L = this._lights;
-      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night' });
+      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night', probe: !!this._levelProbeAt });
       if (L.main) { L.main.intensity = balance.main; L.main.color.set(p.main.color); }
+      // Indoors the little sky light left is cool, against the warm lamps: shade that keeps a colour of its own.
+      if (L.hemi) { L.hemi.color.set(a.interior ? 0x8fa6c8 : p.hemisphere.sky); L.hemi.groundColor.set(a.interior ? 0x2a2622 : p.hemisphere.ground); }
       for (const [name, key] of [['ambient','ambient'],['hemi','hemi'],['fill','fill'],['fill2','fill2'],['rim','rim'],['bounce','bounce']]) {
         if (L[name]) L[name].intensity = balance[key];
       }
-      this.scene.environmentIntensity = balance.environment;
+      // An interior waits for its own probe: the sky must not light a sealed room, even for a frame.
+      this._probeIntensity = balance.environment;
+      this.scene.environmentIntensity = a.interior && this._levelProbeAt && !this._levelProbe ? 0 : balance.environment;
       this.renderer.toneMappingExposure = balance.exposure;
       this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100);
+      this._applyLevelAir();
+      if (this._levelProbeAt) this._probeDue = 3;
       if (this._hazeDensity <= 0) { this.scene.fog = null; return; }
       const color = hazeColor(p, a);
       if (this.scene.fog?.isFogExp2) this.scene.fog.color.setHex(color);
@@ -5425,10 +5440,86 @@ export default {
       if (!this._atmosphere || !fog?.isFogExp2 || !this._levelBounds || !this.camera) return;
       fog.density = hazeFrom(this._hazeDensity, this._levelBounds.distanceToPoint(this.camera.position), this._atmosphereExtent);
     },
+    // Light in the air and lamp shadows follow the level and the quality tier.
+    _applyLevelAir() {
+      const pass = this._volumetricPass, a = this._atmosphere, bounds = this._levelBounds, studio = this._lights?.bounce;
+      this._levelLamps = [];
+      if (!a || !bounds) { if (pass) pass.enabled = false; return; }
+      this.scene.traverse(node => { if (node.isPointLight && node !== studio) this._levelLamps.push({ light: node, at: node.getWorldPosition(new THREE.Vector3()) }); });
+      if (pass) {
+        pass.enabled = !!this._airEnabled && this._hazeDensity > 0 && a.air > 0;
+        pass.sun = a.interior ? null : this._lights.main;
+        pass.floor = bounds.min.y;
+        // Indoors the haze fills the rooms; outdoors it lies under the crowns and thins into the sky.
+        pass.ceiling = a.interior ? bounds.max.y + .5 : bounds.min.y + Math.min(40, Math.max(14, bounds.max.y - bounds.min.y + 6));
+        pass.ceilingFade = a.interior ? 1.5 : (pass.ceiling - bounds.min.y) * .5;
+        pass.density = a.haze * a.air * (a.interior ? .04 : .022);
+        pass.reach = a.interior ? 46 : 70;
+      }
+      // A few lamps nearest the start cast shadows. The level stands still, so each map is drawn once and kept.
+      const origin = this._levelProbeAt || bounds.getCenter(new THREE.Vector3()), wanted = this._lampShadows || 0;
+      [...this._levelLamps].sort((x, y) => x.at.distanceToSquared(origin) - y.at.distanceToSquared(origin)).forEach(({ light }, index) => {
+        const cast = index < wanted;
+        if (cast) {
+          // The near plane sits beyond the fitting, so a lamp is never shadowed by its own cord or shade.
+          light.shadow.mapSize.set(1024, 1024); light.shadow.camera.near = .5; light.shadow.camera.far = light.distance > 0 ? light.distance : 40;
+          light.shadow.bias = -.0025; light.shadow.normalBias = .03; light.shadow.radius = 2.5; light.shadow.autoUpdate = false;
+        }
+        light.castShadow = cast;
+      });
+      this._lampShadowFrames = 4;
+    },
+    // Called every frame: the halos drawn are those of the lamps brightest from where the camera stands.
+    _updateLevelAir() {
+      if (!this._atmosphere) return;
+      if (this._lampShadowFrames > 0) { this._lampShadowFrames--; for (const { light } of this._levelLamps || []) if (light.castShadow) light.shadow.needsUpdate = true; }
+      if (this._probeDue > 0 && --this._probeDue === 0) this._captureLevelProbe();
+      const pass = this._volumetricPass;
+      if (!pass?.enabled || !this.camera) return;
+      pass.viewCamera = this.camera;
+      const lamps = new Map((this._levelLamps || []).map(lamp => [lamp.light, lamp.at]));
+      pass.glows = pickGlows([...lamps.keys()], pass.viewCamera.getWorldPosition(new THREE.Vector3()), .03, light => lamps.get(light));
+    },
+    // Image-based light comes from the level itself: the lit scene is captured
+    // where the player starts, then again so the second capture holds one
+    // bounce of the first. Shade takes the colour of what is lit around it,
+    // and a sealed room is lit by its lamps, not by a sky it cannot see.
+    _captureLevelProbe() {
+      const a = this._atmosphere, at = this._levelProbeAt;
+      if (!a || !at || !this.renderer || !this.scene) return;
+      const pmrem = new PMREMGenerator(this.renderer), hidden = [], pass = this._volumetricPass;
+      this.scene.traverse(node => { if (node.visible && (node.isPoints || node.isSprite || node.isLine || node.userData?.probeHidden)) { node.visible = false; hidden.push(node); } });
+      try {
+        if (this._envMap) this.scene.environment = this._envMap;
+        this.scene.environmentIntensity = a.interior ? 0 : this._probeIntensity;
+        for (let bounce = 0; bounce < 2; bounce++) {
+          const target = pmrem.fromScene(this.scene, 0, .1, 2400, { size: 256, position: at });
+          this._levelProbe?.dispose();
+          this._levelProbe = target;
+          this.scene.environment = target.texture;
+          this.scene.environmentIntensity = this._probeIntensity;
+        }
+      } catch (error) {
+        console.warn('[ThreeViewer] Level light probe failed:', error?.message || error);
+        this.scene.environment = this._envMap || null;
+      } finally {
+        hidden.forEach(node => { node.visible = true; });
+        pmrem.dispose();
+        this.scene.environmentIntensity = this._probeIntensity;
+        if (pass) pass.viewCamera = this.camera;
+      }
+    },
     _applyLevelAtmosphere(root, bounds) {
       this._clearLevelAtmosphere(false);
       const size = bounds.getSize(new THREE.Vector3());
       this._atmosphere = resolveAtmosphere(findAtmosphere(root));
+      // Planned worlds say where the player starts; that is where the level's light is sampled.
+      let start = null;
+      root.traverse(node => { const spawn = node.userData?.world?.spawn; if (!start && spawn && [spawn.x, spawn.z].every(Number.isFinite)) start = node.localToWorld(new THREE.Vector3(spawn.x, (spawn.y || 0) + 1.7, spawn.z)); });
+      // A hand-built level declares its entry in world metres, already at eye height.
+      const entry = root.userData?.entry;
+      if (!start && entry && [entry.x, entry.y, entry.z].every(Number.isFinite)) start = new THREE.Vector3(entry.x, entry.y, entry.z);
+      this._levelProbeAt = start;
       this._atmosphereExtent = Math.max(size.x, size.z, 1);
       this._levelBounds = bounds.clone();
       if (this._atmosphere.interior) {
@@ -5452,6 +5543,12 @@ export default {
       }
       const had = !!this._atmosphere;
       this._atmosphere = null;
+      this._levelProbeAt = null; this._probeDue = 0; this._levelLamps = [];
+      if (this._volumetricPass) this._volumetricPass.enabled = false;
+      if (this._levelProbe) {
+        if (this.scene?.environment === this._levelProbe.texture) this.scene.environment = this._envMap || null;
+        this._levelProbe.dispose(); this._levelProbe = null;
+      }
       if (had && this.scene) this.scene.fog = null;
       if (had && rebalance && this._lights) this._applyLightingBalance();
     },

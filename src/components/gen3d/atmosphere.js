@@ -6,8 +6,9 @@
 // Plain data with no Three.js: a level carries it as root.userData.atmosphere,
 // so it survives cloning, GLB export and saved projects, and tests share it.
 
-const OUTDOOR = { interior: false, haze: 0.35, hazeColor: null, sun: 1.5, ambient: 0.75, exposure: 1, clouds: 0.3, sky: null, color: 0x000000 };
-const INTERIOR = { interior: true, haze: 0.5, hazeColor: null, sun: 0, ambient: 0.3, exposure: 1.2, clouds: 0, sky: null, color: 0x070605 };
+// `air` scales the light caught in the haze itself: sun shafts and lamp halos.
+const OUTDOOR = { interior: false, haze: 0.35, hazeColor: null, sun: 1.5, ambient: 0.75, exposure: 1, clouds: 0.3, sky: null, color: 0x000000, air: 1 };
+const INTERIOR = { interior: true, haze: 0.5, hazeColor: null, sun: 0, ambient: 0.3, exposure: 1.2, clouds: 0, sky: null, color: 0x070605, air: 1 };
 
 /** Named moods. World themes and generated levels refer to these by ID. */
 export const ATMOSPHERES = Object.freeze({
@@ -16,7 +17,7 @@ export const ATMOSPHERES = Object.freeze({
   desert: { ...OUTDOOR, haze: 0.5, hazeColor: 0xe6cfa8, sun: 1.8, ambient: 0.8, clouds: 0.12 },
   snow: { ...OUTDOOR, haze: 0.7, hazeColor: 0xdde6ee, sun: 1.25, ambient: 1.05, clouds: 0.5 },
   // An airless world: black sky over sunlit ground, whatever the time of day.
-  alien: { ...OUTDOOR, haze: 0.3, hazeColor: 0x10182b, sun: 1.35, ambient: 0.4, clouds: 0, sky: [0x01020a, 0x050816, 0x10182b] },
+  alien: { ...OUTDOOR, haze: 0.3, hazeColor: 0x10182b, sun: 1.35, ambient: 0.4, clouds: 0, sky: [0x01020a, 0x050816, 0x10182b], air: 0 },
   misty: { ...OUTDOOR, haze: 0.9, sun: 1.1, ambient: 0.95, clouds: 0.65 },
   dungeon: { ...INTERIOR, color: 0x070605, ambient: 0.3, haze: 0.55 },
   station: { ...INTERIOR, color: 0x04070b, ambient: 0.4, haze: 0.35 },
@@ -50,6 +51,7 @@ export function resolveAtmosphere(value) {
     clouds: interior ? 0 : clamp(input.clouds, 0, 1, base.clouds),
     sky: skyColours(input.sky) || base.sky,
     color: colour(input.color, base.color),
+    air: clamp(input.air, 0, 1, base.air),
   };
 }
 
@@ -90,19 +92,23 @@ export function hazeFrom(density, outside, extent) {
  * Outdoors: one strong sun, sky light from the hemisphere and environment, no
  * studio fills. Indoors: no sun, a trace of ambient, so authored lamps dominate.
  */
-export function levelLightBalance(preset, atmosphere, { lightIntensity = 1, weatherDim = 1, night = false } = {}) {
+export function levelLightBalance(preset, atmosphere, { lightIntensity = 1, weatherDim = 1, night = false, probe = false } = {}) {
   const k = lightIntensity;
   if (atmosphere.interior) {
-    return { main: 0, ambient: 0.05 * atmosphere.ambient * k, hemi: 0.55 * atmosphere.ambient * k, fill: 0, fill2: 0, rim: 0, bounce: 0,
-      environment: 0.6 * atmosphere.ambient, exposure: atmosphere.exposure * k };
+    // With a probe of the lit rooms the flat sky fill is nearly gone: what
+    // lights a corner is the lamp-lit stone around it.
+    return { main: 0, ambient: (probe ? 0.02 : 0.05) * atmosphere.ambient * k, hemi: (probe ? 0.16 : 0.55) * atmosphere.ambient * k, fill: 0, fill2: 0, rim: 0, bounce: 0,
+      environment: probe ? 1.15 : 0.6 * atmosphere.ambient, exposure: atmosphere.exposure * k };
   }
+  // A probe already holds the sky and the sunlit ground, so the hemisphere
+  // steps back and the sun steps forward: shade keeps colour, light keeps form.
   return {
-    main: preset.main.intensity * atmosphere.sun * weatherDim * k,
+    main: preset.main.intensity * atmosphere.sun * (probe ? 1.5 : 1) * weatherDim * k,
     ambient: 0.02 * atmosphere.ambient * weatherDim * k,
-    hemi: preset.hemisphere.intensity * 0.7 * atmosphere.ambient * k,
+    hemi: preset.hemisphere.intensity * (probe ? 0.55 : 0.7) * atmosphere.ambient * k,
     fill: 0, fill2: 0, rim: 0, bounce: 0,
-    environment: (night ? 0.3 : 0.75) * atmosphere.ambient,
-    exposure: (night ? 1.05 : 1) * atmosphere.exposure * k,
+    environment: probe ? (night ? 0.6 : 1.1) * atmosphere.ambient : (night ? 0.3 : 0.75) * atmosphere.ambient,
+    exposure: (night ? 1.05 : 1) * (probe ? 0.9 : 1) * atmosphere.exposure * k,
   };
 }
 

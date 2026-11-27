@@ -80,3 +80,21 @@ test('a mood is plain data found anywhere under the level root, and generated le
   for (const id of Object.keys(ATMOSPHERES)) assert.ok(contract.includes(id), `the level contract lists ${id}`);
   assert.doesNotMatch(sceneContract('object'), /userData\.atmosphere/, 'objects keep the studio presentation');
 });
+
+test('a level lit by its own probe leans on the sun and its lamps, not on flat fill', () => {
+  const preset = { main: { intensity: 1.8 }, hemisphere: { intensity: .8 }, skyBottom: 0x99bbdd, skyMid: 0x88aacc };
+  const open = resolveAtmosphere('forest'), plain = levelLightBalance(preset, open), probed = levelLightBalance(preset, open, { probe: true });
+  // The probe already holds the sky and the sunlit ground: counting them again would wash the shade out.
+  assert.ok(probed.main / probed.hemi > plain.main / plain.hemi * 1.5, `${probed.main / probed.hemi} vs ${plain.main / plain.hemi}`);
+  assert.ok(probed.environment > plain.environment && probed.exposure < plain.exposure);
+  const sealed = resolveAtmosphere('dungeon'), dim = levelLightBalance(preset, sealed), lit = levelLightBalance(preset, sealed, { probe: true });
+  assert.equal(lit.main, 0, 'no sun reaches a sealed room');
+  assert.ok(lit.hemi < dim.hemi * .5 && lit.environment > dim.environment, 'lamp-lit stone lights the corners, not a sky the room cannot see');
+});
+
+test('air is the light caught in the haze, and an airless world has none', () => {
+  assert.equal(resolveAtmosphere('forest').air, 1);
+  assert.equal(resolveAtmosphere('alien').air, 0);
+  assert.equal(resolveAtmosphere({ preset: 'dungeon', air: .4 }).air, .4);
+  assert.equal(resolveAtmosphere({ preset: 'dungeon', air: 7 }).air, 1, 'out-of-range values are clamped, not thrown');
+});
