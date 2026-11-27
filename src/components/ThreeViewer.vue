@@ -47,6 +47,7 @@ import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLeve
 import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
 import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
+import { weatherSurfaces } from './gen3d/weathering.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -6300,6 +6301,12 @@ export default {
           }
           if(result.userData.worldScale && !_engine.GAME?.active) this._configureLevel(result, this._getHeroBounds(result)?.box || generatedBounds);
           else this._applyGeneratedLookdev(result);
+          // Props and characters are aged where they are shown: rubbed edges, dirt in creases, dust near the ground.
+          // Levels bring scanned surfaces of their own, and the lowest tier keeps its shaders plain.
+          if (!result.userData.worldScale && options.kind !== 'game' && this._renderQuality !== 'low') {
+            result.updateMatrixWorld(true);
+            weatherSurfaces(result, new THREE.Box3().setFromObject(result), { Vector4: THREE.Vector4 });
+          }
           // A game played in a world-scale level brings its own ground: the object display
           // floor would z-fight a floor at y = 0 and slice through terrain below it.
           if (_engine.GAME?.active) {
