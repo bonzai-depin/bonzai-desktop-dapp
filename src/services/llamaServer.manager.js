@@ -200,16 +200,49 @@ export function thinkingKwargs(enableThinking, spec = activeSpec) {
 }
 
 /**
+ * Inkling 2 cannot be stopped from reasoning. At effort 0 it still drafts a
+ * whole 3D build in its hidden channel and runs out of output before the
+ * answer. A zero budget is worse: on demanding prompts it reopens an empty
+ * reasoning block until the output limit, emitting nothing. A short budget
+ * lets it orient itself, then llama-server closes the block and the answer
+ * follows.
+ */
+export const THINKING_OFF_BUDGET = 128;
+
+/** Whether a request thinks: its own choice, else the model's launch default. */
+export function thinkingEnabled(enableThinking, spec = activeSpec) {
+  return typeof enableThinking === "boolean" ? enableThinking : spec?.enableThinking === true;
+}
+
+/**
+ * Request fields that apply a thinking choice to one completion. The budget is
+ * sent per request because a launch-level `--reasoning-budget` cannot be
+ * raised again when the user turns thinking on.
+ */
+export function thinkingRequest(enableThinking, spec = activeSpec) {
+  const explicit = typeof enableThinking === "boolean";
+  if (!spec?.reasoningEffort) return explicit ? { chat_template_kwargs: thinkingKwargs(enableThinking, spec) } : {};
+  const thinking = thinkingEnabled(enableThinking, spec);
+  return {
+    chat_template_kwargs: thinkingKwargs(thinking, spec),
+    ...(thinking ? {} : { thinking_budget_tokens: THINKING_OFF_BUDGET }),
+  };
+}
+
+/**
  * When llama-server splits reasoning into `reasoning_content`, restore the
  * `<think>…</think>` framing the app's single text channel expects. With the
  * default `--reasoning-format none` reasoning is already inline and passes through.
+ * `discard` drops split reasoning: with thinking off, the short budgeted
+ * preamble of a `reasoningEffort` model is not part of the answer.
  */
-export function createReasoningJoiner(spec = activeSpec) {
+export function createReasoningJoiner(spec = activeSpec, { discard = false } = {}) {
   const wrap = !!spec?.reasoningFormat && spec.reasoningFormat !== "none";
   let open = false;
   return {
     push(reasoning = "", content = "") {
       if (!wrap) return (reasoning ?? "") + (content ?? "");
+      if (discard) return content ?? "";
       let out = "";
       if (reasoning) { out += (open ? "" : "<think>") + reasoning; open = true; }
       if (content) { out += (open ? "</think>" : "") + content; open = false; }
@@ -218,6 +251,9 @@ export function createReasoningJoiner(spec = activeSpec) {
     close() { if (!open) return ""; open = false; return "</think>"; },
   };
 }
+
+// Only models whose thinking cannot be switched off produce a preamble to drop.
+const discardsReasoning = (enableThinking, spec = activeSpec) => !!spec?.reasoningEffort && !thinkingEnabled(enableThinking, spec);
 
 export function buildArgs(spec) {
   const isMtpSpecDecode = spec.specType !== 'none' && (spec.specType === "draft-mtp" || spec.mtp === true);
@@ -594,9 +630,7 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
   if (tools) body.tools = tools;
   if (toolChoice) body.tool_choice = toolChoice;
   body.seed = freshGenerationSeed();
-  if (typeof enableThinking === "boolean") {
-    body.chat_template_kwargs = thinkingKwargs(enableThinking);
-  }
+  Object.assign(body, thinkingRequest(enableThinking));
 
   _inFlight++;
   try {
@@ -613,7 +647,7 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
     const json = await res.json();
     const message = json?.choices?.[0]?.message;
     if (message?.reasoning_content) {
-      const joiner = createReasoningJoiner();
+      const joiner = createReasoningJoiner(activeSpec, { discard: discardsReasoning(enableThinking) });
       message.content = joiner.push(message.reasoning_content, message.content || "") + joiner.close();
     }
     return json;
@@ -638,15 +672,13 @@ async function chatStreamUnmeasured({ messages, temperature, maxTokens, stop, se
   if (typeof maxTokens === "number") body.max_tokens = maxTokens;
   if (stop) body.stop = stop;
   body.seed = freshGenerationSeed();
-  if (typeof enableThinking === "boolean") {
-    body.chat_template_kwargs = thinkingKwargs(enableThinking);
-  }
+  Object.assign(body, thinkingRequest(enableThinking));
 
   _inFlight++;
   let buffer = "";
   let full = "";
   const metrics = collectCompletionMetrics();
-  const reasoning = createReasoningJoiner();
+  const reasoning = createReasoningJoiner(activeSpec, { discard: discardsReasoning(enableThinking) });
   // A stream cut inside reasoning still closes its block.
   const result = () => {
     const tail = reasoning.close();
@@ -744,6 +776,7 @@ async function chatVisionUnmeasured({ message, imageBase64, imageMime = "image/p
   };
   if (typeof temperature === "number") body.temperature = temperature;
   if (typeof maxTokens === "number") body.max_tokens = maxTokens;
+  Object.assign(body, thinkingRequest());
 
   _inFlight++;
   try {

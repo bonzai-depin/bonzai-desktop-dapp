@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resolveLLM, listAllLLMs, LLM_BASE_MODELS } from '../src/skills/flagship.js';
 import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_LLM_FILENAME, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS, DEFAULT_3D_LLM_FILENAME, preferredModelFilename, selectPreferredModel } from '../src/config/modelDefaults.js';
 import { pick3dLlmTier, recommendFirstRunModel } from '../src/services/modelRecommendation.js';
-import { buildArgs, thinkingKwargs, createReasoningJoiner } from '../src/services/llamaServer.manager.js';
+import { buildArgs, thinkingKwargs, thinkingRequest, createReasoningJoiner, THINKING_OFF_BUDGET } from '../src/services/llamaServer.manager.js';
 import { isInkling2, INKLING2_RUNTIME } from '../src/main/modelContext.js';
 
 const mac = gib => ({ platform: 'darwin', gpu: 'Apple M4 Max', memBudget: gib * 1024 ** 3 * 0.7 });
@@ -77,6 +77,29 @@ test('llama-server launches with the recommended sampling and reasoning-effort c
   assert.deepEqual(JSON.parse(value(qwen, '--chat-template-kwargs')), { enable_thinking: false });
   assert.equal(value(qwen, '--reasoning-format'), 'none');
   assert.ok(!qwen.includes('--temp') && !qwen.includes('--top-k'));
+});
+
+test('thinking off bounds reasoning so the answer always arrives', () => {
+  // Inkling 2 reasons even at effort 0. Unbounded, a 3D build spent its whole
+  // output on hidden reasoning; with a zero budget it reopened empty reasoning
+  // blocks until the limit. Both returned no code. A short budget avoids both.
+  const model = { ...INKLING2_RUNTIME };
+  const off = { chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'none' }, thinking_budget_tokens: THINKING_OFF_BUDGET };
+  assert.ok(THINKING_OFF_BUDGET > 0 && THINKING_OFF_BUDGET <= 256);
+  assert.deepEqual(thinkingRequest(false, model), off);
+  assert.deepEqual(thinkingRequest(undefined, model), off, 'a request with no choice follows the model default, which is off');
+  // The budget is per request so the reasoning toggle can still turn thinking on.
+  assert.deepEqual(thinkingRequest(true, model), { chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'high' } });
+  assert.deepEqual(thinkingRequest(undefined, { ...model, enableThinking: true }), { chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'high' } });
+  assert.ok(!buildArgs({ modelPath: '/m/inkling-2-mini-ud-q2_k_xl.gguf', port: 3002, ...model }).includes('--reasoning-budget'));
+  // Other models keep their existing request shape.
+  assert.deepEqual(thinkingRequest(false, {}), { chat_template_kwargs: { enable_thinking: false } });
+  assert.deepEqual(thinkingRequest(undefined, {}), {});
+});
+
+test('the budgeted preamble is not shown when thinking is off', () => {
+  const hidden = createReasoningJoiner({ reasoningFormat: 'auto' }, { discard: true });
+  assert.equal(hidden.push('orienting', '') + hidden.push('', 'answer') + hidden.close(), 'answer');
 });
 
 test('split reasoning is returned inside think tags so it never mixes into the answer', () => {
