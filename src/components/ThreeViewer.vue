@@ -787,7 +787,9 @@ export default {
       // ultra-high-density displays.
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // Filtered by the GPU's comparison sampler. The older soft type is no longer
+      // honoured by three and fell back to unfiltered, hard-edged shadows.
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.1;
       renderer.useLegacyLights = false;
