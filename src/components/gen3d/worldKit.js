@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { worldUV } from './productionGeometry.js';
 import { layoutWorld, heightField, randomSource, noise2 } from './worldLayout.js';
-import { cardCrown, boughCrown, tuftGeometry, cardMaterial, leafTexture, needleTexture, grassTexture, blotTexture, sways } from './foliage.js';
+import { cardCrown, tuftGeometry, cardMaterial, leafTexture, sprigTexture, needleTexture, grassTexture, blotTexture, sways } from './foliage.js';
+import { treeModel, leafMaterial, applyTreeWind } from './trees.js';
 
 // Builds a planned world from bundled scanned materials. Static construction is
 // merged per material and repeated detail is instanced, so a large level stays
@@ -113,32 +114,20 @@ async function buildRooms(layout, MAT, root) {
     root.add(mesh(at(new THREE.CylinderGeometry(1.5, 1.6, .08, 40), p.x, .04, p.z), trim, name, { cast: false }));
 }
 
-function treeParts(kind, snowy) {
-  const blob = (r, x, y, z, seed) => at(displaced(new THREE.IcosahedronGeometry(r, 1), seed, .13), x, y, z);
-  if (kind === 'pine') {
-    return { trunk: at(new THREE.CylinderGeometry(.09, .2, 5, 8), 0, 2.5, 0), crown: boughCrown({ snowy, seed: 5 }), cards: 'needle',
-      // A dark core closes the gaps between boughs when a tree is seen against the sky.
-      core: at(new THREE.ConeGeometry(.55, 3.9, 7), 0, 3.05, 0) };
-  }
-  if (kind === 'palm') {
-    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(.18, 1.6, 0), new THREE.Vector3(.5, 3.2, 0), new THREE.Vector3(.62, 4.4, 0)]);
-    const fronds = Array.from({ length: 8 }, (_, i) => {
-      const frond = new THREE.PlaneGeometry(.55, 2.6, 2, 8).translate(0, 1.3, 0), p = frond.attributes.position;
-      for (let j = 0; j < p.count; j++) { const t = p.getY(j) / 2.6; p.setXYZ(j, p.getX(j) * (1 - t * .85), p.getY(j) * .55 - t * t * 1.1, t * 2.1 + Math.abs(p.getX(j)) * -.35); }
-      frond.computeVertexNormals();
-      return frond.rotateY(i / 8 * Math.PI * 2 + (i % 2) * .2).translate(.62, 4.35, 0);
-    });
-    return { trunk: new THREE.TubeGeometry(curve, 10, .15, 8), crown: mergeGeometries(fronds), doubleSide: true };
-  }
-  if (kind === 'crystal') {
-    const shard = (r, height, x, z, tilt) => at(new THREE.CylinderGeometry(0, r, height, 5).rotateZ(tilt), x, height / 2 - .1, z);
-    return { trunk: displaced(new THREE.IcosahedronGeometry(.5, 1), 3, .2).scale(1, .45, 1), crown: mergeGeometries([shard(.3, 2.4, 0, 0, 0), shard(.2, 1.5, .34, .1, -.35), shard(.17, 1.2, -.28, -.16, .42)]), emissive: true };
-  }
-  const lobes = [[0, 3.1, 0, 1.25], [.85, 2.6, .25, .95], [-.7, 2.7, -.4, .9], [.1, 3.9, -.2, .8]];
-  return { trunk: at(new THREE.CylinderGeometry(.14, .26, 2.4, 8), 0, 1.2, 0), crown: cardCrown(lobes, { cards: 72, size: 1.15, seed: 7 }), cards: 'leaf',
-    // Solid cores give the crown mass and a body for its shadow; the cards carry the silhouette.
-    core: mergeGeometries(lobes.map(([x, y, z, r]) => at(new THREE.IcosahedronGeometry(r * .62, 0), x, y - r * .08, z))) };
+// Crystal growths stand in for trees where nothing grows.
+function crystalParts() {
+  const shard = (r, height, x, z, tilt) => at(new THREE.CylinderGeometry(0, r, height, 5).rotateZ(tilt), x, height / 2 - .1, z);
+  return { trunk: displaced(new THREE.IcosahedronGeometry(.5, 1), 3, .2).scale(1, .45, 1), crown: mergeGeometries([shard(.3, 2.4, 0, 0, 0), shard(.2, 1.5, .34, .1, -.35), shard(.17, 1.2, -.28, -.16, .42)]) };
 }
+
+// Trees the player walks beside are grown in full; those across the level and
+// beyond it are thinnings of the same tree, so the triangles go where they are seen.
+const HERO_TREES = 30, MID_TREES = 110;
+const CARD_TEXTURES = {
+  sprig: () => sprigTexture(),
+  needle: () => needleTexture(),
+  frond: () => needleTexture(4, 256, { every: .034, reach: [.5, .16], lift: [.1, .2], width: .015 }),
+};
 
 const tint = (hex, gain) => new THREE.Color(hex).multiplyScalar(gain);
 
@@ -224,7 +213,7 @@ function grassField(layout, heightAt, pathDistance, cover, random) {
 
 async function buildTerrain(layout, MAT, root) {
   const { theme, blueprint, half } = layout, heightAt = heightField(blueprint), random = randomSource(blueprint.seed ^ 0x7F4A7C15);
-  const [ground, rock, bark, stone] = await Promise.all([MAT.scanned(theme.ground, { vertexColors: true }), MAT.scanned(theme.rock, { repeat: [2, 2], normalStrength: 1 }), MAT.scanned(theme.bark, { repeat: [1, 2] }), MAT.scanned(theme.stone)]);
+  const [ground, rock, bark, stone] = await Promise.all([MAT.scanned(theme.ground, { vertexColors: true }), MAT.scanned(theme.rock, { repeat: [2, 2], normalStrength: 1 }), MAT.scanned(theme.bark, { repeat: [1, 2], vertexColors: true }), MAT.scanned(theme.stone)]);
   const size = (half + 24) * 2, segments = Math.min(150, Math.round(size / .9)), macro = noise2(blueprint.seed ^ 0x3C6EF372), patch = noise2(blueprint.seed ^ 0x1B873593);
   // Two scales: broad meadows with ragged edges.
   const cover = (x, z) => patch(x / 9, z / 9) * .72 + patch(x / 2.7 + 31, z / 2.7 - 17) * .28;
@@ -251,28 +240,45 @@ async function buildTerrain(layout, MAT, root) {
   const turf = theme.grass && grassField(layout, heightAt, pathDistance, cover, random);
   if (turf) root.add(turf);
 
-  const parts = treeParts(theme.tree, blueprint.theme === 'snow');
-  const transform = t => ({ position: [t.x, t.y - .15, t.z], rotation: [0, t.r, 0], scale: [t.s, t.s * (.9 + (t.r % 1) * .25), t.s] });
+  const transform = t => ({ position: [t.x, t.y - .06, t.z], rotation: [0, t.r, 0], scale: [t.s, t.s * (.9 + (t.r % 1) * .25), t.s] });
   const species = t => theme.foliage[Math.floor(t.r * 7) % theme.foliage.length];
-  // Card textures are light in value; the instance colour sets each tree's species.
-  const cards = parts.cards && cardMaterial(parts.cards === 'needle' ? needleTexture() : leafTexture(), { wind: parts.cards === 'needle' ? .035 : .06 });
-  const coreMaterial = parts.core && new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 });
-  const crownMaterial = cards ? cards.material
-    : parts.emissive ? new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: theme.foliage[0], emissiveIntensity: .7, roughness: .25, metalness: .1 })
-      : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .82, side: parts.doubleSide ? THREE.DoubleSide : THREE.FrontSide });
-  const plant = (items, suffix = '') => {
-    if (!items.length) return [];
-    const crowns = instanced(parts.crown, crownMaterial, `tree_crowns${suffix}`, items, t => ({ ...transform(t), color: cards ? tint(species(t), 1.75) : parts.emissive ? species(t) : tint(species(t), 1.6) }));
-    if (cards) sways(crowns, cards.depth);
-    if (parts.emissive) crowns.userData.castShadow = false;
-    const nodes = [instanced(parts.trunk, parts.emissive ? rock : bark, `tree_trunks${suffix}`, items, transform), crowns];
-    if (parts.core) nodes.push(instanced(parts.core, coreMaterial, `tree_cores${suffix}`, items, t => ({ ...transform(t), color: tint(species(t), .42) })));
-    root.add(...nodes);
-    return nodes;
-  };
-  plant([...layout.trees, ...layout.backdrop]);
   const beyond = outliers(layout, far.ground);
-  plant(beyond, '_far').forEach(distant);
+  let broadleaved = false;
+  if (theme.tree === 'crystal') {
+    const parts = crystalParts(), crystal = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: theme.foliage[0], emissiveIntensity: .7, roughness: .25, metalness: .1 });
+    const plant = (items, suffix = '') => {
+      if (!items.length) return [];
+      const crowns = instanced(parts.crown, crystal, `tree_crowns${suffix}`, items, t => ({ ...transform(t), color: species(t) }));
+      crowns.userData.castShadow = false;
+      const nodes = [instanced(parts.trunk, rock, `tree_trunks${suffix}`, items, transform), crowns];
+      root.add(...nodes);
+      return nodes;
+    };
+    plant([...layout.trees, ...layout.backdrop]);
+    plant(beyond, '_far').forEach(distant);
+  } else {
+    const kind = theme.tree === 'pine' || theme.tree === 'palm' ? theme.tree : 'broadleaf', snowy = blueprint.theme === 'snow';
+    broadleaved = kind === 'broadleaf';
+    const sample = treeModel(kind, { detail: 'far', snowy });
+    // Card textures are light in value; the instance colour sets each tree's species.
+    const leaves = leafMaterial(CARD_TEXTURES[sample.cards](), { thru: kind === 'pine' ? .45 : .85 });
+    const limbs = applyTreeWind(bark);
+    const plant = (items, detail, variant, suffix) => {
+      if (!items.length) return [];
+      const model = detail === 'far' && !variant ? sample : treeModel(kind, { detail, variant, snowy });
+      const crowns = sways(instanced(model.foliage, leaves.material, `tree_crowns${suffix}`, items, t => ({ ...transform(t), color: tint(species(t), 1.75) })), leaves.depth, { shaded: detail === 'hero' });
+      const nodes = [instanced(model.bark, limbs, `tree_trunks${suffix}`, items, transform), crowns];
+      root.add(...nodes);
+      return nodes;
+    };
+    const route = t => Math.min(pathDistance(t.x, t.z), Math.hypot(t.x - layout.spawn.x, t.z - layout.spawn.z), Math.hypot(t.x - layout.exit.x, t.z - layout.exit.z));
+    const ranked = [...layout.trees, ...layout.backdrop].map(t => ({ t, d: route(t) })).sort((a, b) => a.d - b.d).map(entry => entry.t);
+    plant(ranked.filter((_, index) => index < HERO_TREES && index % 2 === 0), 'hero', 0, '');
+    plant(ranked.filter((_, index) => index < HERO_TREES && index % 2 === 1), 'hero', 1, '_b');
+    plant(ranked.slice(HERO_TREES, HERO_TREES + MID_TREES), 'mid', 2, '_mid');
+    plant(ranked.slice(HERO_TREES + MID_TREES), 'far', 0, '_low');
+    plant(beyond, 'far', 0, '_far').forEach(distant);
+  }
   if (beyond.length) {
     // The sun's shadow map covers the level only. A soft blot roots each distant tree; without it they float.
     const blot = new THREE.MeshBasicMaterial({ map: blotTexture(), transparent: true, opacity: .5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -280,7 +286,7 @@ async function buildTerrain(layout, MAT, root) {
     shade.receiveShadow = false; shade.userData.receiveShadow = false;
     root.add(shade);
   }
-  if (theme.bushes && parts.cards === 'leaf') {
+  if (theme.bushes && broadleaved) {
     // Undergrowth fills the gap between grass and canopy, away from the track.
     const spots = layout.rocks.concat(layout.trees.filter((_, index) => index % 3 === 0)).slice(0, Math.round(layout.trees.length * theme.bushes))
       .map((p, index) => ({ x: p.x + Math.cos(index * 2.4) * 1.9, z: p.z + Math.sin(index * 2.4) * 1.9, s: .7 + (index % 5) * .14, r: index * 1.7 }))

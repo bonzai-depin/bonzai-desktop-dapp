@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // grass is two crossed cards per tuft. Textures are generated as raw pixel
 // data, so the same code builds worlds in the app and in headless tests.
 
-function randomSource(seed) {
+export function randomSource(seed) {
   let state = seed >>> 0 || 1;
   const next = () => { state = (state + 0x6D2B79F5) | 0; let t = Math.imul(state ^ state >>> 15, 1 | state); t = (t + Math.imul(t ^ t >>> 7, 61 | t)) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   next.range = (min, max) => min + (max - min) * next();
@@ -83,9 +83,10 @@ function coverageMipmaps(base, size) {
 function alphaTexture(size, shade) {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const [value, edge] = shade((x + .5) / size, (y + .5) / size), i = (y * size + x) * 4;
+    // `warm` leans a texel towards yellow (young growth) or, below zero, towards blue-green.
+    const [value, edge, warm = 0] = shade((x + .5) / size, (y + .5) / size), i = (y * size + x) * 4;
     // Transparent texels keep the leaf colour so filtering never bleeds a dark fringe.
-    data[i] = value * .94; data[i + 1] = value; data[i + 2] = value * .9; data[i + 3] = 255 * Math.min(1, Math.max(0, CUTOFF + edge * size * .22));
+    data[i] = Math.min(255, value * (.94 + .12 * warm)); data[i + 1] = value; data[i + 2] = value * (.9 - .28 * warm); data[i + 3] = 255 * Math.min(1, Math.max(0, CUTOFF + edge * size * .22));
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -116,12 +117,67 @@ export function leafTexture(seed = 1, size = 256) {
   });
 }
 
-/** A conifer bough: a stem with needles along both sides, growing toward +V. */
-export function needleTexture(seed = 2, size = 256) {
+/**
+ * Sprigs: a twig or two carrying a dozen leaves, one in each quarter of the
+ * sheet, each growing from the middle of its cell's lower edge. A crown is
+ * hundreds of these set along the twigs of a grown tree.
+ */
+export function sprigTexture(seed = 1, size = 512) {
+  const random = randomSource(seed), cells = [];
+  for (let cell = 0; cell < 4; cell++) {
+    const twigs = [], leaves = [];
+    const shoot = (x, y, angle, length, count) => {
+      const dx = Math.sin(angle), dy = Math.cos(angle);
+      twigs.push({ x0: x, y0: y, x1: x + dx * length, y1: y + dy * length });
+      for (let k = 0; k <= count; k++) {
+        // Leaves alternate up the twig and one ends it; they grow smaller towards the tip.
+        const t = k === count ? 1 : .22 + .7 * k / count, side = k === count ? 0 : k % 2 ? 1 : -1, turn = angle + side * random.range(.7, 1.05) + random.range(-.12, .12);
+        const half = random.range(.105, .14) * (1.08 - .3 * t), c = Math.sin(turn), s = Math.cos(turn);
+        leaves.push({ x: x + dx * length * t + c * half * 1.12, y: y + dy * length * t + s * half * 1.12, c, s, length: half, width: half * random.range(.42, .52),
+          value: random.range(176, 250), warm: random() < .18 ? random.range(.5, 1) : random.range(-.35, .3) });
+      }
+    };
+    const lean = random.range(-.16, .16);
+    shoot(.5, .02, lean, .6, 5 + cell % 2);
+    shoot(.5 + Math.sin(lean) * .2, .02 + Math.cos(lean) * .2, lean + (cell % 2 ? .8 : -.8), .33, 3);
+    if (cell > 1) shoot(.5 + Math.sin(lean) * .34, .02 + Math.cos(lean) * .34, lean + (cell % 2 ? -.75 : .75), .28, 2);
+    // Lower leaves are drawn first, so each lies over the one beneath it.
+    cells.push({ twigs, leaves: leaves.filter(leaf => Math.abs(leaf.x - .5) + leaf.length < .47 && leaf.y + leaf.length < .97 && leaf.y - leaf.length > .02).sort((a, b) => a.y - b.y) });
+  }
+  return alphaTexture(size, (u, v) => {
+    const cell = cells[(v >= .5 ? 2 : 0) + (u >= .5 ? 1 : 0)], x = u * 2 % 1, y = v * 2 % 1;
+    let value = 205, edge = -1, warm = 0, top = -1, shadow = 0;
+    for (const twig of cell.twigs) {
+      const dx = twig.x1 - twig.x0, dy = twig.y1 - twig.y0, t = Math.max(0, Math.min(1, ((x - twig.x0) * dx + (y - twig.y0) * dy) / (dx * dx + dy * dy)));
+      const inside = .011 * (1.2 - t * .6) - Math.hypot(x - twig.x0 - dx * t, y - twig.y0 - dy * t);
+      if (inside > edge) { edge = inside; value = 92; warm = .9; }
+    }
+    for (let i = 0; i < cell.leaves.length; i++) {
+      const leaf = cell.leaves[i], dx = x - leaf.x, dy = y - leaf.y, along = (dx * leaf.c + dy * leaf.s) / leaf.length, across = (-dx * leaf.s + dy * leaf.c) / leaf.width;
+      // Pointed at both ends: the width tapers along the midrib.
+      const inside = (1 - along * along - Math.abs(across)) * leaf.width;
+      if (inside > 0) {
+        // One half of a blade is turned a little more to the light; veins and midrib are sunk.
+        const vein = Math.abs((along * 3.1 + Math.abs(across) * 1.7 + 8) % 1 - .5) < .07 ? .9 : 1;
+        top = i; shadow = 0; warm = leaf.warm;
+        value = leaf.value * (Math.abs(across) < .09 ? .8 : vein) * (across > 0 ? 1.06 : .95) * (.86 + .14 * (along + 1) / 2);
+      } else if (top >= 0 && inside > -.03) shadow = Math.max(shadow, 1 + inside / .03);
+      if (inside > edge) edge = inside;
+    }
+    // A leaf lying above casts onto the one below.
+    return [value * (1 - .34 * shadow), edge / 2, warm];
+  });
+}
+
+/**
+ * A rib with needles or leaflets raking off both sides, growing toward +V:
+ * a conifer bough by default, a palm frond with longer, sparser blades.
+ */
+export function needleTexture(seed = 2, size = 256, { every = .028, reach = [.44, .3], lift = [.05, .13], width = .013 } = {}) {
   const random = randomSource(seed), needles = [];
-  for (let t = .04; t < .98; t += .028) for (const side of [-1, 1]) {
-    const reach = (.44 - t * .3) * random.range(.75, 1.05), lift = random.range(.05, .13);
-    needles.push({ x0: .5, y0: t, x1: .5 + side * reach, y1: t + lift, width: .013 });
+  for (let t = .04; t < .98; t += every) for (const side of [-1, 1]) {
+    const out = (reach[0] - t * reach[1]) * random.range(.75, 1.05), up = random.range(lift[0], lift[1]);
+    needles.push({ x0: .5, y0: t, x1: .5 + side * out, y1: t + up, width });
   }
   needles.push({ x0: .5, y0: 0, x1: .5, y1: .98, width: .02 });
   return alphaTexture(size, (u, v) => {
@@ -263,11 +319,12 @@ export function cardMaterial(map, { wind = .05, softNormals = true } = {}) {
 }
 
 /** Marks a mesh as swaying: advances the wind clock and gives shadows the same motion. */
-export function sways(mesh, depthMaterial) {
+export function sways(mesh, depthMaterial, { shaded = false } = {}) {
   mesh.onBeforeRender = tickWind;
   if (depthMaterial) mesh.customDepthMaterial = depthMaterial;
-  // Cards shade by their baked occlusion. Receiving the shadow map as well
-  // stripes every card with acne, because its normal is not the surface normal.
-  mesh.receiveShadow = false; mesh.userData.receiveShadow = false;
+  // Large cards shade by their baked occlusion. Receiving the shadow map as
+  // well stripes each one with acne, because its normal is not the surface
+  // normal. Small sprigs take it: there the same noise reads as leaf shadow.
+  mesh.receiveShadow = shaded; mesh.userData.receiveShadow = shaded;
   return mesh;
 }

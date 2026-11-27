@@ -115,3 +115,26 @@ test('built-in actors stand on their origin, stay light and animate only their o
   assert.throws(() => buildActor('dragon'), /hero, sentinel/);
   assert.equal(actorSource('crystal', { color: 255 }), 'root.add(H.actor("crystal", {"color":255}));');
 });
+
+test('the trees a player walks beside are grown in full; the rest are thinnings of them', async () => {
+  for (const [theme, size] of [['forest', 'large'], ['snow', 'medium'], ['desert', 'medium']]) {
+    const blueprint = { v: 1, theme, size, seed: 11 }, root = await buildWorld(blueprint, MAT), layout = layoutWorld(blueprint);
+    const named = name => root.getObjectByName(name), per = node => node.geometry.index.count / 3;
+    const hero = named('tree_crowns'), mid = named('tree_crowns_mid'), low = named('tree_crowns_low'), far = named('tree_crowns_far');
+    assert.ok(hero && mid, `${theme} has trees near and across the level`);
+    // Detail is spent where it is seen: a few dozen full trees, then lighter ones.
+    assert.ok(hero.count + (named('tree_crowns_b')?.count || 0) <= 30, `${theme}: ${hero.count} full trees`);
+    assert.ok(per(hero) > per(mid) * 2 && (!low || per(mid) > per(low)), `${theme}: ${per(hero)} / ${per(mid)} / ${low && per(low)}`);
+    const [a, bend, b] = layout.path, matrix = new THREE.Matrix4(), at = new THREE.Vector3();
+    const toSegment = (p, u, v) => { const dx = v.x - u.x, dz = v.z - u.z, t = Math.max(0, Math.min(1, ((p.x - u.x) * dx + (p.z - u.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(p.x - u.x - dx * t, p.z - u.z - dz * t); };
+    const route = node => { let total = 0; for (let i = 0; i < node.count; i++) { node.getMatrixAt(i, matrix); at.setFromMatrixPosition(matrix); total += Math.min(toSegment(at, a, bend), toSegment(at, bend, b)); } return total / node.count; };
+    assert.ok(route(hero) < route(mid), `${theme}: full trees stand ${route(hero)} m from the route, lighter ones ${route(mid)} m`);
+    // Limbs and leaves share one wind, so a twig and its leaves move together.
+    const trunks = named('tree_trunks');
+    assert.ok(trunks.geometry.attributes.treeWind && hero.geometry.attributes.treeWind);
+    assert.equal(hero.receiveShadow, true, 'a crown the player stands under is shaded by its own limbs and its neighbours');
+    assert.equal(mid.receiveShadow, false, 'large distant cards keep their baked shade: the shadow map would stripe them');
+    if (far) assert.equal(far.userData.excludeFromBBox, true);
+    assert.equal(named('tree_cores'), undefined, 'limbs give a crown its body; no solid blob hides inside it');
+  }
+});
