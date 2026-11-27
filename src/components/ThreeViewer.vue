@@ -45,6 +45,7 @@ import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
 import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
+import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
@@ -4988,6 +4989,7 @@ export default {
           dofAllowed: false,
           bvhTriThreshold: Infinity,   // never build BVHs
           shadowMapSize: 1024,
+          relief: null,
         },
         medium: {
           pixelRatio: Math.min(window.devicePixelRatio, 1.25),
@@ -4996,6 +4998,7 @@ export default {
           dofAllowed: false,
           bvhTriThreshold: 2000,
           shadowMapSize: 2048,
+          relief: null,
         },
         high: {
           pixelRatio: Math.min(window.devicePixelRatio, 2),
@@ -5004,6 +5007,7 @@ export default {
           dofAllowed: true,
           bvhTriThreshold: 500,
           shadowMapSize: 4096,
+          relief: { steps: 18, far: 14 },
         },
         ultra: {
           pixelRatio: Math.min(window.devicePixelRatio, 2),
@@ -5012,11 +5016,14 @@ export default {
           dofAllowed: true,
           bvhTriThreshold: 300,
           shadowMapSize: 4096,
+          relief: { steps: 28, far: 22 },
         },
       };
       const q = presets[level] || presets.high;
       this._renderQuality = level;
       this._bvhTriThreshold = q.bvhTriThreshold;
+      // Materials already traced keep their program; the tier decides for surfaces met from now on.
+      this._reliefOptions = q.relief; this._reliefDirty = true;
       // Renderer + composer resolution.
       if (this.renderer) {
         this.renderer.setPixelRatio(q.pixelRatio);
@@ -5277,6 +5284,7 @@ export default {
         this._updateSkyDome(t);
         this._updateCloudShell(t);
         this._updateLevelHaze();
+        this._applyRelief();
         this._restoreViewerAtmosphere();
         // Ground wet/snow shader uniforms track WeatherSystem values
         // each frame so the ground reacts smoothly as weather tweens.
@@ -5394,6 +5402,22 @@ export default {
       if (this.scene.fog?.isFogExp2) this.scene.fog.color.setHex(color);
       else this.scene.fog = new THREE.FogExp2(color, this._hazeDensity);
       this._updateLevelHaze();
+    },
+    // Surfaces with a height field on record are traced for real depth. The
+    // heights of the bundled scans arrive after their pictures, so materials
+    // are looked at again whenever one lands or a build adds meshes.
+    _applyRelief() {
+      const options = this._reliefOptions, revision = reliefRevision();
+      if (!options || !this.scene || (!this._reliefDirty && this._reliefRevision === revision)) return;
+      this._reliefRevision = revision; this._reliefDirty = false;
+      this._reliefSeen ||= new WeakSet();
+      this.scene.traverse(node => {
+        if (!node.isMesh) return;
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+          if (!material || this._reliefSeen.has(material)) continue;
+          if (reliefMaterial(material, options) || !material.normalMap) this._reliefSeen.add(material);
+        }
+      });
     },
     // Called every frame: the haze a camera looks through depends on where it stands.
     _updateLevelHaze() {
@@ -5876,6 +5900,7 @@ export default {
     autoEnhanceObject(obj, THREE) {
       const envMap = this._envMap;
       prepareGeneratedSurfaces(obj, this.renderer.capabilities.getMaxAnisotropy());
+      this._reliefDirty = true;
 
       // ── Auto-scale: fit object within 1.5 unit max dimension ──
       // Build the bbox from HERO meshes only — a large backdrop marked

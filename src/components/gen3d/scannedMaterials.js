@@ -1,7 +1,9 @@
 // Bundled CC0 maps: no third-party requests, including in exported applications.
 // Vite resolves hashed assets for both HTTP and packaged Electron file:// builds.
 const assets = import.meta.glob('../../assets/materials/*/*.jpg', { eager: true, query: '?url', import: 'default' });
-import { resolveMaterial } from './materialCatalogue.js';
+import { resolveMaterial, RELIEF_DEPTH } from './materialCatalogue.js';
+import { reliefFromNormal } from './relief.js';
+
 
 export function createScannedLibrary(THREE, renderer) {
   const loaded = new Map(), owned = new Set();
@@ -21,6 +23,7 @@ export function createScannedLibrary(THREE, renderer) {
         texture.colorSpace = name === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
         texture.anisotropy = Math.min(16, renderer?.capabilities.getMaxAnisotropy() || 1);
+        if (name === 'normal-gl') reliefFromNormal(texture, RELIEF_DEPTH[entry.family] || 0, height => { if (disposed) height.dispose(); else owned.add(height); });
         return texture;
       }));
       loaded.set(kind, promise);
@@ -31,7 +34,7 @@ export function createScannedLibrary(THREE, renderer) {
   }
   return {
     async material(kind, options = {}) {
-      const { repeat = [1, 1], normalStrength = .5, aoIntensity = .65, variant = 0, ...properties } = options;
+      const { repeat = [1, 1], normalStrength = .5, aoIntensity = .65, variant = 0, relief = true, ...properties } = options;
       const entry = resolveMaterial(kind, variant);
       if (!Array.isArray(repeat) || repeat.length !== 2 || !repeat.every(v => Number.isFinite(v) && v > 0)
         || !Number.isFinite(normalStrength) || normalStrength < 0 || !Number.isFinite(aoIntensity) || aoIntensity < 0)
@@ -49,6 +52,8 @@ export function createScannedLibrary(THREE, renderer) {
         ...properties, map, normalMap, roughnessMap, aoMap, metalnessMap,
         normalScale: new THREE.Vector2(normalStrength, normalStrength), aoMapIntensity: aoIntensity });
       material.name = `scanned:${entry.id}`;
+      // `relief: false` keeps a surface flat, for a decal or a part too thin to have depth.
+      if (relief === false) material.userData.relief = false;
       return material;
     },
     dispose() { disposed = true; for (const texture of owned) texture.dispose(); owned.clear(); loaded.clear(); },

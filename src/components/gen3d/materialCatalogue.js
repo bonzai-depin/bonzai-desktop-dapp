@@ -3,6 +3,15 @@ import catalogue from '../../assets/materials/catalogue.json' with { type: 'json
 export const materialCatalogue = catalogue;
 export const materialFamilies = [...new Set(catalogue.map(item => item.family))].sort();
 const byId = new Map(catalogue.map(item => [item.id, item]));
+
+// How deep each kind of surface really is, in metres. A scan carries no height
+// map, so one is worked out from its normals and traced at this depth: joints
+// sink behind bricks and cobbles stand out of their bed. Smooth or woven
+// families are left flat; a few millimetres of weave is not worth the trace.
+export const RELIEF_DEPTH = Object.freeze({
+  brick: .014, cobblestone: .03, stone: .035, gravel: .02, roofing: .02, bark: .012, earth: .014, forest: .018,
+  alien: .02, sand: .008, snow: .01, tiles: .004, 'wood-floor': .004, concrete: .004, plaster: .003, asphalt: .004, marble: .003,
+});
 const defaults = { brick: 'red_brick', concrete: 'brushed_concrete', grass: 'leafy_grass',
   wood: 'american_walnut_veneer', metal: 'metal_plate', stone: 'dark_rock',
   fabric: 'rough_linen', leather: 'brown_leather', ground: 'brown_mud', sand: 'sand_01' };
