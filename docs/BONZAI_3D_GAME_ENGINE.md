@@ -415,7 +415,7 @@ Low and Medium.
 Generated objects (not levels or games) are aged where they are drawn, on every
 tier except Low: edges rub pale, or bright on metal, in patches; creases gather
 dirt; dust rises a little from the ground; and each face gets uneven tone, sheen
-and a slightly uneven surface, so highlights break up instead of lying flat
+and a finely uneven surface, so highlights break up instead of lying flat
 (`gen3d/weathering.js`). It reads curvature and position in the shader, so it needs
 no masks, adds no geometry and leaves saved projects and GLB exports as generated.
 `root.userData.weathering` sets the amount from 0 to 1 (default 0.7) or `false`
@@ -457,6 +457,57 @@ distance haze, taken from `root.userData.atmosphere`:
 `gen3d/atmosphere.js` is plain data and arithmetic with no Three.js, so the mood
 survives cloning, saved projects and GLB export. The level contract lists the moods
 for model-written levels. Opening an object afterwards restores the studio rig.
+
+### The object studio
+
+A generated object is shown in a studio (`gen3d/studio.js`, 28 November 2026) lit to
+describe its form, not on a flat grey card:
+
+- **Lights.** A white key from the front, a weak fill on the camera side, and a rim
+  and a kicker from behind on opposite sides that draw the outline. All stay white so
+  authored colours are not tinted (`STUDIO_LIGHTS`, `STUDIO_PLACEMENT`).
+- **Softboxes.** The environment the object mirrors is a dim room with a large key
+  box, a dim fill, two tall strips behind and a top light (`STUDIO_PANELS`). The dark
+  gaps between them are what make polished metal read as metal.
+- **Backdrop and floor.** The backdrop is brightest behind the subject and falls to
+  near black at the corners. The floor has no edge: it fades into the backdrop,
+  takes the key light's shadow and a contact shadow sized to the footprint and, on
+  High and Ultra, carries a softened mirror image of the object (a second draw of
+  the object only; Low and Medium skip it).
+- **Metering.** Each object is metered once after it loads: a 48-pixel frame of the
+  object alone under the studio lights sets the exposure, part of the way towards a
+  middle value and never more than a quarter either side of the usual setting. A
+  dark chest is opened up and a pale bowl held back, while the floor and backdrop
+  are compensated so the stage looks the same for both. `viewer._studioMeter` and
+  `viewer._studioExposure` hold the reading and the result.
+
+The stage is not part of the object: it is excluded from bounds, saving and export.
+In the Environment presentation the studio floor and mirror are hidden and only the
+contact shadow remains.
+
+Scanned surfaces on generated objects are mapped at their real size
+(`gen3d/texelDensity.js`). A model lays `MAT.scanned` on boxes of every size with
+the coordinates each primitive is born with, which squeezes a whole photographed
+wall of timber onto every plank. Boxes, panels, extrusions and cylinders that kept
+the default `repeat` are refitted so that a metre of surface shows a metre of scan
+(`SCAN_SPAN`, by family), grain runs along the length of each part, and neighbouring
+parts start at different places in the photograph. Which way a scan runs is read
+from the image when it loads and kept as `material.userData.grain`. A repeat or
+coordinates the model chose itself, spheres, lathes and custom geometry are left
+alone; an object smaller than a tile still shows most of one. The coordinates are
+baked into the geometry and travel with a GLB export. Levels are unaffected: their
+modules are mapped by the metre already.
+
+Limits: the mirror image is uniformly soft and does not sharpen where the object
+touches the floor. Metering runs once, from the opening camera angle. Round
+objects are framed by their bounding box and sit smaller in the frame than square
+ones. The Environment presentation for objects still uses the viewer's default
+ground and was not reworked. The studio cannot repair what a model builds wrongly:
+floating or misplaced parts are shown as built.
+
+Tests: `node --test test/studio.test.mjs test/texel-density.test.mjs`; the studio,
+the meter and timber mapping are also checked in real WebGL by
+`test/generation-rendering.browser.test.mjs`.
 
 ### Water
 
@@ -635,6 +686,8 @@ brief -> planWorld() -> blueprint {v, theme, size, seed, title}
 | `gen3d/relief.js` | Per-pixel depth for photographic surfaces. |
 | `gen3d/weathering.js` | Wear on generated objects. |
 | `gen3d/water.js` | The water surface and the pass that draws it over the finished frame. |
+| `gen3d/studio.js` | The object studio: lights, softboxes, backdrop, edgeless floor with a mirror image, and exposure metering. |
+| `gen3d/texelDensity.js` | Scanned surfaces at real size on generated objects, with grain along each part. |
 | `gen3d/actorKit.js` | `H.actor(kind, options)`: `hero`, `sentinel`, `slime`, `crystal`, `coin`, `orb`, `portal`, `spikes`, `beacon`. |
 | `gen3d/gameTemplates.js` | `createInstantLevel`, `createInstantGame`, `addGamePieces`, `ruleCondition`. |
 
