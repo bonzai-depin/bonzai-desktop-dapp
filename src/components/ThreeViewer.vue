@@ -48,6 +48,7 @@ import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, le
 import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
+import { fitScanTexels } from './gen3d/texelDensity.js';
 import { WaterPass } from './gen3d/water.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
@@ -6268,7 +6269,11 @@ export default {
             if (gameplay.errors.length) throw new Error(gameplay.errors.join('; '));
           }
           // Props and characters only: a level's thousands of blocks keep their triangle budget.
-          if (!result.userData.worldScale && options.kind !== 'game') softenBoxEdges(result);
+          if (!result.userData.worldScale && options.kind !== 'game') {
+            softenBoxEdges(result);
+            // Scanned surfaces at their real size, with grain along each part. Levels map their own modules by the metre.
+            fitScanTexels(result);
+          }
           this.autoEnhanceObject(result, THREE);
           // An empty vessel is valid; only explicit fluid tags opt into normalization.
 

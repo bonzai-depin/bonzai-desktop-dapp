@@ -3,7 +3,20 @@
 const assets = import.meta.glob('../../assets/materials/*/*.jpg', { eager: true, query: '?url', import: 'default' });
 import { resolveMaterial, RELIEF_DEPTH } from './materialCatalogue.js';
 import { reliefFromNormal } from './relief.js';
+import { grainAxis } from './texelDensity.js';
 
+
+// Which way a photographed surface runs, read once from a small copy of the image.
+function measureGrain(image) {
+  if (typeof document === 'undefined' || !image) return undefined;
+  try {
+    const size = 128, canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0, size, size);
+    return grainAxis(context.getImageData(0, 0, size, size).data, size);
+  } catch { return undefined; }
+}
 
 export function createScannedLibrary(THREE, renderer) {
   const loaded = new Map(), owned = new Set();
@@ -23,6 +36,7 @@ export function createScannedLibrary(THREE, renderer) {
         texture.colorSpace = name === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
         texture.anisotropy = Math.min(16, renderer?.capabilities.getMaxAnisotropy() || 1);
+        if (name === 'diffuse') texture.userData.grain = measureGrain(texture.image);
         if (name === 'normal-gl') reliefFromNormal(texture, RELIEF_DEPTH[entry.family] || 0, height => { if (disposed) height.dispose(); else owned.add(height); });
         return texture;
       }));
@@ -52,6 +66,8 @@ export function createScannedLibrary(THREE, renderer) {
         ...properties, map, normalMap, roughnessMap, aoMap, metalnessMap,
         normalScale: new THREE.Vector2(normalStrength, normalStrength), aoMapIntensity: aoIntensity });
       material.name = `scanned:${entry.id}`;
+      // Timber, corrugated sheet and the like run one way; parts are mapped so that it follows their length.
+      if (source[0]?.userData.grain) material.userData.grain = source[0].userData.grain;
       // `relief: false` keeps a surface flat, for a decal or a part too thin to have depth.
       if (relief === false) material.userData.relief = false;
       return material;
