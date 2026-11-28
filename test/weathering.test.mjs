@@ -40,6 +40,11 @@ test('wear is drawn from curvature and height, on top of what the material alrea
   assert.ok(!/\bfaceDirection\b|\bnormal\s*=|\bnonPerturbedNormal\b/.test(body), 'a double-sided surface must still compile');
   // A handled surface is not perfectly flat: its lighting normal is tilted after the material's own normal map.
   assert.ok(shader.fragmentShader.indexOf('wearSlope') > shader.fragmentShader.indexOf('normal_fragment_maps'));
+  // That unevenness is fine grain only. Broad waves look like dents as soon as light rakes across a flat lid.
+  const bump = shader.fragmentShader.match(/wearBump = ([^;]+);/)[1];
+  assert.ok(!/wearBroad|wearFine/.test(bump) && [...bump.matchAll(/wearGrain \* ([\d.]+)/g)].every(([, scale]) => Number(scale) >= 3), bump);
+  // Blackened iron rubs through to bare metal: a darker finish must not mean a darker edge.
+  assert.match(shader.fragmentShader, /max\( diffuseColor\.rgb \* [\d.]+ \+ [\d.]+, vec3\( 0\.3\d* \) \), metalnessFactor/);
   assert.ok(material.customProgramCacheKey().includes('relief') && material.customProgramCacheKey().includes('wear'));
   // Ageing the same material again moves its values; it must not patch the shader twice.
   weatherMaterial(material, new THREE.Vector4(1, 4, .3, 5));

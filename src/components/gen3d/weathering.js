@@ -33,7 +33,8 @@ const SURFACE = `
   diffuseColor.rgb *= 1.0 + ( wearBroad * 0.7 + wearFine * 0.3 - 0.5 ) * 0.16 * uWear.z;
   roughnessFactor = clamp( roughnessFactor + ( wearBroad - 0.5 ) * 0.16 * uWear.z, 0.04, 1.0 );
   // Nor is it perfectly flat: the height that the lighting normal is tilted by further down.
-  wearBump = ( wearFine * 0.3 + wearNoise( vWearAt * wearGrain * 3.1 ) * 0.7 ) * uWear.z;
+  // Fine grain only. Anything broader reads as dents the moment light rakes across a flat face.
+  wearBump = ( wearNoise( vWearAt * wearGrain * 3.1 ) * 0.5 + wearNoise( vWearAt * wearGrain * 7.7 ) * 0.5 ) * uWear.z;
   #ifndef FLAT_SHADED
     // Curvature from how the normal turns across the pixel: positive on an edge that sticks out, negative in a crease.
     vec3 wearN = normalize( vNormal ), wearPx = dFdx( vViewPosition ), wearPy = dFdy( vViewPosition );
@@ -44,8 +45,8 @@ const SURFACE = `
     #endif
     // Edges are rubbed in patches, not along their whole length.
     float wearRubbed = smoothstep( 14.0, 70.0, wearCurve ) * mix( 0.1, 1.0, smoothstep( 0.4, 0.6, wearBroad * 0.65 + wearFine * 0.35 ) ) * uWear.z;
-    // Bare metal rubs bright and smooth; paint, wood and stone wear pale and dull.
-    diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * 1.32 + 0.035, diffuseColor.rgb * 1.7 + 0.03, metalnessFactor ), wearRubbed * 0.8 );
+    // Metal rubs through to bright bare metal, however dark its finish; paint, wood and stone wear pale and dull.
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * 1.32 + 0.035, max( diffuseColor.rgb * 1.7 + 0.03, vec3( 0.34 ) ), metalnessFactor ), wearRubbed * 0.8 );
     roughnessFactor = mix( roughnessFactor, mix( min( 1.0, roughnessFactor + 0.2 ), roughnessFactor * 0.55, metalnessFactor ), wearRubbed );
     float wearCrease = smoothstep( 14.0, 70.0, - wearCurve ) * uWear.z;
     diffuseColor.rgb *= 1.0 - 0.5 * wearCrease;
@@ -63,10 +64,10 @@ const UNEVEN = `
 #ifndef FLAT_SHADED
 {
   vec3 wearSx = dFdx( vViewPosition ), wearSy = dFdy( vViewPosition );
-  float wearCell = uWear.w * 0.0115 / max( 0.5 * ( length( wearSx ) + length( wearSy ) ), 1e-7 );
+  float wearCell = uWear.w * 0.0046 / max( 0.5 * ( length( wearSx ) + length( wearSy ) ), 1e-7 );
   vec3 wearR1 = cross( wearSy, normal ), wearR2 = cross( normal, wearSx );
   float wearDet = dot( wearSx, wearR1 ) * faceDirection;
-  vec2 wearSlope = vec2( dFdx( wearBump ), dFdy( wearBump ) ) * uWear.w * 0.004 * smoothstep( 2.0, 6.0, wearCell );
+  vec2 wearSlope = vec2( dFdx( wearBump ), dFdy( wearBump ) ) * uWear.w * 0.0011 * smoothstep( 2.0, 6.0, wearCell );
   normal = normalize( abs( wearDet ) * normal - sign( wearDet ) * ( wearSlope.x * wearR1 + wearSlope.y * wearR2 ) );
 }
 #endif`;
