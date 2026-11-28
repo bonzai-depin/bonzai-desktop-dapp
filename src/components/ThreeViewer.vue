@@ -49,6 +49,7 @@ import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
 import { fitScanTexels } from './gen3d/texelDensity.js';
+import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANELS, studioBackdrop, studioStage, disposeStage, studioExposure, meterLuminance, steadyStage } from './gen3d/studio.js';
 import { WaterPass } from './gen3d/water.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
@@ -662,9 +663,13 @@ export default {
     },
   },
   methods: {
-    _renderScene() {
-      const render = () => this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera);
-      if (this.presentation !== 'studio' || this._activeEngine?.GAME?.active) return render();
+    // `draw` replaces the normal frame; the light meter uses it to look at the object under the studio's own lights.
+    _renderScene(draw = null) {
+      const render = draw || (() => this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera));
+      const studio = (!!draw || this.presentation === 'studio') && !this._activeEngine?.GAME?.active;
+      // The studio floor and its mirror image belong to the studio; outdoors the object stands on the ground that is there.
+      this._presentationStage?.studioOnly?.forEach(node => { node.visible = studio; });
+      if (!studio) return render();
       // Hide only the viewer backdrop during rendering. Restore it immediately
       // so weather, game worlds and environment controls retain their state.
       const backdrop = [this._skyMesh, this._stars, this._cloudShell, this._cloudGroup,
@@ -673,20 +678,22 @@ export default {
       const background = this.scene.background;
       const environment = this.scene.environment;
       const environmentIntensity = this.scene.environmentIntensity;
+      const backgroundIntensity = this.scene.backgroundIntensity;
       const exposure = this.renderer.toneMappingExposure;
       const fog = this.scene.fog;
       this._studioEnvironment ||= this._proceduralEnvMap("softbox");
-      const strengths = { ambient: .06, hemi: .18, main: 2.6, fill: .32, fill2: .1, rim: .65, bounce: .05 };
+      const strengths = STUDIO_LIGHTS;
       const lights = Object.entries(this._lights || {}).map(([name, light]) => ({
         light, name, intensity: light.intensity, color: light.color.getHex(), ground: light.groundColor?.getHex(),
       }));
-      this._studioBackground ||= new THREE.Color(0x20242a);
+      this._studioBackground ||= studioBackdrop();
       try {
         backdrop.forEach(node => { node.visible = false; });
         this.scene.background = this._studioBackground;
         this.scene.environment = this._studioEnvironment;
-        this.scene.environmentIntensity = .65;
-        this.renderer.toneMappingExposure = 1.05 * this.lightIntensity;
+        this.scene.environmentIntensity = STUDIO_LOOK.environment;
+        this.scene.backgroundIntensity = STUDIO_LOOK.exposure / (this._studioExposure ?? STUDIO_LOOK.exposure);
+        this.renderer.toneMappingExposure = (this._studioExposure ?? STUDIO_LOOK.exposure) * this.lightIntensity;
         lights.forEach(({light,name}) => {
           light.color.setHex(0xffffff);
           light.groundColor?.setHex(0x777777);
@@ -699,12 +706,40 @@ export default {
         this.scene.background = background;
         this.scene.environment = environment;
         this.scene.environmentIntensity = environmentIntensity;
+        this.scene.backgroundIntensity = backgroundIntensity;
         this.renderer.toneMappingExposure = exposure;
         lights.forEach(({light,intensity,color,ground}) => {
           light.intensity = intensity; light.color.setHex(color);
           if (ground != null) light.groundColor.setHex(ground);
         });
         this.scene.fog = fog;
+      }
+    },
+    // Meters the object once, as a photographer would: a small frame of it alone under the studio lights,
+    // averaged, sets the exposure. A coal scuttle and a porcelain bowl cannot share one setting.
+    _meterStudio() {
+      this._studioExposure = null;
+      if (!this.renderer || !this.scene || !this._presentationStage) return;
+      const size = 48, renderer = this.renderer, stage = this._presentationStage;
+      const target = new THREE.WebGLRenderTarget(size, size), pixels = new Uint8Array(size * size * 4);
+      const previous = renderer.getRenderTarget(), colour = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha(), shown = stage.visible;
+      try {
+        this._renderScene(() => {
+          stage.visible = false; this.scene.background = null;
+          renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 0); renderer.clear();
+          renderer.render(this.scene, this.camera);
+          renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+        });
+        this._studioMeter = meterLuminance(pixels);
+        this._studioExposure = studioExposure(this._studioMeter);
+        // The exposure moves for the object; the floor and backdrop are held where they were.
+        steadyStage(stage, this._studioExposure / STUDIO_LOOK.exposure);
+      } catch (error) {
+        console.warn('Studio metering skipped:', error?.message || error);
+      } finally {
+        stage.visible = shown;
+        renderer.setRenderTarget(previous); renderer.setClearColor(colour, alpha);
+        target.dispose();
       }
     },
     screenToGroundPosition(clientX, clientY, groundY = 0) {
@@ -4259,7 +4294,7 @@ export default {
       const geom = new THREE.SphereGeometry(5, 32, 16);
       let top, bottom;
       if (preset === "softbox") {
-        top = new THREE.Color(0xaaaeb6); bottom = new THREE.Color(0x606773);
+        top = new THREE.Color(STUDIO_ROOM.top); bottom = new THREE.Color(STUDIO_ROOM.bottom);
       } else if (preset === "night") {
         top = new THREE.Color(0x0a1428); bottom = new THREE.Color(0x020308);
       } else {
@@ -4275,9 +4310,7 @@ export default {
       if(preset === 'softbox') {
         // Large HDR emitters provide broad highlights plus dark intervals for
         // metal/glass readability. No network HDR or light geometry in the asset.
-        for(const [position,size,strength] of [
-          [[-2.6,2.3,1.8],[2.2,3.1],5], [[2.8,1.6,1],[1.1,2.6],2.5], [[.5,2.6,-2.5],[2.3,.65],4]
-        ]) {
+        for(const {at:position,size,strength} of STUDIO_PANELS) {
           const panel=new THREE.Mesh(new THREE.PlaneGeometry(...size),new THREE.MeshBasicMaterial({color:new THREE.Color().setRGB(strength,strength,strength),side:THREE.DoubleSide,toneMapped:false}));
           panel.position.set(...position);panel.lookAt(0,0,0);envScene.add(panel);
         }
@@ -5740,15 +5773,10 @@ export default {
       }
       if (this._presentationStage) {
         this.scene.remove(this._presentationStage);
-        this._presentationStage.traverse?.((n) => {
-          n.geometry?.dispose?.();
-          if (n.material) {
-            if (Array.isArray(n.material)) n.material.forEach((m) => m.dispose?.());
-            else n.material.dispose?.();
-          }
-        });
+        disposeStage(this._presentationStage);
         this._presentationStage = null;
       }
+      this._studioExposure = null;
       this._lastHeroMetrics = null;
       this._lightingMetrics = null;
       const toRemove = [];
@@ -5901,55 +5929,11 @@ export default {
       if (!this.scene || !metrics) return;
       if (this._presentationStage) {
         this.scene.remove(this._presentationStage);
-        this._presentationStage.traverse?.((n) => {
-          n.geometry?.dispose?.();
-          if (n.material) {
-            if (Array.isArray(n.material)) n.material.forEach((m) => m.dispose?.());
-            else n.material.dispose?.();
-          }
-        });
+        disposeStage(this._presentationStage);
         this._presentationStage = null;
       }
-      const radius = THREE.MathUtils.clamp(metrics.maxDim * 0.72, 1.25, 4.0);
-      const group = new THREE.Group();
-      group.name = "BonzAI_PresentationStage";
-      group.userData.excludeFromBBox = true;
-
-      const floor = new THREE.Mesh(
-        new THREE.CircleGeometry(radius, 96),
-        new THREE.MeshStandardMaterial({
-          color: 0x11141d,
-          roughness: 0.82,
-          metalness: 0.02,
-          transparent: true,
-          opacity: 0.42,
-          envMap: this._envMap || null,
-          envMapIntensity: 0.18,
-        })
-      );
-      floor.name = "BonzAI_LookdevFloor";
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.012;
-      floor.receiveShadow = true;
-      floor.userData.excludeFromBBox = true;
-      group.add(floor);
-
-      const contact = new THREE.Mesh(
-        new THREE.CircleGeometry(radius * 0.62, 96),
-        new THREE.MeshBasicMaterial({
-          map: this._getContactShadowTexture(),
-          transparent: true,
-          opacity: 0.7,
-          depthWrite: false,
-        })
-      );
-      contact.name = "BonzAI_ContactShadow";
-      contact.rotation.x = -Math.PI / 2;
-      contact.position.y = 0.002;
-      contact.renderOrder = 1;
-      contact.userData.excludeFromBBox = true;
-      group.add(contact);
-
+      // The mirror image costs a second draw of the object, so the two lower tiers go without.
+      const group = studioStage(metrics, { mirror: ['high', 'ultra'].includes(this._renderQuality), shadow: this._getContactShadowTexture(), resolution: this._renderQuality === 'ultra' ? 2048 : 1024 });
       this.scene.add(group);
       this._presentationStage = group;
     },
@@ -5959,15 +5943,21 @@ export default {
       target.y += metrics.size.y * 0.08;
       const radius = Math.max(metrics.radius, 1.2);
       const main = this._lights.main;
-      const direction = this.presentation === 'studio' ? new THREE.Vector3(-1.4, 2.2, 1.55)
+      const direction = this.presentation === 'studio' ? new THREE.Vector3(...STUDIO_PLACEMENT.main)
         : new THREE.Vector3(...(this._presets[this.currentTimeOfDay]?.main.position || [-3, 7, 4]));
       main.position.copy(target).addScaledVector(direction.normalize(), radius * 3);
       main.target.position.copy(target);
       main.target.updateMatrixWorld();
       fitDirectionalShadow(main, metrics.box);
-      if (this._lights.fill) this._lights.fill.position.set(target.x + radius * 2.0, target.y + radius * 1.2, target.z + radius * 1.8);
-      if (this._lights.fill2) this._lights.fill2.position.set(target.x - radius * 1.9, target.y + radius * 0.9, target.z - radius * 1.8);
-      if (this._lights.rim) this._lights.rim.position.set(target.x, target.y + radius * 1.2, target.z - radius * 2.5);
+      // Outdoors the side lights stand where the sky would light from; in the studio they are placed to draw the outline.
+      const stand = this.presentation === 'studio' ? STUDIO_PLACEMENT : { fill: [2, 1.2, 1.8], fill2: [-1.9, .9, -1.8], rim: [0, 1.2, -2.5] };
+      for (const name of ['fill', 'fill2', 'rim']) {
+        const light = this._lights[name], [x, y, z] = stand[name];
+        if (!light) continue;
+        light.position.set(target.x + radius * x, target.y + radius * y, target.z + radius * z);
+        // A directional light aims at its target, which has to follow an object that is not at the origin.
+        if (light.target) { light.target.position.copy(target); light.target.updateMatrixWorld(); }
+      }
       if (this._lights.bounce) this._lights.bounce.position.set(target.x, Math.max(0.25, target.y - radius * 0.25), target.z);
     },
     _frameHeroObject(metrics, { animate = false } = {}) {
@@ -6345,6 +6335,8 @@ export default {
             this.renderer.debug.onShaderError = previousShaderError;
             this.renderer.debug.checkShaderErrors = previousShaderChecks;
           }
+          // Metered only once the frame above has compiled: a broken shader must be reported by that check, not met here first.
+          if (!result.userData.worldScale && !_engine.GAME?.active) this._meterStudio();
         } else {
           throw new Error("Generator returned no Three.js object");
         }
@@ -6364,6 +6356,8 @@ export default {
       this._activeEngine?.disposeSurfaces?.();
       this._studioEnvironment?.dispose?.();
       this._studioEnvironment = null;
+      this._studioBackground?.dispose?.();
+      this._studioBackground = null;
       this._activeEngine?.GAME?.dispose?.();
       this._activeEngine = null;
       window.removeEventListener("resize", this.onWindowResize);

@@ -162,16 +162,29 @@ test('the same renderer supports organic, mechanical, architectural, soft and sh
       const v=window.viewer, light=v._lights.main, environment=v.scene.environment;
       light.color.setHex(0xff3300);light.intensity=9;
       const original=v.composer.render;let observed;
-      v.composer.render=()=>{observed={color:light.color.getHex(),intensity:light.intensity,neutral:v.scene.environment===v._studioEnvironment};};
+      const stage=v._presentationStage, floor=stage?.getObjectByName('BonzAI_LookdevFloor'), mirror=stage?.getObjectByName('BonzAI_FloorMirror');
+      v.composer.render=()=>{observed={color:light.color.getHex(),intensity:light.intensity,neutral:v.scene.environment===v._studioEnvironment,
+        backdrop:!!v.scene.background?.isTexture,floor:!!floor?.visible,mirror:!!mirror?.visible,behind:v._lights.rim.intensity>v._lights.fill.intensity};};
       try{v._renderScene();}finally{v.composer.render=original;}
       const restored=light.color.getHex()===0xff3300&&light.intensity===9&&v.scene.environment===environment;
+      // The object is metered once under the studio's own lights, and the frame it is shown in is left as it was.
+      const metered={reading:v._studioMeter,exposure:v._studioExposure,target:v.renderer.getRenderTarget()};
+      // A plank of scanned timber is mapped at its real size, grain along its length.
+      const plank=await v.applyModuleCode(window.normalizeCode(`setObjectInfo({title:'Plank'});const root=new THREE.Group();const wood=await MAT.scanned('wood');const board=new THREE.Mesh(new THREE.BoxGeometry(1.6,.04,.2),wood);board.position.y=.02;root.add(board);`));
+      let board;plank.traverse(node=>{if(node.isMesh)board=node;});
+      const uv=board.geometry.attributes.uv,normal=board.geometry.attributes.normal;let low=Infinity,high=-Infinity;
+      for(let i=0;i<uv.count;i++)if(normal.getY(i)>.99){low=Math.min(low,uv.getX(i));high=Math.max(high,uv.getX(i));}
+      const timber={fitted:board.geometry.userData.texelFit===true,grain:board.material.userData.grain,along:high-low};
       const {resizeReviewImage}=await import('/src/components/gen3d/visualQuality.js');
       const canvas=document.createElement('canvas');canvas.width=3600;canvas.height=2028;
       const resized=await resizeReviewImage(canvas.toDataURL());
       const image=await new Promise(resolve=>{const i=new Image();i.onload=()=>resolve(i);i.src=resized;});
-      return {...observed,restored,width:image.width,height:image.height};
+      return {...observed,restored,metered,timber,width:image.width,height:image.height};
     });
     assert.equal(studio.color,0xffffff);assert.ok(studio.intensity>1&&studio.intensity<3);assert.equal(studio.neutral,true);assert.equal(studio.restored,true);
+    assert.equal(studio.backdrop,true);assert.equal(studio.floor,true);assert.equal(studio.mirror,true);assert.equal(studio.behind,true);
+    assert.ok(studio.metered.reading>0&&studio.metered.reading<1&&studio.metered.exposure>.8&&studio.metered.exposure<1.6);assert.equal(studio.metered.target,null);
+    assert.equal(studio.timber.fitted,true);assert.equal(studio.timber.grain,'u');assert.ok(Math.abs(studio.timber.along-1.6/1.2)<.01,String(studio.timber.along));
     assert.equal(studio.width,768);assert.equal(studio.height,433);
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
