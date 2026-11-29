@@ -37,6 +37,6 @@ export function constructionRecipes(brief, mode='object') {
   if(/arch|building|station|castle|temple|room|corridor|courtyard|facade|window|door|city|village|bâtiment|château|gare|porte|fenêtre/.test(text))recipes.push(opening);
   if(/vase|bowl|fountain|vessel|chalice|bottle|urn|cup|fontaine|vasque|coupe/.test(text))recipes.push(vessel);
   if(/robot|industrial|machine|sci.fi|vehicle|weapon|engine|radio|instrument|spaceship|mécanique|vaisseau/.test(text))recipes.push(manufactured);
-  if(mode==='level' && !recipes.length)return 'For organic terrain, build actual elevations and recompute normals after deformation; use the same height function to seat rocks, trees and paths. Give rocks/trees distinct silhouette modules, not spheres on sticks. Instance foliage; reserve unique geometry for landmarks. Respect the requested style.';
+  if(mode==='level' && !recipes.length)return "For organic terrain, build actual elevations and recompute normals after deformation; use the same height function to seat rocks, trees and paths. Plant trees with H.trees(kind, [[x, heightAt(x,z), z], ...], {height}), never spheres on sticks; place rocks with H.rocks([[x, heightAt(x,z), z, size], ...], {color}), several sizes gathered and touching, never boxes. Lay open water with FLUID.oceanWater over a flat sheet at the water level. Instance scattered detail; reserve unique geometry for landmarks. Respect the requested style.";
   return recipes.slice(0,2).join('\n\n');
 }

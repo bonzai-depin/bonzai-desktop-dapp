@@ -20,6 +20,19 @@ import { waterSurface } from './water.js';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { patchShaders } from 'gl-noise/build/glNoise.m.js';
 import { ShaderBaker } from 'three-shader-baker';
+import { causticsNodes, dissolveNodes, foamNodes, forcefieldNodes, fresnelNodes, glowNodes, hologramNodes, lavaNodes, liquidNodes, nebulaNodes, portalNodes, shaftNodes, starfieldNodes, waterfallNodes, wetNodes } from './engineNodes.js';
+
+/**
+ * The helpers whose shaders have no nodes beside them (engineNodes.js has the
+ * rest): a scene that calls one is built for the GLSL renderer straight away.
+ * Pairs of [what the call looks like in a scene's source, its plain name], as
+ * `sourceNeedsWebGL` in gpu.js takes them.
+ */
+export const GLSL_ONLY_HELPERS = [
+  [/\bSHADER\s*\.\s*csm\s*\(/, "SHADER.csm (the scene's own GLSL)"],
+  [/\bSHADER\s*\.\s*flowParticles\s*\(/, 'SHADER.flowParticles (points sized by their shader)'],
+  [/\bCELESTIAL\s*\.\s*(?:starfield|galaxy|nebulaCloud)\s*\(/, 'CELESTIAL stars (points sized by their shader)'],
+];
 
 // Shared soft-disc sprite — same canvas-built gradient the ThreeViewer
 // helpers use. Each Points material we build references this so particles
@@ -54,9 +67,12 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
   // don't mutate). Consumers may override by cloning if they need one-off.
   // ═══════════════════════════════════════════════════════════════════════
   const pbr = (o) => new THREE.MeshPhysicalMaterial(o);
+  const stone = (kind, o) => { const material = pbr(o); material.userData.stone = kind; return material; };
   const MAT = {
     catalogue: (query) => findMaterials(query).map(({ id, name, family }) => ({ id, name, family })),
     scanned: (kind, options) => scanned.material(kind, options),
+    // The scan files this scene has loaded, for an exported page to carry.
+    scanFiles: () => scanned.files(),
     surface: (kind, options) => surfaces.material(kind, options),
     // Metals
     gold:       pbr({ color: 0xffd700, metalness: 1.0, roughness: 0.22, clearcoat: 0.55 }),
@@ -71,16 +87,18 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
     gunmetal:   pbr({ color: 0x2a2e33, metalness: 0.95, roughness: 0.35 }),
     rust:       pbr({ color: 0x8b3a1a, metalness: 0.4,  roughness: 0.85 }),
     // Gems / transparent
-    ruby:       pbr({ color: 0xe01037, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.76, clearcoat: 1.0, transparent: true }),
-    emerald:    pbr({ color: 0x18c06f, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.58, clearcoat: 1.0, transparent: true }),
-    sapphire:   pbr({ color: 0x0f4fd8, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.77, clearcoat: 1.0, transparent: true }),
-    amethyst:   pbr({ color: 0x8e5cc9, metalness: 0, roughness: 0.04, transmission: 0.88, ior: 1.55, clearcoat: 1.0, transparent: true }),
-    diamond:    pbr({ color: 0xffffff, metalness: 0, roughness: 0.0,  transmission: 0.95, ior: 2.42, clearcoat: 1.0, transparent: true, dispersion: 1.0 }),
-    topaz:      pbr({ color: 0xffce5a, metalness: 0, roughness: 0.04, transmission: 0.9,  ior: 1.61, clearcoat: 1.0, transparent: true }),
+    // Cut stones. Each is drawn with the depth of the stone it is put on and the fire of what it is (optics.js),
+    // which the viewer works out once the scene is built: a preset cannot know how large its stone will be.
+    ruby:       stone('ruby',     { color: 0xe01037, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.76, clearcoat: 1.0, transparent: true }),
+    emerald:    stone('emerald',  { color: 0x18c06f, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.58, clearcoat: 1.0, transparent: true }),
+    sapphire:   stone('sapphire', { color: 0x0f4fd8, metalness: 0, roughness: 0.02, transmission: 0.9,  ior: 1.77, clearcoat: 1.0, transparent: true }),
+    amethyst:   stone('amethyst', { color: 0x8e5cc9, metalness: 0, roughness: 0.04, transmission: 0.88, ior: 1.55, clearcoat: 1.0, transparent: true }),
+    diamond:    stone('diamond',  { color: 0xffffff, metalness: 0, roughness: 0.0,  transmission: 0.95, ior: 2.42, clearcoat: 1.0, transparent: true }),
+    topaz:      stone('topaz',    { color: 0xffce5a, metalness: 0, roughness: 0.04, transmission: 0.9,  ior: 1.61, clearcoat: 1.0, transparent: true }),
     jade:       pbr({ color: 0x66b090, metalness: 0, roughness: 0.35, transmission: 0.6,  ior: 1.66, clearcoat: 0.8, transparent: true }),
     obsidian:   pbr({ color: 0x0c0c16, metalness: 0.3, roughness: 0.08, clearcoat: 0.95 }),
     glass:      pbr({ color: 0xffffff, metalness: 0, roughness: 0.03, transmission: 0.98, ior: 1.5, thickness: 0.15, clearcoat: 1.0, transparent: true }),
-    crystal:    pbr({ color: 0xd7ecff, metalness: 0, roughness: 0.02, transmission: 0.95, ior: 1.5, thickness: 0.4, clearcoat: 1.0, transparent: true }),
+    crystal:    stone('crystal',  { color: 0xd7ecff, metalness: 0, roughness: 0.02, transmission: 0.95, ior: 1.5, thickness: 0.4, clearcoat: 1.0, transparent: true }),
     ice:        pbr({ color: 0xbde7ff, metalness: 0, roughness: 0.12, transmission: 0.72, ior: 1.31, clearcoat: 1.0, transparent: true }),
     // Organic / matte
     bone:       pbr({ color: 0xf2ead0, roughness: 0.78 }),
@@ -589,7 +607,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
   MAT.gemSapphire = () => MAT.gem({ color: 0x0f4fd8, ior: 1.77 });
   MAT.gemAmethyst = () => MAT.gem({ color: 0x8e5cc9, ior: 1.55 });
   MAT.gemTopaz    = () => MAT.gem({ color: 0xffce5a, ior: 1.61 });
-  MAT.gemDiamond  = () => MAT.gem({ color: 0xffffff, ior: 2.42, transmission: 0.95, thickness: 0.4 });
+  MAT.gemDiamond  = () => { const material = MAT.gem({ color: 0xffffff, ior: 2.42, transmission: 0.95, thickness: 0.4 }); material.userData.stone = 'diamond'; return material; };
 
   // ── MAT.fakeGlow / H.addGlow — Mancini's post-process-free bloom trick
   // A fresnel-only additive shell material. Clone any mesh at 1.05× scale
@@ -602,7 +620,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
   //
   // OR use the material directly:
   //   const shell = new THREE.Mesh(geom.clone().scale(1.05), MAT.fakeGlow({color}));
-  MAT.fakeGlow = (opts = {}) => new THREE.ShaderMaterial({
+  MAT.fakeGlow = (opts = {}) => glowNodes(new THREE.ShaderMaterial({
     transparent: true,
     side: THREE.BackSide,           // glow around the OUTSIDE — back-face
                                      // of the scaled-up shell renders as rim
@@ -630,7 +648,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         float f = pow(1.0 - abs(dot(vN, vV)), uPower);
         gl_FragColor = vec4(uColor * f * uIntensity, f);
       }`,
-  });
+  }));
 
   // Colored point-light halo for gems. Returns a Group with 5 lights in
   // violet / pink / magenta surrounding the target — the same multi-
@@ -689,7 +707,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(uColor * f, f * uOpacity);
           }`,
       });
-      return registerShader(m);
+      return registerShader(fresnelNodes(m));
     },
     // Hologram v2 — Mancini/ektogamat recipe. Fresnel rim × scanline mask
     // × traveling signal wave × blink, additive blend. This is what sells
@@ -753,7 +771,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
           }`,
       });
-      return registerShader(m);
+      return registerShader(hologramNodes(m));
     },
     nebula(inner = 0x8a2cff, outer = 0x0a0a2a) {
       const m = new THREE.ShaderMaterial({
@@ -777,7 +795,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(c * glow, 1.0);
           }`,
       });
-      return registerShader(m);
+      return registerShader(nebulaNodes(m));
     },
     // Lava shader — domain-warped fbm flow with gradient-perturbed normals,
     // chromatic heat-shimmer at the crust cracks, and pulsing hot cores.
@@ -867,7 +885,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
           }`,
       });
       m.userData.uniforms = u;
-      return registerShader(m);
+      return registerShader(lavaNodes(m));
     },
     // Lightweight water shader (non-PBR). For transmission-grade water use
     // FLUID.surface / waterMaterial. This one is right for distant lake
@@ -977,7 +995,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(c, 1.0);
           }`,
       });
-      return registerShader(m);
+      return registerShader(dissolveNodes(m));
     },
     forcefield(color = 0x20ccff, freq = 14.0) {
       const m = new THREE.ShaderMaterial({
@@ -1007,7 +1025,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(uColor, f * pulse * 0.85);
           }`,
       });
-      return registerShader(m);
+      return registerShader(forcefieldNodes(m));
     },
     iridescence(base = 0xffffff) {
       return new THREE.MeshPhysicalMaterial({
@@ -1043,7 +1061,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(bg + s, 1.0);
           }`,
       });
-      return registerShader(m);
+      return registerShader(starfieldNodes(m));
     },
     // RGB-split worley caustics. Three wavelength-offset cell samples
     // composite into R/G/B channels so highlights display chromatic
@@ -1108,7 +1126,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(outCol, a);
           }`,
       });
-      return registerShader(m);
+      return registerShader(causticsNodes(m));
     },
     // ─── PORTAL — swirling energy rift ──────────────────────────────────
     // Use on a plane or disc to render a magical portal. The shader spins a
@@ -1164,7 +1182,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(col, alpha);
           }`,
       });
-      return registerShader(m);
+      return registerShader(portalNodes(m));
     },
     // ─── FLOW-FIELD PARTICLES — organic swirling point cloud ───────────
     // count particles drifting through a 3D noise flow field. No update
@@ -1378,7 +1396,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         metalness: 0.0,
         ...(opts.baseOpts || {}),
       });
-      registerShader(mat);
+      registerShader(wetNodes(mat));
       return mat;
     },
   };
@@ -1559,6 +1577,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         `
       );
     };
+    liquidNodes(mat, u);
     // Register for time-tick updates.
     registerShader({ uniforms: u });
     return mat;
@@ -2201,7 +2220,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
           }
         `,
       });
-      registerShader(waterfallMat);
+      registerShader(waterfallNodes(waterfallMat));
 
       // Two crossed vertical sheets so the waterfall reads as 3D from
       // any orbit angle (no "paper-thin" side view).
@@ -2315,7 +2334,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
           }
         `,
       });
-      registerShader(foamMat);
+      registerShader(foamNodes(foamMat));
       const foamGeom = new THREE.CircleGeometry(foamRadius, 48);
       const foamDisc = new THREE.Mesh(foamGeom, foamMat);
       // Position the foam at the impact (world-space `to`), rotated flat.
@@ -3000,7 +3019,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
             gl_FragColor = vec4(uColor * a, a);
           }`,
       });
-      const mesh = new THREE.Mesh(geom, mat);
+      const mesh = new THREE.Mesh(geom, shaftNodes(mat));
       // Orient the cone so apex points at `from` and base is at `to`.
       mesh.position.copy(from);
       // Cone default apex is +Y; we shifted so apex is at local origin,

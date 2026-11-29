@@ -73,6 +73,7 @@
                   {{ stream.phase || 'Initializing' }}
                 </span>
               </div>
+              <button v-if="productionStage && !productionSkipped" type="button" class="bz-btn bz-btn--ghost three-progress-card__skip" @click="productionSkipped = true">{{ $t('levelEditor.skipStage') }}</button>
               <span class="three-progress-card__pct bz-metric">{{ formatGenerationTime(generationElapsed) }}</span>
             </div>
             <BonzaiPulse variant="strip" />
@@ -246,6 +247,14 @@
           <!-- ENVIRONMENT CONTROLS -->
           <section v-if="workspaceTab === 'generate'" class="bz-3d-advanced mt-5" aria-label="Scene controls">
             <div class="environment-controls bz-3d-environment">
+            <div class="bz-3d-control-group">
+              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>{{ $t('levelEditor.production') }}</span></div>
+              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.production')">
+                <button v-if="creationMode !== 'object'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.detail }" :aria-pressed="production.detail" :title="$t('levelEditor.detailObjectsHint')" @click="production.detail = !production.detail">{{ $t('levelEditor.detailObjects') }}</button>
+                <button type="button" class="bz-3d-option" :class="{ 'is-selected': production.paint }" :aria-pressed="production.paint" :title="$t('levelEditor.paintTexturesHint')" @click="production.paint = !production.paint">{{ $t('levelEditor.paintTextures') }}</button>
+                <button v-if="creationMode === 'game'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.sound }" :aria-pressed="production.sound" :title="$t('levelEditor.gameSoundHint')" @click="production.sound = !production.sound">{{ $t('levelEditor.gameSound') }}</button>
+              </div>
+            </div>
             <div class="bz-3d-control-group">
               <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">view_in_ar</span><span>Presentation</span></div>
               <div class="bz-3d-selector" role="group" aria-label="Presentation">
@@ -483,6 +492,13 @@
           </div>
 
           <p v-if="glbExportStatus" class="mb-4" role="status">{{ glbExportStatus }}</p>
+          <p v-if="productionNote" class="mb-4" role="status">{{ productionNote }}</p>
+          <p v-if="rebuild.status" class="mb-4 bz-3d-rebuild" role="status">{{ rebuild.status }}</p>
+          <p v-if="webExport.status" class="mb-4 bz-3d-web-export" role="status">
+            {{ webExport.status }}
+            <a v-if="webExport.link" :href="webExport.link" target="_blank" rel="noopener noreferrer">{{ webExport.link }}</a>
+            <button v-if="webExport.link" type="button" class="bz-btn bz-btn--ghost" @click="copyWebLink">{{ webExport.copied ? $t('levelEditor.linkCopied') : $t('levelEditor.copyLink') }}</button>
+          </p>
 
           <!-- History -->
           <div v-if="objectInferences.length > 0 && workspaceTab === 'generate'">
@@ -544,8 +560,8 @@
                     </div>
                   </div>
 
-                  <p v-if="item.qualityStatus" class="mb-2" role="status">
-                    {{ ['reviewed','ai-reviewed'].includes(item.qualityStatus) ? 'AI review · check details' : item.qualityStatus === 'needs-refinement' ? 'Draft · review suggestions' : 'Draft · not visually reviewed' }}
+                  <p v-if="item.qualityStatus && item.qualityStatus !== 'needs-refinement'" class="mb-2" role="status">
+                    {{ ['reviewed','ai-reviewed'].includes(item.qualityStatus) ? 'AI review · check details' : 'Draft · not visually reviewed' }}
                   </p>
                   <details v-if="item.assemblyReport?.errors?.length || item.fidelityReview?.defects?.length || item.fidelityReview?.passes?.some(pass => pass.verdict === 'correction-failed')" class="mb-3">
                     <summary>{{ 'Review details' }}</summary>
@@ -652,6 +668,15 @@
   />
 
   <Teleport to="body">
+    <div v-if="webExport.pending" class="bz-confirmation-backdrop" aria-hidden="true"></div>
+    <Transition name="bz-image-toast">
+    <div v-if="webExport.pending" class="bz-image-delete-toast bz-3d-publish-toast" role="alertdialog" aria-live="polite" :aria-label="$t('levelEditor.publish')">
+      <span class="material-symbols-outlined" aria-hidden="true">public</span>
+      <span class="bz-image-delete-toast__body">{{ $t('levelEditor.publishConfirm', { title: webExport.pending.title, size: webExport.pending.size }) }}</span>
+      <button type="button" class="bz-image-delete-toast__ghost" @click="webExport.pending = null">{{ $t('common.cancel') }}</button>
+      <button type="button" class="bz-image-delete-toast__danger" @click="confirmPublish">{{ $t('levelEditor.publish') }}</button>
+    </div>
+    </Transition>
     <div v-if="pendingDelete" class="bz-confirmation-backdrop" aria-hidden="true"></div>
     <Transition name="bz-image-toast">
     <div
@@ -706,7 +731,7 @@ import { cancelLocalDownloads } from '../services/downloadCancellation.js';
 import DownloadRequirement from "./DownloadRequirement.vue";
 import BzCloseButton from "./BzCloseButton.vue";
 import { userFacingError } from '../services/userFacingError.js';
-import { remoteInference, refreshRemoteInference } from '../stores/remoteInference.js';
+import { remoteInference, refreshRemoteInference, remoteMediaEnabled } from '../stores/remoteInference.js';
 import GameRulesPanel from "./gen3d/GameRulesPanel.vue";
 import GenerativeInput from "./generative/GenerativeInput.vue";
 import GenerativeActions from "./generative/GenerativeActions.vue";
@@ -743,6 +768,8 @@ import axios from "axios";
 import { io } from "socket.io-client";
 import {
   addObjectInference,
+  replaceObjectInference,
+  updateObjectPreview,
   loadObjectInferences,
   removeObjectInference,
   clearObjectInferences,
@@ -754,6 +781,9 @@ import { sceneDesignSignature } from './gen3d/designSignature.js';
 import { createCreativeDirection, creativeDirectionPrompt } from './gen3d/creativeDirection.js';
 import { validateSceneBody, sceneContract, buildScenePrompt, buildSceneRevision, selectThreeReferences, buildSceneRepair, applySceneEdits } from './gen3d/generationContract.js';
 import { createGenerationTrace } from './gen3d/generationTrace.js';
+import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces } from './gen3d/setPieces.js';
+import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel } from '../services/sceneAssets.service.js';
+import { exportGame, publishGame, canPublish } from '../services/gameExport.service.js';
 import { formatGenerationTime } from '../shared/generationTiming.js';
 const skillFiles = import.meta.glob('../skills/threejs/*/CHEATSHEET.md', { as: 'raw', eager: true });
 
@@ -1755,6 +1785,28 @@ export default {
     ));
     const presentation = ref(localStorage.getItem('bonzai-3d-presentation') === 'environment' ? 'environment' : 'studio');
     watch(presentation, value => localStorage.setItem('bonzai-3d-presentation', value));
+    // What a generation does beyond the scene itself. Each costs time, so each can be switched off, and skipped while it runs.
+    const production = reactive({
+      detail: localStorage.getItem('bonzai-3d-detail-objects') !== 'off',
+      paint: localStorage.getItem('bonzai-3d-paint-textures') !== 'off',
+      sound: localStorage.getItem('bonzai-3d-game-sound') !== 'off',
+    });
+    watch(() => production.detail, on => localStorage.setItem('bonzai-3d-detail-objects', on ? 'on' : 'off'));
+    watch(() => production.paint, on => localStorage.setItem('bonzai-3d-paint-textures', on ? 'on' : 'off'));
+    watch(() => production.sound, on => { localStorage.setItem('bonzai-3d-game-sound', on ? 'on' : 'off'); threeViewer.value?.setGameSound?.(on); });
+    const productionStage = ref('');
+    const productionSkipped = ref(false);
+    const productionNote = ref('');
+    // Painting is done by the Turbo image model. While painting is switched on, whatever of that model is not on this
+    // device is part of what this view asks to download, next to its language model.
+    const paintModel = reactive({ ready: true, missing: [] });
+    const refreshPaintModel = async () => {
+      if (!production.paint || remoteMediaEnabled('image')) { paintModel.ready = true; paintModel.missing = []; return true; }
+      const status = await paintingModelStatus({ serverUrl: SERVER_URL });
+      paintModel.ready = status.ready; paintModel.missing = status.ready ? [] : status.missing;
+      return status.known;
+    };
+    watch(() => production.paint, () => { refreshPaintModel(); });
     const currentTime = ref(localStorage.getItem("bonzai-3d-time") || "day");
     const currentWeather = ref(localStorage.getItem("bonzai-3d-weather") || "sunny");
     const lightIntensity = ref(1.0);
@@ -1795,6 +1847,8 @@ export default {
     const form = reactive({ prompt: "" });
     const lastGeneratedCode = ref('');
     const lastGeneratedBrief = ref('');
+    // The viewer keeps the brief of the scene it shows, so a drawn style asked for there is kept as modelled.
+    watch(lastGeneratedBrief, brief => threeViewer.value?.describeScene?.(brief));
     const lastAssemblyContract = ref(null);
     const assertAssembly = (viewer, allowedErrors = 0) => {
       if (!lastAssemblyContract.value) return null;
@@ -2110,7 +2164,7 @@ export default {
       downloads.pipeline = { tasks: {} };
 
       try {
-        for (const model of missingRequiredModels.value) {
+        for (const model of missingLanguageModels.value) {
           if (run !== downloadRun) return;
           const llmTaskId = `llm-${model.filename}`;
           downloads.pipeline.tasks[llmTaskId] = {
@@ -2146,6 +2200,18 @@ export default {
             downloads.pipeline.tasks[llmTaskId].status = "failed";
           }
           updateTotalProgress();
+        }
+
+        // The Turbo image model, its GGUF included, is fetched by the media service that runs it.
+        if (production.paint && paintModel.missing.length) {
+          const fetched = await fetchPaintingModel({ serverUrl: SERVER_URL, cancelled: () => run !== downloadRun,
+            onProgress: ({ tasks }) => {
+              if (run !== downloadRun) return;
+              for (const task of tasks) downloads.pipeline.tasks[`image-${task.task_id ?? task.filename}`] = { ...task, task_id: `image-${task.task_id ?? task.filename}`, progress: Math.round(task.progress || 0) };
+              updateTotalProgress();
+            } });
+          if (run !== downloadRun || fetched.cancelled) return;
+          await refreshPaintModel();
         }
 
         if (isModel.value) {
@@ -2427,11 +2493,12 @@ export default {
     const reasoningEnabled = ref(false);
 
     const currentModel = computed(() => remoteInference.active ? { modelname: remoteInference.model, filename: remoteInference.model } : codeModel.value);
-    const missingRequiredModels = computed(() =>
+    const missingLanguageModels = computed(() =>
       remoteInference.active ? [] : requiredModelFiles.value.filter((model) =>
         model.roles.some((role) => !modelAvailability[role.toLowerCase()]),
       ),
     );
+    const missingRequiredModels = computed(() => [...missingLanguageModels.value, ...(production.paint ? paintModel.missing : [])]);
     const isModel = computed(() => missingRequiredModels.value.length === 0);
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -2609,7 +2676,7 @@ FORMAT: 180-280 words, dense prose, no markdown, no bullets, no <think>.`;
       if (creationMode.value === 'level') {
         return `/no_think
 Plan this Three.js environment in 350-550 words: ${userText}
-Specify world-scale dimensions in metres and an authored, finished environment. Plan foreground/midground/background, walkable routes, entrances, vertical changes and sightlines to distinct landmarks. For each landmark define its silhouette, secondary construction (thickness, supports, openings, bevels, trims) and a few meaningful close-up details. Plan terrain transitions and grounded props instead of a flat plane with scattered placeholder primitives. Provide physical material values, texture tiling in metres and relief scales; await MAT.scanned supplies bundled 2K photographic PBR across masonry, wood, metal, cloth, leather, stone, terrain and more, while MAT.surface provides procedural stone/concrete/wood/metal/fabric/ground/sand PBR, and H.bevelBox provides reusable bevelled geometry. H.bevelPanel(contour,{depth,bevel,holes}) builds real openings; H.latheProfile([[radius,height],...]) builds turned sections; H.worldUV(geometry,tileSizeInMetres) gives consistent texture scale across differently sized modules. Use instancing and shared modules to keep detail within 160 draw calls/600k triangles. Identify coplanar surfaces and avoid z-fighting. Preserve the user's theme and an explicitly minimal/low-poly style. Do not shrink a level to a 1.5-unit object or add unrequested gameplay. Output only a concrete construction plan.`;
+Specify world-scale dimensions in metres and an authored, finished environment. Plan foreground/midground/background, walkable routes, entrances, vertical changes and sightlines to distinct landmarks. For each landmark define its silhouette, secondary construction (thickness, supports, openings, bevels, trims) and a few meaningful close-up details. Plan terrain transitions and grounded props instead of a flat plane with scattered placeholder primitives. Trees are planted with H.trees(kind, placements, {height}) (kind broadleaf, pine or palm) and open water is laid with FLUID.oceanWater over a flat sheet, with its bed and banks modelled beneath: plan where they go and how many, never how to model them, and give ground a photographed surface (MAT.scanned grass, sand, earth, snow), never one flat colour. Provide physical material values, texture tiling in metres and relief scales; await MAT.scanned supplies bundled 2K photographic PBR across masonry, wood, metal, cloth, leather, stone, terrain and more, while MAT.surface provides procedural stone/concrete/wood/metal/fabric/ground/sand PBR, and H.bevelBox provides reusable bevelled geometry. H.bevelPanel(contour,{depth,bevel,holes}) builds real openings; H.latheProfile([[radius,height],...]) builds turned sections; H.worldUV(geometry,tileSizeInMetres) gives consistent texture scale across differently sized modules. Use instancing and shared modules to keep detail within 160 draw calls/600k triangles. Identify coplanar surfaces and avoid z-fighting. Preserve the user's theme and an explicitly minimal/low-poly style. Do not shrink a level to a 1.5-unit object or add unrequested gameplay. Output only a concrete construction plan.`;
       }
       return `/no_think
 You are a procedural 3D production designer. Plan the exact asset below before implementation.
@@ -2655,6 +2722,7 @@ game.trigger(id,object,{radius?,once?,onEnter?});
 game.collect(id,amount?,tag?); game.damage(id,amount,source?); game.score(amount,reason?);
 game.on(event,handler); game.emit(event,detail?); game.checkpoint(id); game.restore(id);
 game.agent({companionId,damage?}); game.stopAgent();
+game.sound(name,{volume?,pitch?}); game.music({mood}); // Sound is built in: collect, damage, defeat, jump, objective, level-clear, win, lose and start already play an effect, footsteps follow the player and music loops in the mood of the title and objectives. Call game.sound only for what those miss ('hit','shoot','open','interact','land','score','fall'). Moods: calm, playful, heroic, tense, dark, mystery. Never create an AudioContext or <audio>.
 game.input.down(action); game.input.pressed(action); // actions: forward, backward, left, right, sprint, action, pause
 // A reach objective needs trigger:'registered-trigger-id'; a custom objective needs event:'event-name'.
 // Pickups need a trigger whose onEnter calls game.collect(actorId,1,tag). Registering an actor alone does not collect it.
@@ -3641,6 +3709,88 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       return threeViewer.value?.captureSnapshot?.(label, { quality: "ultra" }) || null;
     };
 
+    // Each thing standing in a level or game is built again on its own, with the budget and contract of a single object,
+    // and stood where its sketch stood. The level stays on show throughout; a piece that fails leaves its sketch in place.
+    const detailLevelObjects = async (viewer, userCode, brief, mode, plan = null) => {
+      const seen = viewer.describeSetPieces?.();
+      const pieces = planSetPieces(seen?.candidates || [], { plan, entry: seen?.entry });
+      if (!pieces.length) return { code: userCode, done: [], skipped: [] };
+      await loadModelForGeneration(codeModel.value);
+      const pieceTokens = 8192;
+      const follow = ({ text, tokenCount, elapsedMs }) => {
+        const visible = _stripThinkForPreview(text || "");
+        stream.tokenCount = tokenCount; stream.elapsedMs = elapsedMs;
+        stream.preview = visible.length > 600 ? "…" + visible.slice(-600) : visible;
+      };
+      const checked = source => {
+        const verdict = validateSceneBody(source);
+        if (!verdict.ok) throw new Error(verdict.reason);
+        if (/\bGAME\s*\.\s*create\s*\(/.test(source)) throw new Error('A level object cannot start a game session');
+        return source;
+      };
+      return detailSetPieces({ code: userCode, pieces, cancelled: () => productionSkipped.value,
+        onProgress: ({ index, total, piece }) => {
+          productionStage.value = 'detail';
+          lastStatus.value = `Detailing ${piece.title} (${index + 1} of ${total})…`;
+          _resetStream("Detailing Objects", pieceTokens, `${piece.title}: built on its own, then stood in the level.`);
+        },
+        generate: async piece => {
+          await window.electronAPI.resetChat();
+          const pieceBrief = setPieceBrief(piece, { brief, palette: seen.palette });
+          const output = await callLLM(buildScenePrompt({ mode: 'object', brief: pieceBrief, references: selectThreeReferences(pieceBrief, skillFiles, 6000) }),
+            { maxTokens: pieceTokens, temperature: .65, thoughtTokens: 0, enableThinking: false }, follow);
+          return checked(sourceForBuilder(normalizeLLMCode(output.text)));
+        },
+        render: async candidate => {
+          await viewer.applyModuleCode(normalizeLLMCode(candidate), "replace", { kind: mode });
+          restoreViewerEnvironmentControls();
+          return viewer.describeSetPieces().report;
+        },
+        repair: async ({ piece, code, error }) => {
+          const response = await callLLM(buildSceneRepair({ mode: 'object', code, brief: setPieceBrief(piece, { brief }), error }),
+            { maxTokens: 2048, temperature: .2, thoughtTokens: 0, enableThinking: false });
+          return checked(applySceneEdits(code, stripThinkBlocks(response.text)));
+        },
+      });
+    };
+
+    // Surfaces and pictures the scene asked to have painted are painted now, by the image model on this machine, and laid
+    // over it where it stands. Without that model the scene keeps the scans it was built with.
+    const paintSceneTextures = async (viewer, { reuseOnly = false } = {}) => {
+      try {
+        const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, reuseOnly, cancelled: () => productionSkipped.value,
+          onProgress: ({ index, total, job }) => {
+            productionStage.value = 'paint';
+            lastStatus.value = `Painting ${job.kind === 'picture' ? 'picture' : 'surface'} ${index + 1} of ${total}…`;
+            _resetStream("Painting Textures", 1, job.description);
+          } });
+        // The image model turned out not to be here: it joins what this view asks to download, with nothing said beside it.
+        if (!reuseOnly && outcome.unavailable) refreshPaintModel();
+        return outcome;
+      } catch (error) {
+        console.warn('[3D] Painting stopped:', error?.message);
+        return { painted: [], reused: [], skipped: [], unavailable: null };
+      }
+    };
+
+    // A game is given its own soundtrack by the music model on this machine. Until then, and without that model,
+    // the music the engine composes for the game's mood keeps playing.
+    const scoreGameSoundtrack = async (viewer, { reuseOnly = false } = {}) => {
+      try {
+        const outcome = await scoreGame(viewer, { serverUrl: SERVER_URL, reuseOnly, cancelled: () => productionSkipped.value,
+          onProgress: ({ job }) => {
+            productionStage.value = 'sound';
+            lastStatus.value = 'Composing the soundtrack…';
+            _resetStream("Composing Music", 1, job.prompt);
+          } });
+        if (!reuseOnly && outcome.unavailable) productionNote.value = [productionNote.value, t('levelEditor.musicUnavailable')].filter(Boolean).join(' ');
+        return outcome;
+      } catch (error) {
+        console.warn('[3D] Soundtrack stopped:', error?.message);
+        return { painted: [], reused: [], skipped: [], unavailable: null };
+      }
+    };
+
     const reviewRenderedConstruction = async (viewer, userCode, brief, mode, reference = null) => {
       const initialAssemblyErrors=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value).errors.length;
       const captureReview = async (label) => {
@@ -3771,17 +3921,23 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       await removeInference(idx >= 0 ? idx : pending.index);
     };
 
-    const applyInference = async (item) => {
-      if (!item.code || !threeViewer.value) return;
+    // Puts a stored result on show, built by the engine as it is now. Throws where it cannot be built.
+    let shownSerial = 0;
+    const showInference = async (item) => {
+      const serial = ++shownSerial;
       await initialSceneReady;
-      try {
+      {
         creationMode.value = (item.assetKind || item.mode) === "game" ? "game" : ["level", "scene"].includes(item.assetKind || item.mode) ? "level" : "object";
         objectInputMode.value = item.mode === "reference" ? "image" : "prompt";
         referenceImage.value = item.mode === "reference" && item.referenceImage
           ? { ...item.referenceImage }
           : null;
+        threeViewer.value.describeScene?.(item.prompt || '');
         await threeViewer.value.applyModuleCode(normalizeLLMCode(item.code), "replace", {kind: item.assetKind || item.mode});
         restoreViewerEnvironmentControls();
+        // Paintings made for this scene are laid back on from this device; opening a scene never runs the image model.
+        void paintSceneTextures(threeViewer.value, { reuseOnly: true });
+        void scoreGameSoundtrack(threeViewer.value, { reuseOnly: true });
         if (creationMode.value === 'level') {
           const asset=materializeBuildAsset({kind:'level',title:item.title||item.prompt,code:item.code,inferenceId:item.id,thumbnail:historyThumbnail(item),levelProject:item.levelProject});
           forgeLevelId.value=asset.id;
@@ -3793,13 +3949,54 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         lastGeneratedCode.value = userCodeMatch ? userCodeMatch[1].trim() : '';
         lastGeneratedBrief.value=item.prompt || '';
         lastAssemblyContract.value=item.assemblyContract || null;
-      } catch (err) {
-        console.error("Failed to apply inference:", err);
       }
+      return serial;
+    };
+    const applyInference = async (item) => {
+      if (!item.code || !threeViewer.value) return;
+      try { await showInference(item); } catch (err) { console.error("Failed to apply inference:", err); }
     };
 
+    // A stored result is code, and what it looks like is the engine's doing: the same island has an open sea
+    // today that it did not have when its picture was taken. Rebuilding runs it through the engine again, shows
+    // it, and puts the picture of that on its card. The result itself is not rewritten and no model is asked.
+    const rebuild = reactive({ id: '', status: '' });
+    const rebuildInference = async (item) => {
+      if (rebuild.id || isLoading.value || webExport.busy || !item?.code || !threeViewer.value) return;
+      rebuild.id = item.id; rebuild.status = t('levelEditor.rebuilding');
+      try {
+        const serial = await showInference(item);
+        const viewer = threeViewer.value;
+        // What was painted for this scene is laid back on before its picture is taken; nothing new is painted.
+        await paintSceneTextures(viewer, { reuseOnly: true });
+        // Another result loaded or a generation started meanwhile is what the viewer shows now: no picture of that goes on this card.
+        if (serial !== shownSerial || isLoading.value) throw new Error(t('levelEditor.rebuildInterrupted'));
+        const snapshot = await captureViewerSnapshot("Preview");
+        if (!snapshot?.dataUrl) throw new Error(t('levelEditor.rebuildNoPicture'));
+        // A result reviewed from three sides keeps three sides, taken again.
+        let views = [];
+        if ((item.screenshots?.length || 0) > 1) { try { views = viewer.captureQualityViews?.() || []; } catch { views = []; } }
+        const saved = await updateObjectPreview(item.id, { thumbnail: snapshot.dataUrl, screenshots: [snapshot, ...views] });
+        if (!saved) throw new Error(t('levelEditor.rebuildGone'));
+        // A level or an object of the game made from this result shows the same picture.
+        for (const asset of [...gameProject.value.levels, ...gameProject.value.objects]) if (asset.sourceInferenceId === item.id) asset.thumbnail = snapshot.dataUrl;
+        rebuild.status = t('levelEditor.rebuilt');
+      } catch (error) {
+        rebuild.status = t('levelEditor.rebuildFailed', { reason: error?.message || String(error) });
+      } finally { rebuild.id = ''; }
+    };
+
+    // Generating again from a history entry replaces that entry once the new result is made; until then, and if
+    // it fails, the entry stays as it was. A tokenized entry is kept and the new result is added beside it.
+    const retrying = ref('');
+    let retryTarget = '';
     const regenerateFromInference = async (item) => {
-      if (!item.prompt) return;
+      if (!item.prompt || isLoading.value || rebuild.id) return;
+      retryTarget = item.nft ? '' : item.id;
+      retrying.value = item.id;
+      try { await regenerateInto(item); } finally { retrying.value = ''; retryTarget = ''; }
+    };
+    const regenerateInto = async (item) => {
       // Set the prompt from the inference
       form.prompt = item.prompt;
       creationMode.value = (item.assetKind || item.mode) === "game" ? "game" : ["level", "scene"].includes(item.assetKind || item.mode) ? "level" : "object";
@@ -3866,15 +4063,77 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       } finally { glbExportBusy.value = false; }
     };
 
+    // A game or level as one web page: saved as a file, or published to IPFS after the user confirms exactly that.
+    const webExport = reactive({ busy: false, status: '', link: '', copied: false, pending: null });
+    const playableOnWeb = item => ['game', 'level', 'scene'].includes(item?.assetKind || item?.mode);
+    const megabytes = bytes => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0);
+    const packForWeb = async (item) => {
+      await applyInference(item);
+      const viewer = threeViewer.value;
+      // What was painted and composed for this scene is laid on from this device before the page is packed.
+      await paintSceneTextures(viewer, { reuseOnly: true });
+      await scoreGameSoundtrack(viewer, { reuseOnly: true });
+      const title = viewer.describeExport?.()?.title || String(item.title || item.prompt || 'BonzAI game').replace(/\s+/g, ' ').slice(0, 80);
+      const page = await exportGame(viewer, { title, kind: (item.assetKind || item.mode) === 'game' ? 'game' : 'level', code: normalizeLLMCode(item.code), brief: item.prompt || '',
+        time: currentTime.value, weather: currentWeather.value }, { onProgress: text => { webExport.status = text; } });
+      return { page, title };
+    };
+    const exportForWeb = async (item) => {
+      if (webExport.busy || isLoading.value) return;
+      Object.assign(webExport, { busy: true, link: '', copied: false, status: t('levelEditor.exportPreparing') });
+      try {
+        const { page } = await packForWeb(item);
+        const url = URL.createObjectURL(page.blob), link = document.createElement('a');
+        link.href = url; link.download = page.name;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        webExport.status = t('levelEditor.exportDone', { name: page.name, size: megabytes(page.bytes) });
+      } catch (error) { webExport.status = t('levelEditor.exportFailed', { reason: error.message }); }
+      finally { webExport.busy = false; }
+    };
+    const publishToWeb = async (item) => {
+      if (webExport.busy || isLoading.value) return;
+      Object.assign(webExport, { busy: true, link: '', copied: false, status: t('levelEditor.exportPreparing') });
+      try {
+        if (!(await canPublish())) { webExport.status = t('levelEditor.publishSetup'); return; }
+        const { page, title } = await packForWeb(item);
+        // Nothing leaves this device until the user confirms this page, by name and size.
+        webExport.pending = { page, title, size: megabytes(page.bytes) };
+        webExport.status = '';
+      } catch (error) { webExport.status = t('levelEditor.exportFailed', { reason: error.message }); }
+      finally { webExport.busy = false; }
+    };
+    const confirmPublish = async () => {
+      const pending = webExport.pending;
+      if (!pending || webExport.busy) return;
+      Object.assign(webExport, { pending: null, busy: true, status: t('levelEditor.publishing') });
+      try {
+        const receipt = await publishGame(pending.page, { title: pending.title });
+        Object.assign(webExport, { link: receipt.playUrl, status: t('levelEditor.published', { title: pending.title }) });
+      } catch (error) { webExport.status = t('levelEditor.publishFailed', { reason: error.message }); }
+      finally { webExport.busy = false; }
+    };
+    const copyWebLink = async () => {
+      try { await navigator.clipboard.writeText(webExport.link); webExport.copied = true; setTimeout(() => { webExport.copied = false; }, 2000); } catch { /* the link stays on screen to copy by hand */ }
+    };
+
     const actionsFor = (item) => {
       const minted = !!item?.nft;
+      const web = playableOnWeb(item) ? [
+        { id: "web", icon: "language", label: t('levelEditor.exportWeb'), variant: "default", title: t('levelEditor.exportWebHint'), disabled: webExport.busy || isLoading.value || !item?.success || !item?.code },
+        { id: "publish", icon: "public", label: t('levelEditor.publish'), variant: "default", title: t('levelEditor.publishHint'), disabled: webExport.busy || isLoading.value || !item?.success || !item?.code },
+      ] : [];
       return [
         { id: "inspect", icon: "info", label: "", variant: "default", title: "Inspect generation metadata" },
         { id: "copy", icon: hasCopy[item._originalIndex] ? "check" : "content_copy", label: hasCopy[item._originalIndex] ? "Copied" : "Reuse", variant: "default", title: "Copy prompt into composer" },
         { id: "glb", icon: "download", label: "GLB", variant: "default", title: "Export 3D model (.glb)", disabled: glbExportBusy.value || isLoading.value || !item?.success || !item?.code },
+        ...web,
         { id: "mint", icon: minted ? "check_circle" : "token", label: minted ? "Tokenized" : "Tokenize", variant: minted ? "success" : "default", disabled: minted },
         { id: "load", icon: "visibility", label: "Load", variant: "primary", disabled: !item?.success, title: "Load this scene" },
-        { id: "retry", icon: "autorenew", label: "Retry", variant: "default", disabled: isLoading.value, title: "Regenerate with the same prompt" },
+        { id: "rebuild", icon: rebuild.id === item?.id ? "progress_activity" : "refresh", label: rebuild.id === item?.id ? t('levelEditor.rebuildingShort') : t('levelEditor.rebuild'), variant: "default", title: t('levelEditor.rebuildHint'),
+          disabled: !!rebuild.id || isLoading.value || webExport.busy || !item?.success || !item?.code },
+        { id: "retry", icon: retrying.value === item?.id ? "progress_activity" : "autorenew", label: "Retry", variant: "default", disabled: isLoading.value || !!rebuild.id,
+          title: minted ? t('levelEditor.retryKeepHint') : t('levelEditor.retryHint') },
         { id: "delete", icon: "delete", label: "Delete", variant: "destructive", title: "Remove this result" },
       ];
     };
@@ -3884,8 +4143,11 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         case "inspect": inspectInference(item); break;
         case "copy": copyPrompt(item.prompt, item._originalIndex); break;
         case "glb": downloadGLB(item); break;
+        case "web": exportForWeb(item); break;
+        case "publish": publishToWeb(item); break;
         case "mint": openMint(item); break;
         case "load": applyInference(item); break;
+        case "rebuild": rebuildInference(item); break;
         case "retry": regenerateFromInference(item); break;
         case "delete": requestDeleteObject(item); break;
       }
@@ -4599,6 +4861,9 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       }
 
       isLoading.value = true;
+      // The history entry this generation takes the place of, if it was started from one.
+      const replacedId = retryTarget; retryTarget = '';
+      const replacedCode = replacedId ? objectInferences.value.find((item) => item.id === replacedId)?.code : '';
       const generationStarted = performance.now();
       const activityId = `3d:${crypto.randomUUID()}`;
       beginGenerationTrace(activityId);
@@ -4607,6 +4872,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       lastAssemblyContract.value = null;assemblyPlanningDiagnostics.value=[];
       const submittedPrompt = form.prompt.trim() ||
         (isReferenceGeneration.value ? "Faithfully reconstruct this object" : "");
+      // Known before the first draft is drawn, not only once the generation is stored.
+      threeViewer.value?.describeScene?.(submittedPrompt);
       const creativeDirection = createCreativeDirection({ brief: submittedPrompt, history: objectInferences.value,
         mode: creationMode.value, reference: isReferenceGeneration.value });
       const variation = creativeDirectionPrompt(creativeDirection);
@@ -4869,14 +5136,41 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         } else {
           snapshot=await captureViewerSnapshot("Preview");screenshots=snapshot?[snapshot]:[];
         }
+        productionSkipped.value = false; productionNote.value = '';
+        if (production.detail && (creationMode.value === 'level' || creationMode.value === 'game') && !usedReferenceFallback) {
+          // The layout is drawn and reviewed; now what stands in it is built to the detail of a single object.
+          try {
+            const detailed = await measureGeneration('Detail objects', () => detailLevelObjects(viewer, userCode, submittedPrompt, creationMode.value, lastAssemblyContract.value));
+            if (detailed.done.length) {
+              userCode = detailed.code; code = normalizeLLMCode(userCode); lastGeneratedCode.value = userCode;
+              const detailedSnapshot = await captureViewerSnapshot("Preview");
+              if (detailedSnapshot) { snapshot = detailedSnapshot; screenshots = [detailedSnapshot, ...screenshots.slice(1)]; }
+            }
+            if (detailed.skipped.length) console.warn('[3D] Level objects kept as sketched:', detailed.skipped);
+          } catch (detailError) {
+            // The reviewed draft is still the result: put it back on show and carry on.
+            console.warn('[3D] Object detailing stopped:', detailError?.message);
+            await viewer.applyModuleCode(code, "replace", { kind: creationMode.value });
+            restoreViewerEnvironmentControls();
+          }
+        }
+        if (production.paint && !usedReferenceFallback) {
+          const paintings = await measureGeneration('Paint textures', () => paintSceneTextures(viewer));
+          if (paintings.painted.length || paintings.reused.length) {
+            const paintedSnapshot = await captureViewerSnapshot("Preview");
+            if (paintedSnapshot) { snapshot = paintedSnapshot; screenshots = [paintedSnapshot, ...screenshots.slice(1)]; }
+          }
+        }
+        if (production.sound && creationMode.value === 'game' && !usedReferenceFallback) await measureGeneration('Compose soundtrack', () => scoreGameSoundtrack(viewer));
+        productionStage.value = '';
         const assemblyReport=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value);
         const measured = activeGenerationTrace?.snapshot('saving');
         const tokensPerSecond = measured?.tokensPerSecond?.toFixed(1) || null;
         if(assemblyReport.errors.length)qualityStatus='needs-refinement';
         lastStatus.value = qualityStatus === "ai-reviewed" ? "Draft saved — AI review available"
-          : qualityStatus === "needs-refinement" ? "Draft saved — review suggestions available"
+          : qualityStatus === "needs-refinement" ? "Draft saved"
           : "Draft saved — visual review unavailable";
-        const savedRecord = await measureGeneration('Save result', () => addObjectInference(submittedPrompt, code, {
+        const savedRecord = await measureGeneration('Save result', () => (replacedId ? replaceObjectInference.bind(null, replacedId) : addObjectInference)(submittedPrompt, code, {
           elapsedMs: Math.round(performance.now() - generationStarted),
           generationTrace: measured,
           success: true,
@@ -4902,7 +5196,15 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         reportOperation({id:activityId,status:"completed",stage:"Ready"});
         console.log("[3D] Inference saved to history:", savedRecord?.id);
         if (creationMode.value === "level") {
-          const level = materializeBuildAsset({
+          // A retried level takes its earlier version's place in the game as well, unless that one has been worked
+          // on since: a level with things placed in it, exits or goals is kept, and the new one is added after it.
+          const earlier = savedRecord.replaced ? gameProject.value.levels.find((level) => level.sourceInferenceId === replacedId) : null;
+          const untouched = earlier && earlier.code === replacedCode && !earlier.placements?.length && !earlier.exits?.length && !earlier.clearConditions?.length && !earlier.collectible;
+          if (untouched) {
+            Object.assign(earlier, { title: submittedPrompt || earlier.title, code, thumbnail: snapshot?.dataUrl || "", sourceInferenceId: savedRecord.id });
+            gameProject.value.updatedAt = Date.now();
+          }
+          const level = untouched ? earlier : materializeBuildAsset({
             libraryId: `history:${savedRecord.id}`,
             inferenceId: savedRecord.id,
             kind: "level",
@@ -4912,7 +5214,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
             source: "history",
           });
           forgeLevelId.value = level.id;
-          projectStatus.value = `${level.title} added as level ${gameProject.value.levelOrder.length}.`;
+          projectStatus.value = untouched ? `${level.title} replaced level ${gameProject.value.levelOrder.indexOf(level.id) + 1}.`
+            : `${level.title} added as level ${gameProject.value.levelOrder.length}.`;
         }
         await finishGenerationTrace('completed');
         form.prompt = "";
@@ -4947,6 +5250,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
     // ═══════════════════════════════════════════════════════════════════════
     const onRefine = async () => {
       if (!refinePrompt.value.trim() || !lastGeneratedCode.value) return;
+      // A revision may itself ask for a drawn style, or lift one.
+      threeViewer.value?.describeScene?.(`${lastGeneratedBrief.value}\nRequested revision: ${refinePrompt.value}`);
       isLoading.value = true;
       const generationStarted = performance.now();
       const activityId = `3d:${crypto.randomUUID()}`;
@@ -4966,7 +5271,9 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         // Reset chat history to free context for refinement
         await window.electronAPI.resetChat();
 
-        const prompt = buildRefinePrompt(lastGeneratedCode.value, refinePrompt.value) + "\n" + assemblyInstructions(lastAssemblyContract.value);
+        // Pieces built on their own are not shown to the model again: they are lifted off the level and hung back after the revision.
+        const carried = splitSetPieces(lastGeneratedCode.value);
+        const prompt = buildRefinePrompt(carried.level, refinePrompt.value) + "\n" + assemblyInstructions(lastAssemblyContract.value);
         const refineMaxTokens = 8192;
         _resetStream("Refining", refineMaxTokens, "Sculpting on top of the existing scene.");
         const result = await callLLM(
@@ -5009,9 +5316,28 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         const revisedBrief = `${lastGeneratedBrief.value}\nRequested revision: ${refinePrompt.value}`.trim();
         const quality = await measureGeneration('Visual review', () => reviewRenderedConstruction(viewer,refinedUserCode,revisedBrief,creationMode.value));
         code=normalizeLLMCode(quality.code);lastGeneratedCode.value=quality.code;lastGeneratedBrief.value=revisedBrief;
+        let rejoinedSnapshot = null;
+        if (carried.pieces) {
+          const rejoined = rejoinSetPieces(quality.code, carried.pieces);
+          try {
+            await viewer.applyModuleCode(normalizeLLMCode(rejoined), "replace", { kind: creationMode.value });
+            code = normalizeLLMCode(rejoined); lastGeneratedCode.value = rejoined;
+            rejoinedSnapshot = await captureViewerSnapshot("Preview");
+          } catch (rejoinError) {
+            console.warn('[3D] Detailed objects could not be kept after the revision:', rejoinError?.message);
+            await viewer.applyModuleCode(code, "replace", { kind: creationMode.value });
+          }
+          restoreViewerEnvironmentControls();
+        }
+        if (production.paint) {
+          productionSkipped.value = false;
+          const paintings = await paintSceneTextures(viewer);
+          if (paintings.painted.length || paintings.reused.length) rejoinedSnapshot = await captureViewerSnapshot("Preview") || rejoinedSnapshot;
+          productionStage.value = '';
+        }
         const assemblyReport=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value);
-        const snapshot=quality.snapshot;
-        lastStatus.value=assemblyReport.errors.length?'Draft saved — review suggestions available':quality.status==='ai-reviewed'?'Draft saved — AI review available':quality.status==='needs-refinement'?'Draft saved — review suggestions available':'Draft saved — visual review unavailable';
+        const snapshot=rejoinedSnapshot||quality.snapshot;
+        lastStatus.value=assemblyReport.errors.length?'Draft saved':quality.status==='ai-reviewed'?'Draft saved — AI review available':quality.status==='needs-refinement'?'Draft saved':'Draft saved — visual review unavailable';
         const record=await addObjectInference(revisedBrief, code, {
           elapsedMs: Math.round(performance.now() - generationStarted),
           generationTrace: activeGenerationTrace?.snapshot('saving'),
@@ -5038,6 +5364,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         refinePrompt.value = '';
       } catch (e) {
         lastAssemblyContract.value=previous.plan;lastGeneratedCode.value=previous.code;lastGeneratedBrief.value=previous.brief;
+        threeViewer.value?.describeScene?.(previous.brief);
         try { await threeViewer.value.applyModuleCode(normalizeLLMCode(previous.code),'replace',{kind:creationMode.value}); restoreViewerEnvironmentControls(); }
         catch (restoreError) { console.error('Could not restore previous scene',restoreError); }
         reportOperation({id:activityId,status:"failed",stage:"Failed",error:e.message});
@@ -5054,6 +5381,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
     // LIFECYCLE
     // ═══════════════════════════════════════════════════════════════════════
     onMounted(async () => {
+      // The media service starts after the window does: asked again once it has had time to come up.
+      refreshPaintModel().then(known => { if (!known) setTimeout(refreshPaintModel, 15000); });
       await refreshRemoteInference();
       // Load object inferences from shared store
       await loadObjectInferences();
@@ -5259,6 +5588,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       pendingDelete,
       dismissDeleteToast,
       confirmDeleteObject,
+      production, productionStage, productionSkipped, productionNote,
+      webExport, confirmPublish, copyWebLink, rebuild,
       actionsFor,
       handleAction,
       clearHistory,
@@ -5698,6 +6029,11 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 .viewer-wrapper.has-builder :deep(.perf-stats),
 .viewer-wrapper.has-builder :deep(.controls-hint) {
   display: none;
+}
+
+/* The inspector lies over the right of the picture: full screen stands beside it, and under it where it covers everything. */
+.viewer-container:has(.level-editor.is-inspecting) .viewer-wrapper :deep(.viewer-fullscreen) {
+  right: min(calc(min(480px, 100% - 24px) + 28px), calc(100% - 52px));
 }
 
 .build-levels,
@@ -7020,6 +7356,14 @@ div.question {
   color: var(--bz-danger);
 }
 
+/* Publishing says more than "delete?": the sentence wraps, and the icon is not a warning. */
+.bz-3d-publish-toast { max-width: min(520px, calc(100vw - 32px)); flex-wrap: wrap; }
+.bz-3d-publish-toast .material-symbols-outlined { color: var(--bz-accent); }
+.bz-3d-publish-toast .bz-image-delete-toast__body { flex: 1 1 260px; white-space: normal; line-height: 1.4; }
+.bz-3d-web-export { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2); overflow-wrap: anywhere; }
+.bz-3d-web-export a { color: var(--bz-accent); }
+.three-progress-card__skip { margin-left: auto; margin-right: var(--bz-space-3); min-height: 28px; padding: 0 var(--bz-space-3); }
+
 .bz-image-delete-toast__body {
   min-width: 0;
   color: var(--bz-fg-mid);
@@ -7216,6 +7560,13 @@ ol.chat .history-item:not(:first-child) hr {
 
 .history-item > .question {
   width: 100%;
+}
+
+/* A 3D result has more actions than fit on one line of its card. They wrap, so none is left behind a sideways scroll. */
+.history-item :deep(.bz-gen-actions) {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 6px;
 }
 
 @keyframes fadeInUp {

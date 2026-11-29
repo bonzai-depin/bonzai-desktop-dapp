@@ -435,7 +435,27 @@ export const loadAudioInferences = async () => {
  * @param {InferenceMetadata & {mode?: string}} [metadata] - Generation metadata
  * @returns {Promise<InferenceRecord>}
  */
-export const addObjectInference = async (prompt, code, metadata = {}) => {
+export const addObjectInference = (prompt, code, metadata = {}) => storeObjectInference(prompt, code, metadata);
+
+/**
+ * Stores a 3D result in the place of an earlier one: generating again from a
+ * history entry replaces that entry instead of piling a second one on top. The
+ * new result is a record of its own (new id, time and provenance). An entry
+ * that was tokenized is never replaced, because its token points at it; the
+ * new result is then added, as it is when the earlier one is gone.
+ * @param {string} replacedId - UUID of the record to replace
+ * @returns {Promise<InferenceRecord & {replaced: boolean}>}
+ */
+export const replaceObjectInference = (replacedId, prompt, code, metadata = {}) => storeObjectInference(prompt, code, metadata, replacedId);
+
+const storeObjectInference = async (prompt, code, metadata = {}, replacedId = '') => {
+  // Puts the record where the replaced one was, or at the end.
+  const place = (record) => {
+    const index = replacedId ? state.objectInferences.findIndex((item) => item?.id === replacedId && !item.nft) : -1;
+    if (index < 0) { state.objectInferences = [...state.objectInferences, record]; state.totalInferences++; }
+    else state.objectInferences = state.objectInferences.map((item, i) => (i === index ? record : item));
+    return index >= 0;
+  };
   const hardware = await getHardwareSpecs();
   let record = createInferenceRecord('object', {
     prompt: String(prompt || ''),
@@ -472,12 +492,11 @@ export const addObjectInference = async (prompt, code, metadata = {}) => {
   try {
     // Metadata can contain Vue reactive plans. Persist the JSON data, not proxies.
     const safeRecord = JSON.parse(JSON.stringify(record));
-    state.objectInferences = [...state.objectInferences, safeRecord];
-    state.totalInferences++;
+    const replaced = place(safeRecord);
     _mergedVersion++;
     const persisted = await persist(STORE_KEYS.objectInferences);
     await enrichUserMemory(safeRecord);
-    return { ...safeRecord, persisted };
+    return { ...safeRecord, persisted, replaced };
   } catch (e) {
     console.error('[InferenceStore] Failed to serialize record:', e);
     const minimalRecord = {
@@ -495,13 +514,36 @@ export const addObjectInference = async (prompt, code, metadata = {}) => {
       screenshots: [],
       thumbnail: metadata.thumbnail ? String(metadata.thumbnail) : undefined,
     };
-    state.objectInferences = [...state.objectInferences, minimalRecord];
-    state.totalInferences++;
+    const replaced = place(minimalRecord);
     _mergedVersion++;
     const persisted = await persist(STORE_KEYS.objectInferences);
     await enrichUserMemory(minimalRecord);
-    return { ...minimalRecord, persisted };
+    return { ...minimalRecord, persisted, replaced };
   }
+};
+
+/**
+ * Replaces the pictures kept with a stored 3D result after it was built again:
+ * the preview on its card and the views saved beside it. The result itself,
+ * its prompt, code, provenance and any token, is left exactly as it was.
+ * @param {string} id - UUID of the 3D record
+ * @param {{thumbnail: string, screenshots?: Array}} pictures
+ * @returns {Promise<InferenceRecord|null>} The updated record, or null if there is none or no picture
+ */
+export const updateObjectPreview = async (id, { thumbnail, screenshots } = {}) => {
+  const index = state.objectInferences.findIndex((item) => item?.id === id);
+  if (index < 0 || !thumbnail) return null;
+  // Plain data in, plain data out: views can arrive as Vue proxies.
+  const next = {
+    ...JSON.parse(JSON.stringify(state.objectInferences[index])),
+    thumbnail: String(thumbnail),
+    screenshots: Array.isArray(screenshots) ? JSON.parse(JSON.stringify(screenshots)) : [],
+    previewedAt: Date.now(),
+  };
+  state.objectInferences = state.objectInferences.map((item, i) => (i === index ? next : item));
+  _mergedVersion++;
+  const persisted = await persist(STORE_KEYS.objectInferences);
+  return { ...next, persisted };
 };
 
 export const loadObjectInferences = async () => {
@@ -765,6 +807,8 @@ export const inferenceStore = {
 
   // 3D Object
   addObjectInference,
+  replaceObjectInference,
+  updateObjectPreview,
   loadObjectInferences,
   removeObjectInference,
   clearObjectInferences,

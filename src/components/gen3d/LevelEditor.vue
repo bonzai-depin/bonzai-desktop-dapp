@@ -1,5 +1,5 @@
 <template>
-  <section class="level-editor" :aria-label="$t('levelEditor.title')">
+  <section class="level-editor" :class="{ 'is-inspecting': panelOpen }" :aria-label="$t('levelEditor.title')">
     <header class="level-editor__bar">
       <div class="level-editor__tools" role="group" :aria-label="$t('levelEditor.title')">
         <button v-for="tool in tools" :key="tool.id" type="button" class="bz-btn bz-btn--ghost" :aria-pressed="mode===tool.id" :disabled="busy" @click="setMode(tool.id)">

@@ -20,4 +20,36 @@ fr.template_collect='Collecter et s’échapper';fr.template_hunt='Nettoyer la z
 fr.instantLevelReady='Niveau créé en {seconds} s. Ouvrez « Modifier le niveau » pour le changer.';fr.instantGameReady='Jouable en {seconds} s. Choisissez « Back to Build » pour changer le niveau ou ses règles.';
 en.addPieces='Add game pieces';
 fr.addPieces='Ajouter des pièces de jeu';
+Object.assign(en, { production: 'Production', detailObjects: 'Detail objects', detailObjectsHint: 'Build each thing standing in a level again on its own, at the detail of a single object. Adds a generation per thing.',
+  paintTextures: 'Paint textures', paintTexturesHint: 'Paint signs, pictures and custom surfaces with the Turbo image model on this device.',
+  gameSound: 'Sound', gameSoundHint: 'Sound effects and music in games, with a soundtrack from the music model on this device.',
+  skipStage: 'Skip',
+  musicUnavailable: 'A generated soundtrack needs the music model. Install it in Audio to use it; composed music plays instead.',
+  retryHint: 'Generate again from the same prompt and replace this result', retryKeepHint: 'Generate again from the same prompt. This result is tokenized, so it is kept and the new one is added',
+  rebuild: 'Rebuild', rebuildHint: 'Build this result again with the current engine and update its preview', rebuildingShort: 'Rebuilding…', rebuilding: 'Rebuilding the scene with the current engine…',
+  rebuilt: 'Rebuilt with the current engine. The preview is updated.', rebuildFailed: 'Could not rebuild this result: {reason}', rebuildNoPicture: 'no picture could be taken of the scene', rebuildGone: 'the result is no longer in the history', rebuildInterrupted: 'another scene was opened before its picture was taken',
+  exportWeb: 'Web', exportWebHint: 'Save as one web page (.html) that plays in any browser', exportPreparing: 'Preparing the web page…',
+  exportDone: 'Saved {name} ({size} MB). It plays from a file or any static host.', exportFailed: 'Web export failed: {reason}',
+  publish: 'Publish', publishHint: 'Publish to IPFS and get a link to play', publishSetup: 'Set up IPFS storage in Ownership → Web3 Guide → Decentralized Storage to publish.',
+  publishConfirm: 'Publish “{title}” ({size} MB) to IPFS? Anyone with the link can play it, and a published page cannot be taken back.',
+  publishing: 'Publishing…', published: '“{title}” is published. It can take a minute to appear:', publishFailed: 'Publishing failed: {reason}', copyLink: 'Copy link', linkCopied: 'Copied', fullScreen: 'Full screen', exitFullScreen: 'Exit full screen',
+  exploreClick: 'Click the scene to look around · W A S D to walk · Shift to run · Space to jump · C to crouch',
+  exploreLocked: 'Mouse to look · W A S D to walk · Shift to run · Space to jump · C to crouch · Esc frees the mouse',
+  exploreFlying: 'No ground to walk on here, so you fly · W A S D to move · Q / E down / up · Shift faster' });
+Object.assign(fr, { production: 'Production', detailObjects: 'Détailler les objets', detailObjectsHint: 'Reconstruit chaque élément du niveau séparément, avec le détail d’un objet seul. Ajoute une génération par élément.',
+  paintTextures: 'Peindre les textures', paintTexturesHint: 'Peint enseignes, images et surfaces sur mesure avec le modèle d’image Turbo de cet appareil.',
+  gameSound: 'Son', gameSoundHint: 'Effets sonores et musique dans les jeux, avec une bande-son du modèle musical de cet appareil.',
+  skipStage: 'Passer',
+  musicUnavailable: 'Une bande-son générée nécessite le modèle musical. Installez-le dans Audio ; une musique composée est jouée à la place.',
+  retryHint: 'Générer à nouveau avec la même demande et remplacer ce résultat', retryKeepHint: 'Générer à nouveau avec la même demande. Ce résultat est tokenisé : il est conservé et le nouveau est ajouté',
+  rebuild: 'Reconstruire', rebuildHint: 'Reconstruire ce résultat avec le moteur actuel et mettre à jour son aperçu', rebuildingShort: 'Reconstruction…', rebuilding: 'Reconstruction de la scène avec le moteur actuel…',
+  rebuilt: 'Reconstruit avec le moteur actuel. L’aperçu est à jour.', rebuildFailed: 'Impossible de reconstruire ce résultat : {reason}', rebuildNoPicture: 'aucune image de la scène n’a pu être prise', rebuildGone: 'le résultat n’est plus dans l’historique', rebuildInterrupted: 'une autre scène a été ouverte avant la prise de vue',
+  exportWeb: 'Web', exportWebHint: 'Enregistrer en une page web (.html) jouable dans tout navigateur', exportPreparing: 'Préparation de la page web…',
+  exportDone: '{name} enregistré ({size} Mo). Jouable depuis un fichier ou tout hébergement statique.', exportFailed: 'Échec de l’export web : {reason}',
+  publish: 'Publier', publishHint: 'Publier sur IPFS et obtenir un lien pour jouer', publishSetup: 'Configurez le stockage IPFS dans Ownership → Web3 Guide → Decentralized Storage pour publier.',
+  publishConfirm: 'Publier « {title} » ({size} Mo) sur IPFS ? Toute personne ayant le lien pourra y jouer, et une page publiée ne peut pas être retirée.',
+  publishing: 'Publication…', published: '« {title} » est publié. L’affichage peut prendre une minute :', publishFailed: 'Échec de la publication : {reason}', copyLink: 'Copier le lien', linkCopied: 'Copié' , fullScreen: 'Plein écran', exitFullScreen: 'Quitter le plein écran',
+  exploreClick: 'Cliquez dans la scène pour regarder autour · Z Q S D pour marcher · Maj pour courir · Espace pour sauter · C pour s’accroupir',
+  exploreLocked: 'Souris pour regarder · Z Q S D pour marcher · Maj pour courir · Espace pour sauter · C pour s’accroupir · Échap libère la souris',
+  exploreFlying: 'Pas de sol où marcher ici : vous volez · Z Q S D pour avancer · A / E pour descendre / monter · Maj pour aller plus vite' });
 export const levelEditorMessages={en:{levelEditor:en},fr:{levelEditor:fr}};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { buildScenePrompt, buildSceneRevision, buildSceneRepair, selectThreeReferences, applySceneEdits } from '../src/components/gen3d/generationContract.js';
+import { buildScenePrompt, buildSceneRevision, buildSceneRepair, selectThreeReferences, applySceneEdits, sceneContract, subjectTechniqueGuide } from '../src/components/gen3d/generationContract.js';
 const files = Object.fromEntries(readdirSync('src/skills/threejs').filter(n => n.startsWith('threejs-')).map(n => [`${n}/CHEATSHEET.md`, readFileSync(`src/skills/threejs/${n}/CHEATSHEET.md`, 'utf8')]));
 test('construction retains user intent when the planner omits a constraint', () => {
   const prompt = buildScenePrompt({ brief: 'A limestone fountain, no gold and exactly two tiers.', plan: 'Three tiers with gold.', references: selectThreeReferences('fountain water stone', files) });
@@ -82,4 +82,53 @@ test('runtime repairs retain physical construction rules with bounded prefill',(
  assert.match(prompt,/THREE.Vector2/);assert.match(prompt,/Do not replace a failed detailed part/);
  assert.ok(prompt.length<8500,'a local repair must not repeat the full generation guide');
  assert.match(buildSceneRepair({mode:'game',code:'game.start()',error:'missing player'}),/required objectives.*start.*restart/);
+});
+
+test('a scene with rocks is told to ask the engine for boulders, and stone that was built is not', () => {
+  // The island whose rocks came out as grey cubes: a model had nothing better to reach for.
+  for (const brief of ['A small tropical island with a wooden dock', 'boulders on a hillside', 'A rocky canyon', 'Une plage avec des rochers', 'a mountain pass']) {
+    const guide = subjectTechniqueGuide(brief);
+    assert.match(guide, /H\.rocks\(placements, \{size, color\}\)/, brief);
+    assert.match(guide, /Never stand a box, sphere or icosahedron in for a rock/, brief);
+  }
+  for (const brief of ['A stone bridge', 'A wooden chair', 'A rocket on its launch pad', 'A brass telescope']) assert.doesNotMatch(subjectTechniqueGuide(brief), /H\.rocks/, brief);
+  // Levels and games carry it whatever the brief says, and a repair must not put the cubes back.
+  for (const mode of ['level', 'game']) assert.match(sceneContract(mode), /- Rocks: root\.add\(H\.rocks\(/, mode);
+  assert.doesNotMatch(sceneContract('object'), /- Rocks:/);
+  for (const mode of ['object', 'level', 'game']) assert.match(buildSceneRepair({ mode, code: 'bad()', error: 'x is not defined' }), /H\.rocks\(\[\[x, groundY, z, size\]/, mode);
+});
+
+test('a scene with trees or open water is told to ask the engine for them, in every kind of generation', () => {
+  // The island that came out as a blue square under green balls: neither word reached the water or the tree guidance.
+  const island = subjectTechniqueGuide('A small tropical island with a wooden dock');
+  assert.match(island, /oceanWater\(geometry/); assert.match(island, /H\.trees\(/);
+  assert.match(island, /carries water that surrounds a level on to the horizon/);
+  assert.match(island, /Never build a tree from a sphere, cone or icosahedron on a cylinder/);
+  for (const brief of ['Une plage au bord de la mer', 'pirate cove', 'a pond in a park', 'A pine forest clearing', 'castle with a moat']) assert.match(subjectTechniqueGuide(brief), /oceanWater\(geometry|H\.trees/, brief);
+  for (const brief of ['A wooden chair', 'A brass telescope', 'A spine-covered monster']) assert.doesNotMatch(subjectTechniqueGuide(brief), /H\.trees|oceanWater/, brief);
+  // Levels and games carry the rule whatever the brief says: a model adds a tree or a pond to any outdoor scene unasked.
+  for (const mode of ['level', 'game']) {
+    const contract = sceneContract(mode);
+    assert.match(contract, /H\.trees\('broadleaf' \| 'pine' \| 'palm'/, mode);
+    assert.match(contract, /FLUID\.oceanWater/, mode);
+    assert.match(contract, /MAT\.scanned/, mode);
+    assert.match(contract, /drawn style/i, `${mode}: a low-poly brief is told how to keep its look`);
+    assert.match(contract, /Only when the brief itself asks for a drawn style/, `${mode}: and that calling its own work low-poly keeps nothing back`);
+    // Nobody asks for a square island: a model reaches for a box, and has to be told that land and water have outlines.
+    assert.match(contract, /nothing natural is a perfect square or rectangle/i, mode);
+    assert.match(contract, /only when the brief asks for a square one/i, `${mode}: a square that was asked for is still built`);
+    assert.match(contract, /Water is level/, `${mode}: a tilted sheet is not a river`);
+  }
+  // An object does not pay for a paragraph about forests.
+  assert.ok(sceneContract('level').length > sceneContract('object').length + 1500);
+  assert.doesNotMatch(sceneContract('object'), /Open water \(sea, lake/);
+  // A repair must not put the balls back.
+  assert.match(buildSceneRepair({ mode: 'level', code: 'bad()', error: 'x is not defined' }), /H\.trees\(kind, placements/);
+  assert.match(buildScenePrompt({ mode: 'level', brief: 'A small island' }), /H\.trees/);
+});
+
+test('the packaged recipes plant grown trees instead of teaching a ball on a stick', () => {
+  const organic = readFileSync('src/skills/threejs/recipes/organic.md', 'utf8');
+  assert.match(organic, /H\.trees\(kind/);
+  assert.doesNotMatch(organic, /foliage[^\n]*(Icosahedron|SphereGeometry)|(Icosahedron|SphereGeometry)[^\n]*foliage/i);
 });

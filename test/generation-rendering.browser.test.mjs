@@ -161,11 +161,12 @@ test('the same renderer supports organic, mechanical, architectural, soft and sh
     const studio=await page.evaluate(async()=>{
       const v=window.viewer, light=v._lights.main, environment=v.scene.environment;
       light.color.setHex(0xff3300);light.intensity=9;
-      const original=v.composer.render;let observed;
+      // Whichever finishes the frame: the composer under GLSL, the node pipeline under WebGPU.
+      const frame=v._gpuPost??v.composer, original=frame.render;let observed;
       const stage=v._presentationStage, floor=stage?.getObjectByName('BonzAI_LookdevFloor'), mirror=stage?.getObjectByName('BonzAI_FloorMirror');
-      v.composer.render=()=>{observed={color:light.color.getHex(),intensity:light.intensity,neutral:v.scene.environment===v._studioEnvironment,
+      frame.render=()=>{observed={color:light.color.getHex(),intensity:light.intensity,neutral:v.scene.environment===v._studioEnvironment,
         backdrop:!!v.scene.background?.isTexture,floor:!!floor?.visible,mirror:!!mirror?.visible,behind:v._lights.rim.intensity>v._lights.fill.intensity};};
-      try{v._renderScene();}finally{v.composer.render=original;}
+      try{v._renderScene();}finally{frame.render=original;}
       const restored=light.color.getHex()===0xff3300&&light.intensity===9&&v.scene.environment===environment;
       // The object is metered once under the studio's own lights, and the frame it is shown in is left as it was.
       const metered={reading:v._studioMeter,exposure:v._studioExposure,target:v.renderer.getRenderTarget()};

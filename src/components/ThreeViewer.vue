@@ -26,8 +26,12 @@
       </div>
       <label v-if="navigationMode === 'fly'">Speed<input type="range" min="1" max="50" step="1" v-model.number="navigationSpeed" @input="_levelNavigation?.setSpeed(navigationSpeed)" /><span>{{ navigationSpeed }} m/s</span></label>
     </div>
+    <div v-if="isLevelScene && navigationMode === 'fly' && navigationLocked" class="level-reticle" aria-hidden="true"></div>
+    <button v-if="!hideUI && canFullScreen" type="button" class="viewer-fullscreen" :aria-pressed="isFullScreen" :aria-label="fullScreenLabel" :title="fullScreenLabel" @pointerdown.stop @click.stop="toggleFullScreen">
+      <span class="material-symbols-outlined" aria-hidden="true">{{ isFullScreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
+    </button>
     <div v-if="!hideUI" class="controls-hint">
-      <span v-if="isLevelScene && navigationMode === 'fly'">Click scene · WASD / arrows to move · Drag to look · Q / E down / up · Shift faster</span>
+      <span v-if="isLevelScene && navigationMode === 'fly'">{{ exploreHint }}</span>
       <span v-else>Drag to orbit · Scroll to zoom · Right-drag to pan</span>
     </div>
   </div>
@@ -36,6 +40,7 @@
 <script>
 import { parse } from "acorn";
 import { createLevelNavigation } from "./gen3d/levelNavigation.js";
+import { createWalkSurface } from "./gen3d/walkSurface.js";
 import { assemble } from './gen3d/parametricAssembly.js';
 import { worldHelpers } from './gen3d/worldKit.js';
 import { buildActor } from './gen3d/actorKit.js';
@@ -48,12 +53,34 @@ import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, le
 import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
+import { finishOptics } from './gen3d/optics.js';
+import { createVoxels, mergeBlocks, watchBlocks } from './gen3d/voxels.js';
+import { createShade, shadeBox, shadeCasters, shadeWaters } from './gen3d/shade.js';
+// For what the ground gives back to a shaded place: how bright the environment is, taken as a whole, for each unit of
+// its intensity, and the share of the light lost that comes back.
+const SHADE_SKY = .5, SHADE_BOUNCE = .28;
 import { fitScanTexels } from './gen3d/texelDensity.js';
 import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANELS, studioBackdrop, studioStage, disposeStage, studioExposure, meterLuminance, steadyStage } from './gen3d/studio.js';
-import { WaterPass } from './gen3d/water.js';
+import { WaterPass, waterSwell } from './gen3d/water.js';
+import { treePlanter } from './gen3d/vegetation.js';
+import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
+import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater } from './gen3d/sceneUpgrade.js';
+import { rockMaker } from './gen3d/rocks.js';
+import { layPaths, scatterCover, findPathStrips, varyGround } from './gen3d/groundCover.js';
+import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain.js';
+import { layRoads } from './gen3d/roads.js';
+import { architect, dressOpenings, trimRoofs } from './gen3d/architecture.js';
+import { attachSetPieces, findSetPieces, levelPalette, stampAddresses } from './gen3d/setPieces.js';
+import { createPaintings } from './gen3d/paintedSurfaces.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
+// The second renderer: nodes on WebGPU for every scene that nothing but nodes can draw (gen3d/gpu.js).
+import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } from "three/webgpu";
+import { chooseBackend, gpuAvailable, gpuFailed, gpuFailure, maxAnisotropy, registerPairs, sceneNeedsWebGL, sourceNeedsWebGL } from './gen3d/gpu.js';
+import { spritePoints } from './gen3d/pointSprites.js';
+import { createGpuPost } from './gen3d/gpuPost.js';
+import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
 import * as CANNON from "cannon-es";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -390,17 +417,28 @@ export default {
     initialTimeOfDay: { type: String, default: "day" },
     initialWeather: { type: String, default: "sunny" },
     inferencePending: { type: Boolean, default: false },
+    // Which renderer draws: 'auto' gives a scene to nodes on WebGPU when nodes can draw all of it, 'webgl' never does.
+    // Which renderer draws: 'webgl' (GLSL), 'auto' (nodes on WebGPU for every scene they can draw), 'webgpu' (nodes, for checking).
+    graphics: { type: String, default: "auto" },
   },
   data() {
     return {
       isGenerating: false,
       isReady: false,
       isLevelScene: false,
+      isFullScreen: false,
+      canFullScreen: typeof document !== 'undefined' && !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled),
       navigationMode: "orbit",
       navigationSpeed: 8,
+      // Exploring: whether the mouse is held for looking around, and whether there is ground to walk on.
+      navigationLocked: false,
+      navigationWalking: false,
       currentTimeOfDay: this.initialTimeOfDay || "day",
       currentWeather: this.initialWeather || "sunny",
       lightIntensity: 1.0,
+      // The renderer in use: 'webgl' (GLSL) or 'webgpu' (nodes), and why the scene shown is on the first when it is.
+      backend: "webgl",
+      backendWhy: [],
       _envMap: null,
       _baseEnvMap: null,
       physics: { world: null, bodies: [], objects: [], constraints: [] },
@@ -416,6 +454,48 @@ export default {
     return { scene, camera, renderer, composer, controls, clock };
   },
   created() {
+    this._initState();
+  },
+  async mounted() {
+    await this.$nextTick();
+    await this.initThree();
+    this._listen();
+  },
+  beforeUnmount() {
+    this.cleanup();
+    this._paintings?.dispose(); this._paintings = null;
+    this._shade?.dispose(); this._shade = null;
+  },
+  computed: {
+    // The viewer is also mounted on its own, outside the app's translations.
+    fullScreenLabel() {
+      const key = this.isFullScreen ? 'levelEditor.exitFullScreen' : 'levelEditor.fullScreen';
+      return typeof this.$t === 'function' ? this.$t(key) : this.isFullScreen ? 'Exit full screen' : 'Full screen';
+    },
+    // What the keys and the mouse do while exploring: on foot, with the mouse held or not, or flying where nothing can be stood on.
+    exploreHint() {
+      const key = !this.navigationWalking ? 'exploreFlying' : this.navigationLocked ? 'exploreLocked' : 'exploreClick';
+      if (typeof this.$t === 'function') return this.$t(`levelEditor.${key}`);
+      return { exploreClick: 'Click the scene to look around · W A S D to walk · Shift to run · Space to jump · C to crouch',
+        exploreLocked: 'Mouse to look · W A S D to walk · Shift to run · Space to jump · C to crouch · Esc frees the mouse',
+        exploreFlying: 'No ground to walk on here, so you fly · W A S D to move · Q / E down / up · Shift faster' }[key];
+    },
+  },
+  watch: {
+    presentation() {
+      if (this._lightingMetrics) this._retargetLookdevRig(this._lightingMetrics);
+    },
+    initialTimeOfDay(mode) {
+      if (mode && mode !== this.currentTimeOfDay) this.setTimeOfDay(mode);
+    },
+    initialWeather(mode) {
+      if (mode && mode !== this.currentWeather) this.setWeather(mode);
+    },
+  },
+  methods: {
+    // Everything the viewer keeps between frames, as it stands before there is a scene. Run when the viewer is made,
+    // and again when it changes renderer: nothing made for one renderer is carried over to the other.
+    _initState() {
     this._animationId = null;
     this._updateCallbacks = [];
     this._activeEngine = null;
@@ -642,30 +722,45 @@ export default {
                      direction: { x: 0.01, y: 0, z: 0.01 } },
       },
     };
-  },
-  async mounted() {
-    await this.$nextTick();
-    await this.initThree();
-    window.addEventListener("resize", this.onWindowResize);
-  },
-  beforeUnmount() {
-    this.cleanup();
-  },
-  watch: {
-    presentation() {
-      if (this._lightingMetrics) this._retargetLookdevRig(this._lightingMetrics);
     },
-    initialTimeOfDay(mode) {
-      if (mode && mode !== this.currentTimeOfDay) this.setTimeOfDay(mode);
+    _listen() {
+      window.addEventListener("resize", this.onWindowResize);
+      for (const event of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(event, this.syncFullScreen);
     },
-    initialWeather(mode) {
-      if (mode && mode !== this.currentWeather) this.setWeather(mode);
+    // Changes renderer. A canvas belongs to the renderer that first drew on it and nothing one renderer holds on the
+    // graphics card can be read by the other, so the viewer is made again from nothing: only what was asked of it
+    // from outside is carried over (the time of day and weather, the quality, the brief, the paintings).
+    async _useBackend(wanted) {
+      if (wanted === 'webgpu' && !(await gpuAvailable())) wanted = 'webgl';
+      if (!this.renderer || this.backend === wanted) return this.backend;
+      const quality = this._renderQuality;
+      this.isReady = false;
+      this.cleanup();
+      const made = this.$.ctx, methods = this.$options.methods || {}, kept = ['_paintings', '_sceneBrief', '_shade'];
+      for (const key of Object.keys(made)) if (key.length > 1 && key[0] === '_' && typeof methods[key] !== 'function' && !kept.includes(key)) delete made[key];
+      this._envMap = this._baseEnvMap = null;
+      this.composer = null;
+      this._initState();
+      this._backendWanted = wanted;
+      this._qualityWanted = quality;
+      await this.initThree();
+      this._listen();
+      return this.backend;
     },
-  },
-  methods: {
+    // What prefilters an environment for the renderer in use.
+    _pmrem() {
+      if (this.backend !== 'webgpu') return new PMREMGenerator(this.renderer);
+      const pmrem = new NodePMREMGenerator(this.renderer);
+      // It compiles on first use; the calls that warm the GLSL one up have nothing to do here.
+      pmrem.compileCubemapShader = pmrem.compileEquirectangularShader = () => {};
+      return pmrem;
+    },
+    _maxAnisotropy() {
+      return maxAnisotropy(this.renderer);
+    },
     // `draw` replaces the normal frame; the light meter uses it to look at the object under the studio's own lights.
     _renderScene(draw = null) {
-      const render = draw || (() => this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera));
+      const render = draw || (() => this._gpuPost ? this._gpuPost.render() : this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera));
       const studio = (!!draw || this.presentation === 'studio') && !this._activeEngine?.GAME?.active;
       // The studio floor and its mirror image belong to the studio; outdoors the object stands on the ground that is there.
       this._presentationStage?.studioOnly?.forEach(node => { node.visible = studio; });
@@ -720,27 +815,35 @@ export default {
     _meterStudio() {
       this._studioExposure = null;
       if (!this.renderer || !this.scene || !this._presentationStage) return;
-      const size = 48, renderer = this.renderer, stage = this._presentationStage;
-      const target = new THREE.WebGLRenderTarget(size, size), pixels = new Uint8Array(size * size * 4);
+      // The node renderer hands pixels back later, and in rows padded to 256 bytes: 64 pixels of four bytes fill a row exactly.
+      const nodes = this.backend === 'webgpu', size = nodes ? 64 : 48, renderer = this.renderer, stage = this._presentationStage;
+      const target = nodes ? new RenderTarget(size, size) : new THREE.WebGLRenderTarget(size, size), pixels = new Uint8Array(size * size * 4);
       const previous = renderer.getRenderTarget(), colour = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha(), shown = stage.visible;
+      const metered = read => {
+        this._studioMeter = meterLuminance(read);
+        this._studioExposure = studioExposure(this._studioMeter);
+        // The exposure moves for the object; the floor and backdrop are held where they were.
+        steadyStage(stage, this._studioExposure / STUDIO_LOOK.exposure);
+      };
+      let waiting = null;
       try {
         this._renderScene(() => {
           stage.visible = false; this.scene.background = null;
           renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 0); renderer.clear();
           renderer.render(this.scene, this.camera);
-          renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+          if (!nodes) renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
         });
-        this._studioMeter = meterLuminance(pixels);
-        this._studioExposure = studioExposure(this._studioMeter);
-        // The exposure moves for the object; the floor and backdrop are held where they were.
-        steadyStage(stage, this._studioExposure / STUDIO_LOOK.exposure);
+        if (nodes) waiting = renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size).then(read => { if (this._presentationStage === stage) metered(read); })
+          .catch(error => console.warn('Studio metering skipped:', error?.message || error)).finally(() => target.dispose());
+        else metered(pixels);
       } catch (error) {
         console.warn('Studio metering skipped:', error?.message || error);
       } finally {
         stage.visible = shown;
         renderer.setRenderTarget(previous); renderer.setClearColor(colour, alpha);
-        target.dispose();
+        if (!waiting) target.dispose();
       }
+      return waiting;
     },
     screenToGroundPosition(clientX, clientY, groundY = 0) {
       const element = this.renderer?.domElement || this.$refs.threeContainer;
@@ -815,11 +918,26 @@ export default {
       camera.position.set(4, 3, 5);
       camera.lookAt(0, 0.8, 0);
       this.camera = markRaw(camera);
-      const renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        premultipliedAlpha: false,
-      });
+      // Nodes on WebGPU when a scene was given to them and this device has an adapter; GLSL on WebGL otherwise.
+      let nodes = this._backendWanted === 'webgpu' && await gpuAvailable(), renderer = null;
+      if (nodes) {
+        try {
+          renderer = registerPairs(new WebGPURenderer({ antialias: false, alpha: true }));
+          await renderer.init();
+          // Without a device three would draw the nodes through WebGL 2 instead: a path nothing here was checked on.
+          if (!renderer.backend?.isWebGPUBackend) throw new Error('no WebGPU device was given');
+          // A device that goes away later (a driver reset, a card unplugged) is not asked for again.
+          renderer.onDeviceLost = info => { if (info?.reason !== 'destroyed') gpuFailed(`the graphics device was lost (${info?.message || 'no reason given'})`); };
+        } catch (error) {
+          // An adapter was offered and the renderer still did not start on it: GLSL draws, here and from now on.
+          gpuFailed(error);
+          try { renderer?.dispose(); } catch { /* nothing was made */ }
+          renderer = null; nodes = false;
+          this.backendWhy = chooseBackend({ preference: this.graphics, available: false, failure: gpuFailure() }).why;
+        }
+      }
+      renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
+      this.backend = nodes ? 'webgpu' : 'webgl';
       renderer.setSize(width, height, true);
       // Full Retina — was previously capped at 1.5, which renders a
       // 2.0-DPR display at 75% native resolution and reads as soft /
@@ -836,12 +954,14 @@ export default {
       renderer.localClippingEnabled = true;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer = markRaw(renderer);
-      renderer.debug.checkShaderErrors = false;
+      if (!nodes) renderer.debug.checkShaderErrors = false;
+      // WebGPU draws a point as one pixel: every `Points` in the scene, now or later, is drawn as squares instead.
+      this._pointSprites = nodes ? spritePoints(this.scene) : null;
       while (el.firstChild && el.firstChild.tagName === "CANVAS") {
         el.removeChild(el.firstChild);
       }
       el.insertBefore(renderer.domElement, el.firstChild);
-      const pmremGen = new PMREMGenerator(renderer);
+      const pmremGen = this._pmrem();
       pmremGen.compileEquirectangularShader();
       this.renderer.setClearColor(0x0b1830, 1);
       try {
@@ -877,7 +997,8 @@ export default {
       controls.autoRotate = true;
       controls.autoRotateSpeed = 0.65;
       this.controls = markRaw(controls);
-      this._levelNavigation = createLevelNavigation({camera, element:renderer.domElement, orbit:controls});
+      this._levelNavigation = createLevelNavigation({camera, element:renderer.domElement, orbit:controls,
+        onState: state => { this.navigationLocked = state.locked; this.navigationWalking = state.walking; }});
       this.clock = markRaw(new THREE.Clock());
       this.setupSkySphere();
       this.setupCloudShell();
@@ -904,12 +1025,12 @@ export default {
       }
       this.initPhysicsWorld();
       this.setupDragControls();
-      this.applyEnvironmentPreset(this.initialTimeOfDay || this.currentTimeOfDay || "day");
-      this.applyWeatherPreset(this.initialWeather || this.currentWeather || "sunny", { immediate: true });
+      this.applyEnvironmentPreset(this.currentTimeOfDay || this.initialTimeOfDay || "day");
+      this.applyWeatherPreset(this.currentWeather || this.initialWeather || "sunny", { immediate: true });
       this._restoreViewerAtmosphere();
       // Apply the default render-quality preset ("high") — tunable by
       // the user via setRenderQuality("low"|"medium"|"high"|"ultra").
-      this.setRenderQuality("high");
+      this.setRenderQuality(this._qualityWanted || "high");
       this.startRenderLoop();
       this.isReady = true;
     },
@@ -3019,6 +3140,7 @@ export default {
         side: THREE.BackSide,
         depthWrite: true,
       });
+      skyNodes(skyMat);
       const skyMesh = new THREE.Mesh(skyGeo, skyMat);
       skyMesh.position.y = 200;
       skyMesh.renderOrder = -1000;
@@ -3093,6 +3215,7 @@ export default {
           }
         `,
       });
+      cloudNodes(mat);
       const geom = new THREE.SphereGeometry(900, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.renderOrder = -900;
@@ -3257,6 +3380,7 @@ export default {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      starNodes(mat);
       const stars = new THREE.Points(geo, mat);
       this.scene.add(stars);
       this._stars = stars;
@@ -3383,7 +3507,7 @@ export default {
       const tex = new THREE.CanvasTexture(texCanvas);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      tex.anisotropy = Math.min(8, this._maxAnisotropy());
       tex.repeat.set(18, 18);
       const groundMat = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
@@ -3420,6 +3544,7 @@ export default {
           + "roughnessFactor = mix(roughnessFactor, 0.95, uGroundSnow);"
         );
       };
+      groundNodes(groundMat, groundWeatherUniforms);
       const ground = new THREE.Mesh(groundGeo, groundMat);
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
@@ -3727,6 +3852,7 @@ export default {
       // Instanced line-quad rain/snow with in-shader camera-wrap +
       // rain↔snow length/speed morph. Single draw call, zero CPU.
       this._rainLines = new RainLines({ count: 6000, tileSize: 40 });
+      rainNodes(this._rainLines.material);
       // Apply the current quality tier (if set; defaults to "high").
       this._rainLines.setQuality(this._renderQuality || "high");
       this.scene.add(this._rainLines.mesh);
@@ -3801,6 +3927,17 @@ export default {
       };
     },
     setupPostProcessing() {
+      if (this.backend === 'webgpu') {
+        // The same steps as below, as nodes. The viewer keeps the names it has for the composer's passes.
+        const post = createGpuPost({ renderer: this.renderer, scene: this.scene, camera: this.camera }), passes = post.passes;
+        this._gpuPost = post;
+        this._n8aoPass = passes.ao; this._volumetricPass = passes.volumetric; this._bloomPass = passes.bloom; this._dofEffect = passes.dof;
+        this._grainPass = passes.grain; this._chromaPass = passes.chroma; this._gradePass = passes.grade; this._lensFlarePass = passes.flare;
+        this._underwaterPass = passes.underwater; this._dropletPass = passes.droplet; this._waterPass = passes.water;
+        this._toneMappingEffect = passes.toneMapping;
+        this._dofTargetProxy = new THREE.Object3D();
+        return;
+      }
       // pmndrs/postprocessing EffectComposer — merged-pass architecture.
       // multisampling: 0  — MSAA + N8AO triggers a GL depth/stencil
       //   blit-format mismatch on WebGL 2 (Depth/stencil buffer format
@@ -4259,7 +4396,7 @@ export default {
           const loader = new HDRLoader();
           const hdrTex = await loader.loadAsync(resolvedUrl);
           hdrTex.wrapS = hdrTex.wrapT = THREE.ClampToEdgeWrapping;
-          const pmrem = new PMREMGenerator(this.renderer);
+          const pmrem = this._pmrem();
           pmrem.compileEquirectangularShader();
           envMap = pmrem.fromEquirectangular(hdrTex).texture;
           hdrTex.dispose();
@@ -4288,7 +4425,7 @@ export default {
       // Render a minimal scene (colored gradient sphere or dome) into
       // a PMREM cubemap for cheap procedural IBL. Returns an envMap
       // texture suitable for scene.environment.
-      const pmrem = new PMREMGenerator(this.renderer);
+      const pmrem = this._pmrem();
       pmrem.compileCubemapShader();
       const envScene = new THREE.Scene();
       const geom = new THREE.SphereGeometry(5, 32, 16);
@@ -4306,6 +4443,7 @@ export default {
         vertexShader: `varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `varying vec3 v; uniform vec3 topCol; uniform vec3 botCol; void main(){ float t = v.y * 0.5 + 0.5; gl_FragColor = vec4(mix(botCol, topCol, t), 1.0); }`,
       });
+      gradientNodes(mat);
       envScene.add(new THREE.Mesh(geom, mat));
       if(preset === 'softbox') {
         // Large HDR emitters provide broad highlights plus dark intervals for
@@ -4381,16 +4519,21 @@ export default {
       if (!this._underwaterPass || !this._underwaterAuto) return;
       let planeY = this._waterPlaneY;
       if (planeY === undefined) {
+        // The lens is under water only where water lies over it: a river on a plateau does not flood the valley below,
+        // and nobody is under a stream for standing lower down the hill than its spring.
+        const eye = this.camera.position, box = this._underwaterBox ??= new THREE.Box3();
         let highest = -Infinity;
         this.scene.traverse((o) => {
-          if (o.userData?.isWaterPlane && o.visible) {
-            const wy = o.getWorldPosition(new THREE.Vector3()).y;
-            if (wy > highest) highest = wy;
-          }
+          if (!o.userData?.isWaterPlane || !o.visible || o.userData.flow || !o.geometry?.attributes?.position) return;
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+          if (eye.x < box.min.x || eye.x > box.max.x || eye.z < box.min.z || eye.z > box.max.z) return;
+          if (box.max.y > highest) highest = box.max.y;
         });
         if (highest !== -Infinity) planeY = highest;
       }
-      if (planeY === undefined) return;
+      // With no water over the lens the effect is off, and not left as it was where the camera last swam.
+      if (planeY === undefined) { this._underwaterPass.uniforms.get("uActive").value = 0; return; }
       const dy = this.camera.position.y - planeY;
       const t = 1.0 - Math.min(1.0, Math.max(0.0, (dy + 0.1) / 0.2));
       // A water surface drawn by the water pass fills the view with its own depth and light; the lens effect only adds its wobble.
@@ -5335,6 +5478,9 @@ export default {
         this._updateCloudShell(t);
         this._updateLevelHaze();
         this._applyRelief();
+        if (this._shadeDue && performance.now() >= this._shadeDue) this._measureShade();
+        // A merged build of blocks goes back to boxes when the scene has moved one of them (gen3d/voxels.js).
+        if (this._blockWatch && ++this._blockWatch.tick % 20 === 0 && this._blockWatch.check()) this.shadeChanged();
         this._updateLevelAir();
         if (this._waterPass) this._waterPass.viewCamera = this.camera;
         this._restoreViewerAtmosphere();
@@ -5358,7 +5504,10 @@ export default {
           }
         }
         if (this._levelNavigation?.enabled) this._levelNavigation.update(dt);
-        else if (this.controls?.enabled && !this._activeEngine?.GAME?.active) this.controls.update();
+        else if (this.controls?.enabled && !this._activeEngine?.GAME?.active) {
+          this.controls.update();
+          for (const sea of this._openSeas ?? []) if (sea.root.parent && this.camera.position.y < sea.level + sea.clear) this.camera.position.y = sea.level + sea.clear;
+        }
         // CSM must update its cascade frustums each frame so the shadow
         // maps stay aligned with the moving camera.
         if (this._csm) this._csm.update();
@@ -5412,6 +5561,53 @@ export default {
         this._lastFrameTime = 0;
       }
     },
+    // What the person asked for, kept beside the scene it produced. A build reads it to honour a drawn style
+    // (low-poly, voxel, toon) on every render of that scene: drafts, repairs, reopened history and exports.
+    /** What stands in the level on show that could be built on its own, and the scans the level is made of. */
+    /** The paintings the scene on show still wants: [{ key, kind, description, prompt, width, height, seed }]. */
+    pendingPaintings() {
+      return this.scene?.getObjectByName('GeneratedObject') ? this._paintings?.pending() ?? [] : [];
+    },
+    /** Lays one painting (anything a canvas can draw) over every surface of the scene that asked for it. */
+    applyPainting(key, image) {
+      const root = this.scene?.getObjectByName('GeneratedObject');
+      return root && this._paintings ? this._paintings.apply(root, key, image, this.renderer) : 0;
+    },
+    /** The track the game on show would like the music model to make, or null: { key, kind, mood, prompt, duration, bpm, seed }. */
+    pendingSoundtrack() {
+      return this._activeEngine?.GAME?.active?.audio?.wanted?.() ?? null;
+    },
+    /** Gives the game on show its track (the bytes of a WAV or MP3) and keeps it for when the game is rebuilt. */
+    async applySoundtrack(key, bytes) {
+      const { keepTrack } = await import('./gen3d/gameAudio.js');
+      keepTrack(key, bytes);
+      const audio = this._activeEngine?.GAME?.active?.audio;
+      return audio && !audio.muted && this._activeEngine.GAME.active.phase !== 'ready' ? audio.track(bytes).catch(() => false) : false;
+    },
+    /** Sound on or off for games, now and from now on. */
+    setGameSound(on) {
+      const audio = this._activeEngine?.GAME?.active?.audio;
+      if (audio) audio.setMuted(!on);
+      else { try { localStorage.setItem('bonzai-3d-game-sound', on ? 'on' : 'off'); } catch { /* private mode */ } }
+    },
+    /** What a web page of the scene on show must carry: its scan files, the keys of its paintings and of its soundtrack. */
+    describeExport() {
+      const root = this.scene?.getObjectByName('GeneratedObject');
+      if (!root || !this._activeEngine) return null;
+      return { title: this._activeEngine.GAME?.active?.spec?.title ?? null,
+        scans: this._activeEngine.MAT.scanFiles(), track: this._activeEngine.GAME?.active?.audio?.soundtrack?.key ?? null,
+        paintings: (root.userData?.generatedAssets ?? []).map(item => item.key).filter(key => this._paintings?.has(key)) };
+    },
+    describeSetPieces() {
+      const root = this.scene?.getObjectByName('GeneratedObject');
+      if (!root) return { candidates: [], palette: [], report: [], entry: null };
+      const entry = root.userData?.entry;
+      return { candidates: findSetPieces(root), palette: levelPalette(root), report: root.userData?.setPieces ?? [],
+        entry: entry && Number.isFinite(entry.x) && Number.isFinite(entry.z) ? { x: entry.x, z: entry.z } : null };
+    },
+    describeScene(brief) {
+      this._sceneBrief = String(brief ?? '');
+    },
     setTimeOfDay(mode) {
       if (this._presets[mode]) this.applyEnvironmentPreset(mode);
     },
@@ -5421,6 +5617,45 @@ export default {
     setLightIntensity(i) {
       this.lightIntensity = i;
       this._applyLightingBalance();
+    },
+    // Measures how much of the sky each place in the scene sees and has its surfaces take that (gen3d/shade.js).
+    // Called when a scene is built and again, a moment later, whenever something in it is moved by hand.
+    _measureShade(root = this.scene?.getObjectByName('GeneratedObject')) {
+      this._shadeDue = 0;
+      const shade = this._shade ||= markRaw(createShade()), kept = this._shadeFor;
+      if (!root || !kept || kept.off) { shade.clear(); return null; }
+      root.updateMatrixWorld(true);
+      // What a game moves about is no part of the place: it takes the shade and casts none.
+      const moving = new Set();
+      for (const actor of this._activeEngine?.GAME?.active?.actors?.values?.() ?? []) if (actor?.object) moving.add(actor.object);
+      const casters = shadeCasters(root, { skip: moving });
+      if (!casters.length) { shade.clear(); return null; }
+      const box = new THREE.Box3();
+      for (const [mesh] of casters) box.expandByObject(mesh);
+      // An object stands on the viewer's floor, which is not among what it built.
+      const floor = this._sceneObjects.get('ground'), stood = !kept.walked && (floor?.visible || this.presentation === 'studio');
+      // What lies under water keeps the light it had: water is lit by shaders of its own, bed and all.
+      const waters = shadeWaters(root);
+      const stats = shade.measure(casters, shadeBox(box, { object: !kept.walked }), kept.walked ? { waters } : { waters, whole: true, floor: stood ? (floor?.position.y ?? 0) : null });
+      shade.dress(root);
+      if (floor?.visible) shade.dress(floor);
+      this._shadeLight();
+      return stats;
+    },
+    // Something in the scene was moved: its shade is measured again once the hand has let go.
+    shadeChanged() { if (this._shadeFor && !this._shadeFor.off) this._shadeDue = performance.now() + 250; },
+    // How much of the measured shade is taken, and what the ground gives back where the sky does not reach.
+    _shadeLight() {
+      const shade = this._shade, L = this._lights;
+      if (!shade) return;
+      // A room is lit by its own lamps and by what its probe saw of them: only its corners are held back.
+      const amount = this._atmosphere?.interior ? .4 : .85;
+      const bounce = new THREE.Color(0x000000);
+      if (L?.hemi) bounce.copy(L.hemi.groundColor).lerp(L.hemi.color, .35).multiplyScalar(L.hemi.intensity);
+      if (L?.ambient) bounce.add(new THREE.Color().copy(L.ambient.color).multiplyScalar(L.ambient.intensity));
+      const sky = (this.scene?.environmentIntensity ?? 0) * SHADE_SKY;
+      if (L?.hemi) bounce.add(new THREE.Color().copy(L.hemi.groundColor).lerp(L.hemi.color, .35).multiplyScalar(sky * Math.PI));
+      shade.light({ amount, bounce: bounce.multiplyScalar(SHADE_BOUNCE / Math.PI) });
     },
     _applyLightingBalance() {
       const p = this._presets[this.currentTimeOfDay] || this._presets.day;
@@ -5436,6 +5671,7 @@ export default {
       if (L.bounce) L.bounce.intensity = .05 * this.lightIntensity;
       this.scene.environmentIntensity = this.currentTimeOfDay === 'night' ? .25 : .65;
       this.renderer.toneMappingExposure = (this.currentTimeOfDay === 'night' ? 1.05 : 1) * this.lightIntensity;
+      this._shadeLight();
     },
     // A level is lit by its sun, sky and own lamps, and read through haze.
     // The object lookdev fills would flatten it, so they are switched off.
@@ -5454,6 +5690,7 @@ export default {
       this.renderer.toneMappingExposure = balance.exposure;
       this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100);
       this._applyLevelAir();
+      this._shadeLight();
       if (this._levelProbeAt) this._probeDue = 3;
       if (this._hazeDensity <= 0) { this.scene.fog = null; return; }
       const color = hazeColor(p, a);
@@ -5530,7 +5767,7 @@ export default {
     _captureLevelProbe() {
       const a = this._atmosphere, at = this._levelProbeAt;
       if (!a || !at || !this.renderer || !this.scene) return;
-      const pmrem = new PMREMGenerator(this.renderer), hidden = [], pass = this._volumetricPass;
+      const pmrem = this._pmrem(), hidden = [], pass = this._volumetricPass;
       this.scene.traverse(node => { if (node.visible && (node.isPoints || node.isSprite || node.isLine || node.userData?.probeHidden)) { node.visible = false; hidden.push(node); } });
       try {
         if (this._envMap) this.scene.environment = this._envMap;
@@ -5604,7 +5841,18 @@ export default {
     setNavigationMode(mode) {
       if (!this.isLevelScene || this._activeEngine?.GAME?.active) return;
       this.navigationMode = mode;
-      this._levelNavigation?.setEnabled(mode === 'fly');
+      if (mode === 'fly') {
+        // Exploring is on foot: the level is read once for its ground, walls and water.
+        const root = this.scene?.getObjectByName('GeneratedObject');
+        if (root && this._walkSurface?.root !== root) this._walkSurface = { root, surface: createWalkSurface(root) };
+        this._levelNavigation?.setTerrain(root ? this._walkSurface.surface : null);
+        // From the overview a walk starts at the level's entry; from anywhere else, under what the view was centred on.
+        const overview = this._levelFrameTarget && this.controls.target.distanceTo(this._levelFrameTarget) < 1e-4;
+        this._levelNavigation?.setSpeed(this.navigationSpeed);
+        this._levelNavigation?.setEnabled(true, { start: overview ? this._levelProbeAt : null });
+        return;
+      }
+      this._levelNavigation?.setEnabled(false);
       this._levelNavigation?.setSpeed(this.navigationSpeed);
     },
     frameLevel() {
@@ -5622,19 +5870,32 @@ export default {
       this.controls.minDistance=.1;
       this.controls.autoRotate=false;
       this.controls.update();
-      this._levelNavigation?.setEnabled(this.navigationMode === 'fly');
+      // An overview is seen from the air: it ends a walk.
+      this.navigationMode='orbit';
+      this._levelFrameTarget=frame.target.clone();
     },
     _configureLevel(root, bounds) {
       this.isLevelScene=true;this._levelBounds=bounds.clone();
       this.navigationMode='orbit';
       const size=bounds.getSize(new THREE.Vector3());
-      this.navigationSpeed=Math.max(2,Math.min(30,Math.round(Math.max(size.x,size.z)/10)));
+      // A walking pace, a little brisker in a wide level. Shift runs.
+      this.navigationSpeed=Math.max(4,Math.min(8,Math.round(Math.max(size.x,size.z)/40)));
       this._levelNavigation?.setSpeed(this.navigationSpeed);
       this._lightingMetrics = { box: bounds.clone(), center: bounds.getCenter(new THREE.Vector3()), size, radius: size.length()/2 };
       this._retargetLookdevRig(this._lightingMetrics);
       this._applyLevelAtmosphere(root, bounds);
       this.frameLevel();
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=false;}
+    },
+    /** Shows the scene over the whole screen, or brings it back into the page. Esc leaves it too. */
+    toggleFullScreen() {
+      const element = this.$refs.threeContainer, shown = document.fullscreenElement ?? document.webkitFullscreenElement;
+      if (shown) return (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
+      const asked = (element?.requestFullscreen ?? element?.webkitRequestFullscreen)?.call(element);
+      asked?.catch?.(() => {});
+    },
+    syncFullScreen() {
+      this.isFullScreen = !!this.$refs.threeContainer && (document.fullscreenElement ?? document.webkitFullscreenElement) === this.$refs.threeContainer;
     },
     resetCamera() {
       if(this.isLevelScene) return this.frameLevel();
@@ -5735,7 +5996,9 @@ export default {
     },
     clear() {
       if (!this.scene) return;
-      this._levelNavigation?.setEnabled(false);this.isLevelScene=false;this.navigationMode='orbit';this._levelBounds=null;
+      this._levelNavigation?.setEnabled(false);this._levelNavigation?.setTerrain(null);this._walkSurface=null;this._levelFrameTarget=null;
+      this.isLevelScene=false;this.navigationMode='orbit';this._levelBounds=null;
+      this._shadeFor = null; this._shadeDue = 0; this._shade?.clear(); this._blockWatch = null;
       this._clearLevelAtmosphere();
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=key==='ground';}
       this._activeEngine?.GAME?.dispose?.();
@@ -5933,7 +6196,7 @@ export default {
         this._presentationStage = null;
       }
       // The mirror image costs a second draw of the object, so the two lower tiers go without.
-      const group = studioStage(metrics, { mirror: ['high', 'ultra'].includes(this._renderQuality), shadow: this._getContactShadowTexture(), resolution: this._renderQuality === 'ultra' ? 2048 : 1024 });
+      const group = studioStage(metrics, { mirror: ['high', 'ultra'].includes(this._renderQuality), nodes: this.backend === 'webgpu', shadow: this._getContactShadowTexture(), resolution: this._renderQuality === 'ultra' ? 2048 : 1024 });
       this.scene.add(group);
       this._presentationStage = group;
     },
@@ -5996,7 +6259,7 @@ export default {
     },
     autoEnhanceObject(obj, THREE) {
       const envMap = this._envMap;
-      prepareGeneratedSurfaces(obj, this.renderer.capabilities.getMaxAnisotropy());
+      prepareGeneratedSurfaces(obj, this._maxAnisotropy());
       this._reliefDirty = true;
 
       // ── Auto-scale: fit object within 1.5 unit max dimension ──
@@ -6047,6 +6310,10 @@ export default {
             // Use scene.environment for default IBL so Studio can supply neutral
             // illumination. Explicit authored material.envMap remains untouched.
             material.needsUpdate = true;
+            // Which faces go into a shadow map. The GLSL renderer draws the far side of a one-sided surface unless told
+            // otherwise, which keeps a lit face from shadowing itself; the node renderer draws the near side unless told.
+            // Saying it here has both draw the same faces.
+            if (material.shadowSide == null && material.side !== THREE.DoubleSide) material.shadowSide = material.side === THREE.BackSide ? THREE.FrontSide : THREE.BackSide;
           }
           // three-mesh-bvh: build an accelerated BVH for any geometry
           // with >500 triangles. Below that the overhead of building
@@ -6107,7 +6374,7 @@ export default {
     },
     async applyModuleCode(code, mode = "replace", options = {}) {
       this.isGenerating = true;
-      let generationStarted = false;
+      let generationStarted = false, handedOver = false;
       try {
         if (!code || typeof code !== "string")
           throw new Error("Code must be a non-empty string");
@@ -6135,6 +6402,13 @@ export default {
         // replace mode — clear wipes `_updateCallbacks`, which meant every
         // animation / physics tick the module just registered got deleted.
         // Now clear runs first so the new module's callbacks survive.
+        // Which renderer draws this scene: nodes where every shader in it has them, GLSL where the scene brings its own.
+        if (mode === "replace") {
+          const { GLSL_ONLY_HELPERS } = await import('./gen3d/engine.js');
+          const chosen = chooseBackend({ preference: options.graphics ?? this.graphics, available: await gpuAvailable(), failure: gpuFailure(), needs: sourceNeedsWebGL(fixedCode, GLSL_ONLY_HELPERS) });
+          this.backendWhy = chosen.why;
+          if (chosen.backend !== this.backend) await this._useBackend(chosen.backend);
+        }
         if (mode === "replace") this.clear();
         generationStarted = true;
 
@@ -6164,6 +6438,30 @@ export default {
           renderer: this.renderer,
         });
         this._activeEngine = _engine;
+        // Grown trees for any object, level or game: H.tree(kind, options) and H.trees(kind, placements, options).
+        const planter = treePlanter({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
+        helpers.tree = planter.tree; helpers.trees = planter.trees;
+        // Boulders with broken faces and photographed stone, for a model that wants a rock and not a grey box.
+        const mason = rockMaker({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
+        helpers.rock = mason.rock; helpers.rocks = mason.rocks;
+        // A world of blocks drawn as the faces it shows: H.voxels({size, palette}) gives set, fill, get and heightAt.
+        // What the scene sets is drawn when its code has run, and again whenever a block is changed afterwards.
+        const blockWorlds = [];
+        helpers.voxels = settings => { const world = createVoxels(settings); blockWorlds.push(world); return world; };
+        addUpdateCallback(() => { for (const world of blockWorlds) world.build(); });
+        // Made windows and doors for any wall: H.window({width, height}) and H.door({width, height}), wall behind at z = 0.
+        const joiner = architect({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
+        helpers.window = joiner.window; helpers.door = joiner.door;
+        // Objects of a level that were each built on their own: H.setPieces(root, [{title, targets, seed, build}]).
+        helpers.setPieces = (root, pieces) => attachSetPieces(root, pieces, { addUpdateCallback });
+        // Surfaces and pictures painted on demand: MAT.generated(description, options) and TEX.picture(description, options).
+        // Both return at once; the workspace has the image model paint what was asked for after the scene is shown.
+        this._paintings ??= createPaintings({ scanned: (id, scan) => this._activeEngine?.MAT.scanned(id, scan) });
+        const paintings = this._paintings;
+        paintings.begin();
+        _engine.MAT.generated = (description, wanted) => paintings.material(description, wanted);
+        _engine.TEX.picture = (description, wanted) => paintings.picture(description, wanted);
+        let objectInfo = null;
 
         const ctx = {
           sceneMath: seededLevelMath(sceneSourceSeed(fixedCode)),
@@ -6175,7 +6473,7 @@ export default {
           composer: this.composer,
           lights: this._lights,
           controls: this.controls,
-          setObjectInfo: (info) => console.log("Object info:", info),
+          setObjectInfo: (info) => { objectInfo = info; console.log("Object info:", info); },
           addUpdateCallback,
           removeUpdateCallback: (cb) => {
             const i = this._updateCallbacks.indexOf(cb);
@@ -6220,6 +6518,8 @@ export default {
         } finally { clearTimeout(generationTimer); }
         // (clear() already ran above — do NOT call it again here or the
         // update callbacks the generator just registered would be wiped.)
+        // A world of blocks is drawn now that every block is set, before the scene is measured.
+        for (const world of blockWorlds) world.build();
         if (result && result.isObject3D) {
           let visibleGeometryCount = 0;
           const generatedBounds = new THREE.Box3();
@@ -6252,18 +6552,95 @@ export default {
             throw new Error("Generated scene contains no visible geometry");
           }
           if(options.kind === 'level' || options.kind === 'scene') result.userData.worldScale=true;
+          // Groups the code left unnamed are addressed now, while the graph is still only what the code built.
+          stampAddresses(result);
           const construction = inspectScene(result);
           if (construction.errors.length) throw new Error(construction.errors.join("; "));
           if (options.kind === 'game') {
             const gameplay = inspectGameSession(_engine.GAME?.active, result);
             if (gameplay.errors.length) throw new Error(gameplay.errors.join('; '));
           }
-          // Props and characters only: a level's thousands of blocks keep their triangle budget.
-          if (!result.userData.worldScale && options.kind !== 'game') {
-            softenBoxEdges(result);
-            // Scanned surfaces at their real size, with grain along each part. Levels map their own modules by the metre.
-            fitScanTexels(result);
+          // The same finish for a prop, a level and a game. `walked` is anything measured in metres and walked through.
+          const walked = !!result.userData.worldScale || options.kind === 'game';
+          // A flat blue sheet and balls on sticks become the engine's water and grown trees,
+          // unless the brief asked for a drawn style or the scene says to keep what it modelled.
+          // What was asked for decides, not what the model called its own work: a title that says "low-poly island"
+          // under a brief that only said "an island" keeps nothing back.
+          const authored = !!result.userData.asAuthored || keepsAuthoredScene({ brief: options.brief ?? this._sceneBrief, title: objectInfo?.title, description: objectInfo?.description });
+          let scenery = 0;
+          if (!authored) {
+            scenery += upgradeWater(result, { strict: !walked, wet: aboutOpenWater({ brief: options.brief ?? this._sceneBrief, title: objectInfo?.title, description: objectInfo?.description }) });
+            scenery += upgradeTrees(result, { plant: planter.trees, strict: !walked });
           }
+          // Nothing natural is a perfect square: ground and ponds drawn as rectangles get an outline of their own,
+          // unless the brief asked for a square one. Before the seas are opened, so a shore is the land's to draw.
+          if (!authored && !asksForSquare(options.brief ?? this._sceneBrief)) shapeNatural(result, { strict: !walked, landscape: scenery > 0, scale: walked ? 1 : Math.max(generatedSize.x, generatedSize.y, generatedSize.z) / 8 });
+          // A sea goes on to the horizon instead of ending in a square, however it was made.
+          if (walked) openSeas(result);
+          // A pond drawn as a disc lying on the grass is given the depth it has none of.
+          settlePonds(result);
+          // The overview stays above an open sea: orbiting under it shows only the haze of deep water.
+          this._openSeas = [];
+          if (walked) result.traverse(node => {
+            if (node.name !== 'water_horizon' || !node.parent?.geometry) return;
+            const sea = node.parent;
+            sea.geometry.computeBoundingBox();
+            this._openSeas.push({ root: result, level: new THREE.Box3().copy(sea.geometry.boundingBox).applyMatrix4(sea.matrixWorld).max.y, clear: waterSwell(sea) * sea.matrixWorld.getMaxScaleOnAxis() + .4 });
+          });
+          // Ground painted one flat green or yellow takes the photographed grass or sand it stands for.
+          // On a single object only where it is named ground, or the object has shown itself to be a small landscape.
+          if (!authored) await upgradeGround(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), strict: !walked, landscape: scenery > 0 });
+          if (!authored) {
+            // The size of a metre: a level is built in them; a single building shown as an object is taken to be about eight across.
+            const metre = walked ? 1 : Math.max(generatedSize.x, generatedSize.y, generatedSize.z) / 8;
+            // A grey box named a rock becomes a boulder of the same size, before the scans would make it a block of walling.
+            upgradeRocks(result, { make: mason, strict: !walked, scale: metre });
+            // Ground is land, not a table: every slab of it rolls, sinks into hollows, falls away in a bank or stands on
+            // a rock face, and what stands on it goes with it. A game's floor and its solid ground are that land.
+            // A grey block named a cliff, a mesa or a mountain is standing rock, and is made as the land is.
+            upgradeLandforms(result, { make: mason, strict: !walked, scale: metre });
+            const brief = options.brief ?? this._sceneBrief;
+            if (shapeTerrain(result, { scale: metre, make: mason, paths: walked ? findPathStrips(result, { scale: metre }) : [], calm: landCalm(`${brief ?? ''} ${objectInfo?.title ?? ''}`), round: !asksForSquare(brief), vary: stone => varyGround(stone, { span: 9, depth: .24 }) }).land && options.kind === 'game' && _engine.GAME?.active) {
+              for (const solid of _engine.GAME.active.solids.values()) { const land = terrainOf(solid.object); if (land) solid.surface = land.height; }
+              _engine.GAME.active.terrain(terrainUnder(result));
+            }
+            // A level's footpaths are worn into its ground, and the ground between them grows tufts and gathers stones.
+            if (walked) { await layPaths(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), make: mason, scale: metre }); scatterCover(result, { make: mason, scale: metre }); }
+            // A street is a made road: cambered, laid on its ground, lined down its middle, its pavements ending in kerbstones.
+            if (walked) await layRoads(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), scale: metre });
+            // Rectangles pasted on walls become made windows and doors, paper-thin roofs get their edge boards,
+            // and parts painted one plain colour take the photographed surface of what they are built from.
+            dressOpenings(result, { build: joiner, strict: !walked, scale: metre });
+            trimRoofs(result, { build: joiner, scale: metre });
+            // A sign, a poster or a rug left as a plain board is given a picture to wait for. Before the scans, which would make the sign a plank.
+            paintings.dress(result, { scale: metre });
+            await upgradeSurfaces(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), strict: !walked, scale: metre });
+            // The surfaces the scene shows most of are painted for it by the image model on this device, at 2048 px: its ground,
+            // its rock, its road, its walls. They wear their photographs until the paintings arrive, and keep them without that model.
+            paintings.surfaces(result, { limit: walked ? 3 : 2 });
+          }
+          await joiner.settled();
+          // What this scene wants painted, and what it is, so each painting is asked for in the scene's own terms.
+          paintings.about(`${objectInfo?.title ?? ''}. ${objectInfo?.description ?? options.brief ?? this._sceneBrief ?? ''}`);
+          if (paintings.asked().length) result.userData.generatedAssets = paintings.asked();
+          // Bark is a photograph; wait for it so the first frame and the thumbnail show finished trees.
+          await planter.settled();
+          await mason.settled();
+          // Boxes of one size stacked on one grid are drawn as the shell they make: a thousand draw calls become one, and
+          // the faces pressed between two blocks are not drawn at all. The boxes stay, hidden, and are shown again the
+          // moment the scene moves one. Only where it changes nothing that is seen: a level in a drawn style, whose
+          // blocks get no chamfer and no wear below. Elsewhere each box has edges of its own, which a shell has not.
+          // Not in a game, whose rules may hold any block; a game of blocks calls H.voxels for its world.
+          this._blockWatch = null;
+          if (walked && authored && options.kind !== 'game' && !_engine.GAME?.active && result.userData.mergeBlocks !== false) {
+            const merges = mergeBlocks(result);
+            if (merges.length) this._blockWatch = markRaw({ check: watchBlocks(merges), merges, tick: 0 });
+          }
+          // A level's edges take a chamfer of a few centimetres, within a triangle budget that leaves room for the level itself.
+          // A level drawn in a flat style keeps its hard edges, as it keeps its unworn faces below.
+          if (!(walked && authored)) softenBoxEdges(result, walked ? { world: true, budget: 120000 } : {});
+          // Scanned surfaces at their real size, with grain along each part. Terrain and modules mapped by the metre are left as laid.
+          fitScanTexels(result, walked ? { limit: 2500 } : {});
           this.autoEnhanceObject(result, THREE);
           // An empty vessel is valid; only explicit fluid tags opt into normalization.
 
@@ -6304,12 +6681,20 @@ export default {
           }
           if(result.userData.worldScale && !_engine.GAME?.active) this._configureLevel(result, this._getHeroBounds(result)?.box || generatedBounds);
           else this._applyGeneratedLookdev(result);
-          // Props and characters are aged where they are shown: rubbed edges, dirt in creases, dust near the ground.
-          // Levels bring scanned surfaces of their own, and the lowest tier keeps its shaders plain.
-          if (!result.userData.worldScale && options.kind !== 'game' && this._renderQuality !== 'low') {
+          // Everything is aged where it is shown: rubbed edges, dirt in creases and, on a prop, dust near the ground.
+          // A level is aged more lightly and at the scale of what a player stands next to. The lowest tier keeps its shaders plain.
+          if (this._renderQuality !== 'low' && !(walked && authored)) {
             result.updateMatrixWorld(true);
-            weatherSurfaces(result, new THREE.Box3().setFromObject(result), { Vector4: THREE.Vector4 });
+            weatherSurfaces(result, new THREE.Box3().setFromObject(result), walked ? { Vector4: THREE.Vector4, amount: .5, world: true } : { Vector4: THREE.Vector4 });
           }
+          // A cut stone, a prism and a solid piece of glass split the light they let through: each is given the depth of
+          // its own size and the fire of what it is made of. Water and other liquids are left as they were made.
+          if (!authored && result.userData.optics !== false) finishOptics(result);
+          // Sky light reaches a place as far as the place can see the sky: under a roof, at the foot of a cliff and between
+          // two walls it is taken away, and the ground gives a little back in its own colour. A drawn style keeps its
+          // even light, as does the lowest tier.
+          this._shadeFor = { walked, off: authored || this._renderQuality === 'low' || result.userData.shade === false };
+          this._measureShade(result);
           // A game played in a world-scale level brings its own ground: the object display
           // floor would z-fight a floor at y = 0 and slice through terrain below it.
           if (_engine.GAME?.active) {
@@ -6317,6 +6702,18 @@ export default {
             result.traverse((node) => { if (node.userData?.worldScale) world = true; });
             if (world) for (const key of ['ground','groundTint','grid']) { const item = this._sceneObjects.get(key); if (item) item.visible = false; }
             if (world) this._applyLevelAtmosphere(result, this._getHeroBounds(result)?.box || generatedBounds);
+          }
+          // The scene is judged by what it built: a shader with no nodes beside it is drawn black by the node renderer,
+          // so the scene is built once more for the one that draws it.
+          if (this.backend === 'webgpu') {
+            const needs = sceneNeedsWebGL(this.scene);
+            // Asked for by name, nodes draw the scene whatever it holds, and what they cannot draw is listed.
+            if ((options.graphics ?? this.graphics) === 'webgpu') this.backendWhy = needs;
+            else if (needs.length) {
+              handedOver = true;
+              this.clear();
+              return await this.applyModuleCode(code, mode, { ...options, graphics: 'webgl' }).then(built => { this.backendWhy = needs; return built; });
+            }
           }
           // Validate animation and compile an actual frame before emitting success.
           // Three.js normally only logs shader failures, leaving a blank "success".
@@ -6336,13 +6733,15 @@ export default {
             this.renderer.debug.checkShaderErrors = previousShaderChecks;
           }
           // Metered only once the frame above has compiled: a broken shader must be reported by that check, not met here first.
-          if (!result.userData.worldScale && !_engine.GAME?.active) this._meterStudio();
+          if (!result.userData.worldScale && !_engine.GAME?.active) await this._meterStudio();
         } else {
           throw new Error("Generator returned no Three.js object");
         }
         this.$emit?.("generation-success", { mode, hasResult: !!result });
         return result;
       } catch (err) {
+        // A scene built again for the other renderer has already reported how that went.
+        if (handedOver) throw err;
         if (generationStarted && mode === "replace") this.clear();
         console.error(err);
         this.$emit?.("generation-error", { error: err, message: err.message });
@@ -6361,11 +6760,14 @@ export default {
       this._activeEngine?.GAME?.dispose?.();
       this._activeEngine = null;
       window.removeEventListener("resize", this.onWindowResize);
+      for (const event of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(event, this.syncFullScreen);
       if (this._animationId) cancelAnimationFrame(this._animationId);
       if (this._ro) this._ro.disconnect?.();
       if (this._dragCleanup) this._dragCleanup();
       if (this.controls) this.controls.dispose?.();
       if (this.composer) this.composer.dispose?.();
+      this._gpuPost?.dispose(); this._gpuPost = null;
+      this._pointSprites?.dispose(); this._pointSprites = null;
       if (this._skyTexture) this._skyTexture.dispose?.();
       if (this._hdrSkyTexture) this._hdrSkyTexture.dispose?.();
       if (this._cloudTexture) this._cloudTexture.dispose?.();
@@ -6442,6 +6844,29 @@ export default {
   color: var(--bz-fg);
   font-family: var(--bz-font-metric);
   font-size: 18px;
+}
+
+:deep(.bonzai-game-hud__sound) {
+  pointer-events: auto;
+  align-self: center;
+  padding: var(--bz-space-1) var(--bz-space-2);
+  border: 1px solid var(--bz-border-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bz-fg-mid);
+  font: inherit;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+:deep(.bonzai-game-hud__sound:hover),
+:deep(.bonzai-game-hud__sound:focus-visible) {
+  color: var(--bz-fg);
+  border-color: var(--bz-fg-mid);
+}
+
+:deep(.bonzai-game-hud__sound[aria-pressed="false"]) {
+  text-decoration: line-through;
 }
 
 :deep(.bonzai-game-hud__message) {
@@ -6558,7 +6983,13 @@ export default {
 </style>
 
 <style>
-.level-navigation {position:absolute;top:16px;left:16px;right:16px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none;color:var(--bz-fg);font-family:var(--bz-font-body);}
+.viewer-fullscreen {position:absolute;top:16px;right:16px;z-index:5;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;background:var(--bz-panel);border:1px solid var(--bz-border-strong);border-radius:var(--bz-r-sm);color:var(--bz-fg);cursor:pointer;}
+.viewer-fullscreen:hover,.viewer-fullscreen[aria-pressed=true] {background:var(--bz-raised);}
+.viewer-fullscreen:focus-visible {outline:1px solid var(--bz-accent);outline-offset:1px;}
+.viewer-fullscreen .material-symbols-outlined {font-size:20px;}
+.three-container:fullscreen {width:100vw;height:100vh;background:#000;}
+.three-container:has(.viewer-fullscreen) .bonzai-game-hud {right:calc(var(--bz-space-4) + 48px);}
+.level-navigation {position:absolute;top:16px;left:16px;right:64px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none;color:var(--bz-fg);font-family:var(--bz-font-body);}
 .level-navigation__modes,.level-navigation > label {display:flex;align-items:center;gap:4px;padding:4px;background:var(--bz-panel);border:1px solid var(--bz-border-strong);border-radius:var(--bz-r);pointer-events:auto;}
 .level-navigation button {display:flex;align-items:center;gap:6px;padding:8px 10px;background:transparent;border:1px solid transparent;border-radius:var(--bz-r-sm);color:var(--bz-fg);font:inherit;font-size:13px;cursor:pointer;}
 .level-navigation button[aria-pressed=true] {background:var(--bz-accent-soft);border-color:var(--bz-accent);}
@@ -6567,7 +6998,9 @@ export default {
 .level-navigation > label {padding:6px 12px;gap:10px;font-size:12px;}
 .level-navigation input {width:90px;accent-color:var(--bz-accent);}
 .level-navigation > label span {min-width:42px;font-variant-numeric:tabular-nums;}
+/* The centre of the view while the mouse is held for looking around. */
+.level-reticle {position:absolute;top:50%;left:50%;z-index:4;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 0 0 1.5px rgba(0,0,0,.55);pointer-events:none;}
 .three-container canvas:focus-visible {outline:1px solid var(--bz-accent);outline-offset:-1px;}
 @media(max-width:1100px){.three-container.is-level .perf-stats{bottom:90px;flex-direction:row;left:12px;gap:6px;}.three-container.is-level .stat-notification{font-size:12px;padding:8px;}}
-@media(max-width:600px){.three-container .controls-hint {left:12px;right:12px;bottom:12px;max-width:calc(100% - 24px);white-space:normal;font-size:11px;}.level-navigation{top:12px;left:12px;right:12px;}}
+@media(max-width:600px){.three-container .controls-hint {left:12px;right:12px;bottom:12px;max-width:calc(100% - 24px);white-space:normal;font-size:11px;}.level-navigation{top:12px;left:12px;right:56px;}.viewer-fullscreen{top:12px;right:12px;}.three-container .bonzai-game-hud{flex-wrap:wrap;gap:8px;top:12px;left:12px;right:56px;}}
 </style>
