@@ -485,6 +485,7 @@ const storeObjectInference = async (prompt, code, metadata = {}, replacedId = ''
     fidelityReview: metadata.fidelityReview || undefined,
     qualityStatus: metadata.qualityStatus || undefined,
     tokensPerSecond: metadata.tokensPerSecond ? String(metadata.tokensPerSecond) : undefined,
+    contextSize: Number(metadata.contextSize) > 0 ? Math.round(Number(metadata.contextSize)) : undefined,
   });
   record = await attachBonzaiUtility(record);
 
