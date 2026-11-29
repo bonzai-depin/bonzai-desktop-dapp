@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WATER_LAYER, WaterPass, waterAbsorption, waterSurface, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
+import { WATER_LAYER, WaterPass, carryToHorizon, fallUniforms, fallingWater, supposeBed, waterAbsorption, waterClarity, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
 
 const compiled = material => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
@@ -42,6 +42,99 @@ test('a surface takes its scale from the sheet it covers', () => {
   const moat = waterSurface(new THREE.RingGeometry(20, 40, 8, 1));
   assert.deepEqual(water(moat).uWaterHeave.value.toArray(), [0, 0, 0, 0]);
   assert.ok(water(moat).uWaterWaves.value[0].z > 0);
+});
+
+test('a sheet that was moved or turned over is kept where its author put it', () => {
+  // Only a plane exactly as it was made is cut afresh. One shifted to its place in the scene must not jump back to the origin,
+  // and one already laid to face the sky must not be turned face down again.
+  const shifted = waterSurface(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(60, 2, -25)); shifted.geometry.computeBoundingBox();
+  assert.ok(shifted.geometry.boundingBox.getCenter(new THREE.Vector3()).distanceTo(new THREE.Vector3(60, 2, -25)) < 1e-4);
+  const over = waterSurface(new THREE.PlaneGeometry(40, 40, 60, 60).rotateY(Math.PI));
+  assert.ok(over.geometry.attributes.normal.getZ(0) < -.99 && over.geometry.attributes.position.count === 61 * 61);
+});
+
+test('which side of the water is seen depends on where the eye is, not on how the sheet was wound', () => {
+  // Generated scenes turn planes either way up. Winding decided the look once, and a sea laid face down was drawn as its own underside.
+  const shader = compiled(waterSurface(new THREE.PlaneGeometry(10, 10)).material);
+  assert.ok(!shader.fragmentShader.includes('gl_FrontFacing'));
+  // The side is where the eye is from the surface, along the way the sheet faces: straight up, unless it lies on a slope.
+  assert.match(shader.fragmentShader, /vec3 waterLie = vec3\( 0\.0, 1\.0, 0\.0 \);/);
+  assert.match(shader.fragmentShader, /#define waterTop \( dot\( cameraPosition - vWaterWorld, waterLie \) > 0\.0 \)/);
+  assert.ok(shader.fragmentShader.split('waterTop').length >= 5, 'normal, refraction, body and surface all agree on the side');
+});
+
+test('a stream carries its ripples and its foam the way it runs, and faces the slope it lies on', () => {
+  // Still water has no flow, and nothing of a stream is drawn on it.
+  const still = waterUniforms(waterSurface(new THREE.PlaneGeometry(10, 10)).material).uWaterFlow.value;
+  assert.deepEqual(still.toArray(), [0, 0, 0, 0]);
+  const stream = waterSurface(new THREE.PlaneGeometry(4, 40), { flow: [0, 1.5], rapids: .6, sloped: true });
+  assert.deepEqual(waterUniforms(stream.material).uWaterFlow.value.toArray(), [0, 1.5, .6, 1]);
+  // White water needs a way to run: with no flow there is none.
+  assert.equal(waterUniforms(waterSurface(new THREE.PlaneGeometry(4, 40), { rapids: 1 }).material).uWaterFlow.value.z, 0);
+  const shader = compiled(stream.material);
+  assert.match(shader.fragmentShader, /vWaterAt\.xz - uWaterFlow\.xy \* uWaterTime/, 'ripples and foam move with the water');
+  assert.match(shader.fragmentShader, /if \( uWaterFlow\.w > 0\.5 \) \{ waterLie = inverseTransformDirection\( normal, viewMatrix \)/, 'a sloped sheet faces the way it lies');
+  assert.match(shader.fragmentShader, /if \( uWaterFlow\.z > 0\.0 \)/, 'and runs white only where it is fast');
+  // Nobody is under water in the box of a stream that comes down a hillside.
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .1, 100), pass = new WaterPass(scene, camera);
+  stream.rotation.x = -Math.PI / 2 + .3; scene.add(stream); scene.updateMatrixWorld(true);
+  camera.position.set(0, -2, 10); camera.updateMatrixWorld(true);
+  pass.setDepthTexture(new THREE.DepthTexture(4, 4)); pass.hold.render();
+  const target = { texture: new THREE.Texture(), width: 4, height: 4 };
+  pass.render({ setRenderTarget() {}, render() {}, clearDepth() {}, autoClear: true, shadowMap: { autoUpdate: true } }, target, target, 1 / 60);
+  assert.equal(pass.submerged, false);
+});
+
+test('falling water keeps the sheet it was drawn as and falls down it', () => {
+  const sheet = new THREE.PlaneGeometry(8, 12), fall = fallingWater(sheet, { color: 0x0d5f6e, lip: new THREE.Vector3(0, 6, 0), down: new THREE.Vector3(0, -12, 0), across: new THREE.Vector3(8, 0, 0), width: 8, height: 12 });
+  assert.equal(fall.geometry, sheet);
+  assert.ok(fall.userData.isWaterfall && !fall.userData.isWaterPlane && !waterUniforms(fall.material), 'it is not a level surface, and is not drawn or walked as one');
+  const u = fallUniforms(fall.material);
+  assert.deepEqual([u.uFallSize.value.x, u.uFallSize.value.y], [8, 12]);
+  assert.deepEqual(u.uFallDown.value.toArray(), [0, -1, 0]);
+  assert.ok(fall.material.transparent && fall.material.alphaTest > 0 && fall.material.depthWrite, 'its strands hide what is behind them, water included');
+  const shader = compiled(fall.material);
+  assert.match(shader.vertexShader, /vFallOn = vec2\( dot\( transformed - uFallLip, uFallAcross \), dot\( transformed - uFallLip, uFallDown \) \);/);
+  assert.match(shader.fragmentShader, /sqrt\( 2\.0 \* \( fallMetres \+ 0\.05 \) \/ 9\.81 \)/, 'what is seen at a height left the lip as long ago as it takes to fall there');
+  assert.ok(shader.fragmentShader.indexOf('fallStrand') < shader.fragmentShader.indexOf('#include <alphatest_fragment>'));
+  // Whoever draws it moves it.
+  fall.material.onBeforeRender(null, null, null, sheet, fall);
+  assert.ok(u.uFallTime.value > 0);
+  // The colour of the water it falls from shows where it is whole, lightened by the air in it.
+  assert.ok(u.uFallTint.value.getHSL({}).l >= .42);
+});
+
+test('a sea is carried to the horizon by still water around the sheet that moves', () => {
+  for (const sheet of [new THREE.PlaneGeometry(200, 120).rotateX(-Math.PI / 2), new THREE.RingGeometry(0, 90, 48, 30).rotateX(-Math.PI / 2)]) {
+    const sea = waterSurface(sheet); sea.updateMatrixWorld();
+    const far = carryToHorizon(sea);
+    assert.equal(far, sea.getObjectByName('water_horizon'));
+    assert.equal(far.material, sea.material, 'the same water, so the join does not show');
+    const reach = new THREE.Box3().setFromObject(far).getSize(new THREE.Vector3());
+    assert.ok(reach.x >= 5999 && reach.z >= 5999 && reach.y < 1e-3, `${reach.x} m of level water`);
+    // Far water is a few large panels: it cannot rise and fall, so the near sheet settles to meet it at its rim.
+    const still = sea.geometry.attributes.waterStill, at = sea.geometry.attributes.position; let rim = 0, middle = 1;
+    for (let i = 0; i < at.count; i++) { const d = Math.hypot(at.getX(i), at.getZ(i)); if (d < 5) middle = Math.min(middle, still.getX(i)); if (d > 99 || Math.abs(at.getZ(i)) > 59.9) rim = Math.max(rim, still.getX(i)); }
+    assert.equal(middle, 0, 'waves run freely where the level is');
+    assert.equal(rim, 1, 'and die away before the join');
+    assert.ok(far.geometry.attributes.waterStill.array.every(value => value === 1));
+    assert.ok(far.geometry.attributes.position.count <= 64 * 6, 'the horizon costs a few hundred vertices, not a tessellated ocean');
+    // The camera and the sun's shadow fit the land, not three kilometres of sea.
+    assert.ok(sea.userData.excludeFromBBox && far.userData.excludeFromBBox && far.castShadow === false && far.userData.isWaterPlane);
+    assert.doesNotThrow(() => JSON.stringify(far.userData));
+    assert.equal(carryToHorizon(sea), null, 'a sea has one horizon');
+  }
+  assert.equal(carryToHorizon(new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial())), null, 'only engine water');
+  assert.match(compiled(waterSurface(new THREE.PlaneGeometry(10, 10)).material).vertexShader, /1\.0 - waterStill/);
+});
+
+test('distant waves fade and gather into groups instead of drawing stripes to the horizon', () => {
+  const shader = compiled(waterSurface(new THREE.PlaneGeometry(200, 200)).material).fragmentShader;
+  // Each wave is weighed against the size of a pixel on the water: below a pixel it becomes sheen, not moire.
+  assert.match(shader, /waterFoot = length\( fwidth\( vWaterAt\.xz \) \)/);
+  assert.match(shader, /waterSeen = 1\.0 - smoothstep\( [\d.]+, [\d.]+, waterFoot \/ w\.w \)/);
+  assert.match(shader, /waterSeen \*= mix\( 1\.0, [^;]*waterNoise\(/, 'seen from far, trains of waves swell and die away in patches');
+  assert.match(shader, /roughnessFactor = min\( 1\.0, [^;]*waterLost/, 'waves too small to draw widen the glint');
 });
 
 test('water looks through itself only when it is given the frame behind it', () => {
@@ -101,4 +194,63 @@ test('the pass takes water out of the scene render and draws it over the finishe
   pass.hold.render(); pass.render(renderer, input, output, 1 / 60);
   assert.equal(drawn.length, 1); assert.equal(sea.visible, true);
   assert.doesNotThrow(() => pass.dispose(), 'the pass and its hold refer to each other and must still dispose once');
+});
+
+test('a bare sheet around land is given a shelf of sand measured from that land, wherever the sheet lies', () => {
+  // The sea a model makes: a plane in its own x and y, turned flat by its mesh.
+  const sea = waterSurface(new THREE.PlaneGeometry(200, 200));
+  sea.rotation.x = -Math.PI / 2; sea.updateMatrixWorld(true);
+  assert.equal(water(sea).uWaterBed.value.w, 0, 'no bed is supposed until one is asked for');
+  assert.equal(supposeBed(sea, {}), false);
+  assert.equal(supposeBed(sea, { shelf: 20 }), false, 'a shelf needs land to fall away from');
+  assert.ok(supposeBed(sea, { shelf: 20, color: 0xffffff, shapes: [{ at: new THREE.Vector3(10, 0, -5), radius: 30 }, { at: new THREE.Vector3(-40, 0, 8), width: 20, depth: 10, along: new THREE.Vector3(0, 0, 1) }] }));
+  const u = water(sea), close = (actual, expected) => actual.toArray().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-6, `${actual.toArray()} is ${expected}`));
+  assert.deepEqual(u.uWaterBed.value.toArray(), [1, 1, 1, 20]);
+  // A point of the world lands where it is on the sheet: its z runs down the sheet's own y.
+  close(u.uWaterAcross.value, [1, 0, 0]); close(u.uWaterAlong.value, [0, 1, 0]);
+  close(u.uWaterShapes.value[0], [10, 5, 30, 0]);
+  close(u.uWaterShapes.value[1], [-40, -8, 10, 5]);
+  close(u.uWaterTurns.value[1], [0, -1, 1, 0]);
+  assert.deepEqual(u.uWaterTurns.value.map(turn => turn.z), [1, 1, 0, 0], 'only the shapes given are measured from');
+  // The far water carries the same material, so the shelf goes on under it and fades with depth, not at an edge.
+  assert.equal(carryToHorizon(sea).material, sea.material);
+  const shader = compiled(sea.material);
+  assert.match(shader.fragmentShader, /waterShelf < waterDeep/, 'whatever really lies nearer the surface still shows');
+  assert.match(shader.vertexShader, /vWaterOn = vec2\( dot\( transformed, uWaterAcross \)/);
+});
+
+test('a sheet laid on the ground is taken to be dug: deep in the middle, shallow at its banks, and calm', () => {
+  const pond = waterSurface(new THREE.RingGeometry(0, 4, 48, 8).rotateX(-Math.PI / 2)), before = water(pond).uWaterWaves.value.map(wave => wave.z);
+  assert.ok(supposeBed(pond, { basin: 1.2 }));
+  assert.equal(water(pond).uWaterBed.value.w, -1.2);
+  assert.ok(Math.abs(water(pond).uWaterShapes.value[0].z - 4) < 1e-6 && water(pond).uWaterShapes.value[0].w === 0, 'its banks are its own outline: a disc');
+  water(pond).uWaterWaves.value.forEach((wave, i) => assert.ok(wave.z < before[i] * .5, 'water held in a basin ripples, it does not roll'));
+  const once = water(pond).uWaterWaves.value.map(wave => wave.z);
+  supposeBed(pond, { basin: 1.2 });
+  assert.deepEqual(water(pond).uWaterWaves.value.map(wave => wave.z), once, 'and is calmed once');
+  const pool = waterSurface(new THREE.PlaneGeometry(6, 10).rotateX(-Math.PI / 2));
+  supposeBed(pool, { basin: .8 });
+  assert.deepEqual(water(pool).uWaterShapes.value[0].toArray().slice(2), [3, 5], 'or a rectangle');
+  // Any other outline has no banks to measure from: it is the same depth all over, and the shader reads no shape as far away.
+  const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(5, 1), new THREE.Vector2(4, 6), new THREE.Vector2(-1, 4)]);
+  const odd = waterSurface(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2));
+  assert.ok(supposeBed(odd, { basin: 1 }));
+  assert.deepEqual(water(odd).uWaterTurns.value.map(turn => turn.z), [0, 0, 0, 0]);
+  assert.match(compiled(odd.material).fragmentShader, /waterIn > 9e4 \? - uWaterBed\.w/);
+});
+
+test('at the rim of an open sea the bed and the shore are lost, and a wave never mirrors the ground', () => {
+  const sea = waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)), shader = compiled(sea.material);
+  // Whatever lies under the sheet must not end in a line where the far water, which has nothing under it, begins.
+  assert.match(shader.fragmentShader, /exp\( - uWaterAbsorb \* waterPath \) \* \( 1\.0 - vWaterStill \)/);
+  assert.match(shader.fragmentShader, /waterDeep \) \) \* \( 1\.0 - vWaterStill \)/, 'foam fades with it');
+  assert.match(shader.vertexShader, /vWaterStill = waterStill/);
+  // The back of a wave would otherwise show the brown underside of the sky's picture as streaks on the sea.
+  assert.match(shader.fragmentShader, /if \( waterBack\.y < 0\.04 \)/);
+  // How far the surface heaves, so a floor that would break through it can be told from one that would not.
+  assert.ok(waterSwell(sea) > .2 && waterSwell(sea) < 2, `a sea 200 m across heaves by ${waterSwell(sea).toFixed(2)} m`);
+  assert.equal(waterSwell(waterSurface(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), { waves: 0 })), 0);
+  // About how far light gets, read back from the water itself: what a pond's basin is dug to.
+  const clear = waterClarity(waterSurface(new THREE.PlaneGeometry(4, 4), { clarity: 3 }));
+  assert.ok(Math.abs(clear - 3) < .3, `water made to see 3 m through reads as ${clear.toFixed(2)} m`);
 });

@@ -54,7 +54,9 @@ export function prepareGeneratedSurfaces(root, maxAnisotropy = 8) {
 // edge is what catches the light and lets a form read. Models build mostly
 // from plain boxes, so an untouched box gets a bevel sized to the whole object.
 // Boxes that were reshaped, subdivided, or marked `userData.sharp` are left alone.
-export function softenBoxEdges(root, { budget = 150000 } = {}) {
+// In a level or a game (`world`) the bevel is a mason's or a joiner's chamfer of a
+// few centimetres whatever the size of the map, and the triangles it costs are capped.
+export function softenBoxEdges(root, { budget = 150000, world = false } = {}) {
   if (root.userData?.sharp) return 0;
   root.updateWorldMatrix(true, true);
   const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).length();
@@ -75,15 +77,15 @@ export function softenBoxEdges(root, { budget = 150000 } = {}) {
       if (Math.abs(Math.abs(position.getComponent(i, axis) - centre.getComponent(axis)) - authored[axis] / 2) > authored[axis] * 1e-4) return;
     }
     node.getWorldScale(scale);
-    const world = authored.map((value, axis) => value * Math.abs(scale.getComponent(axis)));
-    const radius = Math.min(Math.min(...world) * .12, size * .006);
+    const metres = authored.map((value, axis) => value * Math.abs(scale.getComponent(axis)));
+    const radius = Math.min(Math.min(...metres) * .12, world ? .035 : size * .006);
     // A bevel thinner than a pixel at any sensible framing only costs triangles.
-    if (!(radius > size * .0008)) return;
+    if (!(radius > (world ? .004 : size * .0008))) return;
     const instances = node.isInstancedMesh ? node.count : 1;
     if (spent + 96 * instances > budget) return;
-    const key = `${geometry.uuid}:${world.map(value => value.toFixed(5)).join(':')}`;
+    const key = `${geometry.uuid}:${metres.map(value => value.toFixed(5)).join(':')}`;
     if (!cache.has(key)) {
-      const rounded = new RoundedBoxGeometry(world[0], world[1], world[2], 1, radius);
+      const rounded = new RoundedBoxGeometry(metres[0], metres[1], metres[2], 1, radius);
       // Built at world size so the bevel is even on a stretched box, then returned to the mesh's own scale.
       rounded.scale(1 / Math.abs(scale.x), 1 / Math.abs(scale.y), 1 / Math.abs(scale.z)).translate(centre.x, centre.y, centre.z);
       rounded.name = geometry.name; rounded.userData = { ...geometry.userData, softened: true };

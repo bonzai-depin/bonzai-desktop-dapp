@@ -9,8 +9,9 @@
 //
 // Only parts that kept their primitive coordinates and the default tiling are
 // refitted; a model that chose its own repeat or built its own coordinates is
-// left alone. The new coordinates are baked into the geometry, so they survive
-// a GLB export.
+// left alone, as is terrain mapped by the metre. The new coordinates are baked
+// into the geometry, so they survive a GLB export. It holds for a prop, a
+// level and a game alike: sizes are real metres at any scale.
 
 import * as THREE from 'three';
 import { materialCatalogue } from './materialCatalogue.js';
@@ -23,6 +24,14 @@ export const SCAN_SPAN = Object.freeze({
 const families = new Map(materialCatalogue.map(item => [item.id, item.family]));
 const FLAT = new Set(['BoxGeometry', 'RoundedBoxGeometry', 'PlaneGeometry', 'ExtrudeGeometry', 'ShapeGeometry']);
 const ROUND = new Set(['CylinderGeometry', 'ConeGeometry']);
+// Primitives whose coordinates are born inside the unit square. Found outside it, they were laid out by someone.
+const UNIT = new Set(['BoxGeometry', 'PlaneGeometry', 'CylinderGeometry', 'ConeGeometry']);
+const remapped = geometry => {
+  if (!UNIT.has(geometry.type)) return false;
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) if (uv.getX(i) < -1e-4 || uv.getX(i) > 1.0001 || uv.getY(i) < -1e-4 || uv.getY(i) > 1.0001) return true;
+  return false;
+};
 
 /**
  * Which way a photographed surface runs: 'u' when its streaks lie along the
@@ -96,12 +105,14 @@ export function fitScanTexels(root, { limit = 600 } = {}) {
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     local.multiplyMatrices(inverse, node.matrixWorld);
     whole.union(part.copy(geometry.boundingBox).applyMatrix4(local));
-    const material = node.material, id = material?.name?.startsWith?.('scanned:') ? material.name.slice(8) : null;
+    // A surface painted on demand is mapped by the metre too; it says its own tile in `userData.span`.
+    const material = node.material, id = /^(scanned|generated):/.test(material?.name ?? '') ? material.name.slice(material.name.indexOf(':') + 1) : null;
     if (!id || node.isSkinnedMesh || !geometry.attributes.uv || geometry.userData?.texelFit || geometry.morphAttributes?.position) return;
-    const flat = FLAT.has(geometry.type) || geometry.userData?.softened, round = ROUND.has(geometry.type);
+    // A box with softened edges and ground given an outline of its own are flat-sided still.
+    const flat = FLAT.has(geometry.type) || geometry.userData?.softened || geometry.userData?.shaped, round = ROUND.has(geometry.type);
     const map = material.map;
     // A tiling or coordinates the model chose itself are its own decision.
-    if ((!flat && !round) || !map || map.repeat.x !== 1 || map.repeat.y !== 1 || map.offset.x !== 0 || map.offset.y !== 0 || map.rotation !== 0) return;
+    if ((!flat && !round) || !map || map.repeat.x !== 1 || map.repeat.y !== 1 || map.offset.x !== 0 || map.offset.y !== 0 || map.rotation !== 0 || remapped(geometry)) return;
     jobs.push({ node, id, flat, local: local.clone() });
   });
   if (!jobs.length || jobs.length > limit || whole.isEmpty()) return 0;
@@ -110,7 +121,8 @@ export function fitScanTexels(root, { limit = 600 } = {}) {
     scale.set(new THREE.Vector3().setFromMatrixColumn(matrix, 0).length(), new THREE.Vector3().setFromMatrixColumn(matrix, 1).length(), new THREE.Vector3().setFromMatrixColumn(matrix, 2).length());
     place.setFromMatrixPosition(matrix);
     // Something smaller than a tile still shows most of one: a ring is not cut from a single pore of the scan.
-    const span = Math.max(1e-4, Math.min(SCAN_SPAN[families.get(id)] ?? 1.5, reach * .9));
+    // A material may ask for its own tile (`userData.span`, metres): open ground is laid wider than a prop, so its repeat is harder to see from above.
+    const span = Math.max(1e-4, Math.min(node.material.userData?.span ?? SCAN_SPAN[families.get(id)] ?? 1.5, reach * .9));
     const offset = [hash(place.x, place.y, place.z, 1), hash(place.x, place.y, place.z, 2)], grain = node.material.userData?.grain;
     const fitted = (flat ? fitFlat : fitRound)(node.geometry, scale, span, grain, offset);
     fitted.name = node.geometry.name; fitted.userData = { ...node.geometry.userData, texelFit: true };

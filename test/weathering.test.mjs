@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { wears, weatherMaterial, weatherSurfaces } from '../src/components/gen3d/weathering.js';
+import { WORLD_WEAR_SIZE, wears, weatherMaterial, weatherSurfaces } from '../src/components/gen3d/weathering.js';
 
 const compiled = material => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
@@ -71,4 +71,20 @@ test('an object is aged once per material and can refuse', () => {
   ruin.add(new THREE.Mesh(new THREE.BoxGeometry(), stone));
   weatherSurfaces(ruin, box(), { Vector4: THREE.Vector4, amount: .2 });
   assert.equal(compiled(stone).uniforms.uWear.value.z, 1, 'a level of wear set on the object overrides the default');
+});
+
+test('a level wears at the scale of what a player stands beside, with no tide line of dust', () => {
+  // Scaled to a whole map, rubbed edges would be metres wide and the grain invisible; and a hill is not dustier at its foot than a valley floor.
+  const root = new THREE.Group(), wall = new THREE.MeshStandardMaterial(), map = new THREE.Box3(new THREE.Vector3(-60, -3, -60), new THREE.Vector3(60, 14, 60));
+  root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 3, .4), wall));
+  assert.equal(weatherSurfaces(root, map, { Vector4: THREE.Vector4, amount: .5, world: true }), 1);
+  const values = compiled(wall).uniforms.uWear.value;
+  assert.equal(values.w, WORLD_WEAR_SIZE);
+  assert.ok(WORLD_WEAR_SIZE > 1 && WORLD_WEAR_SIZE < 5, 'about the size of a doorway, a crate, a boulder');
+  assert.equal(values.z, .5, 'a level is worn more lightly than a prop held up to the light');
+  assert.ok(values.x < map.min.y - 1e5, 'nothing in the level is near enough to the floor to gather its dust');
+  // The same wall as a lone object is still measured against itself.
+  const alone = new THREE.MeshStandardMaterial(), prop = new THREE.Group(); prop.add(new THREE.Mesh(new THREE.BoxGeometry(6, 3, .4), alone));
+  weatherSurfaces(prop, new THREE.Box3().setFromObject(prop), { Vector4: THREE.Vector4 });
+  assert.ok(compiled(alone).uniforms.uWear.value.w > 6 && compiled(alone).uniforms.uWear.value.x === -1.5);
 });

@@ -60,6 +60,32 @@ test('plain boxes gain an edge that catches light, at the same size and place', 
   assert.ok(cut.x > 0 && Math.abs(cut.x - cut.z) < 1e-5, `bevel ${cut.x} by ${cut.z}`);
 });
 
+test('in a level a wall gets a mason\'s chamfer, not an edge sized to the whole map', () => {
+  // Sized to the scene, the bevel of a 3 m wall in an 80 m level would be half a metre wide (a pillow), or none at all.
+  const level = () => {
+    const root = new THREE.Group(), material = new THREE.MeshStandardMaterial();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, .4), material), plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, .05, .2), material), ground = new THREE.Mesh(new THREE.BoxGeometry(80, .5, 80), material);
+    wall.position.set(0, 1.5, -10); plank.position.set(4, 1, 0); ground.position.y = -.25; root.add(wall, plank, ground);
+    return { root, wall, plank };
+  };
+  // How far in from a +X side the flat front face of a box starts.
+  const chamfer = (mesh, half) => { const at = mesh.geometry.attributes.position; let cut = Infinity; for (let i = 0; i < at.count; i++) if (Math.abs(at.getZ(i) - mesh.geometry.boundingBox.max.z) < 1e-6) cut = Math.min(cut, half - at.getX(i)); return cut; };
+  const { root, wall, plank } = level();
+  assert.equal(softenBoxEdges(root, { world: true }), 3);
+  for (const mesh of [wall, plank]) mesh.geometry.computeBoundingBox();
+  assert.ok(Math.abs(chamfer(wall, 3) - .035) < 1e-4, `a wall is eased by ${chamfer(wall, 3)} m`);
+  assert.ok(chamfer(plank, 1.2) > .004 && chamfer(plank, 1.2) < .0061, 'a thin plank by a fraction of its thickness');
+  assert.ok(Math.abs(wall.geometry.boundingBox.max.y - 1.5) < 1e-6, 'nothing changes size');
+  // The same level without the hint: edges an object would get are far too wide to be a wall's.
+  const plain = level(); softenBoxEdges(plain.root); plain.wall.geometry.computeBoundingBox();
+  assert.ok(!(Math.abs(chamfer(plain.wall, 3) - .035) < .005));
+  // A city of crates must not turn into a million triangles: beyond the budget boxes stay boxes.
+  const crowd = new THREE.Group(), crates = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 5000);
+  crowd.add(crates);
+  assert.equal(softenBoxEdges(crowd, { world: true, budget: 120000 }), 0);
+  assert.equal(crates.geometry.attributes.position.count, 24);
+});
+
 test('deliberate shapes are not softened: reshaped, subdivided, paper-thin or marked sharp', () => {
   const material = new THREE.MeshStandardMaterial(), root = new THREE.Group();
   const tapered = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material); tapered.geometry.attributes.position.setX(0, .2);

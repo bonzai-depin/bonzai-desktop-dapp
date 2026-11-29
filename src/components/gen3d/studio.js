@@ -13,6 +13,7 @@
 
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { Fn, cameraPosition, dot, float, length, max, mix, normalize, positionLocal, positionWorld, reflector, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
 
 /** Strength of each light of the viewer's rig while an object is in the studio. */
 export const STUDIO_LIGHTS = Object.freeze({ ambient: .04, hemi: .12, main: 2.85, fill: .5, fill2: 1.5, rim: 2.3, bounce: .06 });
@@ -150,6 +151,40 @@ void main() {
 }`,
 };
 
+// The mirror image for the node renderer: the same satin reflection of the subject alone, from the same four numbers.
+function nodeMirror(reach) {
+  const [strength, blur, spread] = MIRROR.uniforms.uMirror.value.toArray(), seen = reflector({ generateMipmaps: true, bounces: false });
+  const image = new THREE.Mesh(new THREE.CircleGeometry(reach, 64), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  image.name = 'BonzAI_FloorMirror';
+  image.rotation.x = -Math.PI / 2; image.position.y = .004;
+  image.renderOrder = 2;
+  // The reflector mirrors about the plane its target lies in, which is the mesh's own.
+  image.add(seen.target);
+  image.material.colorNode = Fn(() => {
+    // A satin floor: the image is softened, never a hard mirror.
+    const sum = vec3(0).toVar();
+    for (let i = 0; i < 9; i++) {
+      const turn = i * 2.39996, far = Math.sqrt((i + .5) / 9);
+      sum.addAssign(seen.sample(seen.uvNode.add(vec2(Math.cos(turn), Math.sin(turn)).mul(far * spread))).level(blur).rgb);
+    }
+    // Floors mirror more at a glancing angle, and the image dies away from the subject.
+    const glance = float(1).sub(max(dot(normalize(cameraPosition.sub(positionWorld)), vec3(0, 1, 0)), 0));
+    const away = smoothstep(.2, 1, length(positionLocal.xy).div(reach)).oneMinus();
+    return vec4(sum.div(9).mul(strength).mul(mix(.45, 1, glance.mul(glance))).mul(away), 1);
+  })();
+  // Only the subject is mirrored: the backdrop is left out and leaves the floor its own colour.
+  const base = seen.reflector, draw = base.updateBefore.bind(base), clear = new THREE.Color();
+  base.updateBefore = frame => {
+    const { scene, renderer } = frame, background = scene.background, alpha = renderer.getClearAlpha();
+    renderer.getClearColor(clear);
+    scene.background = null; renderer.setClearColor(0x000000, 0);
+    try { return draw(frame); } finally { scene.background = background; renderer.setClearColor(clear, alpha); }
+  };
+  // Not in userData, which has to stay plain data.
+  Object.defineProperty(image, 'release', { value: () => base.dispose() });
+  return image;
+}
+
 /**
  * The stage under an object: a floor with no edge, a contact shadow and, when
  * `mirror` is set, a soft mirror image. `metrics` is the object's bounds
@@ -157,7 +192,7 @@ void main() {
  * `group.studioOnly` lists what belongs to the studio alone, so the
  * viewer can leave it out of an outdoor presentation.
  */
-export function studioStage(metrics, { mirror = false, shadow = null, resolution = 1024 } = {}) {
+export function studioStage(metrics, { mirror = false, shadow = null, resolution = 1024, nodes = false } = {}) {
   const { reach, solid } = stageReach(metrics), group = new THREE.Group();
   group.name = 'BonzAI_PresentationStage';
   group.userData.excludeFromBBox = true;
@@ -179,7 +214,11 @@ export function studioStage(metrics, { mirror = false, shadow = null, resolution
   contact.renderOrder = 1;
 
   const studioOnly = [floor];
-  if (mirror) {
+  if (mirror && nodes) {
+    const image = nodeMirror(reach * .7);
+    studioOnly.push(image);
+    group.add(image);
+  } else if (mirror) {
     const image = new Reflector(new THREE.CircleGeometry(reach * .7, 64), { textureWidth: resolution, textureHeight: resolution, clipBias: .003, multisample: 0, shader: MIRROR });
     image.name = 'BonzAI_FloorMirror';
     image.rotation.x = -Math.PI / 2; image.position.y = .004;
@@ -211,5 +250,6 @@ export function disposeStage(group) {
   group?.traverse(node => {
     node.geometry?.dispose?.();
     if (node.isReflector) node.dispose(); else node.material?.dispose?.();
+    node.release?.();
   });
 }

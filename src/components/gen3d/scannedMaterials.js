@@ -1,9 +1,9 @@
 // Bundled CC0 maps: no third-party requests, including in exported applications.
-// Vite resolves hashed assets for both HTTP and packaged Electron file:// builds.
-const assets = import.meta.glob('../../assets/materials/*/*.jpg', { eager: true, query: '?url', import: 'default' });
+import { scanUrl } from './scanFiles.js';
 import { resolveMaterial, RELIEF_DEPTH } from './materialCatalogue.js';
 import { reliefFromNormal } from './relief.js';
 import { grainAxis } from './texelDensity.js';
+import { maxAnisotropy } from './gpu.js';
 
 
 // Which way a photographed surface runs, read once from a small copy of the image.
@@ -19,7 +19,7 @@ function measureGrain(image) {
 }
 
 export function createScannedLibrary(THREE, renderer) {
-  const loaded = new Map(), owned = new Set();
+  const loaded = new Map(), owned = new Set(), files = new Set();
   let disposed = false;
   const loader = new THREE.TextureLoader();
   async function load(kind) {
@@ -28,14 +28,15 @@ export function createScannedLibrary(THREE, renderer) {
     if (!loaded.has(kind)) {
       const promise = Promise.all(['diffuse', 'normal-gl', 'roughness', 'ao', 'metalness'].map(async name => {
         if (!entry.maps[name]) return null;
-        const url = assets[`../../assets/materials/${entry.maps[name].file}`];
+        const url = scanUrl(entry.maps[name].file);
         if (!url) throw new Error(`Missing bundled material: ${kind}/${name}`);
+        files.add(entry.maps[name].file);
         const texture = await loader.loadAsync(url);
         if (disposed) { texture.dispose(); throw new Error('Material library disposed'); }
         owned.add(texture);
         texture.colorSpace = name === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-        texture.anisotropy = Math.min(16, renderer?.capabilities.getMaxAnisotropy() || 1);
+        texture.anisotropy = Math.min(16, maxAnisotropy(renderer));
         if (name === 'diffuse') texture.userData.grain = measureGrain(texture.image);
         if (name === 'normal-gl') reliefFromNormal(texture, RELIEF_DEPTH[entry.family] || 0, height => { if (disposed) height.dispose(); else owned.add(height); });
         return texture;
@@ -72,6 +73,8 @@ export function createScannedLibrary(THREE, renderer) {
       if (relief === false) material.userData.relief = false;
       return material;
     },
+    /** Every scan file this library has loaded: what an exported page must carry. */
+    files: () => [...files],
     dispose() { disposed = true; for (const texture of owned) texture.dispose(); owned.clear(); loaded.clear(); },
   };
 }

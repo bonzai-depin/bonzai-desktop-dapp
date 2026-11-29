@@ -75,3 +75,36 @@ test('what the model mapped itself is left alone', () => {
   assert.equal(fitScanTexels(root), 0);
   [wall, painted, ball, custom].forEach((mesh, i) => assert.equal(mesh.geometry, before[i]));
 });
+
+test('ground a level mapped by the metre keeps its mapping, and open ground is laid in wider tiles', () => {
+  // Terrain built from a plane with one tile every three metres is finished work: refitting it would undo the level.
+  const root = new THREE.Group(), turf = scan('leafy_grass');
+  const terrain = new THREE.PlaneGeometry(60, 60, 20, 20).rotateX(-Math.PI / 2), uv = terrain.attributes.uv, at = terrain.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, at.getX(i) / 3, at.getZ(i) / 3);
+  const land = new THREE.Mesh(terrain, turf);
+  root.add(land);
+  assert.equal(fitScanTexels(root, { limit: 2500 }), 0);
+  assert.equal(land.geometry, terrain);
+  // A lawn seen from above shows a 1.5 m tile as a grid. A surface may ask for the ground it should cover.
+  const wide = scan('leafy_grass'); wide.userData.span = 5;
+  const lawn = new THREE.Mesh(new THREE.BoxGeometry(40, .2, 40), wide), patch = new THREE.Mesh(new THREE.BoxGeometry(40, .2, 40), scan('leafy_grass'));
+  patch.position.x = 50; root.add(lawn, patch);
+  assert.equal(fitScanTexels(root, { limit: 2500 }), 2);
+  const top = geometry => facing(geometry, 1);
+  near(span(lawn.geometry, 0, top(lawn.geometry)), 40 / 5, 'eight tiles across forty metres');
+  assert.ok(span(patch.geometry, 0, top(patch.geometry)) > span(lawn.geometry, 0, top(lawn.geometry)) * 2, 'the default is the finer tile of a prop');
+});
+
+test('a surface painted on demand is laid at its real size like a scanned one, at the tile it asks for', () => {
+  const root = new THREE.Group(), painted = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+  painted.name = 'generated:p0000abcd'; painted.userData.span = 2;
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, .2), painted), poster = new THREE.Mesh(new THREE.BoxGeometry(1, 1.4, .02), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+  // A picture is one image on one panel: it carries no such name and is never tiled.
+  poster.position.set(0, 0, 2); root.add(wall, poster);
+  assert.equal(fitScanTexels(root), 1);
+  const front = facing(wall.geometry, 2);
+  near(span(wall.geometry, 0, front), 6 / 2, 'six metres of wall show three tiles of two metres');
+  near(span(wall.geometry, 1, front), 3 / 2, 'and a tile is as tall as it is wide');
+  assert.equal(poster.geometry.userData.texelFit, undefined);
+});
+

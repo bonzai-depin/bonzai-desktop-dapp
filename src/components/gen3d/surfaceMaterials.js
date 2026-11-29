@@ -1,5 +1,7 @@
 // Local, tileable PBR texture sets. A seed changes surface detail without network
 // assets or per-frame work. Colour and data maps keep separate colour spaces.
+import { maxAnisotropy } from './gpu.js';
+
 const profiles = {
   stone: { color: 0xaca396, roughness: .88, relief: .025 },
   concrete: { color: 0xa5a39c, roughness: .92, relief: .012 },
@@ -96,7 +98,7 @@ export function createSurfaceLibrary(THREE, renderer) {
           texture.magFilter = THREE.LinearFilter;
           texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.generateMipmaps = true;
-          texture.anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() || 1);
+          texture.anisotropy = Math.min(8, maxAnisotropy(renderer));
           texture.needsUpdate = true;
           return [name, texture];
         }));

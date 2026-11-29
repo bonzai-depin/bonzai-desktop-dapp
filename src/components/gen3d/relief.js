@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Break, Fn, If, Loop, abs, clamp, cross, dFdx, dFdy, dot, float, length, max, mix, normalize, positionView, select, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { drawn, hookOf, pairHook, shared } from './gpu.js';
 
 // Relief: surfaces drawn with real depth. A material whose normal map has a
 // height field on record is traced through that field for every pixel
@@ -60,6 +62,41 @@ vec2 reliefTrace() {
 }
 `;
 
+// The same trace for the node renderer (gpu.js): how far the texture slides under a pixel, in the mesh's own texture
+// coordinates. Every map laid out like the normal map is then read that much further along.
+function reliefNodes(material, relief, uniforms, { steps, far }) {
+  const normal = material.normalMap, laid = uniform(normal.matrix), depth = shared(uniforms.reliefDepth), base = uv(normal.channel);
+  const onMap = at => laid.mul(vec3(at, 1)).xy;
+  const shift = Fn(() => {
+    const at = positionView, fade = smoothstep(far * .5, far, length(at)).oneMinus();
+    const px = dFdx(at), py = dFdy(at), ux = dFdx(base), uy = dFdy(base), gx = dFdx(onMap(base)), gy = dFdy(onMap(base));
+    const det = ux.x.mul(uy.y).sub(uy.x.mul(ux.y)), turn = select(abs(det).lessThan(1e-14), float(1), det);
+    // Metres along the surface for one unit of each texture axis.
+    const T = px.mul(uy.y).sub(py.mul(ux.y)).div(turn), B = py.mul(ux.x).sub(px.mul(uy.x)).div(turn);
+    const V = normalize(at.negate()), facing = normalize(cross(px, py)), towards = dot(facing, V), N = select(towards.lessThan(0), facing.negate(), facing), nv = abs(towards);
+    const slide = N.mul(nv).sub(V).div(max(nv, .28));
+    const tt = dot(T, T), bb = dot(B, B), tb = dot(T, B), gram = tt.mul(bb).sub(tb.mul(tb));
+    const traced = fade.greaterThan(0).and(abs(det).greaterThanEqual(1e-14)).and(gram.greaterThanEqual(1e-20));
+    const span = vec2(dot(slide, T).mul(bb).sub(dot(slide, B).mul(tb)), dot(slide, B).mul(tt).sub(dot(slide, T).mul(tb))).div(max(gram, 1e-20)).mul(depth).mul(fade).toVar();
+    const surface = at2 => texture(relief.height, onMap(at2)).grad(gx, gy)[relief.channel].oneMinus();
+    const layer = float(1).div(mix(steps, steps * .34, nv)), ray = float(0).toVar(), last = float(0).toVar(), top = surface(base).toVar(), before = float(top).toVar();
+    // The eye's ray is walked down into the height field until it goes under, and the last two steps are joined for the crossing.
+    Loop(Math.round(steps), () => {
+      If(ray.greaterThanEqual(top).or(traced.not()), () => { Break(); });
+      last.assign(ray); before.assign(top);
+      ray.addAssign(layer);
+      top.assign(surface(base.add(span.mul(ray))));
+    });
+    const a = before.sub(last), b = top.sub(ray);
+    return select(traced, span.mul(select(a.sub(b).greaterThan(1e-5), mix(last, ray, clamp(a.div(a.sub(b)), 0, 1)), ray)), vec2(0));
+  })().toVar('reliefShift');
+  // A map slides if it lies as the normal map does; anything else, such as a lightmap on other coordinates, stays put.
+  // Asked of the material as it is when drawn, so a painting that replaces its photograph later slides too.
+  const lies = (map, like) => !!map && !!like && (map === like || (map.channel === like.channel && map.repeat.equals(like.repeat) && map.offset.equals(like.offset) && map.rotation === like.rotation));
+  const slid = { getUV: (map, { material: built }) => ([built.map, built.roughnessMap, built.metalnessMap, built.aoMap, built.normalMap].includes(map.value) && lies(map.value, built.normalMap) ? map.getDefaultUV().add(shift) : null) };
+  for (const [slot, read] of [['colorNode', drawn.color], ['roughnessNode', drawn.roughness], ['metalnessNode', drawn.metalness], ['normalNode', drawn.normal], ['aoNode', drawn.ao]]) material[slot] = read(material).context(slid);
+}
+
 const hooked = new WeakMap();
 
 /**
@@ -79,7 +116,7 @@ export function reliefMaterial(material, { steps = 20, far = 16 } = {}) {
     .filter(([, , texture]) => follows(texture));
   const defines = [`#define RELIEF_STEPS ${Math.round(steps)}`, `#define RELIEF_FAR ${far.toFixed(1)}`, `#define RELIEF_CH ${relief.channel}`].join('\n');
   const slide = ['#define vNormalMapUv ( vNormalMapUv + reliefShift )', ...slots.map(([flag, name]) => `#ifdef ${flag}\n#define ${name} ( ${name} + reliefShift )\n#endif`)].join('\n');
-  const before = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null;
+  const before = hookOf(m);
   const key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey : null;
   const signature = `|relief:${Math.round(steps)}:${far}:${relief.channel}:${slots.map(([flag]) => flag).join(',')}`;
   const uniforms = { reliefDepth: { value: relief.depth }, reliefMap: { value: relief.height } };
@@ -94,6 +131,8 @@ export function reliefMaterial(material, { steps = 20, far = 16 } = {}) {
       .replace('void main() {', `${defines}\n${TRACE}\n${slide}\nvoid main() {\n\treliefShift = reliefTrace();`);
   };
   m.customProgramCacheKey = () => (key ? key.call(m) : before ? before.toString() : '') + signature;
+  reliefNodes(m, relief, uniforms, { steps, far });
+  pairHook(m, before);
   m.userData.relief = relief.depth;
   hooked.set(m, m.onBeforeCompile);
   m.needsUpdate = true;

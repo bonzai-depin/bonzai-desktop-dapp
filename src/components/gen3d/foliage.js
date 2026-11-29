@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Fn, attribute, dot, instancedBufferAttribute, modelPosition, normalViewGeometry, sin, vec2, vec3 } from 'three/tsl';
+import { drawn, pairHook, shared } from './gpu.js';
 
 // Vegetation built from alpha-tested cards. A crown of a few dozen leaf cards
 // reads as foliage and costs fewer triangles than the smooth blobs it replaces;
@@ -17,6 +19,43 @@ export function randomSource(seed) {
 // so no render-loop wiring is needed and saved levels animate when reopened.
 export const windClock = { value: 0 };
 const tickWind = () => { windClock.value = (globalThis.performance?.now?.() ?? Date.now()) / 1000; };
+
+const columns = new WeakMap();
+
+/**
+ * One column of the matrix of the instance being drawn (0 to 2 its axes, 3
+ * where it stands), for nodes that need to know where their instance is. Null
+ * on a mesh that is not instanced. The node renderer places an instance after
+ * a material's own nodes have run, as GLSL does after `begin_vertex`, and
+ * keeps the matrix to itself, so it is read a second time, straight from the
+ * mesh's own numbers.
+ */
+export function instanceColumn(object, column) {
+  const matrix = object?.isInstancedMesh ? object.instanceMatrix : null;
+  if (!matrix?.isInstancedBufferAttribute) return null;
+  let view = columns.get(matrix);
+  if (!view || view.array !== matrix.array) {
+    view = new THREE.InstancedInterleavedBuffer(matrix.array, 16, 1);
+    view.setUsage(matrix.usage);
+    // Moved instances are sent again: the view is as new as the matrices it looks at.
+    Object.defineProperty(view, 'version', { get: () => matrix.version, set() {} });
+    columns.set(matrix, view);
+  }
+  return instancedBufferAttribute(view, 'vec4', 16, column * 4).setInstanced(true);
+}
+
+// The sway of `applyWind` for the node renderer (gpu.js): added to the card before its instance is placed, as the GLSL adds it.
+function windNodes(material, amount) {
+  const before = drawn.position(material), normal = drawn.normal(material), time = shared(windClock);
+  material.positionNode = Fn(({ object }) => {
+    const stands = instanceColumn(object, 3);
+    const phase = dot(stands ? stands.xz : modelPosition.xz, vec2(.37, .23)).add(before.y.mul(.6));
+    const gust = sin(time.mul(1.4).add(phase)).add(sin(time.mul(3.3).add(phase.mul(2.1))).mul(.45)).mul(attribute('sway', 'float')).mul(amount);
+    return before.add(vec3(.8, 0, .45).mul(gust));
+  })();
+  // Card normals point away from the crown centre, on both faces: the normal as the geometry has it, never turned to face the eye.
+  material.normalNode = Fn(({ material: built }) => (built.userData?.softNormals ? normalViewGeometry : normal))();
+}
 
 /** Sway by the `sway` vertex attribute: 0 stays rooted, 1 moves fully. */
 export function applyWind(material, strength = 0.05) {
@@ -42,6 +81,8 @@ export function applyWind(material, strength = 0.05) {
     }
   };
   material.customProgramCacheKey = () => `wind:${amount}:${material.userData.softNormals ? 1 : 0}`;
+  // The node renderer takes a shadow from the material that casts it, never from a depth material.
+  if (!material.isMeshDepthMaterial && !material.isMeshDistanceMaterial) { windNodes(material, +amount); pairHook(material); }
   return material;
 }
 

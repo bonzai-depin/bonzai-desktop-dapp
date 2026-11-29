@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { randomSource, windClock } from './foliage.js';
+import { PhysicalLightingModel, TSL } from 'three/webgpu';
+import { Fn, abs, attribute, cameraViewMatrix, dFdx, dFdy, float, floor, fract, length, materialEnvIntensity, modelPosition, modelWorldMatrix, modelWorldMatrixInverse,
+  normalLocal, normalView, normalViewGeometry, normalize, pmremTexture, positionView, positionViewDirection, saturate, sin, smoothstep, specularColor, specularF90, vec2, vec3, vec4 } from 'three/tsl';
+import { randomSource, windClock, instanceColumn } from './foliage.js';
+import { drawn, hookOf, pairHook, shared } from './gpu.js';
 
 // Trees grown limb by limb. A trunk forks into scaffolds, scaffolds into
 // branches and twigs; small sprig cards are set round the twigs, each facing
@@ -413,11 +417,11 @@ vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
   mvPosition = instanceMatrix * mvPosition;
   vec3 treeRoot = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
-  float treeSize = length( instanceMatrix[ 1 ].xyz );
+  float treeSize = length( mat3( modelMatrix ) * instanceMatrix[ 1 ].xyz );
   vec3 treeOut = normalize( mat3( modelMatrix ) * ( mat3( instanceMatrix ) * normal ) );
 #else
   vec3 treeRoot = modelMatrix[ 3 ].xyz;
-  float treeSize = 1.0;
+  float treeSize = length( modelMatrix[ 1 ].xyz );
   vec3 treeOut = normalize( mat3( modelMatrix ) * normal );
 #endif
 vec4 treeWorld = modelMatrix * mvPosition;
@@ -457,19 +461,103 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 #undef RE_Direct
 #define RE_Direct RE_Direct_Leaf`;
 
-function patch(material, key, edit) {
-  const before = material.onBeforeCompile, keyed = material.customProgramCacheKey;
+// ── The same wind and light for the node renderer (gpu.js) ──────────────────
+// The wind above, term for term: the same three motions from the same clock and the same vertex weights.
+const HEADING = [.27, .15], STEADY = Math.hypot(...HEADING), ALONG = HEADING.map(v => v / STEADY);
+const windAt = (place, time) => {
+  const along = place.dot(vec2(ALONG[0], ALONG[1])), across = place.dot(vec2(-ALONG[1], ALONG[0]));
+  const front = sin(along.mul(.11).sub(time.mul(.9)).add(sin(across.mul(.07).add(time.mul(.13))).mul(1.7))).mul(.5).add(.5);
+  const lull = sin(along.mul(.031).sub(time.mul(.23)).add(across.mul(.02))).mul(.5).add(.5);
+  const flutter = sin(along.mul(.9).sub(time.mul(3.1)).add(across.mul(.6))).mul(.5).add(.5);
+  return front.mul(lull).mul(2.2).add(flutter.mul(.25)).mul(.5).add(.5).mul(STEADY);
+};
+
+function treeWindNodes(material) {
+  const before = drawn.position(material), time = shared(windClock);
+  material.positionNode = Fn(({ object }) => {
+    // Three places the instance after this has run. The wind blows across the world, so the tree is placed here
+    // first to find where the wind meets it, and what the wind adds is brought back to the model's own space.
+    const weights = attribute('treeWind', 'vec4'), stands = instanceColumn(object, 3), axes = stands ? [0, 1, 2].map(column => instanceColumn(object, column).xyz) : null;
+    const placed = at => (axes ? axes[0].mul(at.x).add(axes[1].mul(at.y)).add(axes[2].mul(at.z)) : at);
+    const turned = direction => modelWorldMatrix.mul(vec4(direction, 0)).xyz;
+    const root = stands ? modelWorldMatrix.mul(vec4(stands.xyz, 1)).xyz : modelPosition;
+    const size = length(turned(axes ? axes[1] : vec3(0, 1, 0))), out = normalize(turned(placed(normalLocal)));
+    const world = modelWorldMatrix.mul(vec4(stands ? placed(before).add(stands.xyz) : before, 1)).xyz;
+    const downwind = vec2(ALONG[0], ALONG[1]), crosswind = vec2(-ALONG[1], ALONG[0]);
+    const random = fract(weights.z.mul(16)), own = fract(sin(root.xz.dot(vec2(12.9898, 78.233))).mul(43758.5453)).mul(6.2832), limb = floor(weights.z.mul(16)).mul(.3927).add(own);
+    const gust = windAt(root.xz, time), here = windAt(world.xz, time);
+    // The whole plant leans from its foot.
+    const lean = downwind.mul(sin(time.mul(1.1).add(own)).mul(.2).add(.8)).add(crosswind.mul(sin(time.mul(.83).add(own.mul(1.7))).mul(.3))).mul(gust.mul(weights.x).mul(size).mul(3));
+    // Each limb sways with its own phase, and dips as it goes.
+    const sway = weights.y.mul(size).mul(here).mul(3);
+    const swing = downwind.mul(sway.mul(sin(time.mul(1.9).add(limb)).mul(.45).add(.55))).add(crosswind.mul(sway.mul(.4).mul(sin(time.mul(2.6).add(limb.mul(1.3))))));
+    const dip = sway.mul(sin(time.mul(2.3).add(limb.mul(.7))).mul(.35).sub(.2));
+    // Leaves rock along their normal: slowly where they are held firmly, fast where they are loose.
+    const rate = abs(weights.w).mul(8).clamp(0, 1).mix(float(10), float(2.6));
+    const beat = sin(time.mul(rate).add(random.mul(37)).add(limb)).add(sin(time.mul(rate).mul(1.7).add(random.mul(61))).mul(.5));
+    const moved = vec3(lean.x.add(swing.x), dip, lean.y.add(swing.y)).add(out.mul(weights.w.mul(size).mul(beat).mul(here.mul(3).add(.07))));
+    const within = modelWorldMatrixInverse.mul(vec4(moved, 0)).xyz;
+    return before.add(axes ? vec3(...axes.map(axis => axis.dot(within).div(axis.dot(axis)))) : within);
+  })();
+}
+
+const { diffuseContribution, specularColorBlended } = TSL;
+
+// `LEAF_LIGHT` and the edits beside it, as the lighting model the node renderer runs for a leaf.
+class LeafLight extends PhysicalLightingModel {
+  constructor(thru) { super(); this.thru = thru; }
+  start(builder) {
+    // The blade's own face, whichever way the crown's bent normal points.
+    this.face = normalize(dFdx(positionView).cross(dFdy(positionView))).toVar('leafFace');
+    // No mirror-like glints off leaves seen from behind their shading normal.
+    const facing = smoothstep(-.1, .35, normalView.dot(positionViewDirection)).mul(.5).toVar('leafFacing');
+    specularColor.mulAssign(facing); specularColorBlended.mulAssign(facing); specularF90.mulAssign(facing);
+    // The lights are run from here, so the leaf is ready for them first.
+    super.start(builder);
+  }
+  direct(light, builder) {
+    super.direct(light, builder);
+    const { lightDirection, lightColor, reflectedLight } = light;
+    const nl = normalView.dot(lightDirection), toSun = saturate(positionViewDirection.dot(lightDirection.negate()));
+    const wrap = saturate(nl.add(.6).div(1.6)).sub(saturate(nl)), glow = toSun.mul(toSun).mul(toSun).mul(saturate(nl.negate().add(.4)).mul(.55).add(.45));
+    const back = saturate(this.face.dot(lightDirection).negate());
+    reflectedLight.directDiffuse.addAssign(lightColor.mul(diffuseContribution).mul(vec3(1.5, 1.45, .42)).mul(wrap.mul(.7).add(glow).add(back.mul(toSun.mul(.5).add(.7))).mul(this.thru / Math.PI)));
+  }
+  indirect(builder) {
+    super.indirect(builder);
+    // Some of the sky's light comes through the leaf from behind.
+    const sky = builder.material.envMap ?? builder.environmentNode?.value ?? null;
+    if (!sky?.isTexture) return;
+    const behind = pmremTexture(sky, this.face.negate().transformDirection(cameraViewMatrix), float(1));
+    builder.context.reflectedLight.indirectDiffuse.addAssign(diffuseContribution.mul(vec3(1.5, 1.45, .42)).mul(behind.rgb).mul(materialEnvIntensity).mul(this.thru * .5));
+  }
+}
+
+function leafNodes(material, thru) {
+  // Both faces of a card shade with the crown's bent normal: the normal as the geometry has it.
+  material.normalNode = normalViewGeometry;
+  // Not a slot three lists: the node renderer copies whatever a material carries onto the node material it draws with,
+  // and that material asks itself for its lighting model.
+  material.setupLightingModel = () => new LeafLight(thru);
+}
+
+function patch(material, key, edit, nodes = null) {
+  const before = material.onBeforeCompile, under = hookOf(material), keyed = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); edit(shader); };
   material.customProgramCacheKey = () => `${keyed ? keyed.call(material) : ''}|${key}`;
+  // The node renderer takes a shadow from the material that casts it, never from a depth material.
+  if (nodes && !material.isMeshDepthMaterial && !material.isMeshDistanceMaterial) { nodes(material); pairHook(material, under); }
   return material;
 }
 
 /** Gives a material the tree's wind. Its geometry must carry `treeWind`. */
 export function applyTreeWind(material) {
+  // Wind takes over the vertex stage that wear reads its height from, and bark is a photograph of weathered wood already.
+  material.userData.weathering = false;
   return patch(material, 'tree-wind', shader => {
     shader.uniforms.uWindTime = windClock;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${WIND_PARS}`).replace('#include <project_vertex>', WIND_PROJECT);
-  });
+  }, treeWindNodes);
 }
 
 /**
@@ -494,7 +582,7 @@ export function leafMaterial(map, { thru = .85, cutoff = .35 } = {}) {
         #ifdef USE_ENVMAP
           reflectedLight.indirectDiffuse += material.diffuseContribution * vec3( 1.5, 1.45, 0.42 ) * getIBLIrradiance( - leafFace ) * ( LEAF_THRU * 0.5 * RECIPROCAL_PI );
         #endif`);
-  });
+  }, leaf => leafNodes(leaf, thru));
   const depth = applyTreeWind(new THREE.MeshDepthMaterial({ map, alphaTest: cutoff, side: THREE.DoubleSide }));
   return { material, depth };
 }
