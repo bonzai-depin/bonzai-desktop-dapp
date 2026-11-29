@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WATER_LAYER, WaterPass, carryToHorizon, fallUniforms, fallingWater, supposeBed, waterAbsorption, waterClarity, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
+import { WATER_LAYER, WaterPass, carryToHorizon, fallUniforms, fallingWater, supposeBed, waterAbsorption, waterClarity, waterSheet, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
 
 const compiled = material => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
@@ -253,4 +253,80 @@ test('at the rim of an open sea the bed and the shore are lost, and a wave never
   // About how far light gets, read back from the water itself: what a pond's basin is dug to.
   const clear = waterClarity(waterSurface(new THREE.PlaneGeometry(4, 4), { clarity: 3 }));
   assert.ok(Math.abs(clear - 3) < .3, `water made to see 3 m through reads as ${clear.toFixed(2)} m`);
+});
+
+// A scene written by a model does not always hand a water helper the geometry its documentation asks for. The
+// Sheltered Harbor template handed over the mesh it had put the sheet on, and the whole level failed to build with
+// "Cannot read properties of undefined (reading 'getSize')". Whatever plainly says where water was meant gives water.
+const flat = mesh => { mesh.updateWorldMatrix(true, false); const up = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.getWorldQuaternion(new THREE.Quaternion())); mesh.geometry.computeBoundingBox(); return { up, size: mesh.geometry.boundingBox.getSize(new THREE.Vector3()) }; };
+
+test('water asked for with the mesh its sheet was put on stands where that mesh stood, in its stead', () => {
+  const group = new THREE.Group(); group.position.set(10, 0, -4);
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(92, 132, 1, 1));
+  sheet.rotation.x = -Math.PI / 2; sheet.position.set(0, 1.5, 0); sheet.renderOrder = 3;
+  const sea = waterSurface(sheet, { color: 0x14505c, clarity: 6, waves: .35, wavelength: 6 });
+  assert.ok(sea.isMesh && sea.userData.isWaterPlane);
+  group.add(sea);
+  // Where the mesh was put: flat, at the water level, and the size it was made.
+  sea.updateWorldMatrix(true, false);
+  const corners = new THREE.Box3().setFromObject(sea), size = corners.getSize(new THREE.Vector3());
+  assert.ok(Math.abs(size.x - 92) < .5 && Math.abs(size.z - 132) < .5, `the sea covers ${size.x.toFixed(1)} by ${size.z.toFixed(1)}`);
+  assert.ok(Math.abs(corners.getCenter(new THREE.Vector3()).y - 1.5) < .7 && size.y < 1.5, 'it lies flat at the level the mesh was put at');
+  assert.equal(sea.renderOrder, 3);
+  // The options given with it are still read.
+  assert.equal(water(sea).uWaterWaves.value[0].w, 6);
+});
+
+test('a sheet already standing in the scene gives its place to the water made from it', () => {
+  // One surface, not two: the bare mesh and the water over it would fight for the same pixels.
+  const world = new THREE.Group(), pond = new THREE.Mesh(new THREE.CircleGeometry(8, 32), new THREE.MeshStandardMaterial());
+  pond.rotation.x = -Math.PI / 2; pond.position.set(-20, .1, 6); world.add(pond);
+  const made = waterSurface(pond);
+  assert.equal(pond.parent, null);
+  assert.equal(made.parent, world);
+  assert.ok(made.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(-20, .1, 6)) < 1e-6);
+  // A group holding the sheet is read the same way, and the water is handed back to whatever held the group.
+  const holder = new THREE.Group(), inside = new THREE.Group(), lake = new THREE.Mesh(new THREE.PlaneGeometry(30, 20));
+  lake.rotation.x = -Math.PI / 2; inside.position.set(5, 2, 5); inside.add(lake); holder.add(inside);
+  const fromGroup = waterSurface(inside);
+  assert.equal(fromGroup.parent, holder);
+  assert.ok(fromGroup.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(5, 2, 5)) < 1e-6);
+});
+
+test('a width and a depth, options alone, or nothing at all still give a flat sheet of water', () => {
+  for (const [given, width, depth, y] of [
+    [[40, 30], 40, 30, 0],
+    [[{ width: 60, depth: 24, y: 1.2 }], 60, 24, 1.2],
+    [[{ size: 50 }], 50, 50, 0],
+    [[], 20, 20, 0],
+    [[null, { color: 0x224466 }], 20, 20, 0],
+    [[undefined], 20, 20, 0],
+  ]) {
+    const sheet = waterSheet(...given), mesh = sheet.place(waterSurface(sheet.geometry, sheet.options));
+    const box = new THREE.Box3().setFromObject(mesh), size = box.getSize(new THREE.Vector3());
+    assert.ok(Math.abs(size.x - width) < .5 && Math.abs(size.z - depth) < .5 && size.y < 1.5, `${JSON.stringify(given)} gave ${size.x.toFixed(1)} by ${size.z.toFixed(1)}`);
+    assert.ok(Math.abs(mesh.position.y - y) < 1e-9, `${JSON.stringify(given)} lies at ${mesh.position.y}`);
+  }
+  // A round pool is asked for by its radius.
+  const round = waterSheet({ radius: 5 }).geometry; round.computeBoundingSphere();
+  assert.ok(Math.abs(round.boundingSphere.radius - 5) < 1e-6);
+  // Options given apart are read together, and nothing given breaks the helper itself.
+  assert.deepEqual(waterSheet({ color: 1 }, { waves: .2 }).options, { color: 1, waves: .2 });
+  assert.doesNotThrow(() => waterSurface());
+  assert.doesNotThrow(() => waterSurface(new THREE.Mesh()));
+  assert.doesNotThrow(() => waterSurface(new THREE.BufferGeometry()));
+  assert.doesNotThrow(() => waterSurface(new THREE.Group(), { waves: 1 }));
+});
+
+test('a geometry is still taken exactly as before, with nothing moved', () => {
+  const geometry = new THREE.PlaneGeometry(40, 40, 60, 60).rotateX(-Math.PI / 2).translate(60, 2, -25);
+  const sheet = waterSheet(geometry, { waves: .4 });
+  assert.equal(sheet.geometry, geometry);
+  const mesh = sheet.place(new THREE.Mesh(geometry));
+  assert.deepEqual(mesh.position.toArray(), [0, 0, 0]);
+  // A geometry and a mesh given together: the geometry is what was asked for, and the mesh is left where it is.
+  const world = new THREE.Group(), other = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); world.add(other);
+  assert.equal(waterSheet(other, geometry).geometry, geometry);
+  waterSheet(other, geometry).place(new THREE.Mesh(geometry));
+  assert.equal(other.parent, world);
 });

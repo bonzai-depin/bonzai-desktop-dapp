@@ -8,10 +8,17 @@
 // nothing of it. The `Points` stays where the scene put it, under its name,
 // with its `visible` still deciding whether anything is seen. The GLSL
 // renderer draws points itself and none of this is called for it.
+//
+// Points drawn by a shader of the engine's own (stars, a nebula, particles in
+// a flow) are stood in for the same way. Their material carries, beside its
+// GLSL, the nodes that say where each point is, how many pixels across it is
+// and what is painted on its square (`sizeNode` and `colorNode`, with
+// `positionNode` when the shader moves its points): engineNodes.js writes
+// them, from the same uniforms and the same vertex attributes.
 
 import * as THREE from 'three';
 import { PointsNodeMaterial } from 'three/webgpu';
-import { instancedBufferAttribute, reference, vec4 } from 'three/tsl';
+import { float, instancedBufferAttribute, reference, vec4 } from 'three/tsl';
 import { hookOf } from './gpu.js';
 
 const HOLDER = 'BonzAI_PointSprites';
@@ -20,6 +27,11 @@ const STATE = ['transparent', 'blending', 'blendSrc', 'blendDst', 'blendEquation
   'depthTest', 'depthWrite', 'depthFunc', 'colorWrite', 'alphaTest', 'dithering'];
 // The same, for what changes the shader itself.
 const SHADER = ['fog', 'toneMapped', 'sizeAttenuation', 'alphaToCoverage'];
+// A shader of the engine's own sizes its points itself, so nothing is left for the material to attenuate.
+const SHADER_OWN = ['fog', 'toneMapped', 'alphaToCoverage'];
+
+/** Whether `material` is a shader for points that carries the nodes a stand-in is drawn from. */
+export const shaderPoints = material => !!material && (material.isShaderMaterial || material.isRawShaderMaterial) && !!material.sizeNode && !!material.colorNode;
 
 // The stand-ins of each scene that has some.
 const scenes = new WeakMap();
@@ -27,16 +39,28 @@ const scenes = new WeakMap();
 const numbers = attribute => (attribute?.isInterleavedBufferAttribute ? attribute.data : attribute);
 const readable = (attribute, sizes) => !!attribute && sizes.includes(attribute.itemSize) && numbers(attribute).array instanceof Float32Array;
 
-/** Whether `node` is a `Points` this module draws: plain floats for positions, and a PointsMaterial with no shader of its own. */
+/**
+ * Whether `node` is a `Points` this module draws: plain floats for positions, and either a PointsMaterial with no
+ * shader of its own or a shader that has its nodes beside it.
+ */
 function claimed(node) {
   const material = node?.isPoints ? node.material : null;
-  if (!material?.isPointsMaterial || material.isNodeMaterial || hookOf(material)) return false;
+  if (!material || Array.isArray(material) || material.isNodeMaterial) return false;
   const geometry = node.geometry;
-  if (!geometry?.isBufferGeometry || geometry.morphAttributes?.position) return false;
-  return readable(geometry.getAttribute('position'), [3]) && (!material.vertexColors || !geometry.getAttribute('color') || readable(geometry.getAttribute('color'), [3, 4]));
+  if (!geometry?.isBufferGeometry || geometry.morphAttributes?.position || !readable(geometry.getAttribute('position'), [3])) return false;
+  if (shaderPoints(material)) return true;
+  if (!material.isPointsMaterial || hookOf(material)) return false;
+  return !material.vertexColors || !geometry.getAttribute('color') || readable(geometry.getAttribute('color'), [3, 4]);
 }
 
-// A vertex attribute of the points, read once for each square in place of once for each corner. The same numbers, never a copy.
+/**
+ * A vertex attribute of some points, read once for each square in place of once for each corner. The same numbers,
+ * never a copy. What the nodes of a shader for points read their `attribute`s through.
+ */
+export function perPoint(attribute, type) {
+  return each(attribute, type);
+}
+
 function each(attribute, type) {
   const source = numbers(attribute), interleaved = !!attribute.isInterleavedBufferAttribute;
   const view = new THREE.InstancedInterleavedBuffer(source.array, interleaved ? source.stride : attribute.itemSize, 1);
@@ -48,11 +72,23 @@ function each(attribute, type) {
 // What the nodes of a stand-in were built from. When any of it is replaced they are built again.
 function madeFrom(points) {
   const geometry = points.geometry, material = points.material, position = geometry.getAttribute('position'), color = material.vertexColors ? geometry.getAttribute('color') ?? null : null;
+  if (shaderPoints(material)) return [position, numbers(position).array, material.positionNode ?? null, material.sizeNode, material.colorNode, material.opacityNode ?? null];
   return [position, numbers(position).array, color, color && numbers(color).array, !!material.map, !!material.alphaMap];
 }
 
 function draw(entry) {
   const { points, sprite } = entry, source = points.material, geometry = points.geometry, material = sprite.material;
+  if (shaderPoints(source)) {
+    // The shader's own nodes: where it puts each point, the pixels it gives it, and what it paints on the square.
+    material.positionNode = source.positionNode ?? each(geometry.getAttribute('position'), 'vec3');
+    material.sizeNode = source.sizeNode;
+    material.colorNode = source.colorNode;
+    material.opacityNode = source.opacityNode ?? float(1);
+    material.sizeAttenuation = false;
+    material.needsUpdate = true;
+    entry.from = madeFrom(points);
+    return;
+  }
   const color = source.vertexColors ? geometry.getAttribute('color') : null;
   // Where the square stands; its corners are set out from there on screen, `size` across.
   material.positionNode = each(geometry.getAttribute('position'), 'vec3');
@@ -67,8 +103,9 @@ function draw(entry) {
 }
 
 /**
- * Draws every `Points` with a PointsMaterial in `scene` as the GLSL renderer
- * would, for a scene the node renderer draws. Call it once the scene is
+ * Draws every `Points` with a PointsMaterial, or with a shader that has its
+ * nodes beside it, in `scene` as the GLSL renderer would, for a scene the
+ * node renderer draws. Call it once the scene is
  * built, and again after each build: it takes on the points it has not met
  * and lets go of those that have left. In between it keeps up by itself,
  * every frame, with whatever the scene does to its points and their
@@ -133,7 +170,7 @@ export function spritePoints(scene) {
       // An alpha test is compiled in or left out; where it cuts is only a number.
       if (material.alphaTest > 0 !== source.alphaTest > 0) material.needsUpdate = true;
       for (const key of STATE) if (material[key] !== source[key]) material[key] = source[key];
-      for (const key of SHADER) if (material[key] !== source[key]) { material[key] = source[key]; material.needsUpdate = true; }
+      for (const key of shaderPoints(source) ? SHADER_OWN : SHADER) if (material[key] !== source[key]) { material[key] = source[key]; material.needsUpdate = true; }
       // The points themselves are kept out of every camera, and the squares go wherever the points were let.
       if (points.layers.mask !== 0) { entry.mask = points.layers.mask; points.layers.mask = 0; }
       sprite.layers.mask = entry.mask;

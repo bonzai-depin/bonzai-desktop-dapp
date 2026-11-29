@@ -3,6 +3,7 @@
 // Tests that need a WebGPU adapter are skipped, with a note, on a machine that has none.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { chromium } from 'playwright';
 
 const url = process.env.BONZAI_UI_URL;
@@ -81,10 +82,22 @@ async function open(browser, props = {}, prepare = null) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
   page.problems = [];
   page.on('pageerror', error => page.problems.push(error.message));
-  page.on('console', message => { if (message.type() === 'error' || /THREE\.|TSL/.test(message.text()) && message.type() === 'warning') page.problems.push(message.text()); });
+  page.on('console', message => { if (message.type() === 'error' || /THREE\.|TSL|BVH/.test(message.text()) && message.type() === 'warning') page.problems.push(message.text()); });
   await page.route('**/*', route => (new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body style="margin:0"><div id="app" style="height:700px"></div></body></html>');
+  // Every graphics device the page is given is counted, and what it complains of is kept: a texture drawn from after
+  // it was destroyed is said by the device, not thrown to the page.
+  await page.evaluate(() => {
+    window.__gpu = []; window.__devices = 0;
+    if (typeof GPUAdapter === 'undefined') return;
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...given) {
+      const device = await request.apply(this, given); window.__devices++;
+      device.addEventListener('uncapturederror', event => window.__gpu.push(String(event.error?.message || event.error).split('\n')[0].slice(0, 200)));
+      return device;
+    };
+  });
   if (prepare) await page.evaluate(prepare);
   await page.evaluate(async props => {
     const source = await fetch('/src/components/ThreeViewer.vue').then(r => r.text()), runtime = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
@@ -161,10 +174,12 @@ async function onBoth(t, each) {
       if (graphics === 'webgpu' && !await hasAdapter(page)) { t.diagnostic('this machine has no WebGPU adapter: the GLSL renderer alone was tried'); continue; }
       out[graphics] = await each(page, graphics);
       assert.deepEqual(page.problems, [], graphics);
+      assert.deepEqual(await gpuSaid(page), [], graphics);
     }
     return out;
   } finally { await browser.close(); }
 }
+const gpuSaid = page => page.evaluate(() => [...new Set(window.__gpu)]);
 const agree = (frames, overall = 3, cell = 12) => {
   if (!frames.webgpu) return;
   const gap = apart(frames.webgpu, frames.webgl);
@@ -408,6 +423,206 @@ test('changing renderer keeps the hour, the weather and the scene', { skip: !url
       assert.equal(state.weather, 'cloudy');
       assert.equal(state.canvases, 1, 'the canvas of the renderer left behind is still in the page');
     }
+    assert.deepEqual(page.problems, []);
+  } finally { await browser.close(); }
+});
+
+test('the viewer names the renderer drawing the scene, and says why when it is WebGL', { skip: !url, timeout: 300000 }, async () => {
+  // Which renderer is at work cannot be seen in the picture, which is the point of having two. It is written beside
+  // the frame rate, and a scene on WebGL says which of four things put it there.
+  const pill = page => page.evaluate(() => {
+    const note = document.querySelector('.perf-stats .stat-renderer');
+    return note && { name: note.querySelector('span:last-child').textContent.trim(), why: note.title, read: note.getAttribute('aria-label'), drawn: note.dataset.renderer, seen: note.getBoundingClientRect().width > 0 };
+  });
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'auto' });
+    // A viewer opens on the renderer its scenes will be given, and says so before any scene: a first scene that had
+    // to make the viewer again for WebGPU started twice.
+    const adapter = await hasAdapter(page), first = await page.evaluate(() => { window.firstRenderer = window.viewer.renderer; return window.viewer.backend; }), opened = await pill(page);
+    assert.equal(first, adapter ? 'webgpu' : 'webgl');
+    assert.equal(opened.drawn, first);
+    assert.match(opened.why, adapter ? /^This view is drawn with WebGPU\.$/ : /no WebGPU graphics adapter/);
+    const plain = await page.evaluate(scene => window.shown(scene, 600), SCENES.object);
+    let shown = await pill(page);
+    assert.equal(shown.seen, true);
+    // What is written is what draws.
+    assert.equal(shown.drawn, plain.backend);
+    assert.equal(shown.name, plain.nodes ? 'WebGPU' : 'WebGL');
+    assert.match(shown.why, adapter ? /^This view is drawn with WebGPU\.$/ : /no WebGPU graphics adapter/);
+    // The scene was built in the viewer that was open: nothing was made again for it.
+    assert.equal(await page.evaluate(() => window.viewer.renderer === window.firstRenderer), true);
+    assert.equal(shown.read, `${shown.name}. ${shown.why}`);
+
+    // A shader of the scene's own sends it to WebGL, seen in its source or only once built, and the shader is named.
+    for (const name of ['ownShader', 'hiddenShader']) {
+      const own = await page.evaluate(scene => window.shown(scene, 600), SCENES[name]);
+      shown = await pill(page);
+      assert.equal(own.backend, 'webgl', name);
+      assert.deepEqual([shown.name, shown.drawn], ['WebGL', 'webgl'], name);
+      if (adapter) assert.match(shown.why, /only WebGL can draw \(.*ShaderMaterial.*\)\.$/, name);
+    }
+    // The next scene is judged afresh, and the pill follows.
+    await page.evaluate(scene => window.shown(scene, 600), SCENES.object);
+    assert.equal((await pill(page)).name, adapter ? 'WebGPU' : 'WebGL');
+    assert.deepEqual(page.problems, []);
+
+    // A view that is never given WebGPU says so, rather than blaming the device or the scene.
+    const fixed = await open(browser, { graphics: 'webgl' });
+    await fixed.evaluate(scene => window.shown(scene, 600), SCENES.object);
+    shown = await pill(fixed);
+    assert.equal(shown.name, 'WebGL');
+    assert.equal(shown.why, 'This view always uses WebGL.');
+    assert.deepEqual(fixed.problems, []);
+  } finally { await browser.close(); }
+});
+
+// The Sheltered Harbor template as a model wrote it. It hands FLUID.oceanWater the mesh it put the sheet on, where a
+// geometry is documented: the level failed to build on "Cannot read properties of undefined (reading 'getSize')".
+const HARBOR = { kind: 'level', brief: 'A broad water route between buoys with a breakwater, small island and clearly marked docking berth',
+  code: fs.readFileSync(new URL('./fixtures/gen3d/sheltered-harbor.js', import.meta.url), 'utf8') };
+// Stars, a galaxy, a nebula and drifting motes: the point helpers the workspace opens with.
+const POINTS = { kind: 'object', brief: 'Stars, a galaxy, a nebula and motes', code: `setObjectInfo({title:'Points',description:'Stars, a galaxy, a nebula and motes'});
+    const stars=CELESTIAL.starfield({count:600,radius:9,size:14,twinkle:0.4});stars.name='stars';root.add(stars);
+    const galaxy=CELESTIAL.galaxy({count:3000,radius:1.6,size:30});galaxy.name='galaxy';galaxy.position.set(-1.6,1.2,0);root.add(galaxy);
+    const cloud=CELESTIAL.nebulaCloud({count:220,bounds:{x:1.2,y:.8,z:1.2},size:40});cloud.name='cloud';cloud.position.set(1.7,1.2,0);root.add(cloud);
+    const motes=SHADER.flowParticles({count:900,bounds:{x:.8,y:.8,z:.8},size:30});motes.name='motes';motes.position.set(0,1.1,1.2);root.add(motes);
+    ${part('ball', 'new THREE.SphereGeometry(.35,32,24)', M('0x8866ff', .4), [0, .35, 0])}` };
+const BROKEN = { kind: 'object', brief: 'A thing that cannot be built', code: `setObjectInfo({title:'Broken',description:'A thing that cannot be built'});\nroot.add(notDeclaredAnywhere);` };
+
+test('the harbor that handed its water a mesh is built and drawn on both renderers', { skip: !url, timeout: 300000 }, async t => {
+  const frames = await onBoth(t, async (page, graphics) => {
+    const drawn = await page.evaluate(scene => window.shown(scene, 4000), HARBOR);
+    const seen = await page.evaluate(() => {
+      const root = window.viewer.scene.getObjectByName('GeneratedObject'); let waters = 0, bare = 0;
+      root.traverse(node => { if (node.userData?.isWaterPlane) waters++; else if (node.isMesh && node.geometry?.type === 'PlaneGeometry' && node.material?.type === 'MeshBasicMaterial') bare++; });
+      return { waters, bare, entry: root.userData.entry };
+    });
+    assert.equal(drawn.backend, graphics);
+    assert.ok(drawn.meshes > 20, `${drawn.meshes} meshes were built`);
+    // The water was made, and the bare sheet it was asked with is not left lying under it.
+    assert.ok(seen.waters >= 1, 'the harbor has its water');
+    assert.equal(seen.bare, 0);
+    assert.deepEqual(seen.entry, { x: -25, y: 3.2, z: 38 });
+    const spread = Math.max(...drawn.frame) - Math.min(...drawn.frame);
+    assert.ok(spread > 40, `the ${graphics} frame is nearly flat (${spread})`);
+    return drawn.frame;
+  });
+  agree(frames, 6, 30);
+});
+
+test('stars and drifting motes are drawn by nodes, as GLSL draws them', { skip: !url, timeout: 300000 }, async t => {
+  const browser = await launch();
+  try {
+    const nodes = await open(browser, { graphics: 'auto' });
+    if (!await hasAdapter(nodes)) return t.skip('this machine has no WebGPU adapter');
+    // The workspace opens on a scene of these helpers. While they had GLSL alone, it opened on WebGL and the first
+    // scene asked of it had to make the viewer again.
+    const drawn = await nodes.evaluate(scene => window.shown(scene, 3000), POINTS);
+    assert.equal(drawn.backend, 'webgpu');
+    assert.deepEqual(drawn.why, []);
+    const standIns = await nodes.evaluate(() => {
+      const root = window.viewer.scene.getObjectByName('GeneratedObject'), out = {};
+      for (const name of ['stars', 'galaxy', 'cloud', 'motes']) {
+        const points = []; root.getObjectByName(name).traverse(node => { if (node.isPoints) points.push(node); });
+        out[name] = points.length > 0 && points.every(node => !!node.material.sizeNode && !!node.material.colorNode);
+      }
+      let sprites = 0; window.viewer.scene.traverse(node => { if (node.isSprite && node.count > 1) sprites++; });
+      return { ...out, sprites };
+    });
+    // Each carries nodes beside its GLSL, and is drawn as sprites the size its shader gives (a node renderer draws a point as one pixel).
+    assert.deepEqual({ stars: standIns.stars, galaxy: standIns.galaxy, cloud: standIns.cloud, motes: standIns.motes }, { stars: true, galaxy: true, cloud: true, motes: true });
+    assert.ok(standIns.sprites >= 4, `${standIns.sprites} sets of points are drawn as sprites`);
+    assert.deepEqual(nodes.problems, []);
+    assert.deepEqual(await gpuSaid(nodes), []);
+
+    const glsl = await open(browser, { graphics: 'webgl' });
+    const before = await glsl.evaluate(scene => window.shown(scene, 3000), POINTS);
+    assert.equal(before.backend, 'webgl');
+    // Points that twinkle and drift are not where they were a moment ago: the pictures agree in the large.
+    const gap = apart(drawn.frame, before.frame);
+    assert.ok(gap.overall <= 6, `the frames differ by ${gap.overall.toFixed(1)} of 255 overall`);
+    assert.ok(gap.cell <= 40, `one part of the frame differs by ${gap.cell} of 255`);
+    assert.deepEqual(glsl.problems, []);
+  } finally { await browser.close(); }
+});
+
+test('scenes asked for at once are built in turn, by one renderer', { skip: !url, timeout: 300000 }, async t => {
+  // Two builds running together each made the viewer again for the renderer it wanted. Two renderers then stood behind
+  // one viewer, each destroying shadow maps the other was drawing: "Destroyed texture [ShadowMap] used in a submit".
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'auto' });
+    if (!await hasAdapter(page)) return t.skip('this machine has no WebGPU adapter');
+    const result = await page.evaluate(async ([own, harbor, plain, broken]) => {
+      const v = window.viewer, wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const build = scene => { v.describeScene(scene.brief); return v.applyModuleCode(window.normalize(scene.code), 'replace', { kind: scene.kind }); };
+      const title = () => v.scene.getObjectByName('GeneratedObject')?.children.some(node => node.name === 'crate') ? 'things' : 'other';
+      // A shader of the scene's own takes the viewer to GLSL, so that what follows has to bring it back.
+      await build(own);
+      const onGlsl = v.backend, devices = window.__devices;
+      const outcomes = await Promise.allSettled([build(harbor), build(harbor), build(plain)]);
+      await wait(3000);
+      const first = { outcomes: outcomes.map(outcome => outcome.status), backend: v.backend, devices: window.__devices - devices, canvases: document.querySelectorAll('#app canvas').length, shown: title() };
+      // A scene that cannot be built gives its turn up: the one behind it is still built.
+      const after = await Promise.allSettled([build(broken), build(plain)]);
+      await wait(1500);
+      return { onGlsl, first, after: after.map(outcome => outcome.status), shown: title(), ready: v.isReady, backend: v.backend, gpu: [...new Set(window.__gpu)] };
+    }, [SCENES.ownShader, HARBOR, SCENES.object, BROKEN]);
+    assert.equal(result.onGlsl, 'webgl');
+    assert.deepEqual(result.first.outcomes, ['fulfilled', 'fulfilled', 'fulfilled']);
+    assert.equal(result.first.backend, 'webgpu');
+    // One renderer was made for the three of them, and one canvas shows it.
+    assert.equal(result.first.devices, 1);
+    assert.equal(result.first.canvases, 1);
+    // The last one asked for is the one shown.
+    assert.equal(result.first.shown, 'things');
+    assert.deepEqual(result.after, ['rejected', 'fulfilled']);
+    assert.equal(result.shown, 'things');
+    assert.equal(result.ready, true);
+    assert.deepEqual(result.gpu, []);
+    assert.deepEqual(page.problems.filter(line => !/notDeclaredAnywhere/.test(line)), []);
+  } finally { await browser.close(); }
+});
+
+test('a shadow map that loses its textures is made again, never drawn from', { skip: !url, timeout: 300000 }, async t => {
+  // The node renderer keeps the views of a shadow map it has drawn into. A texture of that map destroyed without the
+  // map itself (disposed alone, or marked changed) left those views pointing at it, and every frame after was refused
+  // by the device. Whatever the cause, the map is drawn afresh.
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'auto' });
+    if (!await hasAdapter(page)) return t.skip('this machine has no WebGPU adapter');
+    await page.evaluate(scene => window.shown(scene, 2500), SCENES.level);
+    for (const how of ['the colour texture disposed', 'the depth texture disposed', 'both disposed', 'the colour texture marked changed', 'the depth texture marked changed']) {
+      const result = await page.evaluate(async how => {
+        const v = window.viewer, map = v._lights.main.shadow.map, before = window.__gpu.length;
+        if (!map) return { map: false };
+        if (/colour texture disposed|both/.test(how)) map.texture.dispose();
+        if (/depth texture disposed|both/.test(how)) map.depthTexture.dispose();
+        if (how === 'the colour texture marked changed') map.texture.needsUpdate = true;
+        if (how === 'the depth texture marked changed') map.depthTexture.needsUpdate = true;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        return { map: true, said: [...new Set(window.__gpu.slice(before))], still: !!v._lights.main.shadow.map };
+      }, how);
+      assert.equal(result.map, true, 'the sun casts a shadow in this scene');
+      assert.deepEqual(result.said, [], how);
+      assert.equal(result.still, true, how);
+    }
+    // A change of quality resizes the map. The node renderer does that itself: a map taken from it was never given
+    // back, and the level's air lost the shafts that are cut from it.
+    const sized = await page.evaluate(async () => {
+      const v = window.viewer, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), out = [];
+      for (const quality of ['low', 'ultra', 'high']) {
+        v.setRenderQuality(quality); await wait(1500);
+        const shadow = v._lights.main.shadow;
+        out.push({ quality, map: !!shadow.map, asked: shadow.mapSize.x, made: shadow.map?.width });
+      }
+      return { out, said: [...new Set(window.__gpu)] };
+    });
+    for (const step of sized.out) { assert.equal(step.map, true, step.quality); assert.equal(step.made, step.asked, `${step.quality}: the map is the size asked for`); }
+    assert.ok(new Set(sized.out.map(step => step.asked)).size > 1, 'the qualities ask for maps of different sizes');
+    assert.deepEqual(sized.said, []);
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }
 });

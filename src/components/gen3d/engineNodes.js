@@ -7,10 +7,11 @@
 //
 // What has no twin is listed in GLSL_ONLY_HELPERS in engine.js.
 
-import { Discard, Fn, Loop, abs, atan, cameraFar, cameraNear, cameraPosition, clamp, directionToFaceDirection, dot, exp, float, floor, fract, length, max, min, mix,
-  modelWorldMatrix, normalLocal, normalViewGeometry, normalize, output, positionGeometry, positionLocal, positionView, positionWorld, pow, select, sin, smoothstep, step,
-  transformNormalToView, uv, vec2, vec3, vec4, viewZToPerspectiveDepth } from 'three/tsl';
+import { Discard, Fn, Loop, abs, atan, cameraFar, cameraNear, cameraPosition, clamp, directionToFaceDirection, dot, exp, float, floor, fract, length, max, min, mix, mod,
+  modelWorldMatrix, normalLocal, normalViewGeometry, normalize, output, positionGeometry, positionLocal, positionView, positionWorld, pow, screenDPR, select, sin, smoothstep, step,
+  transformNormalToView, uv, varying, vec2, vec3, vec4, viewZToPerspectiveDepth } from 'three/tsl';
 import { drawn, noise2, ownNodes, pairHook, shared } from './gpu.js';
+import { perPoint } from './pointSprites.js';
 
 // A function the shader keeps as a function: noise called a hundred times over is written once.
 const fn = (name, type, inputs, body) => Fn(body).setLayout({ name, type, inputs: Object.entries(inputs).map(([input, kind]) => ({ name: input, type: kind })) });
@@ -136,6 +137,44 @@ export function starfieldNodes(material) {
   const u = material.uniforms, way = normalize(positionLocal), p = way.add(vec3(shared(u.uTime).mul(.002), 0, 0)).mul(shared(u.uDensity).mul(40));
   const star = smoothstep(0, .06, length(fract(p).sub(.5))).oneMinus().mul(step(.995, hash(floor(p))));
   material.colorNode = vec4(mix(vec3(.02, .02, .08), vec3(.04, .01, .12), way.y.mul(.5).add(.5)).add(star), 1);
+  return own(material);
+}
+
+// ── Points sized by their shader ─────────────────────────────────────────────
+// WebGPU draws a point as one pixel, so these are drawn as a square for each point (pointSprites.js), from the nodes
+// hung here: how many pixels across a point is, what is painted on its square, and where it is when the shader moves it.
+// `gl_PointSize` counts the pixels of the picture and a square's size those of the page, hence the division; no
+// graphics card draws a point wider than a few hundred pixels, and neither does a square.
+const pointPixels = size => min(size.div(positionView.z.negate()), 512).div(screenDPR);
+// How far a pixel of the square is from its middle: 0 there, a half at the edge.
+const fromMiddle = () => uv().sub(.5);
+
+/** CELESTIAL.starfield, galaxy and nebulaCloud: a soft disc with a glint across it for each point, nearer ones larger, each twinkling in its own time. */
+export function starPointNodes(points) {
+  const material = points.material, u = material.uniforms, geometry = points.geometry;
+  const seed = perPoint(geometry.getAttribute('aSeed'), 'float'), tint = perPoint(geometry.getAttribute('aColor'), 'vec3');
+  const twinkle = varying(mix(1, sin(shared(u.uTime).mul(2).add(seed.mul(6.2831))).mul(.5).add(.5), shared(u.uTwinkle)));
+  material.sizeNode = pointPixels(perPoint(geometry.getAttribute('aSize'), 'float').mul(shared(u.uSize)));
+  const p = fromMiddle(), r = length(p), core = smoothstep(0, .5, r).oneMinus();
+  const glare = max(0, abs(p.x).mul(24).oneMinus()).add(max(0, abs(p.y).mul(24).oneMinus())).mul(smoothstep(.15, .5, r).oneMinus());
+  material.colorNode = vec4(varying(tint).mul(twinkle), core.mul(.8).add(glare.mul(.25)).mul(shared(u.uBrightness)));
+  return own(material);
+}
+
+/** SHADER.flowParticles: motes carried round a volume by a flow of noise, each fading in and out. */
+export function flowParticleNodes(points) {
+  const material = points.material, u = material.uniforms, geometry = points.geometry;
+  const seed = perPoint(geometry.getAttribute('aSeed'), 'float'), from = perPoint(geometry.getAttribute('position'), 'vec3'), bounds = shared(u.uBounds);
+  const t = shared(u.uTime).mul(shared(u.uSpeed)), at = from.mul(.8), turn = seed.mul(6.28);
+  // Three readings of the noise, one for each axis: a flow that curls.
+  const flow = vec3(fbm(at.add(vec3(0, 0, t))), fbm(at.add(vec3(5.2, 1.3, t))), fbm(at.add(vec3(-2.1, 3.4, t)))).sub(.5);
+  const carried = from.add(flow.mul(shared(u.uSwirl)).mul(sin(t.add(turn)).mul(.5).add(.5)));
+  // Wrapped round the volume, so no mote ever leaves it.
+  const p = mod(carried.add(bounds), bounds.mul(2)).sub(bounds).toVar();
+  material.positionNode = p;
+  material.sizeNode = pointPixels(shared(u.uSize).mul(length(p).div(length(bounds)).mul(.4).oneMinus()));
+  const life = varying(sin(t.mul(1.7).add(turn)).mul(.5).add(.5)), soft = smoothstep(0, .5, length(fromMiddle())).oneMinus();
+  material.colorNode = vec4(mix(shared(u.uColor), shared(u.uColor2), varying(seed)), soft.mul(life).mul(.75));
   return own(material);
 }
 

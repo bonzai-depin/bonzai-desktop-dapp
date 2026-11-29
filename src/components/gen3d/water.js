@@ -302,6 +302,58 @@ const span = geometry => {
   return Math.max(size.x, size.y, size.z, 1e-3);
 };
 
+/**
+ * The sheet a water helper is to cover, however a scene handed it over. The
+ * helpers are documented as taking a geometry, and a scene written by a model
+ * does not always pass one: it passes the mesh it put the sheet on (turned
+ * flat and moved to the water level), a width and a depth, or the options
+ * alone. Each of those says plainly enough what was meant, and none of them
+ * is worth a scene that fails to build.
+ *
+ * Returns `geometry`, the `options` (every plain object given, merged) and
+ * `place(mesh)`, which puts the water made from it where the scene meant it:
+ * in the stead of the mesh given, or flat at `options.y`.
+ */
+export function waterSheet(...given) {
+  let geometry = null, stead = null, among = null;
+  const sizes = [], options = {};
+  for (const item of given) {
+    if (item == null) continue;
+    if (item.isBufferGeometry) geometry ??= item;
+    else if (item.isObject3D) {
+      if (stead) continue;
+      among = item;
+      item.traverse(node => { if (!stead && node.isMesh && node.geometry?.isBufferGeometry && node.geometry.attributes.position?.count > 0) stead = node; });
+    } else if (typeof item === 'number') { if (Number.isFinite(item) && item > 0) sizes.push(item); }
+    else if (typeof item === 'object' && !Array.isArray(item)) Object.assign(options, item);
+  }
+  if (geometry?.isBufferGeometry && !(geometry.attributes.position?.count > 0)) geometry = null;
+  if (geometry) stead = among = null;
+  else if (stead) geometry = stead.geometry;
+  const made = !geometry;
+  if (made) {
+    const positive = value => (Number.isFinite(value) && value > 0 ? value : null);
+    const radius = positive(options.radius), width = sizes[0] ?? positive(options.width) ?? positive(options.size) ?? 20;
+    geometry = radius ? new THREE.CircleGeometry(radius, 64).rotateX(-Math.PI / 2)
+      : new THREE.PlaneGeometry(width, sizes[1] ?? positive(options.depth) ?? positive(options.length) ?? width).rotateX(-Math.PI / 2);
+  }
+  const place = mesh => {
+    if (stead) {
+      // Where the sheet stood, as seen from whatever holds what was given: the water is handed back to be added there.
+      among.updateWorldMatrix(true, true);
+      const inside = among.parent ? among.parent.matrixWorld.clone().invert().multiply(stead.matrixWorld) : stead.matrixWorld.clone();
+      inside.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      mesh.renderOrder = stead.renderOrder;
+      // One surface, not two: a sheet already in the scene gives its place up.
+      const holder = among.parent;
+      stead.removeFromParent();
+      if (holder) holder.add(mesh);
+    } else if (made && Number.isFinite(options.y)) mesh.position.y = options.y;
+    return mesh;
+  };
+  return { geometry, options, place };
+}
+
 /** How light fades in water of this colour: red first, then the rest, over about `clarity` metres. */
 export function waterAbsorption(color, clarity) {
   const c = new THREE.Color(color), peak = Math.max(c.r, c.g, c.b, 1e-3);
@@ -317,7 +369,7 @@ export function waterWaves(wavelength, strength, direction = [1, 0.35]) {
 
 /**
  * A water surface over `geometry` (a flat sheet lying in XZ, or a plane the
- * caller turns flat). Everything scales from the size of the sheet unless set:
+ * caller turns flat; anything else is read by `waterSheet`). Everything scales from the size of the sheet unless set:
  * `color` is the colour of deep water, `clarity` the metres at which the bed is
  * lost, `waves` 0 (still) to 1 (rough), `wavelength` the longest wave in metres.
  * `physical` passes further material properties through. A stream has a
@@ -326,6 +378,11 @@ export function waterWaves(wavelength, strength, direction = [1, 0.35]) {
  * and `sloped` says the sheet comes down a slope and faces the way it lies.
  */
 export function waterSurface(geometry, options = {}) {
+  // Handed a mesh, a size or nothing, the sheet is worked out from that and the water put where it was meant.
+  if (!geometry?.isBufferGeometry || !(geometry.attributes.position?.count > 0)) {
+    const sheet = waterSheet(geometry, options);
+    return sheet.place(waterSurface(sheet.geometry, sheet.options));
+  }
   const size = span(geometry);
   const wavelength = options.wavelength ?? Math.min(16, Math.max(0.08, size * 0.12));
   const strength = options.waves ?? (size < 6 ? 0.18 : size < 30 ? 0.35 : 0.55);

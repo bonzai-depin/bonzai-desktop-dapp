@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from '../src/components/gen3d/renderQuality.js';
-import { surfacePixels, createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
+import { surfacePixels, createSurfaceLibrary, surfaceKind } from '../src/components/gen3d/surfaceMaterials.js';
 
 test('shallow levels fill the orbital preview without clipping at wide or constrained widths', () => {
   const bounds=new THREE.Box3(new THREE.Vector3(100,-1,-30),new THREE.Vector3(160,6,10));
@@ -144,4 +144,20 @@ test('normal relief is exportable, linear, neutral when disabled, and scales wit
  assert.equal(smooth.normalScale.x,0);
  assert.equal(first.normalMap,large.normalMap,'normal strengths should not duplicate texture memory');
  library.dispose();
+});
+
+// A level was written for eleven minutes and then failed to build on `MAT.surface('dirt', ...)`: "Unknown surface: dirt".
+test('a surface name the model invents is drawn as the nearest surface, and never fails a build', () => {
+  for (const [said, drawn] of [['dirt', 'ground'], ['Packed Earth', 'ground'], ['gravel path', 'ground'], ['grass', 'ground'], ['beach sand', 'sand'], ['sandstone', 'stone'], ['cobblestone', 'stone'],
+    ['weathered planks', 'wood'], ['rusted iron', 'metal'], ['canvas', 'fabric'], ['plaster', 'concrete'], ['stone', 'stone'], ['ground', 'ground']]) assert.equal(surfaceKind(said), drawn, said);
+  const warned = [], warn = console.warn; console.warn = message => warned.push(String(message));
+  try {
+    assert.equal(surfaceKind('ectoplasm'), 'stone'); assert.equal(surfaceKind('ectoplasm'), 'stone');
+    const dirt = createSurfaceLibrary(THREE, null).material('dirt', { resolution: 128, color: 0x6b4f2a });
+    assert.equal(dirt.name, 'surface:ground');
+    assert.ok(dirt.map && dirt.isMaterial);
+    assert.equal(dirt.color.getHex(), 0x6b4f2a, 'the colour the scene gave it is kept');
+  } finally { console.warn = warn; }
+  assert.equal(warned.length, 1, 'a word nothing knows is said once, not on every use');
+  assert.match(warned[0], /ectoplasm/);
 });

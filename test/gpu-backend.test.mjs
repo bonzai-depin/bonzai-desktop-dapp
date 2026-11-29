@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { chooseBackend, drawOrder, drawnByNodes, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, maxAnisotropy, ownNodes, pairHook, sceneNeedsWebGL, shared, sourceNeedsWebGL } from '../src/components/gen3d/gpu.js';
+import { backendNote, chooseBackend, drawOrder, drawnByNodes, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, maxAnisotropy, ownNodes, pairHook, sceneNeedsWebGL, shared, sourceNeedsWebGL } from '../src/components/gen3d/gpu.js';
 import { weatherMaterial } from '../src/components/gen3d/weathering.js';
 import { varyGround } from '../src/components/gen3d/groundCover.js';
 import { skyNodes } from '../src/components/gen3d/viewerNodes.js';
+import { levelEditorMessages } from '../src/i18n/level-editor.js';
 
 const lit = (options = {}) => new THREE.MeshStandardMaterial({ color: 0x808080, roughness: .7, ...options });
 const sceneOf = (...materials) => {
@@ -24,7 +25,7 @@ test('a scene that writes its own GLSL stays on the renderer that can run it', (
   ]) {
     const needs = sourceNeedsWebGL(code);
     assert.ok(needs.includes(what), `${what} was not noticed in: ${code}`);
-    assert.deepEqual(chooseBackend({ preference: 'auto', available: true, needs }), { backend: 'webgl', why: needs });
+    assert.deepEqual(chooseBackend({ preference: 'auto', available: true, needs }), { backend: 'webgl', reason: 'scene', why: needs });
   }
   assert.deepEqual(sourceNeedsWebGL('const m = new THREE.MeshStandardMaterial({ color: 0xff0000 }); root.add(new THREE.Mesh(g, m));'), []);
 });
@@ -150,6 +151,49 @@ test('what is laid on the ground is drawn after it, however far away', () => {
   // An order given by hand still comes first, and one material is drawn from near to far.
   assert.deepEqual([item(road, 10, 2, -1), farGround].sort(drawOrder).map(entry => entry.material), [road, ground]);
   assert.deepEqual([item(ground, 90, 1), item(ground, 5, 3)].sort(drawOrder).map(entry => entry.z), [5, 90]);
+});
+
+test('the viewer names the renderer drawing a scene and says, in one sentence, why', () => {
+  // A person cannot see which renderer is at work, and WebGL is not a fault to be hidden: every way a scene comes to
+  // be on it is said plainly, so that "is WebGPU used?" has an answer on the screen.
+  const said = facts => { const { name, key, detail } = backendNote({ ...chooseBackend(facts), failure: facts.failure }); return { name, key, detail }; };
+  assert.deepEqual(said({ preference: 'auto', available: true }), { name: 'WebGPU', key: 'rendererDrawn', detail: '' });
+  // The scene's own shaders are named, so that the one keeping it on WebGL can be found.
+  assert.deepEqual(said({ preference: 'auto', available: true, needs: ['a ShaderMaterial', 'GLSL source'] }), { name: 'WebGL', key: 'rendererScene', detail: 'a ShaderMaterial, GLSL source' });
+  assert.deepEqual(said({ preference: 'auto', available: false }), { name: 'WebGL', key: 'rendererUnavailable', detail: '' });
+  // A device that offered an adapter and gave no device is a different thing from one with none: restarting may help.
+  assert.deepEqual(said({ preference: 'auto', available: false, failure: 'no WebGPU device was given' }), { name: 'WebGL', key: 'rendererFailed', detail: 'no WebGPU device was given' });
+  assert.deepEqual(said({ preference: 'webgl', available: true }), { name: 'WebGL', key: 'rendererAsked', detail: '' });
+  // A scene judged after it was built: nodes had it first, and what it built sent it to GLSL.
+  const built = backendNote({ backend: 'webgl', reason: 'scene', why: ['ShaderMaterial (striped_ball)'] });
+  assert.equal(built.text, 'This scene brings shaders that only WebGL can draw (ShaderMaterial (striped_ball)).');
+  // Asked for by name, nodes draw what they can and the rest is listed rather than passed over.
+  const forced = backendNote({ backend: 'webgpu', reason: '', why: ['ShaderMaterial (striped_ball)'] });
+  assert.deepEqual([forced.name, forced.key, forced.detail], ['WebGPU', 'rendererPartial', 'ShaderMaterial (striped_ball)']);
+  // Nothing is ever shown with a hole in it.
+  for (const note of [backendNote(), backendNote({ backend: 'webgl', reason: 'scene', why: [] }), backendNote({ backend: 'webgl', reason: 'failed' }), backendNote({ backend: 'webgpu', why: null })]) {
+    assert.doesNotMatch(note.text, /[{}]|\(\)|undefined|null/, note.text);
+  }
+});
+
+test('a viewer mounted outside the app says in English what the app says, and the app says it in French too', () => {
+  // The exported web player and the tests mount the viewer with no catalogue. Its sentences must not drift from the
+  // app's, and a French reader must not be given English ones.
+  const { en: { levelEditor: en }, fr: { levelEditor: fr } } = levelEditorMessages;
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
+  const holes = text => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort().join();
+  const notes = [
+    backendNote({ backend: 'webgpu' }), backendNote({ backend: 'webgl' }), backendNote({ backend: 'webgpu', why: ['GLSL source'] }),
+    backendNote({ backend: 'webgl', reason: 'asked' }), backendNote({ backend: 'webgl', reason: 'unavailable' }),
+    backendNote({ backend: 'webgl', reason: 'failed', failure: 'the graphics device was lost (no reason given)' }),
+    backendNote({ backend: 'webgl', reason: 'scene', why: ['a ShaderMaterial', 'an onBeforeCompile patch'] }),
+  ];
+  assert.equal(new Set(notes.map(note => note.key)).size, 6, 'every sentence the viewer has is checked');
+  for (const note of notes) {
+    assert.equal(fill(en[note.key], note), note.text, note.key);
+    assert.ok(fr[note.key] && fr[note.key] !== en[note.key], `${note.key} is not translated`);
+    assert.equal(holes(fr[note.key]), holes(en[note.key]), `${note.key} names different things in French`);
+  }
 });
 
 test('a device where the node renderer failed is not asked again', async () => {

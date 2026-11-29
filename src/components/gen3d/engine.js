@@ -12,7 +12,7 @@ import { createGameRuntime } from "./gameRuntime.js";
 import { createSurfaceLibrary } from './surfaceMaterials.js';
 import { findMaterials } from './materialCatalogue.js';
 import { createScannedLibrary } from './scannedMaterials.js';
-import { waterSurface } from './water.js';
+import { waterSheet, waterSurface } from './water.js';
 // Faraz Shaikh's toolkit — TCSM patches built-in PBR materials with
 // custom shader snippets (csm_DiffuseColor, csm_Roughness, csm_Bump, etc.),
 // glNoise provides the shared GLSL noise functions, shader-baker bakes a
@@ -20,7 +20,7 @@ import { waterSurface } from './water.js';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { patchShaders } from 'gl-noise/build/glNoise.m.js';
 import { ShaderBaker } from 'three-shader-baker';
-import { causticsNodes, dissolveNodes, foamNodes, forcefieldNodes, fresnelNodes, glowNodes, hologramNodes, lavaNodes, liquidNodes, nebulaNodes, portalNodes, shaftNodes, starfieldNodes, waterfallNodes, wetNodes } from './engineNodes.js';
+import { causticsNodes, dissolveNodes, flowParticleNodes, foamNodes, forcefieldNodes, fresnelNodes, glowNodes, hologramNodes, lavaNodes, liquidNodes, nebulaNodes, portalNodes, shaftNodes, starPointNodes, starfieldNodes, waterfallNodes, wetNodes } from './engineNodes.js';
 
 /**
  * The helpers whose shaders have no nodes beside them (engineNodes.js has the
@@ -30,8 +30,6 @@ import { causticsNodes, dissolveNodes, foamNodes, forcefieldNodes, fresnelNodes,
  */
 export const GLSL_ONLY_HELPERS = [
   [/\bSHADER\s*\.\s*csm\s*\(/, "SHADER.csm (the scene's own GLSL)"],
-  [/\bSHADER\s*\.\s*flowParticles\s*\(/, 'SHADER.flowParticles (points sized by their shader)'],
-  [/\bCELESTIAL\s*\.\s*(?:starfield|galaxy|nebulaCloud)\s*\(/, 'CELESTIAL stars (points sized by their shader)'],
 ];
 
 // Shared soft-disc sprite — same canvas-built gradient the ThreeViewer
@@ -1259,6 +1257,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
       });
       const pts = new THREE.Points(geom, mat);
       pts.userData.uniforms = mat.uniforms;
+      flowParticleNodes(pts);
       registerShader(mat);
       return pts;
     },
@@ -1693,6 +1692,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         twinkle: opts.twinkle ?? 0.7,
         brightness: opts.brightness ?? 0.85,
       }));
+      starPointNodes(pts);
       pts.renderOrder = -10;
       pts.frustumCulled = false;
       // Flag as a backdrop so the camera framing in ThreeViewer ignores it
@@ -1733,6 +1733,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
       geom.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
       const mat = makeStarMaterial({ size: opts.size ?? 40, twinkle: 0.25 });
       const pts = new THREE.Points(geom, mat);
+      starPointNodes(pts);
       const spin = opts.spin ?? 0.08;
       addUpdateCallback?.(({ time }) => { pts.rotation.y = time * spin; });
       return pts;
@@ -1778,6 +1779,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         twinkle: 0.12,
         brightness: opts.brightness ?? 0.55,
       }));
+      starPointNodes(pts);
       pts.renderOrder = -10;
       pts.frustumCulled = false;
       pts.userData.excludeFromBBox = true;
@@ -2402,7 +2404,9 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
 
     // surface: apply the water shader to any geometry you already built
     // (a basin's bowl top, a pond plane, a lake, a puddle). Returns a Mesh.
-    surface(geometry, opts = {}) {
+    surface(...given) {
+      // A scene may hand over the mesh it built instead of its geometry: the sheet is read from either.
+      const sheet = waterSheet(...given), opts = sheet.options;
       const mat = waterMaterial({
         color: opts.color || 0x5fc8ff,
         deep: opts.deep || 0x0a3e5a,
@@ -2416,9 +2420,9 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
         transmission: opts.transmission,
         roughness: opts.roughness,
       });
-      const mesh = new THREE.Mesh(geometry, mat);
+      const mesh = new THREE.Mesh(sheet.geometry, mat);
       mesh.receiveShadow = true;
-      return mesh;
+      return sheet.place(mesh);
     },
 
     // ─── OPEN WATER — seas, lakes, pools, moats ─────────────────────────
@@ -2432,8 +2436,12 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
     // opts: { color? (deep water), clarity? (metres until the bed is lost),
     //         waves? (0 still .. 1 rough), wavelength? (longest wave, metres),
     //         direction? ([x, z]), foam?, caustics?, ripples? }
-    oceanWater(geometry, opts = {}) {
-      const water = waterSurface(geometry, {
+    //
+    // What is documented is a geometry. A scene that hands over the mesh it put the sheet on, a width and a depth, or
+    // {width, depth, y} alone is given the water it plainly meant, where it meant it (gen3d/water.js, waterSheet).
+    oceanWater(...given) {
+      const sheet = waterSheet(...given), opts = sheet.options;
+      const water = waterSurface(sheet.geometry, {
         color: opts.color ?? 0x0d5f6e, clarity: opts.clarity, waves: opts.waves, wavelength: opts.wavelength, direction: opts.direction,
         foam: opts.foam, caustics: opts.caustics, ripples: opts.ripples, shore: opts.shore, roughness: opts.roughness,
       });
@@ -2441,7 +2449,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
       water.material.uniforms = Object.fromEntries(['time', 'size', 'distortionScale', 'sunDirection', 'sunColor', 'waterColor', 'alpha']
         .map(name => [name, { value: name === 'sunDirection' ? new THREE.Vector3(0, 1, 0) : name.endsWith('Color') ? new THREE.Color() : 1 }]));
       water.receiveShadow = true;
-      return water;
+      return sheet.place(water);
     },
 
     // ─── PARTICLE FLUIDS (legacy API kept for compatibility) ────────────

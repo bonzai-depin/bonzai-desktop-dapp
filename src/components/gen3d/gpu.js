@@ -141,19 +141,49 @@ export function sourceNeedsWebGL(code, helpers = []) {
 }
 
 /**
- * Which renderer draws a scene: { backend: 'webgpu' | 'webgl', why }.
+ * Which renderer draws a scene: { backend: 'webgpu' | 'webgl', reason, why }.
  * `preference` is 'auto' (nodes wherever they can draw the scene), 'webgl',
  * or 'webgpu' (nodes whatever the scene holds, for looking at what they
  * cannot draw yet); `available` whether this device has a WebGPU adapter;
  * `needs` the reasons the scene has for GLSL, from its source or from what
- * it built.
+ * it built. `reason` names why a scene is on GLSL, for what is shown to the
+ * person: 'asked', 'unavailable', 'failed' or 'scene', and '' on WebGPU.
  */
 export function chooseBackend({ preference = 'auto', available = false, needs = [], failure = '' } = {}) {
-  if (preference === 'webgl') return { backend: 'webgl', why: ['the GLSL renderer was asked for'] };
-  if (!available) return { backend: 'webgl', why: [failure ? `the WebGPU renderer could not be used here: ${failure}` : 'this device has no WebGPU adapter'] };
-  if (preference === 'webgpu') return { backend: 'webgpu', why: [] };
-  if (needs.length) return { backend: 'webgl', why: needs };
-  return { backend: 'webgpu', why: [] };
+  if (preference === 'webgl') return { backend: 'webgl', reason: 'asked', why: ['the GLSL renderer was asked for'] };
+  if (!available) return { backend: 'webgl', reason: failure ? 'failed' : 'unavailable', why: [failure ? `the WebGPU renderer could not be used here: ${failure}` : 'this device has no WebGPU adapter'] };
+  if (preference === 'webgpu') return { backend: 'webgpu', reason: '', why: [] };
+  if (needs.length) return { backend: 'webgl', reason: 'scene', why: needs };
+  return { backend: 'webgpu', reason: '', why: [] };
+}
+
+// What the viewer says when it is mounted on its own, outside the app's translations. The app says the same from
+// `levelEditor.<key>` in its catalogue.
+const NOTES = {
+  rendererDrawn: 'This view is drawn with {name}.',
+  rendererPartial: 'WebGPU was asked for and cannot draw all of this scene ({detail}).',
+  rendererAsked: 'This view always uses WebGL.',
+  rendererUnavailable: 'This device has no WebGPU graphics adapter, so WebGL draws.',
+  rendererFailed: 'WebGPU did not start on this device, so WebGL draws until the app is restarted ({detail}).',
+  rendererScene: 'This scene brings shaders that only WebGL can draw ({detail}).',
+};
+
+/**
+ * What the viewer shows about the renderer in use: its `name`, and the
+ * sentence that says why the scene is on it, as a `key` of the catalogue
+ * with the `detail` that sentence names, and as `text` in English.
+ * `reason` and `why` are what `chooseBackend` gave (or, for a scene judged
+ * after it was built, 'scene' and what `sceneNeedsWebGL` found); `failure`
+ * is what `gpuFailure` says.
+ */
+export function backendNote({ backend = 'webgl', reason = '', why = [], failure = '' } = {}) {
+  const name = backend === 'webgpu' ? 'WebGPU' : 'WebGL', list = [].concat(why ?? []).join(', ');
+  const [key, detail] = backend === 'webgpu' ? (list ? ['rendererPartial', list] : ['rendererDrawn', ''])
+    : reason === 'asked' ? ['rendererAsked', '']
+      : reason === 'failed' ? ['rendererFailed', failure || 'it did not start']
+        : reason === 'unavailable' ? ['rendererUnavailable', '']
+          : reason === 'scene' && list ? ['rendererScene', list] : ['rendererDrawn', ''];
+  return { name, key, detail, text: NOTES[key].replace('{name}', name).replace('{detail}', detail) };
 }
 
 /** The sharpest filtering at a glancing angle that `renderer` offers, whichever renderer it is. */
@@ -219,6 +249,7 @@ export function registerPairs(renderer) {
     const ready = await init.apply(this, given);
     outlive(this);
     current(this);
+    replaced(this);
     return ready;
   };
   return renderer;
@@ -240,6 +271,25 @@ function current(renderer) {
     }
     within++;
     try { return render.call(this, scene, camera); } finally { within--; }
+  };
+}
+
+// The textures of a render target are replaced in three ways: the target is disposed, one of its textures is, or one
+// is marked as changed. Only the first tells the renderer all of it. After the other two it went on drawing into the
+// views it had kept of textures that were gone, and whatever sampled them stayed bound to them: the graphics device
+// refused every frame from then on ("Destroyed texture used in a submit"), for a shadow map as for any other target.
+// Wherever a texture of a render target is destroyed, the views kept for drawing into that target go with it, and the
+// texture counts as changed, so everything bound to it looks it up again.
+function replaced(renderer) {
+  const backend = renderer.backend, destroy = backend?.destroyTexture;
+  if (typeof destroy !== 'function' || typeof backend.get !== 'function' || typeof backend.has !== 'function') return;
+  backend.destroyTexture = function (texture, ...rest) {
+    const done = destroy.call(this, texture, ...rest), target = texture?.renderTarget;
+    if (target?.isRenderTarget) {
+      if (this.has(target)) this.get(target).descriptors = undefined;
+      texture.version++;
+    }
+    return done;
   };
 }
 
