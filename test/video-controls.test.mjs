@@ -24,6 +24,9 @@ test('video fullscreen is allowed for the app, while external pages and unrelate
     ['http://localhost:5173/', 'fullscreen', true],
     ['https://external.example/', 'fullscreen', false],
     ['file:///app/index.html', 'geolocation', false],
+    // Exploring a 3D level on foot holds the mouse, as a game does; only the app's own pages may.
+    ['file:///app/index.html', 'pointerLock', true],
+    ['https://external.example/', 'pointerLock', false],
     ['file:///app/index.html', 'media', true],
   ]) {
     const contents = { getURL: () => url };

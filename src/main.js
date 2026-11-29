@@ -4960,7 +4960,9 @@ function configureRendererPermissions() {
       mediaTypes.length === 0 ||
       mediaTypes.includes("audio") ||
       mediaTypes.includes("video");
-    callback(isTrustedRendererUrl(requestingUrl) && (permission === "fullscreen" || (isMediaPermission && isAppMediaRequest)));
+    // The app's own pages may fill the screen and hold the mouse (exploring a 3D level on foot); nothing else may.
+    const isViewPermission = permission === "fullscreen" || permission === "pointerLock";
+    callback(isTrustedRendererUrl(requestingUrl) && (isViewPermission || (isMediaPermission && isAppMediaRequest)));
   });
 
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details = {}) => {
@@ -4974,7 +4976,8 @@ function configureRendererPermissions() {
       mediaTypes.length === 0 ||
       mediaTypes.includes("audio") ||
       mediaTypes.includes("video");
-    return isTrustedRendererUrl(requestingUrl) && (permission === "fullscreen" || (isMediaPermission && isAppMediaRequest));
+    const isViewPermission = permission === "fullscreen" || permission === "pointerLock";
+    return isTrustedRendererUrl(requestingUrl) && (isViewPermission || (isMediaPermission && isAppMediaRequest));
   });
 }
 
