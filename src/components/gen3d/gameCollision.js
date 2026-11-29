@@ -21,10 +21,11 @@ export function createGameCollisions(THREE) {
       if (local && (options.box.length !== 6 || !options.box.every(Number.isFinite) || local.isEmpty())) throw Error('GAME.solid box must be six finite numbers: min then max');
       const bounds = local ? local.clone().applyMatrix4(object.matrixWorld) : new THREE.Box3().setFromObject(object);
       if (bounds.isEmpty() || !bounds.min.toArray().concat(bounds.max.toArray()).every(Number.isFinite)) throw Error('GAME.solid requires finite visible geometry');
-      const solid = { id, object, bounds, local, levelId: options.levelId };
+      // `surface` is the top of a solid that is land: (x, z) => its height there, null off it.
+      const solid = { id, object, bounds, local, levelId: options.levelId, surface: typeof options.surface === 'function' ? options.surface : null };
       solids.set(id, solid); return solid;
     },
-    move(object, delta, { radius = .3, height = 1.6, levelId } = {}) {
+    move(object, delta, { radius = .3, height = 1.6, step = .35, levelId } = {}) {
       if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(height) || height <= 0 || !delta.toArray().every(Number.isFinite)) throw Error('GAME player collision dimensions and movement must be finite');
       object.updateWorldMatrix(true, true);object.getWorldPosition(position);
       body.setFromObject(object);
@@ -46,6 +47,12 @@ export function createGameCollisions(THREE) {
           const box = solid.bounds;
           if (!visible(solid.object) || solid.levelId && solid.levelId !== levelId || box.isEmpty()) continue;
           if (body.max.y <= box.min.y+epsilon || body.min.y >= box.max.y-epsilon || body.max[other] <= box.min[other]+epsilon || body.min[other] >= box.max[other]-epsilon) continue;
+          // Land is walked onto wherever it lies no higher than a step; only where it stands above that is it a wall.
+          if (solid.surface) {
+            const ahead = (body.min[axis] + body.max[axis]) / 2 + distance, across = (body.min[other] + body.max[other]) / 2;
+            const top = axis === 'x' ? solid.surface(ahead, across) : solid.surface(across, ahead);
+            if (top === null || top <= body.min.y + step) continue;
+          }
           if (distance > 0 && body.max[axis] <= box.min[axis]+epsilon) distance = Math.min(distance,Math.max(0,box.min[axis]-body.max[axis]-epsilon));
           if (distance < 0 && body.min[axis] >= box.max[axis]-epsilon) distance = Math.max(distance,Math.min(0,box.max[axis]-body.min[axis]+epsilon));
         }
@@ -64,6 +71,8 @@ export function createGameCollisions(THREE) {
         const box = solid.bounds;
         if (!visible(solid.object) || solid.levelId && solid.levelId !== levelId || box.isEmpty()) continue;
         if (x + radius <= box.min.x || x - radius >= box.max.x || z + radius <= box.min.z || z - radius >= box.max.z) continue;
+        // Land carries the feet at its own height where they stand, not at the height of its highest knoll.
+        if (solid.surface) { const land = solid.surface(x, z); if (land !== null && land <= feetY + step && land > top) top = land; continue; }
         if (box.max.y <= feetY + step && box.max.y > top) top = box.max.y;
       }
       return top;

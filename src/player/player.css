@@ -1,0 +1,23 @@
+/* The exported game's page: the 3D view edge to edge, and a cover to start from. */
+html, body { height: 100%; margin: 0; background: #0b0d10; overflow: hidden; }
+#game { position: fixed; inset: 0; }
+.bonzai-player-cover {
+  position: fixed; inset: 0; z-index: 40;
+  display: grid; place-content: center; justify-items: center; gap: 16px;
+  padding: 24px; text-align: center;
+  background: #0b0d10; color: #f3f4f6;
+  font-family: "Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.bonzai-player-cover[hidden] { display: none; }
+.bonzai-player-cover__title { margin: 0; max-width: 22ch; font-size: clamp(28px, 6vw, 56px); font-style: italic; font-weight: 900; line-height: 1.05; overflow-wrap: anywhere; }
+.bonzai-player-cover__play {
+  min-width: 160px; padding: 14px 28px; border: 0; border-radius: 6px;
+  background: #f3f4f6; color: #0b0d10; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer;
+}
+.bonzai-player-cover__play:disabled { opacity: .45; cursor: default; }
+.bonzai-player-cover__play:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 3px; }
+.bonzai-player-cover__note { min-height: 1.4em; margin: 0; max-width: 60ch; color: #c5cad3; font-size: 14px; }
+.bonzai-player-cover__note[data-failed="true"] { color: #fca5a5; }
+.bonzai-player-cover__keys { margin: 0; max-width: 60ch; color: #9aa3b2; font-size: 13px; line-height: 1.5; }
+/* The workspace's frame-rate chips use an icon font the page does not carry, and a player does not need them. */
+#game .perf-stats { display: none !important; }

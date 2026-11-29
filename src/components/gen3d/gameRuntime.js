@@ -1,4 +1,5 @@
 import { createGameCollisions } from './gameCollision.js';
+import { createGameAudio } from './gameAudio.js';
 
 const DEFAULT_INPUT = {
   forward: ["KeyW", "ArrowUp"],
@@ -83,6 +84,8 @@ export function createGameRuntime({
   renderer = null,
   eventTarget = typeof window !== "undefined" ? window : null,
   now = () => performance.now(),
+  // The sound of each session. Pass null for a silent runtime.
+  audio: makeAudio = createGameAudio,
 } = {}) {
   if (!THREE) throw new Error("createGameRuntime requires THREE");
   const finiteVector=(value,label)=>{
@@ -126,7 +129,19 @@ export function createGameRuntime({
     const clearGroups = (spec.clearGroups || []).map((group) => ({ mode: "all", objectiveIds: [], ...group, complete: false }));
     const checkpoints = new Map();
     const grounds = new Map();
-    const groundAt = (x, z) => { const ground = grounds.get(session.activeLevelId) ?? grounds.get(""); return typeof ground === "function" ? ground(x, z) : ground ?? 0; };
+    // The land the scene's ground was shaped into (terrain.js), once the scene is finished: the floor is that land,
+    // wherever the game declared a level ground and the ground there has been given knolls and hollows since.
+    let land = null;
+    const groundAt = (x, z) => {
+      const ground = grounds.get(session.activeLevelId) ?? grounds.get(""), level = typeof ground === "function" ? ground(x, z) : ground ?? 0;
+      return land ? level + land.rise(x, z, level) : level;
+    };
+    // Whatever moves without a declared ground keeps the height it was given above the land, and goes up and down with it.
+    const follow = (actor, from) => {
+      if (actor.rose === undefined) actor.rose = land.rise(from.x, from.z, from.y);
+      const world = actor.object.getWorldPosition(new THREE.Vector3()), rise = land.rise(world.x, world.z, world.y - actor.rose);
+      actor.object.position.y += rise - actor.rose; actor.rose = rise;
+    };
     let autonomous = null;
     let phase = "ready";
     let disposed = false;
@@ -235,8 +250,12 @@ export function createGameRuntime({
           <span>Health <b data-game-health></b></span>
           <span>Score <b data-game-score></b></span>
           <span data-game-time-wrap>Time <b data-game-time></b></span>
+          <button type="button" class="bonzai-game-hud__sound" data-game-sound></button>
         </div>
         <div class="bonzai-game-hud__message" data-game-message hidden></div>`;
+      const sound = element.querySelector("[data-game-sound]");
+      const label = () => { sound.textContent = audio?.muted ? "Sound off" : "Sound on"; sound.setAttribute("aria-pressed", String(!audio?.muted)); };
+      if (audio) { sound.addEventListener("click", () => { audio.setMuted(!audio.muted); label(); sound.blur(); }); label(); } else sound.remove();
       parent.appendChild(element);
       return element;
     }
@@ -307,6 +326,7 @@ export function createGameRuntime({
 
     // Shared by the player and by behaviours, so enemies respect the same walls.
     function travel(actor, move) {
+      const walks = actor.id === "player" ? !actor.gravity : !grounds.size, from = land && walks ? actor.object.getWorldPosition(new THREE.Vector3()) : null;
       if (collisions.solids.size) move.copy(collisions.move(actor.object, move, { radius: actor.radius, height: actor.height, levelId: session.activeLevelId }));
       else actor.object.position.add(move);
       if (move.lengthSq() > 1e-10) actor.object.rotation.y = Math.atan2(move.x, move.z);
@@ -314,6 +334,7 @@ export function createGameRuntime({
         const world = actor.object.getWorldPosition(new THREE.Vector3());
         actor.object.position.y += groundAt(world.x, world.z) - world.y + (actor.hover || 0);
       }
+      if (from) follow(actor, from);
     }
 
     function tick({ deltaTime = 0, time = 0 } = {}) {
@@ -454,8 +475,19 @@ export function createGameRuntime({
       justPressed.clear();
     }
     addUpdateCallback?.(tick);
+    const audio = typeof makeAudio === "function" ? makeAudio() : null;
 
     const session = {
+      /** The session's sound: effects, music and the mute switch. Null in a silent runtime. */
+      audio,
+      /** Plays one of the engine's effects by name: session.sound('hit', { volume, pitch }). The standard events already play theirs. */
+      sound(name, options) {
+        // A game is never stopped by a sound it asked for by the wrong name.
+        try { audio?.play(name, options); } catch (error) { console.warn(`[GAME] ${error.message}`); }
+        return session;
+      },
+      /** Changes the music: session.music({ mood: 'tense' }), or session.music(false) for none. */
+      music(options = {}) { options === false ? audio?.stopMusic() : audio?.music(options); return session; },
       spec,
       state,
       objectives,
@@ -465,6 +497,16 @@ export function createGameRuntime({
       interactions,
       solids: collisions.solids,
       solid: (id, object, options) => collisions.add(id, object, options),
+      /**
+       * The land under the game, once its ground has been shaped: (x, z, near) => height, with `rise` (terrain.js).
+       * Called by the viewer after the scene is finished, when everything standing on the land has been moved with it:
+       * where each actor stands now is where it starts again.
+       */
+      terrain(sampler) {
+        land = typeof sampler?.rise === "function" ? sampler : null;
+        for (const actor of actors.values()) { actor.spawn = actor.object.position.clone(); actor.rose = undefined; }
+        return session;
+      },
       /** Height the player stands on: a number or (x, z) => y, optionally for one level. */
       ground(height, levelId = "") {
         if (typeof height !== "function" && !Number.isFinite(height)) throw new Error("GAME.ground requires a height or a (x, z) => height function");
@@ -557,7 +599,7 @@ export function createGameRuntime({
           actor.object.visible = actor.spawnVisible;
           actor.health = actor.maxHealth;
           actor.collected = false;
-          actor.lastHit = undefined; actor.vy = 0; actor.fell = false;
+          actor.lastHit = undefined; actor.vy = 0; actor.fell = false; actor.rose = undefined;
           if (actor.behavior) actor.behavior.index = 0;
         }
         for(const trigger of triggers.values()){trigger.fired=false;trigger.lastFired=undefined;}
@@ -686,7 +728,7 @@ export function createGameRuntime({
         const point = checkpoints.get(id);
         if (!point) return false;
         Object.assign(state, structuredClone(point.state));
-        if (point.position && actors.get("player")) actors.get("player").object.position.copy(point.position);
+        if (point.position && actors.get("player")) { actors.get("player").object.position.copy(point.position); actors.get("player").rose = undefined; }
         syncHud();
         return true;
       },
@@ -718,16 +760,20 @@ export function createGameRuntime({
         const player = actors.get('player');
         if (player) player.object.visible = player.spawnVisible;
         hud?.remove();
+        audio?.dispose();
         listeners.clear();
         actors.clear();
         triggers.clear();
         interactions.clear();
-        levels.clear(); checkpoints.clear(); collisions.clear(); grounds.clear();
+        levels.clear(); checkpoints.clear(); collisions.clear(); grounds.clear(); land = null;
         sessions.delete(session);
         if (active === session) active = null;
       },
     };
 
+    // Every game sounds: its events play effects, and music in the mood of its own words loops under them.
+    audio?.bind(session, { title: spec.title, mood: spec.music?.mood ?? spec.mood,
+      about: [spec.description, spec.startMessage, ...(Array.isArray(spec.objectives) ? spec.objectives.map(objective => objective?.label) : [])].filter(Boolean).join('. ') });
     sessions.add(session);
     active = session;
     return session;
