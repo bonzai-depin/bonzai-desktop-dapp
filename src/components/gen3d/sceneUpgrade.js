@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { waterSurface, waterUniforms, waterCell, carryToHorizon, relayWater, supposeBed, waterSwell, waterClarity, fallingWater, churnWater } from './water.js';
 import { treeKind } from './vegetation.js';
 import { slabOf } from './terrain.js';
+import { surfaceTone } from './surfaceMaterials.js';
 
 const STYLES = /low[\s-]?poly|voxel|blocky|flat[\s-]?shaded|cartoon|\btoon|cel[\s-]?shaded|stylis|styliz|minimalis|pixel|papercraft|origami|lego|wireframe|schematic|isometric diagram/i;
 
@@ -709,6 +710,26 @@ const GROUND_TINT = { grass: .7, sand: .35, earth: .35, snow: .2 };
 /** Metres one tile of photographed ground covers: wide enough that its repeat does not show as a grid from above. */
 export const GROUND_TILE = 5;
 
+// Ground the scene drew itself, with MAT.surface('ground' | 'sand' | 'dirt' | 'moss' …): textured, and still the ground.
+const DRAWN_GROUND = /^surface:(ground|sand)$/;
+const DRAWN_AS = [['forest', /forest|moss|undergrowth|litter|peat|loam|humus/], ['grass', /grass|turf|lawn|meadow|field|pasture/], ['sand', /sand|beach|dune|desert|shore/], ['snow', /snow|neige/]];
+
+/**
+ * The ground a material made by MAT.surface stands for, or null when it is
+ * not one of the two profiles ground is drawn with. The word the scene asked
+ * for says most ("moss" is forest floor, "turf" grass); then its colour, when
+ * the scene gave it one; bare earth when nothing says more.
+ */
+export function drawnGround(material) {
+  const profile = DRAWN_GROUND.exec(material?.name ?? '')?.[1];
+  if (!profile) return null;
+  const asked = String(material.userData?.surfaceAsked ?? '');
+  const said = DRAWN_AS.find(([, words]) => words.test(asked))?.[0];
+  if (said) return said;
+  if (profile === 'sand') return 'sand';
+  return (material.color?.isColor ? groundKind(material.color) : null) ?? 'earth';
+}
+
 /** The ground a plain colour stands for: grass, sand, earth or snow, or null for anything else. */
 export function groundKind(color, names = []) {
   if (any(names, NOT_GROUND)) return null;
@@ -756,20 +777,26 @@ export function findPlainGround(root, { strict = false, landscape = false, scann
     const material = single(node);
     // Ground that already wears its photograph is still the ground, to whoever asks for all of it.
     const worn = scanned ? /^scanned:(grass|sand|earth|snow|forest)$/.exec(material?.name ?? '')?.[1] : null;
+    // Ground the scene drew with MAT.surface has a texture, and is ground all the same: it was asked for by that name.
+    const drawn = worn ? null : drawnGround(material);
     if (!worn) {
       if (!material?.isMeshStandardMaterial && !material?.isMeshLambertMaterial && !material?.isMeshPhongMaterial) continue;
-      if (material.map || material.normalMap || material.transparent || material.transmission > 0 || material.vertexColors || (material.metalness ?? 0) > .3 || (material.roughness ?? 1) < .55 || waterUniforms(material)) continue;
+      if ((!drawn && (material.map || material.normalMap)) || material.transparent || material.transmission > 0 || material.vertexColors || (material.metalness ?? 0) > .3 || (material.roughness ?? 1) < .55 || waterUniforms(material)) continue;
       if (material.emissive?.isColor && (material.emissiveIntensity ?? 1) > .2 && hslOf(material.emissive).l > .05) continue;
     }
     const size = box.getSize(new THREE.Vector3()), wide = Math.min(size.x, size.z);
     // Broad and low: something walked on, not a wall, a roof or a prop. A scene that is itself flat has no roof to mistake.
     const low = all.y <= Math.min(all.x, all.z) * .25 || box.max.y - scene.min.y <= Math.max(all.y * .6, size.y * 1.01);
     if (wide < (strict ? Math.min(all.x, all.z) * .35 : Math.max(4, Math.min(all.x, all.z) * .12)) || size.y > wide * .5 || !low) continue;
-    const names = named(node, root), spoken = groundKind(null, names), kind = spoken ?? (worn ? (any(names, NOT_GROUND) ? null : worn) : groundKind(strict && !landscape ? null : material.color, names));
+    // What the scene asked MAT.surface for is a name as much as the mesh's own: "floor" and "track" are no more ground there
+    // than here. Not where it named a ground outright: a forest floor is one.
+    const asked = drawn ? String(material.userData?.surfaceAsked ?? '') : '';
+    const names = [...named(node, root), ...(asked && !DRAWN_AS.some(([, said]) => said.test(asked)) ? words(asked) : [])], spoken = groundKind(null, names);
+    const kind = spoken ?? (worn ? (any(names, NOT_GROUND) ? null : worn) : drawn ? (any(names, NOT_GROUND) ? null : drawn) : groundKind(strict && !landscape ? null : material.color, names));
     // Green is nearly always growth and pale yellow sand. Brown is as often a timber deck and white a paved square:
     // by colour alone those two are taken only as the ground a whole level stands on, never on a single object.
     const base = !strict && size.x >= all.x * .7 && size.z >= all.z * .7 && box.min.y - scene.min.y <= all.y * .1;
-    if (!kind || (!spoken && !worn && (kind === 'earth' || kind === 'snow') && !base && !(any(words(node.name), LAND_WORDS) && !strict))) continue;
+    if (!kind || (!spoken && !worn && !drawn && (kind === 'earth' || kind === 'snow') && !base && !(any(words(node.name), LAND_WORDS) && !strict))) continue;
     found.push({ node, kind, size, worn: !!worn });
   }
   return found;
@@ -798,9 +825,13 @@ export async function upgradeGround(root, { scanned, strict = false, landscape =
       if (scan?.color?.isColor) {
         scan.userData.span = tile; scan.userData.tone = plain.color.getHex();
         // The photograph leans towards the hue that was painted. Grass leans furthest and is lifted a little:
-        // the scan of it is half fallen leaves, and what was asked for is a lawn.
-        const peak = Math.max(plain.color.r, plain.color.g, plain.color.b, 1e-3);
-        scan.color.setRGB(1, 1, 1).lerp(new THREE.Color(plain.color.r / peak, plain.color.g / peak, plain.color.b / peak), GROUND_TINT[kind] ?? .35);
+        // the scan of it is half fallen leaves, and what was asked for is a lawn. Ground drawn by MAT.surface in the
+        // brown of its profile was given no colour at all.
+        const profile = DRAWN_GROUND.exec(plain.name ?? '')?.[1], unpainted = !!profile && plain.color.getHex() === surfaceTone(profile);
+        // Asked for as grass and left that brown, it is painted the green a lawn is drawn in; any other keeps its photograph's own.
+        const painted = unpainted ? (kind === 'grass' ? new THREE.Color(0x5f9a42) : null) : plain.color;
+        scan.color.setRGB(1, 1, 1);
+        if (painted) { const peak = Math.max(painted.r, painted.g, painted.b, 1e-3); scan.color.lerp(new THREE.Color(painted.r / peak, painted.g / peak, painted.b / peak), GROUND_TINT[kind] ?? .35); }
         if (kind === 'grass') scan.color.multiplyScalar(1.25);
       }
       made.set(key, scan);

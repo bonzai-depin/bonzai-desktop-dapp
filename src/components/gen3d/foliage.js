@@ -14,6 +14,14 @@ export function randomSource(seed) {
   return next;
 }
 
+/** A whole number to seed with, from whatever a scene calls its seed: a number as it is, anything else by its text. */
+export function seedOf(value) {
+  if (Number.isFinite(value)) return Math.abs(Math.trunc(value)) >>> 0;
+  let hash = 2166136261;
+  for (const char of String(value ?? '')) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+}
+
 // ── Wind ─────────────────────────────────────────────────────────────────────
 // One clock for every swaying material. Each mesh advances it as it is drawn,
 // so no render-loop wiring is needed and saved levels animate when reopened.
@@ -124,10 +132,13 @@ function coverageMipmaps(base, size) {
 function alphaTexture(size, shade) {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    // `warm` leans a texel towards yellow (young growth) or, below zero, towards blue-green.
-    const [value, edge, warm = 0] = shade((x + .5) / size, (y + .5) / size), i = (y * size + x) * 4;
+    // `warm` leans a texel towards yellow (young growth) or, below zero, towards blue-green. `own` is a colour of the
+    // texel's own ([r, g, b], 0 to 255), for what is not one green: a petal beside its stem.
+    const [value, edge, warm = 0, own = null] = shade((x + .5) / size, (y + .5) / size), i = (y * size + x) * 4;
     // Transparent texels keep the leaf colour so filtering never bleeds a dark fringe.
-    data[i] = Math.min(255, value * (.94 + .12 * warm)); data[i + 1] = value; data[i + 2] = value * (.9 - .28 * warm); data[i + 3] = 255 * Math.min(1, Math.max(0, CUTOFF + edge * size * .22));
+    if (own) { data[i] = own[0]; data[i + 1] = own[1]; data[i + 2] = own[2]; }
+    else { data[i] = Math.min(255, value * (.94 + .12 * warm)); data[i + 1] = value; data[i + 2] = value * (.9 - .28 * warm); }
+    data[i + 3] = 255 * Math.min(1, Math.max(0, CUTOFF + edge * size * .22));
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -249,6 +260,64 @@ export function grassTexture(seed = 3, size = 256) {
   });
 }
 
+/**
+ * A clump of wild flowers: thin stems rising from the bottom edge, each ending
+ * in a bloom of pale petals round a yellow heart. The petals are near white,
+ * so the colour of each instance is the colour of its flowers.
+ */
+export function flowerTexture(seed = 4, size = 256) {
+  const random = randomSource(seed), stems = Array.from({ length: 9 }, (_, i) => {
+    const height = random.range(.5, .86), lean = random.range(-.1, .1), x = Math.min(.86, Math.max(.14, .12 + i * .095 + random.range(-.03, .03)));
+    return { x, lean, height, radius: random.range(.06, .092), petals: 5 + Math.floor(random() * 3), turn: random.range(0, Math.PI), shade: random.range(.82, 1) };
+  });
+  const stalk = [58, 96, 44], heart = [246, 196, 52];
+  return alphaTexture(size, (u, v) => {
+    let edge = -1, own = stalk;
+    for (const stem of stems) {
+      const t = v / stem.height;
+      if (t <= 1) {
+        const inside = .011 * (1 - t * .3) - Math.abs(u - (stem.x + stem.lean * t * t));
+        if (inside > edge) { edge = inside; own = [stalk[0] * (.6 + t * .5), stalk[1] * (.6 + t * .5), stalk[2] * (.6 + t * .5)]; }
+        // A leaf on each stem, a third of the way up.
+        const lx = (u - stem.x - stem.lean * .1) * (stem.lean < 0 ? -1 : 1), ly = v - stem.height * .34, leaf = .034 - Math.hypot(lx - .04, ly * 1.9) ;
+        if (leaf > edge) { edge = leaf; own = [70, 112, 50]; }
+      }
+      const dx = u - stem.x - stem.lean, dy = v - stem.height, far = Math.hypot(dx, dy);
+      const reach = stem.radius * (.6 + .4 * Math.abs(Math.cos(Math.atan2(dy, dx) * stem.petals / 2 + stem.turn))), inside = reach - far;
+      if (inside > edge || (inside > 0 && far < stem.radius * .3)) {
+        edge = Math.max(edge, inside);
+        const pale = 255 * stem.shade * (.84 + .16 * far / stem.radius);
+        own = far < stem.radius * .3 ? heart : [pale, pale, pale];
+      }
+    }
+    return [0, edge, 0, own];
+  });
+}
+
+/** Reeds: long narrow blades standing nearly straight, a few of them carrying the dark head of a bulrush. */
+export function reedTexture(seed = 6, size = 256) {
+  const random = randomSource(seed);
+  const blades = Array.from({ length: 11 }, () => ({ x: random.range(.12, .88), lean: random.range(-.12, .12), height: random.range(.62, .99), width: random.range(.011, .019), value: random.range(190, 250) }));
+  const heads = Array.from({ length: 3 }, (_, i) => ({ x: .22 + i * .28 + random.range(-.05, .05), top: random.range(.74, .93) }));
+  return alphaTexture(size, (u, v) => {
+    let value = 215, edge = -1, warm = 0;
+    for (const blade of blades) {
+      const t = v / blade.height;
+      if (t > 1) continue;
+      const inside = blade.width * (1 - t * .8) - Math.abs(u - (blade.x + blade.lean * t * t));
+      if (inside > edge) { edge = inside; value = blade.value * (.66 + t * .34); warm = 0; }
+    }
+    for (const head of heads) {
+      // Its stalk, straight up, and the head it carries: a brown cylinder with a spike above it.
+      const stalk = v <= head.top ? .007 - Math.abs(u - head.x) : -1;
+      if (stalk > edge) { edge = stalk; value = 170; warm = .3; }
+      const along = (v - head.top + .09) / .09, bulb = Math.abs(along) <= 1 ? .024 * Math.sqrt(1 - along * along * .55) - Math.abs(u - head.x) : -1;
+      if (bulb > edge) { edge = bulb; value = 84; warm = 1; }
+    }
+    return [value, edge, warm];
+  });
+}
+
 /** A soft round blot, for the shade under scenery the sun's shadow map does not reach. */
 export function blotTexture(size = 32) {
   const data = new Uint8Array(size * size * 4);
@@ -345,6 +414,29 @@ export function tuftGeometry(width = .8, height = .6) {
     const corners = [side.clone().negate(), side.clone(), side.clone().setY(height), side.clone().negate().setY(height)];
     buffers.quad(corners, [up, up, up, up], [.8, .8, 1, 1], [0, 0, 1, 1]);
   }
+  return buffers.geometry();
+}
+
+/**
+ * A rosette: `fronds` cards growing out of one root and arching up and away
+ * from it, as a fern or a low shrub does. Each takes a texture that grows
+ * toward +V (needleTexture). Lit from above, a little outward.
+ */
+export function rosetteGeometry({ fronds = 5, length = .5, width = .22, lift = .5, seed = 1 } = {}) {
+  const random = randomSource(seed), buffers = cardBuffers(), up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < fronds; i++) {
+    const angle = i / fronds * Math.PI * 2 + random.range(-.3, .3), rise = lift * random.range(.7, 1.25), reach = length * random.range(.8, 1.1);
+    const out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)), side = new THREE.Vector3(-out.z, 0, out.x).multiplyScalar(width / 2);
+    const tip = out.clone().multiplyScalar(reach * Math.cos(rise)).setY(reach * Math.sin(rise)), lit = out.clone().multiplyScalar(.35).add(up).normalize();
+    buffers.quad([side.clone().negate(), side.clone(), tip.clone().add(side), tip.clone().sub(side)], [lit, lit, lit, lit], [.68, .68, 1, 1], [0, 0, 1, 1]);
+  }
+  return buffers.geometry();
+}
+
+/** One card lying on the ground and lit as the ground is: fallen leaves, seen from above. It does not sway. */
+export function litterGeometry(size = .6) {
+  const buffers = cardBuffers(), up = new THREE.Vector3(0, 1, 0), half = size / 2;
+  buffers.quad([new THREE.Vector3(-half, 0, half), new THREE.Vector3(half, 0, half), new THREE.Vector3(half, 0, -half), new THREE.Vector3(-half, 0, -half)], [up, up, up, up], [1, 1, 1, 1], [0, 0, 0, 0]);
   return buffers.geometry();
 }
 

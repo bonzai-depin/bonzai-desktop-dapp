@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { GROUND_TILE, aboutOpenWater, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, openSeas, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater } from '../src/components/gen3d/sceneUpgrade.js';
+import { createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
+import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, openSeas, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater } from '../src/components/gen3d/sceneUpgrade.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { treePlanter } from '../src/components/gen3d/vegetation.js';
 import { fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
@@ -912,4 +913,40 @@ test('an upright sheet named for a waterfall falls, and whitens the pool it fall
   assert.ok(steep?.userData.isWaterfall);
   const way = fallUniforms(steep.material).uFallDown.value.clone().transformDirection(steep.matrixWorld);
   assert.ok(way.y < -.9 && way.z > .3, 'down the slope it lies on');
+});
+
+test('ground a scene drew itself with MAT.surface is still the ground: it takes its photograph, and what grows on ground', async () => {
+  // What MAT.surface hands back for "ground", "dirt", "grass" or "sand": a textured material named for its profile,
+  // in the profile's own colour, that remembers the word the scene used.
+  const drawn = (profile, asked, color = createSurfaceLibrary(THREE).material(asked).color.getHex()) => { const material = createSurfaceLibrary(THREE).material(asked, { color }); assert.equal(material.name, `surface:${profile}`); assert.ok(material.map && material.normalMap); return material; };
+  assert.equal(drawnGround(drawn('ground', 'dirt')), 'earth');
+  assert.equal(drawnGround(drawn('ground', 'grass')), 'grass');
+  assert.equal(drawnGround(drawn('ground', 'forest floor')), 'forest');
+  assert.equal(drawnGround(drawn('ground', 'ground', 0x4f8a3a)), 'grass', 'ground the scene painted green is a lawn');
+  assert.equal(drawnGround(drawn('sand', 'beach')), 'sand');
+  assert.equal(drawnGround(createSurfaceLibrary(THREE).material('stone')), null, 'stone, wood and metal are not ground');
+  assert.equal(drawnGround(matte(0x72634a)), null);
+
+  // An island as a model writes it when it knows the engine: every surface from MAT.surface, nothing painted flat.
+  const root = new THREE.Group();
+  const land = mesh(new THREE.CylinderGeometry(40, 42, 3, 48), drawn('ground', 'grass'), 'island', [0, -1.5, 0]);
+  const shore = mesh(new THREE.BoxGeometry(30, 2.6, 90), drawn('sand', 'sand'), 'shore', [58, -1.7, 0]);
+  const yard = mesh(new THREE.BoxGeometry(14, .1, 14), drawn('ground', 'floor'), 'hut_floor', [0, .05, 0]);
+  const deck = mesh(new THREE.BoxGeometry(20, .3, 12), createSurfaceLibrary(THREE).material('planks'), 'pier', [70, .3, 30]);
+  root.add(land, shore, yard, deck);
+  assert.deepEqual(findPlainGround(root).map(found => [found.node.name, found.kind]), [['island', 'grass'], ['shore', 'sand']], 'a floor and a timber pier are not ground, however they were drawn');
+  assert.equal(await upgradeGround(root, { scanned }), 2);
+  assert.equal(land.material.name, 'scanned:grass'); assert.equal(land.userData.groundFrom, 'grass');
+  assert.equal(shore.material.name, 'scanned:sand'); assert.equal(shore.userData.groundFrom, 'sand');
+  // Asked for as grass and left in the profile's brown, the lawn is green, not the brown of bare earth.
+  assert.ok(land.material.color.g > land.material.color.r && land.material.color.g > land.material.color.b, land.material.color.getHexString());
+  assert.equal(yard.material.name, 'surface:ground', 'what is not ground keeps what it was drawn with');
+  // A forest floor is ground, for all that it is called a floor.
+  const wood = new THREE.Group(); wood.add(mesh(new THREE.BoxGeometry(80, 2, 80), drawn('ground', 'forest floor'), 'clearing', [0, -1, 0]));
+  assert.deepEqual(findPlainGround(wood).map(found => found.kind), ['forest']);
+
+  // In an interior nothing is ground, drawn or not.
+  const hall = new THREE.Group(); hall.userData.atmosphere = 'dungeon';
+  hall.add(mesh(new THREE.BoxGeometry(60, 1, 60), drawn('ground', 'dirt'), 'cave_ground', [0, -.5, 0]));
+  assert.equal(findPlainGround(hall).length, 0);
 });

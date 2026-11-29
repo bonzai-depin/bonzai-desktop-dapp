@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { findPathStrips, layPaths, pathRibbon, pathScan, scatterCover, varyGround } from '../src/components/gen3d/groundCover.js';
+import { coverFor, findPathStrips, layPaths, moteKind, pathRibbon, pathScan, raiseDust, scatterCover, surveyGround, varyGround } from '../src/components/gen3d/groundCover.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { waterSurface } from '../src/components/gen3d/water.js';
 import { resolveMaterial } from '../src/components/gen3d/materialCatalogue.js';
@@ -150,10 +150,11 @@ test('tufts and stones are scattered over open ground, and nowhere something sta
 
   // Ground that was never given a photographed surface is someone's floor: nothing is grown on it.
   const bare = new THREE.Group(); bare.add(mesh(new THREE.BoxGeometry(40, 1, 40), matte(0x7a5a3a), 'floor'));
-  assert.deepEqual(scatterCover(bare, { make: rockMaker() }), { tufts: 0, stones: 0 });
+  assert.ok(Object.values(scatterCover(bare, { make: rockMaker() })).every(count => count === 0));
   // Snow lies clean.
   const snow = new THREE.Group(), field = mesh(new THREE.BoxGeometry(40, 1, 40), matte(0xffffff), 'snow'); field.userData.groundFrom = 'snow'; snow.add(field);
-  assert.deepEqual(scatterCover(snow, { make: rockMaker() }), { tufts: 0, stones: 0 });
+  assert.ok(Object.values(scatterCover(snow, { make: rockMaker() })).every(count => count === 0));
+  assert.deepEqual(coverFor('snow'), []);
 });
 
 test('ground varies over metres, so a field of one photograph does not read as a grid of it', () => {
@@ -167,4 +168,118 @@ test('ground varies over metres, so a field of one photograph does not read as a
   assert.match(shader.vertexShader, /vGroundAt = \( modelMatrix/, 'placed by where the ground is in the world, not by its own coordinates');
   assert.notEqual(ground.customProgramCacheKey(), plain, 'a varied ground is its own program');
   assert.equal(varyGround(new THREE.MeshBasicMaterial()), false);
+});
+
+// ── What else belongs on ground ──────────────────────────────────────────────
+
+const lots = root => Object.fromEntries((root.getObjectByName('ground_cover')?.children ?? []).filter(lot => !['grass', 'stones'].includes(lot.name)).map(lot => [lot.name, lot]));
+const placesOf = lot => { const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), all = []; for (let i = 0; i < lot.count; i++) { lot.getMatrixAt(i, matrix); all.push(at.setFromMatrixPosition(matrix).clone()); } return all; };
+
+test('each ground grows what belongs on it, and nothing that belongs on another', () => {
+  // Bare ground is not only grass and stones: a meadow has flowers, a wood its ferns and fallen leaves, a beach its shells.
+  assert.deepEqual(coverFor('grass'), ['flowers', 'ferns', 'reeds', 'leaves', 'twigs', 'mushrooms']);
+  assert.deepEqual(coverFor('forest'), ['flowers', 'ferns', 'reeds', 'leaves', 'twigs', 'mushrooms']);
+  assert.deepEqual(coverFor('sand'), ['reeds', 'shells', 'driftwood']);
+  assert.deepEqual(coverFor('rock'), []); assert.deepEqual(coverFor('floor'), []);
+
+  const field = (kind, color) => { const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(70, 2, 70), matte(color), 'ground', [0, -1, 0]); ground.userData.groundFrom = kind; root.add(ground); return root; };
+  const meadow = field('grass', 0x5fa043), wood = field('forest', 0x4f6a2f), beach = field('sand', 0xd9c58a);
+  const grown = scatterCover(meadow, { make: rockMaker(), seed: 'source:1' }), under = scatterCover(wood, { make: rockMaker(), seed: 'source:1' }), washed = scatterCover(beach, { make: rockMaker(), seed: 'source:1' });
+  assert.ok(grown.flowers > 300 && grown.flowers > under.flowers * 3, `a meadow is in flower: ${JSON.stringify(grown)}`);
+  assert.ok(under.ferns > 100 && under.leaves > 500 && under.twigs > 100 && under.mushrooms > 5, `a wood has its floor: ${JSON.stringify(under)}`);
+  assert.ok(under.ferns > grown.ferns * 4 && under.leaves > grown.leaves * 4);
+  assert.ok(washed.shells > 100 && washed.twigs > 5, `a beach has shells and driftwood: ${JSON.stringify(washed)}`);
+  assert.equal(washed.flowers + washed.ferns + washed.leaves + washed.mushrooms, 0, 'and no flowers');
+  assert.equal(grown.shells + under.shells, 0, 'no shells in a meadow');
+  assert.equal(grown.reeds + under.reeds + washed.reeds, 0, 'no reeds where there is no water');
+
+  // However much is grown, it is one draw for each kind over the whole level, marked as the engine's own.
+  const cover = meadow.getObjectByName('ground_cover');
+  assert.equal(cover.userData.generatedBy, 'cover'); assert.equal(cover.userData.cover, true);
+  for (const [name, lot] of Object.entries(lots(meadow))) {
+    assert.ok(lot.isInstancedMesh && lot.material.isMeshStandardMaterial, `${name} is an instanced mesh with a standard material`);
+    assert.equal(cover.children.filter(child => child.name === name).length, 1, `one mesh of ${name}`);
+    for (const at of placesOf(lot)) assert.ok(Math.abs(at.x) <= 35 && Math.abs(at.z) <= 35 && Math.abs(at.y) < .12, `${name} on the ground at ${at.x.toFixed(1)}, ${at.y.toFixed(2)}, ${at.z.toFixed(1)}`);
+  }
+  // Flowers come in drifts: most of a metre of meadow has none, and where there is one there are others.
+  const blooms = placesOf(lots(meadow).flowers), cells = new Map();
+  for (const at of blooms) { const key = `${Math.floor(at.x / 5)}:${Math.floor(at.z / 5)}`; cells.set(key, (cells.get(key) ?? 0) + 1); }
+  assert.ok(cells.size < 196 * .8, `flowers in ${cells.size} of 196 patches`);
+  assert.ok([...cells.values()].filter(count => count >= 5).length > 20, 'gathered, not sprinkled');
+
+  // The same scene is planted the same way every time; another scene laid out alike is planted differently.
+  const again = field('grass', 0x5fa043), other = field('grass', 0x5fa043);
+  assert.deepEqual(scatterCover(again, { make: rockMaker(), seed: 'source:1' }), grown);
+  assert.deepEqual(placesOf(lots(again).flowers).slice(0, 40), blooms.slice(0, 40));
+  scatterCover(other, { make: rockMaker(), seed: 'source:2' });
+  assert.notDeepEqual(placesOf(lots(other).flowers).slice(0, 40), blooms.slice(0, 40));
+  // And a level a kilometre wide carries no more than a level can afford.
+  const vast = new THREE.Group(), plain = mesh(new THREE.BoxGeometry(1000, 2, 1000), matte(0x4f6a2f), 'ground', [0, -1, 0]); plain.userData.groundFrom = 'forest'; vast.add(plain);
+  const most = scatterCover(vast, { make: rockMaker(), limit: 2000 });
+  assert.ok(most.flowers <= 4200 && most.ferns <= 2400 && most.leaves <= 4800 && most.twigs <= 1400 && most.mushrooms <= 420, JSON.stringify(most));
+});
+
+test('reeds stand on the bank of water that lies on the ground, round its own shape, and nowhere else', () => {
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(80, 2, 80), matte(0x5fa043), 'ground', [0, -1, 0]); ground.userData.groundFrom = 'grass';
+  const pond = waterSurface(new THREE.RingGeometry(0, 8, 48, 6).rotateX(-Math.PI / 2)); pond.position.set(10, .03, -6);
+  const jetty = mesh(new THREE.BoxGeometry(3, .3, 6), matte(0x8a6a4a), 'jetty', [10, .15, 4]);
+  root.add(ground, pond, jetty);
+  const placed = scatterCover(root, { make: rockMaker() });
+  assert.ok(placed.reeds > 60, `${placed.reeds} reeds`);
+  for (const at of placesOf(lots(root).reeds)) {
+    const out = Math.hypot(at.x - 10, at.z + 6);
+    // On the bank of the disc, all the way round it, not on the corners of the box it is drawn in.
+    assert.ok(out > 8 && out < 9.5, `a reed ${out.toFixed(2)} m from the middle of a pond 8 m in radius`);
+    assert.ok(!(Math.abs(at.x - 10) < 1.5 && at.z > 1 && at.z < 7), 'none under the jetty');
+  }
+  const round = new Set(placesOf(lots(root).reeds).map(at => Math.floor((Math.atan2(at.z + 6, at.x - 10) + Math.PI) / (Math.PI / 4))));
+  assert.ok(round.size >= 7, `reeds in ${round.size} of 8 directions round the pond`);
+  // No grass, flower or stone is in the water.
+  for (const lot of root.getObjectByName('ground_cover').children) for (const at of placesOf(lot)) assert.ok(Math.hypot(at.x - 10, at.z + 6) > 8, `${lot.name} in the pond`);
+});
+
+test('the ground is surveyed as places to stand: open where nothing is, and kept clear of trunks for what walks', () => {
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(60, 2, 60), matte(0x5fa043), 'ground', [0, -1, 0]); ground.userData.groundFrom = 'grass';
+  const snow = mesh(new THREE.BoxGeometry(40, 2, 60), matte(0xffffff), 'snowfield', [50, -1, 0]); snow.userData.groundFrom = 'snow';
+  const hut = mesh(new THREE.BoxGeometry(6, 3, 6), matte(0xb0a090), 'hut', [-14, 1.5, 10]);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.3, .4, 6, 8), matte(0x5a4030), 2); trunks.name = 'trees_trunks';
+  trunks.setMatrixAt(0, new THREE.Matrix4().makeTranslation(12, 3, 12)); trunks.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-20, 3, -20));
+  root.add(ground, snow, hut, trunks); root.userData.entry = { x: 0, y: 1.7, z: 0 };
+  const [meadow, drift] = surveyGround(root, { trunks: true });
+  assert.deepEqual([meadow.kind, drift.kind], ['grass', 'snow'], 'snow grows nothing and is still somewhere to stand');
+  assert.equal(meadow.open(20, -5), true); assert.equal(meadow.heightAt(20, -5), 0);
+  assert.equal(meadow.open(-14, 10), false, 'not in the hut');
+  assert.equal(meadow.open(0, .5), false, 'not where the player starts');
+  assert.equal(meadow.open(45, 0), false, 'not off its own slab');
+  assert.equal(meadow.open(12, 12), false, 'not through a trunk');
+  assert.equal(surveyGround(root)[0].open(12, 12), true, 'which grass does not mind');
+});
+
+test('the air over natural ground carries what the ground gives it, round whoever is looking', () => {
+  assert.equal(moteKind(['grass', 'forest', 'earth']), 'pollen');
+  assert.equal(moteKind([{ kind: 'sand', area: 900 }, { kind: 'grass', area: 100 }]), 'dust');
+  assert.equal(moteKind(['snow']), 'snow');
+  assert.equal(moteKind([]), null, 'no ground, nothing in the air');
+  assert.equal(moteKind(['grass'], { interior: true }), null);
+  assert.equal(moteKind(['grass'], { air: 0 }), null, 'an airless world carries nothing');
+
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(60, 2, 60), matte(0x5fa043), 'ground', [0, -1, 0]); ground.userData.groundFrom = 'grass'; root.add(ground);
+  const dust = raiseDust(root, { seed: 'source:9', count: 300 }), eye = { position: new THREE.Vector3(5, 1.7, -4) };
+  assert.equal(dust.kind, 'pollen'); assert.ok(dust.points.isPoints && dust.points.material.isPointsMaterial, 'plain points: both renderers draw them');
+  assert.equal(dust.points.userData.generatedBy, 'dust'); assert.equal(dust.points.userData.excludeFromBBox, true); assert.equal(dust.points.parent, root);
+  const at = dust.points.geometry.attributes.position, read = () => Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i));
+  dust.update({ time: 3 }, eye);
+  const first = read(), version = at.version;
+  assert.equal(first.length, 300);
+  for (const mote of first) assert.ok(Math.abs(mote.x - 5) <= 13.01 && Math.abs(mote.z + 4) <= 13.01 && mote.y > 0 && mote.y < 5, `a mote at ${mote.toArray().map(n => n.toFixed(1))} is near the eye and over the ground`);
+  dust.update({ time: 4 }, eye);
+  const drifted = read().map((mote, i) => mote.distanceTo(first[i]));
+  assert.ok(at.version > version && Math.max(...drifted.filter(d => d < 2)) > .05 && drifted.filter(d => d < 2).every(d => d < 1), 'motes drift, slowly');
+  // Whoever looks takes the air along; past the edge of the ground there is none.
+  eye.position.set(29, 1.7, 0); dust.update({ time: 4 }, eye);
+  const edge = read();
+  assert.ok(edge.some(mote => mote.y < -1e5) && edge.filter(mote => mote.y > -1e5).every(mote => mote.x <= 30.01), 'none hang over the drop beyond the ground');
+  assert.equal(raiseDust(new THREE.Group()), null);
+  const hall = new THREE.Group(), floor = mesh(new THREE.BoxGeometry(60, 2, 60), matte(0x7a5a3a), 'ground', [0, -1, 0]); floor.userData.groundFrom = 'earth'; hall.add(floor); hall.userData.atmosphere = 'cave';
+  assert.equal(raiseDust(hall), null, 'nor in a cave, whatever its floor is made of');
 });
