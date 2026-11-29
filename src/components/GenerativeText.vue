@@ -1854,6 +1854,10 @@ export default {
         durationMs: null,
       };
       inferences.value = [...inferences.value, newInference];
+      // In the conversation's history from this moment. Should the window refresh or the app stop before the answer
+      // ends, this is what is found there: the question, marked as interrupted, to be sent again. The outcome of the
+      // answer, whichever it is, is written over it.
+      persistInferences(inferences.value.map(item => (item.id === inferenceId ? { ...item, error: true, errorMessage: "Interrupted before the answer was finished. Send it again." } : item)));
       hasCopy.value = [...hasCopy.value, false];
       activeRailId.value = newInference.id; // show the new conversation
       isNewChatDraft.value = false;

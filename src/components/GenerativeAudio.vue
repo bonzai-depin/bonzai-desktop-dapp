@@ -766,6 +766,7 @@
                   </div>
                 </div>
 
+                <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
                 <!-- RESULTS -->
                 <ol class="chat" v-if="reversedInferences.length">
                   <li
@@ -916,6 +917,8 @@ import { estimateLyricsDuration } from "../shared/lyricsDuration.js";
 import { resolveLLM } from "../skills/flagship.js";
 import { visibleText } from "../shared/visibleText.js";
 import RoleplayHistoryToggle from './RoleplayHistoryToggle.vue';
+import TaskHistoryRows from './TaskHistoryRows.vue';
+import { taskJournal } from '../stores/taskJournal.js';
 import {
   ref,
   shallowRef,
@@ -934,6 +937,7 @@ import {
   generationStore,
   ensureGenerationSocket,
   startGeneration,
+  beginGenerationTask,
   setBlocked,
   setError,
   stopGeneration,
@@ -965,7 +969,7 @@ const WS_GEN = `${API_BASE}/generation`;
 
 export default {
   name: "GenerativeAudio",
-  components: { GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement,
+  components: { TaskHistoryRows, GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement,
     AccessRequirements,
     MintModal,
     BonzaiPulse,
@@ -1254,6 +1258,12 @@ export default {
     const includeRoleplay = ref(localStorage.getItem('bonzai:history:roleplay') !== 'false');
     watch(includeRoleplay, value => { localStorage.setItem('bonzai:history:roleplay', String(value)); displayedCount.value = 12; });
     const inferences = mediaHistory('audio');
+    // Requests that are running, were cut short or failed head the history: a request is there from the moment it is
+    // made (stores/taskJournal.js), so a refresh, a failure or a model still to download does not lose what was asked.
+    const unfinishedTasks = computed(() => taskJournal.of('audio').slice().reverse());
+    const retryTask = task => { if (isLoading.value) return; form.prompt = task.prompt; return sendMessage(task.prompt); };
+    const dismissTask = task => taskJournal.dismiss(task.id);
+    taskJournal.recover().catch(error => console.warn('[History] Unfinished audio requests could not be read:', error));
     const hasCopy = shallowRef([]);
     const promptInput = ref(null);
 
@@ -2678,11 +2688,11 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         }
       };
 
-      await requestWithDownloadTracking(url, payload, onSuccess);
+      await requestWithDownloadTracking(url, payload, onSuccess, beginGenerationTask("audio", prompt));
     };
 
     // ------------ request wrapper ---------
-    const requestWithDownloadTracking = async (url, payload, onSuccess) => {
+    const requestWithDownloadTracking = async (url, payload, onSuccess, task) => {
       try {
         isLoading.value = true;
 
@@ -2693,7 +2703,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
             _lastRoutingMode = routed.pipeline ? 'private' : 'remote';
             setBlocked("audio", false);
             stopGeneration("audio");
-            await onSuccess({ status: 200, data: routed.result });
+            await onSuccess({ status: 200, data: routed.result }); task?.delivered();
             return;
           }
         }
@@ -2725,7 +2735,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         if (res.status >= 200 && res.status < 300) {
           setBlocked("audio", false);
           stopGeneration("audio"); // Stop generation state on success
-          await onSuccess(res);
+          await onSuccess(res); task?.delivered();
           return;
         }
 
@@ -2751,6 +2761,8 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         setError("audio", err?.message || "Network error");
       } finally {
         isLoading.value = false;
+        // Delivered, failed, or held back by a model still to download: its entry in the history says which.
+        task?.settle();
       }
     };
 
@@ -3051,6 +3063,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
 
     const generationDraft = useGenerationDraft({ form, mode, selectedModel, language, exaggerationPct, voiceGender, synthesisBase64, synthesisFileName, referenceTranscript, musicAdvanced, musicLyrics, musicDuration, musicCaption, lyricsTheme, musicInstrumental, musicBPM, musicKey, musicTimeSignature, musicSteps, musicGuidance, musicSeed, musicShift, musicQuality, musicSemantic, musicOffload, musicVocalLanguage, customVocalLanguage, songName, selectedGenres, selectedMoods, selectedInstruments, selectedVocals, selectedProduction, lyricsDurationEstimate, durationFromLyrics });
     return {
+      unfinishedTasks, retryTask, dismissTask,
       generationDraft,
       remoteMedia, remoteInference,
       includeRoleplay,

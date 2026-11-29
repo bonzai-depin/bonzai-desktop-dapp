@@ -235,6 +235,7 @@
             <div class="mt-5">
               <!-- GENERATION HISTORY HEADER -->
               <div>
+                <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
                 <div
                   v-if="reversedInferences.length"
                   ref="masonryGridRef"
@@ -378,6 +379,8 @@ import { videoPromptInstruction } from '../services/videoPrompt.js';
 import { userFacingError } from '../services/userFacingError.js';
 import { remoteMediaEnabled, remoteInference, refreshRemoteInference } from '../stores/remoteInference.js';
 import RoleplayHistoryToggle from './RoleplayHistoryToggle.vue';
+import TaskHistoryRows from './TaskHistoryRows.vue';
+import { taskJournal } from '../stores/taskJournal.js';
 import {
   ref,
   reactive,
@@ -440,6 +443,7 @@ import {
   generationStore,
   ensureGenerationSocket,
   startGeneration,
+  beginGenerationTask,
   setBlocked,
   setError,
   stopGeneration,
@@ -456,7 +460,7 @@ const WS_GEN = `${API_BASE}/generation`;
 
 export default {
   name: "GenerativeVideo",
-  components: { GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement, AccessRequirements, MintModal, BonzaiPulse, GenerativeActions, GenerativeInput, ModeChipBar },
+  components: { TaskHistoryRows, GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement, AccessRequirements, MintModal, BonzaiPulse, GenerativeActions, GenerativeInput, ModeChipBar },
   props: { existingImageBase64: { type: String, default: "" } },
   setup(props) {
     const { inferenceRequest } = useInferenceRouter();
@@ -624,6 +628,12 @@ export default {
     const includeRoleplay = ref(localStorage.getItem('bonzai:history:roleplay') !== 'false');
     watch(includeRoleplay, value => { localStorage.setItem('bonzai:history:roleplay', String(value)); displayedCount.value = 12; });
     const inferences = mediaHistory('video');
+    // Requests that are running, were cut short or failed head the history: a request is there from the moment it is
+    // made (stores/taskJournal.js), so a refresh, a failure or a model still to download does not lose what was asked.
+    const unfinishedTasks = computed(() => taskJournal.of('video').slice().reverse());
+    const retryTask = task => { if (isLoading.value) return; form.prompt = task.prompt; return sendMessage(task.prompt); };
+    const dismissTask = task => taskJournal.dismiss(task.id);
+    taskJournal.recover().catch(error => console.warn('[History] Unfinished video requests could not be read:', error));
     const hasCopy = shallowRef([]);
     const planReq = reactive({ controller: null, seq: 0 });
 
@@ -1389,7 +1399,7 @@ export default {
 
     // Socket is managed by the shared generationStore
 
-    const requestWithDownloadTracking = async (url, payload, onSuccess) => {
+    const requestWithDownloadTracking = async (url, payload, onSuccess, task) => {
       try {
         isLoading.value = true;
 
@@ -1400,7 +1410,7 @@ export default {
             _lastRoutingMode = routed.pipeline ? 'private' : 'remote';
             setBlocked("video", false);
             stopGeneration("video");
-            await onSuccess({ status: 200, data: routed.result });
+            await onSuccess({ status: 200, data: routed.result }); task?.delivered();
             return;
           }
         }
@@ -1428,7 +1438,7 @@ export default {
         }
         if (res.status >= 200 && res.status < 300) {
           setBlocked("video", false);
-          await onSuccess(res);
+          await onSuccess(res); task?.delivered();
           return;
         }
         if (res.status === 403) return apply403ToReadiness(res);
@@ -1442,6 +1452,8 @@ export default {
         setError("video", err?.message || "Network error");
       } finally {
         isLoading.value = false;
+        // Delivered, failed, or held back by a model still to download: its entry in the history says which.
+        task?.settle();
       }
     };
 
@@ -1816,7 +1828,7 @@ export default {
           resetToFirstPage();
         }
       };
-      await requestWithDownloadTracking(url, payload, onSuccess);
+      await requestWithDownloadTracking(url, payload, onSuccess, beginGenerationTask("video", prompt));
     };
 
     const { toClipboard } = useClipboard();
@@ -2220,6 +2232,7 @@ export default {
     generationDraft.capture = () => ({ ...captureVideoDraft(), uploadedImageBase64: effectiveImage.value, useExistingImage: false });
 
     return {
+      unfinishedTasks, retryTask, dismissTask,
       generationDraft,
       remoteMedia, remoteInference, remoteVideoOptions, remoteRatio, remoteResolution,
       includeRoleplay,

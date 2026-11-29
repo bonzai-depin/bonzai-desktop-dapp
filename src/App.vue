@@ -339,6 +339,7 @@ import { listAllLLMs } from "./skills/flagship.js";
 import companyStore from "./stores/companyStore.js";
 import meshStore from "./stores/meshStore.js";
 import generationStore from "./stores/generationStore.js";
+import { taskJournal } from "./stores/taskJournal.js";
 import { modelPicker } from "./services/modelPicker.service.js";
 import { getPerformanceStats, getHardwareSpecs, initializeStore } from "./stores/inferenceStore.js";
 import { useBonzaiWeb3 } from "./composables/useBonzaiWeb3.js";
@@ -714,6 +715,8 @@ const companyModelSummary = computed(() => {
     const handleNeedsReauth = () => { showAuthModal.value = true; };
 
     onMounted(() => {
+      // Tasks the last page left unfinished are found before any view asks the model for anything.
+      taskJournal.recover().catch((e) => console.warn("Failed to read unfinished tasks:", e?.message || e));
       refreshRemoteInference().catch(() => {});
       startPublicSessions();
       themeService.init();

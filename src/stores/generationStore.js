@@ -8,6 +8,7 @@ import { userFacingError } from '../services/userFacingError.js';
 import { reactive, readonly } from 'vue';
 import { io } from 'socket.io-client';
 import { getHttpErrorMessage } from '../services/auth.service.js';
+import { requestTask } from './taskJournal.js';
 
 const API_BASE =
   (typeof process !== 'undefined' && process.env?.VITE_API_BASE) ||
@@ -267,6 +268,23 @@ export const startGeneration = (modality, generationId = null) => {
   // Ensure socket is connected
   ensureGenerationSocket();
   return true;
+};
+
+/**
+ * A generation of `modality` as its history knows it from the moment it is asked for (stores/taskJournal.js).
+ * The view calls `delivered()` once the result is in its history and `settle()` when the request has ended; what
+ * ended without a result stays in the history, failed (with this modality's error) or waiting to be tried again.
+ */
+export const beginGenerationTask = (modality, prompt) => {
+  const task = requestTask(modality, prompt);
+  return {
+    ...task,
+    settle: () => {
+      // A request held back by a model still to download is not generating anything: left marked as active, the
+      // modality could not be asked again once the model was there.
+      if (task.settle(state[modality]?.error) === 'held' && state[modality]?.active) stopGeneration(modality);
+    },
+  };
 };
 
 /**

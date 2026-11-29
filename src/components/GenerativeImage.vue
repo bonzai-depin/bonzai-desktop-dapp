@@ -121,6 +121,7 @@
       </template>
 
       <template #history>
+        <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
         <div
           v-if="reversedInferences.length"
           ref="masonryGridRef"
@@ -243,6 +244,8 @@ import GenerationDrafts from "./generative/GenerationDrafts.vue";
 import { useGenerationDraft } from "../composables/useGenerationDraft.js";
 import { remoteMediaEnabled, remoteInference, refreshRemoteInference } from '../stores/remoteInference.js';
 import RoleplayHistoryToggle from './RoleplayHistoryToggle.vue';
+import TaskHistoryRows from './TaskHistoryRows.vue';
+import { taskJournal } from '../stores/taskJournal.js';
 import {
   ref,
   reactive,
@@ -290,6 +293,7 @@ import {
   generationStore,
   ensureGenerationSocket,
   startGeneration,
+  beginGenerationTask,
   setBlocked,
   setError,
   stopGeneration,
@@ -324,7 +328,7 @@ const WS_GEN = `${API_BASE}/generation`;
 
 export default {
   name: "GenerativeImage",
-  components: { GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement,
+  components: { TaskHistoryRows, GenerationDrafts, RoleplayHistoryToggle, DownloadRequirement,
     AccessRequirements,
     MintModal,
     BonzaiPulse,
@@ -414,6 +418,12 @@ export default {
     const includeRoleplay = ref(localStorage.getItem('bonzai:history:roleplay') !== 'false');
     watch(includeRoleplay, value => { localStorage.setItem('bonzai:history:roleplay', String(value)); displayedCount.value = 12; });
     const inferences = mediaHistory('image');
+    // Requests that are running, were cut short or failed head the history: a request is there from the moment it is
+    // made (stores/taskJournal.js), so a refresh, a failure or a model still to download does not lose what was asked.
+    const unfinishedTasks = computed(() => taskJournal.of('image').slice().reverse());
+    const retryTask = task => { if (isLoading.value) return; form.prompt = task.prompt; return sendMessage(task.prompt); };
+    const dismissTask = task => taskJournal.dismiss(task.id);
+    taskJournal.recover().catch(error => console.warn('[History] Unfinished image requests could not be read:', error));
     const hasCopy = shallowRef([]);
 
     // ------------ lazy loading pagination ----------------
@@ -1380,7 +1390,7 @@ export default {
         }
       };
 
-      await requestWithDownloadTracking(url, payload, onSuccess);
+      await requestWithDownloadTracking(url, payload, onSuccess, beginGenerationTask("image", prompt));
     };
 
     // ------------ request wrapper ---------
@@ -1388,6 +1398,7 @@ export default {
       url,
       payload,
       onSuccess,
+      task,
     ) => {
       try {
         isLoading.value = true;
@@ -1410,7 +1421,7 @@ export default {
                 : 'local';
             setBlocked("image", false);
             stopGeneration("image");
-            await onSuccess({ status: 200, data: routed.result });
+            await onSuccess({ status: 200, data: routed.result }); task?.delivered();
             return;
           }
           // If local or failed, fall through to direct Flask call (supports download tracking)
@@ -1442,7 +1453,7 @@ export default {
         if (res.status >= 200 && res.status < 300) {
           setBlocked("image", false);
           stopGeneration("image"); // Release generation lock on success
-          await onSuccess(res);
+          await onSuccess(res); task?.delivered();
           return;
         }
 
@@ -1458,6 +1469,8 @@ export default {
         setError("image", err?.message || "Network error");
       } finally {
         isLoading.value = false;
+        // Delivered, failed, or held back by a model still to download: its entry in the history says which.
+        task?.settle();
       }
     };
 
@@ -1832,6 +1845,7 @@ export default {
 
     const generationDraft = useGenerationDraft({ form, mode, quality, uploadedImageBase64, pickedImageName });
     return {
+      unfinishedTasks, retryTask, dismissTask,
       generationDraft,
       remoteMedia, remoteInference,
       includeRoleplay,
