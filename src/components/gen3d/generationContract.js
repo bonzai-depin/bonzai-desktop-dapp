@@ -2,7 +2,7 @@ import { ATMOSPHERES } from './atmosphere.js';
 import { constructionHelperContext } from './constructionCatalogue.js';
 import { materialContext, materialFamilies } from './materialCatalogue.js';
 import { constructionRecipes } from './constructionRecipes.js';
-import { parse } from "acorn";
+import { parse, tokenizer, tokTypes } from "acorn";
 
 /** Bounded subject-specific API references, shared by generation and repair. */
 export { focusedThreeReferences as selectThreeReferences } from './threeReferences.js';
@@ -85,15 +85,66 @@ const ROCK_TECHNIQUES = `ROCKS: H.rocks(placements, {size, color}) returns one G
 
 const TREE_TECHNIQUES = `TREES: H.trees(kind, placements, {height, color, snowy}) returns one Group of grown trees: a real trunk, boughs and thousands of leaves that move in the wind, instanced however many there are. kind is 'broadleaf', 'pine' or 'palm'. placements is [[x, groundY, z], ...] or [{x, y, z, height, rotation, color}, ...]; height is in the scene's own units (about 6 metres in a level; for a single object about 1.2). H.tree(kind, {height}) returns one tree standing at the origin of its Group. Neither needs await, a material or geometry from you: root.add(H.trees('palm', spots, {height: 7})). Never build a tree from a sphere, cone or icosahedron on a cylinder; that is a placeholder, and these two calls replace it. Seat every tree on the ground you built at that spot.`;
 
-const WATER_TECHNIQUES = `FLUID: basinWater({radius,y,depth,color}) returns a clear animated water surface for a custom basin (position below the rim, radius inside its walls). fountainBasin({radius,y,depth,stoneColor,waterColor,rim}), tieredFountain({tiers,baseRadius,spacing,taper,stoneColor,waterColor,rim,pillarMat}), jet({from:Vector3,to:Vector3,radius,color}), oceanWater(geometry,{color,clarity,waves,wavelength}) for open water: a sea, lake, pond, pool or moat. geometry is a flat sheet at the water level (a PlaneGeometry on a mesh with rotation.x=-Math.PI/2, or a ring or shape lying in XZ). It already has waves, sun glitter, see-through depth colour, caustics on the bed and foam where it meets a shore or a hull, so model the bed, the banks and whatever is submerged beneath it, and never add a reflection plane, caustics plane, foam mesh or second surface. color is the colour of deep water, clarity the metres until the bed is lost, waves 0 (still) to 1 (rough). A sea needs only a sheet somewhat wider than the land: the viewer carries water that surrounds a level on to the horizon. Never stand in for water with a blue plane and a plain or transparent material.
+const WATER_TECHNIQUES = `FLUID: basinWater({radius,y,depth,color}) returns a clear animated water surface for a custom basin (position below the rim, radius inside its walls). fountainBasin({radius,y,depth,stoneColor,waterColor,rim}), tieredFountain({tiers,baseRadius,spacing,taper,stoneColor,waterColor,rim,pillarMat}), jet({from:Vector3,to:Vector3,radius,color}), oceanWater(geometry,{color,clarity,waves,wavelength}) returns the water Mesh for open water: a sea, lake, pond, pool or moat. Pass the sheet's geometry itself, not a Mesh: a PlaneGeometry (then turn the returned Mesh flat with rotation.x=-Math.PI/2 and set its position.y to the water level), or a ring or shape lying in XZ. It already has waves, sun glitter, see-through depth colour, caustics on the bed and foam where it meets a shore or a hull, so model the bed, the banks and whatever is submerged beneath it, and never add a reflection plane, caustics plane, foam mesh or second surface. color is the colour of deep water, clarity the metres until the bed is lost, waves 0 (still) to 1 (rough). A sea needs only a sheet somewhat wider than the land: the viewer carries water that surrounds a level on to the horizon. Never stand in for water with a blue plane and a plain or transparent material.
 Fountain helpers are optional construction blocks, not substitutes for the requested architectural detail. Basin surfaces already contain water; never overlay caustics planes or a second water disc. Small cascades must use FLUID.jet with explicit start and landing Vector3 positions, not unscaled CylinderGeometry columns or particle walls. For custom fountain bowls use FLUID.basinWater at the planned fill elevation. stream is a stylized waterfall sheet. Narrow contained liquids: H.fillLiquid(containerMesh,color,{fillLevel}) then FLUID.upgradeFill(fill). Do not use H.fillLiquid for wide fountain basins.`;
 
-export function buildScenePrompt({ brief, plan = '', references = '', gameContract = '', variation = '', mode = 'object' }) {
-  return `You are a precise procedural 3D artist and Three.js engineer. Build the requested asset, not a generic demo.\n\nORIGINAL BRIEF:\n${brief}\n\nASSEMBLY PLAN (advisory):\n${plan}\n${variation}\n${sceneContract(mode)}\n${CONSTRUCTION_CHECKLIST}\n${constructionHelperContext(brief,mode)}\n${constructionRecipes(brief,mode)}\n${materialContext(brief)}\n${subjectTechniqueGuide(brief)}\n${gameContract}\n\nRELEVANT THREE.JS REFERENCES:\n${references}\n\nOutput complete raw JavaScript now.`;
+// The same request in four lengths, for the context a model was loaded with (codeBudget.js). Every length carries the
+// brief, the plan and the rules of the runtime; what is left out, a length at a time, is what a model can write a scene
+// without: the API references, then the worked recipes and helper catalogue, then all but the essentials of the contract.
+export const PROMPT_DETAILS = Object.freeze(['full', 'lean', 'compact', 'minimal']);
+
+export function buildScenePrompt({ brief, plan = '', references = '', gameContract = '', variation = '', mode = 'object', detail = 'full' }) {
+  const opening = `You are a precise procedural 3D artist and Three.js engineer. Build the requested asset, not a generic demo.\n\nORIGINAL BRIEF:\n${brief}\n\nASSEMBLY PLAN (advisory):\n${detail === 'minimal' ? shortPlan(plan, 2400) : plan}\n${variation}`;
+  const closing = '\n\nOutput complete raw JavaScript now.';
+  // The game contract is how a game is returned at all: it is in every length.
+  if (detail === 'minimal') return `${opening}\n${contractAt(mode, detail)}\n${gameContract}${closing}`;
+  if (detail === 'compact') return `${opening}\n${contractAt(mode, detail)}\n${CONSTRUCTION_CHECKLIST}\n${subjectTechniqueGuide(brief)}\n${gameContract}${closing}`;
+  if (detail === 'lean') return `${opening}\n${sceneContract(mode)}\n${CONSTRUCTION_CHECKLIST}\n${materialContext(brief)}\n${subjectTechniqueGuide(brief)}\n${gameContract}${closing}`;
+  return `${opening}\n${sceneContract(mode)}\n${CONSTRUCTION_CHECKLIST}\n${constructionHelperContext(brief,mode)}\n${constructionRecipes(brief,mode)}\n${materialContext(brief)}\n${subjectTechniqueGuide(brief)}\n${gameContract}\n\nRELEVANT THREE.JS REFERENCES:\n${references}${closing}`;
 }
 
-export function buildSceneRevision({ code, instruction, references = '', mode = 'object' }) {
-  return `Revise the complete scene to address the requested change. Preserve unaffected geometry, materials, animation and gameplay. Do not exaggerate requested changes or remove animation. Return only complete raw JavaScript.\n\nCHANGE:\n${instruction}\n${sceneContract(mode)}\n${constructionHelperContext(instruction + " " + code,mode)}\n${subjectTechniqueGuide(instruction + " " + code)}\n${materialContext(instruction)}\n${references}\n\nCURRENT CODE:\n${code}`;
+// A plan too long for the context it must be read in is shortened part by part: every part is still named and placed,
+// with less said of what each is for. A plan in words is cut where it reaches the length.
+function shortPlan(plan, most) {
+  const whole = String(plan ?? '');
+  if (whole.length <= most) return whole;
+  try {
+    const parsed = JSON.parse(whole);
+    if (Array.isArray(parsed?.parts) && parsed.parts.length) {
+      const each = Math.max(24, Math.floor((most - 400) / parsed.parts.length) - 90);
+      return JSON.stringify({ ...parsed, mechanism: String(parsed.mechanism ?? '').slice(0, 300), parts: parsed.parts.map(part => ({ ...part, role: String(part?.role ?? '').slice(0, each) })) });
+    }
+  } catch { /* a plan in words */ }
+  return `${whole.slice(0, most)}\n… (plan shortened)`;
+}
+
+// What a scene cannot be written without, in a page: the runtime, how a result is returned, and the scale of its kind.
+function essentialContract(mode) {
+  return `OUTPUT: raw JavaScript statements only, no markdown fence, no import or export, no commentary. Start with setObjectInfo({title, description}). Declare every value before it is used and finish every statement.\n${repairContract(mode)}`;
+}
+
+/** The rules of the runtime at a prompt length: the whole contract where there is room for it, its essentials otherwise. */
+export function contractAt(mode = 'object', detail = 'full') {
+  return detail === 'compact' || detail === 'minimal' ? essentialContract(mode) : sceneContract(mode);
+}
+
+/**
+ * Asks for the rest of a scene whose code the model's context cut off:
+ * `written` is the scene so far, up to its last whole line. The answer is
+ * only what comes next.
+ */
+export function buildSceneContinuation({ brief, written, mode = 'object', detail = 'compact', plan = '', state = '' }) {
+  // The plan names the parts still to be built: without it the rest of a scene is guessed at.
+  const planned = plan ? `\nASSEMBLY PLAN (advisory):\n${shortPlan(plan, detail === 'minimal' ? 1600 : 6000)}\n` : '';
+  return `You were writing the Three.js scene below and your answer was cut off. Write the REST of it: continue from the line after the last one shown, keep every name, material and coordinate already in use, and carry the scene through to its end so that every opened bracket is closed and every part of the brief is built. Output only the new lines of raw JavaScript: do not write any line that is already there, do not start the scene again, no markdown fence, no commentary.\n\nORIGINAL BRIEF:\n${brief}\n${planned}${detail === 'minimal' ? '' : `${essentialContract(mode)}\n${subjectTechniqueGuide(brief)}\n`}${state ? `\n${state}\n` : ''}\nSCENE SO FAR:\n${written}\n\nContinue from the next line now.`;
+}
+
+export function buildSceneRevision({ code, instruction, references = '', mode = 'object', detail = 'full' }) {
+  const opening = `Revise the complete scene to address the requested change. Preserve unaffected geometry, materials, animation and gameplay. Do not exaggerate requested changes or remove animation. Return only complete raw JavaScript.\n\nCHANGE:\n${instruction}`;
+  const scene = `\n\nCURRENT CODE:\n${code}`;
+  if (detail === 'minimal' || detail === 'compact') return `${opening}\n${essentialContract(mode)}${detail === 'compact' ? `\n${subjectTechniqueGuide(instruction + " " + code)}` : ''}${scene}`;
+  if (detail === 'lean') return `${opening}\n${sceneContract(mode)}\n${subjectTechniqueGuide(instruction + " " + code)}\n${materialContext(instruction)}${scene}`;
+  return `${opening}\n${sceneContract(mode)}\n${constructionHelperContext(instruction + " " + code,mode)}\n${subjectTechniqueGuide(instruction + " " + code)}\n${materialContext(instruction)}\n${references}${scene}`;
 }
 
 export function buildSceneRepair({ code, error, brief = '', mode = 'object' }) {
@@ -152,7 +203,7 @@ export const WORLD_SURFACES = `
 WORLD SURFACES (the engine's own; use them instead of stand-ins):
 - Trees: root.add(H.trees('broadleaf' | 'pine' | 'palm', [[x, groundY, z], ...], {height: 7})). Grown, instanced, moving in the wind; no await. Never spheres, cones or icosahedra on cylinders.
 - Rocks: root.add(H.rocks([[x, groundY, z, size], ...], {color})). Weathered boulders in photographed stone, several sizes gathered and touching; no await. Never grey boxes or spheres.
-- Open water (sea, lake, river, pond, moat): FLUID.oceanWater(sheetGeometry, {color, clarity, waves}) over a flat sheet at the water level, with the bed and banks modelled beneath it. Never a blue plane with a plain or transparent material.
+- Open water (sea, lake, river, pond, moat): const water = FLUID.oceanWater(sheetGeometry, {color, clarity, waves}) over a flat sheet (the geometry, not a mesh), placed at the water level, with the bed and banks modelled beneath it. Never a blue plane with a plain or transparent material.
 - Water is level. A river that comes down a slope is a chain of level reaches joined by falls (FLUID.stream({from, to})), never one tilted sheet. Name each sheet for what it is: 'sea', 'lake', 'pond', 'river', 'pool'.
 - Outlines: nothing natural is a perfect square or rectangle. Give islands, land, meadows, beaches, lakes and ponds an irregular outline: a THREE.Shape whose edge wanders (rotate it flat, extrude it for thickness), a many-sided CylinderGeometry, or terrain that falls away under the water towards its edges. A river bends. Only what is built (a pool, a canal, a court, a plaza, a field with a fence) has straight edges, and natural ground or water only when the brief asks for a square one.
 - Ground: await MAT.scanned('grass' | 'sand' | 'earth' | 'snow' | 'forest' | 'gravel' | 'cobblestone' | ...) on terrain and paths, never one flat colour.
@@ -165,7 +216,73 @@ Only when the brief itself asks for a drawn style (low-poly, voxel, toon) model 
 export function validateSceneBody(code) {
   if(!String(code || '').trim()) return {ok:false,reason:'No scene code was generated'};
   try { parse(`async function generatedScene(){\n${code}\n}`, {ecmaVersion:'latest',sourceType:'module'});return {ok:true,reason:''}; }
-  catch(error) {return {ok:false,reason:`Invalid scene JavaScript: ${error.message}`};}
+  catch(error) {
+    // Where it is wrong, in the scene's own lines (the wrapper adds one above them), with the lines round it: a
+    // correction is asked for by line, not by writing the scene again.
+    const all = String(code).split('\n');
+    let line = Number.isFinite(error?.loc?.line) ? error.loc.line - 1 : 0;
+    // A bracket closed once too often ends the scene early, and the fault is then found past its last line: it is at that bracket.
+    if (line > all.length) { const { extra } = bracketsOf(String(code)); if (extra >= 0) line = String(code).slice(0, extra).split('\n').length; }
+    const from = Math.max(1, line - 2);
+    const near = line > 0 && line <= all.length ? all.slice(from - 1, line + 1).map((text, index) => `${from + index}: ${text}`).join('\n') : '';
+    return {ok:false,reason:`Invalid scene JavaScript: ${error.message}`,line,near};
+  }
+}
+
+const parsesAsScene = code => { try { parse(`async function generatedScene(){\n${code}\n}`, {ecmaVersion:'latest',sourceType:'module'}); return true; } catch { return false; } };
+
+// The brackets still open at each point of a scene, read token by token. Returns the stack at the end of what could be
+// read, the offsets at which nothing was open and a line ended (where a statement can have ended), and where the first
+// bracket that closes nothing is (-1 when there is none).
+function bracketsOf(code) {
+  const stack = [], ends = [];
+  let last = 0, extra = -1;
+  try {
+    for (const token of tokenizer(code, { ecmaVersion: 'latest', sourceType: 'module' })) {
+      if (!stack.length && last > 0 && code.slice(last, token.start).includes('\n')) ends.push(last);
+      const type = token.type;
+      if (type === tokTypes.braceL || type === tokTypes.dollarBraceL || type === tokTypes.parenL || type === tokTypes.bracketL) stack.push(token.start);
+      else if (type === tokTypes.braceR || type === tokTypes.parenR || type === tokTypes.bracketR) { if (!stack.length && extra < 0) extra = token.start; stack.pop(); }
+      // A template opens and closes with the same mark: it closes when the innermost thing open is a template.
+      else if (type === tokTypes.backQuote) { if (stack.length && code[stack.at(-1)] === '`') stack.pop(); else stack.push(token.start); }
+      last = token.end;
+    }
+    if (!stack.length && last > 0) ends.push(last);
+  } catch { /* cut inside a string or a template: what was read before it stands */ }
+  return { stack, ends, extra };
+}
+
+/**
+ * What a scene that was cut off had finished: its code up to the end of its last complete statement. Going on from
+ * the middle of a statement is where a carried-on scene most often breaks (the statement is begun again, or closed
+ * twice), so the part of a statement the context cut is given up and written again whole. When that would give up
+ * much of what was written (a scene built as one long block), the code is left as it is and gone on with inside it.
+ */
+export function wholeStatements(code, { keep = .7 } = {}) {
+  const text = String(code ?? '').replace(/\s+$/, '');
+  if (!text || parsesAsScene(text)) return text;
+  const { ends } = bracketsOf(text);
+  for (const end of ends.reverse().slice(0, 40)) {
+    if (end < text.length * keep) break;
+    const upTo = text.slice(0, end).replace(/\s+$/, '');
+    if (parsesAsScene(upTo)) return upTo;
+  }
+  return text;
+}
+
+/**
+ * Where a scene that is to be gone on with stands, said to the model asked to go on: that every statement shown is
+ * complete, or which blocks are still open (so they are closed once, and nothing is begun again).
+ */
+export function continuationState(written) {
+  const text = String(written ?? '');
+  const names = 'Declare no name that is already declared above: use the ones that are there.';
+  if (parsesAsScene(text)) return `WHERE IT STOPPED: every statement shown is complete. Begin with a new statement. ${names}`;
+  const { stack } = bracketsOf(text);
+  if (!stack.length) return `WHERE IT STOPPED: in the middle of a statement. Finish it first. ${names}`;
+  const lineOf = offset => text.slice(0, offset).split('\n').length, all = text.split('\n');
+  const open = [...new Set(stack.map(lineOf))].slice(-5).map(line => `  line ${line}: ${all[line - 1].trim().slice(0, 100)}`);
+  return `WHERE IT STOPPED: inside ${open.length === 1 ? 'a block that is' : 'blocks that are'} still open, opened on (outermost first):\n${open.join('\n')}\nGo on inside the innermost one. Close each of them once, when its content is complete, and do not begin any of them again. ${names}`;
 }
 
 
