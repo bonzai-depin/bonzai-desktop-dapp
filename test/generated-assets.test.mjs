@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { PAINT_LIMIT, PAINT_SIZE, deriveNormal, deriveRoughness, findPaintable, makeTileable, paintAll, paintingKey, paintingPrompt, paintingSeed, paintingSize } from '../src/components/gen3d/generatedAssets.js';
+import { PAINT_LIMIT, PAINT_SIZE, PAINT_WORDING, colourSpread, deriveNormal, deriveRoughness, findPaintable, looksLikeScene, makeTileable, paintAll, paintingKey, paintingPrompt, paintingSeed, paintingSize } from '../src/components/gen3d/generatedAssets.js';
 
 const matte = color => new THREE.MeshStandardMaterial({ color });
 const panel = (w, h, d, name, material = matte(0x6b4a2a)) => { const made = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); made.name = name; return made; };
@@ -40,14 +40,21 @@ test('every painting is at least full HD: a tile is seen from a pace away and a 
   }
 });
 
-test('a surface is asked for flat and seamless, a picture as the thing itself, both in their setting', () => {
+// A flag was asked for as "A flag: Flag. ... It belongs to: Island Shelter, a small island with a shelter and a flag
+// pole", and the image model painted an aerial view of the whole island, which was then hung on the pole.
+test('a surface is asked for flat and seamless, a picture as the thing itself, and neither is told of the scene', () => {
   const surface = paintingPrompt({ kind: 'surface', description: 'mossy  cobbles', setting: 'A harbour village at dawn' });
   assert.match(surface, /^Seamless tileable texture of mossy cobbles\./);
   assert.match(surface, /no shadows/);
   assert.match(surface, /no text/);
-  assert.match(surface, /A harbour village at dawn/);
-  const picture = paintingPrompt({ kind: 'picture', description: 'A tavern sign: The Gilded Anchor' });
+  assert.match(surface, /no scene, no landscape, no sky/);
+  assert.doesNotMatch(surface, /harbour|village|belongs/i, 'the place it is for is not something to paint');
+  const picture = paintingPrompt({ kind: 'picture', description: 'A tavern sign: The Gilded Anchor', setting: 'A harbour village at dawn' });
   assert.match(picture, /^A tavern sign: The Gilded Anchor\./);
+  assert.match(picture, /No surroundings, no scenery/);
+  assert.doesNotMatch(picture, /harbour|village|belongs/i);
+  // What was painted under the wording that named the scene is not found again under this one.
+  assert.ok(PAINT_WORDING >= 2);
   assert.doesNotMatch(picture, /tileable|no text/, 'a sign may carry lettering');
   assert.ok(paintingPrompt({ description: 'x'.repeat(2000) }).length < 700, 'a long description does not become a long prompt');
 });
@@ -152,4 +159,53 @@ test('a busy image model is waited for; one that keeps failing is left alone; a 
   const stopped = await paintAll({ jobs: ['a', 'b', 'c'].map(key => ({ key })), request: async () => { done++; return 'x'; }, apply: async () => {}, cancelled: () => done >= 1 });
   assert.deepEqual(stopped.painted, ['a'], 'skipping keeps what is finished');
   assert.deepEqual(stopped.skipped.map(item => item.reason), ['cancelled', 'cancelled']);
+});
+
+// Pixels painted cell by cell: `tone(x, y)` gives [r, g, b] in 0..255, and `grain` is how far each pixel strays from it.
+const painted = (width, height, tone, grain = 0) => {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  let state = 7; const stray = () => { state = (state * 1103515245 + 12345) & 0x7fffffff; return (state / 0x7fffffff - .5) * 2 * grain; };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, [r, g, b] = tone(x / width, y / height), by = stray(); pixels[i] = r + by; pixels[i + 1] = g + by; pixels[i + 2] = b + by; pixels[i + 3] = 255; }
+  return pixels;
+};
+const SEA = [38, 118, 132], SAND = [214, 200, 160], GRASS = [92, 128, 54], SKY = [128, 178, 240];
+
+test('a view of a place is told from a surface by its colours, and no surface is taken for one', () => {
+  const side = 96;
+  // Surfaces: one material edge to edge. Grain, planks of different depth, a dark crack, mossy patches on stone.
+  const grass = painted(side, side, () => GRASS, 40);
+  const planks = painted(side, side, x => { const depth = [1, .72, .9, .6, .82][Math.floor(x * 5)]; return [150 * depth, 108 * depth, 70 * depth]; }, 18);
+  const cracked = painted(side, side, (x, y) => (Math.abs(x - y) < .06 ? [30, 28, 26] : [176, 170, 160]), 12);
+  const mossy = painted(side, side, (x, y) => ((Math.floor(x * 8) + Math.floor(y * 8)) % 3 ? [128, 124, 116] : [104, 122, 84]), 14);
+  for (const [name, pixels] of Object.entries({ grass, planks, cracked, mossy })) {
+    assert.ok(colourSpread(pixels, side, side) < .2, `${name} is one colour throughout (${colourSpread(pixels, side, side).toFixed(3)})`);
+    assert.equal(looksLikeScene(pixels, side, side), false, name);
+  }
+  // Views: sea round an island of sand and grass (what came back for the flag), and sky over a meadow.
+  const island = painted(side, side, (x, y) => { const d = Math.hypot(x - .5, y - .5); return d > .42 ? SEA : d > .3 ? SAND : GRASS; }, 20);
+  const meadow = painted(side, side, (x, y) => (y < .45 ? SKY : GRASS), 20);
+  for (const [name, pixels] of Object.entries({ island, meadow })) assert.equal(looksLikeScene(pixels, side, side), true, `${name} (${colourSpread(pixels, side, side).toFixed(3)})`);
+});
+
+test('a painting that is a view of a place is never laid on a surface: it is asked for again, then left out', async () => {
+  const laid = [], kept = new Map([['a', 'view-kept']]), asked = [];
+  const accept = async (job, image) => !String(image).startsWith('view');
+  // What this device kept from before is looked at too: a view kept under the old wording is painted over, not reused.
+  const again = await paintAll({ jobs: [{ key: 'a', kind: 'surface', seed: 10 }], cached: async key => kept.get(key) ?? null, accept,
+    request: async job => { asked.push(job.seed); return job.seed === 10 ? 'view-new' : 'surface-new'; }, store: async (key, image) => kept.set(key, image), apply: async (key, image) => laid.push(image) });
+  assert.deepEqual(asked, [10, 11], 'asked once more, from the next seed');
+  assert.deepEqual(laid, ['surface-new']);
+  assert.equal(kept.get('a'), 'surface-new');
+  assert.deepEqual(again.painted, ['a']);
+  // The model paints the place whatever it is asked: the surface keeps the photograph it had, and the next one is still painted.
+  laid.length = 0; asked.length = 0;
+  const stubborn = await paintAll({ jobs: [{ key: 'b', kind: 'surface', seed: 1 }, { key: 'c', kind: 'surface', seed: 5 }], accept,
+    request: async job => { asked.push(job.seed); return job.key === 'b' ? 'view' : 'surface-c'; }, apply: async (key, image) => laid.push(image) });
+  assert.deepEqual(asked, [1, 2, 5]);
+  assert.deepEqual(laid, ['surface-c']);
+  assert.deepEqual(stubborn.painted, ['c']);
+  assert.match(stubborn.skipped[0].reason, /view of a place/);
+  // A check that cannot be made refuses nothing.
+  const unchecked = await paintAll({ jobs: [{ key: 'd' }], accept: async () => { throw new Error('cannot decode'); }, request: async () => 'x', apply: async () => {} });
+  assert.deepEqual(unchecked.painted, ['d']);
 });

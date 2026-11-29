@@ -9,7 +9,7 @@
 // `fetchPaintingModel`), and without the music model the composed music plays.
 
 import axios from 'axios';
-import { paintAll } from '../components/gen3d/generatedAssets.js';
+import { paintAll, looksLikeScene } from '../components/gen3d/generatedAssets.js';
 import { routeFlaskRequest } from './inferenceRouter.service.js';
 
 const DATABASE = 'bonzai-3d-generated', STORE = 'assets';
@@ -116,15 +116,27 @@ export async function requestPainting(job, { serverUrl }) {
   return blobOf(data.image, data.mime_type ?? data.mimeType ?? 'image/webp');
 }
 
+// Whether a painted surface is a surface: looked at small, where only its broad colours are left.
+async function isSurface(blob, side = 96) {
+  const image = await createImageBitmap(blob);
+  try {
+    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(side, side) : Object.assign(document.createElement('canvas'), { width: side, height: side });
+    const pen = canvas.getContext('2d', { willReadFrequently: true });
+    pen.drawImage(image, 0, 0, side, side);
+    return !looksLikeScene(pen.getImageData(0, 0, side, side).data, side, side);
+  } finally { image.close?.(); }
+}
+
 /**
- * Paints everything the scene on show still wants. `reuseOnly` lays on what
- * this device already holds and asks the image model for nothing (a saved
- * scene being opened). Returns { painted, reused, skipped, unavailable }.
+ * Paints everything the scene on show still wants, or only `jobs` when they
+ * are given. `reuseOnly` lays on what this device already holds and asks the
+ * image model for nothing (a saved scene being opened). Returns
+ * { painted, reused, skipped, unavailable }.
  */
-export async function paintScene(viewer, { serverUrl, reuseOnly = false, onProgress = () => {}, cancelled = () => false, request = requestPainting, store = assetStore } = {}) {
-  const jobs = viewer?.pendingPaintings?.() ?? [];
+export async function paintScene(viewer, { serverUrl, reuseOnly = false, jobs = viewer?.pendingPaintings?.() ?? [], onProgress = () => {}, cancelled = () => false, request = requestPainting, store = assetStore, accept = (job, blob) => job.kind !== 'surface' || isSurface(blob) } = {}) {
   if (!jobs.length) return { painted: [], reused: [], skipped: [], unavailable: null };
-  return paintAll({ jobs, onProgress, cancelled,
+  // `jobs` is what the viewer says is wanted, already kept to a scene's share, or the one surface the person asked to have painted again.
+  return paintAll({ jobs, onProgress, cancelled, accept, limit: jobs.length,
     cached: key => store.get(key),
     store: (key, blob) => store.put(key, blob),
     request: job => { if (reuseOnly) throw coded('Not painted while opening a saved scene', 'unavailable'); return request(job, { serverUrl }); },

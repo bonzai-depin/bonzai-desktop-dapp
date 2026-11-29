@@ -19,6 +19,12 @@ import * as THREE from 'three';
 /** How many paintings one scene may ask for. Each is one run of the image model. */
 export const PAINT_LIMIT = 6;
 /**
+ * The wording the image model is asked with. It is part of a painting's key: what was painted under an earlier wording
+ * is not taken for what is asked for now. Wording 1 told the model what scene the painting belonged to, and the model
+ * painted the scene (a flag came back as an aerial view of the island it flew over).
+ */
+export const PAINT_WORDING = 2;
+/**
  * The least any painting may be: full HD, 1920 by 1080 pixels, whichever way
  * round it hangs. The short side is 1088, the next size the image model takes.
  */
@@ -50,7 +56,7 @@ export function paintingSize(kind = 'surface', aspect = 1) {
 
 /** One painting, named by what was asked for: the same words always give the same key, and so the same picture. */
 export function paintingKey({ kind = 'surface', description, seed = 0, width = PAINT_SIZE, height = PAINT_SIZE }) {
-  return `p${fnv(`${kind}|${tidy(description).toLowerCase()}|${seed}|${width}x${height}`).toString(16).padStart(8, '0')}`;
+  return `p${fnv(`${kind}|${tidy(description).toLowerCase()}|${seed}|${width}x${height}|w${PAINT_WORDING}`).toString(16).padStart(8, '0')}`;
 }
 /** The seed the image model is given for a key, so a painting lost from this device is painted the same again. */
 export const paintingSeed = key => fnv(`seed:${key}`) % 2147483647;
@@ -58,16 +64,44 @@ export const paintingSeed = key => fnv(`seed:${key}`) % 2147483647;
 /**
  * What the image model is asked for. A surface is photographed flat, evenly
  * lit and without edges, so it can be laid over anything and repeated; a
- * picture is the thing itself, square on, filling the frame.
+ * picture is the thing itself, square on, filling the frame. Nothing is said
+ * of the scene the painting is for: an image model paints every place it is
+ * told of, and a texture that "belongs to an island" comes back as the island.
  */
-export function paintingPrompt({ kind = 'surface', description, setting = '' }) {
-  const what = tidy(description).slice(0, 300), where = tidy(setting).slice(0, 200);
-  if (kind === 'surface') return `Seamless tileable texture of ${what}. Photographed straight down, flat and square on, filling the whole frame edge to edge. `
-    + 'Even diffuse light with no shadows, no highlights and no perspective. One continuous surface: no objects, no border, no frame, no text, no horizon.'
-    + (where ? ` It belongs to: ${where}.` : '');
-  return `${what}. Seen straight on, flat, filling the whole frame edge to edge, with no surroundings, no wall, no hands and no perspective. Even light, crisp detail.`
-    + (where ? ` It belongs to: ${where}.` : '');
+export function paintingPrompt({ kind = 'surface', description }) {
+  const what = tidy(description).slice(0, 300);
+  if (kind === 'surface') return `Seamless tileable texture of ${what}. A flat swatch of that one material, photographed straight down and square on, the same material filling the whole frame edge to edge. `
+    + 'Even diffuse light with no shadows, no highlights and no perspective. One continuous surface: no scene, no landscape, no sky, no horizon, no buildings, no objects, no people, no border, no frame, no text.';
+  return `${what}. The artwork alone, flat and seen straight on, filling the whole frame edge to edge. No surroundings, no scenery, no wall, no pole, no hands and no perspective. Even light, crisp detail.`;
 }
+
+/**
+ * How far apart in colour the parts of an image are: it is cut into a grid,
+ * each cell is averaged, the brightness is taken out of each average, and the
+ * largest distance between two of them is returned (0 to about 1.4). A
+ * surface is one material from edge to edge, so its cells differ in
+ * brightness (a crack, a stain, a darker plank) far more than in colour: no
+ * bundled photograph of a surface measures above .18. A view of a place is
+ * blue here, green there and sand between. `pixels` is RGBA, row by row.
+ */
+export function colourSpread(pixels, width, height, grid = 4) {
+  const cells = Array.from({ length: grid * grid }, () => [0, 0, 0, 0]);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, cell = cells[Math.min(grid - 1, Math.floor(y * grid / height)) * grid + Math.min(grid - 1, Math.floor(x * grid / width))];
+    cell[0] += pixels[i]; cell[1] += pixels[i + 1]; cell[2] += pixels[i + 2]; cell[3]++;
+  }
+  const tones = cells.filter(cell => cell[3]).map(([r, g, b, n]) => { const grey = (r + g + b) / 3; return [(r - grey) / n / 255, (g - grey) / n / 255, (b - grey) / n / 255]; });
+  let spread = 0;
+  for (const a of tones) for (const b of tones) spread = Math.max(spread, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+  return spread;
+}
+/**
+ * True for an image that is plainly a view of a place and not one surface:
+ * sky over ground, sea round land. The measure is coarse on purpose. It lets
+ * every real surface through, and a muted view may pass it too: what keeps a
+ * painting a surface is how it is asked for, and this stops the flagrant miss.
+ */
+export const looksLikeScene = (pixels, width, height) => colourSpread(pixels, width, height) > .26;
 
 /**
  * Removes the seams of an image so that it repeats: each edge is faded into
@@ -155,7 +189,7 @@ const PICTURES = [
   [['tapestry', 'tapisserie'], 'A woven tapestry'],
   [['rug', 'carpet', 'tapis', 'mat'], 'A woven patterned rug seen from directly above'],
   [['banner', 'banniere', 'pennant'], 'A cloth banner with a heraldic emblem'],
-  [['flag', 'drapeau'], 'A flag'],
+  [['flag', 'drapeau'], 'The flat design of a flag, bold simple shapes in two or three colours round one emblem'],
   [['menu', 'chalkboard', 'blackboard'], 'A chalkboard with hand-written chalk lettering'],
   [['label', 'etiquette'], 'A printed paper label'],
 ];
@@ -208,9 +242,14 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * whose `code` is 'unavailable' (the model is not installed: nothing more is
  * asked), 'busy' (something else is being generated: asked again shortly) or
  * anything else (that painting is skipped); `store(key, image)` keeps it;
- * `apply(key, image)` lays it on the scene. Returns { painted, reused, skipped }.
+ * `apply(key, image)` lays it on the scene. `accept(job, image)` says whether
+ * an image is what was asked for (a surface, not a view of a place): one that
+ * is not is never laid on or kept; it is asked for once more, from another
+ * seed, and left out if that fails too. Returns { painted, reused, skipped }.
  */
-export async function paintAll({ jobs, cached = async () => null, request, store = async () => {}, apply, onProgress = () => {}, cancelled = () => false, limit = PAINT_LIMIT, retry = 2000, patience = 20 }) {
+export async function paintAll({ jobs, cached = async () => null, request, store = async () => {}, apply, accept = async () => true, onProgress = () => {}, cancelled = () => false, limit = PAINT_LIMIT, retry = 2000, patience = 20 }) {
+  // A check that cannot be made (an image that will not decode here) refuses nothing.
+  const wanted = async (job, image) => { try { return (await accept(job, image)) !== false; } catch { return true; } };
   const painted = [], reused = [], skipped = [], queue = (jobs ?? []).slice(0, Math.max(0, limit));
   for (const job of (jobs ?? []).slice(queue.length)) skipped.push({ key: job.key, reason: 'over the limit for one scene' });
   let unavailable = null, failures = 0;
@@ -218,15 +257,20 @@ export async function paintAll({ jobs, cached = async () => null, request, store
     if (cancelled()) { skipped.push({ key: job.key, reason: 'cancelled' }); continue; }
     try {
       const kept = await cached(job.key);
-      if (kept) { await apply(job.key, kept); reused.push(job.key); continue; }
+      if (kept && await wanted(job, kept)) { await apply(job.key, kept); reused.push(job.key); continue; }
     } catch { /* an unreadable cache is an empty one */ }
     if (unavailable || failures >= 2) { skipped.push({ key: job.key, reason: unavailable ?? 'the image model kept failing' }); continue; }
     onProgress({ index, total: queue.length, job });
     try {
       let image = null;
-      for (let attempt = 0; ; attempt++) {
-        try { image = await request(job); break; }
-        catch (error) { if (error?.code !== 'busy' || attempt >= patience || cancelled()) throw error; await wait(retry); }
+      for (let again = 0; ; again++) {
+        const asked = again ? { ...job, seed: (Number(job.seed) || 0) + again } : job;
+        for (let attempt = 0; ; attempt++) {
+          try { image = await request(asked); break; }
+          catch (error) { if (error?.code !== 'busy' || attempt >= patience || cancelled()) throw error; await wait(retry); }
+        }
+        if (await wanted(job, image)) break;
+        if (again >= 1) throw Object.assign(new Error('The image model painted a view of a place, not a surface'), { code: 'scene' });
       }
       await apply(job.key, image);
       await Promise.resolve(store(job.key, image)).catch(() => {});

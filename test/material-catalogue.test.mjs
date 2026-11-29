@@ -27,6 +27,18 @@ test('saved family aliases resolve to new scans and variants remain distinct',()
   assert.equal(resolveMaterial('metal_plate').id,'metal_plate');
   assert.throws(()=>resolveMaterial('invented_texture'));assert.throws(()=>resolveMaterial('wood',-1));
 });
+// A level is told to scan its ground ('grass', 'sand', 'earth', ...) and its model says 'dirt': the build must not end there.
+test('a word the catalogue files under another name still gets a scan of that surface',()=>{
+  for(const [said,family] of [['dirt','earth'],['soil','earth'],['mud','earth'],['rock','stone'],['lawn','grass'],['timber','wood'],['steel','metal'],['cement','concrete'],['roof','roofing'],['pebbles','gravel'],['Packed Dirt','earth']])
+    assert.equal(resolveMaterial(said).family,family,said);
+  // Variants of the surface it stands for stay distinct, and a scan named in words is that scan.
+  assert.notEqual(resolveMaterial('dirt').id,resolveMaterial('dirt',1).id);
+  assert.equal(resolveMaterial('dirt').id,resolveMaterial('earth').id);
+  assert.equal(resolveMaterial('metal plate').id,'metal_plate');
+  // What nothing in the catalogue is called is still an error that says what to do.
+  assert.throws(()=>resolveMaterial('ectoplasm'),/Unknown scanned material: ectoplasm\. Use MAT\.catalogue/);
+  assert.throws(()=>resolveMaterial(''),/Unknown scanned material/);
+});
 test('brief-based retrieval keeps context bounded and matches material needs in English and French',()=>{
   for(const [query,family] of [['wooden chair','wood'],['snow arctic','snow'],['robe en cuir','leather'],['vaisseau en acier','metal']]){
     const matches=findMaterials(query);assert.ok(matches.some(m=>m.family===family),query);assert.ok(matches.length<=12);

@@ -20,12 +20,12 @@ function village() {
 
 test('the engine asks for the surfaces a scene shows most of to be painted, without being asked', () => {
   const paintings = createPaintings(), { root, grass, rock, brick, wood } = village();
-  paintings.begin(); paintings.about('A hillside village at dusk. Stone houses under a cliff.');
+  paintings.begin();
   assert.equal(paintings.surfaces(root, { limit: 3 }), 3, 'the ground, the cliff and the walls: the three largest');
   const jobs = paintings.pending();
   assert.equal(jobs.length, 3);
   // The business reason: scenes are textured by the local image model at HD, by default.
-  for (const job of jobs) { assert.equal(job.kind, 'surface'); assert.deepEqual([job.width, job.height], [PAINT_SIZE, PAINT_SIZE]); assert.ok(PAINT_SIZE >= 2048); assert.match(job.prompt, /hillside village/i, 'each is asked for as part of this scene'); }
+  for (const job of jobs) { assert.equal(job.kind, 'surface'); assert.deepEqual([job.width, job.height], [PAINT_SIZE, PAINT_SIZE]); assert.ok(PAINT_SIZE >= 2048); assert.match(job.prompt, /^Seamless tileable texture of /, 'each is asked for as a surface, with nothing said of this scene'); }
   assert.match(grass.userData.generated.description, /grass.*dark green/i);
   assert.match(rock.userData.generated.description, /rock face/i);
   assert.match(brick.userData.generated.description, /brick/i);

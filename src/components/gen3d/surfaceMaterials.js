@@ -12,6 +12,30 @@ const profiles = {
   sand: { color: 0xc9b58a, roughness: .94, relief: .008 },
 };
 
+// A scene says "dirt", "gravel" or "planks" far more often than a profile's own name, and a word is not worth a build
+// that fails after minutes of writing. Each is read as the profile nearest to it, the first that matches (so sandstone is
+// stone, not sand); a word nothing here knows is plain stone, and says so once in the console.
+const READ_AS = [
+  ['stone', /stone|rock|cobble|brick|granite|slate|marble|basalt|masonry|cliff|pebble|boulder|tile|ceramic|terracotta/],
+  ['concrete', /concrete|cement|plaster|stucco|asphalt|tarmac|mortar|pavement|paving/],
+  ['wood', /wood|timber|plank|bark|log|oak|pine|bamboo|board|lumber|deck|thatch|straw/],
+  ['metal', /metal|steel|iron|copper|brass|bronze|alumin|tin|chrome|rust/],
+  ['fabric', /fabric|cloth|canvas|leather|wool|linen|rope|felt|carpet|tarp|sail|woven/],
+  ['sand', /sand|beach|dune|desert|shore/],
+  ['ground', /ground|dirt|soil|earth|mud|clay|gravel|path|trail|track|grass|turf|moss|forest|field|terrain|loam|peat|land|floor/],
+];
+/** The colour a profile is drawn in when the scene gives it none. */
+export const surfaceTone = kind => profiles[kind]?.color ?? null;
+const unknownSaid = new Set();
+/** The profile a surface name is drawn with. */
+export function surfaceKind(name = 'stone') {
+  const said = String(name ?? '').toLowerCase().trim();
+  if (profiles[said]) return said;
+  const found = READ_AS.find(([, words]) => words.test(said));
+  if (!found && !unknownSaid.has(said)) { unknownSaid.add(said); console.warn(`[3D] No surface is called "${said}"; drawn as stone. Known: ${Object.keys(profiles).join(', ')}.`); }
+  return found ? found[0] : 'stone';
+}
+
 export function surfacePixels(kind, seed = 1, size = 512) {
   if (!profiles[kind]) throw new Error(`Unknown surface: ${kind}`);
   const hash = (x, y) => {
@@ -67,9 +91,8 @@ export function surfacePixels(kind, seed = 1, size = 512) {
 export function createSurfaceLibrary(THREE, renderer) {
   const maps = new Map();
   return {
-    material(kind = 'stone', options = {}) {
-      const profile = profiles[kind];
-      if (!profile) throw new Error(`Unknown surface: ${kind}`);
+    material(named = 'stone', options = {}) {
+      const kind = surfaceKind(named), profile = profiles[kind];
       const { seed = 1, repeat = [1, 1], relief = profile.relief, tileSize = 1, resolution = 512, ...properties } = options;
       const size = [128,256,512,1024].includes(resolution) ? resolution : 512;
       if (!Number.isFinite(tileSize) || tileSize <= 0 || !Number.isFinite(relief) || relief < 0) throw new Error('Surface tileSize must be positive and relief non-negative');
@@ -112,6 +135,8 @@ export function createSurfaceLibrary(THREE, renderer) {
         normalScale: new THREE.Vector2(relief / (.05 * tileSize), relief / (.05 * tileSize)),
         roughnessMap: textures.roughness });
       material.name = `surface:${kind}`;
+      // The word the scene used, for whoever needs to know more than the profile: "moss" and "floor" are both drawn as ground.
+      material.userData.surfaceAsked = String(named ?? '').toLowerCase().trim();
       return material;
     },
     dispose() { for (const textures of maps.values()) Object.values(textures).forEach(texture => texture.dispose()); maps.clear(); },

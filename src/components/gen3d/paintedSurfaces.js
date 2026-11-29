@@ -77,13 +77,44 @@ export function colourSaid(hex) {
   return `${depth}${hue}`;
 }
 
+const said = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+const nameSaid = text => String(text ?? '').replace(/^[a-z]+:/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z]+/g, ' ').trim().toLowerCase();
+/** The colour a material was drawn in, as it was written: the tint its scan replaced, or its own. `#5fa043`. */
+export const toneOf = material => `#${new THREE.Color(Number.isFinite(material?.userData?.tone) ? material.userData.tone : material?.color?.getHex?.() ?? 0xffffff).getHexString()}`;
+/** Whether a material is one a painting can be laid on: opaque, lit, and not a light or a pane of glass itself. */
+export const paintable = material => !!material?.isMeshStandardMaterial && !material.transparent && !(material.transmission > 0) && !(material.opacity < 1)
+  && !(material.emissive?.getHex?.() > 0 && (material.emissiveIntensity ?? 1) > 0 && !material.emissiveMap) && !material.uniforms?.uWaterBed;
+
+/**
+ * What one surface is, said to a painter, whether or not the engine chose to
+ * paint it: what it was already asked as, else what the engine knows it to be
+ * (ground, rock, a wall of brick), else its scan or its own name, in the
+ * colour it was drawn. `title` names the thing it belongs to. Returns
+ * { kind, description, match }, `match` being how the same material is found
+ * again when the scene is built anew, or null for what cannot be painted.
+ */
+export function surfaceSaid(node, material, title = '') {
+  const wants = material?.userData?.generated;
+  if (wants?.description) return { kind: wants.kind === 'picture' ? 'picture' : 'surface', description: wants.description, match: null };
+  const picture = MAP_SLOTS.map(slot => material?.[slot]?.userData?.generated).find(tag => tag?.description);
+  if (picture) return { kind: 'picture', description: picture.description, match: null };
+  if (!paintable(material)) return null;
+  const known = node?.userData?.landform === 'cliff' ? 'rock' : SAID[node?.userData?.groundFrom] ? node.userData.groundFrom : node?.userData?.rockFrom ? 'rock' : node?.userData?.surfaceFrom;
+  const name = String(material.name ?? ''), scan = /^scanned:/.test(name) ? nameSaid(name) : '', drawn = /^surface:/.test(name) ? nameSaid(name) : '';
+  const what = SAID[known] ?? SAID[drawn] ?? (scan || drawn ? `${scan || drawn}${title ? `, the surface of ${nameSaid(title)}` : ''}` : nameSaid(node?.name) || nameSaid(title));
+  if (!what) return null;
+  const tone = TONELESS.has(known) ? '' : colourSaid(Number.isFinite(material.userData?.tone) ? material.userData.tone : scan ? NaN : material.color?.getHex?.());
+  // A named material is the same wherever it is used; one nobody named is told by its colour.
+  return { kind: 'surface', description: (tone ? `${what}, ${tone}` : what).slice(0, 300), match: name ? { name } : { name: '', color: toneOf(material) } };
+}
+
 /**
  * One store of paintings for a viewer. `scanned(id, options)` resolves a
  * bundled scan, for the material a painted surface wears while it waits.
  */
 export function createPaintings({ scanned } = {}) {
   const painted = new Map();
-  let asked = new Map(), setting = '';
+  let asked = new Map();
 
   const note = (kind, description, { seed = 0, aspect = 1 } = {}) => {
     if (typeof description !== 'string' || !description.trim()) throw new Error('A painted surface needs a description of what to paint');
@@ -226,16 +257,72 @@ export function createPaintings({ scanned } = {}) {
     return changed;
   }
 
+  /**
+   * What the person asked to have painted again, or painted at all. `entries`
+   * are [{ kind, description, seed, aspect, match }]: every material under
+   * `root` that waits for a painting of that description, and every one
+   * `match` names ({ name } or { name: '', color }) that waits for none, is
+   * given the painting of that seed to wait for, and wears it at once if it is
+   * already made. Returns { jobs, undo }: the paintings now wanted, ready for
+   * the image model, and a way to put everything back as it was.
+   */
+  function repaint(root, entries = []) {
+    const jobs = [], touched = [], dropped = [], added = [];
+    const tag = (holder, value) => { touched.push([holder, holder.generated]); holder.generated = value; };
+    for (const entry of [].concat(entries ?? [])) {
+      const kind = entry?.kind === 'picture' ? 'picture' : 'surface', description = String(entry?.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), seed = Math.max(0, Math.floor(Number(entry?.seed) || 0));
+      if (!description) continue;
+      // A picture keeps the shape it was asked in.
+      const earlier = [...asked.values(), ...painted.values()].find(job => job.kind === kind && said(job.description) === said(description));
+      const [width, height] = earlier ? [earlier.width, earlier.height] : paintingSize(kind, entry.aspect);
+      const key = paintingKey({ kind, description, seed, width, height }), match = entry.match;
+      let carried = 0;
+      root?.traverse(node => {
+        for (const material of [].concat(node.material ?? [])) {
+          if (!material?.isMaterial) continue;
+          const wants = material.userData?.generated;
+          let mine = false;
+          if (wants && said(wants.description) === said(description)) { if (wants.key !== key) tag(material.userData, { ...wants, key }); mine = true; }
+          else if (!wants && kind === 'surface' && match && String(material.name ?? '') === String(match.name ?? '') && (match.color == null || toneOf(material) === match.color) && paintable(material)) {
+            tag(material.userData, { key, kind, description, over: 'chosen' }); mine = true;
+          }
+          for (const slot of MAP_SLOTS) {
+            const texture = material[slot], waits = texture?.userData?.generated;
+            if (!waits || said(waits.description) !== said(description)) continue;
+            if (waits.key !== key) tag(texture.userData, { ...waits, key });
+            mine = true;
+          }
+          if (mine) carried++;
+        }
+      });
+      if (!carried) continue;
+      for (const [other, job] of [...asked]) if (other !== key && job.kind === kind && said(job.description) === said(description)) { asked.delete(other); dropped.push(job); }
+      if (!asked.has(key)) { asked.set(key, { key, kind, description, width, height, chosen: true }); added.push(key); }
+      else if (!asked.get(key).chosen) { const job = asked.get(key); asked.set(key, { ...job, chosen: true }); dropped.push(job); }
+      const job = asked.get(key);
+      jobs.push({ ...job, prompt: paintingPrompt(job), seed: paintingSeed(key) });
+      // A painting this device already made is worn at once.
+      if (painted.has(key)) root?.traverse(node => { for (const material of [].concat(node.material ?? [])) if (material?.userData?.generated?.key === key && kind === 'surface') wear(material, painted.get(key)); });
+    }
+    return { jobs, undo() {
+      for (const [holder, value] of touched.reverse()) { if (value === undefined) delete holder.generated; else holder.generated = value; }
+      for (const key of added) asked.delete(key);
+      for (const job of dropped) asked.set(job.key, job);
+    } };
+  }
+
   return {
-    material, picture, dress, surfaces, apply,
-    /** A new scene is about to be built: what it asks for is counted afresh. `about(text)` says what the scene is, for the prompts. */
-    begin() { asked = new Map(); setting = ''; },
-    about(text) { setting = String(text ?? '').replace(/\s+/g, ' ').trim(); },
+    material, picture, dress, surfaces, apply, repaint,
+    /** A new scene is about to be built: what it asks for is counted afresh. */
+    begin() { asked = new Map(); },
     /** What the scene asked for, as plain data to keep with it. */
     asked: () => [...asked.values()].map(({ key, kind, description }) => ({ key, kind, description })),
     /** The paintings still wanted, ready for the image model: [{ key, kind, description, prompt, width, height, seed }]. */
-    pending: () => [...asked.values()].filter(job => !painted.has(job.key)).slice(0, PAINT_LIMIT)
-      .map(job => ({ ...job, prompt: paintingPrompt({ ...job, setting }), seed: paintingSeed(job.key) })),
+    pending: () => {
+      // What the person asked for by hand is not counted against what a scene may ask for by itself.
+      const waiting = [...asked.values()].filter(job => !painted.has(job.key));
+      return [...waiting.filter(job => job.chosen), ...waiting.filter(job => !job.chosen).slice(0, PAINT_LIMIT)].map(job => ({ ...job, prompt: paintingPrompt(job), seed: paintingSeed(job.key) }));
+    },
     has: key => painted.has(key),
     dispose() { for (const set of painted.values()) for (const slot of ['map', 'normalMap', 'roughnessMap']) set[slot]?.dispose(); painted.clear(); asked.clear(); },
   };
