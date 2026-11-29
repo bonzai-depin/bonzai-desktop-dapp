@@ -382,7 +382,7 @@
               <ThreeViewer
                 ref="threeViewer"
                 :inference-pending="llmActiveCalls > 0"
-                :edit-mode="workspaceTab==='build' && !isPlaytesting"
+                :edit-mode="(workspaceTab==='build' && !isPlaytesting) || sceneEditing"
                 :enablePhysics="enablePhysics"
                 :initial-time-of-day="currentTime"
                 :initial-weather="currentWeather"
@@ -390,6 +390,10 @@
                 @generation-success="handleSuccess"
                 @generation-error="handleError"
               />
+              <SceneEditor v-if="workspaceTab === 'generate' && canEditScene" v-model:active="sceneEditing" :viewer="threeViewer"
+                :busy="sceneEdit.busy" :status="sceneEdit.status" :error="sceneEdit.error" :message="sceneEdit.message" :revision="sceneEdit.revision"
+                :can-undo="sceneEditUndo.length > 0" :model-ready="sceneEditModelReady" :backgrounds="creationMode !== 'object'"
+                @repaint="repaintSceneSurface" @regenerate="regenerateScenePart" @background="regenerateSceneBackground" @undo="undoSceneEdit" @cancel="cancelSceneEdit" />
               <p v-if="workspaceTab === 'build' && projectStatus" class="build-status">{{ projectStatus }}</p>
             </div>
 
@@ -444,7 +448,7 @@
 
 
           <!-- GENERATION HISTORY HEADER -->
-          <div v-if="objectInferences.length > 0 && workspaceTab === 'generate'" class="level mb-4 mt-5">
+          <div v-if="(objectInferences.length > 0 || unfinishedTasks.length > 0) && workspaceTab === 'generate'" class="level mb-4 mt-5">
             <div class="level-left">
               <div class="level-item">
                 <h2
@@ -500,6 +504,9 @@
             <button v-if="webExport.link" type="button" class="bz-btn bz-btn--ghost" @click="copyWebLink">{{ webExport.copied ? $t('levelEditor.linkCopied') : $t('levelEditor.copyLink') }}</button>
           </p>
 
+          <!-- Generations that are running, were cut short or failed head the history: a task is there from its start. -->
+          <TaskHistoryRows v-if="workspaceTab === 'generate'" :tasks="unfinishedTasks" :busy="isLoading || generatingElsewhere" @resume="resumeTask" @dismiss="dismissTask" />
+
           <!-- History -->
           <div v-if="objectInferences.length > 0 && workspaceTab === 'generate'">
             <ol class="chat">
@@ -517,19 +524,17 @@
                       v-if="historyThumbnail(item)"
                       :src="historyThumbnail(item)"
                       :alt="item.screenshots?.[0]?.label || item.prompt || '3D object preview'"
+                      @error="previewSpoiled(item)"
+                      @load="previewLoaded($event, item)"
                     />
-                    <div v-else class="three-history-preview__empty">
+                    <div v-else class="three-history-preview__empty" :title="$t('levelEditor.previewMissing')">
                       <span class="material-symbols-outlined" aria-hidden="true">3d_rotation</span>
                     </div>
                   </div>
                   <div class="history-header">
-                    <span class="answer__model">
-                      <span class="material-symbols-outlined mr-2">neurology</span>
-                      {{ item.model || 'three-js' }}
-                      <span v-if="item.tokensPerSecond" class="answer__tps">
-                        @ {{ item.tokensPerSecond }} tok/s
-                      </span>
-                      <span v-if="item.elapsedMs != null" class="answer__tps"> · {{ formatGenerationTime(item.elapsedMs) }}</span>
+                    <span class="answer__model" data-generation-facts>
+                      <span class="material-symbols-outlined mr-2" aria-hidden="true">speed</span>
+                      <span class="answer__tps">{{ generationFacts(item).join(' · ') }}</span>
                     </span>
                     <span class="history-meta fira-sans-condensed-black-italic">
                       {{ formatHistoryDate(item.timestamp || item.createdAt) }}
@@ -560,16 +565,16 @@
                     </div>
                   </div>
 
-                  <p v-if="item.qualityStatus && item.qualityStatus !== 'needs-refinement'" class="mb-2" role="status">
-                    {{ ['reviewed','ai-reviewed'].includes(item.qualityStatus) ? 'AI review · check details' : 'Draft · not visually reviewed' }}
-                  </p>
-                  <details v-if="item.assemblyReport?.errors?.length || item.fidelityReview?.defects?.length || item.fidelityReview?.passes?.some(pass => pass.verdict === 'correction-failed')" class="mb-3">
-                    <summary>{{ 'Review details' }}</summary>
-                    <ul class="mt-2 pl-5">
-                      <li v-for="(issue, idx) in (item.assemblyReport?.errors || [])" :key="'assembly-' + idx">{{ issue }}</li>
-                      <li v-for="(defect, idx) in (item.fidelityReview?.defects || [])" :key="idx">{{ defect }}</li>
-                      <li v-for="(pass, idx) in (item.fidelityReview?.passes || []).filter(pass => pass.verdict === 'correction-failed')" :key="'failure-' + idx">{{ 'Automatic correction could not be applied.' }} {{ pass.raw }}</li>
-                    </ul>
+                  <!-- The stages the generation went through, each with the time it began at. -->
+                  <details v-if="generationLog(item).length" class="generation-log mb-3">
+                    <summary>{{ $t('levelEditor.generationLog') }}</summary>
+                    <ol class="generation-log__list">
+                      <li v-for="(line, lineIndex) in generationLog(item)" :key="lineIndex" class="generation-log__line" :class="{ 'generation-log__line--failed': line.failed }">
+                        <time class="generation-log__time bz-metric">{{ line.time }}</time>
+                        <span class="generation-log__stage">{{ line.stage }}</span>
+                        <span v-if="line.detail" class="generation-log__detail">{{ line.detail }}</span>
+                      </li>
+                    </ol>
                   </details>
                   <div v-if="!item.success" class="error-note">
                     <span class="material-symbols-outlined mr-1">error</span>
@@ -716,6 +721,8 @@ import {
 import ThreeViewer from "./ThreeViewer.vue";
 import { useI18n } from "../i18n/index.js";
 import LevelEditor from './gen3d/LevelEditor.vue';
+import SceneEditor from './gen3d/SceneEditor.vue';
+import { backgroundBrief, buildSceneEdit, levelFootprint, partBrief, repaintSeed, repaintSurface as repaintInSource, replaceBackground, replacePart } from './gen3d/sceneEdits.js';
 import { compileLevelPreview, setLevelPartEdit, sourceForBuilder, assetBuilder } from './gen3d/levelEditing.js';
 import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
@@ -779,12 +786,16 @@ import {
 // Bounded runtime API references, selected by subject rather than whole-file keyword overlap.
 import { sceneDesignSignature } from './gen3d/designSignature.js';
 import { createCreativeDirection, creativeDirectionPrompt } from './gen3d/creativeDirection.js';
-import { validateSceneBody, sceneContract, buildScenePrompt, buildSceneRevision, selectThreeReferences, buildSceneRepair, applySceneEdits } from './gen3d/generationContract.js';
+import { validateSceneBody, buildScenePrompt, buildSceneRevision, buildSceneContinuation, wholeStatements, continuationState, contractAt, PROMPT_DETAILS, selectThreeReferences, buildSceneRepair, applySceneEdits } from './gen3d/generationContract.js';
+import { fitPrompt, writeWhole, wholeLines, joinContinuation, excerpt, sceneRoom } from './gen3d/codeBudget.js';
+import { taskJournal } from '../stores/taskJournal.js';
+import TaskHistoryRows from './TaskHistoryRows.vue';
 import { createGenerationTrace } from './gen3d/generationTrace.js';
 import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces } from './gen3d/setPieces.js';
 import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel } from '../services/sceneAssets.service.js';
 import { exportGame, publishGame, canPublish } from '../services/gameExport.service.js';
 import { formatGenerationTime } from '../shared/generationTiming.js';
+import { traceLog, contextSaid } from './gen3d/generationTrace.js';
 const skillFiles = import.meta.glob('../skills/threejs/*/CHEATSHEET.md', { as: 'raw', eager: true });
 
 // Server URL for downloads
@@ -1474,18 +1485,20 @@ function modelFromResolved(resolved, role) {
 
 export default {
   name: "Generative3D",
-  components: { GenerationDrafts, GameRulesPanel, LevelEditor, ExampleLibrary, DownloadRequirement, ThreeViewer, MintModal, BonzaiPulse, BzCloseButton, GenerativeInput, GenerativeActions },
+  components: { GenerationDrafts, GameRulesPanel, LevelEditor, SceneEditor, ExampleLibrary, DownloadRequirement, ThreeViewer, MintModal, BonzaiPulse, BzCloseButton, GenerativeInput, GenerativeActions, TaskHistoryRows },
   setup() {
     const {t} = useI18n();
     // ------------ NFT Minting ---------
     const mintTarget = ref(null);
 
     const openMint = (item) => {
-      // Minting prepares a GLB and retains this source plus the interactive viewer.
+      // Minting publishes a glTF model, one page that plays in any browser and this source:
+      // the module exactly as the viewer and the page run it, under the light the creator chose.
+      const code = normalizeLLMCode(item.code);
       mintTarget.value = {
         inferenceType: "object",
         inferenceId: item.id,
-        content: item.code,
+        content: code,
         contentType: "application/javascript",
         prompt: item.prompt,
         generation: recordedMintGeneration(item, {
@@ -1493,7 +1506,9 @@ export default {
           assetKind: item.assetKind || item.mode || "object",
           model: item.model || "",
           timestamp: item.timestamp,
-          threeCode: item.code,
+          threeCode: code,
+          time: currentTime.value,
+          weather: currentWeather.value,
           thumbnail: historyThumbnail(item),
           projectManifest: item.projectManifest || null,
           levelProject: item.levelProject || null,
@@ -1597,7 +1612,12 @@ export default {
       return out;
     }
 
+    // The generation this view is at work on, as the journal of running tasks knows it (stores/taskJournal.js), and
+    // whether this view has been closed: a generation outlives its view, and hands its work on when it finds it gone.
+    const activeTaskId = ref('');
+    let disposed = false;
     function _resetStream(phase, maxTokens, subtitle = "") {
+      if (activeTaskId.value) taskJournal.note(activeTaskId.value, { stage: phase, tokens: 0 });
       stream.active = true;
       stream.phase = phase;
       stream.startedAt = performance.now();
@@ -1812,6 +1832,8 @@ export default {
     const lightIntensity = ref(1.0);
     const loadedModelFilename = ref(null);
     let activeGenerationTrace = null;
+    // The context the scene of the generation at work was written in, as the loaded model reported it.
+    let generationContext = null;
     let benchmarkSample = null;
     let generationTimer = null;
     const generationElapsed = ref(0);
@@ -1824,6 +1846,7 @@ export default {
     const beginGenerationTrace = (id) => {
       benchmarkSample = Promise.resolve(window.electronAPI?.performanceBenchmark?.begin3d(effectiveCreationMode.value, codeModel.value.filename)).catch(() => null);
       activeGenerationTrace = createGenerationTrace({id,mode:effectiveCreationMode.value,model:codeModel.value.filename});
+      generationContext = null;
       generationElapsed.value = 0;
       clearInterval(generationTimer);
       generationTimer = setInterval(() => {
@@ -2376,10 +2399,15 @@ export default {
       });
     };
 
+    // Tasks of this workspace that never reached their end, newest first: they head its history.
+    const unfinishedTasks = computed(() => taskJournal.tasks.value.filter(task => task.kind === 'object').reverse());
+    // A generation begun by a view that has since been closed (or by another window) is still being written.
+    const generatingElsewhere = computed(() => unfinishedTasks.value.some(task => task.status === 'running' && task.id !== activeTaskId.value));
     const canSubmitWithAccess = computed(() => {
       return (
         (form.prompt.trim() || (isReferenceGeneration.value && referenceImage.value)) &&
         !isLoading.value &&
+        !generatingElsewhere.value &&
         isModel.value
       );
     });
@@ -2693,7 +2721,8 @@ Prioritize faithful geometry, restrained materials and a readable silhouette. No
     };
 
     // ═══════════════════════════════════════════════════════════════════════
-    const buildObjectPrompt = (userText, originalBrief = userText, variation = "") => {
+    // `detail` is the length the prompt is asked at (PROMPT_DETAILS): the fullest that leaves the loaded context room to answer.
+    const buildObjectPrompt = (userText, originalBrief = userText, variation = "", detail = "full") => {
       const skillsContext = selectThreeReferences(`${originalBrief}\n${userText}`, skillFiles);
 
       const gameContract = creationMode.value === "game" ? `
@@ -2757,7 +2786,7 @@ RECONSTRUCTION BLUEPRINT:
 ${userText}
 ${reconstructionContract}
 
-${sceneContract('object')}
+${contractAt('object', detail)}
 
 Implementation requirements:
 1. Establish a nodes object and build the complete named component hierarchy.
@@ -2771,17 +2800,14 @@ Implementation requirements:
 9. Use the existing neutral presentation. Add animation or FX only when visible evidence or user intent requires it.
 10. Keep total object height between 0.3 and 1.5 units and return a valid root.
 
-Relevant Three.js references:
-${skillsContext}
-
-OUTPUT RAW JAVASCRIPT:`;
+${detail === 'full' ? `Relevant Three.js references:\n${skillsContext}\n\n` : ''}OUTPUT RAW JAVASCRIPT:`;
       }
 
-      return buildScenePrompt({ mode: creationMode.value, brief: originalBrief || userText, plan: userText, references: skillsContext, variation, gameContract: gameContract + (creationMode.value === 'level' ? "\nLEVEL OVERRIDE: Use world-scale dimensions in metres. Set root.userData.worldScale = true. Build a traversable environment, not a miniature object; include the requested terrain and architecture." : "") });
+      return buildScenePrompt({ mode: creationMode.value, detail, brief: originalBrief || userText, plan: userText, references: skillsContext, variation, gameContract: gameContract + (creationMode.value === 'level' ? "\nLEVEL OVERRIDE: Use world-scale dimensions in metres. Set root.userData.worldScale = true. Build a traversable environment, not a miniature object; include the requested terrain and architecture." : "") });
     };
 
-    const buildRefinePrompt = (existingCode, instruction) => {
-      return buildSceneRevision({ mode: creationMode.value, code: existingCode, instruction, references: selectThreeReferences(instruction, skillFiles) });
+    const buildRefinePrompt = (existingCode, instruction, detail = "full") => {
+      return buildSceneRevision({ mode: creationMode.value, detail, code: existingCode, instruction, references: selectThreeReferences(instruction, skillFiles) });
     };
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -2804,7 +2830,8 @@ OUTPUT RAW JAVASCRIPT:`;
       const extraOpts = { isolated: true, returnMetadata: true };
       if (!remoteInference.active && window.electronAPI.completionBudget) {
         const budget = await window.electronAPI.completionBudget(prompt, options.maxTokens || 2048);
-        if (options.maxTokens >= 8192 && budget.maxTokens < 4096) throw new Error(`Only ${budget.maxTokens} output tokens fit in the loaded ${budget.context}-token context. Try a shorter scene description or a smaller model.`);
+        // What the context leaves is what is asked for. A scene is not refused for want of room here: its prompt is
+        // chosen to leave room and its code is carried on when it is cut off (callSceneLLM).
         options = { ...options, maxTokens: budget.maxTokens };
         stream.maxTokens = budget.maxTokens;
       }
@@ -2902,6 +2929,52 @@ OUTPUT RAW JAVASCRIPT:`;
         return result;
       } catch(error) { end?.({status:'failed',error:error.message}); throw error; }
       finally { llmActiveCalls.value--; }
+    };
+
+    // A scene's code is asked for in the fullest form of its prompt that leaves the loaded context room for a whole
+    // scene, and an answer the context cut off is carried on from where it stopped (gen3d/codeBudget.js). `build` gives
+    // the prompt at each length in PROMPT_DETAILS; `from` is the fullest length to consider. A long plan on a 16k
+    // context once left a level 4k tokens to be written in: it stopped mid-line, and the retry, asked with the same
+    // prompt and a note added, was refused outright. The context itself is never raised: it is sized to this device's memory.
+    // `written` is a scene a task had begun before it was cut short (a refresh in the middle of the answer): it is gone
+    // on with from there rather than asked for again. `onWritten` is told the whole scene so far, now and then, to keep it.
+    const callSceneLLM = async (build, options = {}, onProgress, { brief = '', mode = creationMode.value, room = sceneRoom(mode), from = 0, onContinue, plan = '', written = '', onWritten } = {}) => {
+      const details = PROMPT_DETAILS.slice(Math.min(Math.max(0, from), PROMPT_DETAILS.length - 1));
+      const local = !remoteInference.active && typeof window.electronAPI?.completionBudget === 'function';
+      const measure = (prompt, wanted) => window.electronAPI.completionBudget(prompt, wanted);
+      const wanted = options.maxTokens || room;
+      let prompt = build(details[0]), chosen = 0;
+      if (local) {
+        const fit = await fitPrompt(details.map(build), measure, { wanted, room });
+        prompt = fit.prompt; chosen = fit.index;
+        if (fit.budget?.context > 0) generationContext = fit.budget.context;
+        if (chosen) console.info(`[3D] The loaded ${fit.budget.context}-token context leaves the ${details[0]} prompt ${fit.tried[0].leaves} tokens to answer in; asking with the ${details[chosen]} prompt, which leaves ${fit.budget.available ?? fit.budget.maxTokens}.`);
+      }
+      let before = '', told = 0;
+      const tell = text => { if (!onWritten || performance.now() - told < 1500) return; told = performance.now(); onWritten(before ? joinContinuation(before, text) : String(text ?? '')); };
+      const first = written ? { text: written, finishReason: 'length', tokenCount: 0, elapsedMs: 0 }
+        : await callLLM(prompt, options, progress => { tell(progress.text); onProgress?.(progress); });
+      const done = { tokenCount: Number(first.tokenCount) || 0, elapsedMs: Number(first.elapsedMs) || 0 };
+      // What is gone on from ends with a whole statement where that gives up little: a statement begun again, or closed
+      // twice, is what most often breaks a scene written in two answers.
+      const whole = await writeWhole({ first, whole: text => wholeStatements(wholeLines(text)), ask: async (written, round) => {
+        console.warn(`[3D] The model's context ended the scene after ${written.length} characters; asking for the rest (${round}).`);
+        onContinue?.(round);
+        before = written;
+        await window.electronAPI.resetChat?.();
+        // The model is told where the scene stands: every statement complete, or which blocks are still open.
+        const state = continuationState(written);
+        // The scene so far is shown whole where that leaves room to go on, and by its opening and its end otherwise.
+        const forms = [buildSceneContinuation({ brief, mode, plan, written, state, detail: 'compact' }), buildSceneContinuation({ brief, mode, plan, written, state, detail: 'minimal' }),
+          ...[.6, .35, .2].map(share => buildSceneContinuation({ brief, mode, plan, state, written: excerpt(written, Math.floor(written.length * share)), detail: 'minimal' }))];
+        const next = local ? (await fitPrompt(forms, measure, { wanted, room: Math.min(room, 3072) })).prompt : forms[0];
+        const answer = await callLLM(next, { ...options, temperature: Math.min(options.temperature ?? .7, .4) },
+          progress => { tell(progress.text); onProgress?.({ ...progress, tokenCount: (Number(progress.tokenCount) || 0) + done.tokenCount, elapsedMs: (Number(progress.elapsedMs) || 0) + done.elapsedMs }); });
+        done.tokenCount += Number(answer.tokenCount) || 0; done.elapsedMs += Number(answer.elapsedMs) || 0;
+        return answer;
+      } });
+      if (whole.continued) console.info(`[3D] The scene was written in ${whole.continued + 1} answers${whole.finishReason === 'length' || whole.finishReason === 'stalled' ? ' and is still unfinished' : ''}.`);
+      return { ...whole, detail: details[chosen], detailIndex: PROMPT_DETAILS.indexOf(details[chosen]) };
     };
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -3512,6 +3585,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         const snapshot = await captureViewerSnapshot("Level");
         const record = await addObjectInference(title, code, { success: true, assetKind: "level", mode: "level", title, elapsedMs,
           model: "instant", screenshots: snapshot ? [snapshot] : [], thumbnail: snapshot?.dataUrl || "", qualityStatus: "unreviewed" });
+        shownItemId.value = record.id;
         const level = materializeBuildAsset({ libraryId: `history:${record.id}`, inferenceId: record.id, kind: "level", title, code: userCode, thumbnail: snapshot?.dataUrl || "", source: "history" });
         forgeLevelId.value = level.id;
         instantStatus.value = t("levelEditor.instantLevelReady", { seconds: (elapsedMs / 1000).toFixed(1) });
@@ -3577,8 +3651,9 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       try {
         await loadModelForGeneration(codeModel.value);
         await window.electronAPI.resetChat();
-        const output=await callLLM(buildScenePrompt({mode:'object',brief,references:selectThreeReferences(brief,skillFiles,6000),variation:`Fresh interpretation seed ${Date.now()}.`}),
-          {maxTokens:8192,temperature:.65,thoughtTokens:0,enableThinking:false},({tokenCount})=>{projectStatus.value=`${t('levelEditor.busy')} ${tokenCount} tokens`;});
+        const variation=`Fresh interpretation seed ${Date.now()}.`;
+        const output=await callSceneLLM(detail=>buildScenePrompt({mode:'object',detail,brief,references:selectThreeReferences(brief,skillFiles,6000),variation}),
+          {maxTokens:8192,temperature:.65,thoughtTokens:0,enableThinking:false},({tokenCount})=>{projectStatus.value=`${t('levelEditor.busy')} ${tokenCount} tokens`;},{brief,mode:'object'});
         if(editCancelled)throw new Error('Generation cancelled');
         const body=sourceForBuilder(normalizeLLMCode(output.text));
         const result=await renderWithRecovery({code:body,maxRepairs:2,
@@ -3698,14 +3773,55 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       }
     };
 
-    const historyThumbnail = (item) => item?.thumbnail || item?.screenshots?.[0]?.dataUrl || "";
+    // A picture that will not load, or is a few pixels across (one taken while the viewer was out of sight), is not
+    // shown stretched over its card: the card shows that it has none, and gets one the next time the result is opened.
+    const spoiledPreviews = reactive(new Set());
+    const historyThumbnail = (item) => (spoiledPreviews.has(item?.id) ? "" : item?.thumbnail || item?.screenshots?.[0]?.dataUrl || "");
+    const previewSpoiled = (item) => { if (item?.id) spoiledPreviews.add(item.id); };
+    const previewLoaded = (event, item) => { const image = event?.target; if (image && (image.naturalWidth < 64 || image.naturalHeight < 64)) previewSpoiled(item); };
+
+    // What a card says of how its result was made: how fast, in how large a context, in how long. Not by which model.
+    const generationFacts = (item) => [
+      item?.tokensPerSecond ? t('levelEditor.logSpeed', { speed: item.tokensPerSecond }) : '',
+      item?.contextSize ? t('levelEditor.contextSize', { size: contextSaid(item.contextSize) }) : '',
+      item?.elapsedMs != null ? formatGenerationTime(item.elapsedMs) : '',
+    ].filter(Boolean);
+    // The stages a result went through, each with the time it began at. Read off the trace kept with the result.
+    const logs = new WeakMap();
+    const clockTime = at => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const generationLog = (item) => {
+      const trace = item?.generationTrace;
+      if (!trace || typeof trace !== 'object') return [];
+      if (!logs.has(trace)) logs.set(trace, traceLog(trace, { endedAt: Number(item.timestamp) || Date.parse(item.createdAt) || null }).map(line => ({
+        time: line.at === null ? `+${formatGenerationTime(line.offsetMs)}` : clockTime(line.at),
+        stage: line.closing ? t('levelEditor.logSaved') : line.stage,
+        failed: line.status === 'failed',
+        detail: [
+          line.elapsedMs !== null ? formatGenerationTime(line.elapsedMs) : '',
+          line.tokens !== null ? t('levelEditor.logTokens', { count: line.tokens }) : '',
+          line.tokensPerSecond ? t('levelEditor.logSpeed', { speed: line.tokensPerSecond.toFixed(1) }) : '',
+          line.cut ? t('levelEditor.logCut') : '',
+          line.status === 'failed' ? t('levelEditor.logFailed', { reason: line.error || '?' }) : line.status === 'running' ? t('levelEditor.logRunning') : '',
+        ].filter(Boolean).join(' · '),
+      })));
+      return logs.get(trace);
+    };
 
     const handleSuccess = (data) => console.log("Generation success:", data);
     const handleError = (data) => console.error("Generation error:", data);
 
+    // The next frame, or a quarter of a second: a window that is covered or minimised is given no frames, and a
+    // generation that has finished must not wait for it to be looked at before it is saved.
+    const nextFrame = () => new Promise((resolve) => { const timer = setTimeout(resolve, 250); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
     const captureViewerSnapshot = async (label = "Preview") => {
       await nextTick();
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // A frame that drew nothing is not kept as the picture of a result: it is taken again on the frames that follow,
+      // and only after those as whatever the viewer shows.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await nextFrame();
+        const shot = threeViewer.value?.captureSnapshot?.(label, { quality: "ultra", rejectBlank: true });
+        if (shot) return shot;
+      }
       return threeViewer.value?.captureSnapshot?.(label, { quality: "ultra" }) || null;
     };
 
@@ -3737,8 +3853,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         generate: async piece => {
           await window.electronAPI.resetChat();
           const pieceBrief = setPieceBrief(piece, { brief, palette: seen.palette });
-          const output = await callLLM(buildScenePrompt({ mode: 'object', brief: pieceBrief, references: selectThreeReferences(pieceBrief, skillFiles, 6000) }),
-            { maxTokens: pieceTokens, temperature: .65, thoughtTokens: 0, enableThinking: false }, follow);
+          const output = await callSceneLLM(detail => buildScenePrompt({ mode: 'object', detail, brief: pieceBrief, references: selectThreeReferences(pieceBrief, skillFiles, 6000) }),
+            { maxTokens: pieceTokens, temperature: .65, thoughtTokens: 0, enableThinking: false }, follow, { brief: pieceBrief, mode: 'object' });
           return checked(sourceForBuilder(normalizeLLMCode(output.text)));
         },
         render: async candidate => {
@@ -3909,6 +4025,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       if (pending.scene) {
         threeViewer.value?.clear();
         lastGeneratedCode.value = '';lastGeneratedBrief.value='';lastAssemblyContract.value=null;
+        shownItemId.value = ''; shownHeld = null; sceneEditing.value = false; sceneEditUndo.value = [];
         return;
       }
       if (pending.all) {
@@ -3919,6 +4036,210 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
 
       const idx = objectInferences.value.findIndex((item) => item.id === pending.id);
       await removeInference(idx >= 0 ? idx : pending.index);
+    };
+
+    // ── Editing the scene on show ───────────────────────────────────────────
+    // In the viewer's edit mode a click picks a surface, a thing or what surrounds the level (gen3d/sceneEdits.js).
+    // What is made for it is written into the scene's own source, after its code: a piece that stands where the old
+    // thing stood, the surroundings, or the seed a surface is painted from. The history entry on show takes the edit,
+    // so the scene opens, exports and mints with it; an entry that was tokenized is kept and a new one is added.
+    const sceneEditing = ref(false);
+    const sceneEdit = reactive({ busy: false, status: '', error: '', message: '', revision: 0 });
+    const sceneEditUndo = ref([]);
+    // The history entry the viewer shows, while it shows it.
+    const shownItemId = ref('');
+    let sceneEditCancelled = false, sceneEditTimer = null, shownHeld = null;
+    const shownItem = () => objectInferences.value.find(item => item.id === shownItemId.value) ?? null;
+    const sceneKind = () => { const item = shownItem(); return item?.assetKind || item?.mode || creationMode.value; };
+    // A level or game put together in the Build tab keeps its placements apart from its code, and is edited there.
+    const canEditScene = computed(() => {
+      const item = shownItem();
+      return !!item && !!lastGeneratedCode.value && !item.levelProject && !item.projectManifest && (!isLoading.value || sceneEdit.busy) && !rebuild.id && !webExport.busy;
+    });
+    const sceneEditModelReady = computed(() => !missingLanguageModels.value.length && !downloads.active);
+    // Something else is being made or shown: the entry is let go of, and taken up again if the scene is still the same after it.
+    const letGoOfShown = () => {
+      if (shownItemId.value) shownHeld = { id: shownItemId.value, code: lastGeneratedCode.value };
+      sceneEditing.value = false; shownItemId.value = ''; sceneEditUndo.value = [];
+    };
+    const takeUpShown = () => {
+      if (!shownItemId.value && shownHeld && lastGeneratedCode.value === shownHeld.code && objectInferences.value.some(item => item.id === shownHeld.id)) shownItemId.value = shownHeld.id;
+    };
+    watch(isLoading, on => { if (sceneEdit.busy) return; if (on) letGoOfShown(); else takeUpShown(); });
+    watch(workspaceTab, tab => { if (tab === 'generate') takeUpShown(); else letGoOfShown(); });
+    onBeforeUnmount(() => { clearInterval(sceneEditTimer); if (sceneEdit.busy) { sceneEditCancelled = true; window.electronAPI?.abortChatStream?.(); } });
+
+    const sceneStage = (phase, status, tokens = 1) => { _resetStream(phase, tokens, status); sceneEdit.status = status; lastStatus.value = status; };
+    const worded = text => Object.assign(new Error(text), { worded: true });
+    const editStopped = () => Object.assign(new Error('The edit was stopped'), { code: 'cancelled' });
+    // One edit at a time, and never beside a generation. It is in the task history from its first moment; a failed or
+    // stopped edit leaves the scene, on show and in its source, as it was.
+    const runSceneEdit = async ({ title, stage, work, journal = true }) => {
+      if (sceneEdit.busy || isLoading.value || generatingElsewhere.value || !threeViewer.value || !lastGeneratedCode.value) return;
+      sceneEditCancelled = false; productionSkipped.value = false;
+      Object.assign(sceneEdit, { busy: true, status: stage, error: '', message: '' });
+      isLoading.value = true;
+      const started = performance.now(), activityId = `3d:${crypto.randomUUID()}`;
+      generationElapsed.value = 0;
+      clearInterval(sceneEditTimer);
+      sceneEditTimer = setInterval(() => { generationElapsed.value = performance.now() - started; if (stream.active) stream.elapsedMs = performance.now() - stream.startedAt; }, 1000);
+      const task = journal ? taskJournal.begin('object', { title, prompt: title, mode: creationMode.value, restart: true, edit: true, stage: 'Editing' }) : null;
+      if (task) { activeTaskId.value = task.id; reportOperation({ id: activityId, title, mode: 'game', status: 'running', stage: 'Editing', location: '3D' }); }
+      sceneStage('Editing', stage);
+      try {
+        await work();
+        if (task) { taskJournal.end(task.id); reportOperation({ id: activityId, status: 'completed', stage: 'Ready' }); }
+      } catch (error) {
+        const stopped = sceneEditCancelled || error?.code === 'cancelled';
+        const reason = error?.worded ? error.message : String(userFacingError(error) || error?.message || error).trim();
+        const said = stopped ? t('levelEditor.editStopped') : error?.worded ? reason : t('levelEditor.editFailed', { reason: /[.!?…]$/.test(reason) ? reason : `${reason}.` });
+        sceneEdit.error = said; lastStatus.value = said;
+        if (task) {
+          if (stopped) taskJournal.end(task.id); else taskJournal.fail(task.id, reason);
+          reportOperation({ id: activityId, status: stopped ? 'cancelled' : 'failed', stage: stopped ? 'Stopped' : 'Failed', ...(stopped ? {} : { error: reason }) });
+        }
+        if (!stopped) console.error('[3D] The edit failed:', error);
+      } finally {
+        clearInterval(sceneEditTimer); sceneEditTimer = null;
+        activeTaskId.value = ''; productionStage.value = '';
+        _endStream();
+        isLoading.value = false; sceneEdit.busy = false; sceneEdit.status = '';
+      }
+    };
+    // Shows a scene from its source without moving the view, and says how its pieces fared.
+    const showSceneSource = async userCode => {
+      const viewer = threeViewer.value;
+      const view = viewer.camera && viewer.controls ? { position: viewer.camera.position.clone(), target: viewer.controls.target.clone() } : null;
+      try { await viewer.applyModuleCode(normalizeLLMCode(userCode), 'replace', { kind: sceneKind() }); }
+      finally {
+        restoreViewerEnvironmentControls();
+        if (view) { viewer.camera.position.copy(view.position); viewer.controls.target.copy(view.target); viewer.controls.update(); }
+        sceneEdit.revision++;
+      }
+      return viewer.describeSetPieces().report;
+    };
+    // The edited scene takes the place of the entry on show: its source, and its picture taken again.
+    const keepSceneEdit = async (userCode, message) => {
+      sceneStage('Saving', t('levelEditor.editSaving'));
+      const code = normalizeLLMCode(userCode), item = shownItem();
+      lastGeneratedCode.value = userCode;
+      const snapshot = await captureViewerSnapshot('Preview');
+      const kept = { ...(item || { mode: effectiveCreationMode.value, assetKind: creationMode.value, model: currentModel.value?.modelname }), success: true,
+        screenshots: snapshot ? [snapshot] : item?.screenshots || [], thumbnail: snapshot?.dataUrl || item?.thumbnail || '' };
+      const prompt = item?.prompt ?? lastGeneratedBrief.value;
+      const record = item ? await replaceObjectInference(item.id, prompt, code, kept) : await addObjectInference(prompt, code, kept);
+      shownItemId.value = record.id;
+      if (creationMode.value === 'level') {
+        // The level of the game that came from this entry is the same level: it takes the edit too.
+        const earlier = record.replaced ? gameProject.value.levels.find(level => level.sourceInferenceId === item.id) : null;
+        if (earlier) { Object.assign(earlier, { code, thumbnail: kept.thumbnail || earlier.thumbnail, sourceInferenceId: record.id }); gameProject.value.updatedAt = Date.now(); }
+        forgeLevelId.value = (earlier ?? materializeBuildAsset({ kind: 'level', title: record.title || record.prompt, code, inferenceId: record.id, thumbnail: kept.thumbnail })).id;
+      }
+      const said = record.persisted === false ? t('levelEditor.saveFailed') : message;
+      sceneEdit.message = said; lastStatus.value = said;
+      return record;
+    };
+    const finishSceneEdit = async (before, userCode) => {
+      // What the new piece asked to have painted is painted as a generation's is; what was painted already is laid back on.
+      await paintSceneTextures(threeViewer.value, { reuseOnly: !production.paint });
+      productionStage.value = '';
+      sceneEditUndo.value = [...sceneEditUndo.value, before].slice(-20);
+      await keepSceneEdit(userCode, t('levelEditor.editSaved'));
+    };
+    const checkedScenePiece = source => {
+      const verdict = validateSceneBody(source);
+      if (!verdict.ok) throw new Error(verdict.reason);
+      if (/\bGAME\s*\.\s*create\s*\(/.test(source)) throw new Error('A level object cannot start a game session');
+      return source;
+    };
+    // One piece written by the model on this device, built into the scene, corrected once if it does not stand.
+    const writeScenePiece = async ({ what, brief, mode, before, compose }) => {
+      const tokens = 8192;
+      const follow = ({ text, tokenCount, elapsedMs }) => {
+        const visible = _stripThinkForPreview(text || '');
+        stream.tokenCount = tokenCount; stream.elapsedMs = elapsedMs;
+        stream.preview = visible.length > 600 ? '…' + visible.slice(-600) : visible;
+      };
+      await loadModelForGeneration(codeModel.value);
+      return buildSceneEdit({ code: before, compose, cancelled: () => sceneEditCancelled,
+        generate: async () => {
+          sceneStage('Editing', t('levelEditor.editWriting', { what }), tokens);
+          await window.electronAPI.resetChat();
+          const output = await callSceneLLM(detail => buildScenePrompt({ mode, detail, brief, references: selectThreeReferences(brief, skillFiles, 6000) }),
+            { maxTokens: tokens, temperature: .65, thoughtTokens: 0, enableThinking: false }, follow, { brief, mode });
+          if (sceneEditCancelled) throw editStopped();
+          return checkedScenePiece(sourceForBuilder(normalizeLLMCode(output.text)));
+        },
+        render: code => { sceneStage('Rendering', t('levelEditor.editBuilding', { what })); return showSceneSource(code); },
+        repair: async ({ code, error }) => {
+          sceneStage('Editing', t('levelEditor.editWriting', { what }), 2048);
+          const response = await callLLM(buildSceneRepair({ mode: 'object', code, brief, error }), { maxTokens: 2048, temperature: .2, thoughtTokens: 0, enableThinking: false });
+          if (sceneEditCancelled) throw editStopped();
+          return checkedScenePiece(applySceneEdits(code, stripThinkBlocks(response.text)));
+        } });
+    };
+    const regenerateScenePart = ({ target, prompt }) => runSceneEdit({ title: t('levelEditor.editTask', { what: prompt }), stage: t('levelEditor.editWriting', { what: prompt }), work: async () => {
+      const viewer = threeViewer.value, before = lastGeneratedCode.value;
+      const brief = partBrief({ title: target.title, prompt, size: target.size }, { brief: lastGeneratedBrief.value, palette: viewer.describeSetPieces().palette });
+      const made = await writeScenePiece({ what: prompt, brief, mode: 'object', before,
+        compose: source => replacePart(before, { title: prompt.slice(0, 80), target: target.target, hides: target.hides, size: target.size, seed: `edit:${Date.now()}`, code: source }) });
+      await finishSceneEdit(before, made.code);
+    } });
+    const regenerateSceneBackground = ({ prompt }) => runSceneEdit({ title: t('levelEditor.editTask', { what: prompt }), stage: t('levelEditor.editWriting', { what: prompt }), work: async () => {
+      const viewer = threeViewer.value, before = lastGeneratedCode.value;
+      const brief = backgroundBrief({ prompt, footprint: levelFootprint(viewer.scene.getObjectByName('GeneratedObject')) }, { brief: lastGeneratedBrief.value, palette: viewer.describeSetPieces().palette });
+      const made = await writeScenePiece({ what: prompt, brief, mode: 'level', before,
+        compose: source => replaceBackground(before, { title: prompt.slice(0, 80), seed: `background:${Date.now()}`, code: source }) });
+      await finishSceneEdit(before, made.code);
+    } });
+    // A surface is painted again by the image model on this device, from a seed it was never painted from. Only that
+    // surface is asked for; the scene is not built again.
+    const repaintSceneSurface = ({ target }) => {
+      const surface = target?.surface;
+      if (!surface) return;
+      return runSceneEdit({ title: t('levelEditor.editTaskRepaint', { what: target.title || t('levelEditor.editKind_surface') }), stage: t('levelEditor.editPainting'), work: async () => {
+        const viewer = threeViewer.value, before = lastGeneratedCode.value;
+        // Without the image model nothing is painted and nothing else is put in its place: the model joins what this view asks to download.
+        const needsModel = async () => { production.paint = true; await refreshPaintModel(); return worded(t('levelEditor.editPaintModel')); };
+        if (!remoteMediaEnabled('image')) {
+          const status = await paintingModelStatus({ serverUrl: SERVER_URL });
+          if (status.known && !status.ready) throw await needsModel();
+        }
+        sceneStage('Painting Textures', t('levelEditor.editPainting'));
+        const entry = { kind: surface.kind, description: surface.description, match: surface.match, seed: Math.max(repaintSeed(before, surface) + 1, Math.floor(Date.now() / 1000)) };
+        const made = viewer.repaintSurface(entry);
+        if (!made.jobs.length) throw worded(t('levelEditor.editNoPaint'));
+        let outcome;
+        try { outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs: made.jobs, cancelled: () => sceneEditCancelled }); }
+        catch (error) { made.undo(); throw error; }
+        if (!outcome.painted.length && !outcome.reused.length) {
+          made.undo();
+          const reason = outcome.skipped[0]?.reason || '';
+          if (outcome.unavailable) throw await needsModel();
+          if (sceneEditCancelled || reason === 'cancelled') throw editStopped();
+          if (/view of a place/.test(reason)) throw worded(t('levelEditor.editPaintRefused'));
+          if (/being generated/.test(reason)) throw worded(t('levelEditor.editPaintBusy'));
+          throw new Error(reason || 'The image pipeline returned no image');
+        }
+        sceneEditUndo.value = [...sceneEditUndo.value, before].slice(-20);
+        await keepSceneEdit(repaintInSource(before, entry), t('levelEditor.editSaved'));
+      } });
+    };
+    const undoSceneEdit = () => {
+      const previous = sceneEditUndo.value.at(-1);
+      if (previous == null) return;
+      return runSceneEdit({ title: t('levelEditor.editUndo'), stage: t('levelEditor.editBuilding', { what: t('levelEditor.editUndo') }), journal: false, work: async () => {
+        await showSceneSource(previous);
+        await paintSceneTextures(threeViewer.value, { reuseOnly: true });
+        productionStage.value = '';
+        sceneEditUndo.value = sceneEditUndo.value.slice(0, -1);
+        await keepSceneEdit(previous, t('levelEditor.editUndone'));
+      } });
+    };
+    const cancelSceneEdit = async () => {
+      if (!sceneEdit.busy) return;
+      sceneEditCancelled = true; productionSkipped.value = true;
+      await window.electronAPI?.abortChatStream?.();
     };
 
     // Puts a stored result on show, built by the engine as it is now. Throws where it cannot be built.
@@ -3949,12 +4270,21 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         lastGeneratedCode.value = userCodeMatch ? userCodeMatch[1].trim() : '';
         lastGeneratedBrief.value=item.prompt || '';
         lastAssemblyContract.value=item.assemblyContract || null;
+        shownItemId.value = item.id; sceneEditUndo.value = []; sceneEdit.revision++;
       }
       return serial;
     };
     const applyInference = async (item) => {
       if (!item.code || !threeViewer.value) return;
-      try { await showInference(item); } catch (err) { console.error("Failed to apply inference:", err); }
+      try {
+        const serial = await showInference(item);
+        // A result with no picture, or a spoiled one, is given one now that it is on show.
+        if (historyThumbnail(item) || isLoading.value) return;
+        await paintSceneTextures(threeViewer.value, { reuseOnly: true });
+        if (serial !== shownSerial || isLoading.value) return;
+        const snapshot = await captureViewerSnapshot("Preview");
+        if (snapshot?.dataUrl && serial === shownSerial && await updateObjectPreview(item.id, { thumbnail: snapshot.dataUrl, screenshots: [snapshot] })) spoiledPreviews.delete(item.id);
+      } catch (err) { console.error("Failed to apply inference:", err); }
     };
 
     // A stored result is code, and what it looks like is the engine's doing: the same island has an open sea
@@ -3978,6 +4308,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         if ((item.screenshots?.length || 0) > 1) { try { views = viewer.captureQualityViews?.() || []; } catch { views = []; } }
         const saved = await updateObjectPreview(item.id, { thumbnail: snapshot.dataUrl, screenshots: [snapshot, ...views] });
         if (!saved) throw new Error(t('levelEditor.rebuildGone'));
+        // The picture it had may have been one the card would not show: this one is.
+        spoiledPreviews.delete(item.id);
         // A level or an object of the game made from this result shows the same picture.
         for (const asset of [...gameProject.value.levels, ...gameProject.value.objects]) if (asset.sourceInferenceId === item.id) asset.thumbnail = snapshot.dataUrl;
         rebuild.status = t('levelEditor.rebuilt');
@@ -4838,8 +5170,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
           lastStatus.value='Improving assembly…';
           _resetStream('Improving Assembly',8192,'Correcting named parts and material roles.');
           await window.electronAPI.resetChat();
-          const response=await callLLM(buildScenePrompt({mode:creationMode.value,brief,plan:JSON.stringify(lastAssemblyContract.value)})+'\n'+assemblyInstructions(lastAssemblyContract.value,{includePlan:false})+'\nMeasured issues: '+report.errors.join('; ')+'\nPrevious drawable source:\n'+code+'\nReturn a complete corrected JavaScript body.',
-            {maxTokens:8192,temperature:.3,thoughtTokens:0,enableThinking:false},({tokenCount,elapsedMs})=>{stream.tokenCount=tokenCount;stream.elapsedMs=elapsedMs;});
+          const response=await callSceneLLM(detail=>buildScenePrompt({mode:creationMode.value,detail,brief,plan:JSON.stringify(lastAssemblyContract.value)})+'\n'+assemblyInstructions(lastAssemblyContract.value,{includePlan:false})+'\nMeasured issues: '+report.errors.join('; ')+'\nPrevious drawable source:\n'+code+'\nReturn a complete corrected JavaScript body.',
+            {maxTokens:8192,temperature:.3,thoughtTokens:0,enableThinking:false},({tokenCount,elapsedMs})=>{stream.tokenCount=tokenCount;stream.elapsedMs=elapsedMs;},{brief});
           return stripThinkBlocks(response.text).replace(/^```(?:javascript|js)?\s*/,'').replace(/\s*```$/,'');
         }
       });
@@ -4847,9 +5179,24 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
 
     const improveAssembly = (viewer,code,brief) => measureGeneration('Assembly inspection and repair', () => improveAssemblyRaw(viewer,code,brief));
 
-    const onSubmit = async () => {
-      if (!form.prompt.trim() && !(isReferenceGeneration.value && referenceImage.value)) return;
-      if (!canSubmitWithAccess.value) return;
+    // What a task is called in the history: the subject an example prompt names after its standing instructions
+    // ("ASSET: Scout Mech. ..."), and otherwise the start of the brief.
+    const taskTitle = prompt => (/^(?:ASSET|LEVEL|GAME):\s*([^.\n]{2,80})/m.exec(prompt)?.[1] || prompt).trim().slice(0, 160);
+
+    // Given a task from the journal that was cut short, the generation goes on from what that task had reached.
+    const onSubmit = async (given) => {
+      const resume = given?.kind === 'object' && typeof given.id === 'string' && taskJournal.find(given.id) ? given : null;
+      if (resume) {
+        if (isLoading.value || generatingElsewhere.value || !isModel.value) return;
+        // Taken up here, or left to whoever already has it.
+        if (!taskJournal.claim(resume.id, { stage: 'Preparing' })) return;
+        activeTaskId.value = resume.id;
+        creationMode.value = resume.mode === 'game' ? 'game' : resume.mode === 'level' ? 'level' : 'object';
+        objectInputMode.value = 'prompt'; referenceImage.value = null;
+      } else {
+        if (!form.prompt.trim() && !(isReferenceGeneration.value && referenceImage.value)) return;
+        if (!canSubmitWithAccess.value) return;
+      }
       if (isReferenceGeneration.value && !referenceImage.value) {
         lastStatus.value = "Choose a reference image first";
         return;
@@ -4862,25 +5209,35 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
 
       isLoading.value = true;
       // The history entry this generation takes the place of, if it was started from one.
-      const replacedId = retryTarget; retryTarget = '';
+      const replacedId = resume ? resume.replacedId || '' : retryTarget; retryTarget = '';
       const replacedCode = replacedId ? objectInferences.value.find((item) => item.id === replacedId)?.code : '';
       const generationStarted = performance.now();
       const activityId = `3d:${crypto.randomUUID()}`;
       beginGenerationTrace(activityId);
-      reportOperation({id:activityId,title:"Generating 3D",mode:"game",status:"running",stage:"Preparing",location:"3D",metadata:{prompt:form.prompt,mode:creationMode.value}});
-      lastStatus.value = "Preparing...";
+      reportOperation({id:activityId,title:"Generating 3D",mode:"game",status:"running",stage:"Preparing",location:"3D",metadata:{prompt:resume?.prompt??form.prompt,mode:creationMode.value}});
+      lastStatus.value = resume ? "Resuming..." : "Preparing...";
       lastAssemblyContract.value = null;assemblyPlanningDiagnostics.value=[];
-      const submittedPrompt = form.prompt.trim() ||
+      const submittedPrompt = resume ? resume.prompt : form.prompt.trim() ||
         (isReferenceGeneration.value ? "Faithfully reconstruct this object" : "");
       // Known before the first draft is drawn, not only once the generation is stored.
       threeViewer.value?.describeScene?.(submittedPrompt);
-      const creativeDirection = createCreativeDirection({ brief: submittedPrompt, history: objectInferences.value,
+      const creativeDirection = resume?.checkpoint?.creativeDirection ?? createCreativeDirection({ brief: submittedPrompt, history: objectInferences.value,
         mode: creationMode.value, reference: isReferenceGeneration.value });
       const variation = creativeDirectionPrompt(creativeDirection);
       const submittedReference = referenceImage.value
         ? { ...referenceImage.value }
         : null;
       let lastAttemptedCode = "";
+      // In the history from this moment, and again at every stage reached. A refresh of the window, a crash or
+      // leaving this view no longer loses a generation: it is found there with its work so far and gone on with.
+      // (A reference image is not kept with the task, so a reconstruction is started again rather than resumed.)
+      const reached = { ...(resume?.checkpoint || {}), creativeDirection };
+      const task = resume ? taskJournal.note(resume.id, { checkpoint: reached })
+        : taskJournal.begin('object', { title: taskTitle(submittedPrompt), prompt: submittedPrompt, mode: creationMode.value, restart: isReferenceGeneration.value, replacedId, stage: 'Preparing', checkpoint: reached });
+      activeTaskId.value = task.id;
+      const keep = patch => { Object.assign(reached, patch); taskJournal.note(task.id, { checkpoint: reached }); };
+      // A view that was closed cannot build or show anything: the task stops here and waits for the next view.
+      const viewOpen = () => { if (disposed) throw Object.assign(new Error('The 3D view was closed before the scene was built.'), { viewClosed: true }); };
 
       try {
         await initialSceneReady;
@@ -4917,8 +5274,9 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
 
         // The vision inventory and assembly planner solve different problems:
         // one records evidence, the other resolves it into executable hierarchy.
-        await loadModelForGeneration(plannerModel.value);
-        lastStatus.value = "Designing blueprint...";
+        const planned = typeof reached.blueprint === 'string';
+        if (!planned) await loadModelForGeneration(plannerModel.value);
+        if (!planned) lastStatus.value = "Designing blueprint...";
         const BLUEPRINT_MAX_TOKENS = 3200;
         _resetStream(
           "Designing Blueprint",
@@ -4927,8 +5285,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
             ? "Resolving visual evidence into a component hierarchy."
             : "Drafting the world before we render it.",
         );
-        lastAssemblyContract.value = creationMode.value === 'game' ? null : await planAssembly(submittedPrompt, creationMode.value, referenceAnalysis);
-        const blueprintResult = creationMode.value !== 'game' ? {text:lastAssemblyContract.value?JSON.stringify(lastAssemblyContract.value):submittedPrompt,tokenCount:0,elapsedMs:0} : await callLLM(
+        lastAssemblyContract.value = planned ? reached.plan ?? null : creationMode.value === 'game' ? null : await planAssembly(submittedPrompt, creationMode.value, referenceAnalysis);
+        const blueprintResult = planned ? {text:reached.blueprint,tokenCount:0,elapsedMs:0} : creationMode.value !== 'game' ? {text:lastAssemblyContract.value?JSON.stringify(lastAssemblyContract.value):submittedPrompt,tokenCount:0,elapsedMs:0} : await callLLM(
           buildEnhancePrompt(submittedPrompt, referenceAnalysis) + "\n\n" + variation,
           {
             maxTokens: BLUEPRINT_MAX_TOKENS,
@@ -4947,6 +5305,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
           referenceAnalysis ||
           submittedPrompt;
         console.log("Reconstruction blueprint:", blueprint);
+        if (!planned) keep({ plan: lastAssemblyContract.value, blueprint });
 
         // Phase 2: Generate Three.js code from blueprint
         // Reset chat again — the blueprint exchange is in history and the code prompt
@@ -4956,14 +5315,27 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         lastStatus.value = isReferenceGeneration.value
           ? "Building reconstruction..."
           : "Building scene...";
-        const codePrompt = buildObjectPrompt(blueprint, submittedPrompt, variation) + "\n" + assemblyInstructions(lastAssemblyContract.value,{includePlan:false});
+        const codePrompt = detail => buildObjectPrompt(blueprint, submittedPrompt, variation, detail) + "\n" + assemblyInstructions(lastAssemblyContract.value,{includePlan:false});
+        const followCode = ({ text, tokenCount, elapsedMs, prefillMs }) => {
+          const visible = _stripThinkForPreview(text);
+          stream.tokenCount = tokenCount;
+          stream.elapsedMs = elapsedMs;
+          if (prefillMs !== undefined) stream.prefillMs = prefillMs;
+          stream.preview = visible.length > 600 ? "…" + visible.slice(-600) : visible;
+        };
+        // An answer the context cut off is carried on, and the loading screen says so.
+        const carryingOn = () => { lastStatus.value = "Finishing the scene..."; stream.subtitle = "The model's context filled up. Writing the rest of the scene."; };
         const codeMaxTokens = isReferenceGeneration.value ? 8192 : 16384;
         _resetStream(
           isReferenceGeneration.value ? "Building Reconstruction" : "Building Scene",
           codeMaxTokens,
           "Generating visible Three.js geometry.",
         );
-        const codeResult = await callLLM(
+        // What the model writes is kept as it grows. A task cut short in the middle of its answer goes on from what
+        // was kept; one whose code was finished goes straight to building it.
+        const keepWritten = text => { taskJournal.keepPartial(task.id, text); taskJournal.note(task.id, { tokens: stream.tokenCount }, { save: false }); };
+        const begun = resume && !reached.code ? taskJournal.partial(task.id) : '';
+        const codeResult = reached.code ? { text: reached.code, tokenCount: 0, elapsedMs: 0, genMs: 0, finishReason: 'stop', detailIndex: 0, continued: 0 } : await callSceneLLM(
           codePrompt,
           {
             maxTokens: codeMaxTokens,
@@ -4971,19 +5343,15 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
             thoughtTokens: 0,
             enableThinking: false,
           },
-          ({ text, tokenCount, elapsedMs, prefillMs, genMs }) => {
-            const visible = _stripThinkForPreview(text);
-            stream.tokenCount = tokenCount;
-            stream.elapsedMs = elapsedMs;
-            stream.prefillMs = prefillMs;
-            stream.preview = visible.length > 600 ? "…" + visible.slice(-600) : visible;
-          },
+          followCode,
+          { brief: submittedPrompt, plan: blueprint, onContinue: carryingOn, onWritten: keepWritten, written: begun.length >= 400 ? begun : '' },
         );
         const codeTokS = codeResult.tokenCount != null && codeResult.genMs > 0
           ? ((codeResult.tokenCount / codeResult.genMs) * 1000).toFixed(1) : null;
         console.log(`Code generation: ${codeResult.tokenCount ?? 'unknown'} tokens, ${formatGenerationTime(codeResult.elapsedMs)}, decode ${codeTokS ?? 'unknown'} tok/s`);
-        if (codeResult.finishReason === 'length') {
-          console.warn('[3D] The runtime reported an output/context limit; validating the partial code before recovery.');
+        const cutShort = codeResult.finishReason === 'length' || codeResult.finishReason === 'stalled';
+        if (cutShort) {
+          console.warn('[3D] The scene is still unfinished after being carried on; validating what was written before recovery.');
         }
 
         let code = normalizeLLMCode(codeResult.text);
@@ -4992,38 +5360,53 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         );
         let userCode = userCodeMatch ? userCodeMatch[1].trim() : "";
 
-        // Retry heuristic — fires when phase-2 produces anything we
-        // can't safely run: empty output, or output truncated mid-code
-        // (token budget ran out, context limit hit). Detected via:
-        //   (a) no userCode extracted
-        //   (b) userCode exists but has badly mismatched braces, which
-        //       normalizeLLMCode couldn't auto-fix. Truncated output
-        //       typically ends mid-expression with many more `{` than `}`.
+        // What was written is parsed as the scene it will be run as. Nothing is run that does not parse, and a game
+        // is also checked for the session it must set up.
         let renderCheck = validateRenderableUserCode(userCode);
         if (renderCheck.ok && creationMode.value === "game") {
           renderCheck = validateGeneratedGameCode(userCode);
         }
-        const truncated = !renderCheck.ok;
-        if (!userCode || truncated || !renderCheck.ok) {
+        // A scene written to its end that does not parse is corrected where it is wrong before anything is written
+        // again. It took minutes to write, and the fault is most often one line: a name declared twice, or a bracket
+        // closed twice where a second answer was joined to the first.
+        for (let attempt = 1; attempt <= 2 && userCode && !cutShort && !renderCheck.ok && /^Invalid scene JavaScript/.test(renderCheck.reason); attempt++) {
+          console.warn(`[3D] The scene does not parse (${renderCheck.reason}); correcting that line (${attempt}/2).`);
+          lastStatus.value = "Correcting the scene...";
+          _resetStream("Correcting Scene", 2048, "One line does not parse. Correcting it without writing the scene again.");
+          try {
+            await window.electronAPI.resetChat();
+            const corrected = await callLLM(buildSceneRepair({ mode: creationMode.value, code: userCode, brief: submittedPrompt,
+              error: `Syntax validation failed before rendering: ${renderCheck.reason}${renderCheck.near ? `\nThe lines there:\n${renderCheck.near}` : ''}` }),
+              { maxTokens: 2048, temperature: 0.1, thoughtTokens: 0, enableThinking: false },
+              ({ tokenCount, elapsedMs }) => { stream.tokenCount = tokenCount; stream.elapsedMs = elapsedMs; });
+            const candidate = applySceneEdits(userCode, stripThinkBlocks(corrected.text));
+            if (candidate === userCode) break;
+            code = normalizeLLMCode(candidate);
+            userCode = code.match(/\/\/ ── USER CODE START ──\n([\s\S]*?)\/\/ ── USER CODE END ──/)?.[1].trim() || "";
+            renderCheck = validateRenderableUserCode(userCode);
+            if (renderCheck.ok && creationMode.value === "game") renderCheck = validateGeneratedGameCode(userCode);
+          } catch (correctionError) {
+            console.warn('[3D] The correction could not be made:', correctionError?.message);
+            break;
+          }
+        }
+        if (!userCode || !renderCheck.ok) {
           console.warn(
-            `[3D] Phase-2 ${userCode ? (truncated ? 'produced truncated code' : renderCheck.reason) : 'produced empty code'} — retrying with terse prompt.`
+            `[3D] Phase-2 ${userCode ? `produced code that cannot be run (${renderCheck.reason})` : 'produced empty code'} — retrying with terse prompt.`
           );
           lastStatus.value = "Retrying...";
           const retryMaxTokens = isReferenceGeneration.value ? 4096 : 8192;
           _resetStream("Retrying", retryMaxTokens, "First pass was invalid. Rebuilding a tighter scene.");
           await window.electronAPI.resetChat();
-          const tersePrompt = codePrompt + `
+          const retryNote = `
 
 RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code'}. Produce a complete, executable implementation within the output budget. Keep the requested silhouette, material fidelity and motion. Use shared helpers to reduce code length.`;
-          const retry = await callLLM(
-            tersePrompt,
+          // A first pass that ran out of room is asked again with a shorter prompt, never the same one with more added to it.
+          const retry = await callSceneLLM(
+            detail => codePrompt(detail) + retryNote,
             { maxTokens: retryMaxTokens, temperature: 0.6, thoughtTokens: 0, enableThinking: false },
-            ({ text, tokenCount, elapsedMs }) => {
-              const visible = _stripThinkForPreview(text);
-              stream.tokenCount = tokenCount;
-              stream.elapsedMs = elapsedMs;
-              stream.preview = visible.length > 600 ? "…" + visible.slice(-600) : visible;
-            },
+            followCode,
+            { brief: submittedPrompt, plan: blueprint, onContinue: carryingOn, onWritten: keepWritten, from: codeResult.detailIndex + (cutShort || codeResult.continued ? 1 : 0) },
           );
           console.log("Retry raw output:", retry.text);
           code = normalizeLLMCode(retry.text);
@@ -5060,8 +5443,11 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
           );
         }
         // Runtime recovery also repairs syntax failures from the bounded retry.
+        if (!usedReferenceFallback) keep({ code: userCode });
+        taskJournal.dropPartial(task.id);
 
         // Render
+        viewOpen();
         lastStatus.value = "Rendering...";
         _resetStream("Rendering", 1, "Compiling shaders and casting first light.");
         // Rendering has no model token progress; display its stage duration.
@@ -5108,6 +5494,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
           userCode = code.match(/\/\/ ── USER CODE START ──\n([\s\S]*?)\/\/ ── USER CODE END ──/)?.[1]?.trim() || '';
         }
 
+        viewOpen();
         if (usedReferenceFallback) lastAssemblyContract.value = null;
         if (lastAssemblyContract.value) {
           const checked = await improveAssembly(viewer,userCode,submittedPrompt);
@@ -5163,13 +5550,12 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         }
         if (production.sound && creationMode.value === 'game' && !usedReferenceFallback) await measureGeneration('Compose soundtrack', () => scoreGameSoundtrack(viewer));
         productionStage.value = '';
+        viewOpen();
         const assemblyReport=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value);
         const measured = activeGenerationTrace?.snapshot('saving');
         const tokensPerSecond = measured?.tokensPerSecond?.toFixed(1) || null;
         if(assemblyReport.errors.length)qualityStatus='needs-refinement';
-        lastStatus.value = qualityStatus === "ai-reviewed" ? "Draft saved — AI review available"
-          : qualityStatus === "needs-refinement" ? "Draft saved"
-          : "Draft saved — visual review unavailable";
+        lastStatus.value = t('levelEditor.logSaved');
         const savedRecord = await measureGeneration('Save result', () => (replacedId ? replaceObjectInference.bind(null, replacedId) : addObjectInference)(submittedPrompt, code, {
           elapsedMs: Math.round(performance.now() - generationStarted),
           generationTrace: measured,
@@ -5189,12 +5575,16 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
           qualityStatus,
           visionVerified: false,
           tokensPerSecond,
+          contextSize: generationContext,
           model: currentModel.value.modelname,
           screenshots,
           thumbnail: snapshot?.dataUrl || "",
         }));
         reportOperation({id:activityId,status:"completed",stage:"Ready"});
+        // Its result is in the history now: the running task has nothing left to keep.
+        taskJournal.end(task.id);
         console.log("[3D] Inference saved to history:", savedRecord?.id);
+        shownItemId.value = savedRecord?.id || '';
         if (creationMode.value === "level") {
           // A retried level takes its earlier version's place in the game as well, unless that one has been worked
           // on since: a level with things placed in it, exits or goals is kept, and the new one is added after it.
@@ -5221,9 +5611,19 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         form.prompt = "";
         if (isReferenceGeneration.value) referenceImage.value = null;
       } catch (e) {
+        if (disposed) {
+          // This view was closed while the task ran. That is not a failure of the task: what it reached is kept, and
+          // the view that opens next goes on from it.
+          taskJournal.interrupt(task.id, 'closed', { stage: reached.code ? 'Ready to build' : stream.phase || 'Preparing' });
+          reportOperation({id:activityId,status:"interrupted",stage:reached.code?"Open 3D to build it":"Open 3D to go on"});
+          console.warn("[3D] The view was closed during a generation; its work is kept in the history.", e?.viewClosed ? '' : e);
+          return;
+        }
         reportOperation({id:activityId,status:"failed",stage:"Failed",error:e.message});
         console.error("❌ Generation error:", e);
         lastStatus.value = userFacingError(e);
+        // It stays in the history with the reason, to be tried again or removed.
+        taskJournal.fail(task.id, userFacingError(e));
         try {
           await addObjectInference(submittedPrompt, (e.generatedCode || lastAttemptedCode) ? normalizeLLMCode(e.generatedCode || lastAttemptedCode) : "", {
             elapsedMs: Math.round(performance.now() - generationStarted),
@@ -5239,11 +5639,37 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
           console.warn("[3D] Failed to save generation error:", historyError);
         }
       } finally {
+        activeTaskId.value = '';
         if(activeGenerationTrace)await finishGenerationTrace('failed');
         _endStream();
         isLoading.value = false;
       }
     };
+
+    // A task from the head of the history is taken up again. One that was cut short goes on from what it had reached;
+    // one that failed, or whose reference image was not kept, starts again from its prompt.
+    const resumeTask = async task => {
+      if (isLoading.value || generatingElsewhere.value) return;
+      if (task.edit) { taskJournal.dismiss(task.id); sceneEditing.value = canEditScene.value; return; }
+      if (task.status === 'interrupted' && !task.restart) return onSubmit(task);
+      form.prompt = task.prompt || '';
+      creationMode.value = task.mode === 'game' ? 'game' : task.mode === 'level' ? 'level' : 'object';
+      // A reconstruction waits for its image to be chosen again. Anything else is asked for again at once, and the
+      // new task takes the place of this one as it begins.
+      if (task.restart) taskJournal.dismiss(task.id);
+      else await onSubmit();
+    };
+    const dismissTask = task => taskJournal.dismiss(task.id);
+    // A task that was cut short is gone on with by itself when this view is open and idle: at once when its code was
+    // already written, and otherwise when it was cut short moments ago (a refresh), not when it is found days later.
+    // One that has already been taken up twice waits to be asked, so a task that brings the page down cannot do it forever.
+    const resumeLeftTask = () => {
+      if (disposed || isLoading.value || generatingElsewhere.value || !isModel.value) return;
+      const left = unfinishedTasks.value.find(task => task.status === 'interrupted' && !task.restart && (task.resumes || 0) < 2
+        && (task.checkpoint?.code || Date.now() - (task.lastSeenAt || task.updatedAt) < 10 * 60 * 1000));
+      if (left) onSubmit(left);
+    };
+    watch(() => unfinishedTasks.value.map(task => `${task.id}:${task.status}`).join('|'), () => nextTick(resumeLeftTask));
 
     // ═══════════════════════════════════════════════════════════════════════
     // REFINE HANDLER
@@ -5273,10 +5699,10 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 
         // Pieces built on their own are not shown to the model again: they are lifted off the level and hung back after the revision.
         const carried = splitSetPieces(lastGeneratedCode.value);
-        const prompt = buildRefinePrompt(carried.level, refinePrompt.value) + "\n" + assemblyInstructions(lastAssemblyContract.value);
+        const prompt = detail => buildRefinePrompt(carried.level, refinePrompt.value, detail) + "\n" + assemblyInstructions(lastAssemblyContract.value);
         const refineMaxTokens = 8192;
         _resetStream("Refining", refineMaxTokens, "Sculpting on top of the existing scene.");
-        const result = await callLLM(
+        const result = await callSceneLLM(
           prompt,
           {
             maxTokens: refineMaxTokens,
@@ -5291,6 +5717,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
             stream.prefillMs = prefillMs;
             stream.preview = visible.length > 600 ? "…" + visible.slice(-600) : visible;
           },
+          { brief: `${lastGeneratedBrief.value}\nRequested revision: ${refinePrompt.value}`, onContinue: () => { lastStatus.value = "Finishing the scene..."; stream.subtitle = "The model's context filled up. Writing the rest of the scene."; } },
         );
         const tokensPerSecond = result.tokenCount != null && result.genMs > 0 ? ((result.tokenCount / result.genMs) * 1000).toFixed(1) : null;
         console.log(`Refine: ${result.tokenCount} tokens in ${(result.elapsedMs / 1000).toFixed(1)}s (${tokensPerSecond || '?'} tok/s)`);
@@ -5337,7 +5764,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         }
         const assemblyReport=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value);
         const snapshot=rejoinedSnapshot||quality.snapshot;
-        lastStatus.value=assemblyReport.errors.length?'Draft saved':quality.status==='ai-reviewed'?'Draft saved — AI review available':quality.status==='needs-refinement'?'Draft saved':'Draft saved — visual review unavailable';
+        lastStatus.value = t('levelEditor.logSaved');
         const record=await addObjectInference(revisedBrief, code, {
           elapsedMs: Math.round(performance.now() - generationStarted),
           generationTrace: activeGenerationTrace?.snapshot('saving'),
@@ -5351,10 +5778,12 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
           fidelityReview: quality.review ? {...quality.review,passes:quality.passes} : null,
           visionVerified: false,
           tokensPerSecond: activeGenerationTrace?.snapshot().tokensPerSecond?.toFixed(1) || null,
+          contextSize: generationContext,
           model: currentModel.value.modelname,
           screenshots: quality.screenshots || (snapshot ? [snapshot] : []),
           thumbnail: snapshot?.dataUrl || "",
         });
+        shownItemId.value = record.id;
         if(creationMode.value==='level'){
           const level=materializeBuildAsset({kind:'level',title:record.prompt,code,inferenceId:record.id,thumbnail:snapshot?.dataUrl||''});
           forgeLevelId.value=level.id;
@@ -5398,6 +5827,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         restoreViewerEnvironmentControls();
         return loadDefaultObject();
       });
+      // Generations that never reached their end are read back, and one that was cut short is gone on with.
+      taskJournal.recover().then(() => initialSceneReady).then(resumeLeftTask).catch(error => console.warn('[3D] Unfinished generations could not be read:', error));
       // Setup scroll observer after DOM is rendered
       setTimeout(setupScrollObserver, 100);
       // Attach scroll listener for scroll-to-top button
@@ -5409,6 +5840,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
     });
 
     onBeforeUnmount(() => {
+      // A generation under way is not stopped: it finishes what it can without this view, then waits in the history.
+      disposed = true;
       clearInterval(generationTimer);
       editDisposed=true;
       editCancelled=true;
@@ -5442,6 +5875,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
     const generationDraft = useGenerationDraft({ form, creationMode, objectInputMode, referenceImage, enablePhysics, presentation, currentTime, currentWeather, currentPerformance, reasoningEnabled });
     return {
       generationDraft,
+      unfinishedTasks, generatingElsewhere, resumeTask, dismissTask,
+      sceneEditing, sceneEdit, sceneEditUndo, canEditScene, sceneEditModelReady, repaintSceneSurface, regenerateScenePart, regenerateSceneBackground, undoSceneEdit, cancelSceneEdit,
       isLoading,
       threeViewer,
       lastStatus,
@@ -5576,6 +6011,10 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       setLightIntensity,
       copyPrompt,
       historyThumbnail,
+      previewSpoiled,
+      previewLoaded,
+      generationFacts,
+      generationLog,
       formatHistoryDate,
       formatGenerationTime,
       generationElapsed,
@@ -7298,6 +7737,32 @@ div.question {
   font-weight: 700;
   margin-left: 4px;
 }
+.generation-log > summary {
+  cursor: pointer;
+  color: var(--bz-fg-low);
+  font-weight: 600;
+}
+.generation-log__list {
+  list-style: none;
+  margin: var(--bz-space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--bz-space-1);
+  max-height: 18rem;
+  overflow-y: auto;
+}
+.generation-log__line {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--bz-space-3);
+  align-items: baseline;
+  font-size: var(--bz-size-micro);
+}
+.generation-log__time { color: var(--bz-fg-low); }
+.generation-log__stage { color: var(--bz-fg); font-weight: 600; overflow-wrap: anywhere; }
+.generation-log__detail { grid-column: 2; color: var(--bz-fg-low); overflow-wrap: anywhere; }
+.generation-log__line--failed .generation-log__stage,
+.generation-log__line--failed .generation-log__detail { color: var(--bz-danger); }
 .history-prompt {
   display: none;
 }

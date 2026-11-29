@@ -17,6 +17,10 @@
           0 Objects
         </span>
       </div>
+      <div v-if="rendererNote" class="stat-notification stat-renderer" role="note" :data-renderer="backend" :title="rendererNote.text" :aria-label="`${rendererNote.name}. ${rendererNote.text}`">
+        <span class="material-symbols-outlined" aria-hidden="true">memory</span>
+        <span class="fira-sans-condensed-black-italic">{{ rendererNote.name }}</span>
+      </div>
     </div>
     <div v-if="isLevelScene && !hideUI" class="level-navigation" @pointerdown.stop @click.stop>
       <div class="level-navigation__modes" role="group" aria-label="Level navigation">
@@ -66,18 +70,20 @@ import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
 import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
-import { layPaths, scatterCover, findPathStrips, varyGround } from './gen3d/groundCover.js';
+import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround } from './gen3d/groundCover.js';
+import { bringWildlife } from './gen3d/wildlife.js';
 import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain.js';
 import { layRoads } from './gen3d/roads.js';
 import { architect, dressOpenings, trimRoofs } from './gen3d/architecture.js';
 import { attachSetPieces, findSetPieces, levelPalette, stampAddresses } from './gen3d/setPieces.js';
+import { noteRepaints, partAt, settleSceneEdits, stampParts } from './gen3d/sceneEdits.js';
 import { createPaintings } from './gen3d/paintedSurfaces.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
 // The second renderer: nodes on WebGPU for every scene that nothing but nodes can draw (gen3d/gpu.js).
 import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } from "three/webgpu";
-import { chooseBackend, gpuAvailable, gpuFailed, gpuFailure, maxAnisotropy, registerPairs, sceneNeedsWebGL, sourceNeedsWebGL } from './gen3d/gpu.js';
+import { backendNote, chooseBackend, gpuAvailable, gpuFailed, gpuFailure, maxAnisotropy, registerPairs, sceneNeedsWebGL, sourceNeedsWebGL } from './gen3d/gpu.js';
 import { spritePoints } from './gen3d/pointSprites.js';
 import { createGpuPost } from './gen3d/gpuPost.js';
 import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
@@ -406,6 +412,9 @@ class DropletEffect extends Effect {
   }
 }
 
+// The size a picture of the scene is drawn at when the viewer itself has none.
+const SNAPSHOT_SIZE = [1600, 1000];
+
 export default {
   name: "ThreeViewer",
   components: { BonzaiPulse },
@@ -439,6 +448,9 @@ export default {
       // The renderer in use: 'webgl' (GLSL) or 'webgpu' (nodes), and why the scene shown is on the first when it is.
       backend: "webgl",
       backendWhy: [],
+      // Why, as one of the reasons `chooseBackend` names ('' on WebGPU). Null until a scene has been given a renderer:
+      // an empty viewer waits on WebGL, which says nothing about what its scenes will be drawn with.
+      backendReason: null,
       _envMap: null,
       _baseEnvMap: null,
       physics: { world: null, bodies: [], objects: [], constraints: [] },
@@ -458,7 +470,9 @@ export default {
   },
   async mounted() {
     await this.$nextTick();
-    await this.initThree();
+    // A scene given before the viewer is made is built once it is.
+    this._started = this.initThree();
+    await this._started;
     this._listen();
   },
   beforeUnmount() {
@@ -479,6 +493,12 @@ export default {
       return { exploreClick: 'Click the scene to look around · W A S D to walk · Shift to run · Space to jump · C to crouch',
         exploreLocked: 'Mouse to look · W A S D to walk · Shift to run · Space to jump · C to crouch · Esc frees the mouse',
         exploreFlying: 'No ground to walk on here, so you fly · W A S D to move · Q / E down / up · Shift faster' }[key];
+    },
+    // Which renderer draws the view, and a sentence on why: nothing while the viewer is being made.
+    rendererNote() {
+      if (!this.isReady || this.backendReason === null) return null;
+      const note = backendNote({ backend: this.backend, reason: this.backendReason, why: this.backendWhy, failure: gpuFailure() });
+      return { name: note.name, text: typeof this.$t === 'function' ? this.$t(`levelEditor.${note.key}`, { name: note.name, detail: note.detail }) : note.text };
     },
   },
   watch: {
@@ -736,7 +756,7 @@ export default {
       const quality = this._renderQuality;
       this.isReady = false;
       this.cleanup();
-      const made = this.$.ctx, methods = this.$options.methods || {}, kept = ['_paintings', '_sceneBrief', '_shade'];
+      const made = this.$.ctx, methods = this.$options.methods || {}, kept = ['_paintings', '_sceneBrief', '_shade', '_buildQueue'];
       for (const key of Object.keys(made)) if (key.length > 1 && key[0] === '_' && typeof methods[key] !== 'function' && !kept.includes(key)) delete made[key];
       this._envMap = this._baseEnvMap = null;
       this.composer = null;
@@ -918,7 +938,13 @@ export default {
       camera.position.set(4, 3, 5);
       camera.lookAt(0, 0.8, 0);
       this.camera = markRaw(camera);
-      // Nodes on WebGPU when a scene was given to them and this device has an adapter; GLSL on WebGL otherwise.
+      // A viewer opens on the renderer its scenes will most often be given: nodes on WebGPU where this device has an
+      // adapter, GLSL on WebGL otherwise. Opening on WebGL and making the viewer again at the first scene cost that
+      // scene a second start. A viewer made again for a scene is given that scene's renderer instead.
+      if (!this._backendWanted) {
+        const first = chooseBackend({ preference: this.graphics, available: await gpuAvailable(), failure: gpuFailure() });
+        this._backendWanted = first.backend; this.backendWhy = first.why; this.backendReason = first.reason;
+      }
       let nodes = this._backendWanted === 'webgpu' && await gpuAvailable(), renderer = null;
       if (nodes) {
         try {
@@ -933,7 +959,8 @@ export default {
           gpuFailed(error);
           try { renderer?.dispose(); } catch { /* nothing was made */ }
           renderer = null; nodes = false;
-          this.backendWhy = chooseBackend({ preference: this.graphics, available: false, failure: gpuFailure() }).why;
+          const fallen = chooseBackend({ preference: this.graphics, available: false, failure: gpuFailure() });
+          this.backendWhy = fallen.why; this.backendReason = fallen.reason;
         }
       }
       renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
@@ -5227,7 +5254,11 @@ export default {
       if (this._lights?.main?.shadow && this._lights.main.shadow.mapSize.width !== q.shadowMapSize) {
         this._lights.main.shadow.mapSize.width = q.shadowMapSize;
         this._lights.main.shadow.mapSize.height = q.shadowMapSize;
-        if (this._lights.main.shadow.map) {
+        // The GLSL renderer makes a map again when it finds none. The node renderer keeps the one it made and sizes
+        // it to `mapSize` itself the next time it draws the shadow; taken away here, the map was never given back, and
+        // the light in a level's air, which reads it, had no shadow to cut its shafts with from then on.
+        if (this.backend === 'webgpu') this._lights.main.shadow.needsUpdate = true;
+        else if (this._lights.main.shadow.map) {
           this._lights.main.shadow.map.dispose();
           this._lights.main.shadow.map = null;
         }
@@ -5573,6 +5604,18 @@ export default {
       const root = this.scene?.getObjectByName('GeneratedObject');
       return root && this._paintings ? this._paintings.apply(root, key, image, this.renderer) : 0;
     },
+    /**
+     * Has one surface of the scene on show wait for another painting: `entry` is { kind, description, seed, match }, as
+     * a click in edit mode describes it. Returns { jobs, undo }: what the image model is to be asked for, and a way back.
+     */
+    repaintSurface(entry) {
+      const root = this.scene?.getObjectByName('GeneratedObject');
+      if (!root || !this._paintings) return { jobs: [], undo() {} };
+      const made = this._paintings.repaint(entry?.match?.part ? partAt(root, entry.match.part) ?? root : root, [entry]);
+      const keep = () => { if (this._paintings.asked().length) root.userData.generatedAssets = this._paintings.asked(); };
+      keep();
+      return { jobs: made.jobs, undo: () => { made.undo(); keep(); } };
+    },
     /** The track the game on show would like the music model to make, or null: { key, kind, mood, prompt, duration, bpm, seed }. */
     pendingSoundtrack() {
       return this._activeEngine?.GAME?.active?.audio?.wanted?.() ?? null;
@@ -5912,7 +5955,15 @@ export default {
       const oldQuality = this._renderQuality || "high";
       const oldAutoRotate = this.controls?.autoRotate;
       const oldCamera = { near:this.camera.near, far:this.camera.far, position: this.camera.position.clone(), quaternion: this.camera.quaternion.clone(), target: this.controls?.target.clone() };
+      // Out of sight (another tab of the workspace, another view of the app) the viewer has no size and its canvas is one
+      // pixel: a picture taken then was that pixel, stretched over the card of a result that took ten minutes to make.
+      // The picture is drawn at a size of its own instead, and the canvas is put back as it was.
+      const sized = this.renderer.getSize(new THREE.Vector2()), unseen = sized.x < 64 || sized.y < 64 ? { size: sized, aspect: this.camera.aspect } : null;
       try {
+        if (unseen) {
+          this.renderer.setSize(SNAPSHOT_SIZE[0], SNAPSHOT_SIZE[1], false); this.composer?.setSize(SNAPSHOT_SIZE[0], SNAPSHOT_SIZE[1]);
+          this.camera.aspect = SNAPSHOT_SIZE[0] / SNAPSHOT_SIZE[1]; this.camera.updateProjectionMatrix();
+        }
         if (quality !== "interactive") {
           this.setRenderQuality("ultra");
           this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
@@ -5927,6 +5978,8 @@ export default {
         const clearPreset = this._presets[this.currentTimeOfDay] || this._presets.day;
         if (this.renderer && clearPreset) this.renderer.setClearColor(clearPreset.skyMid ?? clearPreset.skyTop, 1);
         this._renderScene();
+        // A frame that drew nothing is not a picture of the scene: the caller takes it again.
+        if (opts.rejectBlank && this._frameIsBlank()) return null;
         let dataUrl;
         if(opts.maxEdge) {
           const source=this.renderer.domElement, ratio=Math.min(1,opts.maxEdge/Math.max(source.width,source.height));
@@ -5958,7 +6011,23 @@ export default {
             this.controls.autoRotate = oldAutoRotate;
           }
         }
+        if (unseen) {
+          this.renderer.setSize(unseen.size.x, unseen.size.y, false); this.composer?.setSize(unseen.size.x, unseen.size.y);
+          this.camera.aspect = unseen.aspect; this.camera.updateProjectionMatrix();
+        }
       }
+    },
+    // True when the frame just drawn shows nothing: no pixel drawn, or every pixel the same.
+    _frameIsBlank() {
+      try {
+        const side = 24, probe = this._blankProbe ||= Object.assign(document.createElement('canvas'), { width: side, height: side });
+        const pen = probe.getContext('2d', { willReadFrequently: true });
+        pen.clearRect(0, 0, side, side); pen.drawImage(this.renderer.domElement, 0, 0, side, side);
+        const data = pen.getImageData(0, 0, side, side).data;
+        let low = 255, high = 0, drawn = 0;
+        for (let i = 0; i < data.length; i += 4) { const light = (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10; low = Math.min(low, light); high = Math.max(high, light); drawn = Math.max(drawn, data[i + 3]); }
+        return drawn === 0 || high - low < 4;
+      } catch { return false; }
     },
     captureQualityViews() {
       const root = this.scene?.getObjectByName('GeneratedObject');
@@ -6325,7 +6394,9 @@ export default {
             const tris = (n.geometry.index ? n.geometry.index.count : n.geometry.attributes.position?.count || 0) / 3;
             const bvhThresh = self._bvhTriThreshold ?? 500;
             if (tris > bvhThresh) {
-              try { n.geometry.computeBoundsTree({ maxLeafSize: 10 }); } catch (_) {}
+              // The library's own name for the size of a leaf. Its former names still work but are answered with a
+              // warning each time, once for every such mesh of every build.
+              try { n.geometry.computeBoundsTree({ targetLeafSize: 10 }); } catch (_) {}
             }
           }
           for (const material of (Array.isArray(n.material) ? n.material : [n.material])) {
@@ -6372,7 +6443,15 @@ export default {
       // is the time-of-day skydome mesh.
       this.scene.background = this._activeSkyBackground();
     },
-    async applyModuleCode(code, mode = "replace", options = {}) {
+    // One scene is built at a time. A build asked for while another is under way (a scene loaded while a generated one
+    // is still arriving, an export during a repair) waits its turn. Built together, each made the viewer again for the
+    // renderer it wanted: two renderers then stood behind one viewer, and each destroyed shadow maps the other drew.
+    applyModuleCode(code, mode = "replace", options = {}) {
+      const turn = (this._buildQueue ?? this._started ?? Promise.resolve()).catch(() => {}).then(() => this._buildModule(code, mode, options));
+      this._buildQueue = turn.catch(() => {});
+      return turn;
+    },
+    async _buildModule(code, mode = "replace", options = {}) {
       this.isGenerating = true;
       let generationStarted = false, handedOver = false;
       try {
@@ -6406,7 +6485,7 @@ export default {
         if (mode === "replace") {
           const { GLSL_ONLY_HELPERS } = await import('./gen3d/engine.js');
           const chosen = chooseBackend({ preference: options.graphics ?? this.graphics, available: await gpuAvailable(), failure: gpuFailure(), needs: sourceNeedsWebGL(fixedCode, GLSL_ONLY_HELPERS) });
-          this.backendWhy = chosen.why;
+          this.backendWhy = chosen.why; this.backendReason = chosen.reason;
           if (chosen.backend !== this.backend) await this._useBackend(chosen.backend);
         }
         if (mode === "replace") this.clear();
@@ -6454,6 +6533,9 @@ export default {
         helpers.window = joiner.window; helpers.door = joiner.door;
         // Objects of a level that were each built on their own: H.setPieces(root, [{title, targets, seed, build}]).
         helpers.setPieces = (root, pieces) => attachSetPieces(root, pieces, { addUpdateCallback });
+        // Surfaces the person had painted again in the viewer's edit mode: H.repaint(root, [{kind, description, seed, match}]).
+        // Kept as plain data; each waits for the painting of its seed once the engine has finished the scene.
+        helpers.repaint = (root, entries) => { noteRepaints(root, entries); };
         // Surfaces and pictures painted on demand: MAT.generated(description, options) and TEX.picture(description, options).
         // Both return at once; the workspace has the image model paint what was asked for after the scene is shown.
         this._paintings ??= createPaintings({ scanned: (id, scan) => this._activeEngine?.MAT.scanned(id, scan) });
@@ -6554,6 +6636,8 @@ export default {
           if(options.kind === 'level' || options.kind === 'scene') result.userData.worldScale=true;
           // Groups the code left unnamed are addressed now, while the graph is still only what the code built.
           stampAddresses(result);
+          // And every node is told where the code put it, so a click in edit mode names the part of the source it is.
+          stampParts(result);
           const construction = inspectScene(result);
           if (construction.errors.length) throw new Error(construction.errors.join("; "));
           if (options.kind === 'game') {
@@ -6604,10 +6688,19 @@ export default {
               for (const solid of _engine.GAME.active.solids.values()) { const land = terrainOf(solid.object); if (land) solid.surface = land.height; }
               _engine.GAME.active.terrain(terrainUnder(result));
             }
-            // A level's footpaths are worn into its ground, and the ground between them grows tufts and gathers stones.
-            if (walked) { await layPaths(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), make: mason, scale: metre }); scatterCover(result, { make: mason, scale: metre }); }
+            // A level's footpaths are worn into its ground. Ground itself, in a level, a game or an object that has some, grows
+            // what belongs on it: grass and stones, flowers, ferns, fallen leaves, reeds along a bank, shells on sand.
+            if (walked) await layPaths(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), make: mason, scale: metre });
+            const lifeSeed = sceneSourceSeed(fixedCode);
+            if (result.userData.groundCover !== false) scatterCover(result, { make: mason, scale: metre, seed: lifeSeed });
             // A street is a made road: cambered, laid on its ground, lined down its middle, its pavements ending in kerbstones.
             if (walked) await layRoads(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), scale: metre });
+            // And what lives there: fish in its water, animals on its ground, birds over it, each kept to where it belongs
+            // (gen3d/wildlife.js). The air over a level's ground carries dust, pollen or a fine snow.
+            const wildlife = result.userData.wildlife !== false ? bringWildlife(result, { scale: metre, seed: lifeSeed }) : null;
+            if (wildlife) addUpdateCallback(wildlife.update);
+            const dust = walked && result.userData.dust !== false ? raiseDust(result, { scale: metre, seed: lifeSeed, count: this._renderQuality === 'low' ? 160 : 420 }) : null;
+            if (dust) addUpdateCallback(frame => dust.update(frame, this.camera));
             // Rectangles pasted on walls become made windows and doors, paper-thin roofs get their edge boards,
             // and parts painted one plain colour take the photographed surface of what they are built from.
             dressOpenings(result, { build: joiner, strict: !walked, scale: metre });
@@ -6619,9 +6712,10 @@ export default {
             // its rock, its road, its walls. They wear their photographs until the paintings arrive, and keep them without that model.
             paintings.surfaces(result, { limit: walked ? 3 : 2 });
           }
+          // What surrounds the level is left out of its measure, and what the person had painted again waits for the painting of its seed.
+          settleSceneEdits(result, paintings);
           await joiner.settled();
-          // What this scene wants painted, and what it is, so each painting is asked for in the scene's own terms.
-          paintings.about(`${objectInfo?.title ?? ''}. ${objectInfo?.description ?? options.brief ?? this._sceneBrief ?? ''}`);
+          // What this scene wants painted, kept with it as plain data.
           if (paintings.asked().length) result.userData.generatedAssets = paintings.asked();
           // Bark is a photograph; wait for it so the first frame and the thumbnail show finished trees.
           await planter.settled();
@@ -6712,7 +6806,7 @@ export default {
             else if (needs.length) {
               handedOver = true;
               this.clear();
-              return await this.applyModuleCode(code, mode, { ...options, graphics: 'webgl' }).then(built => { this.backendWhy = needs; return built; });
+              return await this._buildModule(code, mode, { ...options, graphics: 'webgl' }).then(built => { this.backendWhy = needs; this.backendReason = 'scene'; return built; });
             }
           }
           // Validate animation and compile an actual frame before emitting success.
@@ -6963,6 +7057,10 @@ export default {
 .stat-notification .material-symbols-outlined {
   font-size: 20px;
 }
+/* The renderer's name; why the scene is on it is in its tooltip. */
+.stat-renderer {
+  cursor: help;
+}
 .controls-hint {
   position: absolute;
   bottom: 20px;
@@ -7001,6 +7099,7 @@ export default {
 /* The centre of the view while the mouse is held for looking around. */
 .level-reticle {position:absolute;top:50%;left:50%;z-index:4;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 0 0 1.5px rgba(0,0,0,.55);pointer-events:none;}
 .three-container canvas:focus-visible {outline:1px solid var(--bz-accent);outline-offset:-1px;}
-@media(max-width:1100px){.three-container.is-level .perf-stats{bottom:90px;flex-direction:row;left:12px;gap:6px;}.three-container.is-level .stat-notification{font-size:12px;padding:8px;}}
-@media(max-width:600px){.three-container .controls-hint {left:12px;right:12px;bottom:12px;max-width:calc(100% - 24px);white-space:normal;font-size:11px;}.level-navigation{top:12px;left:12px;right:56px;}.viewer-fullscreen{top:12px;right:12px;}.three-container .bonzai-game-hud{flex-wrap:wrap;gap:8px;top:12px;left:12px;right:56px;}}
+/* Where the picture is narrow the hint takes its whole width: the frame rate, the object count and the renderer stand in a row above it. The row is only as wide as what it holds, so that a drag beside it still turns the scene. */
+@media(max-width:1100px){.three-container.is-level .perf-stats{bottom:90px;flex-direction:row;flex-wrap:wrap;left:12px;max-width:calc(100% - 24px);gap:6px;}.three-container.is-level .stat-notification{font-size:12px;padding:8px;}}
+@media(max-width:600px){.three-container .controls-hint {left:12px;right:12px;bottom:12px;max-width:calc(100% - 24px);white-space:normal;font-size:11px;}.three-container:not(.is-level) .perf-stats{bottom:64px;flex-direction:row;flex-wrap:wrap;left:12px;max-width:calc(100% - 24px);gap:6px;}.three-container:not(.is-level) .stat-notification{font-size:12px;padding:8px;}.level-navigation{top:12px;left:12px;right:56px;}.viewer-fullscreen{top:12px;right:12px;}.three-container .bonzai-game-hud{flex-wrap:wrap;gap:8px;top:12px;left:12px;right:56px;}}
 </style>

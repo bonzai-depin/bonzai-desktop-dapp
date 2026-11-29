@@ -16,19 +16,28 @@ export const sourceForBuilder = code => {
   return result;
 };
 
+// What is said after a scene's own code about the things in it: the pieces built on their own and what surrounds
+// the level (`H.setPieces`), and the surfaces the person had painted again (`H.repaint`).
+const EDIT_CALLS = new Set(['setPieces', 'repaint']);
 /**
- * A level's source apart from the pieces built for it: `await H.setPieces(root, [...])`,
- * one trailing statement. Returns { level, pieces }, `pieces` being that statement's text or ''.
+ * A level's source apart from what was built or painted for it afterwards: `await H.setPieces(root, [...])` and
+ * `H.repaint?.(root, [...])`, its trailing statements. Returns { level, pieces }, `pieces` being those statements'
+ * text or ''.
  */
 export function splitSetPieces(code) {
   const input = String(code || ''), body = input.match(/\/\/ ── USER CODE START ──\r?\n([\s\S]*?)\/\/ ── USER CODE END ──/)?.[1] ?? input;
   let ast; try { ast = parse(body, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true }); } catch { return { level: body, pieces: '' }; }
-  const call = node => node.type === 'ExpressionStatement' && (node.expression.type === 'AwaitExpression' ? node.expression.argument : node.expression);
-  const found = ast.body.find(node => { const made = call(node); return made?.type === 'CallExpression' && made.callee.type === 'MemberExpression' && made.callee.object?.name === 'H' && made.callee.property?.name === 'setPieces'; });
-  if (!found) return { level: body, pieces: '' };
-  // The line of comment that introduces the statement goes with it.
-  const before = body.slice(0, found.start).replace(/\/\/ ── SET PIECES ──[^\n]*\n\s*$/, '');
-  return { level: before + body.slice(found.end), pieces: body.slice(found.start, found.end) };
+  const call = node => {
+    if (node.type !== 'ExpressionStatement') return null;
+    const made = node.expression.type === 'AwaitExpression' ? node.expression.argument : node.expression;
+    return made.type === 'ChainExpression' ? made.expression : made;
+  };
+  const found = ast.body.filter(node => { const made = call(node); return made?.type === 'CallExpression' && made.callee.type === 'MemberExpression' && made.callee.object?.name === 'H' && EDIT_CALLS.has(made.callee.property?.name); });
+  if (!found.length) return { level: body, pieces: '' };
+  let level = '', at = 0;
+  // The line of comment that introduces the statements goes with them.
+  for (const node of found) { level += body.slice(at, node.start).replace(/\/\/ ── SET PIECES ──[^\n]*\n\s*$/, ''); at = node.end; }
+  return { level: level + body.slice(at), pieces: found.map(node => body.slice(node.start, node.end)).join('\n') };
 }
 
 export function seededLevelMath(seed) {

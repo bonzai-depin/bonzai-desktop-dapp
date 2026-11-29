@@ -27,6 +27,8 @@ export const SET_PIECE_LIMIT = 4;
 /** A stand-in with more triangles than this was already built with care (or by the engine) and is left alone. */
 export const SET_PIECE_TRIANGLES = 4000;
 const MARK = '// ── SET PIECES ── each built on its own and hung where its stand-in stood';
+/** The line of comment that introduces a scene's pieces in its source. */
+export const SET_PIECES_MARK = MARK;
 
 // What a level stands on, is lit by or is scattered with: never a piece.
 const NOT_PIECES = new Set(['ground', 'terrain', 'floor', 'land', 'island', 'soil', 'grass', 'lawn', 'field', 'water', 'sea', 'ocean', 'lake', 'river', 'pond', 'sky', 'sun', 'moon', 'cloud', 'clouds', 'fog',
@@ -56,11 +58,19 @@ export function stampAddresses(root, depth = 3) {
   visit(root, '', 0);
   return root;
 }
-function nodeAt(root, target) {
+export function nodeAt(root, target) {
   if (!String(target).startsWith('#')) return root.getObjectByName(target) ?? null;
   let node = root;
   for (const index of target.slice(1).split('/')) node = node?.children?.[Number(index)];
-  return node && node !== root && node.isGroup ? node : null;
+  // A group, or one mesh the person pointed at: an address is where a thing sits, whatever it is drawn with.
+  return node && node !== root && (node.isGroup || node.isMesh) ? node : null;
+}
+// `crates@3` is the fourth of the crates drawn as one instanced mesh. Returns [node, index], index null for a whole node.
+function placeAt(root, target) {
+  const whole = nodeAt(root, target), split = whole ? null : /^(.+)@(\d+)$/.exec(String(target));
+  if (!split) return [whole, null];
+  const node = nodeAt(root, split[1]), index = Number(split[2]);
+  return node?.isInstancedMesh && index < node.count ? [node, index] : [null, null];
 }
 
 // What a stand-in was sketched in, largest surface first: scans by id, paint by colour.
@@ -239,10 +249,45 @@ function undraw(node) {
  * standing on its floor, centred, turned so that long lies along long, at one
  * even scale however the node itself was stretched. Returns the holder.
  */
-export function standIn(node, piece) {
+export function standIn(node, piece, { size: room = null } = {}) {
   const { box } = contentBounds(node);
   if (box.isEmpty()) throw new Error('The stand-in has no geometry to fit');
-  const lengths = axisLengths(node), size = box.getSize(new THREE.Vector3()).multiply(lengths);
+  const holder = hang(piece, box, axisLengths(node), room);
+  holder.name = `${node.name || 'piece'}_detail`;
+  undraw(node);
+  node.add(holder);
+  return holder;
+}
+
+/**
+ * The same for one of the things an instanced mesh draws: the piece fills the
+ * box that instance filled and hangs beneath the mesh, and the instance is
+ * drawn no more. Returns the holder.
+ */
+export function standInInstance(node, index, piece, { size: room = null } = {}) {
+  if (!node?.isInstancedMesh || !(index >= 0 && index < node.count)) throw new Error('The stand-in is no longer in the level');
+  if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+  const placed = new THREE.Matrix4();
+  node.getMatrixAt(index, placed);
+  const box = node.geometry.boundingBox.clone().applyMatrix4(placed);
+  if (box.isEmpty() || box.getSize(new THREE.Vector3()).lengthSq() < 1e-12) throw new Error('The stand-in has no geometry to fit');
+  node.updateWorldMatrix(true, false);
+  const holder = hang(piece, box, axisLengths(node), room);
+  holder.name = `${node.name || 'piece'}_${index}_detail`;
+  undrawInstance(node, index);
+  node.add(holder);
+  return holder;
+}
+function undrawInstance(node, index) {
+  node.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+  node.instanceMatrix.needsUpdate = true;
+  node.computeBoundingBox?.(); node.computeBoundingSphere?.();
+}
+
+// The holder of `piece`, sized and placed to fill `box` (in the coordinates of the node it will hang beneath, whose
+// axes are stretched by `lengths`). `wanted` is the size in metres to fill instead of the box's own.
+function hang(piece, box, lengths, wanted = null) {
+  const size = Array.isArray(wanted) && wanted.length === 3 && wanted.every(side => side > 0) ? new THREE.Vector3(...wanted) : box.getSize(new THREE.Vector3()).multiply(lengths);
   piece.updateMatrixWorld(true);
   let made = new THREE.Box3().setFromObject(piece);
   if (made.isEmpty()) throw new Error('The piece contains no geometry');
@@ -261,14 +306,11 @@ export function standIn(node, piece) {
   turned.scale.setScalar(scale);
   turned.position.set(-centre.x * scale, -made.min.y * scale, -centre.z * scale);
   const holder = new THREE.Group();
-  holder.name = `${node.name || 'piece'}_detail`;
   holder.userData.setPiece = true;
   // The node's own stretch is undone, so a piece hung under a box scaled 6 by 3 by 5 keeps its shape.
   holder.scale.set(1 / lengths.x, 1 / lengths.y, 1 / lengths.z);
   holder.position.set(middle.x, box.min.y, middle.z);
   holder.add(turned);
-  undraw(node);
-  node.add(holder);
   return holder;
 }
 
@@ -284,14 +326,35 @@ export async function attachSetPieces(root, pieces, { addUpdateCallback = () => 
     report.push(entry);
     try {
       if (typeof piece?.build !== 'function') throw new Error('The piece has no builder');
+      // What surrounds the level stands in for nothing: it is built where the level is and hung on its root.
+      if (piece.background) {
+        const made = new THREE.Group();
+        await piece.build(made, seededLevelMath(`${piece.seed ?? entry.title}:background`), addUpdateCallback);
+        made.updateMatrixWorld(true);
+        if (new THREE.Box3().setFromObject(made).isEmpty()) throw new Error('The background contains no geometry');
+        for (const old of root.children.filter(child => child.userData?.background)) root.remove(old);
+        made.name = 'background';
+        Object.assign(made.userData, { background: true, setPiece: true, title: entry.title });
+        // The sky and the hour are the scene's to set, wherever the code that asked for them ran.
+        if (made.userData.atmosphere != null) root.userData.atmosphere = made.userData.atmosphere;
+        root.add(made);
+        entry.placed = 1; entry.ok = true;
+        continue;
+      }
       for (const name of [].concat(piece.targets ?? [])) {
-        const node = nodeAt(root, name);
-        if (!node || node.userData?.standIn || node.children.some(child => child.userData?.setPiece)) continue;
+        const [node, index] = placeAt(root, name);
+        if (!node || node.userData?.standIn || (index === null && node.children.some(child => child.userData?.setPiece))) continue;
         const made = new THREE.Group();
         made.name = entry.title || String(name).replace(/^#/, 'piece ');
         await piece.build(made, seededLevelMath(`${piece.seed ?? entry.title}:${name}`), addUpdateCallback);
-        standIn(node, made);
+        if (index === null) standIn(node, made, { size: piece.size }); else standInInstance(node, index, made, { size: piece.size });
         entry.placed++;
+      }
+      // What was drawn of the same thing apart from its stand-in (the crown of a tree whose trunk stood in) goes with it.
+      if (entry.placed) for (const name of [].concat(piece.hides ?? [])) {
+        const [node, index] = placeAt(root, name);
+        if (!node || node.userData?.setPiece) continue;
+        if (index === null) undraw(node); else undrawInstance(node, index);
       }
       entry.ok = entry.placed > 0;
       if (!entry.ok) entry.error = 'Its stand-in is no longer in the level';

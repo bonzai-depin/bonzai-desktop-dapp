@@ -18,8 +18,9 @@ const park=`setObjectInfo({title:'Low-poly island park',description:'A stylized 
  root.add(H.trees('broadleaf',[[8,1,-18],[12,1,-15],[15,1,-19],[11,1,-21]],{height:9}));
  root.userData.entry={x:0,y:2.7,z:16};`;
 
-// A picture that is plainly not of this scene: what the card showed before.
-const stale='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="#b33"/></svg>');
+// A picture that is plainly not of this scene: what the card showed before. Large enough to be shown: a card leaves
+// out a picture of a few pixels.
+const stale='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="72"><rect width="128" height="72" fill="#b33"/></svg>');
 
 test('a stored result is built again with the engine as it is, and its card shows the picture of that',{skip:!url,timeout:300000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});

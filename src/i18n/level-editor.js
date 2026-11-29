@@ -52,4 +52,64 @@ Object.assign(fr, { production: 'Production', detailObjects: 'Détailler les obj
   exploreClick: 'Cliquez dans la scène pour regarder autour · Z Q S D pour marcher · Maj pour courir · Espace pour sauter · C pour s’accroupir',
   exploreLocked: 'Souris pour regarder · Z Q S D pour marcher · Maj pour courir · Espace pour sauter · C pour s’accroupir · Échap libère la souris',
   exploreFlying: 'Pas de sol où marcher ici : vous volez · Z Q S D pour avancer · A / E pour descendre / monter · Maj pour aller plus vite' });
+// The viewer's renderer pill: why the scene shown is drawn with WebGPU or WebGL. The same English is in `gen3d/gpu.js`
+// (`backendNote`) for a viewer mounted outside the app.
+Object.assign(en, { rendererDrawn: 'This view is drawn with {name}.', rendererPartial: 'WebGPU was asked for and cannot draw all of this scene ({detail}).',
+  rendererAsked: 'This view always uses WebGL.', rendererUnavailable: 'This device has no WebGPU graphics adapter, so WebGL draws.',
+  rendererFailed: 'WebGPU did not start on this device, so WebGL draws until the app is restarted ({detail}).',
+  rendererScene: 'This scene brings shaders that only WebGL can draw ({detail}).' });
+Object.assign(fr, { rendererDrawn: 'Cette vue est dessinée avec {name}.', rendererPartial: 'WebGPU a été demandé et ne peut pas dessiner toute cette scène ({detail}).',
+  rendererAsked: 'Cette vue utilise toujours WebGL.', rendererUnavailable: 'Cet appareil n’a pas de carte graphique compatible WebGPU : WebGL dessine.',
+  rendererFailed: 'WebGPU n’a pas démarré sur cet appareil : WebGL dessine jusqu’au redémarrage de l’application ({detail}).',
+  rendererScene: 'Cette scène apporte des shaders que seul WebGL sait dessiner ({detail}).' });
+// Generations that have not reached their end, at the head of the history (TaskHistoryRows.vue).
+Object.assign(en, { taskListLabel: 'Unfinished generations', taskRunning: 'Generating', taskTokens: '{count} tokens', taskInterrupted: 'Interrupted before it finished',
+  taskInterruptedAt: 'Interrupted at “{stage}”', taskReady: 'Written and waiting to be built', taskFailed: 'Failed: {reason}', taskNoReason: 'no reason was given',
+  taskResume: 'Resume', taskRetry: 'Try again', taskDismiss: 'Remove from history', taskBusyHint: 'Available when the current generation ends' });
+Object.assign(fr, { taskListLabel: 'Générations inachevées', taskRunning: 'Génération en cours', taskTokens: '{count} jetons', taskInterrupted: 'Interrompue avant la fin',
+  taskInterruptedAt: 'Interrompue à l’étape « {stage} »', taskReady: 'Écrite, en attente de construction', taskFailed: 'Échec : {reason}', taskNoReason: 'aucune raison indiquée',
+  taskResume: 'Reprendre', taskRetry: 'Réessayer', taskDismiss: 'Retirer de l’historique', taskBusyHint: 'Disponible à la fin de la génération en cours' });
+Object.assign(en, { generationLog: 'Generation log', logSaved: 'Saved to history', logFailed: 'failed: {reason}', logRunning: 'not finished', logCut: 'stopped at the context limit',
+  logTokens: '{count} tokens', logSpeed: '{speed} tok/s', contextSize: '{size} context', previewMissing: 'No preview yet. Open this result to take one.' });
+Object.assign(fr, { generationLog: 'Journal de génération', logSaved: 'Enregistré dans l’historique', logFailed: 'échec : {reason}', logRunning: 'non terminé', logCut: 'arrêté à la limite du contexte',
+  logTokens: '{count} jetons', logSpeed: '{speed} tok/s', contextSize: 'contexte de {size}', previewMissing: 'Pas encore d’aperçu. Ouvrez ce résultat pour en prendre un.' });
+// The viewer's edit mode (gen3d/SceneEditor.vue): what a click selects, and what is offered for it.
+Object.assign(en, { editScene: 'Edit', editBackground: 'Background', editUndo: 'Undo last edit', editClose: 'Close', editStop: 'Stop', editOptions: 'Suggestions',
+  editHint: 'Click an object, a surface or the sky to change it.', editHintObject: 'Click the object or one of its surfaces to change it.',
+  editKind_object: 'Object', editKind_surface: 'Surface', editKind_background: 'Around the level', editUnnamed: 'Object',
+  editRepaint: 'Repaint surface', editRepaintHint: 'Paint this surface again with the image model on this device', editRegenerate: 'Regenerate',
+  editPromptObject: 'What should stand here?', editPromptBackground: 'What should surround the level?',
+  editNeedsModel: 'Available once the language model is downloaded.', editNoPaint: 'Nothing here can be repainted.',
+  editWriting: 'Writing {what}…', editBuilding: 'Building {what} in place…', editPainting: 'Painting the surface…', editSaving: 'Saving the scene…',
+  editSaved: 'Saved. The scene in your history carries this edit.', editUndone: 'Edit undone.', editStopped: 'Stopped. The scene is unchanged.',
+  editFailed: 'This edit could not be made: {reason} The scene is unchanged.', editPaintModel: 'Repainting needs the Turbo image model. It is listed under Download Required.',
+  editPaintRefused: 'The image model did not return a surface. Try again.', editPaintBusy: 'Another image is being generated. Try again when it ends.',
+  editTask: 'Edit: {what}', editTaskRepaint: 'Repaint: {what}',
+  editOption_oak: 'Old oak', editOption_palm: 'Palm tree', editOption_pine: 'Tall pine', editOption_blossom: 'Cherry tree in blossom', editOption_deadTree: 'Dead tree', editOption_willow: 'Weeping willow',
+  editOption_cottage: 'Stone cottage', editOption_watchtower: 'Watchtower', editOption_windmill: 'Windmill', editOption_lighthouse: 'Lighthouse', editOption_shrine: 'Small shrine', editOption_marketStall: 'Market stall',
+  editOption_statue: 'Weathered statue', editOption_well: 'Stone well', editOption_campfire: 'Campfire', editOption_standingStones: 'Standing stones', editOption_crystal: 'Crystal outcrop', editOption_ruin: 'Ruined wall',
+  editOption_rowBoat: 'Rowing boat', editOption_sailBoat: 'Sailing boat', editOption_cart: 'Hay cart', editOption_raft: 'Log raft', editOption_wreck: 'Shipwreck',
+  editOption_lantern: 'Hanging lantern', editOption_streetLamp: 'Street lamp', editOption_brazier: 'Iron brazier', editOption_barrels: 'Stack of barrels', editOption_crates: 'Pile of crates',
+  editOption_chest: 'Treasure chest', editOption_bench: 'Wooden bench', editOption_fountain: 'Stone fountain', editOption_stoneArch: 'Stone arch', editOption_woodenBridge: 'Wooden footbridge', editOption_signpost: 'Signpost',
+  editBackground_openSea: 'Open sea to the horizon', editBackground_coralAtoll: 'Coral reef atoll', editBackground_mountains: 'Mountain range', editBackground_snowyPeaks: 'Snowy peaks',
+  editBackground_cityskyline: 'City skyline', editBackground_forest: 'Dense forest', editBackground_desertDunes: 'Desert dunes', editBackground_rollingHills: 'Rolling hills', editBackground_nightSky: 'Dark hills under a night sky' });
+Object.assign(fr, { editScene: 'Modifier', editBackground: 'Arrière-plan', editUndo: 'Annuler la dernière modification', editClose: 'Fermer', editStop: 'Arrêter', editOptions: 'Suggestions',
+  editHint: 'Cliquez sur un objet, une surface ou le ciel pour le modifier.', editHintObject: 'Cliquez sur l’objet ou l’une de ses surfaces pour le modifier.',
+  editKind_object: 'Objet', editKind_surface: 'Surface', editKind_background: 'Autour du niveau', editUnnamed: 'Objet',
+  editRepaint: 'Repeindre la surface', editRepaintHint: 'Repeindre cette surface avec le modèle d’image de cet appareil', editRegenerate: 'Régénérer',
+  editPromptObject: 'Que doit-il y avoir ici ?', editPromptBackground: 'Que doit-il y avoir autour du niveau ?',
+  editNeedsModel: 'Disponible une fois le modèle de langage téléchargé.', editNoPaint: 'Rien ici ne peut être repeint.',
+  editWriting: 'Écriture de {what}…', editBuilding: 'Construction de {what} à sa place…', editPainting: 'Peinture de la surface…', editSaving: 'Enregistrement de la scène…',
+  editSaved: 'Enregistré. La scène de votre historique contient cette modification.', editUndone: 'Modification annulée.', editStopped: 'Arrêté. La scène est inchangée.',
+  editFailed: 'Cette modification n’a pas pu être faite : {reason} La scène est inchangée.', editPaintModel: 'Repeindre nécessite le modèle d’image Turbo. Il figure dans « Téléchargement requis ».',
+  editPaintRefused: 'Le modèle d’image n’a pas rendu une surface. Réessayez.', editPaintBusy: 'Une autre image est en cours de génération. Réessayez lorsqu’elle sera terminée.',
+  editTask: 'Modification : {what}', editTaskRepaint: 'Peinture : {what}',
+  editOption_oak: 'Vieux chêne', editOption_palm: 'Palmier', editOption_pine: 'Grand pin', editOption_blossom: 'Cerisier en fleurs', editOption_deadTree: 'Arbre mort', editOption_willow: 'Saule pleureur',
+  editOption_cottage: 'Chaumière en pierre', editOption_watchtower: 'Tour de guet', editOption_windmill: 'Moulin à vent', editOption_lighthouse: 'Phare', editOption_shrine: 'Petit sanctuaire', editOption_marketStall: 'Étal de marché',
+  editOption_statue: 'Statue patinée', editOption_well: 'Puits en pierre', editOption_campfire: 'Feu de camp', editOption_standingStones: 'Pierres levées', editOption_crystal: 'Affleurement de cristal', editOption_ruin: 'Mur en ruine',
+  editOption_rowBoat: 'Barque', editOption_sailBoat: 'Voilier', editOption_cart: 'Charrette de foin', editOption_raft: 'Radeau de rondins', editOption_wreck: 'Épave',
+  editOption_lantern: 'Lanterne suspendue', editOption_streetLamp: 'Réverbère', editOption_brazier: 'Brasero en fer', editOption_barrels: 'Pile de tonneaux', editOption_crates: 'Tas de caisses',
+  editOption_chest: 'Coffre au trésor', editOption_bench: 'Banc en bois', editOption_fountain: 'Fontaine en pierre', editOption_stoneArch: 'Arche de pierre', editOption_woodenBridge: 'Passerelle en bois', editOption_signpost: 'Poteau indicateur',
+  editBackground_openSea: 'Mer ouverte jusqu’à l’horizon', editBackground_coralAtoll: 'Atoll de corail', editBackground_mountains: 'Chaîne de montagnes', editBackground_snowyPeaks: 'Sommets enneigés',
+  editBackground_cityskyline: 'Ligne de toits d’une ville', editBackground_forest: 'Forêt dense', editBackground_desertDunes: 'Dunes du désert', editBackground_rollingHills: 'Collines vallonnées', editBackground_nightSky: 'Collines sombres sous un ciel de nuit' });
 export const levelEditorMessages={en:{levelEditor:en},fr:{levelEditor:fr}};
