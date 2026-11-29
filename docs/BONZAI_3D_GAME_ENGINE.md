@@ -390,7 +390,29 @@ The 3D workspace now exposes four free generation paths:
 
 Level generation, repair and refinement use the same world-scale contract. The renderer also marks explicitly requested levels as world-scale, including saved level records, so omitted model metadata cannot shrink them to an object. JavaScript is parsed rather than repaired by counting braces in strings, comments or shaders. Syntax and runtime failures participate in the bounded recovery loop; rendering errors remain failures rather than completed generations.
 
-Generated and saved levels open in Orbit mode, centred on the entire level. Explore is an explicit choice: focus the canvas, use WASD or arrows to move, drag to look, Q/E to descend/ascend, and Shift to move faster. Speed is adjustable in metres per second. Input stops on blur and does not capture typing in prompt fields. Exploration is a free camera, without collision or gravity; playable games retain their GAME-controlled player and camera. Overview fits the projected level bounds with a small margin at both wide and constrained widths; snapshots preserve the exploration camera.
+Generated and saved levels open in Orbit mode, centred on the entire level. Overview fits the projected level bounds with a small margin at both wide and constrained widths; snapshots preserve the exploration camera.
+
+Explore is an explicit choice, and is a walk through the level in first person (`gen3d/levelNavigation.js`) with the bindings of a first-person game:
+
+| Input | Effect |
+| --- | --- |
+| Click the scene | Takes the mouse (Pointer Lock): moving it turns the head, a dot marks the middle of the view, Esc gives the mouse back |
+| W A S D or arrows | Walk, relative to where the head is turned and along the ground whatever its tilt |
+| Shift | Run, 1.8 times the pace |
+| Space | Jump, about a metre |
+| C | Crouch: eyes at 1 m, half the pace |
+
+The walker's eyes are 1.7 m over whatever is under its feet (`WALK`). It climbs anything up to 0.5 m, falls under gravity from anything deeper than 0.35 m, is stopped by walls and slides along them, keeps 0.3 m off them, stops a jump at a ceiling, and takes no step onto nothing or into water deeper than a metre, so it cannot leave the level or walk out to sea. `gen3d/walkSurface.js` answers what the ground and the obstacles are, from the level's own meshes (through their BVH where the viewer built one) and for model-written code as much as for the engine's worlds: water, hidden stand-ins, leaves and scattered ground cover are not solid. Each question is asked with two rays a hair apart and the higher ground or nearer obstacle is kept, because a ray that runs exactly along the edge two triangles share can pass between them, and a level's entry tends to stand on such an edge (the axis of a round island).
+
+Chosen from the overview, Explore starts at the level's entry (a planned world's spawn, or `root.userData.entry`), standing on the ground there and looking into the level. Chosen after the view was moved, it starts on the ground under what the view was centred on. Going to Orbit and back picks the walk up where it was left if the view was not moved meanwhile; Overview ends it. Speed is the walking pace in metres per second, set from the level's size (4 to 8 m/s) and adjustable.
+
+Keys count only while the canvas has focus, stop on blur, and never capture typing in prompt fields. Where the mouse cannot be taken, a drag turns the head. A level with nothing to stand on is flown through with the same keys, plus Q and E to sink and rise, and the hint under the scene says so. Playable games keep their GAME-controlled player and camera. In the desktop app, `pointerLock` is granted to the app's own pages only, as full screen is (`configureRendererPermissions` in `src/main.js`).
+
+Limits: the body is probed at three heights and on eight sides, not swept as a capsule, so something thinner than the gaps between those probes can be walked through; a slope is climbed however steep it is as long as one stride rises less than 0.5 m; what is walked on is read again every two seconds, so a moving platform is not followed.
+
+Tests: `node --test test/level-navigation.test.mjs test/walk-surface.test.mjs`; `test/video-controls.test.mjs` holds the permission; with the UI server up, `test/island-production.browser.test.mjs` walks an island in real WebGL (the entry, the mouse, the walk, the waterline) and `test/level-rendering.browser.test.mjs` checks that exploring does not capture form input.
+
+Any scene can be shown on the whole screen: the button at the top right of the viewer (or Esc to leave) puts the viewer's own container in full screen through the Fullscreen API, with its navigation, game HUD and controls. It stands beside the level editor's inspector while that is open and under it where the inspector covers the picture. It is absent where the platform has no full screen and when the viewer is embedded without its interface (`hideUI`).
 
 ### Shared rendering and construction
 
@@ -412,15 +434,167 @@ each normal map after it loads (`gen3d/relief.js`). `MAT.scanned(id, {relief:
 false})` keeps a surface flat. The effect fades with distance and costs nothing on
 Low and Medium.
 
-Generated objects (not levels or games) are aged where they are drawn, on every
+Generated objects, levels and games are aged where they are drawn, on every
 tier except Low: edges rub pale, or bright on metal, in patches; creases gather
 dirt; dust rises a little from the ground; and each face gets uneven tone, sheen
 and a finely uneven surface, so highlights break up instead of lying flat
-(`gen3d/weathering.js`). It reads curvature and position in the shader, so it needs
+(`gen3d/weathering.js`). A level or a game is worn more lightly (0.5), at the scale
+of what a player stands beside (`WORLD_WEAR_SIZE`, 2.5 m) instead of the whole map,
+and without the band of dust, because its ground is not one height. It reads curvature and position in the shader, so it needs
 no masks, adds no geometry and leaves saved projects and GLB exports as generated.
 `root.userData.weathering` sets the amount from 0 to 1 (default 0.7) or `false`
 switches it off; the same flag works on a mesh or a material. Glass, cut-out cards
 and unlit materials never wear.
+
+### Two renderers: nodes and GLSL
+
+The viewer draws a scene with one of two renderers and chooses between them for
+each scene as it is built. `WebGPURenderer` draws nodes (TSL) and nothing else:
+under it a `ShaderMaterial` draws black and an `onBeforeCompile` patch is never
+called. `WebGLRenderer` runs GLSL, as it always has. The viewer's `graphics`
+prop says which may be used:
+
+| `graphics` | Meaning |
+| --- | --- |
+| `'auto'` (default) | Nodes wherever they can draw the whole scene, GLSL otherwise. |
+| `'webgl'` | GLSL always. The exported web player asks for this: it runs in browsers the app does not choose. |
+| `'webgpu'` | Nodes whatever the scene holds, for looking at what they cannot draw yet. |
+
+`viewer.backend` is the renderer in use and `viewer.backendWhy` lists why a
+scene was kept on GLSL. A scene is kept on GLSL when:
+
+- the device has no WebGPU adapter on its graphics hardware (`gpuAvailable`; a
+  software adapter does not count), which is the case on Linux builds of
+  Chromium without WebGPU and on older GPUs;
+- an adapter was offered and the node renderer did not start on it, or its
+  device was lost while drawing (`gpuFailed`). Nodes are not tried again until
+  the app is restarted, and `backendWhy` says what happened. A device lost in
+  the middle of a scene leaves that picture as it is until the next scene is
+  built, as a lost WebGL context does;
+- its source writes GLSL or names the WebGL renderer (`sourceNeedsWebGL`:
+  `ShaderMaterial`, `onBeforeCompile`, `gl_FragColor`, `EffectComposer`,
+  `WebGLRenderTarget` and the like), decided before anything is built;
+- it calls an engine helper that has no nodes (`GLSL_ONLY_HELPERS` in
+  `engine.js`: `SHADER.csm`, `SHADER.flowParticles`,
+  `CELESTIAL.starfield/galaxy/nebulaCloud`);
+- what it built holds a material nodes cannot draw (`sceneNeedsWebGL`). That is
+  only known after the build, so the scene is built once more for GLSL.
+
+Changing renderer makes the viewer again from nothing (`_useBackend`): the
+canvas, lights, sky and post-processing are new; the hour, the weather, the
+quality tier and the scene's paintings are kept.
+
+**One material, two shaders.** Every engine shader is written twice on the one
+material: its GLSL as before, and the nodes that draw the same picture
+(`colorNode`, `positionNode`, `normalNode`, ...), which the GLSL renderer never
+reads. `gen3d/gpu.js` holds what both halves share:
+
+- `shared(holder)` turns the `{ value }` a GLSL uniform was given into a node,
+  so the code that moves a wave or dims the sky does not know which renderer is
+  drawing. Vectors, colours and matrices are read from the same object: write
+  into them with `.copy()` or `.set()`, never replace `.value`.
+- A patch on a lit material reads what is there with
+  `drawn.color/roughness/metalness/normal/ao/position(material)` and writes its
+  result into the same slot, so patches stack in the order they were applied,
+  as their GLSL does.
+- `pairHook(material, under)` says that the GLSL patch just set has nodes that
+  do the same; `under` is the patch it was laid over, read with
+  `hookOf(material)` before the new one is assigned. A chain of patches counts
+  as drawn by nodes only when every link was paired.
+- `ownNodes(material)`, which `pairHook` calls, gives the material a key of its
+  own. The node renderer builds one shader for all materials alike in their
+  plain properties and counts every node as the same node, so without the key a
+  second material is drawn with the first one's uniforms.
+- `registerPairs(renderer)` teaches a node renderer to draw a `ShaderMaterial`
+  from its nodes, and to put the same faces into a shadow map as the GLSL
+  renderer does (the far side of a one-sided surface). It also makes two
+  repairs to the renderer itself: a material disposed after its renderer is
+  released quietly, and every further picture asked for within one animation
+  frame counts as a frame of its own (see below).
+
+New shader work comes with nodes beside its GLSL, or every scene that uses it
+falls back to the GLSL renderer. A helper that cannot have nodes is added to
+`GLSL_ONLY_HELPERS`, so its scenes are built for GLSL straight away. What the
+node renderer does differently, and a twin has to allow for:
+
+- `positionNode` runs before instancing, and a pipeline takes at most eight
+  vertex buffers; instanced crowns and grass already use all eight.
+- `material.onBeforeRender` is never called (`object.onBeforeRender` is), and a
+  `customDepthMaterial` is never read: a caster's shadow is shaped by the
+  nodes, map and alpha test of the material it is drawn with.
+- Only the first render target is blended, so a see-through surface overwrites
+  any other target it is drawn to.
+- `v.transformDirection(M)` is the transpose of what GLSL's helper of that name
+  does; write `M.transformDirection(v)`.
+- Lights are read once for each animation frame, not for each render. A
+  snapshot drawn right after a light was set would show the old light;
+  `registerPairs` counts such a render as a new frame, and the renders one
+  picture is made of (shadows, the scene pass, a mirror) stay in its frame.
+- There is no clock of the renderer's to lean on for anything both renderers
+  must agree on: water moves by `uWaterTime`, which `WaterLens.update()`
+  advances for both.
+- Solid things are sorted from near to far and by nothing else. Seen from far
+  off, depth can no longer tell a road from the ground it lies on, and the
+  ground showed through it in specks. `registerPairs` gives the node renderer
+  the GLSL renderer's order (`drawOrder`: the order given, then the order the
+  materials were made in, then distance), so what was made last is still the
+  one shown.
+
+| Drawn by nodes | Where the nodes are |
+| --- | --- |
+| Sky dome, clouds, stars, rain and snow on the viewer's ground, rain, the studio's gradient | `gen3d/viewerNodes.js` |
+| Wear, ground variation, relief tracing | beside their GLSL in `weathering.js`, `groundCover.js`, `relief.js` |
+| Water surfaces, falling water, the lens of a camera under water | `gen3d/waterNodes.js`, `WaterLens` in `water.js` |
+| Wind on trees, leaves and grass, and the light through leaves | beside their GLSL in `trees.js`, `foliage.js` |
+| Shade from what stands near, and its exception for water | beside its GLSL in `shade.js` |
+| Every `Points` with a `PointsMaterial` (WebGPU draws a point as one pixel) | `gen3d/pointSprites.js`, as squares that read the points live |
+| `SHADER.fresnel/hologram/nebula/lava/dissolve/forcefield/starfield/caustics/portal/wetSurface`, `SHADER.water`, `MAT.fakeGlow`, `MAT.liquid`, `FLUID.surface`, `FLUID.stream`, `FX.withGlow`, `FX.godRayCone` | `gen3d/engineNodes.js` |
+| The studio's floor mirror | `studio.js` (`reflector()`) |
+| Post-processing | `gen3d/gpuPost.js` |
+
+`gpuPost.js` finishes the frame as one node graph, under the names the viewer
+already has for its composer's passes, so one set of setters moves both
+renderers: the lens under water, occlusion (GTAO, its normals read from depth),
+light in the air (the march of `volumetric.js`, at half size, with the same
+ordered dither), bloom, depth of field, drops on the lens, the underwater look,
+colour fringe, lens flare, grade, grain, tone mapping and SMAA. Steps that are
+off are left out of the graph. The stock node effects are stronger than the
+GLSL ones at the same settings; two measured constants bring them to the same
+frame (`AO_MATCH`, `BLOOM_MATCH`), and occlusion fades out by `AO_REACH`, where
+depth is too coarse to read a surface from.
+
+Measured on fixtures (a worn object, polished metal in the studio, a meadow, a
+town with a road and a pond, a game), the two renderers agree to within 2 of
+255 on the whole frame and 4 of 255 on any eighth of it, at the same frame
+rate. That was measured in Chrome and in the app's own Electron on Apple
+Silicon (Metal); nodes have not been tried on Windows, and Linux has no
+adapter by default, so it draws with GLSL. The node renderer adds about
+0.7 MB (0.23 MB gzipped) to the web player's script, which carries it even
+though it asks for GLSL: the paired materials build their nodes either way.
+Known differences under nodes:
+
+- Bloom is a little wider: the node bloom blurs five levels where the GLSL one
+  averages eight.
+- Haze and occlusion stop at a water surface, where GLSL reads the depth of
+  what lies under it; open sea looks clearer near the camera, and the view from
+  under water is a little darker towards the surface.
+- A crevice in varied ground is shaded grey instead of sky blue.
+- There is no foam line where water meets glass.
+- Finely cut leaves (palms most) cast a fainter shadow: the node shadow pass
+  reads a caster's map about one level sharper.
+- A `Points` with a shader of its own, an index or a draw range that does not
+  start at zero is still drawn as single pixels.
+
+Tests: `node --test test/gpu-backend.test.mjs` holds the choice of renderer,
+the pairing of patches and the key of each material. With the UI server up,
+`BONZAI_UI_URL=... node --test --test-concurrency=1
+test/gpu-rendering.browser.test.mjs` draws an object, the studio and a level on
+both renderers in a real browser and compares the frames (a town with water
+and trees among them), sends a scene with its own GLSL to the GLSL renderer,
+takes a picture right after a light changes, and changes renderer back and
+forth; it skips, with a note, on a machine without a WebGPU adapter. Every
+other browser test mounts the viewer as the app does, so on a machine with an
+adapter it runs on nodes.
 
 ### Level atmosphere
 
@@ -428,7 +602,7 @@ A level is lit and read differently from an object. When a level loads, the view
 replaces the object lookdev rig (fills, rim, bounce) with one sun, sky light and
 distance haze, taken from `root.userData.atmosphere`:
 
-- A mood ID (`clear`, `forest`, `desert`, `snow`, `misty`, `alien`, `dungeon`,
+- A mood ID (`clear`, `forest`, `desert`, `snow`, `coast`, `misty`, `alien`, `dungeon`,
   `station`, `temple`, `cave`) or an object: `{preset, haze, air, sun, ambient,
   clouds, exposure, interior, sky:[zenith, middle, horizon], hazeColor, color}`. Unknown IDs
   and out-of-range numbers fall back to a sunlit exterior; nothing throws.
@@ -457,6 +631,125 @@ distance haze, taken from `root.userData.atmosphere`:
 `gen3d/atmosphere.js` is plain data and arithmetic with no Three.js, so the mood
 survives cloning, saved projects and GLB export. The level contract lists the moods
 for model-written levels. Opening an object afterwards restores the studio rig.
+
+### Shade from what stands near
+
+Sky light used to reach every part of a scene alike: under a roof as on it, in
+the gap between two houses as on the open green. Nothing sat in the place it
+stood on. Once a scene is built the viewer measures how much open sky each
+place can see (`gen3d/shade.js`, objects, levels and games) and dims sky
+light, ambient light and the environment's reflections by that where they are
+drawn. Part of what is taken away is given back as light bounced off the
+ground, in the ground's colour, so shade keeps a tone instead of going grey.
+The lighting model is that of `enhance-shader-lighting` (0beqz, MIT), which
+needs an authored light map and an older three.js; here the occlusion is
+measured, and the shading is written as GLSL and as nodes.
+
+- **Measuring.** Solid surfaces are laid into a grid of 48 × 24 × 48 cells as
+  how much of each cell they close along each axis. From every cell the sky is
+  looked for in 32 directions, and a mean and a direction are kept: four
+  numbers a cell in one 3D texture that every material reads, one cell out
+  along its normal. A measure takes between a tenth and a fifth of a second.
+  It runs when the scene is built and a quarter of a second after something
+  in it is moved by hand (`shadeChanged()`).
+- **What counts.** An object is measured whole, with the viewer's floor under
+  it, and the floor takes the shade too. In a level an occluder counts out to
+  14 cells, so a ridge across the map takes no light from this side of it. A
+  crown of leaves lets 45% through. What a game moves about takes the shade
+  and casts none.
+- **Strength.** 0.85 under an open sky, 0.4 in an interior mood, where the
+  room's own probe already holds its light (`_shadeLight`).
+- **Off** on Low quality, in a drawn-style scene (`asAuthored`), and where a
+  scene sets `root.userData.shade = false`.
+
+**Water takes no shade, and neither does what is seen through it.** Water is
+lit by shaders of its own, bed and all, so shade laid on a bed would darken
+the water twice. The measured shade is left as it is, and a second grid of the
+same size says where water is (`waterCells`, `uShadeWet`): each water surface
+is filled downwards to whatever floor it stands on, never through that floor,
+and sideways only under its own footprint and not through walls. A surface is
+then let off the shade by which way it faces: one that faces up, where water
+stands in its cell or the next one beside it; one that faces down (a hull),
+where water stands in its cell or just under it; a wall, where water stands a
+cell and a half before it at its own height. So the bed and the inside of a basin look as they did,
+and the floor the basin stands on and the outside of its wall are shaded like
+anything else. Limits, all from the size of a cell (about 3 m in a 150 m
+level): a bank within a cell of the water keeps its light, a dry wall that
+faces water closer than a cell and a half is taken to be wet at the water's
+height, and water narrower than a cell is filled straight down only.
+
+Tests: `node --test test/shade.test.mjs`; in a browser,
+`test/gpu-rendering.browser.test.mjs` draws a room and a basin of water with
+the shade on and off on both renderers.
+
+### Stones, prisms and solid glass
+
+Glass bends blue light a little more than red: the spectrum from a prism, the
+fire in a cut stone. three.js draws it for a `MeshPhysicalMaterial` that lets
+light through (`transmission`), has depth for it to cross (`thickness`) and is
+told how far its colours part (`dispersion`). Scenes seldom set all three: a
+ruby is given a colour and an index, and is drawn as red glass with no depth,
+where nothing bends. `finishOptics(root)` (`gen3d/optics.js`, every kind)
+reads a built scene once more:
+
+- It concerns materials with `transmission` of at least 0.5, an index of at
+  least 1.4 and full opacity. Water and every other liquid is left exactly as
+  it was made (`isFluid`: the engine's fluid flags, or a name such as water,
+  potion, wine).
+- A stone is a `MAT` gem preset, a faceted solid (an octahedron, icosahedron,
+  dodecahedron or tetrahedron with no subdivision) or a name that says so (gem,
+  diamond, crystal, prism and the like). With no thickness it is given half
+  its smallest side.
+- Dispersion comes from the Abbe number of what the material is (`ABBE`, by
+  name or by index). A stone is drawn with three times one crossing's worth,
+  up to 1.5, since light crosses a real stone many times. Plain glass keeps
+  the true figure, and only where it is thick (a quarter of its smallest side
+  or more): a block shows a fringe at its edge, a pane or a bottle nothing.
+  The effect is slight by nature: look for it at edges against a bright and
+  dark background.
+- A dispersing material stops being blended (`transparent = false`). It
+  needs no blending, and the node renderer of three r182 draws coloured
+  outlines on one that is.
+- What a scene set for itself is kept, and what the pass set is worked out
+  again on the next run, since a preset is shared between scenes whose stones
+  differ in size. `material.userData.optics = false` or
+  `root.userData.optics = false` turns it off; a drawn-style scene is not
+  touched.
+
+Tests: `node --test test/optics.test.mjs`; the browser suite above draws cut
+stones, a prism and a flask on both renderers.
+
+### Worlds of blocks
+
+A thousand boxes are a thousand draw calls and twelve thousand triangles,
+nearly all of them faces pressed against another block. Games made of blocks
+keep the cells and draw, for each run of like faces in a plane, one rectangle
+(greedy meshing), a chunk at a time (`gen3d/voxels.js`).
+
+- **`H.voxels({size, palette})`** is such a world, for objects, levels and
+  games: `fill(from, to, kind)`, `set(x, y, z, kind)` (0 clears), `get`,
+  `heightAt(x, z)` and `object` to add to the scene. A kind is a whole number
+  from 1 with a colour or a material of its own. It is drawn when the scene's
+  code has run, and a block changed later remakes its own chunk of 16 cells
+  cubed and no other. The generation contract teaches it for a brief that
+  asks for voxels or a world of blocks (`BLOCK_SUBJECTS`).
+- **Boxes stacked by hand** are merged for the scene that did not ask: in a
+  drawn-style level that is not a game, at least 96 boxes of one size on one
+  grid under one parent, most of them touching, with plain opaque materials
+  that no shader of the scene's own is patched into, are drawn as their shell
+  (`mergeBlocks`). The 488-box keep of the
+  browser test becomes one mesh and looks the same. The boxes stay in the
+  graph, hidden (`userData.retired = 'block'`), because a script may hold any
+  of them: the viewer checks every twentieth frame, and the first block found
+  moved, turned, recoloured, shown or taken away puts its whole build back as
+  boxes (`watchBlocks`). A box whose `userData` names a use (door, pick,
+  enemy, physics and the like) keeps its own mesh. `root.userData.mergeBlocks
+  = false` turns it off.
+- Games are left alone: their rules reach blocks in ways the watch cannot
+  see. A game that wants many blocks uses `H.voxels`.
+
+Tests: `node --test test/voxels.test.mjs`; the browser suite above merges a
+keep, compares it with the boxes drawn apiece, and moves one.
 
 ### The object studio
 
@@ -495,8 +788,12 @@ parts start at different places in the photograph. Which way a scan runs is read
 from the image when it loads and kept as `material.userData.grain`. A repeat or
 coordinates the model chose itself, spheres, lathes and custom geometry are left
 alone; an object smaller than a tile still shows most of one. The coordinates are
-baked into the geometry and travel with a GLB export. Levels are unaffected: their
-modules are mapped by the metre already.
+baked into the geometry and travel with a GLB export. The same pass runs on levels
+and games, whose sizes are real metres already. A primitive whose coordinates
+already leave the unit square was laid out by its builder (terrain mapped by the
+metre, for example) and is left as it is. A material may ask for its own tile with
+`material.userData.span` (metres); open ground uses it to lie in wider tiles than a
+prop, so its repeat does not show as a grid from above.
 
 Limits: the mirror image is uniformly soft and does not sharpen where the object
 touches the floor. Metering runs once, from the opening camera angle. Round
@@ -548,19 +845,509 @@ contract and `src/skills/threejs/recipes/water.md` say so.
 Limits: water is not clipped out of an open hull that sits below the waterline, so
 a low boat shows water inside it. The submerged view switches on by camera height
 and has no split waterline. Ambient occlusion, depth of field and level air run
-before the water and treat it as absent. Instant worlds (`H.world`) have no water
-yet. In headless Chrome on an Apple M1 Max at 1280×760, High tier, the cove fixture
+before the water and treat it as absent. Of the instant worlds (`H.world`) only
+the island has water. In headless Chrome on an Apple M1 Max at 1280×760, High tier, the cove fixture
 stays at the 60 FPS frame cap with the water on, which shows no shortfall but not
 how much headroom is left; nothing slower has been measured.
 
-Tests: `node --test test/water.test.mjs`; with the preview running,
-`test/generation-rendering.browser.test.mjs` checks fountain water in real WebGL.
+Open water runs to the horizon. `carryToHorizon(water)` adds a ring of a few large
+still panels around a plane or a disc of water, out to 3 km, sharing its material;
+the waves of the near sheet die away over the outer 14 % so the join does not show.
+Both are marked `excludeFromBBox`, so the camera and the sun's shadow map still fit
+the land. The viewer does this (`openSeas`) for any water surface that the rest of a
+level or a game stands inside, so a model only lays a sheet somewhat wider than its
+land. Only a rectangle or a disc can be carried on, so water laid over anything else
+(a block, a polygon, a slab cut into segments, which `FLUID.oceanWater` accepts as
+readily as a plane) is first laid again as the rectangle or disc over all it covered
+(`relayWater`); a lake keeps the outline it was drawn with. Far from the camera each wave fades as it nears the size of a pixel and its
+lost detail widens the sun's glint, and trains of waves swell and die away in
+patches, so a sea seen from above settles into a sheen instead of stripes.
+
+What counts as a sea, and what is done to it (`openSeas`, `settlePonds` in
+`gen3d/sceneUpgrade.js`):
+
+- Land is what stands above the water level. A sheet is a sea when it lies around
+  all of that land and nothing reaches out from under it by more than a tenth of its
+  width. A pond on a plateau, a pool on a roof and surf along a beach all have
+  ground reaching out from under them and stay where they end. Only a floor named
+  as the sea's own (`seabed`, `sea_floor`, `ocean_bottom`) may be wider than the
+  sheet.
+- Land is measured where it is dry, not by its box (`standsOut`): a terrain mesh
+  that dips under the water at its edges is an island in it, though its corners
+  reach as far as the sheet does.
+- A sea off a coast opens too. A side of the sheet is open when nothing lies beyond
+  it, the sheet spans nine tenths of the world along it and runs a quarter of the
+  way in, and no land stands at it. The sheet is then carried on through every
+  side, behind the land as well, unless ground lower than the water lies beyond a
+  side: there only the open sides run on (`carryToHorizon(water, reach, {sides})`).
+  A coast is therefore shown as land with the sea around it, not as a mainland.
+- A sheet must cover its own box to be a sea (`sheetCover`, at least 45 %). A river
+  that winds across a level as a ribbon or a tube has a box as wide as the level
+  and covers a sliver of it: it is carried nowhere and drowns none of the ground.
+- A model often lays a broad flat floor a few centimetres under the sea. Every wave
+  breaks through such a floor, and it showed as a pale square with an edge in the
+  middle of nowhere. A flat-topped floor within reach of the swell and the foam
+  (`waterSwell` × 1.5 plus twice the foam width) is retired
+  (`userData.retired = 'seabed'`); a floor deeper than that is kept and seen
+  through the water.
+- A bare sheet has no shore to shade. `supposeBed(water, {shelf, shapes})` gives it
+  one: sand falls away from the footprint of whatever stands in the water (up to
+  four discs or turned rectangles, measured at the waterline in the sheet's own
+  coordinates) and is lost with depth, so an island has turquoise shallows and deep
+  water beyond. Boats, piers, bridges and posts are not shores. The shelf takes the
+  colour of the retired floor when that was sand.
+- Towards the rim of the moving sheet the see-through bed and the shore foam fade
+  out (`vWaterStill`), so nothing under the sheet ends in a line where the still far
+  water begins. A wave's back never mirrors below the horizon, which used to draw
+  the ground of the sky picture as brown streaks at a low camera.
+- A sheet laid on the ground like a rug (most of nine probes under it hit something
+  within a few centimetres) is a pond: `supposeBed(water, {basin})` takes it to be
+  dug, deep in the middle and shallow at the banks of a disc or a rectangle, and
+  calms its waves. Water with real depth under it is left alone.
+- In Orbit the camera is kept above an open sea (its level plus its swell plus
+  0.4 m). Explore walks on the ground and wades no deeper than a metre; games
+  move freely and can go under.
+
+The engine's own island (`H.world`) already has its bed and shore and is untouched.
+
+Which side of the surface is being looked at is decided by whether the camera is
+above or below it, not by which way the sheet's triangles are wound. Generated
+scenes turn their planes either way up; winding once decided the look, and a sheet
+laid face down was drawn as its own underside.
+
+Tests: `node --test test/water.test.mjs test/scene-upgrade.test.mjs`; with the
+preview running, `test/generation-rendering.browser.test.mjs` checks fountain water
+in real WebGL and `test/island-production.browser.test.mjs` the open sea, the shelf,
+the pond and the camera floor.
+
+**Comparing two pictures of water.** Water never holds still, and three things
+move it that a comparison has to hold: the water's clock (`WaterPass.time`
+under GLSL, `WaterLens.time` under nodes), falling water's own clock
+(`performance.now()`), and the viewer's slow turn of an object, which eases to
+a stop after it is switched off. One more is the graphics driver's: the first
+time a page compiles the water's shader, the sines its ripples are made of can
+round differently from every later compile of the same source (seen on
+Apple's Metal), and the ripples fall elsewhere. Draw the scene once before
+the two pictures that are compared, as the basin test in
+`test/gpu-rendering.browser.test.mjs` does.
+
+### Trees, water and ground in every kind of scene
+
+The water, the grown trees and the photographed surfaces were first reachable only
+through helpers, and a model asked for an island does not call them: it lays a flat
+blue sheet and stands green balls on brown sticks. Three things now bring the
+engine's work to objects, levels and games alike (28 November 2026).
+
+**Helpers a model can call** (`gen3d/vegetation.js`):
+
+- `H.trees(kind, placements, {height, color, snowy, seed, focus})` returns one group
+  of grown trees. `kind` is `'broadleaf'`, `'pine'` or `'palm'` (other names fall to
+  the nearest; unknown ones to broadleaf). `placements` are `[x, groundY, z]`,
+  `[x, groundY, z, scale]` or `{x, y, z, height, scale, rotation, color}`.
+- `H.tree(kind, {height})` returns one tree at the origin of its group.
+
+- `H.rocks(placements, {size, color, kind, seed})` returns one group of boulders and
+  `H.rock({size, color, seed, kind})` one boulder standing on its origin
+  (`gen3d/rocks.js`). `size` is metres across or `[width, height, depth]`;
+  placements are `[x, groundY, z, size]` or `{x, y, z, size, rotation, color}`.
+
+All of these return at once, with no `await`: the bark's photograph is filled in when it
+loads, and the viewer waits for it before the first frame. A tree is exactly the
+height asked for at every detail level. Any number of trees is drawn as a handful
+of instanced meshes: the 40 nearest `focus` (the level's entry, or the middle of the
+stand) in full, the next 140 thinned, the rest as far trees. Leaf colours are
+brought into the range of real foliage; blossom and autumn hues keep their hue.
+
+**Stand-ins made into the real thing** (`gen3d/sceneUpgrade.js`), run by the viewer
+on every build after inspection:
+
+| Found | Becomes | Recognised by |
+| --- | --- | --- |
+| A level sheet, slab or block that stands for water | `waterSurface` over its top, in the hue it was painted | A name (`water`, `sea`, `lake`, `pond`, ...); or, outdoors in a level or game, blue and glossy or see-through across a fifth of the scene; or the blue sheet or block the whole scene stands in. See "What counts as water" below |
+| A stick with balls or cones on it | A grown tree of the same height on the same spot | A matte, leaf-coloured sphere, icosahedron or cone resting on an upright wood-coloured cylinder or box; cones or a name choose the kind |
+| Broad, low, matte, untextured ground in one colour | The bundled scan for grass, sand, earth or snow, tinted towards the painted colour | Its name, or its colour as written in the source (sRGB): green and pale yellow anywhere outdoors; brown and white only as the ground a whole level stands on or where it is named land (`island`, `terrain`, `hill`, ...), since they are as often timber and paving. What lies wholly under a water sheet is its bed, not the foot of the level |
+| A box or a faceted ball that stands for a rock | A boulder filling the same box, on the same mesh, in photographed stone | Named `rock`, `boulder`, `stone`, ... (or unnamed inside a group that is), plain, not a slab, and not something a mason shaped (`stone_wall`, `step`, `pillar`, `gem`, ...) |
+| Natural ground or water drawn as a rectangle | The same ground or water with a coast or a bank that wanders: corners gone, never straight for long | Ground that `findPlainGround` takes for grass, sand, earth or snow and that is an untouched box or plane; a pond, lake or river sheet lying on ground. See "Natural outlines" below |
+| A thin strip lying on the ground, in a level or a game | A ribbon worn into the ground: dirt, sand or paving by its colour, soft wandering edges, stones along its sides | Named `path`, `trail`, `track`, `lane`, `walkway`, ...; 0.4 to 8 m wide and at least half as long again. With no name at all: the colour of earth or sand and three times as long as wide, or grey and four times, lying on upgraded ground from end to end and not over a pond or a river. A `road` or `street` is built, not worn (next row) |
+| A thin strip named for a road or a pavement, in a level or a game | A cambered asphalt carriageway with a skirt down to the ground and a lane line; a pavement keeps its slab and gains a granite kerb on the side facing the road | `road`, `street`, `avenue`, `highway`, `lane`, ... 3 to 40 m wide; `pavement`, `sidewalk`, `footpath`, `trottoir`, ... 0.8 to 8 m wide; no thicker than 0.6 m. See "Roads" below |
+| A slab of natural ground | Land: relief, hollows, banks or rock faces, with what stands on it carried along | Any flat-topped ground given grass, forest floor, earth, sand, snow or rock (`userData.groundFrom`). See "Land" below |
+| A plain block that stands for a cliff, a plateau or a mountain | Rock ground, which is then made into land with rock faces | Named `cliff`, `crag`, `mesa`, `canyon`, `mountain`, `falaise`, ...; or `rock`, `ridge`, `plateau`, `hill`, `terrace`, ... when it is not grass or sand coloured; at least 3 m wide and 0.5 m high (`upgradeLandforms`) |
+
+What counts as water (`findWaterSheets`):
+
+- It is level, and no deeper than a third of its width. A sea is often modelled as
+  a block of water metres deep: its top is the surface and the block is retired,
+  walls and all. A tank as tall as it is wide is a volume to look into and is kept.
+- What the sheet itself is called decides before what it was put in. `water` kept
+  in a group called `terrain`, `ground`, `land` or `base` is still water; those
+  names say where a thing lies. A group named for a thing (`solar_panel_array`,
+  `table`) still says what its parts are.
+- A material's name counts without the word for material: `waterMat` is water, not
+  a mat.
+- A name that is a place and can be seen through (`water_base`) is the water. A
+  floor is a floor (`ocean_floor`), see-through or not.
+- Named water may be sea green or indigo, not only blue. Unnamed water is judged by
+  its colour, its gloss and where it lies: how far up the rest of the scene its top
+  is (its own depth does not count against it), or that most of the rest of the
+  scene stands out of it.
+- The names cover the kinds of body and the words models use for them in English,
+  French, Spanish, Italian and German (`brook`, `bay`, `fjord`, `estuary`,
+  `ruisseau`, `lago`, `fluss`, ...). Standing water in a marsh (`swamp`, `bog`,
+  `marais`) may be olive or brown and is drawn calm and murky.
+- A name that is as often a building as the water in it (`pool`, `harbour`,
+  `reservoir`, `puddle`, `piscine`) counts only on a thin or see-through sheet that
+  carries the name itself, never through the group it is in: the walls of a
+  harbour are not water.
+- With no name at all, a thin, vividly blue, matte sheet lying on the ground is a
+  pond when it is round and a river when it is four times as long as wide and runs
+  half the length of the scene. An unnamed blue rectangle on the ground is left
+  alone: it is as often a court, a mat or a tarpaulin.
+- When the brief is about open water (`aboutOpenWater`: sea, island, beach, lake,
+  harbour, boat, ...), a dark or dull sheet under the scene is its sea. Under any
+  other brief the same sheet is a floor.
+- A mesh with several materials is judged by the one on its top face.
+- What shares a name or a colour with water and is not water stays as it was made:
+  an island, a beach, a basin, a pool's coping, a swimming lane, a blue awning, a
+  trampoline, a billiard table, an ice rink, lava.
+
+Water that is not one level sheet:
+
+- A sea laid as tiles (a grid of planes, four strips around an island) is one
+  sea. Level rectangles of the same water (one level, one colour, touching edge
+  to edge or corner to corner) are laid again as the one rectangle over all of
+  them (`joinWater`), where that floods nothing: whatever the tiles left
+  uncovered has to be land that stands out of the water. The joined sheet lies
+  around its land and opens to the horizon like any other sea.
+- A river laid as one tilted sheet runs down its slope (`lieOf`, tilted by more
+  than about 2.5 degrees). It keeps the sheet it was drawn as, is lit as lying on
+  the hillside, carries its ripples and foam the way it goes (`flow`), runs
+  faster and whiter the steeper it lies (`rapids`), is as rough as it is wide and
+  has the depth of a stream. It has to be named for water, or be a long blue
+  strip lying on the ground across half the level; it is never opened as a sea,
+  its banks are not redrawn, and nobody is taken to be under water inside its
+  box.
+- An upright or steep sheet named for falling water (`waterfall`, `falls`,
+  `cascade`, `weir`, `chute`, ...) falls (`fallingWater`): clear over the lip,
+  breaking into white strands that quicken on the way down, frayed at its sides
+  and all spray at its foot. Level water under its foot is white along the whole
+  line it lands on (`churnWater`, `uWaterChurnLine`), further out the further it
+  fell; a thin thread from a height does not whiten a lake.
+
+Light gathered on the bed plays only over what faces up, so a quay wall or a cliff
+under water is not striped down its length.
+
+What is still shown as it was written: an upright blue sheet with no name for a
+fall (it is as often glass), tiles kept under a turned group, a river's course,
+and water lying on terrain of the model's own making or in a basin, whose outline
+is wherever the ground rises through it. The contract still asks for level
+reaches joined by `FLUID.stream`.
+
+The stand-ins are hidden, not removed (`visible = false`, no layers,
+`userData.retired`), so the scene's own animation and gameplay still find what they
+refer to and saved source is never rewritten. Nothing is upgraded when the brief
+asks for a drawn style (low-poly, voxel, toon, flat-shaded and the like), or on any
+part marked `userData.asAuthored = true`; a level or a game in a drawn style also
+keeps its hard edges and unworn faces. The brief decides (`keepsAuthoredScene`), not
+what the model called its own work: a title of "Low-poly island park" under a brief
+that said "an island" holds nothing back, because models reach for those words
+unasked. The workspace hands the viewer the brief of the scene it shows
+(`describeScene`) before the first draft is drawn and when a saved item is reopened.
+Only a viewer that is given code and no brief at all (the mint preview, for one)
+goes by the scene's title and description.
+
+**Natural outlines** (`gen3d/naturalOutline.js`). A model asked for an island
+reaches for a box and for a pond lays a square sheet, and land with four right
+angles in a square of sea reads as a tile. `shapeNatural` runs after the water and
+the trees are recognised and before the sea is opened, in objects, levels and
+games, and redraws every natural rectangle:
+
+- The outline is a rounded rectangle walked along its perimeter and pushed in and
+  out by seeded noise, so the same source always gives the same coast. A slab is
+  rebuilt as its top, a sloped bank and an underside; a hilly sheet has its
+  vertices drawn in; a thin lawn or a pond lying on other ground is clamped to what
+  carries it. A sheet three times as long as wide is a river: its banks wander and
+  its two ends stay where they were.
+- Nothing is left standing in the air or the water. The outline is held out under
+  whatever touches the rectangle at its level: buildings, trees, the level's entry,
+  exit and spawn, and water that lies on it or stops against it. Something in a
+  corner keeps that corner as a spit.
+- Only what nature made is redrawn. A side that another thing lies against stays
+  straight (a kerbed lawn, two terrain tiles that share an edge), and built ground
+  and built water keep their shape: a pool, a canal, a court, a pitch, paving.
+- A sea laid under land stops against the new coast and still opens to the horizon.
+  The supposed sand shelf follows the new outline (`geometry.userData.shore`),
+  scans stay mapped by the metre (`userData.shaped`) and scattered grass and stones
+  keep to the land (`userData.outline`, `onShapedGround`).
+- A square is kept when the brief asks for one (`asksForSquare`: "a square
+  island", "a rectangular pond", "une île carrée", and built or tiled grounds such
+  as a chessboard, a voxel world or a football pitch; "a market square" is a place,
+  not a shape), in a drawn style, and on anything marked `userData.asAuthored`.
+  `WORLD_SURFACES` tells models the same rule, so new source arrives with outlines
+  of its own.
+
+Not redrawn: land of any other construction (extruded, merged or sculpted meshes
+are taken to have the outline their author meant), and a river's course, which
+stays as straight as it was laid between banks that wander.
+
+**Rebuilding a stored result.** A history entry is code, and what it looks like is
+the engine's doing, so its picture goes stale when the engine changes. `Rebuild` on
+a history card builds the entry again with the engine as it is, shows it, and
+replaces the entry's preview and saved views (`updateObjectPreview` in
+`stores/inferenceStore.js`) and the thumbnail of any project level or object made
+from it. The prompt, code, provenance and any token are untouched, no model is
+asked, and no entry is added. A result that no longer builds says why and keeps
+its picture. `Retry` is the action that asks the model again from the same prompt:
+the new result takes the place of the entry it was asked from
+(`replaceObjectInference`), at the same position in the history, and a project
+level made from that entry and not edited since is replaced with it. A tokenized
+entry is a record of what was minted, so it is kept and the new result is added
+beside it; a retry that fails leaves the entry as it was.
+The actions of a 3D history card wrap onto further lines, so none is left behind a
+sideways scroll.
+
+**Rocks** (`rockGeometry`). A boulder starts between a ball and a block, is cut by
+seven planes that leave it flat faces, is swollen and pitted by noise, stands on a
+flattened base and is scaled to exactly the box asked for. Each face is mapped from
+the side it mostly looks to at real size (`ROCK_SPAN`, 2 m a tile), so stone is the
+size of stone on a pebble and on a crag. The scan follows the painted colour and
+what grows around it (mossy among trees and grass, bare by the sea, sandstone for
+warm tones) and is tinted and levelled to the brightness that was painted.
+
+**Ground that is walked on** (`gen3d/groundCover.js`, levels and games). Scanned
+ground gets slow changes of tone across metres and is laid over itself at another
+scale so its repeat does not show from above (`varyGround`). Flat-topped ground is
+scattered with instanced grass tufts and pebbles suited to its kind, kept off
+whatever stands on it and off the entry (`scatterCover`). Paths become ribbons
+with five vertices across whose rims fade into the ground (`layPaths`). Tufts,
+stones and paths lie on the land as it was shaped, on its knolls and down in its
+hollows, and a lawn laid down a hillside grows its grass on the hillside. Where
+ground or a rock face carries an occlusion map, what is shut in takes the colour
+of the sky and not only less light (`varyGround`, after the idea of
+`enhance-shader-lighting`, which does not support this version of three.js).
+
+**Land** (`gen3d/terrain.js`, `shapeTerrain`, every kind). Ground arrives as
+slabs: a box for the meadow, a taller box for the plateau, a disc for the island.
+Photographed grass on a slab is still a table top. Every flat-topped slab of
+natural ground (`LAND`: grass, forest, earth, sand, snow, rock) is meshed again
+in place as land:
+
+- One height field for the whole scene (`landHeight`): two layers of broad roll,
+  knolls, fine roughness and hollows, seeded, so the same source gives the same
+  land. Its size follows the scene (`landRise`: 3 % of its extent, 0.2 to 4.2 m).
+  Slabs that share an edge share the field and meet without a step.
+- What is built stays level. The footprint of anything standing on the ground is
+  kept flat (`keepField`) and the land eases away from it over a few metres; so
+  is the level's entry. Small things (a foot of at most `RIDES`, 4 m: trees, wells,
+  fences, crates, lamps) ride the land instead: each is moved with the ground
+  under it, whole group and all, and stands on a level pad. Instanced grass, trees
+  and stones are moved instance by instance.
+- The side of a slab is a bank of the same turf when it is low and a rock face
+  when it is high (`CLIFF_FROM`, 3.5 m; rock ground from 0.8 m). A face is a
+  child mesh `<name>_cliff` in photographed stone with beds, joints, ledges,
+  buttresses and a foot that runs out, darker in its strata and stains, over a rim
+  that is cut into by bays and gullies (never under what stands near the edge),
+  with fallen rock on the ground below it (`cliff_scree`, instanced, at most 500).
+- Land that meets water goes down to it: within 3.2 m of a shore the ground dips
+  under the surface, and inland it never sinks below the water around it.
+- Tended ground is calm: a slab named `lawn`, `pitch`, `court`, `yard`, `garden`,
+  `plaza` and the like keeps an eighth of the relief, and a brief about a
+  stadium, a court, a golf course, a runway or a chessboard calms the whole scene
+  (`landCalm`). A path lane is trodden a few centimetres into the land and no
+  hollow opens in it.
+- `terrainOf(node)` gives one slab's land, `{kind, level(x, z), height(x, z)}`,
+  and `terrainUnder(root)` a sampler over all of them with `rise(x, z)`: how far
+  the land now stands above the level top that was drawn there.
+
+On a single object the relief is scaled to the piece (a diorama keeps a few
+centimetres of it). The engine's own island (`H.world`) has its own height field
+and is untouched, as is ground in a drawn style or marked `asAuthored`, a square
+that was asked for (it keeps its corners and still gets relief), and ground of
+any other construction.
+
+**Roads** (`gen3d/roads.js`, `layRoads`, levels and games). A road is built, not
+worn, so it is not a path ribbon. A strip named for a road becomes a carriageway
+in photographed asphalt at real size: cambered to its crown (`camberOf`, 1.4 %,
+at most 9 cm), with a skirt down to the ground so it never floats over relief,
+level where two roads cross, and a dashed lane line down any road at least 5.5 m
+wide and 14 m long that has no lines drawn on it. A strip named for a pavement
+keeps its slab and gains a granite kerbstone along each side that faces a road.
+A road over open ground has edges that wander a little; one between pavements
+keeps its line.
+
+On a single object the rules are strict: only water that is named, only trees that
+are named or come in twos, only a part that is itself called a rock, nothing
+scattered and no path laid, and ground only where it is named or the object has
+already shown itself to be a small landscape by holding trees or water; its ground
+is then laid a few tiles across the piece instead of in real metres. Left as made
+in every kind: a decorated tree (anything inside its crown), lamps, gems, glass,
+instanced trees that cannot all be matched, a blue floor indoors, anything named for
+something else (`solar_panel`, `dock`, `floor`).
+
+**The same finish at level scale.** Bevels, real-size scans and wear used to stop
+at objects. In a level or a game a box now gets a chamfer of at most 3.5 cm within
+a 120,000-triangle budget, scans are fitted on up to 2,500 parts, and wear is sized
+as described above.
+
+**The contract.** Levels and games always carry `WORLD_SURFACES` (trees through
+`H.trees`, rocks through `H.rocks`, open water through `FLUID.oceanWater`,
+photographed ground, water that is level and named for what it is, and no natural
+outline that is a perfect square or rectangle unless the brief asks for one); briefs that mention trees, forests, islands, beaches, seas,
+ponds, moats, rocks, cliffs, mountains and their French equivalents get the tree,
+rock and water techniques in any mode (a stone wall or bridge does not ask for
+boulders); the repair prompt and
+`src/skills/threejs/recipes/organic.md` say the same.
+
+Limits: recognition is by shape, colour and name, so it can miss (palms are only
+known by name; a tree drawn from boxes is not seen) and can take an unnamed glossy
+blue floor outdoors for water. There is no lawn scan in the bundled library:
+grass uses `leafy_grass` tinted green, which reads as rough turf, not a mown lawn.
+Land is made of flat-topped slabs only: a heightfield terrain of the model's own
+keeps its shape, its scan and its tone but gets no tufts, a cone or a pyramid
+named for a mountain stays a cone, and a rock slab tilted by more than about
+40 degrees is left as made. A bank stays upright where a slab ends on its drawn
+boundary away from water, pavements keep their drawn height, and fallen rock
+under a cliff is not solid in a game. An unnamed strip is taken for a path only
+on natural ground, so one laid over a paved square stays a box. A supposed sea shelf follows up to four footprints and
+knows nothing of an irregular coast. The viewer's Objects counter includes every
+scattered instance. How an upgraded scene exports to GLB was not checked. None of
+this was measured with a live model generation; it was verified on fixtures written
+the way models write.
+
+Tests: `node --test test/vegetation.test.mjs test/scene-upgrade.test.mjs
+test/natural-outline.test.mjs test/rocks.test.mjs test/ground-cover.test.mjs
+test/terrain.test.mjs test/roads.test.mjs test/painted-surfaces.test.mjs`; with
+the preview running,
+`test/terrain.browser.test.mjs` builds a town with a meadow, a cliff, a road and a
+pavement as a level, walks a game's player across the relief with its feet on the
+land, checks a diorama's scaled relief and that a low-poly brief changes nothing;
+`test/scene-upgrade.browser.test.mjs` and
+`test/island-production.browser.test.mjs` build model-style islands as a level, a
+game and an object in real WebGL, and again under a low-poly brief, and show a box
+island with a square pond as natural land and water unless a square was asked for;
+`test/history-rebuild.browser.test.mjs` rebuilds a stored island whose model called
+it low-poly and kept a block of sea in a `terrain` group, checks its card shows the
+open sea, and checks that a retry replaces the entry it was asked from; plus the
+level-scale cases in `test/render-quality.test.mjs`, `test/texel-density.test.mjs`,
+`test/weathering.test.mjs` and the contract cases in
+`test/generation-contract.test.mjs`.
+
+### Built things in levels: set pieces, joinery and painted surfaces
+
+A level is written in one pass, so what stands in it was sketched: a house as a
+box with dark rectangles, a cart as a board on discs, a sign as a brown plank. A
+single object has the whole budget to itself and comes out far more finished.
+Four things close that gap for levels and games, and three of them reach single
+objects too (28 November 2026).
+
+**Set pieces** (`gen3d/setPieces.js`, levels and games). After the level passes
+its review the workspace picks what stands in it and has each thing generated on
+its own with the single-object contract, then stands it where the sketch stood.
+
+- `findSetPieces(root)` takes named groups and unnamed groups that read as a
+  building (addressed by their place in the graph, `#2/0`). Ground, routes,
+  pickups, players, lights and parts of a thing are not candidates.
+- `planSetPieces(candidates, {entry, plan, limit})` groups things of one name into
+  one design (`market_stall_1`, `market_stall_2`) and keeps the `SET_PIECE_LIMIT`
+  (4) largest and nearest the entry: one generation each.
+- `setPieceBrief(piece, {brief, palette})` gives the level's brief, the real size
+  of the sketch and the scans the level is built from, so the piece belongs.
+- `standIn(target, made)` fits the piece to the sketch's footprint and floor,
+  hangs it beneath the sketch and switches the sketch's own meshes off. Code that
+  moves or finds the sketch by name still works.
+- Pieces travel with the level source as one trailing statement,
+  `await H.setPieces(root, [{title, targets, seed, build}])`. It is stripped before
+  the source is shown to a model again (`splitSetPieces`, `rejoinSetPieces`) and
+  does not change the level's layout seed. A piece that fails is repaired once,
+  then dropped: its sketch stays as it was.
+
+**Joinery** (`gen3d/architecture.js`, every kind). `H.window({width, height,
+shutters, lit})` and `H.door({width, height})` return made joinery: casing, sill,
+glazing bars and reflecting glass; a planked leaf with straps, ring and step,
+standing on its threshold. For code that pastes rectangles instead,
+`dressOpenings` puts a made window or door where each one was (up to
+`OPENING_LIMIT`, 120) and `trimRoofs` closes the edges of thin roof slabs with
+fascia boards. In a level a rectangle is recognised by being dark, glassy or lit
+on the face of a larger solid; on a single object only one named `window` or
+`door` is taken, and a door is boarded at door scale whatever the object's size.
+
+**Photographed surfaces for built parts** (`upgradeSurfaces` in
+`gen3d/sceneUpgrade.js`, every kind). A part painted one plain colour takes the
+scan of what it is built from: plaster, roofing, brick, stone, cobbles, asphalt,
+concrete, timber, cloth. It is recognised by the name of a material anywhere, by
+the name of a thing (`bench`, `canopy`, `wall`) in levels and games only, and for
+timber in a level by a long brown or dark section. The scan leans towards the
+painted colour and keeps its brightness; cloth keeps its dye. Bright red timber
+or blue stone is paint and stays paint. What a part belongs to is only a hint,
+and its colour can overrule it: the thin red sheet over a `market_stall` is its
+awning, not red planks.
+
+**Painting on demand** (`gen3d/generatedAssets.js`, `gen3d/paintedSurfaces.js`,
+`services/sceneAssets.service.js`, every kind). Where no scan says what a surface
+is, the device's turbo image model paints it:
+
+- `await MAT.generated(description, {like, color, span})` returns a material at
+  once (the nearest scan, or a flat colour) and records a request for a seamless
+  2048 px surface.
+- `TEX.picture(description, {aspect})` returns a map at once and records a request
+  for a picture: a sign, poster, painting, banner, rug, label. No painting is
+  smaller than full HD (`paintingSize`): 1920 by 1088 at least, whichever way
+  round, up to the 4096 px the image model takes.
+- A plain flat panel named for a picture (`sign`, `poster`, `rug`, `banner`, `map`
+  and the like) gets a request without the model asking.
+- The largest photographed surfaces of every scene are painted without the model
+  asking (`paintings.surfaces`): the ground, the rock, the road and the widest
+  wall families, three in a level or a game and two on an object, counted
+  within `PAINT_LIMIT`. Each request is a seamless 2048 px surface described by
+  its kind and the colour it was drawn in ("dark green meadow grass ..."), laid
+  over the scan it replaces at the same real size. A rock face and the rock
+  ground above it share one painting. The key is made from that description,
+  so the same ground in another scene is painted once.
+
+After the scene is shown the workspace runs each request through `/image/turbo`
+(8 steps, `auto_download: false`), at most `PAINT_LIMIT` (6) a scene, one at a
+time. The viewer makes a surface tileable (`makeTileable`), reads a normal and a
+roughness map off it (`deriveNormal`, `deriveRoughness`) and lays it at real size
+like a scan. Images are kept in IndexedDB (`bonzai-3d-generated`) under a key made
+from the words asked for, so a scene reopened, rebuilt or refined is painted once.
+A scene never starts a download by itself. While Paint textures is on, the turbo
+image model is a download requirement of the 3D workspace, shown with the language
+model in the same card: `paintingModelStatus` asks `/pipelines/plan` for
+`image_turbo` with `deep_validate`, and every repository and single file that is
+not complete, the GGUF among them, is listed (`missingFromPlan`). The user's one
+download fetches the language models and then the image model
+(`fetchPaintingModel`: `/pipelines/prefetch`, progress from `/downloads/status`,
+Cancel through `/downloads/cancel`). Generation waits for it like any other
+requirement; turning Paint textures off removes it. When the media service cannot
+be asked, or images are generated remotely, nothing is claimed missing and a scene
+that cannot be painted keeps the scan or colour it already shows, without a notice.
+
+The workspace has three switches under **Production** (Detail objects, Paint
+textures, Sound), on by default and remembered, and a Skip button while a stage
+runs. Skipping keeps what is finished.
+
+The drawn-style opt-out above applies to all of it: nothing is dressed, surfaced
+or painted for a low-poly, voxel or toon brief, or under `userData.asAuthored`.
+
+Limits: set pieces add one generation each (up to four) after the level itself,
+and painting adds image-model time; neither was run against a live model here.
+The pieces, the paintings and the music in the tests are hand-written stand-ins
+fed through the same code paths. Cone and prism roofs are not trimmed. A piece
+is fitted to its sketch by scale alone, so a sketch with very different
+proportions gives a piece smaller than its footprint on one axis.
+
+Tests: `node --test test/set-pieces.test.mjs test/architecture.test.mjs
+test/generated-assets.test.mjs test/scene-assets-service.test.mjs
+test/scene-upgrade.test.mjs`; with the preview
+running, `test/level-production.browser.test.mjs` builds one model-style village
+as a level, a game and an object in real WebGL, stands a separately made cart in
+it, paints its sign, and builds it again under a low-poly brief.
 
 ### Edge softening and helper names
 
-- `softenBoxEdges(root)` runs on object builds (not levels or games). An untouched
-  `BoxGeometry` becomes a rounded box with a bevel sized to the whole object, built
-  at world scale so stretched boxes get an even edge. Bounds, UVs and face groups
+- `softenBoxEdges(root)` runs on every build. An untouched `BoxGeometry` becomes a
+  rounded box, built at world scale so stretched boxes get an even edge. On an
+  object the bevel is sized to the whole object; in a level or a game
+  (`{world: true}`) it is a chamfer of at most 3.5 cm whatever the size of the map. Bounds, UVs and face groups
   are kept. Boxes that were reshaped, subdivided or are paper-thin are skipped, as
   is anything with `userData.sharp = true` (on a mesh or on the root). GLB export
   rebuilds through the same path, so the exported asset matches the preview.
@@ -659,9 +1446,42 @@ The runtime currently provides:
 - companion-controlled objective navigation and combat
 - gravity, jumping (`Space`) and a fall-out-of-world event when the player sets `jump`
 - ground from `session.ground(height | (x, z) => height, levelId)` and standing on solids
+- land under the declared ground: after the viewer shapes the scene's ground it
+  calls `session.terrain(terrainUnder(root))`, so the floor is the declared level
+  plus what the land rose there, actors with no declared ground follow the land
+  as they travel, spawn points are taken again, and a solid that is land is stood
+  on at its real height (`solid.surface`) and walked up instead of into
 - actor options `pickup`, `heal`, `contactDamage` and `behavior` (`chase`, `patrol`),
   which move through the same collision as the player
 - repeating triggers (`cooldown`) and `R` to replay a finished run
+
+### Sound and music
+
+Every game sounds without its code asking (`gen3d/gameAudio.js`). There is no
+sound-effect model on the device, so effects are synthesised: `renderSound(name)`
+returns samples for `collect`, `score`, `jump`, `land`, `step`, `hit`, `damage`,
+`defeat`, `shoot`, `open`, `interact`, `objective`, `levelClear`, `win`, `lose`,
+`fall`, `start`, `pause` and `resume`. The runtime's own events play theirs
+(`EVENT_SOUNDS`), and footsteps follow the player on the ground.
+
+Music loops under the game in one of six moods (`calm`, `playful`, `heroic`,
+`tense`, `dark`, `mystery`), chosen from the game's title, description and
+objective labels (`moodOf`) or stated as `music: {mood}` in the spec. A composed
+loop (`musicPlan`, `renderMusic`) plays at once. When **Sound** is on, the
+workspace also asks ACE-Step for a 30-second instrumental through `/audio/music`
+(`auto_download: false`); the track is kept in IndexedDB under the game's own key
+and replaces the composed loop from then on. Without the music model the composed
+loop stays.
+
+Game code may call `game.sound(name, {volume, pitch})` for an event the runtime
+does not know and `game.music({mood})` or `game.music(false)` to change or stop
+the music. A wrong sound name logs a warning and never stops the game. The HUD
+has a Sound on/off button; the choice is remembered (`bonzai-3d-game-sound`).
+Sound starts only after a click or key, as browsers require.
+
+Tests: `node --test test/game-audio.test.mjs` (every effect audible and bounded,
+every loop seamless, events bound through the real runtime). Nobody has listened
+to these in this change: the checks are numerical.
 
 ## Instant levels and games
 
@@ -680,14 +1500,16 @@ brief -> planWorld() -> blueprint {v, theme, size, seed, title}
 | `gen3d/worldLayout.js` | Themes, sizes, seeded planning, layout and the reachability check. Pure, no Three.js. |
 | `gen3d/worldKit.js` | `H.world`, `H.worldColliders`, `H.worldGround`. |
 | `gen3d/trees.js` | Grown trees: limbs, forks and thickness from a spec, bark tubes, crowns of sprig, needle or frond cards, three detail levels, leaf light and wind. |
+| `gen3d/vegetation.js` | `H.tree`, `H.trees`: grown trees for any generated scene, instanced by detail level. |
+| `gen3d/sceneUpgrade.js` | Flat water sheets, ball-on-a-stick trees and plain-colour ground made into engine water, grown trees and scanned ground; open seas carried to the horizon. |
 | `gen3d/foliage.js` | Sprig, needle, frond and grass card textures with coverage-preserving mipmaps, tuft geometry, grass wind. |
 | `gen3d/atmosphere.js` | Level moods, haze and light balance. Pure, no Three.js. |
 | `gen3d/volumetric.js` | Sun shafts and lamp halos in the haze, as one post-processing pass. |
 | `gen3d/relief.js` | Per-pixel depth for photographic surfaces. |
-| `gen3d/weathering.js` | Wear on generated objects. |
+| `gen3d/weathering.js` | Wear on generated objects, levels and games. |
 | `gen3d/water.js` | The water surface and the pass that draws it over the finished frame. |
 | `gen3d/studio.js` | The object studio: lights, softboxes, backdrop, edgeless floor with a mirror image, and exposure metering. |
-| `gen3d/texelDensity.js` | Scanned surfaces at real size on generated objects, with grain along each part. |
+| `gen3d/texelDensity.js` | Scanned surfaces at real size, with grain along each part. |
 | `gen3d/actorKit.js` | `H.actor(kind, options)`: `hero`, `sentinel`, `slime`, `crystal`, `coin`, `orb`, `portal`, `spikes`, `beacon`. |
 | `gen3d/gameTemplates.js` | `createInstantLevel`, `createInstantGame`, `addGamePieces`, `ruleCondition`. |
 
@@ -700,7 +1522,13 @@ Rules that keep it correct:
 - `layoutWorld` flood-fills from the spawn on a half-metre grid and throws when the
   exit cannot be reached. Slots offered to gameplay are reachable ones only.
 - Themes are `dungeon`, `station`, `temple` (rooms) and `forest`, `desert`, `snow`,
-  `moon` (terrain). Surfaces use the bundled photographic materials.
+  `island`, `moon` (terrain). Surfaces use the bundled photographic materials.
+- The island is the one terrain whose edge goes down instead of up: a rounded,
+  wandering coast outside the play area, palms, a beach, and one sheet of water at
+  sea level that runs to the horizon in place of the ring of hills. Its relief only
+  rises from the beach, so no hollow inland fills with sea, and nothing a player
+  must reach is offered under water. The player is still stopped by the level's
+  invisible bounds before the waterline on most sides.
 - Terrain worlds continue past the play area: a coarse ground ring runs to hills
   about 1.4 km out, with scattered trees on it. That scenery is marked
   `excludeFromBBox` and casts no shadows, so framing and the sun's shadow map still
@@ -756,7 +1584,7 @@ Limits, stated plainly:
 - Wear is the same recipe for every object. It cannot tell paint from bare wood
   and adds no chips, dents or decals to the geometry.
 - Rooms are still sparsely furnished, and floors have no reflections.
-- Variety is seven themes and two layouts. A brief outside them falls back to a
+- Variety is eight themes and two layouts. A brief outside them falls back to a
   theme chosen from the seed.
 - Object generation is unchanged and still bound by local model speed.
 - The model path for levels and games has not been taught to emit blueprints or
@@ -820,6 +1648,41 @@ owns both the canonical BonzAI collection and the registered game token ID.
 The renderer remains the visual authority. New systems consume its public runtime
 instead of rewriting it.
 
+## Web export and publishing
+
+A game or level exports as one HTML file that plays in a browser with nothing
+behind it: no server, no network, no account.
+
+- `npm run build:player` (part of `npm run build:vite`) builds the web player from
+  `src/player/` with `vite.player.config.ts`: the viewer and the game runtime as
+  one script and one stylesheet in `.vite/renderer/main_window/player/`. The dev
+  server builds it on first request.
+- `gamePage()` in `gen3d/gameExport.js` writes the page: the player, the scene's
+  code, the scans it uses reduced to `EXPORT_SCAN_SIZE` (1024 px), its painted
+  textures and its music, all embedded. Text from a model or a user cannot break
+  out of the page; a page that would reference anything outside itself is
+  refused, as is one over `EXPORT_LIMIT` (200 MB).
+- `exportGame(viewer, meta)` in `services/gameExport.service.js` gathers those
+  parts from the scene on show. **Web** on a saved game or level saves the file.
+- The page opens on a cover with the title, the keys and a Play button. The world
+  is built and sound begins on that click.
+
+**Publish** pins that one file to IPFS through the storage the user has already
+set up (`storage.service.js`, Pinata) and shows a play link on a public gateway.
+It asks first, naming the game and its size, because a published page is public
+and cannot be reliably withdrawn. Nothing is published without that yes, and
+publishing is unavailable until storage is configured.
+
+Limits: a page is about 10 MB before its scans (half of that is the sky), so a
+typical game is 15 to 25 MB. Touch controls and the icon font are not in the
+page. Publishing was not exercised in this change, and the gateway link is
+untested.
+
+Tests: `node --test test/game-export.test.mjs`; with the preview running,
+`test/game-export.browser.test.mjs` exports a game with a painted sign and a
+music track through the app's own service, opens the file from disk with the
+network blocked, presses Play and plays it.
+
 ## GLB export and collectible attachments
 
 Each successful 3D history item has a **GLB** action. The selected record is rebuilt
@@ -879,8 +1742,8 @@ AAA certification; they add generation latency.
 Passing requires a valid affirmative verdict, minimum category scores and no
 unresolved defects. Contradictory model assessments remain drafts.
 
-History distinguishes advisory AI reviews, drafts with review suggestions, and unreviewed
-drafts. Missing vision or malformed reviews never count as passes. Games receive visual
+History marks advisory AI reviews and unreviewed drafts. A draft the review had suggestions
+for carries no label; its suggestions are under Review details. Missing vision or malformed reviews never count as passes. Games receive visual
 suggestions but still need interaction testing; relief fallbacks remain unreviewed.
 Studio uses neutral lighting and softbox reflections. Environment preserves the user's
 outdoor settings and stylized reflective ground/grid; levels supply their own ground.
