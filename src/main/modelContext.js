@@ -42,6 +42,72 @@ export function qwen38ContextPlan(model, system, { platform = process.platform, 
   return { context, capacity, kvBytesPerToken, cacheType, weights, unified };
 }
 
+/**
+ * What a key-value cache of the type a model is loaded with weighs next to the
+ * 16-bit one the estimates below are calibrated on. llama.cpp keeps 32 values
+ * in 34 bytes as q8_0 and in 18 as q4_0, against 64 as f16. A type that is not
+ * known is counted at full weight.
+ */
+export function kvCacheShare(model = {}) {
+  const share = type => ({ q8_0: 34 / 64, q4_0: 18 / 64, f32: 2 })[String(type || '').toLowerCase()] ?? 1;
+  return (share(model.kvCacheTypeK) + share(model.kvCacheTypeV)) / 2;
+}
+
+const STANDARD_CONTEXTS = [131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512];
+
+/**
+ * The largest context a model can be loaded with inside the memory this device
+ * can give it: what is left of the budget once the weights and the compute
+ * reserve are taken, divided by what the cache costs for one token.
+ *
+ * The cost per token follows the cache type the model is loaded with. It used
+ * to be counted at 16 bits whatever was asked, so a model loaded with a q8_0
+ * cache (as 3D loads its model) was given half the context its memory held:
+ * 16K where 32K fits, and a scene's prompt alone takes 12K.
+ */
+export function generalContextPlan(model, system, { platform = process.platform } = {}) {
+  // For MoE models, activeParameters drives KV-cache sizing (only active params
+  // contribute to attention). Total parameters drives weight-memory estimation
+  // (all expert weights are loaded).
+  const isMoE = !!(model.isMoE || model.activeParameters);
+  const activeParams = model.activeParameters || model.parameters || 0;
+  const totalParams = model.parameters || 0;
+  const vramMB = system.vram || 0, vramGB = vramMB / 1024;
+  const modelMaxCtx = model.context || 4096;
+  const unified = platform === 'darwin' && vramMB === 0; // typical for Apple Silicon
+
+  // On unified memory the "free" figure counts cached pages as in use, so the
+  // budget is taken from total RAM with headroom. On discrete-VRAM systems free
+  // memory is used, so host RAM the desktop needs is not filled.
+  const ramTotalGB = (system.ram || 0) / GiB;
+  const ramFreeGB = (system.ramAvailable || system.ram || 0) / GiB;
+  const ramGB = unified ? ramTotalGB : ramFreeGB;
+  const memBudgetGB = unified ? ramGB * 0.7 : vramGB > 0 ? Math.min(ramGB * 0.8, vramGB * 0.8) : ramGB * 0.8;
+
+  // Weights: the file's own size when known, else bytes per parameter
+  // (dense Q4_K_M about 0.55, MoE about 0.38).
+  const modelWeightGB = model.filesizeBytes && model.filesizeBytes > 0
+    ? model.filesizeBytes / 1e9
+    : ((totalParams || activeParams) * (isMoE ? 0.38 : 0.55)) / 1e9;
+  // Compute graphs and intermediate tensors; MoE routing needs a little more.
+  const computeReserveGB = unified ? (isMoE ? 2.5 : 2.0) : 1.5;
+  const availableForKvGB = Math.max(0, memBudgetGB - modelWeightGB - computeReserveGB);
+
+  // Bytes of cache per token at 16 bits, by active parameter count (calibrated:
+  // 1.5B dense ~50KB, 3.8B ~96KB, 8B ~130KB, 14B ~200KB, 32B ~400KB). MoE
+  // attention layers are shared, so their cache is about half a dense model's.
+  const f16BytesPerToken = (activeParams <= 2e9 ? 80_000 : activeParams <= 5e9 ? 120_000 : activeParams <= 10e9 ? 200_000 : activeParams <= 20e9 ? 320_000 : 500_000) * (isMoE ? 0.5 : 1);
+  const cacheShare = kvCacheShare(model);
+  const kvBytesPerToken = Math.round(f16BytesPerToken * cacheShare);
+
+  // A 15% margin: a context can be created and inference still fail when the
+  // runtime's own allocations exceed what is actually free.
+  const capacity = availableForKvGB > 0 ? Math.floor((availableForKvGB * 0.85 * 1e9) / kvBytesPerToken) : 0;
+  const baseCtx = STANDARD_CONTEXTS.find(size => capacity >= size) ?? 512;
+  return { context: Math.min(modelMaxCtx, baseCtx), baseCtx, capacity, kvBytesPerToken, cacheShare, isMoE, activeParams, totalParams,
+    ramGB, memBudgetGB, vramGB, modelWeightGB, availableForKvGB, modelMaxCtx, unified };
+}
+
 export function completionBudget(context, promptTokens, requested, reserve = 256) {
   const available = Math.floor(context - promptTokens - reserve);
   if (available < 512) throw new Error(`This prompt needs ${promptTokens.toLocaleString()} tokens but the loaded model has ${context.toLocaleString()} context tokens. Shorten the prompt or load a smaller model with more context.`);

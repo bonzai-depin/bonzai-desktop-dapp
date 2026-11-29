@@ -36,7 +36,7 @@ import { VISUAL_REVIEW_FORMAT } from './components/gen3d/visualQuality.js';
 import { connectorFetch } from "./main/connectors/http.js";
 import { financeAuthHeaders } from "./main/connectors/financeAuth.js";
 import { assertBraveSearchRequest, braveSearchHeaders, braveValidationRequest } from "./main/connectors/braveSearch.js";
-import { qwen38ContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME } from './main/modelContext.js';
+import { qwen38ContextPlan, generalContextPlan, completionBudget, isQwen38LowMtp, LOW_MTP_CONTEXT, isInkling2, INKLING2_RUNTIME } from './main/modelContext.js';
 import { socialCredentialVault, credentialStatus } from './main/social/credentials.js';
 import { createPublicStorage } from './main/publicStorage.js';
 import { createChorusClient } from './main/connectors/chorus.js';
@@ -6261,112 +6261,18 @@ function deleteModel(_event, modelname) {
 function computeMaxContextForModel(currentModel, sysInfo) {
   const hybrid = qwen38ContextPlan(currentModel, sysInfo);
   if (hybrid) { console.log('[CTX] Qwen3.8 hybrid attention', hybrid); return hybrid.context; }
-  // For MoE models, activeParameters drives KV-cache sizing (only active params
-  // contribute to attention). Total parameters drives weight-memory estimation
-  // (all expert weights are loaded).
-  const isMoE = !!(currentModel.isMoE || currentModel.activeParameters);
-  const activeParams = currentModel.activeParameters || currentModel.parameters || 0;
-  const totalParams = currentModel.parameters || 0;
-
-  const vramMB = sysInfo.vram || 0;
-  const vramGB = vramMB / 1024;
-
-  const modelMaxCtx = currentModel.context || 4096;
-
-  const isMac = process.platform === "darwin";
-  const isUnified = isMac && vramMB === 0; // typical for Apple Silicon
-
-  // On unified memory, `os.freemem()` / `sysInfo.ramAvailable` reports only
-  // "inactive" RAM — macOS counts cached pages as in-use, so on a 64GB Mac
-  // under normal load freemem can report <200MB while there are tens of GB
-  // of evictable cache. That bogus reading collapsed memBudget to ~0 and
-  // forced context to the minimum fallback (512).
-  //
-  // The KV-cache allocation itself triggers page reclamation when pressured,
-  // so budgeting from total RAM × a headroom factor is safer than trusting
-  // a live "free" number. On discrete-VRAM systems we still want freemem
-  // so we don't fill host RAM that the user needs for the desktop.
-  const ramTotalGB = (sysInfo.ram || 0) / 1024 ** 3;
-  const ramFreeGB = (sysInfo.ramAvailable || sysInfo.ram || 0) / 1024 ** 3;
-  const ramGB = isUnified ? ramTotalGB : ramFreeGB;
-
-  // 1. Memory budget — how much RAM/VRAM we can safely use
-  let memBudgetGB;
-  if (isUnified) {
-    memBudgetGB = ramGB * 0.7; // 30% headroom for OS + apps (against TOTAL)
-  } else if (vramGB > 0) {
-    memBudgetGB = Math.min(ramGB * 0.8, vramGB * 0.8);
-  } else {
-    memBudgetGB = ramGB * 0.8; // CPU-only, discrete system, use free RAM
-  }
-
-  // 2. Estimate model weight memory
-  //    Use actual file size when available (most accurate). Otherwise heuristic:
-  //    Dense Q4_K_M ≈ 0.55 bytes/param (totalParams).
-  //    MoE models: experts share weights, real file sizes are much smaller
-  //    than totalParams * 0.55 would suggest. Use 0.38 bytes/param for MoE
-  //    (calibrated: Qwen3.5-35B-A3B Q2=0.37, 122B-A10B Q2=0.38).
-  let modelWeightGB;
-  if (currentModel.filesizeBytes && currentModel.filesizeBytes > 0) {
-    modelWeightGB = currentModel.filesizeBytes / 1e9;
-  } else {
-    const bytesPerParam = isMoE ? 0.38 : 0.55;
-    const weightParams = totalParams || activeParams;
-    modelWeightGB = (weightParams * bytesPerParam) / 1e9;
-  }
-
-  // 3. Reserve for GPU compute scratch buffers
-  //    Metal (unified memory) needs ~2GB for compute graphs and intermediate
-  //    tensors; discrete GPUs with separate VRAM need less host-side reserve.
-  //    MoE models need extra for expert routing/gating buffers.
-  const computeReserveGB = isUnified ? (isMoE ? 2.5 : 2.0) : 1.5;
-
-  // 4. Available memory for KV cache
-  const availableForKvGB = Math.max(0, memBudgetGB - modelWeightGB - computeReserveGB);
-
-  // 5. Estimate KV cache bytes per token (fp16 K+V)
-  //    Depends on num_layers × num_kv_heads × head_dim — which scales with
-  //    active parameter count. MoE attention layers are shared (not per-expert),
-  //    so their KV cache is ~50% of an equivalently-sized dense model.
-  //    Calibrated against known architectures:
-  //      1.5B dense → ~50KB   3.8B dense → ~96KB   8B dense → ~130KB
-  //      14B  dense → ~200KB  32B  dense → ~400KB
-  const kvScale = isMoE ? 0.5 : 1.0;
-  let kvBytesPerToken;
-  if (activeParams <= 2_000_000_000)       kvBytesPerToken = 80_000;
-  else if (activeParams <= 5_000_000_000)  kvBytesPerToken = 120_000;
-  else if (activeParams <= 10_000_000_000) kvBytesPerToken = 200_000;
-  else if (activeParams <= 20_000_000_000) kvBytesPerToken = 320_000;
-  else                                     kvBytesPerToken = 500_000;
-  kvBytesPerToken = Math.round(kvBytesPerToken * kvScale);
-
-  // 6. Compute max context, snap down to nearest standard size
-  //    Apply 15% safety margin — createContext() can succeed but inference
-  //    SIGSEGVs when Metal runtime allocations exceed what's actually free.
-  const STANDARD_SIZES = [131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512];
-  let baseCtx = 512;
-  if (availableForKvGB > 0) {
-    const safeKvGB = availableForKvGB * 0.85;
-    const maxTokens = Math.floor((safeKvGB * 1e9) / kvBytesPerToken);
-    for (const size of STANDARD_SIZES) {
-      if (maxTokens >= size) {
-        baseCtx = size;
-        break;
-      }
-    }
-  }
-
-  const chosen = Math.min(modelMaxCtx, baseCtx);
-
+  // The memory-safe size, from the weights on disk, the device's budget and the
+  // cache type the model is loaded with (src/main/modelContext.js).
+  const plan = generalContextPlan(currentModel, sysInfo);
   console.log(
-    `[CTX] RAM=${ramGB.toFixed(1)}GB, memBudget=${memBudgetGB.toFixed(1)}GB, VRAM=${vramGB.toFixed(1)}GB, ` +
-    `params=${activeParams}${isMoE ? ` (MoE, total=${totalParams})` : ""}, ` +
-    `weightEst=${modelWeightGB.toFixed(1)}GB, kvEst=${(kvBytesPerToken / 1024).toFixed(0)}KB/tok, ` +
-    `availForKV=${availableForKvGB.toFixed(1)}GB, baseCtx=${baseCtx}, modelMaxCtx=${modelMaxCtx}, ` +
-    `chosen=${chosen}, unified=${isUnified}`
+    `[CTX] RAM=${plan.ramGB.toFixed(1)}GB, memBudget=${plan.memBudgetGB.toFixed(1)}GB, VRAM=${plan.vramGB.toFixed(1)}GB, ` +
+    `params=${plan.activeParams}${plan.isMoE ? ` (MoE, total=${plan.totalParams})` : ""}, ` +
+    `weightEst=${plan.modelWeightGB.toFixed(1)}GB, kvEst=${(plan.kvBytesPerToken / 1024).toFixed(0)}KB/tok ` +
+    `(cache ${currentModel.kvCacheTypeK || "f16"}/${currentModel.kvCacheTypeV || "f16"}), ` +
+    `availForKV=${plan.availableForKvGB.toFixed(1)}GB, capacity=${plan.capacity}, baseCtx=${plan.baseCtx}, modelMaxCtx=${plan.modelMaxCtx}, ` +
+    `chosen=${plan.context}, unified=${plan.unified}`
   );
-
-  return chosen;
+  return plan.context;
 }
 
 // Model specs lookup table for enriching incomplete metadata.
