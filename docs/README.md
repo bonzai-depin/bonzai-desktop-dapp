@@ -6,7 +6,7 @@ This directory contains concise references for implemented BonzAI systems. Publi
 | --- | --- |
 | [OpenRouter consumer inference](OPENROUTER.md) | Optional remote LLM routing, credentials, spending controls and attribution |
 | [Inference engine comparison](INFERENCE_ENGINE_BENCHMARK.md) | Reproducible local server timing, workloads and comparison limits |
-| [Media Mint pipeline](MINTING.md) | Selected media, preview, license validation, metadata and confirmation handling |
+| [Media Mint pipeline](MINTING.md) | Selected media, preview, license validation, portable 3D tokens and their play on the web, metadata and confirmation handling |
 | [Model transfers](MODEL_TRANSFERS.md) | Parallel downloads, recovery and explicit Hugging Face publishing |
 | [Desktop releases](DESKTOP_RELEASES.md) | Native build validation, signing, release assets and size limits |
 | [Linked devices and pooled inference](LOCAL_MESH.md) | Local discovery, code pairing, lending, memory pooling across the user's devices, trust boundaries and verification limits |

@@ -21,8 +21,10 @@ test('mint preview uses selected bytes, blocks invalid content and fits dark/lig
    window.fixture=state;
    const app=createApp({render:()=>h(View,state)});app.use(createPinia());app.mount('#app');
   });
-  await page.waitForFunction(()=>document.querySelector('.preview-image img')?.naturalWidth===24);
+  await page.waitForFunction(()=>document.querySelector('.token-artwork-preview img[alt="Original NFT artwork"]')?.naturalWidth===24);
   assert.equal(await page.locator('#mint-title').inputValue(),'Selected artwork');
+  // Icons are words until their font arrives; the layout is judged with the font the app ships.
+  await page.evaluate(async()=>{await document.fonts.load('24px "Material Symbols Outlined"');await document.fonts.ready;});
   for(const width of [390,1440])for(const theme of ['dark','light']){
    await page.setViewportSize({width,height:900});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
    assert.ok(await page.locator('.mint-modal').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -45,9 +47,18 @@ test('mint preview uses selected bytes, blocks invalid content and fits dark/lig
   });
   await page.waitForFunction(()=>document.querySelector('video')?.readyState>=1);
   await page.evaluate(()=>Object.assign(window.fixture,{inferenceId:'text',inferenceType:'text',contentType:'text/plain',content:'Selected text',generation:{license:'MIT'}}));
-  await page.locator('.text-snippet').getByText('Selected text',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.token-artwork-preview img[alt="Final NFT cover artwork"]')?.naturalWidth>0&&document.querySelector('.token-artwork-preview').getAttribute('aria-busy')==='false');
   await page.evaluate(()=>Object.assign(window.fixture,{inferenceId:'object',inferenceType:'object',contentType:'application/javascript',content:'export default function({THREE}) { const root=new THREE.Group(); root.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xff0000}))); return root; }',generation:{license:'MIT'}}));
-  await page.waitForFunction(()=>document.querySelector('.preview-3d canvas') && document.querySelector('.content-preview').getAttribute('aria-busy')==='false',null,{timeout:45000});
+  // A 3D record is ready to tokenize as soon as it is selected: its model and page are built and checked when
+  // the creator confirms, so nobody has to find and press the preview first. The dialog says what will be published.
+  await page.waitForFunction(()=>document.querySelector('.token-artwork-preview').getAttribute('aria-busy')==='false'&&!document.querySelector('.inline-scene'));
+  assert.match(await page.locator('[data-portable-files]').innerText(),/glTF model, a page that shows it in any browser, and the source/);
+  assert.equal(await page.locator('[data-holder-use] input').isChecked(),true,'the owner may use the files unless the creator says otherwise');
+  await page.evaluate(()=>{window.fixture.generation={license:'MIT',assetKind:'game'};});
+  assert.match(await page.locator('[data-portable-files]').innerText(),/a page that plays it in any browser/);
+  // The preview is there for whoever wants to look before publishing.
+  await page.getByRole('button',{name:'Play preview'}).click();
+  await page.waitForFunction(()=>document.querySelector('.inline-scene canvas'),null,{timeout:45000});
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

@@ -1,15 +1,21 @@
 import { confirmedReceipt } from './transactionReceipt.js';
-import {buildMintGLBViewer} from './mintGLBViewer.js';
 /**
  * BonzAI — Content NFT Minting Service
  *
  * Orchestrates ERC-721 minting on the configured BonzAI economy chain.
  * 4 stages: upload content → upload metadata → mint on-chain → update store.
+ *
+ * A 3D token carries three files, each under its content address and checksum:
+ * the model as glTF, one page that plays in any browser, and the source. The
+ * owner needs nothing from BonzAI to use them (see portableAsset.js).
  */
 
 import { mintLicenseStatus, resolveMintMediaBytes, validateMintFormat } from './mintValidation.js';
 import { ethers } from 'ethers';
-import { exportCodeGLB, uploadGLBArtifact } from '../components/gen3d/glbExport.js';
+import { uploadGLBArtifact } from '../components/gen3d/glbExport.js';
+import { buildPortableAsset } from './portableAsset.service.js';
+import { portableManifest, sha256Hex, webPlayPageUrl, webPlayUrl } from './portableAsset.js';
+import { fetchPermanent } from './ipfsGateways.js';
 import { storageService } from './storage.service.js';
 import { getEip1193Provider, switchNetwork, getSigner } from './web3.service.js';
 import { markAsMinted } from '../stores/inferenceStore.js';
@@ -166,12 +172,13 @@ export async function mintContent({
     if (!ethers.isAddress(CONFIG.contentNFT?.economy?.factoryAddress || '') || CONFIG.contentNFT.economy.factoryAddress === ethers.ZeroAddress) throw new Error('Mint is not configured on the selected network yet.');
 
     // Prepare locally before any uploads or wallet transactions. A 3D mint
-    // must not proceed without a valid portable model.
-    let glbBytes = null;
+    // must not proceed without a valid portable model and its playable page.
+    let portable = null;
     if (inferenceType === 'object') {
-      onProgress('upload', 'Preparing GLB model...', 3);
+      onProgress('upload', 'Preparing the 3D model and its playable page...', 3);
       if (content !== generation.threeCode) throw new Error('The selected 3D source does not match its metadata. Reopen the selected asset.');
-      glbBytes = await exportCodeGLB(generation.threeCode);
+      portable = await buildPortableAsset({ code: generation.threeCode, title, kind: generation.assetKind || generation.type, brief: prompt || '',
+        time: generation.time, weather: generation.weather, onProgress: message => onProgress('upload', message, 4) });
       contentType = 'application/javascript';
     }
 
@@ -265,10 +272,10 @@ export async function mintContent({
     });
 
     let glbArtifact = null;
-    if (glbBytes) {
+    if (portable) {
       onProgress('upload', 'Uploading GLB model to IPFS...', 10);
-      glbArtifact = await uploadGLBArtifact({ bytes: glbBytes,
-        uploadContent: (args) => storageService.uploadContent(args), generation, attribution });
+      glbArtifact = { ...await uploadGLBArtifact({ bytes: portable.glb,
+        uploadContent: (args) => storageService.uploadContent(args), generation, attribution }), sha256: await sha256Hex(portable.glb) };
     }
 
     let contentReceipt;
@@ -281,6 +288,25 @@ export async function mintContent({
 
     if (!/^(ipfs|ar):\/\//.test(contentReceipt?.url || '')) throw new Error('Storage did not return a permanent media URI.');
     onProgress('upload', 'Content uploaded to IPFS', 30);
+
+    // ─── Stage 1a: the scene as one page that plays anywhere (3D) ────
+    let viewerReceipt = null;
+    let portableFiles = null;
+    if (portable) {
+      onProgress('upload', 'Uploading the playable page...', 31);
+      viewerReceipt = await storageService.uploadContent({
+        data: portable.page,
+        contentType: 'text/html',
+        generation: { type: `playable-${portable.kind}`, model: generation.model, timestamp: generation.timestamp || Date.now() },
+        attribution,
+      });
+      if (!/^(ipfs|ar):\/\//.test(viewerReceipt?.url || '')) throw new Error('Storage did not return a permanent address for the playable page.');
+      portableFiles = {
+        model: { ...glbArtifact, facts: portable.facts },
+        source: { uri: contentReceipt.url, type: 'application/javascript', name: 'source.js', size: contentBytes.byteLength, sha256: await sha256Hex(contentBytes) },
+        play: { uri: viewerReceipt.url, type: 'text/html', name: portable.pageName || 'play.html', size: portable.page.byteLength, sha256: await sha256Hex(portable.page) },
+      };
+    }
 
     // ─── Stage 1b: Branded thumbnail (non-image content) ────────────
     let brandedImageReceipt = null;
@@ -308,30 +334,11 @@ export async function mintContent({
       }
     }
 
-    // ─── Stage 1c: Upload interactive 3D viewer (if 3D object) ──────
-    let viewerReceipt = null;
-    if (inferenceType === 'object' && generation.threeCode) {
-      onProgress('upload', 'Uploading 3D viewer...', 35);
-      const viewerHtml = buildMintGLBViewer(glbArtifact.uri);
-      const viewerBuffer = new TextEncoder().encode(viewerHtml);
-      viewerReceipt = await storageService.uploadContent({
-        data: viewerBuffer,
-        contentType: 'text/html',
-        generation: {
-          type: 'interactive-3d-viewer',
-          model: generation.model,
-          timestamp: generation.timestamp || Date.now(),
-        },
-        attribution,
-      });
-      onProgress('upload', '3D viewer uploaded', 38);
-    }
-
     // ─── Stage 1d: Media player for audio / video ───────────────────
     if (!contentType.startsWith('image/')) {
       if (contentType.startsWith('audio/')) {
         onProgress('upload', 'Uploading audio player...', 36);
-        const playerHtml = buildAudioPlayer(contentReceipt.gatewayUrl || contentReceipt.url, brandedImageReceipt?.gatewayUrl || brandedImageReceipt?.url, title || prompt);
+        const playerHtml = buildAudioPlayer(contentReceipt.url, brandedImageReceipt?.url, title || prompt);
         const playerBuf = new TextEncoder().encode(playerHtml);
         mediaPlayerReceipt = await storageService.uploadContent({
           data: playerBuf,
@@ -341,7 +348,7 @@ export async function mintContent({
         });
       } else if (contentType.startsWith('video/')) {
         onProgress('upload', 'Uploading video player...', 36);
-        const playerHtml = buildVideoPlayer(contentReceipt.gatewayUrl || contentReceipt.url, brandedImageReceipt?.gatewayUrl || brandedImageReceipt?.url, title || prompt);
+        const playerHtml = buildVideoPlayer(contentReceipt.url, brandedImageReceipt?.url, title || prompt);
         const playerBuf = new TextEncoder().encode(playerHtml);
         mediaPlayerReceipt = await storageService.uploadContent({
           data: playerBuf,
@@ -356,15 +363,16 @@ export async function mintContent({
     onProgress('metadata', 'Uploading metadata...', 40);
 
     // Standard ERC-721 JSON metadata
-    // Portable GLB is the 3D marketplace preview; preserve the HTML viewer as an attachment.
+    // A level or a game is shown by what it is: the page that plays it. An object
+    // is shown by its model, which every marketplace turns round; its page is attached.
     // Use ipfs:// URIs (not HTTP gateway URLs) so metadata is gateway-agnostic
-    const animationUrl = glbArtifact
-      ? glbArtifact.uri
-      : viewerReceipt
-      ? viewerReceipt.url
+    const animationUrl = portable
+      ? (portable.kind === 'object' ? glbArtifact.uri : viewerReceipt.url)
       : mediaPlayerReceipt
         ? mediaPlayerReceipt.url
         : undefined;
+    const portableSummary = portableFiles ? portableManifest({ kind: portable.kind, title, engine: portable.engine,
+      holderUse: marketplacePolicy.holderUse !== false, ...portableFiles }) : null;
 
     // image priority: actual image content > branded fallback
     const imageUrl = contentType.startsWith('image/') && !generation.nftArtwork?.themeId
@@ -397,12 +405,14 @@ export async function mintContent({
       description: description || `AI-generated ${generation.type || 'content'} by BonzAI`,
       image: imageUrl,
       animation_url: animationUrl,
+      // A 3D work's website is the page where anyone plays it.
       external_url: generation.hfRepo
         ? `https://huggingface.co/${generation.hfRepo}`
-        : 'https://bonzai.sh',
+        : (portableSummary && webPlayPageUrl(portableSummary.play.uri)) || 'https://bonzai.sh',
       attributes: [
         { trait_type: 'Generation Type', value: generation.type || 'unknown' },
         ...(generation.assetKind ? [{ trait_type: '3D Asset Kind', value: generation.assetKind }] : []),
+        ...(portableSummary ? [{ trait_type: 'Portable', value: 'glTF model, playable page and source' }] : []),
         { trait_type: 'Model', value: modelSlug },
         { trait_type: 'Platform', value: 'BonzAI' },
         ...(generation.tokensPerSecond ? [{ trait_type: 'Tokens Per Second', value: String(generation.tokensPerSecond) }] : []),
@@ -416,14 +426,16 @@ export async function mintContent({
       ],
       properties: {
         nftArtwork: generation.nftArtwork || null,
-        ...(glbArtifact ? {
-          model: glbArtifact,
-          files: [glbArtifact, { uri: contentReceipt.url, type: 'application/javascript', name: 'source.js' },
-            ...(viewerReceipt ? [{ uri: viewerReceipt.url, type: 'text/html', name: 'viewer.html' }] : [])],
-          interactive_viewer: viewerReceipt?.url,
-          exportNotes: 'GLB contains geometry, materials and authored glTF animation clips. Runtime JavaScript, physics and postprocessing remain in source.js and require the BonzAI runtime.',
+        ...(portableSummary ? {
+          model: portableSummary.model,
+          interactive_viewer: portableSummary.play.uri,
+          portable: portableSummary,
+          exportNotes: portableSummary.limits,
         } : {}),
-        files: [...(glbArtifact ? [glbArtifact] : []), {uri:contentReceipt.url,type:contentType,name:glbArtifact?'source.js':'original'}, ...(viewerReceipt ? [{uri:viewerReceipt.url,type:'text/html',name:'viewer.html'}] : [])],
+        files: portableSummary
+          ? [portableSummary.model, portableSummary.source, portableSummary.play]
+          : [{ uri: contentReceipt.url, type: contentType, name: 'original', role: 'original', size: contentBytes.byteLength, sha256: await sha256Hex(contentBytes) },
+            ...(mediaPlayerReceipt ? [{ uri: mediaPlayerReceipt.url, type: 'text/html', name: 'player.html', role: 'play' }] : [])],
         license: rights.licenses,
         generationMetadata: generation.metadata || {},
         mediaDetails: {music:generation.musicParams || null, language:generation.language || null, voiceGender:generation.voiceGender || null},
@@ -497,7 +509,8 @@ export async function mintContent({
       standard: networkConfig.standard,
       network: network,
       transactionId: contentReceipt.transactionId,
-      ...(glbArtifact ? { modelUrl: glbArtifact.uri, modelContentType: glbArtifact.type, interactiveViewerUrl: viewerReceipt?.url } : {}),
+      ...(glbArtifact ? { modelUrl: glbArtifact.uri, modelContentType: glbArtifact.type, interactiveViewerUrl: viewerReceipt?.url, playUrl: viewerReceipt?.url, portable: portableSummary,
+        webPlayUrl: webPlayUrl({ chainId: networkConfig.chainId, contractAddress: mintResult.contractAddress, tokenId: mintResult.tokenId }) } : {}),
       contentUrl: contentReceipt.gatewayUrl,
       metadataUrl: metadataReceipt.gatewayUrl,
       marketplaceUrl: openseaAssetUrl(networkConfig.chainId, mintResult.contractAddress, mintResult.tokenId),
@@ -646,32 +659,6 @@ async function mintOnEconomyChain({ transactionId, model, tokenURI, onProgress, 
 // HELPERS
 // ═══════════════════════════════════════════════════════════════════════════
 
-function isBase64(str) {
-  if (!str || typeof str !== 'string') return false;
-  // Quick heuristic: base64 strings are long and only contain valid chars
-  if (str.length < 100) return false;
-  return /^[A-Za-z0-9+/=\s]+$/.test(str.substring(0, 200));
-}
-
-/**
- * Estimate raw byte size of content before upload.
- */
-function estimateContentSize(content, contentType) {
-  if (!content) return 1000;
-  if (content instanceof Uint8Array || content instanceof ArrayBuffer) {
-    return content.byteLength || content.length;
-  }
-  if (typeof content === 'string') {
-    if (content.startsWith('data:') || isBase64(content)) {
-      // Base64 is ~33% larger than raw; decode ratio ≈ 0.75
-      const clean = content.replace(/^data:[^;]+;base64,/, '');
-      return Math.ceil(clean.length * 0.75);
-    }
-    return new TextEncoder().encode(content).length;
-  }
-  return 100_000; // fallback
-}
-
 /**
  * Convert a model display name to a URL-safe slug.
  * "Qwen3.5 9B DeepSeek V4 Flash" → "qwen3.5-9b-deepseek-v4-flash"
@@ -684,424 +671,6 @@ function toModelSlug(name) {
     .toLowerCase()
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9.\-]/g, '');
-}
-
-/**
- * Extract user code from the full wrapper code.
- * The wrapper uses `// ── USER CODE START ──` and `// ── USER CODE END ──` markers.
- */
-function extractUserCode(fullCode) {
-  if (!fullCode) return fullCode;
-  const match = fullCode.match(/\/\/ ── USER CODE START ──\n([\s\S]*?)\/\/ ── USER CODE END ──/);
-  return match ? match[1].trim() : fullCode;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// INTERACTIVE 3D VIEWER BUILDER
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Build a self-contained HTML page that renders a Three.js 3D object.
- * Imports Three.js from CDN and includes minimal material/light helpers (H).
- * The resulting page auto-rotates the scene with orbit controls.
- *
- * @param {string} userCode - The user's generated Three.js code (extracted, no wrapper)
- * @param {string} [posterUrl] - Optional branded thumbnail URL shown as poster with play button
- * @returns {string} Complete HTML page string
- */
-function buildInteractive3DViewer(userCode, posterUrl) {
-  const posterHtml = posterUrl ? `<div class="poster" id="poster" style="background:url('${posterUrl}') center/cover no-repeat #1a1a2e;"></div>` : '';
-  const hasPoster = !!posterUrl;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>BonzAI 3D NFT</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{overflow:hidden;background:#1a1a2e}
-canvas{display:block;width:100%;height:100%}
-.poster{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-top:25px;cursor:pointer;z-index:10}
-.play-btn{width:72px;height:72px;background:rgba(255,255,255,0.15);border-radius:50%;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);transition:transform 0.2s,background 0.2s}
-.play-btn:hover{transform:scale(1.1);background:rgba(255,255,255,0.25)}
-.play-btn::after{content:'';border-style:solid;border-width:14px 0 14px 24px;border-color:transparent transparent transparent #fff;margin-left:4px}
-</style>
-</head>
-<body>
-${posterHtml}
-<button id="play-toggle" aria-label="Play preview" style="position:absolute;right:16px;bottom:16px;z-index:20;width:44px;height:44px;border-radius:50%;background:#172332;color:white;border:1px solid #ffffff55;cursor:pointer">▶</button>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
-  }
-}
-<` + `/script>
-<script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-
-let playing = false, resumeScene, frame;
-function initScene() {
-
-// ── Scene setup (matches ThreeViewer.vue "day" preset) ──
-const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xccddff, 0.0008);
-const canvas = document.createElement('canvas');
-document.body.appendChild(canvas);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-// Sky gradient background (darker blue preset)
-const skyCanvas = document.createElement('canvas');
-skyCanvas.width = 2; skyCanvas.height = 256;
-const ctx = skyCanvas.getContext('2d');
-const grad = ctx.createLinearGradient(0, 0, 0, 256);
-grad.addColorStop(0, '#0a2d6e');
-grad.addColorStop(0.5, '#1a5599');
-grad.addColorStop(1, '#4488bb');
-ctx.fillStyle = grad;
-ctx.fillRect(0, 0, 2, 256);
-const skyTex = new THREE.CanvasTexture(skyCanvas);
-skyTex.mapping = THREE.EquirectangularReflectionMapping;
-scene.background = skyTex;
-scene.environment = skyTex;
-scene.environmentIntensity = 0.4;
-
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 3000);
-camera.position.set(2.5, 2, 3);
-camera.lookAt(0, 0.8, 0);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.07;
-controls.minDistance = 0.5;
-controls.maxDistance = 60.0;
-controls.maxPolarAngle = Math.PI * 0.85;
-controls.autoRotate = true;
-controls.autoRotateSpeed = 0.65;
-controls.target.set(0, 0.8, 0);
-
-// Lights (day preset)
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const hemi = new THREE.HemisphereLight(0x99ddff, 0x887788, 0.8);
-hemi.position.set(0, 50, 0);
-scene.add(hemi);
-const mainLight = new THREE.DirectionalLight(0xfffff8, 1.8);
-mainLight.position.set(20, 60, 30);
-scene.add(mainLight);
-const fill = new THREE.DirectionalLight(0x99ccff, 1.0);
-fill.position.set(-20, 30, 40);
-scene.add(fill);
-const fill2 = new THREE.DirectionalLight(0xffddcc, 0.6);
-fill2.position.set(30, 20, -30);
-scene.add(fill2);
-const rim = new THREE.DirectionalLight(0xffffff, 0.5);
-rim.position.set(0, 10, -50);
-scene.add(rim);
-const bounce = new THREE.PointLight(0xccbbff, 0.4, 30);
-bounce.position.set(0, 0.5, 0);
-scene.add(bounce);
-
-// ── Ground plane + grid (matches ThreeViewer.vue setupEnvironment) ──
-{
-  const R = 55;
-  const gGeo = new THREE.CircleGeometry(R, 128);
-  const tc = document.createElement('canvas');
-  tc.width = 512; tc.height = 512;
-  const gc = tc.getContext('2d');
-  gc.fillStyle = '#8a7cae'; gc.fillRect(0, 0, 512, 512);
-  gc.strokeStyle = 'rgba(255,255,255,0.07)'; gc.lineWidth = 1;
-  for (let i = 0; i < 512; i += 8) { gc.beginPath(); gc.moveTo(i,0); gc.lineTo(i,512); gc.stroke(); gc.beginPath(); gc.moveTo(0,i); gc.lineTo(512,i); gc.stroke(); }
-  const gt = new THREE.CanvasTexture(tc);
-  gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(18, 18);
-  const gMat = new THREE.MeshPhysicalMaterial({ color: 0x8a7cae, map: gt, metalness: 0.7, roughness: 0.28, clearcoat: 0.6, envMapIntensity: 0.5 });
-  const gMesh = new THREE.Mesh(gGeo, gMat);
-  gMesh.rotation.x = -Math.PI / 2; gMesh.receiveShadow = true;
-  scene.add(gMesh);
-  // Grid lines
-  const gridGrp = new THREE.Group();
-  const gCol = 0xb499ff, cell = 2, lc = Math.floor(R * 2 / cell);
-  for (let i = -lc / 2; i <= lc / 2; i++) {
-    const p = i * cell;
-    if (Math.abs(p) < R) {
-      const half = Math.sqrt(R * R - p * p);
-      const fade = 0.45 * (1 - Math.abs(p) / R);
-      const mat = new THREE.LineBasicMaterial({ color: gCol, transparent: true, opacity: fade });
-      const hG = new THREE.BufferGeometry(); hG.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-half, 0.008, p, half, 0.008, p]), 3));
-      gridGrp.add(new THREE.Line(hG, mat));
-      const vG = new THREE.BufferGeometry(); vG.setAttribute('position', new THREE.BufferAttribute(new Float32Array([p, 0.008, -half, p, 0.008, half]), 3));
-      gridGrp.add(new THREE.Line(vG, mat));
-    }
-  }
-  const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.045, R, 128), new THREE.MeshBasicMaterial({ color: gCol, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.0085;
-  gridGrp.add(ring);
-  scene.add(gridGrp);
-}
-
-// ── Minimal H helpers (material + light + particle subset) ──
-const H = {
-  glass: (color = 0xffffff, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: o.roughness ?? 0.05, transmission: o.transmission ?? 0.95, thickness: o.thickness ?? 0.15, ior: o.ior ?? 1.5, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, ...o }),
-  gem: (color = 0xff0000, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.03, transmission: 0.92, thickness: 1.5, ior: o.ior ?? 1.8, clearcoat: 1, emissive: color, emissiveIntensity: o.glow ?? 0.25, transparent: true, ...o }),
-  metal: (color = 0xffd700, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 1, roughness: o.roughness ?? 0.2, clearcoat: o.clearcoat ?? 0.8, emissive: color, emissiveIntensity: o.glow ?? 0.1, ...o }),
-  matte: (color = 0x888888, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: o.metalness ?? 0.05, roughness: o.roughness ?? 0.7, clearcoat: o.clearcoat ?? 0.2, ...o }),
-  glow: (color = 0x00ffff, o = {}) => new THREE.MeshPhysicalMaterial({ color, emissive: color, emissiveIntensity: o.intensity ?? 0.8, metalness: 0, roughness: 0.3, transparent: true, opacity: o.opacity ?? 1, ...o }),
-  liquid: (color = 0xff0000, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: o.roughness ?? 0.2, metalness: 0, transmission: 0.6, thickness: 0.8, ior: 1.33, clearcoat: 0.4, clearcoatRoughness: 0.1, side: THREE.DoubleSide, ...o }),
-  fire: (o = {}) => new THREE.MeshPhysicalMaterial({ color: o.color ?? 0xff6600, emissive: o.color ?? 0xff4400, emissiveIntensity: o.intensity ?? 1.2, metalness: 0, roughness: 0.5, transparent: true, opacity: o.opacity ?? 0.9, side: THREE.DoubleSide, ...o }),
-  ice: (color = 0xaaddff, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.15, transmission: 0.85, thickness: 1.2, ior: 1.31, clearcoat: 1, emissive: 0x88ccff, emissiveIntensity: 0.1, ...o }),
-  lava: (o = {}) => new THREE.MeshPhysicalMaterial({ color: o.color ?? 0xff2200, emissive: 0xff4400, emissiveIntensity: o.intensity ?? 1.5, metalness: 0.3, roughness: 0.6, ...o }),
-  leather: (color = 0x8b4513, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: o.roughness ?? 0.8, clearcoat: 0.15, ...o }),
-  velvet: (color = 0x660066, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.95, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(color).multiplyScalar(1.5), ...o }),
-  lowPoly: (color = 0x888888, o = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...o }),
-  toon: (color = 0x888888, o = {}) => new THREE.MeshToonMaterial({ color, ...o }),
-  cartoon: (color = 0x888888, o = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 1, clearcoat: 0, flatShading: true, ...o }),
-  light: (color = 0xffffff, intensity = 2, distance = 5) => { const l = new THREE.PointLight(color, intensity, distance); l.castShadow = false; return l; },
-  spot: (color = 0xffffff, intensity = 2, o = {}) => { const l = new THREE.SpotLight(color, intensity); l.angle = o.angle ?? Math.PI / 6; l.penumbra = o.penumbra ?? 0.3; l.distance = o.distance ?? 10; return l; },
-  particles: (count = 50, o = {}) => {
-    const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
-    const spread = o.spread ?? 1, baseY = o.baseY ?? 0.5, heightRange = o.heightRange ?? 1;
-    for (let i = 0; i < count; i++) { pos[i*3] = (Math.random()-0.5)*spread*2; pos[i*3+1] = baseY + Math.random()*heightRange; pos[i*3+2] = (Math.random()-0.5)*spread*2; }
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    return new THREE.Points(geo, new THREE.PointsMaterial({ color: o.color ?? 0xffffff, size: o.size ?? 0.05, transparent: true, opacity: o.opacity ?? 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-  },
-};
-
-// fillLiquid stub — static version (no animation)
-H.fillLiquid = (containerMesh, color = 0xff0000, o = {}) => {
-  const fill = o.fillLevel ?? 0.7;
-  const inset = o.inset ?? 0.93;
-  const geo = containerMesh.geometry;
-  if (!geo.boundingBox) geo.computeBoundingBox();
-  const gBox = geo.boundingBox;
-  const gMinY = gBox.min.y, gMaxY = gBox.max.y, gHeight = gMaxY - gMinY;
-  const fillY = gMinY + gHeight * fill;
-  const liquidMat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.2, metalness: 0, transmission: 0.6, thickness: 0.8, ior: 1.33, clearcoat: 0.4, clearcoatRoughness: 0.1, side: THREE.DoubleSide });
-  let liquidGeo, surfaceRadius;
-  if (geo.parameters && geo.parameters.points) {
-    const origPoints = geo.parameters.points;
-    const segments = geo.parameters.segments || 64;
-    const wallPoints = [];
-    let passedFirstWall = false;
-    for (let i = 0; i < origPoints.length; i++) {
-      const pt = origPoints[i], r = pt.x;
-      if (passedFirstWall && r < 0.02) break;
-      if (r < 0.02) continue;
-      passedFirstWall = true;
-      if (pt.y <= fillY) { wallPoints.push(new THREE.Vector2(r * inset, pt.y)); }
-      else { if (i > 0) { const prev = origPoints[i-1]; const prevR = Math.max(prev.x, 0.02); if (prev.y < fillY) { const t = (fillY - prev.y) / (pt.y - prev.y); wallPoints.push(new THREE.Vector2((prevR + (r - prevR) * t) * inset, fillY)); } } break; }
-    }
-    if (wallPoints.length >= 2) {
-      const bottomY = gMinY;
-      surfaceRadius = wallPoints[wallPoints.length - 1].x;
-      const profile = [new THREE.Vector2(0.001, bottomY)];
-      for (const wp of wallPoints) profile.push(wp);
-      profile.push(new THREE.Vector2(0.001, fillY));
-      liquidGeo = new THREE.LatheGeometry(profile, segments);
-    }
-  }
-  if (!liquidGeo) {
-    const r = Math.max((gBox.max.x - gBox.min.x) / 2, (gBox.max.z - gBox.min.z) / 2) * inset;
-    const liquidH = gHeight * fill;
-    liquidGeo = new THREE.CylinderGeometry(r, r, liquidH, 32, 1, false);
-    liquidGeo.translate(0, gMinY + liquidH / 2, 0);
-    surfaceRadius = r;
-  }
-  const liquidMesh = new THREE.Mesh(liquidGeo, liquidMat);
-  liquidMesh.position.copy(containerMesh.position);
-  liquidMesh.rotation.copy(containerMesh.rotation);
-  if (!surfaceRadius) surfaceRadius = (gBox.max.x - gBox.min.x) / 2 * inset * 0.9;
-  const surfaceGeo = new THREE.CircleGeometry(surfaceRadius, 64);
-  const surfaceMat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.05, metalness: 0.05, transmission: 0.4, thickness: 0.3, ior: 1.33, clearcoat: 1.0, clearcoatRoughness: 0.0, side: THREE.DoubleSide });
-  const surface = new THREE.Mesh(surfaceGeo, surfaceMat);
-  surface.rotation.x = -Math.PI / 2;
-  surface.position.copy(containerMesh.position);
-  surface.position.y += fillY;
-  const group = new THREE.Group();
-  group.name = 'liquid_fill';
-  group.add(liquidMesh);
-  group.add(surface);
-  return group;
-};
-
-// ── Stubs for setObjectInfo ──
-let _objectInfo = {};
-function setObjectInfo(info) { _objectInfo = info; }
-
-// ── Aliases (matches Generative3D.vue runtime) ──
-const helpers = H;
-
-// ── Pre-built Material Library (MAT.* — matches Generative3D.vue) ──
-const MAT = {
-  gold: new THREE.MeshPhysicalMaterial({ color: 0xffd700, metalness: 0.9, roughness: 0.3, clearcoat: 0.5 }),
-  silver: new THREE.MeshPhysicalMaterial({ color: 0xc0c0c0, metalness: 0.9, roughness: 0.2, clearcoat: 0.5 }),
-  bronze: new THREE.MeshPhysicalMaterial({ color: 0xcd7f32, metalness: 0.85, roughness: 0.35, clearcoat: 0.3 }),
-  copper: new THREE.MeshPhysicalMaterial({ color: 0xb87333, metalness: 0.8, roughness: 0.4 }),
-  iron: new THREE.MeshPhysicalMaterial({ color: 0x555555, metalness: 0.85, roughness: 0.5 }),
-  steel: new THREE.MeshPhysicalMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.15, clearcoat: 0.7 }),
-  ruby: new THREE.MeshPhysicalMaterial({ color: 0xcc0033, transmission: 0.6, ior: 2.4, emissive: 0xcc0033, emissiveIntensity: 0.3 }),
-  emerald: new THREE.MeshPhysicalMaterial({ color: 0x00cc66, transmission: 0.6, ior: 2.4, emissive: 0x00cc66, emissiveIntensity: 0.3 }),
-  sapphire: new THREE.MeshPhysicalMaterial({ color: 0x0066cc, transmission: 0.6, ior: 2.4, emissive: 0x0066cc, emissiveIntensity: 0.3 }),
-  amethyst: new THREE.MeshPhysicalMaterial({ color: 0x9966cc, transmission: 0.6, ior: 2.4, emissive: 0x9966cc, emissiveIntensity: 0.3 }),
-  diamond: new THREE.MeshPhysicalMaterial({ color: 0xeeffff, transmission: 0.9, ior: 2.4, roughness: 0.0, clearcoat: 1.0 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.9, roughness: 0.05, ior: 1.5 }),
-  obsidian: new THREE.MeshPhysicalMaterial({ color: 0x1a1a2e, metalness: 0.3, roughness: 0.1, clearcoat: 0.8 }),
-  bone: new THREE.MeshPhysicalMaterial({ color: 0xf5f0dc, roughness: 0.7, metalness: 0 }),
-  flesh: new THREE.MeshPhysicalMaterial({ color: 0xd4956a, roughness: 0.8, metalness: 0 }),
-  leaf: new THREE.MeshPhysicalMaterial({ color: 0x2d7d3a, roughness: 0.7, metalness: 0 }),
-  bark: new THREE.MeshPhysicalMaterial({ color: 0x5a3520, roughness: 0.9, metalness: 0 }),
-  clay: new THREE.MeshPhysicalMaterial({ color: 0xc4764e, roughness: 0.95, metalness: 0 }),
-  marble: new THREE.MeshPhysicalMaterial({ color: 0xf0ece2, roughness: 0.3, metalness: 0, clearcoat: 0.4 }),
-  lava: new THREE.MeshPhysicalMaterial({ color: 0xff3300, emissive: 0xff3300, emissiveIntensity: 0.8, roughness: 0.6 }),
-  ice: new THREE.MeshPhysicalMaterial({ color: 0xaaddff, transmission: 0.7, ior: 1.31, roughness: 0.1 }),
-  sand: new THREE.MeshPhysicalMaterial({ color: 0xd2b48c, roughness: 0.95, metalness: 0 }),
-  snow: new THREE.MeshPhysicalMaterial({ color: 0xfafafa, roughness: 0.8, metalness: 0 }),
-};
-
-// ── Texture Generators (TEX.* — matches Generative3D.vue) ──
-const TEX = {
-  canvas: (w, h, draw) => {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
-    draw(ctx, w, h);
-    return new THREE.CanvasTexture(c);
-  },
-  noise: (w = 256, h = 256) => {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
-    const img = ctx.createImageData(w, h);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = Math.random() * 255;
-      img.data[i] = img.data[i+1] = img.data[i+2] = v;
-      img.data[i+3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    return t;
-  },
-  checker: (c1 = '#ffffff', c2 = '#000000', size = 8) => {
-    const s = size * 2;
-    const c = document.createElement('canvas');
-    c.width = s; c.height = s;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = c1; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = c2; ctx.fillRect(0, 0, size, size); ctx.fillRect(size, size, size, size);
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    return t;
-  },
-  wood: (baseColor, grainColor) => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    const x = c.getContext('2d'); x.fillStyle = baseColor || '#7a5230'; x.fillRect(0,0,256,256);
-    x.strokeStyle = grainColor || '#5a3520'; x.globalAlpha = 0.3;
-    for (let i=0;i<50;i++) { x.beginPath(); const y=Math.random()*256; x.moveTo(0,y);
-      x.bezierCurveTo(85,y+(Math.random()-0.5)*20,170,y+(Math.random()-0.5)*20,256,y+(Math.random()-0.5)*10);
-      x.lineWidth=0.5+Math.random()*2; x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
-  },
-  stone: (baseColor) => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    const x = c.getContext('2d'); x.fillStyle = baseColor || '#888888'; x.fillRect(0,0,256,256);
-    x.globalAlpha = 0.15;
-    for (let i=0;i<300;i++) { x.fillStyle = Math.random()>0.5 ? '#aaaaaa' : '#666666';
-      x.fillRect(Math.random()*256, Math.random()*256, 2+Math.random()*6, 2+Math.random()*6); }
-    x.globalAlpha = 0.1; x.strokeStyle = '#333';
-    for (let i=0;i<8;i++) { x.beginPath(); x.moveTo(Math.random()*256,Math.random()*256);
-      x.lineTo(Math.random()*256,Math.random()*256); x.lineWidth=0.5; x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
-  },
-  metal: (baseColor) => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    const x = c.getContext('2d'); x.fillStyle = baseColor || '#999999'; x.fillRect(0,0,256,256);
-    x.globalAlpha = 0.08;
-    for (let i=0;i<120;i++) { x.strokeStyle = Math.random()>0.5 ? '#cccccc' : '#777777';
-      x.beginPath(); const y=Math.random()*256; x.moveTo(0,y); x.lineTo(256,y+(Math.random()-0.5)*4);
-      x.lineWidth=0.3+Math.random(); x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
-  },
-  fabric: (baseColor) => {
-    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-    const x = c.getContext('2d'); x.fillStyle = baseColor || '#8b4444'; x.fillRect(0,0,128,128);
-    x.globalAlpha = 0.1; x.strokeStyle = '#000';
-    for (let i=0;i<128;i+=3) { x.beginPath(); x.moveTo(i,0); x.lineTo(i,128); x.moveTo(0,i); x.lineTo(128,i); x.lineWidth=0.5; x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
-  },
-  leather: (baseColor) => {
-    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-    const x = c.getContext('2d'); x.fillStyle = baseColor || '#6b3a2a'; x.fillRect(0,0,128,128);
-    x.globalAlpha = 0.15;
-    for (let i=0;i<200;i++) { x.fillStyle = Math.random()>0.5 ? '#7a4a3a' : '#5a2a1a';
-      x.beginPath(); x.arc(Math.random()*128,Math.random()*128,1+Math.random()*3,0,Math.PI*2); x.fill(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
-  },
-};
-
-// ── Root group (matches Generative3D.vue runtime) ──
-const root = new THREE.Group();
-root.name = 'GeneratedObject';
-
-// ── Execute user code ──
-try {
-${userCode}
-} catch (e) {
-  console.error('BonzAI 3D NFT code error:', e);
-}
-scene.add(root);
-
-// Auto-fit camera to scene
-const box = new THREE.Box3().setFromObject(scene);
-if (!box.isEmpty()) {
-  const center = box.getCenter(new THREE.Vector3());
-  const size = box.getSize(new THREE.Vector3()).length();
-  controls.target.copy(center);
-  camera.position.copy(center).add(new THREE.Vector3(size * 0.8, size * 0.6, size * 0.8));
-  camera.near = size / 100;
-  camera.far = size * 10;
-  camera.updateProjectionMatrix();
-}
-
-// Animation loop
-function animate() {
-  if (!playing) return;
-  frame = requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-resumeScene = animate;
-animate();
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-} // end initScene
-
-const toggle = document.getElementById('play-toggle');
-toggle.addEventListener('click', () => {
-  playing = !playing;
-  if (!playing) cancelAnimationFrame(frame);
-  const poster = document.getElementById('poster');
-  if (poster) poster.style.display = playing ? 'none' : 'flex';
-  toggle.textContent = playing ? '■' : '▶';
-  toggle.setAttribute('aria-label', playing ? 'Stop preview' : 'Play preview');
-  if (playing) { if (resumeScene) resumeScene(); else initScene(); }
-});
-<` + `/script>
-</body>
-</html>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1127,17 +696,10 @@ export async function fetchNFT3DCode(tokenId) {
       ['function tokenURI(uint256 tokenId) view returns (string)'],
       provider,
     );
-    let metadataUrl = await contract.tokenURI(tokenId);
+    const metadataUrl = await contract.tokenURI(tokenId);
 
-    // Resolve IPFS URLs
-    if (metadataUrl.startsWith('ipfs://')) {
-      metadataUrl = `https://gateway.pinata.cloud/ipfs/${metadataUrl.slice(7)}`;
-    }
-
-    // Fetch metadata JSON
-    const resp = await fetch(metadataUrl);
-    if (!resp.ok) throw new Error(`Failed to fetch metadata: ${resp.status}`);
-    const metadata = await resp.json();
+    // Fetch metadata JSON from whichever gateway answers
+    const metadata = await (await fetchPermanent(metadataUrl)).json();
 
     // Extract threeCode from provenance
     const threeCode = metadata?.properties?.provenance?.threeCode;
@@ -1156,13 +718,9 @@ export async function fetchNFT3DCode(tokenId) {
 // EXPORT
 // ═══════════════════════════════════════════════════════════════════════════
 
-export { extractUserCode, buildInteractive3DViewer };
-
 export const contentNFTService = {
   mintContent,
   fetchNFT3DCode,
-  buildInteractive3DViewer,
-  extractUserCode,
 };
 
 export default contentNFTService;

@@ -38,7 +38,9 @@ async function boot() {
     if (game.track?.url) await viewer.applySoundtrack(game.track.key, await (await fetch(game.track.url)).arrayBuffer());
   } catch (error) { fail(error); return; }
   note.textContent = '';
-  play.disabled = false; play.focus();
+  play.disabled = false;
+  // Inside somebody else's frame a page may not take the focus before the visitor has touched it.
+  if (globalThis.self === globalThis.top) play.focus();
 
   play.addEventListener('click', async () => {
     play.disabled = true; note.textContent = 'Building the world…';

@@ -20,7 +20,8 @@ test('GLB attachment keeps an immutable IPFS URI, binary MIME and size; upload f
     uploadContent: async args => { request=args; return {url:'ipfs://test-cid'}; }});
   assert.equal(request.contentType, 'model/gltf-binary');
   assert.ok(request.data instanceof Uint8Array);
-  assert.deepEqual(artifact, {uri:'ipfs://test-cid', type:'model/gltf-binary', name:'asset.glb', size:20});
+  // The token lists it as the model among its files, beside the source and the playable page.
+  assert.deepEqual(artifact, {uri:'ipfs://test-cid', type:'model/gltf-binary', name:'asset.glb', size:20, role:'model'});
   await assert.rejects(uploadGLBArtifact({bytes:validHeader(), generation:{}, uploadContent: async()=>{throw new Error('offline');}}), /offline/);
   await assert.rejects(uploadGLBArtifact({bytes:validHeader(), generation:{}, uploadContent: async()=>({url:'https://gateway/model.glb'})}), /decentralized/);
 });

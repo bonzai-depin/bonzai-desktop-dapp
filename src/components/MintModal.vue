@@ -35,13 +35,13 @@
               <button type="button" class="bz-btn bz-btn--icon" aria-label="Next background" :disabled="stage !== 'ready'" @click="cycleBackground(1)"><span class="material-symbols-outlined">chevron_right</span></button>
             </div>
             <!-- Content Preview -->
-            <div class="token-artwork-preview">
+            <div class="token-artwork-preview" :aria-busy="!previewReady && !previewError">
               <img v-if="contentType?.startsWith('image/') && !artworkTheme && previewSrc" :src="previewSrc" alt="Original NFT artwork" @load="previewReady = true" @error="previewError = 'The image could not be displayed.'" />
               <img v-else-if="coverSrc" :src="coverSrc" alt="Final NFT cover artwork" />
               <span v-else-if="!coverError && !previewError" role="status">Preparing artwork…</span><span v-else role="status">Artwork unavailable</span>
               <audio v-if="contentType?.startsWith('audio/') && audioPreviewSrc" ref="inlineMedia" preload="metadata" :src="audioPreviewSrc" @loadedmetadata="previewReady = true" @ended="stopPlayback" @error="previewError = 'The selected audio could not be played.'"></audio>
               <video v-if="contentType?.startsWith('video/') && videoPreviewSrc" ref="inlineMedia" class="inline-video" :class="{'is-playing': isPlaying}" playsinline preload="metadata" :src="videoPreviewSrc" @loadedmetadata="previewReady = true" @ended="stopPlayback" @error="previewError = 'The selected video could not be played.'"></video>
-              <div v-if="inferenceType === 'object' && isPlaying" class="inline-scene"><Mint3DPreview :code="generation.threeCode || content" @ready="previewReady = true" @error="previewError = $event.message; stopPlayback()" /></div>
+              <div v-if="inferenceType === 'object' && isPlaying" class="inline-scene"><Mint3DPreview :code="generation.threeCode || content" :kind="portableKind(generation.assetKind)" :brief="prompt" @ready="previewReady = true" @error="previewError = $event.message; stopPlayback()" /></div>
               <button v-if="inferenceType === 'object' || /^(audio|video)\//.test(contentType)" type="button" class="artwork-play bz-btn bz-btn--primary bz-btn--icon" :aria-label="isPlaying ? 'Stop preview' : 'Play preview'" @click="togglePlayback"><span class="material-symbols-outlined">{{ isPlaying ? 'stop' : 'play_arrow' }}</span></button>
             </div>
             <p v-if="coverError" class="bz-notice bz-notice--warning" role="status">{{ coverError }} <button type="button" class="bz-btn" @click="coverRetry++">Retry</button></p>
@@ -108,7 +108,18 @@
 
                   </span>
                 </label>
+                <label v-if="inferenceType === 'object'" class="mint-policy__item" data-holder-use>
+                  <input v-model="holderUse" type="checkbox" />
+                  <span>
+                    <strong>Owner may use the files anywhere</strong>
+                    <small>In any application, for as long as they own the token.</small>
+                  </span>
+                </label>
               </div>
+              <p v-if="inferenceType === 'object'" class="mint-portable" data-portable-files>
+                <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
+                Publishes a glTF model, a page that {{ portableKind(generation.assetKind) === 'object' ? 'shows' : 'plays' }} it in any browser, and the source.
+              </p>
               <div v-if="!['video','object'].includes(inferenceType)" class="mint-field">
                 <label class="mint-label" for="mint-title">
                   {{ inferenceType === 'training' ? 'Model Name' : 'Collectible Title' }}
@@ -190,6 +201,19 @@
                     class="value link"
                   >
                     View on OpenSea
+                    <span class="material-symbols-outlined">
+                      open_in_new
+                    </span>
+                  </a>
+                </div>
+                <div class="detail-row" v-if="mintResult.webPlayUrl" data-web-play>
+                  <span class="label">{{ portableKind(generation.assetKind) === 'object' ? 'View' : 'Play' }}</span>
+                  <a
+                    :href="mintResult.webPlayUrl"
+                    target="_blank"
+                    class="value link"
+                  >
+                    Open on bonzai.sh
                     <span class="material-symbols-outlined">
                       open_in_new
                     </span>
@@ -348,6 +372,7 @@ import { issueGameToken, recoverGameIssuance } from "../services/gameToken.servi
 import {musicNFTDescription} from '../services/nftCopy.js';
 import {nftBackgrounds} from '../services/nftBackgrounds.js';
 import {mintLicenseStatus,resolveMintMediaBytes} from '../services/mintValidation.js';
+import {portableKind} from '../services/portableAsset.js';
 const Mint3DPreview=defineAsyncComponent(()=>import('./Mint3DPreview.vue'));
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -406,6 +431,8 @@ const mintTitle = ref("");
 const mintDescription = ref("");
 const marketplaceDiscoverable = ref(true);
 const trainingMaterial = ref(false);
+// A 3D token carries files made to be used elsewhere; the creator says whether the owner may.
+const holderUse = ref(true);
 
 const tokenizationSteps = [
   {title:'Review', detail:'Check content, rights and costs'},
@@ -511,7 +538,7 @@ watch(()=>[props.visible,props.content,props.contentType,props.inferenceId],asyn
   resolvedMedia.value=bytes;
   if(/^(image|audio|video)\//.test(props.contentType)) {
    mediaBlobUrl=URL.createObjectURL(new Blob([bytes],{type:props.contentType}));previewSrc.value=mediaBlobUrl;
-  }else if(props.inferenceType!=='object')previewReady.value=true;
+  }else previewReady.value=true;
  }catch(error){if(run===mediaPreviewRun)previewError.value=error.message;}
  const {MODEL_REQUIREMENTS}=await import('../skills/flagship.js');licenseCatalog.value=MODEL_REQUIREMENTS;licenseLoaded.value=true;
 },{immediate:true});
@@ -597,6 +624,7 @@ watch(
       isGeneratingBg.value = false;
       marketplaceDiscoverable.value = true;
       trainingMaterial.value = false;
+      holderUse.value = true;
 
       // Refresh balances + level status (await to ensure mint button reflects reality)
       if (isWalletConnected.value) {
@@ -653,6 +681,7 @@ async function startMint() {
     marketplacePolicy: {
       discoverable: marketplaceDiscoverable.value,
       trainingMaterial: trainingMaterial.value,
+      holderUse: holderUse.value,
       requestedAt: new Date().toISOString(),
     },
     onProgress: (stageKey, message, percent) => {
@@ -686,6 +715,7 @@ function handleClose() {
 </script>
 
 <style scoped>
+.mint-portable{display:flex;align-items:flex-start;gap:var(--bz-space-2);margin:0;color:var(--bz-fg-mid);line-height:1.5}.mint-portable .material-symbols-outlined{font-size:18px;flex:none}
 .mint-source dl {display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px}.mint-source dd{margin:0;overflow-wrap:anywhere}.mint-source pre{white-space:pre-wrap}.mint-explanation{line-height:1.6;color:var(--bz-fg-mid)}
 .mint-modal-overlay {
 backdrop-filter:blur(10px);
