@@ -53,7 +53,7 @@ export function inspectAssembly(root,plan) {
     const node=matches[0],box=new THREE.Box3(),meshes=[];
     let visible=true;for(let n=node;n;n=n.parent)if(!n.visible)visible=false;
     if(!visible){errors.push(`${part.id}: no visible geometry`);continue;}
-    node.traverseVisible(n=>{if(n.isMesh&&n.geometry){meshes.push(n);n.geometry.computeBoundingBox();
+    node.traverseVisible(n=>{if(n.isMesh&&n.geometry&&!n.userData?.standIn){meshes.push(n);n.geometry.computeBoundingBox();
       const matrix=new THREE.Matrix4().multiplyMatrices(inv,n.matrixWorld);
       if(n.isInstancedMesh){const pose=new THREE.Matrix4();for(let i=0;i<n.count;i++){n.getMatrixAt(i,pose);box.union(n.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(matrix,pose)));}}
       else box.union(n.geometry.boundingBox.clone().applyMatrix4(matrix));

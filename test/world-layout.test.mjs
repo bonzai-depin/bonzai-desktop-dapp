@@ -60,7 +60,27 @@ test('terrain stays level at the start and the exit and rises at its edge', () =
   for (const blueprint of blueprints(5).filter(b => WORLD_THEMES[b.theme].layout === 'terrain')) {
     const layout = layoutWorld(blueprint), heightAt = heightField(blueprint);
     for (const point of [layout.spawn, layout.exit]) assert.ok(Math.abs(heightAt(point.x + 1.5, point.z) - heightAt(point.x - 1.5, point.z)) < 0.25);
-    assert.ok(heightAt(layout.half * 1.3, 0) > heightAt(0, 0) + 2, 'the edge reads as a rim');
+    // A valley is closed by its rim. An island is closed by the sea: its edge goes under the water instead.
+    if (WORLD_THEMES[blueprint.theme].sea) assert.ok(heightAt(layout.half * 1.5, 0) < WORLD_THEMES[blueprint.theme].sea.level - 1, 'the edge is under the sea');
+    else assert.ok(heightAt(layout.half * 1.3, 0) > heightAt(0, 0) + 2, 'the edge reads as a rim');
+  }
+});
+
+test('an island is land where the level is played and sea all round it', () => {
+  assert.equal(planWorld('A small tropical island with a wooden dock').theme, 'island');
+  assert.equal(planWorld('Pirate cove at sunset').theme, 'island');
+  for (const blueprint of blueprints(8).filter(b => b.theme === 'island')) {
+    const layout = layoutWorld(blueprint), heightAt = heightField(blueprint), level = WORLD_THEMES.island.sea.level;
+    // Nothing a player must reach is offered under water.
+    for (const point of [layout.spawn, layout.exit, ...layout.slots]) assert.ok(heightAt(point.x, point.z) > level + .3, `${blueprint.size} ${blueprint.seed}: ${heightAt(point.x, point.z)}`);
+    for (const tree of [...layout.trees, ...layout.backdrop]) assert.ok(tree.y > level, 'no palm grows out of the sea');
+    // Open water on every side, and a coast that is not the square of the play area:
+    // along a diagonal the shore comes sooner, measured the way a square is measured, than straight out.
+    const shore = (dx, dz) => { let d = 0; while (heightAt(dx * d, dz * d) > level && d < layout.half * 3) d += .25; return d; };
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => shore(dx, dz)), corners = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dz]) => shore(dx, dz));
+    for (const reach of [...sides, ...corners]) assert.ok(reach < layout.half * 2, 'the sea is reached in every direction');
+    assert.ok(Math.max(...corners) < Math.min(...sides) * .97 + 2, `corners ${corners} are rounded off against sides ${sides}`);
+    assert.ok(Math.max(...sides) - Math.min(...sides) > .25 || Math.max(...corners) - Math.min(...corners) > .25, 'the coast wanders');
   }
 });
 

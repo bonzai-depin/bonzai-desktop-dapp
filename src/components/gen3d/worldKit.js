@@ -5,6 +5,7 @@ import { worldUV } from './productionGeometry.js';
 import { layoutWorld, heightField, randomSource, noise2 } from './worldLayout.js';
 import { cardCrown, tuftGeometry, cardMaterial, leafTexture, sprigTexture, needleTexture, grassTexture, blotTexture, sways } from './foliage.js';
 import { treeModel, leafMaterial, applyTreeWind } from './trees.js';
+import { waterSurface, carryToHorizon } from './water.js';
 
 // Builds a planned world from bundled scanned materials. Static construction is
 // merged per material and repeated detail is instanced, so a large level stays
@@ -146,13 +147,15 @@ function horizon(heightAt, half, theme, macro) {
   // Hills grow with distance; the seam sits just under the detailed terrain.
   const ground = (x, z) => {
     const rise = Math.min(1, Math.max(0, (Math.hypot(x, z) - inner - 30) / 480)), fade = rise * rise * (3 - 2 * rise);
-    return heightAt(x, z) - .5 + fade * (55 + 120 * macro(x / 260 + 9, z / 260 - 4) * macro(x / 97, z / 97));
+    // Around an island there are no hills: the bed stays under the sea all the way out.
+    return heightAt(x, z) - .5 + (theme.sea ? 0 : fade * (55 + 120 * macro(x / 260 + 9, z / 260 - 4) * macro(x / 97, z / 97)));
   };
   lines.forEach((z, row) => lines.forEach((x, column) => {
     const i = row * n + column;
     position.set([x, ground(x, z), z], i * 3);
     // Bare soil at the seam, matching the detailed ground, then the colour of distant cover.
     shade.copy(soil).lerp(land, Math.min(1, Math.max(0, (Math.hypot(x, z) - inner) / 90))).multiplyScalar(.82 + .3 * macro(x / 60, z / 60));
+    if (theme.sea) shade.multiplyScalar(depthShade(ground(x, z), theme.sea.level));
     colors.set([shade.r, shade.g, shade.b], i * 3);
   }));
   for (let row = 0; row < n - 1; row++) for (let column = 0; column < n - 1; column++) {
@@ -170,6 +173,9 @@ function horizon(heightAt, half, theme, macro) {
   node.receiveShadow = false; node.userData.receiveShadow = false;
   return { node, ground };
 }
+
+/** How much light a bed this far under the sea still gives back: sand in the shallows, near black in the deep. */
+const depthShade = (y, level) => Math.min(1, Math.max(.06, 1 + (y - level) / 7));
 
 /** Scenery outside the level: never framed, never fitted by the sun's shadow. */
 function distant(node) {
@@ -199,6 +205,8 @@ function grassField(layout, heightAt, pathDistance, cover, random) {
   for (let i = 0; i < wanted; i++) {
     const x = random.range(-reach, reach), z = random.range(-reach, reach), lush = cover(x, z);
     if (lush < GRASS_COVER || pathDistance(x, z) < 1.7 || Math.hypot(x - spawn.x, z - spawn.z) < 2.6 || Math.hypot(x - exit.x, z - exit.z) < 3.4) continue;
+    // Grass stops where the beach begins.
+    if (theme.sea && heightAt(x, z) < theme.sea.level + .9) continue;
     blades.push({ x, z, s: random.range(.7, 1.5) * (.75 + lush * .5), r: random.range(0, Math.PI), c: theme.grass.colors[Math.floor(random() * theme.grass.colors.length)], v: random.range(.8, 1.2) });
   }
   if (!blades.length) return null;
@@ -229,7 +237,7 @@ async function buildTerrain(layout, MAT, root) {
     // Soil under turf takes the colour of the grass, so bare gaps between tufts do not read as holes.
     const rim = Math.min(1, Math.max(0, (half + 20 - Math.max(Math.abs(x), Math.abs(z))) / 9));
     const turf = turfTint ? .8 * rim * Math.min(1, Math.max(0, (cover(x, z) - GRASS_COVER) * 4)) * Math.min(1, Math.max(0, track / 2.4 - .6)) * Math.min(1, theme.grass.density / 3) : 0;
-    const soil = [tone, tone * .97, tone * .92];
+    const lit = theme.sea ? tone * depthShade(heightAt(x, z), theme.sea.level) : tone, soil = [lit, lit * .97, lit * .92];
     colors.set(turf ? [soil[0] * (1 + turf * (turfTint.r * 1.5 - 1)), soil[1] * (1 + turf * (turfTint.g * 1.9 - 1)), soil[2] * (1 + turf * (turfTint.b * 1.5 - 1))] : soil, i * 3);
   }
   land.setAttribute('color', new THREE.BufferAttribute(colors, 3)); land.computeVertexNormals();
@@ -242,7 +250,15 @@ async function buildTerrain(layout, MAT, root) {
 
   const transform = t => ({ position: [t.x, t.y - .06, t.z], rotation: [0, t.r, 0], scale: [t.s, t.s * (.9 + (t.r % 1) * .25), t.s] });
   const species = t => theme.foliage[Math.floor(t.r * 7) % theme.foliage.length];
-  const beyond = outliers(layout, far.ground);
+  const beyond = theme.sea ? [] : outliers(layout, far.ground);
+  if (theme.sea) {
+    // One sheet over the whole level at sea level. The terrain rising through it is the island; the same water goes on to the horizon.
+    const sea = waterSurface(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), { color: theme.sea.color, clarity: 5, waves: .4 });
+    sea.name = 'sea'; sea.position.y = theme.sea.level; sea.receiveShadow = true;
+    sea.updateMatrixWorld();
+    carryToHorizon(sea);
+    root.add(sea);
+  }
   let broadleaved = false;
   if (theme.tree === 'crystal') {
     const parts = crystalParts(), crystal = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: theme.foliage[0], emissiveIntensity: .7, roughness: .25, metalness: .1 });

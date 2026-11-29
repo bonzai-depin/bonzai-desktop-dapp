@@ -23,7 +23,7 @@ const COUNTS = {
   escape: { pickups: [0, 0, 0], enemies: [2, 4, 6], traps: [3, 6, 9], heals: [1, 1, 2] },
 };
 const THREAT = { easy: { count: .6, speed: 1.7, damage: 12 }, normal: { count: 1, speed: 2.3, damage: 20 }, hard: { count: 1.5, speed: 3, damage: 28 } };
-const GLOW = { dungeon: 0xffb347, station: 0x45e0ff, temple: 0xffd76a, forest: 0x7dff9a, desert: 0xffc24a, snow: 0x8fd8ff, moon: 0xb48cff };
+const GLOW = { dungeon: 0xffb347, station: 0x45e0ff, temple: 0xffd76a, forest: 0x7dff9a, desert: 0xffc24a, snow: 0x8fd8ff, island: 0x5fe0d0, moon: 0xb48cff };
 
 export const GAME_RULES = Object.freeze(['collect', 'defeat', 'reach', 'survive']);
 

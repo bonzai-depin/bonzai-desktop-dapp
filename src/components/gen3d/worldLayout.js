@@ -29,6 +29,11 @@ export const WORLD_THEMES = Object.freeze({
     foliage: [0x2f5240, 0x3d6350, 0xdfe9ee], tree: 'pine', density: 0.8, relief: 1.6, light: 0xbfe0ff, atmosphere: 'snow',
     grass: { density: .25, height: .34, colors: [0xb9c4b0, 0x8f9d86] }, horizon: 0xe3eaf0, soil: 0xe3eaf0,
     words: 'snow snowy ice icy winter arctic tundra glacier frozen mountain neige enneige enneigee hiver glace montagne alpine' },
+  // The one theme whose edge goes down instead of up: the level ends in a beach and the sea, not in a rim of hills.
+  island: { label: 'Island', layout: 'terrain', ground: 'sand_01', rock: 'mossy_rock', bark: 'bark_willow', stone: 'sandstone_cracks',
+    foliage: [0x4f7636, 0x66883c, 0x456a30], tree: 'palm', density: 0.55, relief: 1, light: 0xffc98a, atmosphere: 'coast',
+    grass: { density: 2.4, height: .34, colors: [0x86a34a, 0x9aae58, 0x74953e] }, horizon: 0xd8c79c, soil: 0xd8c79c, sea: { level: -0.9, color: 0x0f6f80 },
+    words: 'island isle islet atoll beach tropical coast shore seaside lagoon sea ocean pirate caribbean cove bay ile plage mer cote lagon tropicale' },
   moon: { label: 'Alien surface', layout: 'terrain', ground: 'moon_01', rock: 'moon_meteor_01', bark: 'dark_rock', stone: 'moon_meteor_01',
     foliage: [0x53e0c8, 0x8a6bff], tree: 'crystal', density: 0.35, relief: 2.2, light: 0x66e8ff, atmosphere: 'alien', horizon: 0x7f848e, soil: 0x8b9099,
     words: 'moon lunar alien planet mars crater asteroid lune planete extraterrestrial' },
@@ -95,7 +100,7 @@ export function noise2(seed) {
   };
 }
 
-/** Ground height in metres. Interiors are flat; terrain rises into a bowl at its edge. */
+/** Ground height in metres. Interiors are flat; terrain rises into a bowl at its edge, and an island falls into the sea there. */
 export function heightField(blueprint) {
   const theme = WORLD_THEMES[blueprint.theme];
   if (theme.layout !== 'terrain') return () => 0;
@@ -106,7 +111,15 @@ export function heightField(blueprint) {
     const rolling = (noise(x / 17, z / 17) - .5) * 2 + (noise(x / 6.5 + 40, z / 6.5 - 12) - .5) * .5;
     const edge = Math.max(Math.abs(x), Math.abs(z)) / half;
     // Start and finish stay level so a player, a goal and their camera read clearly.
-    return rolling * relief * flat(x, z, spawn) * flat(x, z, exit) + Math.pow(Math.max(0, Math.min(edge, 1.5) - .7) / .3, 2) * 1.6;
+    // An island's relief only rises from its beach, so no hollow inland fills with sea.
+    const land = (theme.sea ? (rolling + 1.25) * .5 : rolling) * relief * flat(x, z, spawn) * flat(x, z, exit);
+    // An island stands clear of the water across its whole play area, then shelves away to a bed well under the surface.
+    if (theme.sea) {
+      // A coast is not a square: its corners round off outside the play area and the line wanders.
+      const coast = Math.pow(x ** 4 + z ** 4, .25) / half / 1.2 + (noise(x / 13 + 71, z / 13 - 55) - .5) * .12;
+      return land + .9 - Math.pow(Math.max(0, Math.min(coast, 1.6) - .78) / .22, 2) * 1.5;
+    }
+    return land + Math.pow(Math.max(0, Math.min(edge, 1.5) - .7) / .3, 2) * 1.6;
   };
 }
 
@@ -244,7 +257,8 @@ function terrainLayout(blueprint, theme) {
     if (!inside) {
       // The tree line frays toward the hills; a forest that ends on a square gives the level away as a tile.
       const edge = Math.max(Math.abs(p.x), Math.abs(p.z)), fray = (edge - half - 7) / 10;
-      if (edge > half - 1 && random() < Math.min(1, theme.density + .25) && density(p.x / 11 + 40, p.z / 11 - 17) > fray) backdrop.push({ x: p.x, y: heightAt(p.x, p.z), z: p.z, s: s * 1.25, r });
+      // Nothing grows out of the sea: past the beach the tree line simply stops.
+      if (edge > half - 1 && random() < Math.min(1, theme.density + .25) && density(p.x / 11 + 40, p.z / 11 - 17) > fray && !(theme.sea && heightAt(p.x, p.z) < theme.sea.level + .5)) backdrop.push({ x: p.x, y: heightAt(p.x, p.z), z: p.z, s: s * 1.25, r });
       continue;
     }
     if (density(p.x / 14, p.z / 14) > .25 + theme.density * .5 || !open(p, 3.6) || !clear(p, 1.2)) continue;

@@ -5,6 +5,7 @@ import { buildWorld, worldColliders, worldGround } from '../src/components/gen3d
 import { buildActor, actorSource, ACTOR_KINDS } from '../src/components/gen3d/actorKit.js';
 import { WORLD_THEMES, layoutWorld, heightField } from '../src/components/gen3d/worldLayout.js';
 import { inspectScene } from '../src/components/gen3d/sceneInspection.js';
+import { waterUniforms } from '../src/components/gen3d/water.js';
 
 // Stands in for the bundled texture library, which needs a browser to decode images.
 const requested = [];
@@ -137,4 +138,25 @@ test('the trees a player walks beside are grown in full; the rest are thinnings 
     if (far) assert.equal(far.userData.excludeFromBBox, true);
     assert.equal(named('tree_cores'), undefined, 'limbs give a crown its body; no solid blob hides inside it');
   }
+});
+
+test('an island stands in a sea that is seen through and runs to the horizon', async () => {
+  const blueprint = { v: 1, theme: 'island', size: 'medium', seed: 11 }, root = await buildWorld(blueprint, MAT), layout = layoutWorld(blueprint), level = WORLD_THEMES.island.sea.level;
+  const sea = root.getObjectByName('sea'), far = sea.getObjectByName('water_horizon');
+  assert.ok(waterUniforms(sea.material), 'the engine\'s water: depth, refraction and foam where it meets the beach');
+  assert.equal(sea.position.y, level);
+  assert.ok(far && new THREE.Box3().setFromObject(far).getSize(new THREE.Vector3()).x > 2000, 'no edge of the world');
+  assert.ok(sea.userData.excludeFromBBox, 'the level is framed on its land');
+  // There is a bed to see through the shallows, and it never rises back out of the water into hills.
+  const bed = root.getObjectByName('terrain_horizon').geometry.attributes.position;
+  for (let i = 0; i < bed.count; i++) if (Math.hypot(bed.getX(i), bed.getZ(i)) > layout.half * 2) assert.ok(bed.getY(i) < level - 1);
+  // Grass and palms stay on dry land.
+  const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), grass = root.getObjectByName('grass');
+  for (let i = 0; i < grass.count; i += 7) { grass.getMatrixAt(i, matrix); at.setFromMatrixPosition(matrix); assert.ok(at.y > level + .5, `grass at ${at.y}`); }
+  root.traverse(node => {
+    if (!node.isInstancedMesh || !node.name.startsWith('tree_trunks')) return;
+    for (let i = 0; i < node.count; i++) { node.getMatrixAt(i, matrix); assert.ok(at.setFromMatrixPosition(matrix).y > level, `${node.name} in the sea`); }
+  });
+  assert.ok(requested.includes('sand_01') && requested.includes('bark_willow'));
+  assert.equal(root.userData.atmosphere, 'coast');
 });

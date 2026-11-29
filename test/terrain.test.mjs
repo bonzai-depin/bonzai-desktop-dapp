@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { CLIFF_FROM, landHeight, shapeTerrain, slabOf, terrainOf, terrainUnder } from '../src/components/gen3d/terrain.js';
+import { waterSurface } from '../src/components/gen3d/water.js';
+
+const matte = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .9, ...extra });
+const mesh = (geometry, material, name = '', at = [0, 0, 0]) => { const made = new THREE.Mesh(geometry, material); made.name = name; made.position.set(...at); return made; };
+const ground = (geometry, kind, name = 'ground', at = [0, 0, 0]) => { const made = mesh(geometry, matte(0x4a7a3a), name, at); made.userData.groundFrom = kind; return made; };
+// Every point of a mesh in the world, with the way its surface faces there.
+const points = node => {
+  node.updateWorldMatrix(true, false);
+  const at = node.geometry.attributes.position, normal = node.geometry.attributes.normal, out = [];
+  for (let i = 0; i < at.count; i++) out.push({ p: new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(node.matrixWorld), n: new THREE.Vector3().fromBufferAttribute(normal, i).transformDirection(node.matrixWorld) });
+  return out;
+};
+
+test('open ground rolls, and is level wherever something is built on it', () => {
+  const root = new THREE.Group(), meadow = ground(new THREE.BoxGeometry(120, 2, 120), 'grass', 'meadow', [0, -1, 0]);
+  const hut = mesh(new THREE.BoxGeometry(8, 4, 6), matte(0xb9a58a), 'hut', [30, 2, 30]);
+  root.add(meadow, hut); root.userData.entry = { x: -40, y: 1.7, z: -40 };
+  const before = meadow.geometry;
+  assert.deepEqual(shapeTerrain(root), { land: 1, cliffs: 0, moved: 0, scree: 0 });
+  assert.notEqual(meadow.geometry, before, 'the same mesh, made again as land');
+  assert.equal(meadow.geometry.userData.landform, 'grass');
+  const land = terrainOf(meadow), all = points(meadow), top = all.filter(({ p, n }) => n.y > .5 && p.y > -1.4);
+  const heights = top.map(({ p }) => p.y), low = Math.min(...heights), high = Math.max(...heights);
+  assert.ok(high - low > 1.2, `a meadow 120 m across is not a table: it rises and falls by ${(high - low).toFixed(2)} m`);
+  assert.ok(top.length > 5000, `cut finely enough to carry it: ${top.length} points`);
+  // Under the hut, and a stride around it, the ground is where it was drawn; so it is where the level is entered.
+  for (const { p } of top) {
+    if (Math.abs(p.x - 30) <= 4.3 && Math.abs(p.z - 30) <= 3.3) assert.ok(Math.abs(p.y) < 1e-6, `level under the hut, not ${p.y} at ${p.x}, ${p.z}`);
+    if (Math.hypot(p.x + 40, p.z + 40) <= 1) assert.ok(Math.abs(p.y) < 1e-6, 'level where the player starts');
+  }
+  assert.ok(Math.abs(land.height(30, 30)) < 1e-6 && Math.abs(land.height(-40, -40)) < 1e-6);
+  // The land a point is asked for is the land that was made: a tree planted by it stands on the mesh.
+  const ray = new THREE.Raycaster(new THREE.Vector3(-17.3, 50, 22.9), new THREE.Vector3(0, -1, 0)), hit = ray.intersectObject(meadow)[0];
+  assert.ok(Math.abs(hit.point.y - land.height(-17.3, 22.9)) < 1e-4, `the mesh is at ${hit.point.y}, the land is said to be at ${land.height(-17.3, 22.9)}`);
+  assert.equal(land.height(200, 0), null, 'and none is claimed beyond its edge');
+  // It stays within the box it was drawn as, and keeps a side and an underside.
+  meadow.geometry.computeBoundingBox();
+  const box = meadow.geometry.boundingBox;
+  assert.ok(box.min.x >= -60.001 && box.max.x <= 60.001 && box.min.z >= -60.001 && box.max.z <= 60.001);
+  assert.ok(box.min.y <= -1 && all.some(({ n }) => n.y < -.9), 'closed underneath');
+  assert.equal(hut.position.y, 2, 'what is built stays where it was built');
+});
+
+test('trees, rocks and small things ride the land they stand on', () => {
+  const root = new THREE.Group(), meadow = ground(new THREE.BoxGeometry(160, 2, 160), 'grass', 'meadow', [0, -1, 0]);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .3, 4), matte(0x6b4a2a), 40), crowns = new THREE.InstancedMesh(new THREE.SphereGeometry(1.6), matte(0x3a6a2a), 40), place = new THREE.Matrix4();
+  trunks.name = 'tree_trunks'; crowns.name = 'tree_crowns';
+  const spots = [];
+  for (let i = 0; i < 40; i++) { const x = -70 + (i % 8) * 19.5, z = -60 + Math.floor(i / 8) * 28; spots.push([x, z]); trunks.setMatrixAt(i, place.makeTranslation(x, 0, z)); crowns.setMatrixAt(i, place.makeTranslation(x, 0, z)); }
+  // A well of three parts that touch, and a fence too long to ride.
+  const well = new THREE.Group(); well.name = 'well'; well.position.set(11, 0, -33);
+  well.add(mesh(new THREE.CylinderGeometry(1, 1, 1, 16), matte(0x888888), 'wall', [0, .5, 0]), mesh(new THREE.BoxGeometry(.2, 2, .2), matte(0x6b4a2a), 'post', [.9, 2, 0]), mesh(new THREE.BoxGeometry(2.2, .2, 1), matte(0x6b4a2a), 'roof', [0, 3.1, 0]));
+  const fence = mesh(new THREE.BoxGeometry(30, 1.2, .2), matte(0x6b4a2a), 'fence', [-20, .6, 47]);
+  root.add(meadow, trunks, crowns, well, fence);
+  const done = shapeTerrain(root), land = terrainOf(meadow), at = new THREE.Vector3();
+  assert.ok(done.moved >= 3, JSON.stringify(done));
+  let moved = 0;
+  spots.forEach(([x, z], i) => {
+    for (const lot of [trunks, crowns]) { lot.getMatrixAt(i, place); at.setFromMatrixPosition(place); assert.ok(Math.abs(at.y - land.height(x, z)) < 1e-4, `${lot.name} ${i} stands on the land at ${land.height(x, z)}, not at ${at.y}`); }
+    if (Math.abs(at.y) > .05) moved++;
+  });
+  assert.ok(moved > 20, `most of them on ground that has moved: ${moved}`);
+  // The well went up or down as one thing, by what the land did under its middle.
+  const rise = land.height(11, -33);
+  assert.ok(Math.abs(rise) > .01 && Math.abs(well.children[0].getWorldPosition(at).y - .5 - rise) < 1e-6 && Math.abs(well.children[2].getWorldPosition(at).y - 3.1 - rise) < 1e-6, `the well rides by ${rise}`);
+  // Under the well the land is level, at the height it carried the well to.
+  for (const [dx, dz] of [[.8, 0], [-.7, .5], [0, -.9]]) assert.ok(Math.abs(land.height(11 + dx, -33 + dz) - rise) < .03, `the well stands on level ground: ${land.height(11 + dx, -33 + dz)} against ${rise}`);
+  // The fence is a built thing: it stays, and the ground along it is level.
+  assert.equal(fence.position.y, .6);
+  for (const x of [-34, -20, -6]) assert.ok(Math.abs(land.height(x, 47)) < .03, `level along the fence: ${land.height(x, 47)}`);
+});
+
+test('a high slab stands on a rock face, a low one falls away as a bank, and neither leaves the box it was', () => {
+  const root = new THREE.Group(), plateau = ground(new THREE.BoxGeometry(60, 9, 40), 'grass', 'plateau', [0, 4.5, 0]), lawn = ground(new THREE.BoxGeometry(40, 1, 40), 'grass', 'lawn', [80, -.5, 0]);
+  root.add(plateau, lawn);
+  assert.deepEqual(shapeTerrain(root), { land: 2, cliffs: 1, moved: 0, scree: 0 });
+  assert.ok(9 >= CLIFF_FROM);
+  const cliff = plateau.getObjectByName('plateau_cliff');
+  assert.ok(cliff?.userData.engineBuilt && cliff.parent === plateau && !lawn.children.length);
+  const face = points(cliff);
+  for (const { p } of face) assert.ok(Math.abs(p.x) <= 30.001 && Math.abs(p.z) <= 20.001, `the face stays inside the box: ${p.x}, ${p.z}`);
+  assert.ok(Math.min(...face.map(({ p }) => p.y)) < 0 && Math.max(...face.map(({ p }) => p.y)) > 8, 'from the turf to below its foot');
+  // Rock, not a wall: no two courses of it stand in one plane.
+  const front = face.filter(({ p }) => p.z > 15 && Math.abs(p.x) < 25 && p.y > 1 && p.y < 8).map(({ p }) => p.z);
+  assert.ok(Math.max(...front) - Math.min(...front) > .35, `its beds and joints stand ${(Math.max(...front) - Math.min(...front)).toFixed(2)} m apart`);
+  assert.ok(face.filter(({ n }) => n.y < .5).length > face.length * .8, 'and it stands');
+  for (const { p } of points(lawn)) assert.ok(Math.abs(p.x - 80) <= 20.001 && Math.abs(p.z) <= 20.001);
+});
+
+test('grounds that lie against each other meet, and a lawn laid on an island follows the island', () => {
+  const root = new THREE.Group(), meadow = ground(new THREE.BoxGeometry(80, 2, 80), 'grass', 'meadow', [-40, -1, 0]), beach = ground(new THREE.BoxGeometry(80, 2, 80), 'sand', 'beach', [40, -1, 0]);
+  const lawn = ground(new THREE.BoxGeometry(30, .1, 30), 'grass', 'lawn', [-40, .05, 0]);
+  root.add(meadow, beach, lawn);
+  shapeTerrain(root);
+  const a = terrainOf(meadow), b = terrainOf(beach), over = terrainOf(lawn);
+  for (let z = -38; z <= 38; z += 4) assert.ok(Math.abs(a.height(-.001, z) - b.height(.001, z)) < .01, `no step where the grass meets the sand at ${z}: ${a.height(-.001, z)} and ${b.height(.001, z)}`);
+  // Further in, sand lies in dunes and grass does not: the two are not the same land.
+  let apart = 0;
+  for (let z = -30; z <= 30; z += 6) apart = Math.max(apart, Math.abs(a.height(-30, z) - b.height(30, z)));
+  assert.ok(apart > .2);
+  for (const [x, z] of [[-40, 0], [-50, 9], [-31, -11], [-27, 13]]) assert.ok(Math.abs(over.height(x, z) - a.height(x, z) - .1) < .06, `the lawn lies on the meadow, a hand above it, wherever the meadow goes: ${over.height(x, z) - a.height(x, z)}`);
+  // Asked what is underfoot, the scene answers with the ground nearest the level one stands at.
+  const under = terrainUnder(root);
+  assert.ok(Math.abs(under(-40, 0) - over.height(-40, 0)) < 1e-9 && Math.abs(under(30, 30) - b.height(30, 30)) < 1e-9 && under(0, 500) === null);
+  assert.equal(terrainUnder(new THREE.Group()), null);
+});
+
+test('land never sinks into the water it stands in, and goes down to it at its shore', () => {
+  const root = new THREE.Group(), island = ground(new THREE.CylinderGeometry(50, 54, 3, 64), 'grass', 'island', [0, -.5, 0]);
+  const sea = waterSurface(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2)); sea.position.y = .2;
+  root.add(island, sea);
+  shapeTerrain(root);
+  const all = points(island), top = all.filter(({ p, n }) => n.y > .6), inland = top.filter(({ p }) => Math.hypot(p.x, p.z) < 45);
+  assert.ok(inland.length > 3000 && Math.min(...inland.map(({ p }) => p.y)) > .3, `the lowest hollow is at ${Math.min(...inland.map(({ p }) => p.y))}, the sea at 0.2`);
+  assert.ok(Math.max(...inland.map(({ p }) => p.y)) > 1.5, 'and it still rises');
+  // No kerb of turf stands over the water: the land comes down to it and goes under by a hand.
+  const land = terrainOf(island);
+  for (let turn = 0; turn < 6; turn++) {
+    const at = (r) => land.height(Math.cos(turn) * r, Math.sin(turn) * r);
+    assert.ok(Math.abs(at(49.6) - .2) < .15, `at the water's edge the land is at the water: ${at(49.6)}`);
+    assert.ok(at(48.2) < at(46.2) + .02, 'and it slopes down to it');
+  }
+  // Its side comes out to where the foot of the drum was, as a bank of its own ground.
+  assert.ok(Math.max(...all.map(({ p }) => Math.hypot(p.x, p.z))) <= 54.001 && !island.children.length);
+});
+
+test('a path is trodden into the land and nothing pits it', () => {
+  const field = () => ground(new THREE.BoxGeometry(140, 2, 140), 'earth', 'meadow', [0, -1, 0]);
+  const root = new THREE.Group(), meadow = field(), path = mesh(new THREE.BoxGeometry(3, .04, 120), matte(0x9a7a55), 'path', [-35, .02, 0]);
+  root.add(meadow, path);
+  shapeTerrain(root, { paths: [{ node: path, axes: { long: 2, wide: 0, thick: 1 } }] });
+  const land = terrainOf(meadow);
+  let worn = 0, count = 0;
+  for (let z = -55; z <= 55; z += 2.5) { worn += (land.height(-38.4, z) + land.height(-31.6, z)) / 2 - land.height(-35, z); count++; }
+  assert.ok(worn / count > .03 && worn / count < .2, `the path lies ${(worn / count).toFixed(3)} m below its shoulders`);
+  // The same land with no path across it has a hollow there, which the path would have fallen into.
+  const bare = new THREE.Group(), open = field();
+  bare.add(open); shapeTerrain(bare);
+  const plain = terrainOf(open);
+  let filled = 0, lowered = 0;
+  for (let z = -55; z <= 55; z += .5) { const by = land.height(-35, z) - plain.height(-35, z); filled = Math.max(filled, by); lowered = Math.min(lowered, by); }
+  assert.ok(filled > .5, `a hollow ${filled.toFixed(2)} m deep lay across its way, and it runs over level ground there`);
+  assert.ok(lowered > -.2, `and nowhere is it worn deeper than feet wear a path: ${lowered.toFixed(3)}`);
+  // Away from the path the land is the land it was.
+  assert.ok(Math.abs(land.height(30, 12) - plain.height(30, 12)) < 1e-9);
+});
+
+test('only ground with a flat top to speak of is made into land, and each kind lies in its own way', () => {
+  assert.equal(slabOf(mesh(new THREE.SphereGeometry(5), matte(0x4a7a3a))), null);
+  assert.equal(slabOf(mesh(new THREE.ConeGeometry(5, 8), matte(0x4a7a3a))), null);
+  const wall = mesh(new THREE.BoxGeometry(10, 1, 10), matte(0x4a7a3a)); wall.rotation.x = 1.2; wall.updateWorldMatrix(true, false);
+  assert.equal(slabOf(wall), null, 'a slab stood on end is a wall');
+  const sheet = mesh(new THREE.PlaneGeometry(40, 30).rotateX(-Math.PI / 2), matte(0x4a7a3a)); sheet.updateWorldMatrix(true, false);
+  assert.equal(slabOf(sheet), null, 'a sheet turned in its own geometry has no top of its own to find');
+  const laid = mesh(new THREE.PlaneGeometry(40, 30), matte(0x4a7a3a)); laid.rotation.x = -Math.PI / 2; laid.updateWorldMatrix(true, false);
+  const slab = slabOf(laid);
+  assert.ok(slab && slab.thick === 0 && Math.abs(slab.n.y - 1) < 1e-9 && slab.polygon.length === 4);
+  // Ground that is not natural ground is left alone.
+  const yard = new THREE.Group(); yard.add(mesh(new THREE.BoxGeometry(40, 1, 40), matte(0x888888), 'plaza'));
+  assert.deepEqual(shapeTerrain(yard), { land: 0, cliffs: 0, moved: 0, scree: 0 });
+  // Open grass rolls; rock rises in steps and is rougher; all of them are level beside what is built.
+  const open = { extent: 140, free: 40, salt: 7 };
+  let grass = 0, rock = 0;
+  for (let i = 0; i < 400; i++) { const x = i * 1.7, z = i * .9; grass = Math.max(grass, Math.abs(landHeight(x, z, { ...open, kind: 'grass' }))); rock = Math.max(rock, Math.abs(landHeight(x, z, { ...open, kind: 'rock' }))); }
+  assert.ok(grass > 1 && grass < 4.5 && rock > grass, `grass to ${grass.toFixed(2)} m, rock to ${rock.toFixed(2)} m`);
+  for (const kind of ['grass', 'sand', 'earth', 'snow', 'rock', 'forest']) assert.ok(Math.abs(landHeight(13, 29, { ...open, kind, free: .2 })) < 1e-12, kind);
+});

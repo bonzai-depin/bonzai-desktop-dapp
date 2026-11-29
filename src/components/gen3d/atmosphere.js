@@ -15,6 +15,7 @@ export const ATMOSPHERES = Object.freeze({
   clear: { ...OUTDOOR },
   forest: { ...OUTDOOR, haze: 0.45, sun: 1.55, ambient: 0.7 },
   desert: { ...OUTDOOR, haze: 0.5, hazeColor: 0xe6cfa8, sun: 1.8, ambient: 0.8, clouds: 0.12 },
+  coast: { ...OUTDOOR, haze: 0.4, sun: 1.7, ambient: 0.85, clouds: 0.22 },
   snow: { ...OUTDOOR, haze: 0.7, hazeColor: 0xdde6ee, sun: 1.25, ambient: 1.05, clouds: 0.5 },
   // An airless world: black sky over sunlit ground, whatever the time of day.
   alien: { ...OUTDOOR, haze: 0.3, hazeColor: 0x10182b, sun: 1.35, ambient: 0.4, clouds: 0, sky: [0x01020a, 0x050816, 0x10182b], air: 0 },
