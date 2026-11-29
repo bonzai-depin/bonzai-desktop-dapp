@@ -16,6 +16,21 @@ export const sourceForBuilder = code => {
   return result;
 };
 
+/**
+ * A level's source apart from the pieces built for it: `await H.setPieces(root, [...])`,
+ * one trailing statement. Returns { level, pieces }, `pieces` being that statement's text or ''.
+ */
+export function splitSetPieces(code) {
+  const input = String(code || ''), body = input.match(/\/\/ ── USER CODE START ──\r?\n([\s\S]*?)\/\/ ── USER CODE END ──/)?.[1] ?? input;
+  let ast; try { ast = parse(body, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true }); } catch { return { level: body, pieces: '' }; }
+  const call = node => node.type === 'ExpressionStatement' && (node.expression.type === 'AwaitExpression' ? node.expression.argument : node.expression);
+  const found = ast.body.find(node => { const made = call(node); return made?.type === 'CallExpression' && made.callee.type === 'MemberExpression' && made.callee.object?.name === 'H' && made.callee.property?.name === 'setPieces'; });
+  if (!found) return { level: body, pieces: '' };
+  // The line of comment that introduces the statement goes with it.
+  const before = body.slice(0, found.start).replace(/\/\/ ── SET PIECES ──[^\n]*\n\s*$/, '');
+  return { level: before + body.slice(found.end), pieces: body.slice(found.start, found.end) };
+}
+
 export function seededLevelMath(seed) {
   let state = 2166136261;
   for (const char of String(seed)) state = Math.imul(state ^ char.charCodeAt(0), 16777619);
@@ -33,7 +48,8 @@ export function seededLevelMath(seed) {
 // derive layout from a newly allocated project ID when reopening history.
 export function sceneSourceSeed(code) {
   let hash=2166136261;
-  const source=sourceForBuilder(code).trim();
+  // Pieces built for a level are not its layout: adding one must not move a tree.
+  const source=splitSetPieces(sourceForBuilder(code)).level.trim();
   const feed=value=>{for(const char of value)hash=Math.imul(hash ^ char.charCodeAt(0),16777619);};
   try {
     // Normalization indents generated modules; whitespace outside literals

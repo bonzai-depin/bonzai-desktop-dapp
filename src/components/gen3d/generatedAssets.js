@@ -1,0 +1,241 @@
+// Surfaces and pictures painted on demand.
+//
+// The bundled scans cover what a world is built of: stone, timber, plaster,
+// tile, cloth. They cannot cover what a scene says: the sign over a shop, the
+// poster on a wall, the pattern of one particular rug, the livery of one
+// particular boat. Those are painted when a scene asks for them, by the turbo
+// image model on this machine, and by nothing else: no download is started
+// and no service is called.
+//
+// A scene never waits for a painting. It is built at once with the closest
+// thing to hand (a scan, a flat colour) and the painting is laid over it when
+// it arrives, some seconds later, and kept on this device so the same scene
+// opens finished next time. Everything here is plain arithmetic on pixels and
+// plain data; the canvas, the textures and the request live with the viewer
+// and the workspace.
+
+import * as THREE from 'three';
+
+/** How many paintings one scene may ask for. Each is one run of the image model. */
+export const PAINT_LIMIT = 6;
+/**
+ * The least any painting may be: full HD, 1920 by 1080 pixels, whichever way
+ * round it hangs. The short side is 1088, the next size the image model takes.
+ */
+export const PAINT_LONG = 1920, PAINT_SHORT = 1088;
+/** The side of a square surface, in pixels: past full HD both ways, and a size a tile repeats cleanly at. */
+export const PAINT_SIZE = 2048;
+// The longest side the image model takes, and so the most a picture can be longer than it is tall.
+const PAINT_MOST = 4096, PAINT_STRETCH = 3.75;
+
+const words = text => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+const tidy = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+function fnv(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
+  return hash >>> 0;
+}
+
+/**
+ * The pixel size of a painting: a square surface, or a picture of the given
+ * width over height. Never less than full HD, and each side a multiple of 16.
+ */
+export function paintingSize(kind = 'surface', aspect = 1) {
+  if (kind === 'surface' || !(aspect > 0) || !Number.isFinite(aspect)) return [PAINT_SIZE, PAINT_SIZE];
+  const ratio = Math.min(PAINT_STRETCH, Math.max(1 / PAINT_STRETCH, aspect)), stretch = ratio >= 1 ? ratio : 1 / ratio, side = value => Math.round(value / 16) * 16;
+  const long = Math.min(PAINT_MOST, Math.max(PAINT_LONG, side(PAINT_SHORT * stretch))), short = Math.max(PAINT_SHORT, side(long / stretch));
+  return ratio >= 1 ? [long, short] : [short, long];
+}
+
+/** One painting, named by what was asked for: the same words always give the same key, and so the same picture. */
+export function paintingKey({ kind = 'surface', description, seed = 0, width = PAINT_SIZE, height = PAINT_SIZE }) {
+  return `p${fnv(`${kind}|${tidy(description).toLowerCase()}|${seed}|${width}x${height}`).toString(16).padStart(8, '0')}`;
+}
+/** The seed the image model is given for a key, so a painting lost from this device is painted the same again. */
+export const paintingSeed = key => fnv(`seed:${key}`) % 2147483647;
+
+/**
+ * What the image model is asked for. A surface is photographed flat, evenly
+ * lit and without edges, so it can be laid over anything and repeated; a
+ * picture is the thing itself, square on, filling the frame.
+ */
+export function paintingPrompt({ kind = 'surface', description, setting = '' }) {
+  const what = tidy(description).slice(0, 300), where = tidy(setting).slice(0, 200);
+  if (kind === 'surface') return `Seamless tileable texture of ${what}. Photographed straight down, flat and square on, filling the whole frame edge to edge. `
+    + 'Even diffuse light with no shadows, no highlights and no perspective. One continuous surface: no objects, no border, no frame, no text, no horizon.'
+    + (where ? ` It belongs to: ${where}.` : '');
+  return `${what}. Seen straight on, flat, filling the whole frame edge to edge, with no surroundings, no wall, no hands and no perspective. Even light, crisp detail.`
+    + (where ? ` It belongs to: ${where}.` : '');
+}
+
+/**
+ * Removes the seams of an image so that it repeats: each edge is faded into
+ * the image shifted by half its size, first across and then down, so both
+ * edges of the tile show the same neighbourhood. `pixels` is RGBA, row by row;
+ * a new array is returned. `blend` is the width of the fade as a share of a side.
+ */
+export function makeTileable(pixels, width, height, blend = .18) {
+  if (pixels.length !== width * height * 4) throw new Error('makeTileable needs RGBA pixels of the stated size');
+  const fade = (at, size) => { const t = Math.min(1, Math.min(at, size - 1 - at) / Math.max(1, size * blend)); return t * t * (3 - 2 * t); };
+  const across = new Uint8ClampedArray(pixels.length), out = new Uint8ClampedArray(pixels.length), halfW = width >> 1, halfH = height >> 1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const keep = fade(x, width), here = (y * width + x) * 4, there = (y * width + (x + halfW) % width) * 4;
+    for (let c = 0; c < 4; c++) across[here + c] = pixels[here + c] * keep + pixels[there + c] * (1 - keep);
+  }
+  for (let y = 0; y < height; y++) {
+    const keep = fade(y, height), row = ((y + halfH) % height) * width;
+    for (let x = 0; x < width; x++) {
+      const here = (y * width + x) * 4, there = (row + x) * 4;
+      for (let c = 0; c < 4; c++) out[here + c] = across[here + c] * keep + across[there + c] * (1 - keep);
+    }
+  }
+  return out;
+}
+
+// Brightness as height, softened once so that film grain does not become gravel.
+function heights(pixels, width, height) {
+  const raw = new Float32Array(width * height), soft = new Float32Array(width * height);
+  for (let i = 0; i < raw.length; i++) raw[i] = (pixels[i * 4] * .2126 + pixels[i * 4 + 1] * .7152 + pixels[i * 4 + 2] * .0722) / 255;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += raw[((y + dy + height) % height) * width + (x + dx + width) % width];
+    soft[y * width + x] = sum / 9;
+  }
+  return soft;
+}
+
+/**
+ * A normal map read off an image: bright stands proud, dark lies deep, and the
+ * slope between them tilts the surface. Edges wrap, as the image itself does.
+ * Returns RGBA pixels in the convention three.js expects (green up).
+ */
+export function deriveNormal(pixels, width, height, strength = 2.2) {
+  const h = heights(pixels, width, height), out = new Uint8ClampedArray(width * height * 4);
+  const at = (x, y) => h[((y + height) % height) * width + (x + width) % width];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+    const dy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+    // Image rows run downwards; the map's green runs up.
+    const nx = -dx * strength, ny = dy * strength, length = Math.hypot(nx, ny, 1), i = (y * width + x) * 4;
+    out[i] = (nx / length * .5 + .5) * 255; out[i + 1] = (ny / length * .5 + .5) * 255; out[i + 2] = (1 / length * .5 + .5) * 255; out[i + 3] = 255;
+  }
+  return out;
+}
+
+/**
+ * A roughness map read off an image: what lies deep and dark is dull, what
+ * stands proud and pale has been rubbed smoother. Kept around `level`, since a
+ * photograph cannot say how shiny a thing was.
+ */
+export function deriveRoughness(pixels, width, height, { level = .8, range = .4 } = {}) {
+  const h = heights(pixels, width, height), out = new Uint8ClampedArray(width * height * 4);
+  let mean = 0;
+  for (let i = 0; i < h.length; i++) mean += h[i];
+  mean /= h.length;
+  for (let i = 0; i < h.length; i++) {
+    const value = Math.min(1, Math.max(.05, level - (h[i] - mean) * range * 2)) * 255;
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = value; out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+// ── What a scene shows that only a picture can ───────────────────────────────
+
+// A flat panel named for one of these is a picture of something, whatever colour it was painted.
+const PICTURES = [
+  [['sign', 'signboard', 'shopsign', 'signage', 'enseigne', 'panneau'], 'A hand-painted wooden shop sign with lettering and an emblem'],
+  [['poster', 'affiche', 'flyer'], 'A printed poster'],
+  [['billboard'], 'A large advertising billboard'],
+  [['notice', 'noticeboard', 'bulletin', 'placard'], 'A notice board covered in pinned papers'],
+  [['painting', 'picture', 'tableau', 'artwork'], 'An oil painting'],
+  [['portrait'], 'A painted portrait'],
+  [['mural', 'fresco', 'fresque', 'graffiti'], 'A wall mural'],
+  [['map', 'chart', 'carte'], 'An old hand-drawn map on parchment'],
+  [['tapestry', 'tapisserie'], 'A woven tapestry'],
+  [['rug', 'carpet', 'tapis', 'mat'], 'A woven patterned rug seen from directly above'],
+  [['banner', 'banniere', 'pennant'], 'A cloth banner with a heraldic emblem'],
+  [['flag', 'drapeau'], 'A flag'],
+  [['menu', 'chalkboard', 'blackboard'], 'A chalkboard with hand-written chalk lettering'],
+  [['label', 'etiquette'], 'A printed paper label'],
+];
+const NOT_PICTURES = new Set(['post', 'pole', 'frame', 'stand', 'holder', 'bracket', 'mount', 'arm', 'chain', 'rope', 'light', 'lamp', 'glow', 'screen', 'window', 'door', 'trigger', 'collider']);
+const PANELS = new Set(['BoxGeometry', 'PlaneGeometry', 'RoundedBoxGeometry']);
+const title = name => { const text = words(name).join(' '); return text ? text[0].toUpperCase() + text.slice(1) : ''; };
+
+/**
+ * The flat panels under `root` that are named for a picture and were painted
+ * one plain colour: a shop sign as a brown board, a rug as a red rectangle.
+ * Largest first. Returns [{ node, description, aspect }], `aspect` being the
+ * panel's width over its height as it is seen.
+ */
+export function findPaintable(root, { limit = 4, scale = 1 } = {}) {
+  root.updateWorldMatrix(true, true);
+  const found = [];
+  root.traverse(node => {
+    if (!node.isMesh || node.isInstancedMesh || node.isSkinnedMesh || node.userData?.retired || node.userData?.excludeFromBBox || !PANELS.has(node.geometry?.type)) return;
+    for (let at = node; at && at !== root.parent; at = at.parent) if (!at.visible || at.userData?.asAuthored) return;
+    const material = node.material;
+    if (!material?.isMeshStandardMaterial || material.map || material.transparent || material.transmission > 0 || (material.metalness ?? 0) > .4) return;
+    if (material.emissive?.getHex() > 0 && (material.emissiveIntensity ?? 1) > 0) return;
+    const own = words(node.name), parent = node.parent && node.parent !== root ? words(node.parent.name) : [];
+    if (own.some(word => NOT_PICTURES.has(word))) return;
+    const match = PICTURES.find(([names]) => names.some(word => own.includes(word))) ?? (own.length ? null : PICTURES.find(([names]) => names.some(word => parent.includes(word))));
+    if (!match) return;
+    const geometry = node.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const extent = geometry.boundingBox.getSize(new THREE.Vector3());
+    const axes = [0, 1, 2].map(i => new THREE.Vector3().setFromMatrixColumn(node.matrixWorld, i)), metres = axes.map((axis, i) => extent.getComponent(i) * axis.length());
+    const thin = metres.indexOf(Math.min(...metres)), wide = [0, 1, 2].filter(i => i !== thin);
+    // A panel: thin for its face, and large enough for a picture on it to be read.
+    if (metres[thin] > Math.min(metres[wide[0]], metres[wide[1]]) * .35 || Math.max(metres[wide[0]], metres[wide[1]]) < .25 * scale) return;
+    // Which in-plane side is "up" as the panel is seen: the one standing most upright, or for a rug the shorter one.
+    const upright = wide.map(i => Math.abs(axes[i].clone().normalize().y)), up = upright[0] === upright[1] ? (metres[wide[0]] <= metres[wide[1]] ? 0 : 1) : upright[0] > upright[1] ? 0 : 1;
+    const name = title(own.length ? node.name : node.parent.name);
+    found.push({ node, description: `${match[1]}: ${name}`, aspect: metres[wide[1 - up]] / Math.max(metres[wide[up]], 1e-6), area: metres[wide[0]] * metres[wide[1]] });
+  });
+  return found.sort((a, b) => b.area - a.area).slice(0, Math.max(0, limit)).map(({ node, description, aspect }) => ({ node, description, aspect: Math.round(aspect * 100) / 100 }));
+}
+
+// ── Painting a scene's requests ──────────────────────────────────────────────
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Paints each job in turn, one at a time, since the image model serves one
+ * request at a time. `cached(key)` returns a stored image or null;
+ * `request(job)` runs the image model and returns an image, or throws an error
+ * whose `code` is 'unavailable' (the model is not installed: nothing more is
+ * asked), 'busy' (something else is being generated: asked again shortly) or
+ * anything else (that painting is skipped); `store(key, image)` keeps it;
+ * `apply(key, image)` lays it on the scene. Returns { painted, reused, skipped }.
+ */
+export async function paintAll({ jobs, cached = async () => null, request, store = async () => {}, apply, onProgress = () => {}, cancelled = () => false, limit = PAINT_LIMIT, retry = 2000, patience = 20 }) {
+  const painted = [], reused = [], skipped = [], queue = (jobs ?? []).slice(0, Math.max(0, limit));
+  for (const job of (jobs ?? []).slice(queue.length)) skipped.push({ key: job.key, reason: 'over the limit for one scene' });
+  let unavailable = null, failures = 0;
+  for (const [index, job] of queue.entries()) {
+    if (cancelled()) { skipped.push({ key: job.key, reason: 'cancelled' }); continue; }
+    try {
+      const kept = await cached(job.key);
+      if (kept) { await apply(job.key, kept); reused.push(job.key); continue; }
+    } catch { /* an unreadable cache is an empty one */ }
+    if (unavailable || failures >= 2) { skipped.push({ key: job.key, reason: unavailable ?? 'the image model kept failing' }); continue; }
+    onProgress({ index, total: queue.length, job });
+    try {
+      let image = null;
+      for (let attempt = 0; ; attempt++) {
+        try { image = await request(job); break; }
+        catch (error) { if (error?.code !== 'busy' || attempt >= patience || cancelled()) throw error; await wait(retry); }
+      }
+      await apply(job.key, image);
+      await Promise.resolve(store(job.key, image)).catch(() => {});
+      painted.push(job.key); failures = 0;
+    } catch (error) {
+      const reason = String(error?.message ?? error).slice(0, 200);
+      if (error?.code === 'unavailable') unavailable = reason; else failures++;
+      skipped.push({ key: job.key, reason });
+    }
+  }
+  return { painted, reused, skipped, unavailable };
+}

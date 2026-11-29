@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { PAINT_LIMIT, PAINT_SIZE, deriveNormal, deriveRoughness, findPaintable, makeTileable, paintAll, paintingKey, paintingPrompt, paintingSeed, paintingSize } from '../src/components/gen3d/generatedAssets.js';
+
+const matte = color => new THREE.MeshStandardMaterial({ color });
+const panel = (w, h, d, name, material = matte(0x6b4a2a)) => { const made = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); made.name = name; return made; };
+// An image whose brightness is a function of where the pixel is.
+const image = (width, height, value) => { const pixels = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, v = value(x, y); pixels[i] = pixels[i + 1] = pixels[i + 2] = v; pixels[i + 3] = 255; } return pixels; };
+// How far apart the two edges that meet when the image repeats are, on average.
+const seam = (pixels, width, height) => {
+  let across = 0, down = 0;
+  for (let y = 0; y < height; y++) across += Math.abs(pixels[(y * width) * 4] - pixels[(y * width + width - 1) * 4]);
+  for (let x = 0; x < width; x++) down += Math.abs(pixels[x * 4] - pixels[((height - 1) * width + x) * 4]);
+  return [across / height, down / width];
+};
+
+test('the same words always name the same painting, so it is made once and found again', () => {
+  const key = paintingKey({ description: 'Weathered teal ship planks' });
+  assert.match(key, /^p[0-9a-f]{8}$/);
+  assert.equal(paintingKey({ description: '  weathered   teal ship PLANKS ' }), key, 'spacing and case are not a different surface');
+  assert.notEqual(paintingKey({ description: 'Weathered teal ship planks', seed: 1 }), key);
+  assert.notEqual(paintingKey({ description: 'Weathered teal ship planks', kind: 'picture' }), key);
+  assert.notEqual(paintingKey({ description: 'Weathered teal ship planks', width: 512 }), key);
+  assert.equal(paintingSeed(key), paintingSeed(key), 'a painting lost from this device is painted the same again');
+  assert.ok(Number.isInteger(paintingSeed(key)) && paintingSeed(key) >= 0 && paintingSeed(key) < 2 ** 31);
+});
+
+test('every painting is at least full HD: a tile is seen from a pace away and a sign fills the view', () => {
+  assert.deepEqual(paintingSize('surface', 3), [PAINT_SIZE, PAINT_SIZE]);
+  assert.ok(PAINT_SIZE >= 1920, 'a square surface is past full HD both ways');
+  assert.deepEqual(paintingSize('picture', 2), [2176, 1088]);
+  assert.deepEqual(paintingSize('picture', .5), [1088, 2176]);
+  assert.deepEqual(paintingSize('picture', 16 / 9), [1936, 1088]);
+  for (const aspect of [.01, .3, .77, 1, 1.37, 2.9, 50, NaN, -1]) {
+    const [width, height] = paintingSize('picture', aspect);
+    assert.ok(width % 16 === 0 && height % 16 === 0, `sides are multiples of 16 for ${aspect}`);
+    assert.ok(Math.max(width, height) >= 1920 && Math.min(width, height) >= 1080, `${width}x${height} is at least full HD for ${aspect}`);
+    assert.ok(Math.max(width, height) <= 4096, `${width}x${height} is a size the image model takes for ${aspect}`);
+  }
+});
+
+test('a surface is asked for flat and seamless, a picture as the thing itself, both in their setting', () => {
+  const surface = paintingPrompt({ kind: 'surface', description: 'mossy  cobbles', setting: 'A harbour village at dawn' });
+  assert.match(surface, /^Seamless tileable texture of mossy cobbles\./);
+  assert.match(surface, /no shadows/);
+  assert.match(surface, /no text/);
+  assert.match(surface, /A harbour village at dawn/);
+  const picture = paintingPrompt({ kind: 'picture', description: 'A tavern sign: The Gilded Anchor' });
+  assert.match(picture, /^A tavern sign: The Gilded Anchor\./);
+  assert.doesNotMatch(picture, /tileable|no text/, 'a sign may carry lettering');
+  assert.ok(paintingPrompt({ description: 'x'.repeat(2000) }).length < 700, 'a long description does not become a long prompt');
+});
+
+test('a painting is made to repeat: its edges meet where they did not before', () => {
+  const width = 64, height = 48, source = image(width, height, (x, y) => 20 + x * 2 + y * 2), before = seam(source, width, height);
+  const made = makeTileable(source, width, height), after = seam(made, width, height);
+  assert.ok(before[0] > 100 && before[1] > 80, 'the image as painted has a hard seam on both sides');
+  assert.ok(after[0] < 8 && after[1] < 8, `no seam is left (${after.map(value => value.toFixed(1))})`);
+  assert.notEqual(made, source);
+  assert.equal(source[0], 20, 'the image it was made from is untouched');
+  const centre = ((height >> 1) * width + (width >> 1)) * 4;
+  assert.equal(made[centre], source[centre], 'and away from the edges it is the same image');
+  assert.equal(made[3], 255);
+  assert.throws(() => makeTileable(source, width, height + 1), /stated size/);
+});
+
+test('relief is read off a painting: a flat one stays flat, a ridge tilts either side of itself', () => {
+  const flat = deriveNormal(image(16, 16, () => 140), 16, 16);
+  for (let i = 0; i < flat.length; i += 4) assert.deepEqual([...flat.slice(i, i + 4)], [128, 128, 255, 255], 'straight up');
+  const ridge = deriveNormal(image(32, 8, x => x >= 12 && x < 20 ? 230 : 30), 32, 8), at = x => [...ridge.slice((4 * 32 + x) * 4, (4 * 32 + x) * 4 + 3)];
+  assert.ok(at(11)[0] < 100 && at(20)[0] > 155, 'the two sides of a ridge lean away from each other');
+  assert.deepEqual(at(2), [128, 128, 255], 'and the flat beside it is flat');
+  assert.ok(Math.abs(at(11)[1] - 128) < 3, 'a ridge that runs up the image tilts nothing up or down');
+  // The map wraps as the image does: a ridge across the seam is one ridge.
+  const wrapped = deriveNormal(image(32, 8, x => x < 4 || x >= 28 ? 230 : 30), 32, 8);
+  assert.deepEqual([...wrapped.slice((4 * 32) * 4, (4 * 32) * 4 + 3)], [128, 128, 255], 'no false edge where the tile repeats');
+});
+
+test('how dull a painted surface is stays near what was asked: a photograph cannot say how shiny a thing was', () => {
+  const flat = deriveRoughness(image(8, 8, () => 90), 8, 8, { level: .6 });
+  assert.ok(flat.every((value, index) => index % 4 === 3 ? value === 255 : value === 153));
+  const mixed = deriveRoughness(image(16, 16, (x, y) => (x + y) % 2 ? 250 : 5), 16, 16, { level: .8, range: .4 });
+  const values = [...mixed].filter((_, index) => index % 4 === 0);
+  assert.ok(Math.min(...values) >= .05 * 255 && Math.max(...values) <= 255);
+  const grooves = deriveRoughness(image(32, 8, x => x >= 12 && x < 20 ? 230 : 30), 32, 8);
+  assert.ok(grooves[(4 * 32 + 16) * 4] < grooves[(4 * 32 + 2) * 4], 'what stands proud and pale is smoother than what lies deep');
+});
+
+test('a plain panel named for a picture is found; what holds it up, and what is already painted, is not', () => {
+  const root = new THREE.Group(), shop = new THREE.Group(), stall = new THREE.Group();
+  shop.name = 'bakery'; stall.name = 'notice_board';
+  const sign = panel(1.2, .6, .05, 'shop_sign'), post = panel(.1, 2, .1, 'sign_post'), rug = panel(2, .02, 3, 'rug'), board = panel(1, 1.4, .04, ''), lit = panel(1, .5, .05, 'neon_sign', new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff0000 }));
+  const done = panel(1, 1, .05, 'poster', new THREE.MeshStandardMaterial({ map: new THREE.Texture() })), block = panel(1, 1, 1, 'sign'), wall = panel(4, 3, .2, 'wall'), kept = panel(1, 1, .05, 'banner'), keptGroup = new THREE.Group();
+  sign.position.set(0, 2.5, 0); keptGroup.userData.asAuthored = true; keptGroup.add(kept);
+  shop.add(sign, post, wall); stall.add(board);
+  root.add(shop, stall, rug, lit, done, block, keptGroup);
+  const found = findPaintable(root, { limit: 8 });
+  assert.deepEqual(found.map(item => item.node), [rug, board, sign], 'largest first');
+  assert.match(found[2].description, /shop sign.*: Shop sign$/);
+  assert.equal(found[2].aspect, 2, 'as wide over its height as the panel is seen');
+  assert.equal(found[0].aspect, 1.5, 'a rug is read from its short side');
+  assert.match(found[1].description, /notice board.*: Notice board$/i, 'an unnamed panel takes the name of the thing it belongs to');
+  assert.equal(findPaintable(root, { limit: 1 }).length, 1);
+  sign.rotation.y = Math.PI / 2; sign.scale.set(2, 1, 1);
+  assert.equal(findPaintable(root, { limit: 8 }).find(item => item.node === sign).aspect, 4, 'turned and stretched, it is measured as it stands');
+  shop.visible = false;
+  assert.ok(!findPaintable(root, { limit: 8 }).some(item => item.node === sign), 'nothing is painted for a thing that is not shown');
+});
+
+test('a scene is painted once: what this device already holds is laid on without asking the image model', async () => {
+  const jobs = ['a', 'b', 'c'].map(key => ({ key, prompt: key })), kept = new Map([['b', 'kept-b']]), asked = [], laid = [], stored = [], progress = [];
+  const result = await paintAll({ jobs, cached: async key => kept.get(key) ?? null, request: async job => { asked.push(job.key); return `new-${job.key}`; },
+    store: async (key, picture) => { stored.push([key, picture]); }, apply: async (key, picture) => { laid.push([key, picture]); }, onProgress: step => progress.push([step.index, step.total]) });
+  assert.deepEqual(asked, ['a', 'c']);
+  assert.deepEqual(laid, [['a', 'new-a'], ['b', 'kept-b'], ['c', 'new-c']]);
+  assert.deepEqual(stored, [['a', 'new-a'], ['c', 'new-c']], 'what was painted is kept for next time');
+  assert.deepEqual(result, { painted: ['a', 'c'], reused: ['b'], skipped: [], unavailable: null });
+  assert.deepEqual(progress, [[0, 3], [2, 3]], 'progress is shown only for what takes time');
+});
+
+test('without the image model installed nothing is downloaded and nothing more is asked, but what is kept is still laid on', async () => {
+  const asked = [], laid = [];
+  const result = await paintAll({ jobs: ['a', 'b', 'c'].map(key => ({ key })), cached: async key => key === 'c' ? 'kept-c' : null,
+    request: async job => { asked.push(job.key); throw Object.assign(new Error('Qwen Image Turbo is not installed'), { code: 'unavailable' }); }, apply: async (key, picture) => { laid.push([key, picture]); } });
+  assert.deepEqual(asked, ['a'], 'one refusal is the answer for the whole scene');
+  assert.deepEqual(laid, [['c', 'kept-c']]);
+  assert.equal(result.unavailable, 'Qwen Image Turbo is not installed');
+  assert.deepEqual(result.skipped.map(item => item.key), ['a', 'b']);
+});
+
+test('a busy image model is waited for; one that keeps failing is left alone; a scene never asks for more than its share', async () => {
+  let tries = 0;
+  const waited = await paintAll({ jobs: [{ key: 'a' }], retry: 1, request: async () => { if (++tries < 3) throw Object.assign(new Error('Another generation is running'), { code: 'busy' }); return 'done'; }, apply: async () => {} });
+  assert.equal(tries, 3);
+  assert.deepEqual(waited.painted, ['a']);
+  const impatient = await paintAll({ jobs: [{ key: 'a' }], retry: 1, patience: 2, request: async () => { throw Object.assign(new Error('Another generation is running'), { code: 'busy' }); }, apply: async () => {} });
+  assert.deepEqual(impatient.skipped.map(item => item.key), ['a'], 'but not for ever');
+
+  const asked = [];
+  const failing = await paintAll({ jobs: ['a', 'b', 'c', 'd'].map(key => ({ key })), request: async job => { asked.push(job.key); throw new Error('out of memory'); }, apply: async () => {} });
+  assert.deepEqual(asked, ['a', 'b'], 'two failures in a row and the rest are not attempted');
+  assert.equal(failing.skipped.length, 4);
+
+  const many = Array.from({ length: PAINT_LIMIT + 3 }, (_, index) => ({ key: `k${index}` })), made = [];
+  const capped = await paintAll({ jobs: many, request: async job => { made.push(job.key); return 'x'; }, apply: async () => {} });
+  assert.equal(made.length, PAINT_LIMIT);
+  assert.equal(capped.skipped.length, 3);
+  assert.match(capped.skipped[0].reason, /limit/);
+
+  let done = 0;
+  const stopped = await paintAll({ jobs: ['a', 'b', 'c'].map(key => ({ key })), request: async () => { done++; return 'x'; }, apply: async () => {}, cancelled: () => done >= 1 });
+  assert.deepEqual(stopped.painted, ['a'], 'skipping keeps what is finished');
+  assert.deepEqual(stopped.skipped.map(item => item.reason), ['cancelled', 'cancelled']);
+});
