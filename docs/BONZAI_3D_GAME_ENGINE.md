@@ -420,7 +420,7 @@ Objects and levels share an HDR pipeline with a final ACES tone-mapping pass bef
 
 Generated lit meshes cast and receive shadows by default; transmissive and unlit effects are preserved. Set `mesh.userData.castShadow = false` or `receiveShadow = false` for deliberate exceptions. Colour textures and normal/roughness data use their appropriate colour spaces. Existing saved geometry benefits from these renderer fixes when reopened, but new construction requires regeneration or refinement.
 
-`H.bevelBox(width,height,depth,radius,segments=3)` returns reusable chamfered geometry. `MAT.surface(kind,{color,roughness,metalness,repeat:[u,v],relief,seed})` supplies matched local colour, bump and roughness maps for stone, concrete, wood, metal, fabric, ground and sand. Maps are shared for matching parameters, seeded for repeatable detail, embedded in GLB exports, and released with the generation. Relief uses scene units; object-scale parts need much smaller relief than architecture. Use custom profiles and materials for distinctive forms rather than substituting these helpers for modelling.
+`H.bevelBox(width,height,depth,radius,segments=3)` returns reusable chamfered geometry. `MAT.surface(kind,{color,roughness,metalness,repeat:[u,v],relief,seed})` supplies matched local colour, bump and roughness maps for stone, concrete, wood, metal, fabric, ground and sand. Another word for one of them is drawn as the nearest (`surfaceKind` in `gen3d/surfaceMaterials.js`: `dirt`, `gravel path` and `grass` are ground, `sandstone` and `cobblestone` stone, `plaster` concrete), and a word nothing knows as stone with one console warning: a surface name never fails a build. Ground drawn this way (the `ground` and `sand` profiles) is still the ground of its scene: it is photographed, shaped into land and grown like ground given a plain colour (`drawnGround` in `gen3d/sceneUpgrade.js`). Maps are shared for matching parameters, seeded for repeatable detail, embedded in GLB exports, and released with the generation. Relief uses scene units; object-scale parts need much smaller relief than architecture. Use custom profiles and materials for distinctive forms rather than substituting these helpers for modelling.
 
 Shadows are filtered (`PCFShadowMap`). The viewer used to ask for
 `PCFSoftShadowMap`, which this Three.js release no longer has and silently draws
@@ -461,7 +461,17 @@ prop says which may be used:
 | `'webgpu'` | Nodes whatever the scene holds, for looking at what they cannot draw yet. |
 
 `viewer.backend` is the renderer in use and `viewer.backendWhy` lists why a
-scene was kept on GLSL. A scene is kept on GLSL when:
+scene was kept on GLSL. The viewer shows both: beside the frame rate and the
+object count a pill reads **WebGPU** or **WebGL**, and its tooltip says in one
+sentence why the scene is on it (`backendNote` in `gen3d/gpu.js`, from the
+`reason` that `chooseBackend` gives; the sentences are `levelEditor.renderer*`
+in the catalogue, in English and French). A viewer opens on the renderer its
+scenes will be given (WebGPU where the device has an adapter and the view was
+not asked to stay on WebGL), so a first scene is built in the viewer already
+open and the pill is there before any scene. It is hidden wherever the frame
+rate is (the Build tab, the mint preview, the exported player).
+
+A scene is kept on GLSL when:
 
 - the device has no WebGPU adapter on its graphics hardware (`gpuAvailable`; a
   software adapter does not count), which is the case on Linux builds of
@@ -475,8 +485,7 @@ scene was kept on GLSL. A scene is kept on GLSL when:
   `ShaderMaterial`, `onBeforeCompile`, `gl_FragColor`, `EffectComposer`,
   `WebGLRenderTarget` and the like), decided before anything is built;
 - it calls an engine helper that has no nodes (`GLSL_ONLY_HELPERS` in
-  `engine.js`: `SHADER.csm`, `SHADER.flowParticles`,
-  `CELESTIAL.starfield/galaxy/nebulaCloud`);
+  `engine.js`: only `SHADER.csm`, which takes the scene's own GLSL);
 - what it built holds a material nodes cannot draw (`sceneNeedsWebGL`). That is
   only known after the build, so the scene is built once more for GLSL.
 
@@ -511,6 +520,19 @@ reads. `gen3d/gpu.js` holds what both halves share:
   repairs to the renderer itself: a material disposed after its renderer is
   released quietly, and every further picture asked for within one animation
   frame counts as a frame of its own (see below).
+
+One scene is built at a time: `applyModuleCode` gives each request a turn
+(`_buildQueue`), and a request that fails gives its turn up. Two builds running
+together each made the viewer again for the renderer it wanted, so two
+renderers stood behind one viewer and each destroyed shadow maps the other was
+drawing. The node renderer also keeps the views of a render target it has drawn
+into and does not notice when one of that target's textures is destroyed on its
+own (disposed alone, or marked changed): every frame after is refused by the
+device with "Destroyed texture used in a submit". `replaced()` in `gen3d/gpu.js`
+sits where the renderer destroys a texture and makes the target be set up
+afresh, whatever the cause. A change of quality leaves the sun's shadow map to
+the node renderer, which resizes it itself; only the GLSL renderer's map is
+disposed.
 
 New shader work comes with nodes beside its GLSL, or every scene that uses it
 falls back to the GLSL renderer. A helper that cannot have nodes is added to
@@ -548,6 +570,7 @@ node renderer does differently, and a twin has to allow for:
 | Wind on trees, leaves and grass, and the light through leaves | beside their GLSL in `trees.js`, `foliage.js` |
 | Shade from what stands near, and its exception for water | beside its GLSL in `shade.js` |
 | Every `Points` with a `PointsMaterial` (WebGPU draws a point as one pixel) | `gen3d/pointSprites.js`, as squares that read the points live |
+| `CELESTIAL.starfield/galaxy/nebulaCloud`, `SHADER.flowParticles`: points whose size, place and colour come from a shader | `starPointNodes` and `flowParticleNodes` in `gen3d/engineNodes.js` (a `sizeNode` in pixels and a `colorNode`, read per point through `perPoint`), drawn by the same stand-ins |
 | `SHADER.fresnel/hologram/nebula/lava/dissolve/forcefield/starfield/caustics/portal/wetSurface`, `SHADER.water`, `MAT.fakeGlow`, `MAT.liquid`, `FLUID.surface`, `FLUID.stream`, `FX.withGlow`, `FX.godRayCone` | `gen3d/engineNodes.js` |
 | The studio's floor mirror | `studio.js` (`reflector()`) |
 | Post-processing | `gen3d/gpuPost.js` |
@@ -815,7 +838,11 @@ through it rather than a mirror laid over the scene.
 
 - `FLUID.oceanWater(geometry, {color, clarity, waves, wavelength, direction, foam,
   caustics, ripples, shore})` is for a sea, lake, pond, pool or moat. `geometry` is
-  a flat sheet at the water level. `color` is the colour of deep water, `clarity`
+  a flat sheet at the water level. A scene that hands over something else that
+  says where water was meant is given that water rather than a failed build
+  (`waterSheet` in `gen3d/water.js`, also behind `FLUID.surface`): the mesh the
+  sheet was put on (the water stands in its stead, where it stood), a width and
+  a depth, or `{width, depth, y}` or `{radius}` alone. `color` is the colour of deep water, `clarity`
   the metres until the bed is lost, `waves` runs from 0 (still) to 1 (rough).
   Defaults follow the size of the sheet, so a pond gets ripples and a bay gets
   swell.
@@ -1113,11 +1140,13 @@ size of stone on a pebble and on a crag. The scan follows the painted colour and
 what grows around it (mossy among trees and grass, bare by the sea, sandstone for
 warm tones) and is tinted and levelled to the brightness that was painted.
 
-**Ground that is walked on** (`gen3d/groundCover.js`, levels and games). Scanned
+**Ground that is walked on** (`gen3d/groundCover.js`). Scanned
 ground gets slow changes of tone across metres and is laid over itself at another
 scale so its repeat does not show from above (`varyGround`). Flat-topped ground is
-scattered with instanced grass tufts and pebbles suited to its kind, kept off
-whatever stands on it and off the entry (`scatterCover`). Paths become ribbons
+scattered with instanced grass tufts, pebbles and what else belongs on its kind,
+kept off whatever stands on it and off the entry (`scatterCover`, in every kind
+of scene that has such ground; see "Ground cover, dust and wildlife" below).
+Paths become ribbons
 with five vertices across whose rims fade into the ground (`layPaths`). Tufts,
 stones and paths lie on the land as it was shaped, on its knolls and down in its
 hollows, and a lawn laid down a hillside grows its grass on the hillside. Where
@@ -1231,6 +1260,108 @@ level-scale cases in `test/render-quality.test.mjs`, `test/texel-density.test.mj
 `test/weathering.test.mjs` and the contract cases in
 `test/generation-contract.test.mjs`.
 
+### Ground cover, dust and wildlife
+
+Natural ground is never left bare, the air over it is never empty and a level is
+never without animals where animals would live (29 November 2026). All three are
+added by the viewer after the scene is built, whether or not the model called a
+helper, and all three are decided from what the scene holds, not from its brief.
+
+**Which ground counts.** `findPlainGround` (`gen3d/sceneUpgrade.js`) takes ground
+given a plain colour and, since this change, ground drawn with `MAT.surface`
+(material named `surface:ground` or `surface:sand`). The kind comes from the word
+that was asked (`forest floor`, `moss`, `meadow`, `beach`, `snow`), then from the
+profile, then from the colour, and is `earth` when nothing says otherwise
+(`drawnGround`). Names that say a thing is built (`floor`, `road`, `track`,
+`platform`) still rule it out; `forest floor` is ground.
+
+**Cover** (`scatterCover` in `gen3d/groundCover.js`, group `ground_cover`). Each
+ground is laid out as a grid of half-metre cells that know what stands on them,
+where water lies and how high the land is (`surveyGround`), and is grown with what
+its kind carries (`coverFor(kind)`):
+
+| Ground | What grows and lies on it |
+| --- | --- |
+| grass | tufts, pebbles, drifts of flowers, a few ferns, fallen leaves, twigs, rare mushrooms |
+| forest | ferns, leaf litter, twigs, mushrooms, thin grass, a few flowers, more stones |
+| earth | sparse tufts, stones, twigs, a few flowers and leaves |
+| sand | shells, driftwood, stones, a little dune grass |
+| snow | nothing |
+
+Reeds with bulrush heads stand within 1.3 m of the edge of any water that lies on
+a ground, round the water's own outline. Everything follows the shaped land, stays
+off roads, paths, water, buildings and the entry, and is placed from the scene's
+seed, so the same scene grows the same way every time. Grass and stones are one
+instanced mesh per ground as before; `flowers`, `ferns`, `reeds`, `leaves`,
+`twigs` (driftwood among them), `mushrooms` and `shells` are one instanced mesh
+each for the whole level. Bounds: 12,000 tufts and 1,400 stones a ground; 4,200
+flowers, 2,400 ferns, 1,500 reeds, 4,800 leaves, 1,400 twigs, 420 mushrooms and
+1,500 shells a level. Flowers, ferns, reeds and leaves are alpha-tested cards that
+sway in the wind (GLSL and TSL, `cardMaterial`); twigs, mushrooms and shells are
+small solid geometry with standard materials.
+
+**Dust** (`raiseDust`, object `air_motes`). Where a walked scene has natural
+ground and its atmosphere is not an interior, 420 motes (160 at low quality)
+drift in a 26 m box that stays round the camera, only over the ground and a
+little above it: `pollen` over grass and forest, `dust` over earth and sand,
+`snow` falling where snow is the widest ground (`moteKind`). It is one `THREE.Points` with a `PointsMaterial`, moved on the CPU
+by an update callback without allocating, and drawn on both renderers (WebGPU
+through `gen3d/pointSprites.js`).
+
+**Wildlife** (`gen3d/wildlife.js`, group `wildlife`). `surveyLevel` measures the
+open square metres of each ground, every sheet of water and whether it is a sea,
+and `chooseWildlife` picks from that:
+
+| Animal | Where it is put | Most |
+| --- | --- | --- |
+| fish | a sea, or 3 m² of water lying on natural ground: shoals off the land in a sea, under the surface of a pond | 30 a sea, 16 a pond, 60 a level |
+| rabbit | 80 m² of grass, forest or snow | 7 |
+| fox | 700 m² of grass, forest, earth or snow | 2 |
+| deer | 1,100 m² of forest or grass | 4 |
+| crab | 40 m² of sand in a scene with water | 8 |
+| butterfly | 25 m² of grass or forest, round the flowers when there are some | 14 |
+| bird | 150 m² of open ground of any kind, circling above the highest thing | 11 |
+| gull | a sea | 6 |
+
+Nothing is put in an interior or where the atmosphere has no air, and no fish in
+water that something built holds: a basin, a fountain in a paved square, a
+swimming pool on a lawn (water on no natural ground, or named for what holds it).
+Land animals
+keep to open cells of their own ground, fish never leave their water or break its
+surface, and coats turn white where most of the ground is snow. Each species is
+one low-poly instanced body and at most one instanced set of limbs (tails, wings
+or legs) with one vertex-coloured `MeshStandardMaterial`, so a level with all
+eight species adds at most 16 draws. Motion is a closed form of the time alone:
+the same scene at the same second looks the same, nothing is stored between
+frames and nothing is allocated in one. Animals are scenery: they are not solid,
+are not actors of a game and are left out of framing and inspection.
+
+**What a scene can rely on.** Every root added here carries
+`userData.generatedBy` (`'cover'`, `'dust'` or `'wildlife'`) and a stable name
+(`ground_cover`, `air_motes`, `wildlife`; meshes inside are named for what they
+are, `fish`, `fish_tails`, `flowers`), and `userData.cover = true`, which keeps it
+out of terrain, walking surfaces, natural outlines and water joins. Dust and
+wildlife also carry `excludeFromBBox`. A scene turns any of them off with
+`root.userData.groundCover = false`, `dust = false` or `wildlife = false`; a scene
+kept as authored gets none. Cover and wildlife reach objects that truly have
+natural ground (a diorama grows grass; a lamp gets nothing); dust is for scenes
+that are walked. Animation pauses with every other update callback while a level
+is being edited. The standalone player imports the same viewer, so exported games
+grow and move the same way.
+
+Limits: pond fish swim just under the surface, because a pond drawn as a disc
+lies centimetres above its ground; bodies do not pitch with a slope; trees are
+kept clear only where they are instanced; card textures are raw-pixel
+`DataTexture`s, and how cover and wildlife export to GLB was not checked. None of
+this was measured with a live model generation.
+
+Tests: `node --test test/ground-cover.test.mjs test/wildlife.test.mjs
+test/scene-upgrade.test.mjs`; with the preview running,
+`test/level-life.browser.test.mjs` builds a level whose ground was drawn with
+`MAT.surface` on WebGL and on WebGPU and checks its cover, its motes and its
+animals, that the animals and the air move between two frames and that fish are
+in water, then a game, a diorama, a lamp and a cave.
+
 ### Built things in levels: set pieces, joinery and painted surfaces
 
 A level is written in one pass, so what stands in it was sketched: a house as a
@@ -1303,6 +1434,18 @@ is, the device's turbo image model paints it:
   ground above it share one painting. The key is made from that description,
   so the same ground in another scene is painted once.
 
+A painting is asked for as the thing itself and nothing else (`paintingPrompt`): a
+surface is a flat swatch of one material seen straight down, a picture is the
+artwork alone seen straight on. The request never says what scene it belongs to,
+because an image model paints every place it is told of: asked for the flag of an
+island, it returned the island from the air. Two things keep it so. The wording is
+part of a painting's key (`PAINT_WORDING`), so nothing painted under an earlier
+wording is taken for what is asked now. And a surface that comes back as a view of
+a place (`looksLikeScene`: the colour of its parts differs more than any real
+surface's does) is never laid on or kept: it is asked for once more from another
+seed and, failing that, the scan or colour already shown stays. The measure is
+coarse on purpose and passes every bundled scan; a muted view may pass it too.
+
 After the scene is shown the workspace runs each request through `/image/turbo`
 (8 steps, `auto_download: false`), at most `PAINT_LIMIT` (6) a scene, one at a
 time. The viewer makes a surface tileable (`makeTileable`), reads a normal and a
@@ -1341,6 +1484,65 @@ test/scene-upgrade.test.mjs`; with the preview
 running, `test/level-production.browser.test.mjs` builds one model-style village
 as a level, a game and an object in real WebGL, stands a separately made cart in
 it, paints its sign, and builds it again under a low-poly brief.
+
+### Editing the scene on show
+
+The viewer of a generated object, level or game has an edit mode
+(`gen3d/SceneEditor.vue`, wired in `Generative3D.vue`; the logic is in
+`gen3d/sceneEdits.js`). **Edit** switches it on: the view is turned by dragging,
+the scene holds still, and a click that did not move picks what is under it. A
+small card opens beside the click, kept whole inside the viewer; Escape or a
+press elsewhere closes it.
+
+What a click selects (`editHits`, `resolveTarget`), on both renderers, by ray:
+
+- **A thing**: the outermost part the scene's own code built there, not the
+  folder it is kept in (a house, not the village). One instance of an instanced
+  mesh is its own target, and a tree grown by the engine is traced back to the
+  trunk the code drew. Ground cover, dust and wildlife are clicked through.
+- **A surface**: the ground, a landform, a path or water select as a surface
+  only. Every thing also offers the surface it was hit on, unless it is a light
+  or glass.
+- **The background**: a click that meets nothing, the open sea, or surroundings
+  made earlier. A single object in the studio has none.
+
+The three edits, and where each is stored. All of them are trailing statements
+of the scene's own source (the history record's `code`), after its code, so the
+record opens, exports to the web and GLB, and mints with them. They are left out
+of `sceneSourceSeed` (the layout is not reshuffled) and lifted off and put back
+around a revision (`splitSetPieces`, `rejoinSetPieces`).
+
+- **Regenerate** a thing from a prompt, with options that fit what was clicked.
+  The local model writes one object; it is stored as a set piece,
+  `await H.setPieces(root,[{title,targets:["hut"],hides,size,seed,build}])`,
+  and hung beneath its stand-in: same place, footprint and ground contact, the
+  rest untouched. `targets` is a name, an address (`#2/0`), or `address@3` for
+  one instance.
+- **Regenerate the background** from a prompt (open sea, coral reef atoll,
+  mountain range, city skyline, forest, dunes, snowy peaks, hills, night sky).
+  It is the `background:true` piece of that same statement: real geometry beyond
+  the level's footprint, one per scene, kept out of framing and shadow bounds.
+- **Repaint** a surface, with no prompt: `/image/turbo` paints it again from a
+  new seed, only that surface, cached by key like every painting. It is stored
+  as `H.repaint?.(root,[{kind,description,seed,match}])` and applied again on
+  every build (`noteRepaints`, `settleSceneEdits`), so `describeExport().paintings`
+  carries the new key. Without the image model nothing is painted and the model
+  is listed under Download Required.
+
+An edit replaces the history entry on show (a tokenized entry is kept and a new
+one added). It runs as a task in the journal (`edit: true`), with its state and
+Stop on the card; one that fails or is stopped leaves the scene and its source
+as they were. Undo rebuilds the source from before the last edit.
+
+Limits: levels and games put together in the Build tab (records with
+`levelProject` or `projectManifest`) are edited there, not here. In a game a
+regenerated thing is a visual replacement: the stand-in keeps its part in the
+rules. An address can go stale if a later revision reorders the scene; names
+are used wherever they are unique. Not run against a live model or image
+pipeline: both are stand-ins in the tests.
+
+Tests: `node --test test/scene-edits.test.mjs`; with the preview running,
+`test/scene-editor.browser.test.mjs`.
 
 ### Edge softening and helper names
 
@@ -1384,9 +1586,11 @@ A construction/material signature detects duplicate designs among newly saved re
 
 ### Context budgeting
 
-3D requests one 32K slot with Q8 KV cache. The loader uses the on-disk GGUF size and available device budget; Qwen3.8's estimate accounts for its 16 full-attention layers rather than treating all 64 hybrid blocks as conventional KV attention. The LOW profile caps this estimate at 32K. The budget reserves 30% of total unified memory plus compute overhead; it does not measure current memory pressure or separately reserve MTP buffers. This is a capacity estimate, not a hardware performance guarantee.
+3D requests one 32K slot with Q8 KV cache. The loader uses the on-disk GGUF size and available device budget, and prices the cache at the precision it is loaded with (`kvCacheShare` and `generalContextPlan` in `src/main/modelContext.js`): a `q8_0` cache takes 34/64 of a 16-bit one, so the default 3D model (Inkling 2 Mini Q4, 17.6 GB) is given its 32K on 32 GiB of unified memory, where an estimate that counted every cache as 16-bit allowed 16K and left a level under 4K tokens to be written in. The memory set aside and its 15% margin are the same either way, and a cache type the estimate does not know is counted at full size. Qwen3.8's estimate accounts for its 16 full-attention layers rather than treating all 64 hybrid blocks as conventional KV attention. The LOW profile caps this estimate at 32K. The budget reserves 30% of total unified memory plus compute overhead; it does not measure current memory pressure or separately reserve MTP buffers. This is a capacity estimate, not a hardware performance guarantee.
 
-The loaded context is reported separately from the model's advertised maximum. Before each 3D call, llama-server renders the chat template and tokenizes the prompt; the remaining capacity bounds output, with a clear error when meaningful code cannot fit. Code generation uses isolated requests, so another chat's persona and history cannot consume its budget. `test/model-context.test.mjs` covers the 32 GiB case, larger quantizations, precision changes and output budgeting. Main-process changes require a desktop restart and model reload.
+The loaded context is reported separately from the model's advertised maximum. Before each 3D call, llama-server renders the chat template and tokenizes the prompt; the remaining capacity bounds output.
+
+A scene is never refused, or left cut off, because little of the context is left (`gen3d/codeBudget.js`, `callSceneLLM` in `Generative3D.vue`). Every request that writes a whole scene (the first pass, its retry, a set piece, a replaced object, an assembly rebuild, a revision) builds its prompt at four lengths, `PROMPT_DETAILS` in `generationContract.js`: `full`, `lean` (no API references, recipes or helper catalogue), `compact` (the essentials of the contract with the checklist and the subject's techniques) and `minimal` (the essentials, with a long plan shortened part by part so every part is still named). `fitPrompt` asks with the fullest one that leaves a whole scene's room (`SCENE_ROOM`: 4,096 tokens for an object, 6,144 for a level or game), or else the one that leaves the most. An answer the context still cuts (`finishReason` `length`) is kept up to its last whole statement (`wholeStatements`; up to its last whole line when going back to a statement would give up more than 30% of it, as in a scene built as one long block) and the rest is asked for from there (`buildSceneContinuation`, joined by `joinContinuation`, at most three times). The request says where the scene stopped (`continuationState`: every statement complete, or which blocks are still open and are to be closed once) and that no name already declared is to be declared again; a long scene is shown to it by its opening and its end. A scene written to its end that does not parse is corrected where it is wrong before anything is written again: `validateSceneBody` gives the line and the lines round it, and at most two requests for exact edits (`buildSceneRepair`, `applySceneEdits`) are made before the retry. The log says why a scene could not be run; it is not called truncated unless it was cut. A retry after a cut answer is asked one length shorter, never with the first prompt and more text. The context itself is never raised: it is sized to the device's memory. Only a context too small for even the shortest prompt ends a request, with the main process's own message. `test/code-budget.test.mjs` covers the arithmetic, the joining, the statement a cut scene is gone on from and the line a fault is on; `test/scene-context.browser.test.mjs` runs whole generations on 16K, 8K and 6K contexts, and one whose only fault is a line that is corrected. Code generation uses isolated requests, so another chat's persona and history cannot consume its budget. `test/model-context.test.mjs` covers the 32 GiB case, larger quantizations, precision changes, the cache precision and output budgeting. Main-process changes require a desktop restart and model reload.
 
 BonzAI applies selected img2threejs concepts without replacing its renderer or
 introducing a second scene lifecycle. The reconstruction pipeline uses:
@@ -1690,13 +1894,28 @@ in an isolated local viewer so exporting an older item does not export or replac
 the current scene. The binary glTF 2.0 file contains geometry, materials, instances
 and authored glTF animation clips. JavaScript update callbacks, custom shader code,
 physics and postprocessing are not portable glTF behavior; use the source and
-interactive viewer for those features.
+the playable page for those features.
 
-3D minting prepares the GLB before uploads, then stores the model, JavaScript source
-and interactive HTML viewer on IPFS. An export or GLB upload failure stops minting.
-Metadata uses the model's `ipfs://` URI as `animation_url`, lists attachments under
-`properties.files`, and retains `properties.interactive_viewer` and source provenance.
-No storage upload or wallet transaction is performed by local GLB export.
+The file stands alone: every texture is inside it, opaque ones as JPEG and none
+larger than `GLB_TEXTURE_SIZE` (2048 px), so a painted level stays a size other
+tools open. `glbFacts` reads a file back (meshes, materials, textures, clips,
+extensions, whether it refers to anything outside itself); `withSceneViewer`
+(`gen3d/glbExport.js`) is the one hidden viewer both the export and the mint build
+in. It is given the record's kind and brief, so a level is built as a level, and it
+reuses the paintings and the music already made for the record without starting
+the image or the audio pipeline.
+
+3D minting builds a portable package before any upload: this model, the standalone
+page of the web export above, and the source. Each is stored on IPFS and named in the
+metadata by content address, size and SHA-256 (`properties.portable`, described in
+[Media Mint pipeline](MINTING.md#portable-3d-tokens)). `animation_url` is the model
+for an object and the playable page for a level or a game. A failure to build or to
+upload any of the three stops the mint. `https://bonzai.sh/play` shows or plays any
+such token in a visitor's browser. No storage upload or wallet transaction is
+performed by local GLB export.
+
+Tests: `test/glb-mint.test.mjs`; with the preview running,
+`test/glb-export.browser.test.mjs` and `test/portable-mint.browser.test.mjs`.
 
 ## Runtime recovery
 
@@ -1707,6 +1926,61 @@ using AST positions; unknown input values are never guessed. Generation then has
 up to three bounded repair attempts, with actual rendering after each edit. No-op
 repairs stop immediately. Exhausted failures retain source and diagnostics in history
 for inspection instead of storing an empty result or reporting success.
+
+## Unfinished generations
+
+A generation is in the history from the moment it starts, not only once it ends
+(`src/stores/taskJournal.js`, shown by `components/TaskHistoryRows.vue` at the head
+of the 3D history). The journal holds unfinished tasks only: running, interrupted
+or failed. A task that ends is removed, since its result is then in the history
+proper.
+
+It is written to `localStorage`, at once and at every stage reached, because the
+write has to have happened by the time a refresh takes the page away. The plan and
+blueprint, the finished scene code, and the model's answer as it grows (at most
+every 1.5 s) are kept with the task. While a page works on a task it holds a Web
+Lock of the task's name; a stored task marked running whose lock nobody holds was
+cut short, and becomes interrupted when the next page reads the journal.
+
+What happens to a task that did not end:
+
+| What took it away | What is kept | What happens next |
+| --- | --- | --- |
+| The window refreshed, crashed or was closed | Plan, blueprint, the answer so far | The request the old page left the model answering is stopped once, when the app starts (`taskJournal.recover`). The 3D view goes on with the task by itself if it last did anything under ten minutes ago, and otherwise shows it with **Resume**. Planning is not repeated; a scene part-written is carried on from its last whole line (`buildSceneContinuation`), not asked for again. |
+| The 3D view was closed (another tab opened) | Everything, as the model is left to finish its answer | The scene is kept as "written and waiting to be built" and the next 3D view builds it without asking the model again. While the model is still writing, that view shows the task as running and starts nothing beside it. |
+| It failed | Its prompt and the reason | It stays in the history with the reason, to be tried again from its prompt or dismissed. |
+
+A task is taken up by itself at most twice, so one that brings the page down cannot
+do so forever. A reconstruction from a reference image is started again rather than
+resumed, because the image is not kept with the task. `npm run dev` serves the app
+with hot reload: saving a source file remounts the 3D view or reloads the window in
+the middle of a generation, which is the case this exists for.
+
+The same journal heads the image, audio and video histories. Those results arrive
+whole or not at all, so there is nothing to resume: `beginGenerationTask` in
+`stores/generationStore.js` records the request as it is made, and when it ends the
+entry is removed (delivered), kept with its reason (failed), or kept as waiting for
+its model (the service answered that a model must be downloaded first, which also
+releases the generation so it can be asked again). A request the window was
+refreshed in the middle of is found interrupted. Each of these offers **Try again**,
+which sends the prompt again with the view's current settings; asked for again, a
+task takes the place of the entry of the same prompt that did not end.
+
+A chat message is written to the conversation history as it is sent, marked as
+interrupted; the outcome of the answer, whichever it is, is written over it. After
+a refresh in the middle of an answer the question is therefore still in its
+conversation, with the chat's own Retry.
+
+Not recorded yet: a 3D revision, a replaced level object, and the answer text a
+chat had streamed before a refresh (the question is kept, the partial answer is
+not).
+
+`test/task-journal.test.mjs` covers the journal. `test/generation-resume.browser.test.mjs`
+refreshes the window in the middle of the model's answer, closes the view while the
+model writes, fails a generation, and finds a task days later, each through the
+workspace's own Submit action. `test/media-task-history.browser.test.mjs` does the
+same for a failed, held and refreshed image request, a failed sound and video, and
+a chat message refreshed in the middle of its answer.
 
 ## Assembly validation
 
@@ -1742,8 +2016,16 @@ AAA certification; they add generation latency.
 Passing requires a valid affirmative verdict, minimum category scores and no
 unresolved defects. Contradictory model assessments remain drafts.
 
-History marks advisory AI reviews and unreviewed drafts. A draft the review had suggestions
-for carries no label; its suggestions are under Review details. Missing vision or malformed reviews never count as passes. Games receive visual
+History carries no review label. Each record opens a generation log instead
+(`traceLog` in `gen3d/generationTrace.js`): one line for every stage the generation
+went through, in the order they began, with the time of day, how long it took, the
+tokens written and their rate, and a mark where the model stopped because its
+context was full or a stage failed. A record kept before traces recorded when they
+began is dated back from the time it was saved. Beside the title a record shows how
+it ran, not what ran it: tokens per second, the context size it was given
+(`contextSaid`: 32768 is "32K") and the time it took. A card whose picture was lost
+or never taken is given one the next time its record is shown
+(`updateObjectPreview`). Missing vision or malformed reviews never count as passes. Games receive visual
 suggestions but still need interaction testing; relief fallbacks remain unreviewed.
 Studio uses neutral lighting and softbox reflections. Environment preserves the user's
 outdoor settings and stylized reflective ground/grid; levels supply their own ground.
@@ -1866,7 +2148,11 @@ Use `await MAT.scanned(exact_id, options)` or a family alias such as `wood`, `me
 `variant: 1` selects a different scan within a family. `MAT.catalogue(query)` lists
 relevant IDs. Generation/revision prompts receive a bounded, deterministic shortlist
 using names, tags and English/French material terms. The full catalogue never fills
-the inference context. Legacy family aliases resolve to the new scans.
+the inference context. Legacy family aliases resolve to the new scans. A name that is
+neither an ID nor a family is read as a brief is (`resolveMaterial`): a word for a kind of
+surface is that family (`dirt` is earth, `rock` is stone, with its variants) and a scan's
+name written in words is that scan (`metal plate`). Only a name nothing in the catalogue
+answers to fails the call.
 
 Options include `repeat: [1,1]`, `normalStrength: .5`, `aoIntensity: .65` and standard
 material properties. Pair with `H.worldUV(geometry, 2)` for a two-metre tile. Await
