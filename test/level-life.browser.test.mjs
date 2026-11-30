@@ -66,6 +66,9 @@ async function open(browser,graphics){
  return page;
 }
 const far=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+// A level's first seconds on the node renderer go to building its shaders, and no picture is drawn in them: whether
+// anything moves is asked once twenty pictures have come one after another.
+const flowing=page=>page.evaluate(()=>new Promise(done=>{let last=performance.now(),run=0;const tick=()=>{const now=performance.now();run=now-last<120?run+1:0;last=now;if(run>=20)done();else requestAnimationFrame(tick);};requestAnimationFrame(tick);}));
 
 test('ground drawn by a scene carries plants, the air over it dust, and the level its animals, which move',{skip:!url,timeout:420000},async t=>{
  const browser=await launch();
@@ -83,11 +86,12 @@ test('ground drawn by a scene carries plants, the air over it dust, and the leve
    assert.deepEqual(level.marked,['cover','wildlife']);
    // The air over it carries pollen.
    assert.equal(level.dust,420);assert.equal(level.motes,'pollen');
-   // And it is lived in: fish in the water, animals on the meadow, birds over it, in a handful of draws.
+   // And it is lived in: fish in the water, animals on the meadow, birds over it. A breed is its body and what moves
+   // on it (legs, a head that grazes, a tail, wings), so a dozen breeds are two dozen draws and no more.
    for(const kind of ['fish','rabbit','fox','deer','butterfly','bird','gull'])assert.ok(level.wildlife[kind]>=1,`${graphics}: no ${kind} in ${JSON.stringify(level.wildlife)}`);
-   assert.ok(level.draws<=16,`${level.draws} draws of wildlife`);
+   assert.ok(level.draws<=28,`${level.draws} draws of wildlife`);
    // Between two looks a second apart, they have moved, and so has the air round whoever stands in the meadow.
-   await page.evaluate(()=>{const v=window.viewer;v.controls.enabled=false;v.camera.position.set(6,2.2,34);v.camera.lookAt(0,1,10);});await page.waitForTimeout(300);
+   await page.evaluate(()=>{const v=window.viewer;v.controls.enabled=false;v.camera.position.set(6,2.2,34);v.camera.lookAt(0,1,10);});await flowing(page);
    const before=await page.evaluate(()=>window.where());await page.waitForTimeout(1100);const after=await page.evaluate(()=>window.where());
    for(const kind of ['fish','bird','gull','butterfly','fish_tails','bird_wings'])assert.ok(Math.max(...before[kind].map((at,i)=>far(at,after[kind][i])))>.05,`${graphics}: ${kind} stood still`);
    assert.ok(['rabbit','fox','deer'].some(kind=>Math.max(...before[kind].map((at,i)=>far(at,after[kind][i])))>.05),`${graphics}: nothing on the ground moved`);
@@ -102,6 +106,7 @@ test('ground drawn by a scene carries plants, the air over it dust, and the leve
    const game=await page.evaluate(async code=>{const made=await window.build(code,'A meadow with a pond by the sea','game');const session=window.viewer._activeEngine.GAME.active;return {...made,phase:session.phase,solids:[...session.solids.keys()],actors:[...session.actors.keys()]};},played);
    assert.ok(game.cover.flowers>200&&game.wildlife.rabbit>=1&&game.wildlife.bird>=4&&game.dust===420,`${graphics}: ${JSON.stringify([game.cover,game.wildlife,game.dust])}`);
    assert.deepEqual(game.solids,['ground']);assert.deepEqual(game.actors.sort(),['player','shell'],'no animal is a piece of the game');
+   await flowing(page);
    const a=await page.evaluate(()=>window.where());await page.waitForTimeout(700);const b=await page.evaluate(()=>window.where());
    assert.ok(Math.max(...a.bird.map((at,i)=>far(at,b.bird[i])))>.05,`${graphics}: the birds of a game stood still`);
 

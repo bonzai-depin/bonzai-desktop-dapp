@@ -6791,7 +6791,7 @@ export default {
             if (walked) await layRoads(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), scale: metre });
             // And what lives there: fish in its water, animals on its ground, birds over it, each kept to where it belongs
             // (gen3d/wildlife.js). The air over a level's ground carries dust, pollen or a fine snow.
-            const wildlife = result.userData.wildlife !== false ? bringWildlife(result, { scale: metre, seed: lifeSeed }) : null;
+            const wildlife = result.userData.wildlife !== false ? bringWildlife(result, { scale: metre, seed: lifeSeed, plenty: tier.life }) : null;
             if (wildlife) addUpdateCallback(wildlife.update);
             const dust = walked && result.userData.dust !== false ? raiseDust(result, { scale: metre, seed: lifeSeed, count: this._renderQuality === 'low' ? 160 : 420 }) : null;
             if (dust) addUpdateCallback(frame => dust.update(frame, this.camera));
