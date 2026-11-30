@@ -32,10 +32,13 @@ test('one click builds a playable game without a model, and it can then be edite
   assert.equal(await page.getByRole('button',{name:'Generate game',exact:true}).isDisabled(),true);
   const started=Date.now();
   await page.getByRole('button',{name:'Build and play',exact:true}).click();
-  await page.waitForFunction(()=>window.vm.isPlaytesting&&window.vm.threeViewer._activeEngine?.GAME?.active?.phase==='running',{timeout:60000});
+  // Playable is when the game runs and the viewer has stopped preparing it: on WebGPU every surface is built before
+  // play (the first capture of the level's light, then a look round), behind a notice, so that none is built during it.
+  await page.waitForFunction(()=>{const v=window.vm.threeViewer;return window.vm.isPlaytesting&&v._activeEngine?.GAME?.active?.phase==='running'&&!v.isPreparing&&!(v._probeDue>0);},{timeout:90000});
   const elapsed=Date.now()-started;
   // Seconds, not the minutes a model-written game takes. Generous for a loaded CI machine.
-  assert.ok(elapsed<15000,`click to playable took ${elapsed} ms`);
+  assert.ok(elapsed<30000,`click to playable took ${elapsed} ms`);
+  assert.equal(await page.locator('.loading-overlay').count(),0,'the notice is taken down when play starts');
   assert.equal(await page.evaluate(()=>window.chatCalls),0,'no inference call is made');
   const start=await game(page);
   assert.ok(start.solids>=20);
@@ -45,7 +48,19 @@ test('one click builds a playable game without a model, and it can then be edite
 
   // Real keyboard input: walk until a wall stops the player, then jump.
   await page.locator('.viewer-wrapper canvas').first().click({position:{x:500,y:400}});
+  // The first seconds of play are watched: what a lamp casts, and how long each frame took to come.
+  await page.evaluate(()=>{const v=window.vm.threeViewer,lamps=()=>{const out=[];v.scene.traverse(n=>{if(n.isPointLight||n.isSpotLight)out.push(n.castShadow?1:0);});return out.join('');};
+   const seen=window.firstSeconds={frames:0,longest:0,lamps:lamps(),changed:0,backend:v.backend};let last=performance.now();
+   const tick=()=>{if(seen.over)return;const now=performance.now();seen.frames++;seen.longest=Math.max(seen.longest,now-last);last=now;if(lamps()!==seen.lamps){seen.changed++;seen.lamps=lamps();}requestAnimationFrame(tick);};requestAnimationFrame(tick);});
   await page.keyboard.down('KeyA');await page.waitForTimeout(9000);await page.keyboard.up('KeyA');
+  const first=await page.evaluate(()=>{window.firstSeconds.over=true;return{...window.firstSeconds,budget:window.vm.threeViewer.shadowBudget?.()};});
+  // A game is played from its first second. A surface built by the renderer in play holds a frame for a tenth of a
+  // second, a level's worth of them for seconds: this walk once drew fifty frames, some of them two seconds apart.
+  assert.ok(first.frames>=200,`${first.frames} frames were drawn in the first nine seconds on ${first.backend}`);
+  assert.ok(first.longest<600,`a frame took ${Math.round(first.longest)} ms to come on ${first.backend}`);
+  // A lamp given its shadow, or losing it, once play has started has every lit surface built again.
+  assert.equal(first.changed,0,'the lamps that cast shadows changed during play');
+  if(first.backend==='webgpu')assert.equal(first.budget?.settled,true,'the shadows were not shared out before play');
   const walked=await game(page);
   assert.ok(walked.x<start.x-1,'the player moved');
   assert.equal(await page.evaluate(()=>{const g=window.vm.threeViewer._activeEngine.GAME.active,p=g.actors.get('player').object.position;return [...g.solids.values()].some(s=>p.x>s.bounds.min.x&&p.x<s.bounds.max.x&&p.z>s.bounds.min.z&&p.z<s.bounds.max.z);}),false,'the player is not inside a wall');

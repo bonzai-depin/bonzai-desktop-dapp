@@ -361,6 +361,20 @@ export function shadowsDecided(renderer, lights) { const budget = budgets.get(re
 /** Forgets how heavy the materials of the last scene were: call it when a viewer is given another scene. */
 export function resetShadowBudget(renderer) { const budget = budgets.get(renderer); if (budget && !budget.units) { budget.peak = null; budget.quiet = 0; } }
 
+/**
+ * Says that every surface of the scene has now been built and counted, so its shadows can be shared out by its own
+ * materials at the next picture instead of thirty quiet pictures on. A viewer that has just drawn a level all the
+ * way round (the capture it is lit by) calls this while the level is still being put up: a lamp given its shadow
+ * back later is a change of lights, for which the node renderer builds every lit surface again, a tenth of a second
+ * each, and that then fell a second into play. Nothing is settled before a surface that takes shadows was counted.
+ */
+export function settleShadows(renderer) {
+  const budget = budgets.get(renderer);
+  if (!budget || budget.units || !budget.peak) return false;
+  budget.quiet = SETTLED; known = { ...budget.peak };
+  return true;
+}
+
 // What the heaviest material is taken to read by itself: what this scene's own were measured at once it has stood
 // still, and until then no less than the last scene's.
 const settled = budget => !!budget.peak && budget.quiet >= SETTLED;
@@ -466,14 +480,38 @@ export function shareShadows(renderer) {
 
 function share(renderer, scene, budget) {
   if (!scene?.isObject3D || renderer.shadowMap?.enabled === false) return;
-  const wanting = [];
+  const wanting = [], lit = [];
   const walk = node => {
     if (node.visible === false) return;
-    if (node.isLight && node.shadow && (node.castShadow || budget.muted.has(node))) wanting.push(node);
+    if (node.isLight && node.shadow) { lit.push(node); if (node.castShadow || budget.muted.has(node)) wanting.push(node); }
     for (const child of node.children) walk(child);
   };
   walk(scene);
-  if (!wanting.length) return;
+  if (wanting.length) allot(wanting, budget);
+  retireShadows(renderer, lit, budget.casting ||= new WeakSet());
+}
+
+/**
+ * Keeps the node renderer from drawing with a shadow map it has freed. three r182 keeps one shadow node for each
+ * light and frees it the first time a surface is built while that light casts nothing; the shaders built before go
+ * on naming it, and are found again by their key as soon as the lights are what they were. A viewer's sun casts in
+ * the studio, not in a dungeon, and again in the studio: the floor's old shader then updated a shadow map that was
+ * gone, and the picture was lost to a TypeError. So when one of the `lights` in a picture has stopped casting since
+ * the picture before (`casting` holds those that cast), the renderer's own context is marked changed. Its version
+ * is part of every key, so nothing built before is found again. It costs nothing more: a change in which lights
+ * cast has every lit surface built again as it is. Returns whether it did.
+ */
+export function retireShadows(renderer, lights, casting) {
+  let stopped = false;
+  for (const light of lights) {
+    if (light.castShadow) casting.add(light);
+    else if (casting.delete(light)) stopped = true;
+  }
+  if (stopped && renderer?.contextNode?.isNode) renderer.contextNode.needsUpdate = true;
+  return stopped;
+}
+
+function allot(wanting, budget) {
   budget.pictured();
   const { cast, dark } = allotShadows(wanting, budget.room(), { muted: budget.muted, first: foremost });
   for (const light of cast) if (budget.muted.has(light)) { budget.muted.delete(light); light.castShadow = true; budget.redraw.set(light, 4); }

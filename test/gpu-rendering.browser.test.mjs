@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright';
+import { starved } from './helpers/shader-branches.mjs';
 
 const url = process.env.BONZAI_UI_URL;
 const M = (color, roughness = .6, metalness = 0) => `new THREE.MeshStandardMaterial({color:${color},roughness:${roughness},metalness:${metalness}})`;
@@ -59,7 +60,16 @@ const SCENES = {
     ${part('ruby', 'new THREE.OctahedronGeometry(.28,0)', 'MAT.ruby', [-.1, .36, 0])}
     ${part('prism', 'new THREE.CylinderGeometry(.3,.3,.7,3)', 'new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:1,roughness:0,ior:1.5,thickness:.4})', [.6, .4, 0])}
     ${part('potion', 'new THREE.SphereGeometry(.2,32,16)', 'new THREE.MeshPhysicalMaterial({color:0x40c080,transmission:.9,roughness:.05,ior:1.5,thickness:.3,transparent:true})', [1.15, .26, .3])}` },
-  // A keep written one box a block, in a drawn style: 488 boxes.
+  // A street that takes everything the engine lays on a level: shade, rain, rooms behind its windows, lamps, and
+  // reflections taken where its visitor stands.
+  street: { kind: 'level', brief: 'A street between two rows of houses', code: `setObjectInfo({title:'Street',description:'A street between two rows of houses'});root.userData.worldScale=true;root.userData.weathering=false;
+    ${part('ground', 'new THREE.BoxGeometry(60,2,60)', M('0x6f6a60', .92), [0, -1.02, 0])}
+    ${part('road', 'new THREE.BoxGeometry(7,.1,50)', M('0x3a3b3f', .9), [0, .05, 0])}
+    ${part('house_west', 'new THREE.BoxGeometry(8,9,40)', M('0xb9a58a', .9), [-9.5, 4.5, 0])}
+    ${part('house_east', 'new THREE.BoxGeometry(8,9,40)', M('0xa9b0b8', .9), [9.5, 4.5, 0])}
+    for(const z of [-10,0,10]){const w=H.window({width:1.4,height:1.6});w.position.set(-5.49,2.4,z);w.rotation.y=Math.PI/2;root.add(w);}
+    {const post=H.lamp({kind:'street',height:5});post.position.set(4,.1,4);post.rotation.y=-Math.PI/2;root.add(post);}
+    root.userData.entry={x:0,y:1.7,z:14};` },
   blocks: { kind: 'level', brief: 'A voxel keep on a chequered green', code: `setObjectInfo({title:'Voxel keep',description:'A voxel keep on a chequered green'});root.userData.worldScale=true;
     const palette=[0x8a8a8a,0x6f6f78,0x5a9a3a,0x8a6a4a];
     const put=(x,y,z,c)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:palette[c],roughness:.9}));b.position.set(x,y+.5,z);b.castShadow=b.receiveShadow=true;b.name='block_'+x+'_'+y+'_'+z;root.add(b);};
@@ -327,6 +337,38 @@ test('a road is not speckled with the ground under it when seen from afar', { sk
   t.diagnostic(`asphalt pixels: ${drawn.webgpu.asphalt} on nodes, ${drawn.webgl.asphalt} on GLSL, of ${drawn.webgl.pixels}`);
   // Sorted by distance alone the node renderer showed 93%: about one pixel of the road in fourteen was grass.
   assert.ok(share > .96 && share < 1.04, `the node renderer shows ${(share * 100).toFixed(0)}% of the asphalt GLSL shows`);
+});
+
+test('nothing a surface reads in its shader was worked out only inside a branch', { skip: !url, timeout: 300000 }, async t => {
+  // The node renderer writes a shared value where it is first read. The rain's nodes read the surface's normal first
+  // inside "is it raining", so in a dry world the shade that read it afterwards found none: every shaded surface was
+  // shaded as if it faced nowhere, on this renderer only, and only while nobody had a reason to look at the rain.
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'webgpu' });
+    if (!await hasAdapter(page)) return t.skip('this machine has no WebGPU adapter');
+    const made = await page.evaluate(async scene => {
+      const shown = await window.shown(scene, 4000), v = window.viewer, seen = new Map();
+      // One thing drawn for each material: what the device is given is compiled from the pair. What is not drawn (the
+      // points the node renderer shows as sprites instead) has no shader to read.
+      v.scene.traverseVisible(node => { if ((node.isMesh || node.isPoints || node.isLine || node.isSprite) && node.layers.test(v.camera.layers) && node.material && !Array.isArray(node.material) && !seen.has(node.material)) seen.set(node.material, node); });
+      const shaders = [];
+      for (const [material, node] of seen) {
+        const compiled = await v.renderer.debug.getShaderAsync(v.scene, v.camera, node);
+        shaders.push({ name: node.name || node.type, key: String(material.customProgramCacheKey?.() ?? ''), vertex: compiled.vertexShader, fragment: compiled.fragmentShader });
+      }
+      return { backend: shown.backend, shaders };
+    }, SCENES.street);
+    assert.equal(made.backend, 'webgpu');
+    // The street was laid with all of it: a check of bare materials would say nothing.
+    for (const dress of ['shade', 'wet', 'room', 'probe']) assert.ok(made.shaders.some(shader => new RegExp(`\\|${dress}(\\||$)`).test(shader.key)), `nothing in the street takes the ${dress}`);
+    t.diagnostic(`${made.shaders.length} shaders read`);
+    for (const shader of made.shaders) {
+      assert.deepEqual(starved(shader.fragment), [], `${shader.name}: read outside the branch that works it out, in the fragment stage`);
+      assert.deepEqual(starved(shader.vertex), [], `${shader.name}: read outside the branch that works it out, in the vertex stage`);
+    }
+    assert.deepEqual(page.problems, []);
+  } finally { await browser.close(); }
 });
 
 test('a scene that brings its own GLSL is drawn by the GLSL renderer, and says why', { skip: !url, timeout: 240000 }, async t => {
@@ -624,6 +666,42 @@ test('a shadow map that loses its textures is made again, never drawn from', { s
     assert.ok(new Set(sized.out.map(step => step.asked)).size > 1, 'the qualities ask for maps of different sizes');
     assert.deepEqual(sized.said, []);
     assert.deepEqual(page.problems, []);
+  } finally { await browser.close(); }
+});
+
+test('a sun that stops casting and casts again is drawn from a new shadow map, not the one that was freed', { skip: !url, timeout: 240000 }, async t => {
+  // three r182 frees a light's shadow node the first time a surface is built while the light casts nothing, and finds
+  // the shaders built before by their key as soon as the lights are what they were. A viewer's sun casts in the
+  // studio, not in a dungeon, and again in the studio; the studio's floor, out of the picture in between, was then
+  // drawn by its old shader, which updated a shadow map that was gone, and the picture was lost to a TypeError.
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'auto' });
+    if (!await hasAdapter(page)) return t.skip('this machine has no WebGPU adapter');
+    const first = await page.evaluate(scene => window.shown(scene, 2500), SCENES.level);
+    const result = await page.evaluate(async () => {
+      const v = window.viewer, sun = v._lights.main, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), before = window.__gpu.length;
+      const root = v.scene.getObjectByName('GeneratedObject'); let away = null;
+      root.traverse(node => { if (!away && node.isMesh && node.visible && node.receiveShadow && node.material?.isMeshStandardMaterial) away = node; });
+      if (!sun.castShadow || !away) return { cast: sun.castShadow, away: !!away };
+      const context = v.renderer.contextNode.version;
+      // One surface is out of the picture while the sun casts nothing, as the studio's floor is during a dungeon.
+      away.visible = false; sun.castShadow = false; await wait(1200);
+      const dark = { cast: sun.castShadow, frame: await window.frame() };
+      away.visible = true; sun.castShadow = true; sun.shadow.needsUpdate = true; await wait(1500);
+      return { cast: true, away: true, name: away.name, dark, again: sun.castShadow, map: !!sun.shadow.map, retired: v.renderer.contextNode.version > context, frame: await window.frame(), said: [...new Set(window.__gpu.slice(before))] };
+    });
+    assert.equal(result.cast && result.away, true, 'the sun casts on a lit surface in this scene');
+    assert.equal(result.dark.cast, false, 'the sun was left without its shadow for a while');
+    assert.equal(result.again, true);
+    assert.deepEqual(page.problems, [], `drawing ${result.name} again`);
+    assert.deepEqual(result.said, []);
+    assert.equal(result.retired, true, 'what was built before the sun stopped casting could still be found');
+    assert.equal(result.map, true, 'the sun has a shadow map again');
+    // The picture is what it was before: the surface is back, and so are the shadows on it.
+    const back = apart(first.frame, result.frame), gone = apart(first.frame, result.dark.frame);
+    assert.ok(back.cell < 14, `the picture did not come back as it was: ${JSON.stringify(back)}`);
+    assert.ok(gone.cell > back.cell, `nothing changed while the sun cast no shadow: ${JSON.stringify({ gone, back })}`);
   } finally { await browser.close(); }
 });
 

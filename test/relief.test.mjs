@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { heightFromNormalPixels, registerRelief, reliefMaterial, reliefRevision, createReliefWatch } from '../src/components/gen3d/relief.js';
+import { heightFromNormalPixels, registerRelief, reliefFromNormal, reliefMaterial, reliefPending, reliefRevision, createReliefWatch } from '../src/components/gen3d/relief.js';
 import { materialFamilies, RELIEF_DEPTH } from '../src/components/gen3d/materialCatalogue.js';
 
 // A tiling surface of joints and bumps, and the OpenGL normal map a scan of it would ship with.
@@ -84,4 +84,18 @@ test('only surfaces with real depth are traced, at a depth a person would believ
   }
   for (const smooth of ['fabric', 'leather', 'metal', 'wood']) assert.equal(RELIEF_DEPTH[smooth], undefined, `${smooth} stays flat`);
   assert.ok(RELIEF_DEPTH.cobblestone > RELIEF_DEPTH.brick && RELIEF_DEPTH.brick > RELIEF_DEPTH.tiles);
+});
+
+test('a height still being worked out is known to be on its way', async () => {
+  // A surface changes when its height lands, and a changed surface is built again by the renderer. The viewer builds
+  // every surface of a level once, for the first capture of its light, and waits for these before it does.
+  assert.equal(reliefPending(), false);
+  const first = texture(), second = texture(), before = reliefRevision();
+  reliefFromNormal(first, .014); reliefFromNormal(second, .014);
+  assert.equal(reliefPending(), true, 'the heights are worked out off the loading path, one at a time');
+  reliefFromNormal(texture(), 0);
+  for (let turn = 0; turn < 50 && reliefPending(); turn++) await new Promise(done => setTimeout(done, 0));
+  assert.equal(reliefPending(), false, 'the queue ran dry and still says it is working');
+  // Without a canvas to read the image through there is no height, and nothing waits for one for ever.
+  assert.equal(reliefRevision(), before);
 });

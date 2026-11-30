@@ -43,6 +43,8 @@ const INSTANCED_TRIANGLES = 60000;
 const FADE_OBJECT = 7, FADE_LEVEL = 2;
 // The linear part of what is kept never exceeds this (a half space gives 0.75): it is stored over that range.
 const SPREAD = 1.5;
+/** How far the stored lean of the open sky is spread, for whoever else reads the texture (gen3d/wetness.js). */
+export const SHADE_SPREAD = SPREAD;
 // How far before itself a wall looks for water, in cells, level with itself.
 const WET_OUT = 1.5;
 
@@ -490,6 +492,9 @@ uniform vec3 uShadeCell;
 uniform highp sampler3D uShadeWet;
 uniform vec4 uShadeLook; // how much is taken, how far out along the normal a place is read (cells), how wide the fade at the sides is (cells), whether there is water
 uniform vec3 uShadeBounce;
+// How much of a mirror the surface is under standing water (gen3d/wetness.js sets it): a puddle shows the room it lies
+// in, which the picture it mirrors already holds, and is not darkened a second time for standing in a narrow street.
+float shadeMirror = 0.0;
 float shadeSeen( vec3 at, vec3 n ) {
   vec3 uvw = ( at + n * ( length( n * uShadeCell ) * uShadeLook.y ) - uShadeMin ) * uShadeInv;
   vec4 kept = texture( uShade, uvw );
@@ -519,16 +524,16 @@ const TAKE = `
 {
   vec3 shadeN = normalize( ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).xyz );
   vec3 shadeAt = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz + cameraPosition;
-  float shade = mix( 1.0, shadeSeen( shadeAt, shadeN ), uShadeLook.x );
-  reflectedLight.indirectDiffuse *= shade;
+  float shade = mix( 1.0, shadeSeen( shadeAt, shadeN ), uShadeLook.x ), shadeLit = mix( shade, 1.0, shadeMirror );
+  reflectedLight.indirectDiffuse *= shadeLit;
   #if defined( USE_CLEARCOAT )
-    clearcoatSpecularIndirect *= shade;
+    clearcoatSpecularIndirect *= shadeLit;
   #endif
   #if defined( USE_SHEEN )
-    sheenSpecularIndirect *= shade;
+    sheenSpecularIndirect *= shadeLit;
   #endif
   #if defined( USE_ENVMAP ) && defined( STANDARD )
-    reflectedLight.indirectSpecular *= computeSpecularOcclusion( saturate( dot( geometryNormal, geometryViewDir ) ), shade, material.roughness );
+    reflectedLight.indirectSpecular *= computeSpecularOcclusion( saturate( dot( geometryNormal, geometryViewDir ) ), shadeLit, material.roughness );
   #endif
   // What the sky no longer gives is partly given back by the ground, in the ground's colour.
   totalEmissiveRadiance += material.diffuseContribution * uShadeBounce * ( 1.0 - shade );
@@ -559,6 +564,9 @@ function shadeNodes(material, holder) {
 }
 
 const dressed = new WeakMap();
+
+/** The shade a material was dressed to take (`createShade`), or null. */
+export const shadedBy = material => dressed.get(material) ?? null;
 
 /** Has a material take the shade `holder` measured. Keeps whatever the material already does when it compiles. */
 export function shadeMaterial(material, holder) {

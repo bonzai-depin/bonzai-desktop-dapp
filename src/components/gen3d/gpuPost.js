@@ -104,11 +104,20 @@ export function createGpuPost({ renderer, scene, camera }) {
   const spots = () => Array.from({ length: MAX_GLOWS }, () => new THREE.Vector3());
   const h = { density: uniform(0), floor: uniform(0), top: uniform(12), fade: uniform(4), reach: uniform(60), sunWay: uniform(new THREE.Vector3(0, -1, 0)), sunColor: uniform(new THREE.Color(0)),
     shadowMatrix: uniform(new THREE.Matrix4()), unproject: uniform(camera.projectionMatrixInverse), toWorld: uniform(camera.matrixWorld), eye: uniform(new THREE.Vector3()),
-    near: uniform(camera.near), far: uniform(camera.far), texel: uniform(new THREE.Vector2(1, 1)), glowAt: uniformArray(spots()), glowColor: uniformArray(spots()) };
+    near: uniform(camera.near), far: uniform(camera.far), texel: uniform(new THREE.Vector2(1, 1)), glowAt: uniformArray(spots()), glowColor: uniformArray(spots()), glowAim: uniformArray(Array.from({ length: MAX_GLOWS }, () => new THREE.Vector4(0, -1, 0, -2))), glowSpan: uniformArray(Array.from({ length: MAX_GLOWS }, () => new THREE.Vector2())) };
   const size = new THREE.Vector2();
   let haze = null, hazeShadow = null;
   // The sun's shadow map once the renderer has made one; without it there is nothing to cut shafts with.
   const sunShadow = () => (air.sun?.castShadow && air.sun.intensity > 0 && air.sunStrength > 0 && air.sun.shadow?.map?.depthTexture?.compareFunction != null ? air.sun.shadow.map.depthTexture : null);
+  // The stretch of a ray inside a cone, x > y where it misses: see inCone in volumetric.js, which this repeats line for line.
+  const inCone = (q, way, axis, c) => {
+    const dv = dot(way, axis), qv = dot(q, axis), c2 = c.mul(c), a0 = dv.mul(dv).sub(c2), a = select(abs(a0).lessThan(1e-5), select(a0.lessThan(0), float(-1e-5), float(1e-5)), a0);
+    const b = dv.mul(qv).sub(c2.mul(dot(way, q))), k = qv.mul(qv).sub(c2.mul(dot(q, q))), disc = b.mul(b).sub(a.mul(k)), root = sqrt(max(disc, 0));
+    const t0 = b.negate().sub(root).div(a), t1 = b.negate().add(root).div(a), first = min(t0, t1), last = max(t0, t1), miss = vec2(1, 0), cross = qv.negate().div(dv);
+    const steep = select(disc.lessThan(0), select(dv.greaterThan(0), vec2(cross, 1e6), vec2(-1e6, cross)), select(dv.greaterThan(0), vec2(last, 1e6), vec2(-1e6, first)));
+    const shallow = select(disc.lessThan(0), miss, select(qv.add(first.add(last).mul(.5).mul(dv)).greaterThan(0), vec2(first, last), miss));
+    return select(a.greaterThan(0), steep, shallow);
+  };
   const marched = shadow => Fn(() => {
     const at = uv(), seen = getViewPosition(at, depth.sample(at).r, h.unproject), ray = h.toWorld.mul(vec4(seen, 1)).xyz.sub(h.eye);
     const far = length(ray), way = ray.div(max(far, 1e-4));
@@ -133,8 +142,17 @@ export function createGpuPost({ renderer, scene, camera }) {
     // Closed-form in-scatter from point emitters along the ray.
     const end = min(far, start.add(h.reach));
     Loop(MAX_GLOWS, ({ i }) => {
-      const q = h.eye.sub(h.glowAt.element(i)), b = dot(way, q), off = sqrt(max(dot(q, q).sub(b.mul(b)), .0025));
-      scatter.addAssign(h.glowColor.element(i).mul(atan(end.add(b).div(off)).sub(atan(b.div(off))).div(off)).mul(h.density));
+      const q = h.eye.sub(h.glowAt.element(i)), b = dot(way, q), out = dot(q, q).sub(b.mul(b)), off = sqrt(max(out, .0025)), aim = h.glowAim.element(i);
+      const round = atan(end.add(b).div(off)).sub(atan(b.div(off))).div(off);
+      // A lamp that points is seen as its beam, as far as it goes before it lands: the same integral over the stretch of
+      // the ray inside its cone (volumetric.js, inCone). Three cones, one inside the other, give it a soft edge.
+      const within = sqrt(max(h.glowSpan.element(i).x.mul(h.glowSpan.element(i).x).sub(out), 0)), lo = max(float(0), b.negate().sub(within)), hi = min(end, b.negate().add(within));
+      const beam = float(0).toVar();
+      for (let j = 0; j < 3; j++) {
+        const inside = inCone(q, way, aim.xyz, mix(aim.w, 1, j * .3)).toVar();
+        beam.addAssign(max(atan(min(hi, inside.y).add(b).div(off)).sub(atan(max(lo, inside.x).add(b).div(off))), 0).div(off.mul(3)));
+      }
+      scatter.addAssign(h.glowColor.element(i).mul(select(aim.w.greaterThan(-1.5), beam, round)).mul(h.density));
     });
     return vec4(scatter, through);
   })();
@@ -301,6 +319,7 @@ export function createGpuPost({ renderer, scene, camera }) {
         for (let i = 0; i < MAX_GLOWS; i++) {
           const lamp = air.glows[i];
           if (lamp) { h.glowAt.array[i].copy(lamp.position); h.glowColor.array[i].set(lamp.color.r, lamp.color.g, lamp.color.b); } else h.glowColor.array[i].set(0, 0, 0);
+          if (lamp?.aim) { h.glowAim.array[i].set(lamp.aim.x, lamp.aim.y, lamp.aim.z, lamp.cosine); h.glowSpan.array[i].x = lamp.span; } else h.glowAim.array[i].w = -2;
         }
       }
       const key = JSON.stringify(on);

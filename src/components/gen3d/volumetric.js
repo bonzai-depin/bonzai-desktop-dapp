@@ -4,7 +4,9 @@ import { Pass } from 'postprocessing';
 // Light in the air of a level. The view ray is marched at half resolution
 // through a haze that lies under a ceiling; every step asks the sun's shadow
 // map whether the sun reaches it, so trunks, crowns and walls cut real shafts.
-// Lamps add a halo that is integrated in closed form and costs no steps.
+// Lamps add a halo that is integrated in closed form and costs no steps; a
+// lamp that points (a street lamp, a floodlight) is seen as its beam: the same
+// integral, taken over the stretch of the ray that lies inside its cone.
 // The result is laid over the frame in linear light, before bloom.
 
 export const MAX_GLOWS = 4;
@@ -39,6 +41,9 @@ uniform float reach;
 uniform float time;
 uniform vec3 glowPosition[ MAX_GLOWS ];
 uniform vec3 glowColor[ MAX_GLOWS ];
+// Where a lamp points and the cosine of its half angle (below -1 for one that shines all round), and how far its beam goes.
+uniform vec4 glowAim[ MAX_GLOWS ];
+uniform float glowSpan[ MAX_GLOWS ];
 varying vec2 vUv;
 float bayer( vec2 p ) {
   ivec2 c = ivec2( mod( p, 4.0 ) );
@@ -51,6 +56,19 @@ float noise( vec3 p ) {
   f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( mix( hash( i ), hash( i + vec3( 1, 0, 0 ) ), f.x ), mix( hash( i + vec3( 0, 1, 0 ) ), hash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
     mix( mix( hash( i + vec3( 0, 0, 1 ) ), hash( i + vec3( 1, 0, 1 ) ), f.x ), mix( hash( i + vec3( 0, 1, 1 ) ), hash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}
+// The stretch of a ray (from the eye, along direction) that lies inside a cone: q is the eye seen from its apex, axis
+// where it points, c the cosine of its half angle. x > y where the ray misses it. (coneSpan below is the same in JS.)
+vec2 inCone( vec3 q, vec3 direction, vec3 axis, float c ) {
+  float dv = dot( direction, axis ), qv = dot( q, axis ), c2 = c * c;
+  float a = dv * dv - c2, b = dv * qv - c2 * dot( direction, q ), k = qv * qv - c2 * dot( q, q );
+  if ( abs( a ) < 1e-5 ) a = a < 0.0 ? - 1e-5 : 1e-5;
+  float disc = b * b - a * k;
+  // A ray steeper than the cone is in it from where it crosses on, for good; a shallower one crosses it and leaves.
+  if ( disc < 0.0 ) return a > 0.0 ? ( dv > 0.0 ? vec2( - qv / dv, 1e6 ) : vec2( - 1e6, - qv / dv ) ) : vec2( 1.0, 0.0 );
+  float root = sqrt( disc ), t0 = ( - b - root ) / a, t1 = ( - b + root ) / a, first = min( t0, t1 ), last = max( t0, t1 );
+  if ( a > 0.0 ) return dv > 0.0 ? vec2( last, 1e6 ) : vec2( - 1e6, first );
+  return qv + 0.5 * ( first + last ) * dv > 0.0 ? vec2( first, last ) : vec2( 1.0, 0.0 );
 }
 void main() {
   float depth = texture2D( tDepth, vUv ).x;
@@ -87,8 +105,18 @@ void main() {
   float end = min( far, start + reach );
   for ( int i = 0; i < MAX_GLOWS; i ++ ) {
     vec3 q = eye - glowPosition[ i ];
-    float b = dot( direction, q ), h = sqrt( max( dot( q, q ) - b * b, 0.0025 ) );
-    scatter += glowColor[ i ] * ( ( atan( ( end + b ) / h ) - atan( b / h ) ) / h ) * density;
+    float b = dot( direction, q ), off = dot( q, q ) - b * b, h = sqrt( max( off, 0.0025 ) );
+    float gathered = ( atan( ( end + b ) / h ) - atan( b / h ) ) / h;
+    if ( glowAim[ i ].w > - 1.5 ) {
+      // Its beam, as far as it goes before it lands. Three cones, one inside the other, give it a soft edge.
+      float within = sqrt( max( glowSpan[ i ] * glowSpan[ i ] - off, 0.0 ) ), lo = max( 0.0, - b - within ), hi = min( end, - b + within );
+      gathered = 0.0;
+      for ( int j = 0; j < 3; j ++ ) {
+        vec2 inside = inCone( q, direction, glowAim[ i ].xyz, mix( glowAim[ i ].w, 1.0, float( j ) * 0.3 ) );
+        gathered += max( atan( ( min( hi, inside.y ) + b ) / h ) - atan( ( max( lo, inside.x ) + b ) / h ), 0.0 ) / ( h * 3.0 );
+      }
+    }
+    scatter += glowColor[ i ] * gathered * density;
   }
   gl_FragColor = vec4( scatter, transmittance );
 }`;
@@ -119,15 +147,36 @@ void main() {
 }`;
 
 /**
- * The lamps whose halo is drawn this frame: the brightest as seen from the
- * camera. Returns at most `MAX_GLOWS` of `{ position, color }`.
+ * The stretch of a ray inside a cone, as the shaders work it out: `q` is the
+ * eye seen from the cone's apex, `way` the ray's unit direction, `axis` where
+ * the cone points, `cosine` that of its half angle. Returns [from, to] along
+ * the ray (either may lie behind the eye or run on for ever), or null where
+ * the ray misses the cone.
  */
-export function pickGlows(lights, eye, strength = 1, positionOf = light => light.position) {
+export function coneSpan(q, way, axis, cosine) {
+  const dv = way.dot(axis), qv = q.dot(axis), c2 = cosine * cosine;
+  let a = dv * dv - c2;
+  const b = dv * qv - c2 * way.dot(q), k = qv * qv - c2 * q.dot(q);
+  if (Math.abs(a) < 1e-5) a = a < 0 ? -1e-5 : 1e-5;
+  const disc = b * b - a * k;
+  if (disc < 0) return a > 0 ? (dv > 0 ? [-qv / dv, Infinity] : [-Infinity, -qv / dv]) : null;
+  const root = Math.sqrt(disc), t0 = (-b - root) / a, t1 = (-b + root) / a, first = Math.min(t0, t1), last = Math.max(t0, t1);
+  if (a > 0) return dv > 0 ? [last, Infinity] : [-Infinity, first];
+  return qv + .5 * (first + last) * dv > 0 ? [first, last] : null;
+}
+
+/**
+ * The lamps whose halo is drawn this frame: the brightest as seen from the
+ * camera. Returns at most `MAX_GLOWS` of `{ position, color, aim, cosine,
+ * span }`; `aim` is null for a lamp that shines all round. `beamOf(light)`
+ * gives { aim, cosine, span } for one that points.
+ */
+export function pickGlows(lights, eye, strength = 1, positionOf = light => light.position, beamOf = () => null) {
   return lights
     .filter(light => light.visible !== false && light.intensity > 0)
     .map(light => ({ light, weight: light.intensity / (1 + positionOf(light).distanceToSquared(eye)) }))
     .sort((a, b) => b.weight - a.weight).slice(0, MAX_GLOWS)
-    .map(({ light }) => ({ position: positionOf(light), color: light.color.clone().multiplyScalar(light.intensity * strength) }));
+    .map(({ light }) => ({ position: positionOf(light), color: light.color.clone().multiplyScalar(light.intensity * strength), aim: null, cosine: -2, span: 0, ...beamOf(light) }));
 }
 
 export class VolumetricPass extends Pass {
@@ -146,7 +195,7 @@ export class VolumetricPass extends Pass {
       uniforms: { tDepth: { value: null }, tShadow: { value: null }, shadowMatrix: { value: new THREE.Matrix4() }, sunDirection: { value: new THREE.Vector3(0, -1, 0) }, sunColor: { value: new THREE.Color(0) },
         projectionInverse: { value: new THREE.Matrix4() }, cameraWorld: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() },
         density: { value: 0 }, hazeFloor: { value: 0 }, hazeTop: { value: 12 }, hazeFade: { value: 4 }, reach: { value: 60 }, time: { value: 0 },
-        glowPosition: { value: zero() }, glowColor: { value: zero() } },
+        glowPosition: { value: zero() }, glowColor: { value: zero() }, glowAim: { value: Array.from({ length: MAX_GLOWS }, () => new THREE.Vector4(0, -1, 0, -2)) }, glowSpan: { value: new Array(MAX_GLOWS).fill(0) } },
     });
     this.blend = new THREE.ShaderMaterial({
       name: 'VolumetricBlend', vertexShader: VERTEX, fragmentShader: BLEND, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
@@ -182,6 +231,7 @@ export class VolumetricPass extends Pass {
     for (let i = 0; i < MAX_GLOWS; i++) {
       const glow = this.glows[i];
       if (glow) { march.glowPosition.value[i].copy(glow.position); march.glowColor.value[i].set(glow.color.r, glow.color.g, glow.color.b); } else march.glowColor.value[i].set(0, 0, 0);
+      if (glow?.aim) { march.glowAim.value[i].set(glow.aim.x, glow.aim.y, glow.aim.z, glow.cosine); march.glowSpan.value[i] = glow.span; } else march.glowAim.value[i].w = -2;
     }
     blend.near.value = camera.near; blend.far.value = camera.far; blend.tDiffuse.value = inputBuffer.texture;
     this.fullscreenMaterial = this.march;

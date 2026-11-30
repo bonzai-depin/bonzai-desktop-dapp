@@ -1,8 +1,8 @@
 <template>
   <div ref="threeContainer" class="three-container" :class="{ 'is-level': isLevelScene }">
-    <div class="loading-overlay" v-if="isGenerating">
+    <div class="loading-overlay" v-if="isGenerating || isPreparing" role="status">
       <BonzaiPulse variant="dot" />
-      <p class="fira-sans-condensed-black-italic">Generating object...</p>
+      <p class="fira-sans-condensed-black-italic">{{ isGenerating ? 'Generating object...' : 'Preparing the light...' }}</p>
     </div>
     <div class="perf-stats">
       <div class="stat-notification">
@@ -54,27 +54,35 @@ import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
 import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
-import { reliefMaterial, reliefRevision } from './gen3d/relief.js';
+import { reliefMaterial, reliefPending, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
 import { finishOptics } from './gen3d/optics.js';
 import { createVoxels, mergeBlocks, watchBlocks } from './gen3d/voxels.js';
 import { createShade, shadeBox, shadeCasters, shadeWaters } from './gen3d/shade.js';
+import { buried, createReflections, probeDue, roomAround } from './gen3d/reflections.js';
+import { bakeHollows, createWetness, lensRain } from './gen3d/wetness.js';
 // For what the ground gives back to a shaded place: how bright the environment is, taken as a whole, for each unit of
 // its intensity, and the share of the light lost that comes back.
 const SHADE_SKY = .5, SHADE_BOUNCE = .28;
+// How much of the picture before it a capture of a level's reflections is lit by (see `_updateReflections`).
+const PROBE_CARRY = .65;
 import { fitScanTexels } from './gen3d/texelDensity.js';
 import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANELS, studioBackdrop, studioStage, disposeStage, studioExposure, meterLuminance, steadyStage } from './gen3d/studio.js';
 import { WaterPass, waterSwell, carryToHorizon } from './gen3d/water.js';
 import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
-import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
+import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
 import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround } from './gen3d/groundCover.js';
 import { bringWildlife } from './gen3d/wildlife.js';
 import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain.js';
 import { layRoads } from './gen3d/roads.js';
 import { architect, dressOpenings, trimRoofs } from './gen3d/architecture.js';
+import { lampMaker, settleLamps } from './gen3d/lamps.js';
+import { createRooms } from './gen3d/rooms.js';
+import { DETAIL_PIXELS, createDetail } from './gen3d/detail.js';
+import { createSweep } from './gen3d/reveal.js';
 import { attachSetPieces, findSetPieces, levelPalette, stampAddresses } from './gen3d/setPieces.js';
 import { levelFootprint, noteRepaints, partAt, settleSceneEdits, stampParts } from './gen3d/sceneEdits.js';
 import { createPaintings } from './gen3d/paintedSurfaces.js';
@@ -83,7 +91,7 @@ import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecove
 import * as THREE from "three";
 // The second renderer: nodes on WebGPU for every scene that nothing but nodes can draw (gen3d/gpu.js).
 import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } from "three/webgpu";
-import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shadowBudget, shadowFirst, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
+import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shadowBudget, shadowFirst, settleShadows, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
 import { spritePoints } from './gen3d/pointSprites.js';
 import { createGpuPost } from './gen3d/gpuPost.js';
 import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
@@ -433,6 +441,8 @@ export default {
   data() {
     return {
       isGenerating: false,
+      // The level's surfaces are being built for the first capture of its light (WebGPU): seconds in which nothing moves.
+      isPreparing: false,
       isReady: false,
       isLevelScene: false,
       isFullScreen: false,
@@ -478,7 +488,7 @@ export default {
   beforeUnmount() {
     this.cleanup();
     this._paintings?.dispose(); this._paintings = null;
-    this._shade?.dispose(); this._shade = null;
+    this._shade?.dispose(); this._shade = null; this._wet = null; this._rooms = null; this._detail = null;
   },
   computed: {
     // The viewer is also mounted on its own, outside the app's translations.
@@ -756,7 +766,7 @@ export default {
       const quality = this._renderQuality;
       this.isReady = false;
       this.cleanup();
-      const made = this.$.ctx, methods = this.$options.methods || {}, kept = ['_paintings', '_sceneBrief', '_shade', '_buildQueue'];
+      const made = this.$.ctx, methods = this.$options.methods || {}, kept = ['_paintings', '_sceneBrief', '_shade', '_wet', '_rooms', '_detail', '_buildQueue'];
       for (const key of Object.keys(made)) if (key.length > 1 && key[0] === '_' && typeof methods[key] !== 'function' && !kept.includes(key)) delete made[key];
       this._envMap = this._baseEnvMap = null;
       this.composer = null;
@@ -3366,7 +3376,8 @@ export default {
       if (!this.scene.environment && envMap) {
         this.scene.environment = envMap;
       }
-      if (this.scene.environment) {
+      // A level's own reflections are the viewer's to keep; anything else a scene set is its sky from now on.
+      if (this.scene.environment && this.scene.environment !== this._reflections?.texture) {
         this._envMap = this.scene.environment;
       }
       if (ground?.material && this.scene.environment && ground.material.envMap !== this.scene.environment) {
@@ -4577,7 +4588,12 @@ export default {
       // A water surface drawn by the water pass fills the view with its own depth and light; the lens effect only adds its wobble.
       this._underwaterPass.uniforms.get("uActive").value = this._waterPass?.submerged ? t * 0.25 : t;
     },
+    // Drops on the lens that a scene asks for by itself. While it does, the weather leaves the lens to it.
     setScreenDroplets(density = 1.0, opts = {}) {
+      this._lensAuthored = density > 0;
+      this._setLensDrops(density, opts);
+    },
+    _setLensDrops(density = 1.0, opts = {}) {
       if (!this._dropletPass) return;
       this._dropletPass.uniforms.get("uDensity").value = density;
       if (opts.speed !== undefined) this._dropletPass.uniforms.get("uSpeed").value = opts.speed;
@@ -5254,7 +5270,11 @@ export default {
       // Materials already traced keep their program; the tier decides for surfaces met from now on.
       this._reliefOptions = q.relief; this._reliefDirty = true;
       this._airEnabled = q.air; this._lampShadows = q.lampShadows;
-      if (this._atmosphere) this._applyLevelAir();
+      // On the upper tiers a level's reflections are taken again wherever the viewer goes (gen3d/reflections.js).
+      const followed = this._probeFollows;
+      this._probeFollows = level === 'high' || level === 'ultra';
+      if (this._atmosphere && followed !== this._probeFollows && this._lights) this._applyLightingBalance();
+      else if (this._atmosphere) this._applyLevelAir();
       // Renderer + composer resolution.
       if (this.renderer) {
         this.renderer.setPixelRatio(q.pixelRatio);
@@ -5360,8 +5380,10 @@ export default {
       this._applyLightingBalance();
       // Scene-level lens rain — tied to the weather preset so the
       // droplets-on-lens post FX matches the particle rain and fog.
+      // What it puts there in the open: how much is on the lens at any moment follows the camera (`_updateLensRain`).
       if (p.lensDroplets !== undefined) {
-        this.setScreenDroplets(p.lensDroplets);
+        this._lensBase = p.lensDroplets;
+        if (opts.immediate) { this._lensOn = p.lensDroplets; if (!this._lensAuthored) this._setLensDrops(p.lensDroplets); }
       }
       // Broadcast rain factor to every material marked as wet-surface
       // (SHADER.wetSurface tags userData.wetSurface = true). Each
@@ -5524,6 +5546,13 @@ export default {
         // A merged build of blocks goes back to boxes when the scene has moved one of them (gen3d/voxels.js).
         if (this._blockWatch && ++this._blockWatch.tick % 20 === 0 && this._blockWatch.check()) this.shadeChanged();
         this._updateLevelAir();
+        this._updateDetail(dt);
+        this._updateReflections(dt);
+        this._rooms?.hour(this.currentTimeOfDay || 'day', dt, t);
+        // Rain wets what it reaches and dries off after it (gen3d/wetness.js).
+        if (this._wet && this._wet.rain(this.weather?.rain ?? 0, dt, t) > 0 && this._wetGround) this._surveyGround();
+        this._updateLensRain(dt);
+        this._updateSweeps(dt);
         if (this._waterPass) this._waterPass.viewCamera = this.camera;
         this._restoreViewerAtmosphere();
         // Ground wet/snow shader uniforms track WeatherSystem values
@@ -5695,11 +5724,50 @@ export default {
       const stats = shade.measure(casters, shadeBox(box, { object: !kept.walked }), kept.walked ? { waters } : { waters, whole: true, floor: stood ? (floor?.position.y ?? 0) : null });
       shade.dress(root);
       if (floor?.visible) shade.dress(floor);
+      // What takes the shade takes the rain (gen3d/wetness.js). Where water would stand is worked out when it first
+      // rains: most scenes never see a drop.
+      if (this._wet?.shade !== shade) this._wet = markRaw(createWetness(shade));
+      this._wet.dress(root);
+      if (floor?.visible) this._wet.dress(floor);
+      this._wetGround = { meshes: casters.filter(([, weight]) => weight === 1).map(([mesh]) => mesh), box: box.clone() };
+      if (this._wet.film > 0) this._surveyGround();
+      // What was built since the level's reflections were taken mirrors the same place as the rest.
+      if (this._reflections?.held) this._reflections.dress(root);
       this._shadeLight();
       return stats;
     },
+    // Tells the ground of the scene where it is low, so that rain pools there. Done once for each scene as measured.
+    _surveyGround() {
+      const ground = this._wetGround;
+      this._wetGround = null;
+      if (!ground?.meshes.length) return 0;
+      try {
+        const size = ground.box.getSize(new THREE.Vector3());
+        return bakeHollows(ground.meshes.filter(mesh => mesh.parent), [ground.box.min.x, ground.box.min.z], [size.x, size.z]);
+      } catch (error) {
+        console.warn('[ThreeViewer] The ground could not be surveyed for rain:', error?.message || error);
+        return 0;
+      }
+    },
     // Something in the scene was moved: its shade is measured again once the hand has let go.
     shadeChanged() { if (this._shadeFor && !this._shadeFor.off) this._shadeDue = performance.now() + 250; },
+    // Runs a band of light up `object` once (gen3d/reveal.js): what an edit has just built again, so the eye finds it
+    // among everything that stayed as it was. Returns whether there was anything to show.
+    sweepOver(object, options = {}) {
+      if (!object || !this.scene) return false;
+      object.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty() || !Number.isFinite(box.min.y + box.max.y)) return false;
+      const sweep = createSweep(box, options);
+      this.scene.add(sweep.object);
+      (this._sweeps ||= []).push(sweep);
+      return true;
+    },
+    _updateSweeps(dt) {
+      if (!this._sweeps?.length) return;
+      this._sweeps = this._sweeps.filter(sweep => { if (!sweep.update(dt)) return true; sweep.object.removeFromParent(); sweep.dispose(); return false; });
+    },
+    _clearSweeps() { for (const sweep of this._sweeps || []) { sweep.object.removeFromParent(); sweep.dispose(); } this._sweeps = []; },
     // How much of the measured shade is taken, and what the ground gives back where the sky does not reach.
     _shadeLight() {
       const shade = this._shade, L = this._lights;
@@ -5733,7 +5801,7 @@ export default {
     // The object lookdev fills would flatten it, so they are switched off.
     _applyLevelLighting(p, weatherDim) {
       const a = this._atmosphere, L = this._lights;
-      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night', probe: !!this._levelProbeAt });
+      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night', probe: this._probeWanted() });
       if (L.main) { L.main.intensity = balance.main; L.main.color.set(p.main.color); }
       // Indoors the little sky light left is cool, against the warm lamps: shade that keeps a colour of its own.
       if (L.hemi) { L.hemi.color.set(a.interior ? 0x8fa6c8 : p.hemisphere.sky); L.hemi.groundColor.set(a.interior ? 0x2a2622 : p.hemisphere.ground); }
@@ -5742,12 +5810,12 @@ export default {
       }
       // An interior waits for its own probe: the sky must not light a sealed room, even for a frame.
       this._probeIntensity = balance.environment;
-      this.scene.environmentIntensity = a.interior && this._levelProbeAt && !this._levelProbe ? 0 : balance.environment;
+      this.scene.environmentIntensity = a.interior && this._probeWanted() && !this._reflections?.held ? 0 : balance.environment;
       this.renderer.toneMappingExposure = balance.exposure;
       this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100);
       this._applyLevelAir();
       this._shadeLight();
-      if (this._levelProbeAt) this._probeDue = 3;
+      if (this._probeWanted()) this._probeDue = 3;
       if (this._hazeDensity <= 0) { this.scene.fog = null; return; }
       const color = hazeColor(p, a);
       if (this.scene.fog?.isFogExp2) this.scene.fog.color.setHex(color);
@@ -5781,7 +5849,7 @@ export default {
       const pass = this._volumetricPass, a = this._atmosphere, bounds = this._levelBounds, studio = this._lights?.bounce;
       this._levelLamps = [];
       if (!a || !bounds) { if (pass) pass.enabled = false; return; }
-      this.scene.traverse(node => { if (node.isPointLight && node !== studio) this._levelLamps.push({ light: node, at: node.getWorldPosition(new THREE.Vector3()) }); });
+      this.scene.traverse(node => { if ((node.isPointLight || node.isSpotLight) && node !== studio) this._levelLamps.push({ light: node, at: node.getWorldPosition(new THREE.Vector3()), beam: node.isSpotLight ? this._beamOf(node) : null }); });
       if (pass) {
         pass.enabled = !!this._airEnabled && this._hazeDensity > 0 && a.air > 0;
         pass.sun = a.interior ? null : this._lights.main;
@@ -5801,8 +5869,12 @@ export default {
         const cast = index < wanted;
         if (cast) {
           // The near plane sits beyond the fitting, so a lamp is never shadowed by its own cord or shade.
-          light.shadow.mapSize.set(1024, 1024); light.shadow.camera.near = .5; light.shadow.camera.far = light.distance > 0 ? light.distance : 40;
-          light.shadow.bias = -.0025; light.shadow.normalBias = .03; light.shadow.radius = 2.5; light.shadow.autoUpdate = false;
+          light.shadow.mapSize.set(1024, 1024); light.shadow.camera.near = light.isSpotLight ? .3 : .5; light.shadow.camera.far = light.distance > 0 ? light.distance : 40;
+          light.shadow.bias = light.isSpotLight ? -.0012 : -.0025; light.shadow.normalBias = .03; light.shadow.radius = 2.5; light.shadow.autoUpdate = false;
+          // Its map is drawn by the very next picture, whoever asks for it. A lamp that casts with no map yet hands
+          // every surface it lights a shadow sampler with nothing behind it, and GLSL refuses to draw them: a level
+          // lost a frame of everything lit, each time its lamps were decided outside the frame loop.
+          light.shadow.needsUpdate = true;
         }
         light.castShadow = cast;
       });
@@ -5810,44 +5882,226 @@ export default {
       shadowsDecided(this.renderer, this._levelLamps.map(lamp => lamp.light));
       this._lampShadowFrames = 4;
     },
+    // Called every frame: rain on the lens follows whoever holds the camera. None under a roof, where what was on it runs
+    // off; more when walked through or looked up into (gen3d/wetness.js). Shelter is read from the level's measured
+    // shade a few times a second; a scene with none is open to the sky.
+    _updateLensRain(dt = 0) {
+      if (!this._dropletPass || !this.camera) return;
+      const eye = this.camera.getWorldPosition(this._lensEye ||= new THREE.Vector3()), last = this._lensLast ||= eye.clone();
+      const moved = dt > 0 ? Math.min(30, eye.distanceTo(last) / dt) : 0;
+      last.copy(eye);
+      this._lensSpeed = (this._lensSpeed || 0) + (moved - (this._lensSpeed || 0)) * Math.min(1, dt * 4);
+      const base = (this._lensBase || 0) * Math.min(1, this.weather?.rain ?? 1);
+      if (this._lensAuthored || (!(base > 0) && !(this._lensOn > 0))) return;
+      this._lensAge = (this._lensAge ?? 1) + dt;
+      if (this._lensAge > .25) {
+        this._lensAge = 0;
+        const grid = this._shade?.measured ? this._shade.grid : null;
+        this._lensOpen = grid ? (roomAround(grid, [eye.x, eye.y, eye.z]).open[3] ? 1 : 0) : 1;
+      }
+      const up = this.camera.getWorldDirection(this._lensWay ||= new THREE.Vector3()).y;
+      this._lensOn = lensRain(this._lensOn || 0, { base, open: this._lensOpen ?? 1, speed: this._lensSpeed, up }, dt);
+      this._setLensDrops(this._lensOn);
+    },
+    // Called every frame: what is too small to see from where the camera stands is not drawn (gen3d/detail.js). The
+    // scene is listed again when things have been added to it or taken away. While the lamps of a level draw the
+    // shadows they keep, everything is drawn: a crate left out then would stand in lamplight without a shadow for good.
+    _updateDetail(dt = 0) {
+      const root = this.scene?.getObjectByName('GeneratedObject'), canvas = this.renderer?.domElement;
+      if (!root || !canvas || !this.camera) return;
+      const detail = this._detail ||= markRaw(createDetail());
+      detail.small = DETAIL_PIXELS[this._renderQuality] ?? DETAIL_PIXELS.high;
+      this._detailAge = (this._detailAge ?? 9) + dt;
+      if (this._detailAge > 1.5) { this._detailAge = 0; if (detail.stale(root)) detail.survey(root); }
+      if (this._lampShadowFrames > 0) this._detailHold = 2;
+      if (this._detailHold > 0) { this._detailHold--; detail.restore(); return; }
+      detail.update(this.camera, canvas.clientHeight || canvas.height);
+    },
+    // Where a lamp that points sends its beam, and how far that goes before it lands: the beam drawn in the haze stops there.
+    _beamOf(light) {
+      const at = light.getWorldPosition(new THREE.Vector3()), aim = light.target.getWorldPosition(new THREE.Vector3()).sub(at);
+      if (aim.lengthSq() < 1e-8) return null;
+      aim.normalize();
+      const far = light.distance > 0 ? light.distance : 40, ray = this._probeRay ||= markRaw(new THREE.Raycaster()), root = this.scene.getObjectByName('GeneratedObject');
+      ray.set(at, aim); ray.near = .3; ray.far = far; ray.camera = this.camera;
+      let lands = null;
+      try { lands = root ? ray.intersectObject(root, true).find(hit => hit.object.isMesh && hit.object.visible && !hit.object.material?.transparent)?.distance ?? null : null; } catch { lands = null; }
+      ray.near = 0;
+      const cosine = Math.cos(Math.min(1.5, light.angle));
+      return { aim, cosine, span: Math.min(far, (lands ?? far) + .3) / Math.max(cosine, .35) };
+    },
     // Called every frame: the halos drawn are those of the lamps brightest from where the camera stands.
     _updateLevelAir() {
       if (!this._atmosphere) return;
       if (this._lampShadowFrames > 0) { this._lampShadowFrames--; for (const { light } of this._levelLamps || []) if (light.castShadow) light.shadow.needsUpdate = true; }
-      if (this._probeDue > 0 && --this._probeDue === 0) this._captureLevelProbe();
+      if (this._probeDue > 0 && --this._probeDue === 0) {
+        // A surface whose height field is still being worked out changes when it lands (gen3d/relief.js), and a
+        // surface changed after the first capture is built again in play. The capture waits for it, two seconds at most.
+        const since = this._probeWaits ||= performance.now(), first = !this._reflections?.held;
+        if (first && reliefPending() && performance.now() - since < 2000) this._probeDue = 1;
+        // On WebGPU the first capture builds every surface of the level, and nothing moves while it does. That is
+        // said before it starts, and the page is given two frames to show it. Not while editing: there the scene is
+        // built again at every change, and a notice over it would take the clicks meant for it.
+        else if (first && this.backend === 'webgpu' && !this.editMode && !this.isPreparing) { this.isPreparing = true; this._probeDue = 3; }
+        else { this._probeWaits = 0; try { this._captureLevelProbe(); } finally { this.isPreparing = false; } }
+      }
       const pass = this._volumetricPass;
       if (!pass?.enabled || !this.camera) return;
       pass.viewCamera = this.camera;
-      const lamps = new Map((this._levelLamps || []).map(lamp => [lamp.light, lamp.at]));
-      pass.glows = pickGlows([...lamps.keys()], pass.viewCamera.getWorldPosition(new THREE.Vector3()), .03, light => lamps.get(light));
+      const lamps = new Map((this._levelLamps || []).map(lamp => [lamp.light, lamp]));
+      pass.glows = pickGlows([...lamps.keys()], pass.viewCamera.getWorldPosition(new THREE.Vector3()), .03, light => lamps.get(light).at, light => lamps.get(light).beam);
     },
     // Image-based light comes from the level itself: the lit scene is captured
     // where the player starts, then again so the second capture holds one
     // bounce of the first. Shade takes the colour of what is lit around it,
-    // and a sealed room is lit by its lamps, not by a sky it cannot see.
+    // and a sealed room is lit by its lamps, not by a sky it cannot see. The
+    // capture is shown through the level's one picture (gen3d/reflections.js),
+    // bent to the room it was taken in, and on the upper tiers taken again
+    // wherever the viewer goes (`_updateReflections`).
     _captureLevelProbe() {
-      const a = this._atmosphere, at = this._levelProbeAt;
-      if (!a || !at || !this.renderer || !this.scene) return;
-      const pmrem = this._pmrem(), hidden = [], pass = this._volumetricPass;
-      this.scene.traverse(node => { if (node.visible && (node.isPoints || node.isSprite || node.isLine || node.userData?.probeHidden)) { node.visible = false; hidden.push(node); } });
+      const a = this._atmosphere;
+      if (!a || !this.renderer || !this.scene || !this._probeWanted()) return;
+      const mirror = this._reflections ||= markRaw(createReflections({ renderer: this.renderer, webgpu: this.backend === 'webgpu', pmrem: () => this._pmrem() }));
+      // Taken where the level says its player starts, or where the camera is if it names no such place. Taken again,
+      // when the hour or the weather has changed, it is taken where the last one was: same place, new light.
+      const start = this._levelProbeAt;
+      const place = mirror.held?.at ?? (start ? [start.x, start.y, start.z] : this._reflectionPlace()?.at);
+      if (!place) return;
+      const room = this._probeRoom(place), pass = this._volumetricPass, shown = this._probeHide(), first = !mirror.held;
+      const draw = (eye, target, face) => this._probeDraw(eye, target, face);
       try {
-        if (this._envMap) this.scene.environment = this._envMap;
-        this.scene.environmentIntensity = a.interior ? 0 : this._probeIntensity;
-        for (let bounce = 0; bounce < 2; bounce++) {
-          const target = pmrem.fromScene(this.scene, 0, .1, 2400, { size: 256, position: at });
-          this._levelProbe?.dispose();
-          this._levelProbe = target;
-          this.scene.environment = target.texture;
-          this.scene.environmentIntensity = this._probeIntensity;
+        // Surfaces are bent to the room from here on. A scene that takes no measured shade is left as it was drawn.
+        // They are dressed before the capture, not after it: a surface dressed afterwards is a new surface to the
+        // renderer, built again for the next capture, which is taken while someone is walking.
+        if (this._shadeFor && !this._shadeFor.off) {
+          mirror.dress(this.scene.getObjectByName('GeneratedObject'));
+          const floor = this._sceneObjects.get('ground');
+          if (floor?.visible) mirror.dress(floor);
+        }
+        // The first time there is only the sky to start from. After that the picture already shown is the start, and
+        // one more round lets what it held of another hour die away.
+        if (first) { if (this._envMap) this.scene.environment = this._envMap; this.scene.environmentIntensity = a.interior ? 0 : this._probeIntensity; }
+        else this.scene.environmentIntensity = this._probeIntensity * PROBE_CARRY;
+        for (let bounce = 0; bounce < (first ? 2 : 3); bounce++) {
+          if (!mirror.capture(place, room, draw)) throw new Error('the capture is not laid out as expected');
+          // The level has now been drawn all the way round, so every surface has been built and counted: which lamps
+          // have room for a shadow is decided here, and the next round is drawn with them, not a second into play.
+          if (first && bounce === 0) settleShadows(this.renderer);
+          this.scene.environment = mirror.texture;
+          this.scene.environmentIntensity = this._probeIntensity * (first ? 1 : PROBE_CARRY);
         }
       } catch (error) {
         console.warn('[ThreeViewer] Level light probe failed:', error?.message || error);
-        this.scene.environment = this._envMap || null;
+        if (first) this.scene.environment = this._envMap || null;
       } finally {
-        hidden.forEach(node => { node.visible = true; });
-        pmrem.dispose();
+        shown();
         this.scene.environmentIntensity = this._probeIntensity;
+        // Looked round before play or a walk, not before the next edit.
+        if (first && !this.editMode) this._warmSurfaces();
         if (pass) pass.viewCamera = this.camera;
+      }
+    },
+    // Whether the level is lit by a capture of itself: it names where its player starts, or the tier follows the viewer.
+    _probeWanted() { return !!this._atmosphere && (!!this._levelProbeAt || !!this._probeFollows); },
+    // Where whoever is looking is, as { at: [x, y, z], stands }: the player of a game under way, the eye of someone
+    // walking, or the camera turned about the level by hand, which stands on nothing and may be anywhere: over the
+    // roofs, outside the walls of a sealed room, inside a rock. Reflections follow only who stands in the level. Seen
+    // from the air a level keeps the picture taken where its player starts, as a place worth being lit from.
+    _reflectionPlace() {
+      const player = this._activeEngine?.GAME?.active?.actors?.get?.('player')?.object;
+      if (player?.parent) { const at = player.getWorldPosition(new THREE.Vector3()); return { at: [at.x, at.y + 1.1, at.z], stands: true }; }
+      if (!this.camera) return null;
+      const at = this.camera.getWorldPosition(new THREE.Vector3());
+      return { at: [at.x, at.y, at.z], stands: !!this._levelNavigation?.enabled };
+    },
+    // The room around a place, from the grid the level's shade was measured into. `floor` adds the exact height of what
+    // lies under it, which the grid knows only to a cell: it is the floor that mirrors most.
+    _probeRoom(place, { floor = false } = {}) {
+      let under = null;
+      const root = floor ? this.scene?.getObjectByName('GeneratedObject') : null;
+      if (root) {
+        const ray = this._probeRay ||= markRaw(new THREE.Raycaster());
+        ray.set(new THREE.Vector3(place[0], place[1], place[2]), new THREE.Vector3(0, -1, 0)); ray.near = 0; ray.far = 40; ray.camera = this.camera;
+        const hit = ray.intersectObject(root, true).find(found => found.object.isMesh && found.object.visible && !found.object.userData?.probeHidden && found.face?.normal && found.distance > .2);
+        if (hit) under = hit.point.y;
+      }
+      return roomAround(this._shade?.measured ? this._shade.grid : null, place, { floor: under });
+    },
+    // Hides what a reflection must not hold: sprites and lines, which face one camera only, and whatever a game moves
+    // about, which would be left standing in every mirror after it had gone. Lights keep the shadows they have: those
+    // do not depend on who looks. Returns what puts it all back.
+    _probeHide() {
+      const hidden = [], held = [], moving = new Set();
+      for (const actor of this._activeEngine?.GAME?.active?.actors?.values?.() ?? []) if (actor?.object) moving.add(actor.object);
+      this.scene.traverse(node => {
+        if (node.visible && (node.isPoints || node.isSprite || node.isLine || node.userData?.probeHidden || moving.has(node))) { node.visible = false; hidden.push(node); }
+        if (node.isLight && node.castShadow && node.shadow?.autoUpdate && node.shadow.map) { node.shadow.autoUpdate = false; held.push(node); }
+      });
+      return () => { hidden.forEach(node => { node.visible = true; }); held.forEach(light => { light.shadow.autoUpdate = true; }); };
+    },
+    // Draws the scene into one face of a capture's cube. `eye` is the capture's own camera, turned to that face: one
+    // camera for all six, and never the viewer's. The node renderer files the shader it builds for a surface under the
+    // camera that drew it and the lights that camera saw, and a capture leaves out whatever a game moves about, lights
+    // and all: drawn by the viewer's camera it had every surface built again for each picture, and again for the next
+    // frame of play.
+    _probeDraw(eye, target, face) { this.renderer.setRenderTarget(target, face); this.renderer.render(this.scene, eye); },
+    // Looks all the way round a level once through the viewer's own camera, drawn the way every frame is, while the
+    // level is still being put up. The node renderer builds a surface's shader the first time a camera sees it, about
+    // a tenth of a second each: a surface first seen in play was six dropped frames as it came round a corner. What
+    // is too small to draw from here is drawn for this once, so it is not built the moment it is walked up to. It
+    // stops when it has taken `seconds`: a level too large to look round in that time builds the rest as it is seen.
+    _warmSurfaces(seconds = 4) {
+      const camera = this.camera;
+      if (this.backend !== 'webgpu' || !camera?.isPerspectiveCamera || camera.parent || !this.renderer || !this.scene) return 0;
+      const was = { quaternion: camera.quaternion.clone(), up: camera.up.clone(), fov: camera.fov, aspect: camera.aspect, far: camera.far, zoom: camera.zoom, view: camera.view };
+      const set = lens => { Object.assign(camera, lens); camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); };
+      const began = performance.now(), at = camera.position;
+      let looked = 0;
+      try {
+        this._detail?.restore();
+        // A little wider than a quarter turn each way, so nothing falls between two looks.
+        set({ fov: 100, aspect: 1, far: Math.max(camera.far, 2400), zoom: 1, view: null });
+        for (const [x, y, z] of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0]]) {
+          if (looked && performance.now() - began > seconds * 1000) break;
+          camera.up.set(0, y ? 0 : 1, y ? 1 : 0); camera.lookAt(at.x + x, at.y + y, at.z + z); camera.updateMatrixWorld(true);
+          this._renderScene();
+          looked++;
+        }
+      } catch (error) {
+        console.warn('[ThreeViewer] The level was not looked round before play:', error?.message || error);
+      } finally {
+        camera.up.copy(was.up); camera.quaternion.copy(was.quaternion);
+        set({ fov: was.fov, aspect: was.aspect, far: was.far, zoom: was.zoom, view: was.view });
+        if (this._volumetricPass) this._volumetricPass.viewCamera = camera;
+      }
+      return looked;
+    },
+    // Draws the level into one face of the cube a capture is taken into, as a reflection should hold it.
+    _drawProbeFace(camera, target, face) {
+      const shown = this._probeHide(), pass = this._volumetricPass, lit = this.scene.environmentIntensity;
+      // What a capture holds of the one before it is held back, so light handed on from picture to picture settles
+      // where two bounces put it instead of building up.
+      this.scene.environmentIntensity = this._probeIntensity * PROBE_CARRY;
+      try { this._probeDraw(camera, target, face); }
+      finally { shown(); this.scene.environmentIntensity = lit; if (pass) pass.viewCamera = this.camera; }
+    },
+    // Called every frame. Moves a capture under way on by one face of its cube, eases the picture shown towards a new
+    // one, and begins another capture when the viewer has left the room the last was taken for.
+    _updateReflections(dt) {
+      const mirror = this._reflections;
+      if (!mirror?.held || !this._atmosphere || this._probeDue > 0) return;
+      if (this._probeFollows && !mirror.taking && !mirror.fading && mirror.since >= .9) {
+        const stood = this._reflectionPlace(), was = mirror.held.at;
+        if (stood && Math.hypot(stood.at[0] - was[0], stood.at[1] - was[1], stood.at[2] - was[2]) > 1.2) {
+          const room = this._probeRoom(stood.at);
+          if (probeDue(mirror.held, stood.at, room, { since: mirror.since }) && (stood.stands || (!this._levelProbeAt && !buried(room)))) {
+            mirror.begin(stood.at, this._probeRoom(stood.at, { floor: true }), (camera, target, face) => this._drawProbeFace(camera, target, face));
+          }
+        }
+      }
+      try { mirror.step(dt); } catch (error) {
+        console.warn('[ThreeViewer] Reflections stopped following:', error?.message || error);
+        this._probeFollows = false;
       }
     },
     _applyLevelAtmosphere(root, bounds) {
@@ -5884,11 +6138,11 @@ export default {
       }
       const had = !!this._atmosphere;
       this._atmosphere = null;
-      this._levelProbeAt = null; this._probeDue = 0; this._levelLamps = [];
+      this._levelProbeAt = null; this._probeDue = 0; this._probeWaits = 0; this.isPreparing = false; this._levelLamps = [];
       if (this._volumetricPass) this._volumetricPass.enabled = false;
-      if (this._levelProbe) {
-        if (this.scene?.environment === this._levelProbe.texture) this.scene.environment = this._envMap || null;
-        this._levelProbe.dispose(); this._levelProbe = null;
+      if (this._reflections) {
+        if (this.scene?.environment === this._reflections.texture) this.scene.environment = this._envMap || null;
+        this._reflections.clear();
       }
       if (had && this.scene) this.scene.fog = null;
       if (had && rebalance && this._lights) this._applyLightingBalance();
@@ -5995,7 +6249,12 @@ export default {
         this._restoreViewerAtmosphere();
         const clearPreset = this._presets[this.currentTimeOfDay] || this._presets.day;
         if (this.renderer && clearPreset) this.renderer.setClearColor(clearPreset.skyMid ?? clearPreset.skyTop, 1);
-        this._renderScene();
+        // A picture taken from somewhere the camera has not been shows everything that is big enough from there.
+        this._detail?.update(this.camera, this.renderer.domElement.clientHeight || this.renderer.domElement.height, { all: true });
+        // A picture is of the scene: the band that shows what was just built again is the editor's, and is left out.
+        const sweeping = quality === "interactive" ? [] : (this._sweeps || []).filter(sweep => sweep.object.visible);
+        for (const sweep of sweeping) sweep.object.visible = false;
+        try { this._renderScene(); } finally { for (const sweep of sweeping) sweep.object.visible = true; }
         // A frame that drew nothing is not a picture of the scene: the caller takes it again.
         if (opts.rejectBlank && this._frameIsBlank()) return null;
         let dataUrl;
@@ -6086,7 +6345,7 @@ export default {
       resetShadowBudget(this.renderer);
       this._levelNavigation?.setEnabled(false);this._levelNavigation?.setTerrain(null);this._walkSurface=null;this._levelFrameTarget=null;
       this.isLevelScene=false;this.navigationMode='orbit';this._levelBounds=null;
-      this._shadeFor = null; this._shadeDue = 0; this._shade?.clear(); this._blockWatch = null;
+      this._shadeFor = null; this._shadeDue = 0; this._shade?.clear(); this._blockWatch = null; this._wetGround = null; this._detail?.clear(); this._detailAge = 9; this._clearSweeps();
       this._clearLevelAtmosphere();
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=key==='ground';}
       this._activeEngine?.GAME?.dispose?.();
@@ -6095,6 +6354,7 @@ export default {
       this._updateCallbacks = [];
       // Reset post-FX that a previous scene might have enabled.
       if (this._dropletPass) this._dropletPass.uniforms.get("uDensity").value = 0;
+      this._lensAuthored = false; this._lensOn = 0;
       if (this._grainPass) {
         this._grainPass.uniforms.get("uStrength").value = 0.04;
         this._grainPass.uniforms.get("uVignette").value = 0.25;
@@ -6548,8 +6808,14 @@ export default {
         helpers.voxels = settings => { const world = createVoxels(settings); blockWorlds.push(world); return world; };
         addUpdateCallback(() => { for (const world of blockWorlds) world.build(); });
         // Made windows and doors for any wall: H.window({width, height}) and H.door({width, height}), wall behind at z = 0.
-        const joiner = architect({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
+        // Every pane shows the room behind it, and rooms light up with the hour (gen3d/rooms.js).
+        this._rooms ||= markRaw(createRooms());
+        const joiner = architect({ scanned: (id, scan) => _engine.MAT.scanned(id, scan), rooms: this._rooms });
         helpers.window = joiner.window; helpers.door = joiner.door;
+        // Lamps as fixtures: H.lamp({kind}) gives a street lamp, sconce, pendant, batten, lantern, bollard, floodlight or lit
+        // sign with its body, its glowing lens and its light, thrown away from whatever it is fixed to.
+        const lampwright = lampMaker({ addUpdateCallback });
+        helpers.lamp = lampwright.lamp;
         // Objects of a level that were each built on their own: H.setPieces(root, [{title, targets, seed, build}]).
         helpers.setPieces = (root, pieces) => attachSetPieces(root, pieces, { addUpdateCallback });
         // Surfaces the person had painted again in the viewer's edit mode: H.repaint(root, [{kind, description, seed, match}]).
@@ -6712,6 +6978,9 @@ export default {
             const metre = walked ? 1 : Math.max(generatedSize.x, generatedSize.y, generatedSize.z) / 8;
             // A grey box named a rock becomes a boulder of the same size, before the scans would make it a block of walling.
             upgradeRocks(result, { make: mason, strict: !walked, scale: metre });
+            // A few boxes on four wheels become a car of the same length, on the same spot, in the same paint
+            // (gen3d/vehicles.js): the boxes stay in their group, so whatever drives them drives the car.
+            upgradeVehicles(result, { strict: !walked, scale: metre, brief: options.brief ?? this._sceneBrief });
             // Ground is land, not a table: every slab of it rolls, sinks into hollows, falls away in a bank or stands on
             // a rock face, and what stands on it goes with it. A game's floor and its solid ground are that land.
             // A grey block named a cliff, a mesa or a mountain is standing rock, and is made as the land is.
@@ -6738,6 +7007,8 @@ export default {
             // and parts painted one plain colour take the photographed surface of what they are built from.
             dressOpenings(result, { build: joiner, strict: !walked, scale: metre });
             trimRoofs(result, { build: joiner, scale: metre });
+            // A light left in mid air gets the fixture its place calls for, and a drawn lamp that lights nothing its light.
+            if (walked) settleLamps(result, { build: lampwright, scale: metre });
             // A sign, a poster or a rug left as a plain board is given a picture to wait for. Before the scans, which would make the sign a plank.
             paintings.dress(result, { scale: metre });
             await upgradeSurfaces(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), strict: !walked, scale: metre });
@@ -6912,6 +7183,7 @@ export default {
       if (this.controls) this.controls.dispose?.();
       if (this.composer) this.composer.dispose?.();
       this._gpuPost?.dispose(); this._gpuPost = null;
+      this._reflections?.dispose(); this._reflections = null;
       this._pointSprites?.dispose(); this._pointSprites = null;
       if (this._skyTexture) this._skyTexture.dispose?.();
       if (this._hdrSkyTexture) this._hdrSkyTexture.dispose?.();

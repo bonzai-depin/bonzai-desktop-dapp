@@ -246,6 +246,11 @@ export function heightFromNormal(image, size = 512) {
 
 const waiting = [];
 let working = false;
+/**
+ * Whether a height field is still being worked out. The surface it belongs to changes when it lands, so whoever
+ * is about to build every surface of a level (the first capture of its light) does well to wait for it.
+ */
+export const reliefPending = () => working;
 function next() {
   const job = waiting.shift();
   if (!job) { working = false; return; }

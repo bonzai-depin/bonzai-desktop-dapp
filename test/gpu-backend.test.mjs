@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { allotShadows, backendNote, chooseBackend, drawOrder, drawnByNodes, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, limitsToAsk, maxAnisotropy, ownNodes, pairHook, sampledBy, sceneNeedsWebGL, shadowRoom, shared, sourceNeedsWebGL, withinLimit } from '../src/components/gen3d/gpu.js';
+import { allotShadows, backendNote, chooseBackend, drawOrder, drawnByNodes, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, limitsToAsk, maxAnisotropy, ownNodes, pairHook, retireShadows, sampledBy, sceneNeedsWebGL, shadowRoom, shared, sourceNeedsWebGL, withinLimit } from '../src/components/gen3d/gpu.js';
 import { weatherMaterial } from '../src/components/gen3d/weathering.js';
 import { varyGround } from '../src/components/gen3d/groundCover.js';
 import { skyNodes } from '../src/components/gen3d/viewerNodes.js';
@@ -302,4 +302,39 @@ test('GLSL is given the lamp shadows its texture units are known to hold', () =>
   assert.equal(glLampShadows(32), 10);
   assert.equal(glLampShadows(8), 0);
   assert.equal(glLampShadows(undefined), 2);
+});
+
+test('a light that has stopped casting since the last picture retires every shader built before', () => {
+  // three r182 frees a light's shadow node the first time a surface is built while the light casts nothing, and finds
+  // the shaders built before by their key as soon as the lights are what they were. The floor of the studio, built
+  // under a sun that casts, was found again after a dungeon in which the sun cast nothing, and updated a shadow map
+  // that was gone. The renderer's context is part of every key: marking it changed leaves nothing to be found.
+  const context = { isNode: true, version: 0, set needsUpdate(on) { if (on) this.version++; } }, renderer = { contextNode: context };
+  const sun = new THREE.DirectionalLight(), lamp = new THREE.PointLight(), casting = new WeakSet();
+  sun.castShadow = true;
+  // A lamp that never cast has no shadow to free, and a sun that casts changes nothing.
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), false);
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), false);
+  assert.equal(context.version, 0);
+  // The sun stops casting: what was built while it cast is not to be found again.
+  sun.castShadow = false;
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), true);
+  assert.equal(context.version, 1);
+  // Once is enough for one stop, and casting again is no reason: a new shadow is made for whatever is built now.
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), false);
+  sun.castShadow = true;
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), false);
+  assert.equal(context.version, 1);
+  // A light switched off and on again between two pictures was never built without its shadow.
+  lamp.castShadow = true; retireShadows(renderer, [sun, lamp], casting);
+  lamp.castShadow = false; lamp.castShadow = true;
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), false);
+  // A light out of the picture (hidden, so not among its lights) is judged when it is back in one.
+  lamp.castShadow = false;
+  assert.equal(retireShadows(renderer, [sun], casting), false);
+  assert.equal(retireShadows(renderer, [sun, lamp], casting), true);
+  assert.equal(context.version, 2);
+  // The GLSL renderer has no such context and no such fault.
+  sun.castShadow = false;
+  assert.doesNotThrow(() => retireShadows({}, [sun], casting));
 });

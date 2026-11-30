@@ -64,7 +64,8 @@ test('production surfaces, bevels and fitted shadows work for objects and world-
     await page.evaluate(() => { window.viewerProps.presentation = 'environment'; });
     const ground = await page.evaluate(() => {
       const m=window.viewer._sceneObjects.get('ground').material;
-      const shader={uniforms:{},fragmentShader:'#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>'};m.onBeforeCompile(shader);
+      // A material is compiled with both of its stages: the ground takes the rain too, which reads how low each vertex lies.
+      const shader={uniforms:{},vertexShader:'#include <common>\n#include <begin_vertex>',fragmentShader:'#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>'};m.onBeforeCompile(shader);
       return {map:!!m.map,colorSpace:m.map?.colorSpace,roughness:m.roughness,metalness:m.metalness,weather:shader.fragmentShader.includes('diffuseColor.rgb = mix')};
     });
     assert.equal(ground.map,true);assert.equal(ground.colorSpace,'srgb');assert.ok(ground.roughness<.4);assert.ok(ground.metalness>.3);assert.equal(ground.weather,true);
@@ -93,12 +94,15 @@ test('production surfaces, bevels and fitted shadows work for objects and world-
       const camera=viewer._lights.main.shadow.camera;
       return { orbit: viewer.controls.enabled, width: camera.right-camera.left, depth: camera.far-camera.near,
         shadowed:root.children.every(node=>node.castShadow&&node.receiveShadow), ambient:viewer._lights.ambient.intensity,
-        key:viewer._lights.main.intensity, environment:viewer.scene.environmentIntensity };
+        key:viewer._lights.main.intensity, environment:viewer.scene.environmentIntensity, quality:viewer._renderQuality, follows:viewer._probeWanted() };
     });
     assert.equal(level.orbit, true); assert.ok(level.width > 20); assert.ok(level.depth > 10);
     assert.equal(level.shadowed, true); assert.ok(level.ambient < level.key*.1);
-    // A level that names no mood is lit as a clear day outdoors, not on the object stage.
-    assert.equal(level.environment, levelLightBalance({ main: { intensity: 1 }, hemisphere: { intensity: 1 } }, resolveAtmosphere(null)).environment);
+    // A level that names no mood is lit as a clear day outdoors, not on the object stage. Where reflections follow whoever
+    // looks (High and Ultra), it is lit by a picture of itself although it says nowhere to stand, and the sky fill steps back
+    // for it; on a lighter setting it keeps the flat sky.
+    assert.equal(level.follows, ['high','ultra'].includes(level.quality), `on ${level.quality} the level ${level.follows?'is':'is not'} lit from a picture of itself`);
+    assert.equal(level.environment, levelLightBalance({ main: { intensity: 1 }, hemisphere: { intensity: 1 } }, resolveAtmosphere(null), { probe: level.follows }).environment);
     await page.screenshot({ path: '/tmp/bonzai-production-level.png' });
     const views=await page.evaluate(async()=>{
       const v=window.viewer;

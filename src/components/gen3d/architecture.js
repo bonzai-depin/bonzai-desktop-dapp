@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { worldUV } from './productionGeometry.js';
+import { roomBehind } from './rooms.js';
 
 /** The bundled scan joinery is cut from. A pale veneer: grain and no board seams, so it suits a jamb, a plank and a fascia alike, and takes any stain. */
 export const JOINERY_WOOD = 'black_walnut_veneer_01';
@@ -153,14 +154,18 @@ export function doorParts({ width = 1, height = 2.1, scale = 1, seed = 0 } = {})
  * Builds windows and doors for one scene. `scanned(id, options)` resolves a
  * bundled scan; the joinery is made at once in a plain wood colour and takes
  * the scan when it arrives, so a scene never waits to exist. `settled()`
- * resolves when it has.
+ * resolves when it has. With `rooms` (gen3d/rooms.js) every pane shows the
+ * room behind it: one glass serves them all, lit or not, and each window is
+ * told its own room.
  */
-export function architect({ scanned } = {}) {
+export function architect({ scanned, rooms = null } = {}) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: .74, metalness: 0, vertexColors: true });
   wood.name = 'joinery';
   // Window glass by day is a dark mirror: it shows the sky, not the room.
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x0c1319, roughness: .06, metalness: 0, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: 1.7 });
   glass.name = 'window_glass';
+  if (rooms) rooms.dress(glass);
+  let windows = 0;
   const lit = new Map();
   const cloth = new THREE.MeshStandardMaterial({ color: 0xcfc6b2, roughness: .96, metalness: 0 });
   cloth.name = 'window_blind';
@@ -192,7 +197,9 @@ export function architect({ scanned } = {}) {
     const { frame, glass: pane, cloth: blind, clear, panes } = windowParts(options), group = new THREE.Group();
     group.name = options.name ?? 'window';
     group.add(mesh(frame, wood, 'window_frame'));
-    group.add(mesh(pane, options.lit ? glow(new THREE.Color(options.lit === true ? 0xffc670 : options.lit)) : glass, 'window_pane', false));
+    // With rooms, a lit window is a room with its lamp on; without, it is the flat glow it always was.
+    if (rooms) roomBehind(pane, { width: clear.width, height: clear.height, seed: options.seed ?? ++windows * 17.3, scale: options.scale ?? 1, lit: options.lit ?? false });
+    group.add(mesh(pane, rooms || !options.lit ? glass : glow(new THREE.Color(options.lit === true ? 0xffc670 : options.lit)), 'window_pane', false));
     if (blind) group.add(mesh(blind, cloth, 'window_blind', false));
     group.userData.opening = { kind: 'window', width: options.width ?? 1, height: options.height ?? 1.3, clear, panes };
     return group;
