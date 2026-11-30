@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ATMOSPHERES, resolveAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance, findAtmosphere } from '../src/components/gen3d/atmosphere.js';
+import { ATMOSPHERES, WEATHER_AIR, airDensity, resolveAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance, findAtmosphere, weatherAir } from '../src/components/gen3d/atmosphere.js';
 import { WORLD_THEMES, WORLD_SIZES } from '../src/components/gen3d/worldLayout.js';
 import { sceneContract } from '../src/components/gen3d/generationContract.js';
 
@@ -97,4 +97,39 @@ test('air is the light caught in the haze, and an airless world has none', () =>
   assert.equal(resolveAtmosphere('alien').air, 0);
   assert.equal(resolveAtmosphere({ preset: 'dungeon', air: .4 }).air, .4);
   assert.equal(resolveAtmosphere({ preset: 'dungeon', air: 7 }).air, 1, 'out-of-range values are clamped, not thrown');
+});
+
+test('a clear day is clear: the air of a level follows the weather, and the sun stands out from the sky', () => {
+  // A mood says how hazy a place can be; the weather says how much of that hangs in the air today. Without it every
+  // day was the mood's haziest: a sunny meadow was seen through the same veil as a foggy one, and its shade was as
+  // light as under cloud.
+  const fogAt = (density, metres) => 1 - Math.exp(-((density * metres) ** 2));
+  for (const id of ['clear', 'forest', 'coast', 'desert']) {
+    const mood = resolveAtmosphere(id), sunny = hazeDensity(mood, 200, 'sunny'), foggy = hazeDensity(mood, 200, 'foggy');
+    // Across the level, a clear day takes almost nothing; fog takes the far side of it.
+    assert.ok(fogAt(sunny, 200) < .03, `${id}: a clear day hides ${(fogAt(sunny, 200) * 100).toFixed(1)}% of the far side of the level`);
+    assert.ok(fogAt(foggy, 200) > .25, `${id}: fog hides only ${(fogAt(foggy, 200) * 100).toFixed(1)}% of it`);
+    // Far ground still dissolves into the sky, or the horizon is a hard line.
+    assert.ok(fogAt(sunny, 3000) > .5, `${id}: the horizon is a hard line on a clear day`);
+    // The veil sun shafts are cut from: a fraction of what rain or fog hang in the air.
+    assert.ok(airDensity(mood, 'sunny') < airDensity(mood, 'rainy') * .4);
+    assert.ok(airDensity(mood, 'foggy') > airDensity(mood, 'rainy'));
+  }
+  // The order of the weathers is the order of their air.
+  const order = ['sunny', 'cloudy', 'rainy', 'stormy', 'blizzard', 'foggy'].map(weather => WEATHER_AIR[weather].haze);
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  // Weather nobody named leaves a mood as it was, and the weather is outside: a dungeon keeps its air on a sunny day.
+  const open = resolveAtmosphere('forest'), sealed = resolveAtmosphere('dungeon');
+  assert.equal(hazeDensity(open, 100), hazeDensity(open, 100, 'no such weather'));
+  assert.deepEqual(weatherAir(undefined), { haze: 1, scatter: 1, clear: 0 });
+  assert.equal(hazeDensity(sealed, 60, 'sunny'), hazeDensity(sealed, 60, 'foggy'));
+  assert.equal(airDensity(sealed, 'sunny'), airDensity(sealed, 'foggy'));
+  // Shade on a clear day is deep: the sun gains on the sky, which fills less.
+  const day = { main: { intensity: 1.8 }, hemisphere: { intensity: .8 } };
+  const dull = levelLightBalance(day, open, { probe: true }), bright = levelLightBalance(day, open, { probe: true, clear: weatherAir('sunny').clear });
+  const fill = balance => balance.hemi + balance.environment;
+  assert.ok(bright.main / fill(bright) > dull.main / fill(dull) * 1.5, 'shade is as light on a clear day as under cloud');
+  assert.ok(bright.main > dull.main && fill(bright) < fill(dull));
+  // Indoors there is no sun to gain.
+  assert.deepEqual(levelLightBalance(day, sealed, { clear: 1 }), levelLightBalance(day, sealed));
 });

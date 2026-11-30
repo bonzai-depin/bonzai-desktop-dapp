@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
-import { resolveAtmosphere, levelLightBalance } from '../src/components/gen3d/atmosphere.js';
+import { resolveAtmosphere, levelLightBalance, weatherAir } from '../src/components/gen3d/atmosphere.js';
 
 const url = process.env.BONZAI_UI_URL;
 // Controlled scenes exercise the production renderer; they are not model-output
@@ -98,11 +98,12 @@ test('production surfaces, bevels and fitted shadows work for objects and world-
     });
     assert.equal(level.orbit, true); assert.ok(level.width > 20); assert.ok(level.depth > 10);
     assert.equal(level.shadowed, true); assert.ok(level.ambient < level.key*.1);
-    // A level that names no mood is lit as a clear day outdoors, not on the object stage. Where reflections follow whoever
+    // A level that names no mood is lit as a clear day outdoors, not on the object stage: the sun is most of the light
+    // there is and the sky fills the shade less than it would under cloud (the weather is sunny unless told otherwise). Where reflections follow whoever
     // looks (High and Ultra), it is lit by a picture of itself although it says nowhere to stand, and the sky fill steps back
     // for it; on a lighter setting it keeps the flat sky.
     assert.equal(level.follows, ['high','ultra'].includes(level.quality), `on ${level.quality} the level ${level.follows?'is':'is not'} lit from a picture of itself`);
-    assert.equal(level.environment, levelLightBalance({ main: { intensity: 1 }, hemisphere: { intensity: 1 } }, resolveAtmosphere(null), { probe: level.follows }).environment);
+    assert.equal(level.environment, levelLightBalance({ main: { intensity: 1 }, hemisphere: { intensity: 1 } }, resolveAtmosphere(null), { probe: level.follows, clear: weatherAir('sunny').clear }).environment);
     await page.screenshot({ path: '/tmp/bonzai-production-level.png' });
     const views=await page.evaluate(async()=>{
       const v=window.viewer;

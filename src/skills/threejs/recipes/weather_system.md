@@ -93,20 +93,19 @@ light overrides; they read `dayCycles.current.lightColor`.
 
 **Currently**: weather is a simple preset switch in `ThreeViewer.vue`
 (sunny / cloudy / rainy / stormy / snowy / blizzard / foggy). Each preset
-bundles rain particle density, height fog density, lens droplet intensity,
-etc. There is no property aggregator yet; the properties jump discretely
+bundles rain particle density, height fog density, etc. There is no property aggregator yet; the properties jump discretely
 between presets.
 
 **Next step (Phase 1 upgrade)**: introduce `src/engine/weather/WeatherSystem.js`
 with Bruno's property aggregator. Presets become `override.start(...)` calls
 that fade in/out smoothly instead of hard-switching. Every consumer
-(rain particles, height fog uniform, lens droplets, wind offset) reads
+(rain particles, height fog uniform, wind offset) reads
 `weather.humidity.get()`, `weather.rain.get()`, etc.
 
 **Current implementation files**:
 - `src/components/ThreeViewer.vue` :: `_weatherPresets` — static preset
   objects containing `{ fog, rain, snow, cloudOpacity, lightning,
-  windStrength, ambientDim, lensDroplets, heightFog }`
+  windStrength, ambientDim, heightFog }`
 - `src/components/ThreeViewer.vue` :: `applyWeatherPreset(mode)` — applies
   a preset by bulk-setting each consumer.
 

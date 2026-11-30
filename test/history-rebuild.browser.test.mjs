@@ -102,7 +102,7 @@ test('a stored result is built again with the engine as it is, and its card show
 // What the model answers a retry with: the same island, built differently each time it is asked.
 const retried=n=>`setObjectInfo({title:'Island ${n}',description:'An island with a park and a jetty'});
  root.userData.worldScale=true;
- const sea=new THREE.Mesh(new THREE.PlaneGeometry(200,200),MAT.water);sea.name='sea';sea.rotation.x=-Math.PI/2;sea.position.y=-.4;root.add(sea);
+ const sea=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x1f6f9f,roughness:.2}));sea.name='sea';sea.rotation.x=-Math.PI/2;sea.position.y=-.4;root.add(sea);
  const island=new THREE.Mesh(new THREE.CylinderGeometry(${22+n*3},${26+n*3},6,${40+n*4}),new THREE.MeshStandardMaterial({color:0x6b5a3a,roughness:.95}));island.name='island_${n}';island.position.y=-2;root.add(island);
  for(let i=0;i<${n+2};i++){const hut=new THREE.Mesh(new THREE.BoxGeometry(3,${2+n},3),new THREE.MeshStandardMaterial({color:0x8a6a4a,roughness:.9}));hut.name='hut_'+i;hut.position.set(-8+i*6,${2+n/2},-4);root.add(hut);}
  root.userData.entry={x:0,y:2.7,z:10};`;
@@ -156,7 +156,7 @@ test('Retry puts the new result in the place of the one it was asked from',{skip
   assert.deepEqual([now.ids[0],now.ids[2],now.ids.includes('island'),now.ids.length],['yard','lagoon',false,3],JSON.stringify(now));
   assert.deepEqual([now.prompts[1],now.titles[1],now.thumbs[1]],['An island with a park and a jetty','Island 1','data:image/jpeg;base64,']);
   const first=now.ids[1],shown=await cards.nth(1).locator('.three-history-preview img').getAttribute('src');
-  assert.ok(shown.startsWith('data:image/jpeg;base64,')&&shown.length>20000,'the card shows the picture of the new result');
+  assert.ok(shown.startsWith('data:image/jpeg;base64,')&&shown.length>20000,`the card shows the picture of the new result: ${shown.length} characters of ${shown.slice(0,30)}`);
   // The others are as they were, and the level the game has is the new one.
   assert.deepEqual([now.thumbs[0],now.thumbs[2]],[stale.slice(0,24),stale.slice(0,24)]);
   assert.deepEqual(now.levels,[['An island with a park and a jetty',first,'Island 1']]);

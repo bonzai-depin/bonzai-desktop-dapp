@@ -127,7 +127,7 @@ RT across all of them.
 
 The `uRainFactor` uniform on every `SHADER.wetSurface` material is broadcast
 by `ThreeViewer.vue :: _broadcastRainFactor`. Called from
-`applyWeatherPreset` with `factor = max(rain, lensDroplets * 0.6)`. This
+`applyWeatherPreset` with `factor = rain`. This
 gives a natural delay: when a storm starts, ground wetness ramps in over
 the preset transition time.
 

@@ -15,7 +15,8 @@
 // does anything marked `userData.asAuthored`.
 
 import * as THREE from 'three';
-import { waterSurface, waterUniforms, waterCell, carryToHorizon, relayWater, supposeBed, waterSwell, waterClarity, fallingWater, churnWater } from './water.js';
+import { waterSurface, waterUniforms, waterCell, carryToHorizon, relayWater, supposeBed, waterSwell, waterClarity, fallingWater, fallSheet, faceFall, churnWater, soundWater, BED_CELLS } from './water.js';
+import { createSurvey, surveyMesh, topAt } from './wetness.js';
 import { treeKind } from './vegetation.js';
 import { slabOf } from './terrain.js';
 import { surfaceTone } from './surfaceMaterials.js';
@@ -106,6 +107,8 @@ const PIECES = new Set(['tile', 'tiles']);
 const FALLS = new Set(['fall', 'falls', 'waterfall', 'waterfalls', 'cascade', 'cascades', 'cataract', 'rapids', 'weir', 'chute', 'cascada', 'wasserfall']);
 // The least a sheet slopes to be a stream that runs down it, and the most before it is water that falls.
 const RUNS = .045, FALLS_AT = .96;
+// How far a sheet of falling water tilts from level before it is taken to fall free of the rock, and not to slide down it.
+const UPRIGHT = 1.4;
 
 // How a mesh lies, from its triangles: `slope` when nearly all of it faces up or down, `fall` when nearly all of it
 // stands. With that, the direction it faces, the way down it and the way across it, how far it runs each way, how
@@ -344,9 +347,13 @@ export function upgradeWater(root, { strict = false, wet = false } = {}) {
       const into = node.matrixWorld.clone().invert(), lip = lie.lip.clone().applyMatrix4(into);
       const far = (direction, length) => lie.lip.clone().addScaledVector(direction, length).applyMatrix4(into).sub(lip);
       const down = far(lie.down, lie.length), across = far(lie.across, lie.width);
+      // A fall drawn as one flat upright sheet is given the depth falling water has: sheets of it, one behind another, cut
+      // finely enough to curve clear of the rock. Any other shape (a curved curtain, a chute down a slope) is kept as drawn.
+      const deep = lie.tilt >= UPRIGHT && lie.thick <= Math.max(lie.width, lie.length) * .01 + 1e-4 * unit;
       // A fall painted white or pale says nothing of the water it falls from.
-      const fall = fallingWater(node.geometry, { color: material?.color?.isColor && hslOf(material.color).l < .7 ? color : deepWaterColor(null), lip, down, across, width: across.length(), height: down.length() });
+      const fall = fallingWater(deep ? fallSheet({ lip, down, across }) : node.geometry, { color: material?.color?.isColor && hslOf(material.color).l < .7 ? color : deepWaterColor(null), lip, down, across, width: across.length(), height: down.length() });
       fall.userData.sharp = true;
+      if (deep) fall.userData.deep = true;
       place(fall, node, node.name ? `${node.name}_fall` : 'Waterfall');
       falls.push({ fall, lie });
       made.push({ box, size, fall: true });
@@ -385,20 +392,77 @@ export function upgradeWater(root, { strict = false, wet = false } = {}) {
 // is told where, and draws its own foam there.
 function churn(root, falls) {
   root.updateWorldMatrix(true, true);
-  const pools = [];
+  const pools = [], solids = [];
   root.traverse(node => {
-    if (!node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || node.userData?.flow || !shown(node, root) || node.name === 'water_horizon' || !waterUniforms(single(node))) return;
-    pools.push({ node, box: boxOf(node.geometry, node.matrixWorld) });
+    if (!node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || !shown(node, root) || node.name === 'water_horizon') return;
+    if (waterUniforms(single(node))) { if (!node.userData?.flow) pools.push({ node, box: boxOf(node.geometry, node.matrixWorld) }); return; }
+    if (!node.isInstancedMesh && !node.userData?.isWaterfall && !node.userData?.excludeFromBBox && !node.userData?.cover) solids.push(boxOf(node.geometry, node.matrixWorld));
   });
   for (const { fall, lie } of falls) {
     const foot = lie.lip.clone().addScaledVector(lie.down, lie.length), drop = lie.length * Math.abs(lie.down.y), reach = lie.width * .5;
     const pool = pools.filter(({ box }) => box.min.x - reach <= foot.x && box.max.x + reach >= foot.x && box.min.z - reach <= foot.z && box.max.z + reach >= foot.z
       && box.max.y >= foot.y - drop * .15 - 1e-3 && box.max.y <= foot.y + drop * .5).sort((a, b) => b.box.max.y - a.box.max.y)[0];
+    // A fall that drops free comes clear of the rock: towards the water it falls into, or else away from whatever
+    // stands behind it. Where neither side is the open one it hangs where it was drawn.
+    if (fall.userData.deep) {
+      const facing = new THREE.Vector3(lie.normal.x, 0, lie.normal.z);
+      if (facing.lengthSq() > 1e-8) {
+        facing.normalize();
+        const middle = lie.lip.clone().addScaledVector(lie.down, lie.length * .5), probe = Math.max(.6, lie.width * .12);
+        const behind = sign => { const at = middle.clone().addScaledVector(facing, sign * probe); return solids.filter(box => box.containsPoint(at)).length; };
+        const open = pool ? facing.dot(pool.box.getCenter(new THREE.Vector3()).sub(foot)) : 0, front = behind(1), back = behind(-1);
+        const sign = front !== back ? (front < back ? 1 : -1) : Math.abs(open) > probe ? Math.sign(open) : 0;
+        if (sign) faceFall(fall, facing.multiplyScalar(sign), Math.min(1.3, .45 + .07 * drop));
+      }
+    }
     if (!pool) continue;
     // White all along the line the fall lands on, spreading further the further the water has fallen; a thin thread from a height does not whiten a lake.
     const metre = Math.max(1e-6, pool.node.matrixWorld.getMaxScaleOnAxis()), radius = Math.min(14 * metre, Math.max(.5 * metre, Math.min(drop * .4, lie.width * 1.5 + metre)));
     if (churnWater(pool.node, new THREE.Vector3(foot.x, pool.box.max.y, foot.z), radius, { along: lie.across, half: lie.width * .5 })) fall.userData.pool = true;
   }
+}
+
+// The least a thing measures each way, in metres, to be land a swell can break on when nothing says it is ground:
+// a boat, a jetty or a buoy stands in the water without being a shore.
+const LAND_ACROSS = 10;
+
+/**
+ * Sounds every water under `root` that has surf: tells it how deep it is off
+ * its shores, so its swell breaks on the land and nowhere else. Land is what
+ * the scene made as ground or rock, and anything else wide enough to be a
+ * shore; what floats or stands in the water on legs is not. Call it once the
+ * land has its shape, and again when that changes. Returns how many waters
+ * were sounded.
+ */
+export function soundSeas(root) {
+  root.updateWorldMatrix(true, true);
+  const seas = [], lands = [];
+  root.traverse(node => {
+    if (!node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || !shown(node, root)) return;
+    const uniforms = waterUniforms(single(node));
+    if (uniforms) { if (uniforms.uWaterBedMap?.value && uniforms.uWaterFoam.value.y > 0 && node.name !== 'water_horizon') seas.push(node); return; }
+    if (node.isInstancedMesh || node.userData?.isWaterfall || node.userData?.excludeFromBBox || node.userData?.cover) return;
+    lands.push({ node, box: worldBox(node) });
+  });
+  let sounded = 0;
+  for (const sea of seas) {
+    const unit = Math.max(1e-6, sea.matrixWorld.getMaxScaleOnAxis()), water = boxOf(sea.geometry, sea.matrixWorld), level = water.max.y;
+    const reach = waterUniforms(sea.material).uWaterFoam.value.y * 2 * unit, room = 25 * unit;
+    const shores = lands.filter(({ node, box }) => box.min.y <= level && box.max.y >= level - reach * 3
+      && box.max.x >= water.min.x && box.min.x <= water.max.x && box.max.z >= water.min.z && box.min.z <= water.max.z
+      && (node.userData?.landform || node.userData?.groundFrom || Math.min(box.max.x - box.min.x, box.max.z - box.min.z) >= LAND_ACROSS * unit));
+    if (!shores.length) continue;
+    // The stretch to sound: the water's shores, with room off them for the swell to gather, and no more of the open sea than that.
+    const over = new THREE.Box3();
+    for (const { box } of shores) over.union(box);
+    const min = [Math.max(water.min.x, over.min.x - room), Math.max(water.min.z, over.min.z - room)], max = [Math.min(water.max.x, over.max.x + room), Math.min(water.max.z, over.max.z + room)];
+    const size = [max[0] - min[0], max[1] - min[1]];
+    if (!(size[0] > 0) || !(size[1] > 0)) continue;
+    const survey = createSurvey(min, size, { cells: BED_CELLS * 2, finest: 0 });
+    for (const { node } of shores) surveyMesh(survey, node);
+    if (soundWater(sea, { min, size }, (x, z) => topAt(survey, x, z) ?? -Infinity)) sounded++;
+  }
+  return sounded;
 }
 
 /**
@@ -692,7 +756,11 @@ export function settlePonds(root) {
       ray.set(new THREE.Vector3(x, top + lay * .2, z), down); ray.far = lay * 1.2;
       if (ray.intersectObjects(under, false).length) rests++;
     }
-    if (rests >= 6 && supposeBed(water, { basin: waterClarity(water) * .6 })) dug++;
+    if (rests >= 6 && supposeBed(water, { basin: waterClarity(water) * .6 })) {
+      dug++;
+      // A sheet a hand above the lawn is at the lawn's depth from far off, and the grass would flash through it.
+      water.material.polygonOffset = true; water.material.polygonOffsetFactor = -1; water.material.polygonOffsetUnits = -2;
+    }
   }
   return dug;
 }

@@ -1309,8 +1309,7 @@ export function makeLibs({ THREE, addUpdateCallback, camera, controls, renderer 
     // carves procedural puddle zones from fBm, generates radial ripple
     // normals, drops roughness to ~0.1 inside puddles, and blends
     // everything by uRainFactor so the surface can transition dry→wet.
-    // Pair with setScreenDroplets() to drive both lens-rain and ground
-    // wetness from a single state for full weather sync.
+    // The weather drives the ground's wetness; nothing is drawn on the lens.
     wetSurface(opts = {}) {
       const color = new THREE.Color(opts.color ?? 0x4a4a50);
       const uniforms = {

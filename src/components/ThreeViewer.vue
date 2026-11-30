@@ -53,7 +53,7 @@ import { productionGeometry } from './gen3d/productionGeometry.js';
 import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
 import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
-import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance } from './gen3d/atmosphere.js';
+import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance, airDensity, weatherAir } from './gen3d/atmosphere.js';
 import { reliefMaterial, reliefPending, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
 import { weatherSurfaces } from './gen3d/weathering.js';
@@ -61,7 +61,7 @@ import { finishOptics } from './gen3d/optics.js';
 import { createVoxels, mergeBlocks, watchBlocks } from './gen3d/voxels.js';
 import { createShade, shadeBox, shadeCasters, shadeWaters } from './gen3d/shade.js';
 import { buried, createReflections, probeDue, roomAround } from './gen3d/reflections.js';
-import { bakeHollows, createWetness, lensRain } from './gen3d/wetness.js';
+import { bakeHollows, createWetness, surveyMesh, topAt } from './gen3d/wetness.js';
 // For what the ground gives back to a shaded place: how bright the environment is, taken as a whole, for each unit of
 // its intensity, and the share of the light lost that comes back.
 const SHADE_SKY = .5, SHADE_BOUNCE = .28;
@@ -72,7 +72,7 @@ import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANEL
 import { WaterPass, waterSwell, carryToHorizon } from './gen3d/water.js';
 import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
-import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
+import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, soundSeas, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
 import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround } from './gen3d/groundCover.js';
 import { bringWildlife } from './gen3d/wildlife.js';
@@ -94,7 +94,7 @@ import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } fr
 import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shaderTally, shadowBudget, shadowFirst, settleShadows, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
 import { spritePoints } from './gen3d/pointSprites.js';
 import { createGpuPost } from './gen3d/gpuPost.js';
-import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
+import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes, splashNodes } from './gen3d/viewerNodes.js';
 import * as CANNON from "cannon-es";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -106,7 +106,7 @@ import skyHdrUrl from "../assets/sky.hdr?url";
 // AAA post stack: pmndrs/postprocessing (merged composer) + N8AO (SSAO).
 // Replaces the three/examples EffectComposer + UnrealBloomPass +
 // SMAAPass + BokehPass + hand-rolled ShaderPasses path. Custom FX
-// (FilmGrain, Chromatic, ColorGrade, LensFlare, Underwater, Droplets)
+// (FilmGrain, Chromatic, ColorGrade, LensFlare, Underwater)
 // are now Effect subclasses packed into a single EffectPass so the
 // whole chain runs as one merged fullscreen triangle per frame.
 import {
@@ -362,64 +362,6 @@ class UnderwaterEffect extends Effect {
   }
 }
 
-const dropletShader = `
-uniform float uTime;
-uniform vec2 uResolution;
-uniform float uDensity;
-uniform float uSpeed;
-uniform float uSize;
-vec2 _hash2(vec2 p){
-  return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
-}
-vec3 _cellDroplet(vec2 uv, float t){
-  vec2 gridSize = vec2(8.0, 5.0);
-  vec2 cellUV = uv * gridSize;
-  vec2 cellId = floor(cellUV);
-  vec2 cellLocal = fract(cellUV) - 0.5;
-  vec2 rnd = _hash2(cellId);
-  float fallT = fract(t * uSpeed * (0.6 + rnd.x * 0.8) + rnd.y);
-  vec2 center = vec2((rnd.x - 0.5) * 0.6, 0.5 - fallT * 1.0);
-  float r = uSize * (0.6 + rnd.x * 0.8);
-  float tear = length((cellLocal - center) * vec2(1.0, 0.6));
-  float mask = smoothstep(r, r * 0.6, tear);
-  float life = smoothstep(0.0, 0.1, fallT) * smoothstep(1.0, 0.8, fallT);
-  mask *= life;
-  vec2 offs = (cellLocal - center) * mask * 0.35;
-  return vec3(mask, offs);
-}
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  if (uDensity <= 0.001) { outputColor = inputColor; return; }
-  vec3 d = _cellDroplet(uv, uTime);
-  vec2 refractUv = uv + d.yz * 0.08 * uDensity;
-  vec3 col;
-  col.r = texture2D(inputBuffer, refractUv + d.yz * 0.006).r;
-  col.g = texture2D(inputBuffer, refractUv).g;
-  col.b = texture2D(inputBuffer, refractUv - d.yz * 0.006).b;
-  vec3 baseCol = texture2D(inputBuffer, uv).rgb;
-  float hl = smoothstep(0.5, 1.0, d.x) * pow(1.0 - length(d.yz) * 4.0, 4.0);
-  col += hl * 0.4;
-  vec3 outCol = mix(baseCol, col, clamp(d.x * uDensity * 2.0, 0.0, 1.0));
-  outputColor = vec4(outCol, 1.0);
-}
-`;
-class DropletEffect extends Effect {
-  constructor(rw, rh) {
-    super("DropletEffect", dropletShader, {
-      blendFunction: BlendFunction.NORMAL,
-      uniforms: new Map([
-        ["uTime", new Uniform(0)],
-        ["uResolution", new Uniform(new PPVector2(rw, rh))],
-        ["uDensity", new Uniform(0)],
-        ["uSpeed", new Uniform(0.6)],
-        ["uSize", new Uniform(0.07)],
-      ]),
-    });
-  }
-  update(_renderer, _inputBuffer, deltaTime) {
-    this.uniforms.get("uTime").value += deltaTime;
-  }
-}
-
 // The size a picture of the scene is drawn at when the viewer itself has none.
 const SNAPSHOT_SIZE = [1600, 1000];
 
@@ -537,15 +479,7 @@ export default {
     this._fps = 0;
     this._objectCount = 0;
     this._particleVelocities = [];
-    this._weatherParticles = null;
-    this._weatherVelocities = [];
     this._targetFogDensity = 0;
-    this._rainParticles = null;
-    this._rainVelocities = [];
-    this._snowParticles = null;
-    this._snowVelocities = [];
-    this._splashParticles = null;
-    this._splashLife = null;
     this._windStrength = 0.5;
     this._lightningEnabled = false;
     this._lightningTimer = 0;
@@ -700,18 +634,17 @@ export default {
     //   fog: built-in FogExp2 density (legacy fallback when height-fog off)
     //   rain/snow: particle multipliers 0..1
     //   cloudOpacity / lightning / windStrength / ambientDim: atmospherics
-    //   lensDroplets: screen-space lens rain 0..1
     //   heightFog: {density, distortion, color, direction} for the
     //     domain-warped fBm fog (Faraz Shaikh port). Apply sceneWide.
     this._weatherPresets = {
       sunny: {
         fog: 0, rain: 0, snow: 0, cloudOpacity: 0, lightning: false,
-        windStrength: 0.2, ambientDim: 1.0, lensDroplets: 0,
+        windStrength: 0.2, ambientDim: 1.0,
         heightFog: null,
       },
       cloudy: {
         fog: 0.004, rain: 0, snow: 0, cloudOpacity: 0.7, lightning: false,
-        windStrength: 0.5, ambientDim: 0.7, lensDroplets: 0,
+        windStrength: 0.5, ambientDim: 0.7,
         heightFog: { density: 0.008, distortion: 0.6, color: 0x9ba3b0,
                      direction: { x: 0.02, y: 0, z: 0.015 } },
       },
@@ -723,31 +656,31 @@ export default {
       // reads as a soft haze rather than heavy swirling puffs.
       rainy: {
         fog: 0.006, rain: 1.0, snow: 0, cloudOpacity: 0.85, lightning: false,
-        windStrength: 1.5, ambientDim: 0.5, lensDroplets: 0.45,
+        windStrength: 1.5, ambientDim: 0.5,
         heightFog: { density: 0.008, distortion: 0.4, color: 0x545b68,
                      direction: { x: 0.08, y: 0, z: 0.05 } },
       },
       stormy: {
         fog: 0.009, rain: 1.0, snow: 0, cloudOpacity: 0.95, lightning: true,
-        windStrength: 3.0, ambientDim: 0.3, lensDroplets: 0.75,
+        windStrength: 3.0, ambientDim: 0.3,
         heightFog: { density: 0.012, distortion: 0.6, color: 0x2a303a,
                      direction: { x: 0.15, y: 0, z: 0.1 } },
       },
       snowy: {
         fog: 0.004, rain: 0, snow: 1.0, cloudOpacity: 0.75, lightning: false,
-        windStrength: 0.8, ambientDim: 0.6, lensDroplets: 0,
+        windStrength: 0.8, ambientDim: 0.6,
         heightFog: { density: 0.006, distortion: 0.4, color: 0xd6dce4,
                      direction: { x: 0.04, y: 0, z: 0.03 } },
       },
       blizzard: {
         fog: 0.012, rain: 0, snow: 1.0, cloudOpacity: 0.95, lightning: false,
-        windStrength: 4.0, ambientDim: 0.35, lensDroplets: 0,
+        windStrength: 4.0, ambientDim: 0.35,
         heightFog: { density: 0.016, distortion: 0.6, color: 0xc0c8d2,
                      direction: { x: 0.2, y: 0, z: 0.15 } },
       },
       foggy: {
         fog: 0.018, rain: 0, snow: 0, cloudOpacity: 0.4, lightning: false,
-        windStrength: 0.3, ambientDim: 0.55, lensDroplets: 0,
+        windStrength: 0.3, ambientDim: 0.55,
         heightFog: { density: 0.025, distortion: 0.8, color: 0x8a94a3,
                      direction: { x: 0.01, y: 0, z: 0.01 } },
       },
@@ -3786,123 +3719,15 @@ export default {
       this._sceneObjects.set("ambientParticles", pts);
     },
     setupWeatherSystem() {
-      const rainCount = 8000;
-      const rainGeo = new THREE.BufferGeometry();
-      const rainPos = new Float32Array(rainCount * 3);
-      const rainVel = [];
-      for (let i = 0; i < rainCount; i++) {
-        rainPos[i * 3] = (Math.random() - 0.5) * 120;
-        rainPos[i * 3 + 1] = Math.random() * 50 + 5;
-        rainPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
-        rainVel.push({
-          x: (Math.random() - 0.5) * 2,
-          y: -25 - Math.random() * 15,
-          z: (Math.random() - 0.5) * 2,
-        });
-      }
-      rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
-      // Rain — elongated streaks via soft sprite + fast falling verts.
-      // The soft circle texture scaled down renders as a teardrop at speed.
-      const rain = new THREE.Points(
-        rainGeo,
-        new THREE.PointsMaterial({
-          color: 0x99ccff,
-          size: 0.22,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          sizeAttenuation: true,
-          map: this._getSoftCircleTexture(),
-          alphaTest: 0.01,
-          depthWrite: false,
-        })
-      );
-      this.scene.add(rain);
-      this._rainParticles = rain;
-      this._rainVelocities = rainVel;
-      const snowCount = 5000;
-      const snowGeo = new THREE.BufferGeometry();
-      const snowPos = new Float32Array(snowCount * 3);
-      const snowVel = [];
-      for (let i = 0; i < snowCount; i++) {
-        snowPos[i * 3] = (Math.random() - 0.5) * 120;
-        snowPos[i * 3 + 1] = Math.random() * 50 + 5;
-        snowPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
-        snowVel.push({
-          x: (Math.random() - 0.5) * 0.8,
-          y: -1.5 - Math.random() * 1.5,
-          z: (Math.random() - 0.5) * 0.8,
-          wobbleSpeed: 1 + Math.random() * 2,
-          wobbleAmp: 0.3 + Math.random() * 0.5,
-        });
-      }
-      snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
-      const snow = new THREE.Points(
-        snowGeo,
-        new THREE.PointsMaterial({
-          color: 0xffffff,
-          size: 0.32,
-          transparent: true,
-          opacity: 0,
-          sizeAttenuation: true,
-          map: this._getSoftCircleTexture(),
-          alphaTest: 0.01,
-          depthWrite: false,
-        })
-      );
-      this.scene.add(snow);
-      this._snowParticles = snow;
-      this._snowVelocities = snowVel;
-      const splashCount = 500;
-      const splashGeo = new THREE.BufferGeometry();
-      const splashPos = new Float32Array(splashCount * 3);
-      const splashLife = new Float32Array(splashCount);
-      for (let i = 0; i < splashCount; i++) {
-        splashPos[i * 3] = (Math.random() - 0.5) * 80;
-        splashPos[i * 3 + 1] = 0.05;
-        splashPos[i * 3 + 2] = (Math.random() - 0.5) * 80;
-        splashLife[i] = Math.random();
-      }
-      splashGeo.setAttribute(
-        "position",
-        new THREE.BufferAttribute(splashPos, 3)
-      );
-      const splash = new THREE.Points(
-        splashGeo,
-        new THREE.PointsMaterial({
-          color: 0xaaddff,
-          size: 0.08,                  // much smaller — was 0.3
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          sizeAttenuation: true,
-          map: this._getSoftCircleTexture(),
-          alphaTest: 0.01,
-          depthWrite: false,
-        })
-      );
-      this.scene.add(splash);
-      this._splashParticles = splash;
-      this._splashLife = splashLife;
-      this._weatherParticles = rain;
-      this._weatherVelocities = rainVel;
-
-      // ── New weather pipeline (Bruno + Faraz patterns) ───────────────
-      // WeatherSystem owns smoothly-eased properties (rain, snow,
-      // fog, etc). Every visual consumer reads from it.
+      // The weather owns values that ease from one state to the next (rain, snow, fog…); everything drawn reads them.
       this.weather = new WeatherSystem();
-      // Hide the legacy Points-based rain/snow; the new RainLines mesh
-      // is the single precipitation visual. The old particle pools stay
-      // allocated so nothing crashes on reference, but they never render.
-      if (this._rainParticles) this._rainParticles.visible = false;
-      if (this._snowParticles) this._snowParticles.visible = false;
-      // Instanced line-quad rain/snow with in-shader camera-wrap +
-      // rain↔snow length/speed morph. Single draw call, zero CPU.
-      this._rainLines = new RainLines({ count: 6000, tileSize: 40 });
+      // Rain and snow are one field of drops around the camera (engine/weather/RainLines.js). A drop stops on the
+      // first thing under it and leaves a small splash there: `_surveyGround` tells it where that is.
+      this._rainLines = new RainLines({ count: 9000, tileSize: 40 });
       rainNodes(this._rainLines.material);
-      // Apply the current quality tier (if set; defaults to "high").
+      splashNodes(this._rainLines.splashes.material);
       this._rainLines.setQuality(this._renderQuality || "high");
-      this.scene.add(this._rainLines.mesh);
+      this.scene.add(this._rainLines.mesh, this._rainLines.splashes.mesh);
       // Visible lightning arcs + impact particles.
       this._lightningBolt = new LightningBolt();
       this.scene.add(this._lightningBolt.group);
@@ -3982,7 +3807,7 @@ export default {
         this._gpuPost = post;
         this._n8aoPass = passes.ao; this._volumetricPass = passes.volumetric; this._bloomPass = passes.bloom; this._dofEffect = passes.dof;
         this._grainPass = passes.grain; this._chromaPass = passes.chroma; this._gradePass = passes.grade; this._lensFlarePass = passes.flare;
-        this._underwaterPass = passes.underwater; this._dropletPass = passes.droplet; this._waterPass = passes.water;
+        this._underwaterPass = passes.underwater; this._waterPass = passes.water;
         this._toneMappingEffect = passes.toneMapping;
         this._dofTargetProxy = new THREE.Object3D();
         return;
@@ -4038,7 +3863,7 @@ export default {
       // ── Custom effects packed into a single EffectPass ─────────────
       // postprocessing merges multiple Effects into ONE fragment shader
       // when they share a pipeline slot, so chromatic + color-grade +
-      // lens-flare + droplets + underwater + film-grain all run in one
+      // lens-flare + underwater + film-grain all run in one
       // fullscreen triangle. Defining each as an Effect subclass means
       // we keep our shader logic verbatim but pay post costs once.
       const filmGrain = new FilmGrainEffect();
@@ -4046,13 +3871,11 @@ export default {
       const colorGrade = new ColorGradeEffect();
       const lensFlare = new LensFlareEffect(rw, rh);
       const underwater = new UnderwaterEffect();
-      const droplet = new DropletEffect(rw, rh);
       this._grainPass = filmGrain;
       this._chromaPass = chromatic;
       this._gradePass = colorGrade;
       this._lensFlarePass = lensFlare;
       this._underwaterPass = underwater;
-      this._dropletPass = droplet;
 
       // Bloom — native, selective-threshold. KernelSize.LARGE is the
       // archviz default and gives the soft halo rather than the fuzzy
@@ -4090,7 +3913,6 @@ export default {
       composer.addPass(
         new EffectPass(
           this.camera,
-          droplet,
           underwater,
           chromatic,
           lensFlare,
@@ -4588,17 +4410,9 @@ export default {
       // A water surface drawn by the water pass fills the view with its own depth and light; the lens effect only adds its wobble.
       this._underwaterPass.uniforms.get("uActive").value = this._waterPass?.submerged ? t * 0.25 : t;
     },
-    // Drops on the lens that a scene asks for by itself. While it does, the weather leaves the lens to it.
-    setScreenDroplets(density = 1.0, opts = {}) {
-      this._lensAuthored = density > 0;
-      this._setLensDrops(density, opts);
-    },
-    _setLensDrops(density = 1.0, opts = {}) {
-      if (!this._dropletPass) return;
-      this._dropletPass.uniforms.get("uDensity").value = density;
-      if (opts.speed !== undefined) this._dropletPass.uniforms.get("uSpeed").value = opts.speed;
-      if (opts.size !== undefined)  this._dropletPass.uniforms.get("uSize").value = opts.size;
-    },
+    // Drops on the lens were drawn here once, by the weather and by scenes that asked. They read as a cheap overlay
+    // and are gone; the name stays so that a stored scene that calls it still builds.
+    setScreenDroplets() {},
     applyEnvironmentPreset(presetName) {
       const p = this._presets[presetName];
       if (!p) return;
@@ -5360,14 +5174,6 @@ export default {
       this._syncSkyWeatherUniforms(mode);
       // Cloud cover and fog are painted into scene.background so they
       // cannot clip, bisect, or parallax through the generated object.
-      // Legacy Points-based rain/snow are permanently disabled — the new
-      // RainLines instanced mesh is the single precipitation visual.
-      if (this._rainParticles)   this._rainParticles.visible = false;
-      if (this._splashParticles) this._splashParticles.visible = p.rain > 0;
-      if (this._snowParticles)   this._snowParticles.visible = false;
-      if (this._splashParticles) {
-        this._splashParticles.material.opacity = p.rain > 0 ? 0.5 * p.rain : 0;
-      }
       this._windStrength = p.windStrength || 0.5;
       const wasLightning = this._lightningEnabled;
       this._lightningEnabled = p.lightning || false;
@@ -5378,19 +5184,12 @@ export default {
         this._lightningFlashTime = 0;
       }
       this._applyLightingBalance();
-      // Scene-level lens rain — tied to the weather preset so the
-      // droplets-on-lens post FX matches the particle rain and fog.
-      // What it puts there in the open: how much is on the lens at any moment follows the camera (`_updateLensRain`).
-      if (p.lensDroplets !== undefined) {
-        this._lensBase = p.lensDroplets;
-        if (opts.immediate) { this._lensOn = p.lensDroplets; if (!this._lensAuthored) this._setLensDrops(p.lensDroplets); }
-      }
       // Broadcast rain factor to every material marked as wet-surface
       // (SHADER.wetSurface tags userData.wetSurface = true). Each
       // material carves its own fBm puddle mask + ripples from this
       // single float, so the dais, pavers, or any generated stone/
       // tile/wood surface all wet together.
-      const wetFactor = Math.max(p.rain || 0, (p.lensDroplets || 0) * 0.6);
+      const wetFactor = p.rain || 0;
       this._broadcastRainFactor(wetFactor);
       // Keep material-injected fog disabled. The visible fog preset is
       // now part of the camera background, avoiding the old scene-split
@@ -5433,62 +5232,6 @@ export default {
             if (pos.array[i * 3 + 1] > 16) pos.array[i * 3 + 1] -= 14;
           }
           pos.needsUpdate = true;
-        }
-        if (this._rainParticles && this._rainParticles.visible) {
-          const rp = this._rainParticles.geometry.attributes.position;
-          const wind = this._windStrength || 1;
-          for (let i = 0; i < rp.count; i++) {
-            const vel = this._rainVelocities[i];
-            rp.array[i * 3] += vel.x * wind * dt;
-            rp.array[i * 3 + 1] += vel.y * dt;
-            rp.array[i * 3 + 2] += vel.z * wind * dt;
-            if (rp.array[i * 3 + 1] < 0) {
-              rp.array[i * 3] =
-                this.camera.position.x + (Math.random() - 0.5) * 100;
-              rp.array[i * 3 + 1] = 40 + Math.random() * 20;
-              rp.array[i * 3 + 2] =
-                this.camera.position.z + (Math.random() - 0.5) * 100;
-            }
-          }
-          rp.needsUpdate = true;
-        }
-        if (
-          this._splashParticles &&
-          this._splashParticles.visible &&
-          this._splashLife
-        ) {
-          const sp = this._splashParticles.geometry.attributes.position;
-          for (let i = 0; i < this._splashLife.length; i++) {
-            this._splashLife[i] -= dt * 0.9;
-            if (this._splashLife[i] < 0) {
-              this._splashLife[i] = 1;
-              sp.array[i * 3] =
-                this.camera.position.x + (Math.random() - 0.5) * 60;
-              sp.array[i * 3 + 1] = 0.05 + Math.random() * 0.1;
-              sp.array[i * 3 + 2] =
-                this.camera.position.z + (Math.random() - 0.5) * 60;
-            }
-          }
-          sp.needsUpdate = true;
-        }
-        if (this._snowParticles && this._snowParticles.visible) {
-          const sp = this._snowParticles.geometry.attributes.position;
-          const wind = this._windStrength || 0.5;
-          for (let i = 0; i < sp.count; i++) {
-            const vel = this._snowVelocities[i];
-            const wobble = Math.sin(t * vel.wobbleSpeed + i) * vel.wobbleAmp;
-            sp.array[i * 3] += (vel.x * wind + wobble * 0.5) * dt;
-            sp.array[i * 3 + 1] += vel.y * dt;
-            sp.array[i * 3 + 2] += (vel.z * wind + wobble * 0.3) * dt;
-            if (sp.array[i * 3 + 1] < 0) {
-              sp.array[i * 3] =
-                this.camera.position.x + (Math.random() - 0.5) * 100;
-              sp.array[i * 3 + 1] = 35 + Math.random() * 20;
-              sp.array[i * 3 + 2] =
-                this.camera.position.z + (Math.random() - 0.5) * 100;
-            }
-          }
-          sp.needsUpdate = true;
         }
         if (this._lightningEnabled) {
           // Spawn new strikes only when enabled.
@@ -5536,7 +5279,7 @@ export default {
         // animation (physics, orbit, post FX) keeps running.
         // ── New weather pipeline tick (Bruno + Faraz) ─────────────────
         if (this.weather) this.weather.update(dt);
-        if (this._rainLines) this._rainLines.update(dt, t, this.camera, this.weather);
+        if (this._rainLines) this._rainLines.update(dt, t, this.camera, this.weather, { height: this.renderer?.domElement?.height || 0, light: this._rainLight() });
         if (this._lightningBolt) this._lightningBolt.update(dt);
         this._updateSkyDome(t);
         this._updateCloudShell(t);
@@ -5550,8 +5293,7 @@ export default {
         this._updateReflections(dt);
         this._rooms?.hour(this.currentTimeOfDay || 'day', dt, t);
         // Rain wets what it reaches and dries off after it (gen3d/wetness.js).
-        if (this._wet && this._wet.rain(this.weather?.rain ?? 0, dt, t) > 0 && this._wetGround) this._surveyGround();
-        this._updateLensRain(dt);
+        if (this._wet && (this._wet.rain(this.weather?.rain ?? 0, dt, t) > 0 || this.weather?.snow > .02) && this._wetGround) this._surveyGround();
         this._updateSweeps(dt);
         if (this._waterPass) this._waterPass.viewCamera = this.camera;
         this._restoreViewerAtmosphere();
@@ -5731,7 +5473,7 @@ export default {
       if (this._wet?.shade !== shade) this._wet = markRaw(createWetness(shade));
       this._wet.dress(root);
       if (floor?.visible) this._wet.dress(floor);
-      this._wetGround = { meshes: casters.filter(([, weight]) => weight === 1).map(([mesh]) => mesh), box: box.clone() };
+      this._wetGround = { meshes: casters.filter(([, weight]) => weight === 1).map(([mesh]) => mesh), waters, box: box.clone() };
       if (this._wet.film > 0) this._surveyGround();
       // What was built since the level's reflections were taken mirrors the same place as the rest.
       if (this._reflections?.held) this._reflections.dress(root);
@@ -5745,11 +5487,27 @@ export default {
       if (!ground?.meshes.length) return 0;
       try {
         const size = ground.box.getSize(new THREE.Vector3());
-        return bakeHollows(ground.meshes.filter(mesh => mesh.parent), [ground.box.min.x, ground.box.min.z], [size.x, size.z]);
+        // The same look from above says where each raindrop lands: on the highest thing under it, water included.
+        const seen = survey => {
+          const top = { ...survey, top: survey.top.slice() };
+          for (const water of ground.waters || []) if (water.parent) surveyMesh(top, water);
+          const floor = this._sceneObjects.get('ground');
+          this._rainLines?.land((x, z) => topAt(top, x, z), floor?.visible ? floor.position.y : null);
+        };
+        return bakeHollows(ground.meshes.filter(mesh => mesh.parent), [ground.box.min.x, ground.box.min.z], [size.x, size.z], { seen });
       } catch (error) {
         console.warn('[ThreeViewer] The ground could not be surveyed for rain:', error?.message || error);
         return 0;
       }
+    },
+    // The light the rain is seen by: the colour of the air, a little brighter than it by day and dark with it at night.
+    _rainLight() {
+      const light = this._rainColor || (this._rainColor = new THREE.Color()), fog = this.scene?.fog?.color, sky = this._lights?.hemi;
+      if (fog) light.copy(fog); else if (sky) light.copy(sky.color); else light.set(0xdbebff);
+      const level = Math.max(light.r, light.g, light.b);
+      // By day a streak catches the sky and stands a little brighter than the air behind it; by night it stays dim.
+      const lift = .45 * Math.min(1, level * 1.6), flash = this._lightningFlashTime > 0 ? 1.6 : 1;
+      return light.setRGB((light.r + (1 - light.r) * lift) * flash, (light.g + (1 - light.g) * lift) * flash, (light.b + (1 - light.b) * lift) * flash);
     },
     // Something in the scene was moved: its shade is measured again once the hand has let go.
     shadeChanged() { if (this._shadeFor && !this._shadeFor.off) this._shadeDue = performance.now() + 250; },
@@ -5803,7 +5561,7 @@ export default {
     // The object lookdev fills would flatten it, so they are switched off.
     _applyLevelLighting(p, weatherDim) {
       const a = this._atmosphere, L = this._lights;
-      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night', probe: this._probeWanted() });
+      const balance = levelLightBalance(p, a, { lightIntensity: this.lightIntensity, weatherDim, night: this.currentTimeOfDay === 'night', probe: this._probeWanted(), clear: weatherAir(this.currentWeather).clear });
       if (L.main) { L.main.intensity = balance.main; L.main.color.set(p.main.color); }
       // Indoors the little sky light left is cool, against the warm lamps: shade that keeps a colour of its own.
       if (L.hemi) { L.hemi.color.set(a.interior ? 0x8fa6c8 : p.hemisphere.sky); L.hemi.groundColor.set(a.interior ? 0x2a2622 : p.hemisphere.ground); }
@@ -5814,7 +5572,7 @@ export default {
       this._probeIntensity = balance.environment;
       this.scene.environmentIntensity = a.interior && this._probeWanted() && !this._reflections?.held ? 0 : balance.environment;
       this.renderer.toneMappingExposure = balance.exposure;
-      this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100);
+      this._hazeDensity = hazeDensity(a, this._atmosphereExtent || 100, this.currentWeather);
       this._applyLevelAir();
       this._shadeLight();
       if (this._probeWanted()) this._probeDue = 3;
@@ -5859,7 +5617,7 @@ export default {
         // Indoors the haze fills the rooms; outdoors it lies under the crowns and thins into the sky.
         pass.ceiling = a.interior ? bounds.max.y + .5 : bounds.min.y + Math.min(40, Math.max(14, bounds.max.y - bounds.min.y + 6));
         pass.ceilingFade = a.interior ? 1.5 : (pass.ceiling - bounds.min.y) * .5;
-        pass.density = a.haze * a.air * (a.interior ? .04 : .022);
+        pass.density = airDensity(a, this.currentWeather);
         pass.reach = a.interior ? 46 : 70;
       }
       // A few lamps nearest the start cast shadows. The level stands still, so each map is drawn once and kept.
@@ -5883,27 +5641,6 @@ export default {
       // Of these, the device may still have room for fewer: the node renderer then leaves the weakest dark (gen3d/gpu.js).
       shadowsDecided(this.renderer, this._levelLamps.map(lamp => lamp.light));
       this._lampShadowFrames = 4;
-    },
-    // Called every frame: rain on the lens follows whoever holds the camera. None under a roof, where what was on it runs
-    // off; more when walked through or looked up into (gen3d/wetness.js). Shelter is read from the level's measured
-    // shade a few times a second; a scene with none is open to the sky.
-    _updateLensRain(dt = 0) {
-      if (!this._dropletPass || !this.camera) return;
-      const eye = this.camera.getWorldPosition(this._lensEye ||= new THREE.Vector3()), last = this._lensLast ||= eye.clone();
-      const moved = dt > 0 ? Math.min(30, eye.distanceTo(last) / dt) : 0;
-      last.copy(eye);
-      this._lensSpeed = (this._lensSpeed || 0) + (moved - (this._lensSpeed || 0)) * Math.min(1, dt * 4);
-      const base = (this._lensBase || 0) * Math.min(1, this.weather?.rain ?? 1);
-      if (this._lensAuthored || (!(base > 0) && !(this._lensOn > 0))) return;
-      this._lensAge = (this._lensAge ?? 1) + dt;
-      if (this._lensAge > .25) {
-        this._lensAge = 0;
-        const grid = this._shade?.measured ? this._shade.grid : null;
-        this._lensOpen = grid ? (roomAround(grid, [eye.x, eye.y, eye.z]).open[3] ? 1 : 0) : 1;
-      }
-      const up = this.camera.getWorldDirection(this._lensWay ||= new THREE.Vector3()).y;
-      this._lensOn = lensRain(this._lensOn || 0, { base, open: this._lensOpen ?? 1, speed: this._lensSpeed, up }, dt);
-      this._setLensDrops(this._lensOn);
     },
     // Called every frame: what is too small to see from where the camera stands is not drawn (gen3d/detail.js). The
     // scene is listed again when things have been added to it or taken away. While the lamps of a level draw the
@@ -6355,8 +6092,6 @@ export default {
       this._activeEngine = null;
       this._updateCallbacks = [];
       // Reset post-FX that a previous scene might have enabled.
-      if (this._dropletPass) this._dropletPass.uniforms.get("uDensity").value = 0;
-      this._lensAuthored = false; this._lensOn = 0;
       if (this._grainPass) {
         this._grainPass.uniforms.get("uStrength").value = 0.04;
         this._grainPass.uniforms.get("uVignette").value = 0.25;
@@ -6850,8 +6585,7 @@ export default {
           },
           trackObject: (n, obj) => this._sceneObjects.set(n, obj),
           getObject: (n) => this._sceneObjects.get(n),
-          // Lens-droplet post-effect: screen-space refractive raindrops
-          // rendered over the final frame. density 0 = off, 1 = heavy.
+          // Drops on the lens are no longer drawn; the name is kept for stored scenes.
           setScreenDroplets: (density, opts) => this.setScreenDroplets(density, opts),
           // Film grain + vignette post-process. strength 0 = off, ~0.06 heavy.
           setFilmGrain: (strength, vignette) => this.setFilmGrain(strength, vignette),
@@ -6868,7 +6602,7 @@ export default {
           setUnderwater:   (active, opts) => this.setUnderwater(active, opts),
           setEnvironment:  (url, opts) => this.setEnvironment(url, opts),
           // Scene-level post tuning the LLM can override per generation.
-          // Weather (setHeightFog, setScreenDroplets density, lightning,
+          // Weather (setHeightFog, lightning,
           // etc.) is intentionally NOT exposed — weather is user-driven
           // from the Viewer UI and inherits into every generation.
           setAO:           (opts) => this.setAO(opts),
@@ -7036,6 +6770,9 @@ export default {
             trimRoofs(node, { build: joiner, scale: 1 });
             await upgradeSurfaces(node, { scanned: scan, scale: 1 });
           }
+          // The land has its shape, the level's and what surrounds it: every sea is told where it shoals, so its swell
+          // breaks on its shores and nowhere else.
+          soundSeas(result);
           // What surrounds the level is left out of its measure, and what the person had painted again waits for the painting of its seed.
           settleSceneEdits(result, paintings);
           await joiner.settled();

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOW, bakeHollows, createSurvey, createWetness, lensRain, lowAt, settleSurvey, standingWater, surveyMesh, wetAfter, wetMaterial, wets } from '../src/components/gen3d/wetness.js';
+import { LOW, bakeHollows, createSurvey, createWetness, lowAt, settleSurvey, standingWater, surveyMesh, wetAfter, wetMaterial, wets } from '../src/components/gen3d/wetness.js';
 import { createShade, shadeBox, shadeCasters } from '../src/components/gen3d/shade.js';
 import { drawnByNodes, sceneNeedsWebGL } from '../src/components/gen3d/gpu.js';
 
@@ -128,23 +128,4 @@ test('what takes the shade takes the rain, on both renderers, on top of what it 
   // Rain moves the numbers the shaders read.
   assert.equal(wet.rain(1, .5, 12), .1);
   assert.deepEqual(wet.uniforms.uWet.value.toArray().map(value => +value.toFixed(4)), [.1, .0313, 1, 12]);
-});
-
-test('rain is on the lens in the open, runs off under a roof, and is heaviest walked into', () => {
-  const after = (on, state, seconds) => { for (let s = 0; s < seconds; s += .05) on = lensRain(on, state, .05); return on; };
-  // Standing still in a downpour the lens takes a good half of what the weather puts there; running, all of it.
-  const still = after(0, { base: .75, open: 1, speed: 0 }, 5), running = after(0, { base: .75, open: 1, speed: 7 }, 5);
-  assert.ok(Math.abs(still - .75 * .55) < 1e-6, `standing still: ${still.toFixed(3)}`);
-  assert.ok(Math.abs(running - .75) < 1e-6);
-  // Looking up into it wets the lens more than looking at one's feet.
-  assert.ok(after(0, { base: .75, open: 1, up: .9 }, 5) > after(0, { base: .75, open: 1, up: -.9 }, 5) + .1);
-  // It gathers in about a second.
-  assert.ok(after(0, { base: .75, open: 1, speed: 7 }, 1.3) > .7);
-  // Under a roof nothing new lands, and what was there takes several seconds to run off: it is not wiped.
-  const sheltered = { base: .75, open: 0, speed: 3 };
-  assert.ok(after(running, sheltered, 2) > .4, 'two seconds indoors and the lens is already dry');
-  assert.equal(after(running, sheltered, 8), 0);
-  // No rain, no drops, whatever the camera does; and nothing ever leaves 0 to 1.
-  assert.equal(after(0, { base: 0, open: 1, speed: 20, up: 1 }, 3), 0);
-  assert.equal(after(0, { base: 4, open: 3, speed: 99, up: 9 }, 5), 1);
 });

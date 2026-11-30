@@ -61,6 +61,26 @@ const mixHex = (a, b, t) => {
   return (channel(16) << 16) | (channel(8) << 8) | channel(0);
 };
 
+/**
+ * What the weather does to the air of a level. A mood says how hazy a place is at its haziest; the weather says how
+ * much of that hangs in the air today. `haze` scales the distance haze, `scatter` the light caught in the air (the
+ * veil that sun shafts are cut from), and `clear` is how far the sun stands out from the light of the sky: on a
+ * clear day shade is deep and far things keep their colour, under cloud both go flat. Without this every day was
+ * the mood's haziest, and a sunny afternoon looked like one seen through mist.
+ */
+export const WEATHER_AIR = Object.freeze({
+  sunny: { haze: .4, scatter: .28, clear: 1 },
+  cloudy: { haze: .8, scatter: .65, clear: .25 },
+  rainy: { haze: 1.1, scatter: .9, clear: 0 },
+  stormy: { haze: 1.25, scatter: 1, clear: 0 },
+  snowy: { haze: 1.1, scatter: 1, clear: 0 },
+  blizzard: { haze: 2.6, scatter: 1.6, clear: 0 },
+  foggy: { haze: 4, scatter: 2.4, clear: 0 },
+});
+
+/** The air of a kind of weather; weather nobody named is taken as it always was: the mood's own air. */
+export const weatherAir = weather => WEATHER_AIR[weather] || { haze: 1, scatter: 1, clear: 0 };
+
 /** Haze takes the colour of the sky at the horizon, so distant ground dissolves into it. */
 export function hazeColor(preset, atmosphere) {
   if (atmosphere.interior) return atmosphere.color;
@@ -73,10 +93,16 @@ export function hazeColor(preset, atmosphere) {
  * Indoors it deepens the far rooms, yet an overview of the whole level from
  * outside must stay readable, so it also scales with the level.
  */
-export function hazeDensity(atmosphere, extent) {
+export function hazeDensity(atmosphere, extent, weather = null) {
   if (atmosphere.haze <= 0) return 0;
+  // The weather is outside: a room keeps the air it has.
   if (atmosphere.interior) return atmosphere.haze / (Math.max(30, Math.min(extent, 200)) * 1.6);
-  return atmosphere.haze / (Math.max(40, Math.min(extent, 400)) * 2.2);
+  return atmosphere.haze * weatherAir(weather).haze / (Math.max(40, Math.min(extent, 400)) * 2.2);
+}
+
+/** How much light the air of a level catches for each metre a ray crosses, under the weather: what the shafts are cut from. */
+export function airDensity(atmosphere, weather = null) {
+  return atmosphere.haze * atmosphere.air * (atmosphere.interior ? .04 : .022 * weatherAir(weather).scatter);
 }
 
 /**
@@ -93,8 +119,10 @@ export function hazeFrom(density, outside, extent) {
  * Outdoors: one strong sun, sky light from the hemisphere and environment, no
  * studio fills. Indoors: no sun, a trace of ambient, so authored lamps dominate.
  */
-export function levelLightBalance(preset, atmosphere, { lightIntensity = 1, weatherDim = 1, night = false, probe = false } = {}) {
+export function levelLightBalance(preset, atmosphere, { lightIntensity = 1, weatherDim = 1, night = false, probe = false, clear = 0 } = {}) {
   const k = lightIntensity;
+  // On a clear day the sun is most of the light there is: the sky fills shade less than it does under cloud.
+  const sun = 1 + .14 * clear, sky = 1 - .34 * clear;
   if (atmosphere.interior) {
     // With a probe of the lit rooms the flat sky fill is nearly gone: what
     // lights a corner is the lamp-lit stone around it.
@@ -104,12 +132,13 @@ export function levelLightBalance(preset, atmosphere, { lightIntensity = 1, weat
   // A probe already holds the sky and the sunlit ground, so the hemisphere
   // steps back and the sun steps forward: shade keeps colour, light keeps form.
   return {
-    main: preset.main.intensity * atmosphere.sun * (probe ? 1.5 : 1) * weatherDim * k,
+    main: preset.main.intensity * atmosphere.sun * (probe ? 1.5 : 1) * weatherDim * sun * k,
     ambient: 0.02 * atmosphere.ambient * weatherDim * k,
-    hemi: preset.hemisphere.intensity * (probe ? 0.55 : 0.7) * atmosphere.ambient * k,
+    hemi: preset.hemisphere.intensity * (probe ? 0.55 : 0.7) * atmosphere.ambient * sky * k,
     fill: 0, fill2: 0, rim: 0, bounce: 0,
-    environment: probe ? (night ? 0.6 : 1.1) * atmosphere.ambient : (night ? 0.3 : 0.75) * atmosphere.ambient,
-    exposure: (night ? 1.05 : 1) * (probe ? 0.9 : 1) * atmosphere.exposure * k,
+    environment: (probe ? (night ? 0.6 : 1.1) * atmosphere.ambient : (night ? 0.3 : 0.75) * atmosphere.ambient) * sky,
+    // Exposed for the sunlit ground, as a clear day is: set for the shade, the lit grass went pale and the sky white.
+    exposure: (night ? 1.05 : 1) * (probe ? 0.9 : 1) * atmosphere.exposure * (1 - .18 * clear) * k,
   };
 }
 

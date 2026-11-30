@@ -22,7 +22,7 @@
 // attribute, the shelter in the texture the shade already reads.
 
 import { BufferAttribute, DoubleSide, Matrix3, Vector3, Vector4 } from 'three';
-import { Fn, If, abs, attribute, cameraViewMatrix, clamp, dot, faceDirection, float, floor, fract, fwidth, length, min, mix, normalWorldGeometry, normalize, positionWorld, pow, sin, smoothstep, texture3D, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, attribute, cameraViewMatrix, clamp, dot, faceDirection, float, floor, fract, fwidth, length, max, min, mix, normalWorldGeometry, normalize, positionWorld, pow, sin, smoothstep, texture3D, vec2, vec3, vec4 } from 'three/tsl';
 import { dressAlike, drawn, hookOf, pairHook, shared } from './gpu.js';
 import { SHADE_SPREAD, shadedBy } from './shade.js';
 
@@ -137,6 +137,18 @@ export function lowAt(survey, x, y, z) {
 const world = new Vector3(), upward = new Vector3(), turn = new Matrix3();
 
 /**
+ * The height of the highest thing over a place, as the survey saw it from above: where a raindrop lands. Null beyond
+ * the survey and where nothing stands, which leaves it to whoever asks to say where the rain ends there.
+ */
+export function topAt(survey, x, z) {
+  if (!survey) return null;
+  const { nx, nz, step, min, top } = survey, ix = Math.floor((x - min[0]) / step), iz = Math.floor((z - min[1]) / step);
+  if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) return null;
+  const y = top[iz * nx + ix];
+  return y === -Infinity ? null : y;
+}
+
+/**
  * Tells the ground of a scene where it is low. `meshes` are its solid
  * surfaces; `min` and `size` ([x, z]) the ground they cover. Each geometry
  * with a shape of its own gets an attribute (`LOW`) with a number for every
@@ -150,6 +162,8 @@ export function bakeHollows(meshes, min, size, options = {}) {
   const survey = createSurvey(min, size, options);
   for (const mesh of meshes) if (surveyMesh(survey, mesh)) ground.push(mesh);
   settleSurvey(survey, options);
+  // Whoever lets the rain fall wants the same picture from above: where each drop lands (`topAt`).
+  options.seen?.(survey);
   let told = 0;
   for (const mesh of ground) {
     const geometry = mesh.geometry, position = geometry.attributes.position, normal = geometry.attributes.normal, had = geometry.attributes[LOW];
@@ -250,7 +264,11 @@ if ( uWet.x + uWet.y > 0.002 ) {
   float wetPool = smoothstep( wetLevel, wetLevel + 0.006, vWetLow + wetRise ) * smoothstep( 0.955, 0.992, wetN.y ) * smoothstep( 0.0, 0.15, uWet.y ) * wetOpen;
   // Stone, tarmac, wood and earth drink the water and go dark; metal and glaze only shine.
   float wetPorous = clamp( ( roughnessFactor - 0.45 ) / 0.4, 0.0, 1.0 ) * ( 1.0 - metalnessFactor );
-  diffuseColor.rgb = mix( diffuseColor.rgb, pow( diffuseColor.rgb, vec3( 1.4 ) ), wetFilm * wetPorous ) * mix( 1.0, 0.92, wetFilm ) * mix( 1.0, 0.55, wetPool );
+  // A colour is not always a colour: tints laid on by vertex can leave a channel a hair under nothing, and a power of
+  // that is no number at all. One such pixel in the picture a level is lit by (gen3d/reflections.js) is spread over
+  // all of it when the picture is blurred, and every surface went black the first time it rained.
+  vec3 wetBase = max( diffuseColor.rgb, vec3( 0.0001 ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, pow( wetBase, vec3( 1.4 ) ), wetFilm * wetPorous ) * mix( 1.0, 0.92, wetFilm ) * mix( 1.0, 0.55, wetPool );
   roughnessFactor = mix( mix( roughnessFactor, min( roughnessFactor, mix( 0.42, 0.2, wetUp ) ), wetFilm ), 0.03, wetPool );
   shadeMirror = wetPool;
   vec2 wetRing = vec2( 0.0 ), wetOn = wetAt.xz * 5.5;
@@ -314,7 +332,8 @@ function wetNodes(material, holder) {
   const film = state.x, pool = state.y;
   material.colorNode = Fn(() => {
     const porous = clamp(base.roughness.sub(.45).div(.4), 0, 1).mul(base.metalness.oneMinus());
-    return vec4(mix(base.color.rgb, pow(base.color.rgb, vec3(1.4)), film.mul(porous)).mul(mix(1, .92, film)).mul(mix(1, .55, pool)), base.color.a);
+    // Never the power of a channel under nothing (see `wetBase` in the GLSL above).
+    return vec4(mix(base.color.rgb, pow(max(base.color.rgb, vec3(.0001)), vec3(1.4)), film.mul(porous)).mul(mix(1, .92, film)).mul(mix(1, .55, pool)), base.color.a);
   })();
   material.roughnessNode = mix(mix(base.roughness, min(base.roughness, mix(.42, .2, up)), film), .03, pool);
   // A puddle mirrors the room it lies in and is not shaded a second time (see `shadeMirror` in shade.js).
@@ -358,21 +377,6 @@ export function wetMaterial(material, holder) {
   pairHook(material, under);
   material.needsUpdate = true;
   return true;
-}
-
-/**
- * How much rain is on the lens, a moment later. `base` is what the weather
- * puts there in the open (0 to 1), `open` whether the sky is over the camera
- * (0 under a roof), `speed` how fast the camera moves in metres a second and
- * `up` how far it is tilted to the sky (-1 to 1). Standing still in the rain
- * the lens takes a good half of it; walked or looked up into, all of it.
- * Drops gather in a second and take several to run off under a roof.
- */
-export function lensRain(on, { base = 0, open = 1, speed = 0, up = 0 } = {}, dt = 0) {
-  const clamp = value => Math.min(1, Math.max(0, +value || 0));
-  const wanted = clamp(base) * clamp(open) * Math.min(1, .55 + .45 * clamp(speed / 6) + .25 * Math.max(0, Math.min(1, +up || 0)));
-  const now = clamp(on), step = Math.max(0, dt) * (wanted > now ? Math.max(wanted, .2) / 1.2 : .12);
-  return now + Math.sign(wanted - now) * Math.min(Math.abs(wanted - now), step);
 }
 
 /**

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
-import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater, findBoxVehicles, upgradeVehicles } from '../src/components/gen3d/sceneUpgrade.js';
+import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, soundSeas, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater, findBoxVehicles, upgradeVehicles } from '../src/components/gen3d/sceneUpgrade.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { treePlanter } from '../src/components/gen3d/vegetation.js';
-import { fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
+import { FALL_LAYERS, fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
 import { createWalkSurface } from '../src/components/gen3d/walkSurface.js';
 import { resolveMaterial } from '../src/components/gen3d/materialCatalogue.js';
 
@@ -876,9 +876,18 @@ test('an upright sheet named for a waterfall falls, and whitens the pool it fall
   assert.equal(upgradeWater(root), 3);
   const fall = root.getObjectByName('waterfall_fall');
   assert.ok(fall?.userData.isWaterfall && fall.visible && sheet.userData.retired === 'water');
-  assert.equal(fall.geometry, sheet.geometry, 'the sheet it was drawn as');
+  // One flat sheet is a painted wall, not falling water: it is given depth, within the rectangle it was drawn as.
+  assert.equal(new Set(fall.geometry.attributes.fallLayer.array).size, FALL_LAYERS, 'a sheet against the rock, and others thrown clear of it');
+  fall.geometry.computeBoundingBox(); sheet.geometry.computeBoundingBox();
+  assert.ok(fall.geometry.boundingBox.min.distanceTo(sheet.geometry.boundingBox.min) < 1e-6 && fall.geometry.boundingBox.max.distanceTo(sheet.geometry.boundingBox.max) < 1e-6, 'as wide and as high as it was drawn');
   assert.deepEqual([fall.position.toArray(), fall.quaternion.toArray()], [sheet.position.toArray(), sheet.quaternion.toArray()], 'where it was drawn');
   const u = fallUniforms(fall.material);
+  // It comes clear of the cliff, towards the lake, at the speed water leaves a lip: never back into the rock.
+  const thrown = new THREE.Vector3(u.uFallOut.value.x, u.uFallOut.value.y, u.uFallOut.value.z).transformDirection(fall.matrixWorld);
+  assert.ok(thrown.z > .99 && u.uFallOut.value.w > .5 && u.uFallOut.value.w <= 1.3, `thrown ${thrown.toArray().map(n => n.toFixed(2))} at ${u.uFallOut.value.w} m/s`);
+  // Its spray is a thing of the fall's own, and of no account to whoever measures, walks or mirrors the scene.
+  const spray = fall.children.find(child => child.userData.isWaterMist);
+  assert.ok(spray && spray.userData.cover && spray.userData.excludeFromBBox && spray.userData.probeHidden && !spray.castShadow);
   assert.ok(Math.abs(u.uFallSize.value.x - 8) < 1e-6 && Math.abs(u.uFallSize.value.y - 10) < 1e-6);
   assert.ok(u.uFallLip.value.distanceTo(new THREE.Vector3(0, 5, 0)) < 1e-6 && u.uFallDown.value.y < -.999, 'it falls from its top edge, down');
   assert.equal(surfaces(root).length, 2, 'the river and the lake are level water; the fall is not');
@@ -904,6 +913,7 @@ test('an upright sheet named for a waterfall falls, and whitens the pool it fall
   assert.deepEqual(findWaterSheets(others).map(entry => entry.node.name), ['cascade']);
   upgradeWater(others);
   assert.ok(!others.getObjectByName('cascade_fall').userData.pool, 'with no pool under it there is no white water to show');
+  assert.equal(fallUniforms(others.getObjectByName('cascade_fall').material).uFallOut.value.w, 0, 'and with nothing behind it to come clear of, it hangs where it was drawn');
   // A chute that slopes steeply is falling water too, down its own slope.
   const chute = new THREE.Group(); chute.userData.worldScale = true;
   const slide = mesh(new THREE.PlaneGeometry(5, 12), lakeBlue({ roughness: .2 }), 'rapids'); slide.rotation.x = -.35;
@@ -911,8 +921,37 @@ test('an upright sheet named for a waterfall falls, and whitens the pool it fall
   upgradeWater(chute);
   const steep = chute.getObjectByName('rapids_fall');
   assert.ok(steep?.userData.isWaterfall);
+  assert.equal(steep.geometry, slide.geometry, 'water that slides down a slope keeps the sheet it was drawn as: it is not thrown clear of it');
   const way = fallUniforms(steep.material).uFallDown.value.clone().transformDirection(steep.matrixWorld);
   assert.ok(way.y < -.9 && way.z > .3, 'down the slope it lies on');
+});
+
+test('a sea is sounded off its land once the land is there, and what floats in it is no shore', () => {
+  const root = new THREE.Group(); root.userData.worldScale = true;
+  // An island whose top stands a metre out of the sea, a boat moored well off it, and a jetty.
+  const island = mesh(new THREE.BoxGeometry(60, 6, 60), matte(0x4a7a3a), 'island', [0, -2, 0]);
+  const boat = mesh(new THREE.BoxGeometry(12, 3, 4), matte(0x8a5a2a), 'boat', [80, .5, 0]);
+  const jetty = mesh(new THREE.BoxGeometry(30, .4, 3), matte(0x8a6a4a), 'jetty', [45, .6, 20]);
+  const sea = laid(new THREE.PlaneGeometry(300, 300), lakeBlue({ roughness: .2 }), 'sea', 0);
+  root.add(island, boat, jetty, sea);
+  upgradeWater(root);
+  const water = root.getObjectByName('sea_surface'), u = waterUniforms(water.material);
+  assert.ok(u.uWaterFoam.value.y > 0 && u.uWaterBedBox.value.z === 0, 'a sea has surf, and none breaks before it knows its bed');
+  assert.equal(soundSeas(root), 1);
+  const box = u.uWaterBedBox.value, map = u.uWaterBedMap.value.image, cells = map.width;
+  const deep = (x, z) => map.data[(Math.min(cells - 1, Math.floor((z - box.y) * box.w * cells)) * cells + Math.min(cells - 1, Math.floor((x - box.x) * box.z * cells))) * 2] / 255;
+  // The map covers the island with room off it for the swell to gather, not the whole sea: the cells are spent near the shore.
+  assert.ok(1 / box.z < 150 && box.x < -30 && box.x + 1 / box.z > 30, `sounded over ${(1 / box.z).toFixed(0)} m around the island`);
+  assert.equal(deep(0, 0), 0, 'the island is land');
+  assert.ok(deep(45, 0) > .95, 'the open water off it is deep');
+  assert.ok(deep(45, 20) > .95, 'a jetty stands in the water: no wave breaks on its deck');
+  // A boat is too small to be a shore, and too far off to be in the map at all.
+  assert.ok(80 > box.x + 1 / box.z || deep(80, 0) > .95, 'and none breaks on a boat');
+  // A pond is not sounded, however much land it has round it.
+  const garden = new THREE.Group(); garden.userData.worldScale = true;
+  garden.add(mesh(new THREE.BoxGeometry(60, 2, 60), matte(0x4a7a3a), 'ground', [0, -1, 0]), laid(new THREE.PlaneGeometry(10, 10), lakeBlue({ roughness: .2 }), 'pond', .05));
+  upgradeWater(garden);
+  assert.equal(soundSeas(garden), 0);
 });
 
 test('ground a scene drew itself with MAT.surface is still the ground: it takes its photograph, and what grows on ground', async () => {

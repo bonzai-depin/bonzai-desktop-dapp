@@ -142,7 +142,7 @@ The scene composition itself is worth mirroring:
   particle pools.
 - `ThreeViewer.vue :: startRenderLoop` — per-frame particle updates
   (simple gravity + respawn).
-- `ThreeViewer.vue :: setScreenDroplets` — lens-droplet post-FX pass.
+- No drops on the lens: `setScreenDroplets` is kept as a name for stored scenes and draws nothing.
 - `ThreeViewer.vue :: setHeightFog` — Faraz's pseudo-height-fog chunk
   override, used by rainy/stormy presets.
 

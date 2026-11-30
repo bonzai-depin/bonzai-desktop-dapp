@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WATER_LAYER, WaterPass, carryToHorizon, fallUniforms, fallingWater, supposeBed, waterAbsorption, waterClarity, waterSheet, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
+import { BED_CELLS, FALL_LAYERS, WATER_LAYER, WaterPass, carryToHorizon, faceFall, fallSheet, fallUniforms, fallingWater, mistUniforms, soundWater, supposeBed, surfDepth, waterAbsorption, waterClarity, waterSheet, waterSurface, waterSwell, waterUniforms, waterWaves } from '../src/components/gen3d/water.js';
+import { sceneNeedsWebGL } from '../src/components/gen3d/gpu.js';
 
 const compiled = material => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
@@ -329,4 +330,109 @@ test('a geometry is still taken exactly as before, with nothing moved', () => {
   assert.equal(waterSheet(other, geometry).geometry, geometry);
   waterSheet(other, geometry).place(new THREE.Mesh(geometry));
   assert.equal(other.parent, world);
+});
+
+test('nothing in the water lies in a grid: no squares on a pond, and the same pattern on every graphics card', () => {
+  const shader = compiled(waterSurface(new THREE.PlaneGeometry(12, 12)).material).fragmentShader;
+  // A sine of a large number is a different number on each make of card, and bands far from the middle of a scene.
+  assert.doesNotMatch(shader, /fract\( sin\( dot\( p/, 'no hash is taken from a sine');
+  // Heights given at the corners of a grid make blotches that line up with it; tilts given there do not.
+  assert.match(shader, /vec2 ga = waterTilt\( i \)/, 'the noise slopes across its grid, not along it');
+  assert.match(shader, /waterTurn = vec2\( 0\.8 \* waterTurn\.x - 0\.6 \* waterTurn\.y, 0\.6 \* waterTurn\.x \+ 0\.8 \* waterTurn\.y \)/, 'each finer set of ripples is turned against the last');
+  // Foam is a net of bubbles that thins into rags, and from far off the tone it adds up to: never a field of flecks.
+  assert.match(shader, /float waterLace\( vec2 p, float t, float full, float fine \)/);
+  assert.match(shader, /mix\( walls \* rags, full \* sqrt\( full \), smoothstep\( [\d.]+, [\d.]+, fine \) \)/, 'smaller than a pixel, it is a tone and not sparks');
+});
+
+test('a wave breaks where it comes to land, and nowhere on the open water', () => {
+  const sea = waterSurface(new THREE.PlaneGeometry(200, 200)), shader = compiled(sea.material).fragmentShader;
+  // The sea used to whiten on its own crests, far from any shore. Now only the shore and the surf make foam.
+  assert.doesNotMatch(shader, /smoothstep\( uWaterFoam\.y, 1\.0, waterCrest \)/, 'no crest breaks out at sea');
+  assert.match(shader, /float waterWhite = max\( waterShore, waterSurf \), waterFoam = 0\.0;/, 'foam is the shore and the surf, and nothing else');
+  assert.match(shader, /waterBody \+= waterLit \* max\( waterCrest, 0\.0 \)/, 'a crest still glows');
+  // Surf needs a swell and room for it to gather: a sea has it, a pond, a marsh or a stream only laps at its banks.
+  assert.ok(water(sea).uWaterFoam.value.y > 1, 'a sea breaks in water about as deep as its swell is high');
+  assert.equal(water(waterSurface(new THREE.PlaneGeometry(12, 12))).uWaterFoam.value.y, 0, 'a pond does not');
+  assert.equal(water(waterSurface(new THREE.PlaneGeometry(200, 200), { waves: .05 })).uWaterFoam.value.y, 0, 'nor a calm marsh');
+  assert.equal(water(waterSurface(new THREE.PlaneGeometry(40, 400), { flow: [0, 1.5] })).uWaterFoam.value.y, 0, 'nor a river');
+  assert.equal(surfDepth({ surf: false }, { size: 200, wavelength: 16, strength: .55 }), 0);
+  assert.equal(surfDepth({ surf: .8 }, { size: 4, wavelength: 1, strength: .1 }), .8);
+  // Water without surf keeps no map of its bed, and reads none.
+  assert.equal(water(waterSurface(new THREE.PlaneGeometry(12, 12))).uWaterBedMap.value, null);
+  assert.match(shader, /if \( uWaterFoam\.y > 0\.0 && uWaterBedBox\.z > 0\.0 &&/, 'and until a sea is told its bed, nothing breaks on it');
+});
+
+test('a sea is told how deep it is off its shores, so its surf lies on the beach from wherever it is seen', () => {
+  const level = (width, depth) => new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
+  const sea = waterSurface(level(200, 200));
+  sea.position.y = 2; sea.updateMatrixWorld(true);
+  const u = water(sea), map = u.uWaterBedMap.value, surf = u.uWaterFoam.value.y;
+  assert.equal(map.image.width, BED_CELLS);
+  assert.deepEqual(u.uWaterBedBox.value.toArray(), [0, 0, 0, 0], 'not sounded yet');
+  // A beach that shelves at 1 in 10 from land (x < 0) into the sea; no ground at all far out.
+  const beach = (x, z) => (x > 60 ? undefined : 2 - x * .1);
+  assert.equal(soundWater(sea, { min: [-40, -50], size: [120, 100] }, beach), true);
+  assert.deepEqual(u.uWaterBedBox.value.toArray().map(n => +n.toFixed(5)), [-40, -50, +(1 / 120).toFixed(5), .01]);
+  const at = (x, z) => { const i = Math.floor((x + 40) / 120 * BED_CELLS), j = Math.floor((z + 50) / 100 * BED_CELLS), k = (j * BED_CELLS + i) * 2; return { deep: map.image.data[k] / 255 * 2 * surf, steep: map.image.data[k + 1] / 255 * 2 }; };
+  assert.equal(at(-20, 0).deep, 0, 'land is no depth at all');
+  assert.ok(Math.abs(at(10, 0).deep - 1) < .05, `a metre of water ten metres out, not ${at(10, 0).deep}`);
+  assert.ok(Math.abs(at(10, 30).deep - 1) < .05, 'all along the beach');
+  assert.ok(Math.abs(at(10, 0).steep - .1) < .02, `shelving at one in ten, not ${at(10, 0).steep}`);
+  assert.ok(at(70, 0).deep > surf * 1.9 && at(70, 0).steep < .05, 'and deep, level water where there is no ground: nothing breaks there');
+  // A shelf of sand supposed off the shore of a bare sheet counts as the eye sees it: where nothing real lies nearer the surface.
+  const bare = waterSurface(level(200, 200));
+  bare.updateMatrixWorld(true);
+  supposeBed(bare, { shelf: 20, shapes: [{ at: new THREE.Vector3(0, 0, 0), radius: 30 }] });
+  soundWater(bare, { min: [-100, -100], size: [200, 200] }, () => undefined);
+  const b = water(bare), read = (x, z) => b.uWaterBedMap.value.image.data[(Math.floor((z + 100) / 200 * BED_CELLS) * BED_CELLS + Math.floor((x + 100) / 200 * BED_CELLS)) * 2] / 255 * 2 * b.uWaterFoam.value.y;
+  assert.ok(read(0, 0) < .01 && read(33, 0) > .1 && read(33, 0) < read(36, 0) && read(90, 0) > b.uWaterFoam.value.y * 1.9, 'shallow off the island and deepening away from it');
+  // A lake drawn as a sheet on the lawn lies a hand above the grass from bank to bank. The grass is what it was laid on,
+  // not its bed: read as its bed, the whole lake is one shoal and foams all over. It has the basin supposed under it.
+  const lake = waterSurface(level(60, 60));
+  lake.position.y = .05; lake.updateMatrixWorld(true);
+  supposeBed(lake, { basin: 2.5 });
+  assert.equal(soundWater(lake, { min: [-40, -40], size: [80, 80] }, () => 0), true);
+  const l = water(lake), sound = (x, z) => l.uWaterBedMap.value.image.data[(Math.floor((z + 40) / 80 * BED_CELLS) * BED_CELLS + Math.floor((x + 40) / 80 * BED_CELLS)) * 2] / 255 * 2 * l.uWaterFoam.value.y;
+  assert.ok(sound(0, 0) > 1 && sound(20, -12) > 1, `metres deep out on the lake, not ${sound(0, 0).toFixed(2)}`);
+  assert.ok(sound(-28, 0) < sound(-20, 0), 'and shelving in from its bank');
+  // A pond has no surf and is not sounded.
+  assert.equal(soundWater(waterSurface(level(12, 12)), { min: [-6, -6], size: [12, 12] }, () => 0), false);
+});
+
+test('a fall has depth: sheets one behind another that curve clear of the rock, and spray where it lands', () => {
+  const lip = new THREE.Vector3(0, 6, 0), down = new THREE.Vector3(0, -12, 0), across = new THREE.Vector3(8, 0, 0);
+  const sheets = fallSheet({ lip, down, across });
+  assert.equal(new Set(sheets.attributes.fallLayer.array).size, FALL_LAYERS);
+  assert.deepEqual([sheets.boundingBox.min.toArray(), sheets.boundingBox.max.toArray()], [[-4, -6, 0], [4, 6, 0]], 'they lie in the rectangle the fall was drawn as');
+  assert.ok(sheets.attributes.position.count / FALL_LAYERS > 100, 'cut finely enough down their length to curve');
+  assert.equal(sheets.attributes.fallLayer.getX(sheets.index.getX(0)), 0, 'the sheet against the rock is drawn first, so what is in front lies over it');
+  const fall = fallingWater(sheets, { lip, down, across, width: 8, height: 12 });
+  const u = fallUniforms(fall.material);
+  assert.equal(u.uFallOut.value.w, 0, 'it hangs where it was drawn until it is told which side is the open one');
+  // Told the open side, it leaves the lip at a walking pace and its own sheets face that way.
+  fall.rotation.y = Math.PI / 2; fall.updateMatrixWorld(true);
+  assert.equal(faceFall(fall, new THREE.Vector3(1, 0, 0), 1.1), true);
+  const out = new THREE.Vector3(u.uFallOut.value.x, u.uFallOut.value.y, u.uFallOut.value.z);
+  assert.ok(out.clone().transformDirection(fall.matrixWorld).x > .999 && u.uFallOut.value.w === 1.1, 'the way out is kept in the fall\'s own coordinates');
+  assert.ok(new THREE.Vector3().fromBufferAttribute(sheets.attributes.normal, 0).dot(out) > .999, 'a normal that pointed into the rock would look its shadow up inside it');
+  const shader = compiled(fall.material);
+  assert.match(shader.vertexShader, /transformed \+= uFallOut\.xyz \* \( uFallOut\.w \* \( 0\.25 \+ 0\.75 \* fallLayer \) \* sqrt\( 2\.0 \* max\( vFallOn\.y, 0\.0 \) \* uFallSize\.z \/ 9\.81 \)/, 'thrown out as far as its speed carries it in the time it has fallen, the front the furthest');
+  assert.match(shader.fragmentShader, /float fallBorn = mix\( 1\.0, smoothstep\( [\d.]+, [\d.]+, fallMetres \), step\( 0\.01, fallFront \) \);/, 'what is thrown clear begins under the lip, as strands the water behind shows between');
+  assert.match(shader.fragmentShader, /roughnessFactor = fallRough;/);
+  assert.match(shader.fragmentShader, /normal = normalize\( normal - vFallSide \* fallLean \);/, 'each strand is round to the light');
+  // A sheet somebody modelled is theirs: its normals are not turned.
+  const drawn = new THREE.PlaneGeometry(8, 12), kept = fallingWater(drawn, { lip, down, across, width: 8, height: 12 });
+  faceFall(kept, new THREE.Vector3(0, 0, -1), 1);
+  assert.equal(drawn.attributes.normal.getZ(0), 1);
+  // Spray rises from the foot: part of the fall, lit by the place, and nothing to stand on, measure, mirror or pick.
+  const spray = fall.children.find(child => child.userData.isWaterMist), m = mistUniforms(spray.material);
+  assert.ok(spray && !spray.material.depthWrite && spray.material.transparent && spray.userData.cover && spray.userData.excludeFromBBox && spray.userData.probeHidden);
+  assert.deepEqual(m.uMistFoot.value.toArray(), [0, -6, 0], 'from where the water lands');
+  assert.equal(m.uFallOut, u.uFallOut, 'drifting the way the fall is thrown');
+  const hits = []; spray.raycast(new THREE.Raycaster(new THREE.Vector3(0, -6, 5), new THREE.Vector3(0, 0, -1)), hits);
+  assert.equal(hits.length, 0);
+  assert.equal(fallingWater(new THREE.PlaneGeometry(1, 1), { mist: false }).children.length, 0);
+  // Both renderers draw all of it.
+  const scene = new THREE.Scene(); scene.add(fall, waterSurface(new THREE.PlaneGeometry(200, 200)));
+  assert.deepEqual(sceneNeedsWebGL(scene), [], 'the fall, its spray and a sea with surf all have their nodes');
 });

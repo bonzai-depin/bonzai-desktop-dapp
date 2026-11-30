@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Pass } from 'postprocessing';
 import { hookOf, pairHook } from './gpu.js';
-import { fallNodes, lensNodes, surfaceNodes } from './waterNodes.js';
+import { fallNodes, lensNodes, mistNodes, surfaceNodes } from './waterNodes.js';
 
 // Water that is drawn after the rest of the frame, so it can look through
 // itself. The surface heaves with trochoidal waves and carries finer ripples
@@ -97,12 +97,25 @@ mvPosition = viewMatrix * waterWorld;
 gl_Position = projectionMatrix * mvPosition;`;
 
 const PATTERN = `
-float waterHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-// Value noise with its slope: x is the height, yz how it changes.
+// Neither has a sine in it: the same on every graphics card, and no bands far from the middle of the scene.
+float waterHash( vec2 p ) {
+  vec3 q = fract( p.xyx * 0.1031 );
+  q += dot( q, q.yzx + 33.33 );
+  return fract( ( q.x + q.y ) * q.z );
+}
+vec2 waterTilt( vec2 p ) {
+  vec3 q = fract( p.xyx * vec3( 0.1031, 0.1030, 0.0973 ) );
+  q += dot( q, q.yzx + 33.33 );
+  return fract( ( q.xx + q.yz ) * q.zy ) * 2.0 - 1.0;
+}
+// Noise with its slope: x is the height, 0 to 1 and a half on average, yz how it changes. Each corner of the grid gives a
+// tilt and not a height, so its hills and hollows lie across the grid instead of along it: no square shows in the water.
 vec3 waterNoise( vec2 p ) {
   vec2 i = floor( p ), f = fract( p ), u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 ), du = 30.0 * f * f * ( f * ( f - 2.0 ) + 1.0 );
-  float a = waterHash( i ), b = waterHash( i + vec2( 1.0, 0.0 ) ), c = waterHash( i + vec2( 0.0, 1.0 ) ), d = waterHash( i + vec2( 1.0, 1.0 ) );
-  return vec3( a + ( b - a ) * u.x + ( c - a ) * u.y + ( a - b - c + d ) * u.x * u.y, du * ( vec2( b - a, c - a ) + ( a - b - c + d ) * u.yx ) );
+  vec2 ga = waterTilt( i ), gb = waterTilt( i + vec2( 1.0, 0.0 ) ), gc = waterTilt( i + vec2( 0.0, 1.0 ) ), gd = waterTilt( i + vec2( 1.0, 1.0 ) );
+  float a = dot( ga, f ), b = dot( gb, f - vec2( 1.0, 0.0 ) ), c = dot( gc, f - vec2( 0.0, 1.0 ) ), d = dot( gd, f - vec2( 1.0, 1.0 ) ), k = a - b - c + d;
+  return vec3( clamp( 0.5 + 1.3 * ( a + ( b - a ) * u.x + ( c - a ) * u.y + k * u.x * u.y ), 0.0, 1.0 ),
+    1.3 * ( ga + ( gb - ga ) * u.x + ( gc - ga ) * u.y + ( ga - gb - gc + gd ) * u.x * u.y + du * ( vec2( b - a, c - a ) + k * u.yx ) ) );
 }
 // Distance between the nearest two points of a drifting scatter: small along the lines where light gathers.
 float waterCells( vec2 p, float t ) {
@@ -120,6 +133,19 @@ float waterCaustic( vec2 p, float t ) {
   float fine = 1.0 - smoothstep( 0.0, 0.3, waterCells( q, t * 0.9 ) ), broad = 1.0 - smoothstep( 0.0, 0.42, waterCells( q * 0.63 + 3.1, t * 0.7 + 2.0 ) );
   // Light gathers where two sets of ripples focus together, which breaks the net into drifting streaks of uneven strength.
   return ( fine * broad * 1.5 + fine * fine * 0.22 + broad * broad * 0.3 ) * ( 0.5 + waterNoise( p * 0.23 + t * 0.05 ).x );
+}
+// Foam is a raft of bubbles: white along the walls between them, all white where it is thick (\`full\` near 1), and
+// opening into a net and then into scattered rags as it thins. It is never a stain of one tone.
+// \`fine\` is how much of a bubble one pixel covers: past a bubble to the pixel the net is given as the white it adds up to,
+// so foam seen from far off is a pale band and not a crawl of sparks.
+float waterLace( vec2 p, float t, float full, float fine ) {
+  vec3 swirl = waterNoise( p * 0.31 + t * vec2( 0.04, - 0.03 ) );
+  // Large bubbles with small ones between them.
+  vec2 q = p + swirl.yz * 0.9;
+  float net = min( waterCells( q, t * 0.5 ), waterCells( q * 2.7 + 4.1, t * 0.8 + 1.7 ) * 0.55 + 0.02 );
+  float walls = max( 1.0 - smoothstep( 0.02 + 0.16 * full * full, 0.08 + 0.5 * full, net ), smoothstep( 0.7, 1.0, full ) );
+  float rags = smoothstep( 0.55 - 0.7 * full, 0.75 - 0.5 * full, swirl.x * 0.6 + waterNoise( p * 1.3 - t * 0.07 ).x * 0.4 );
+  return mix( walls * rags, full * sqrt( full ), smoothstep( 0.5, 1.6, fine ) );
 }`;
 
 const FRAGMENT = `
@@ -134,13 +160,15 @@ uniform vec3 uWaterTint;
 uniform float uWaterSky;
 uniform vec3 uWaterGlow;
 uniform vec4 uWaterLook; // ripples per metre, ripple slope, refraction, caustics
-uniform vec4 uWaterFoam; // shore width, crest start, amount, grain per metre
+uniform vec4 uWaterFoam; // shore width, how deep the swell starts to break (0: it never does), amount, grain per metre
 uniform float uWaterCells;
 uniform vec4 uWaterBed;         // a bed that is supposed: its colour, and its scale in metres (above 0 a shelf falling away from land, below 0 a basin under the sheet)
 uniform vec4 uWaterShapes[ 4 ]; // what the bed is measured from: centre on the sheet, then a radius, or two half sides
 uniform vec4 uWaterTurns[ 4 ];  // the direction of the first side, and 1 when the shape is in use
 uniform vec4 uWaterChurn[ 4 ];  // where water falls into the sheet: the spot on it, how far the white spreads, and how white
 uniform vec4 uWaterChurnLine[ 4 ];  // the line it lands along: its direction on the sheet and half its length
+uniform sampler2D uWaterBedMap; // the bed of a water with surf, seen from above: how deep (red, to twice the depth it breaks at) and how steep (green, to a rise of 2 in 1)
+uniform vec4 uWaterBedBox;      // where that map lies in the world (x, z), and 1 over its size; all 0 until the bed is sounded
 uniform vec4 uWaterFlow;        // a stream: its velocity over the ground (x, z), how white it runs (0 to 1), and 1 when the sheet lies on a slope
 varying float vWaterStill;
 varying vec2 vWaterOn;
@@ -191,11 +219,15 @@ const NORMAL = `
   // A stream carries its ripples with it.
   vec2 waterP = ( vWaterAt.xz - uWaterFlow.xy * uWaterTime ) * uWaterLook.x, waterSlope = vec2( 0.0 );
   float waterPixel = length( fwidth( vWaterAt.xz ) ) * uWaterLook.x, waterKept = 0.0, waterScale = 1.0;
+  // Each finer set of ripples is turned against the last (by the angle of a 3-4-5 triangle), so no two run the same way.
+  vec2 waterTurn = vec2( 1.0, 0.0 );
   for ( int i = 0; i < 4; i ++ ) {
     float keep = 1.0 - smoothstep( 0.2, 0.6, waterPixel * waterScale );
     vec2 drift = vec2( cos( float( i ) * 2.4 + 0.5 ), sin( float( i ) * 2.4 + 0.5 ) ) * uWaterTime * ( 0.35 + 0.2 * float( i ) );
-    waterSlope += waterNoise( waterP * waterScale + drift + float( i ) * 19.7 ).yz * keep;
+    vec2 lean = waterNoise( vec2( waterTurn.x * waterP.x - waterTurn.y * waterP.y, waterTurn.y * waterP.x + waterTurn.x * waterP.y ) * waterScale + drift + float( i ) * 19.7 ).yz;
+    waterSlope += vec2( waterTurn.x * lean.x + waterTurn.y * lean.y, waterTurn.x * lean.y - waterTurn.y * lean.x ) * keep;
     waterKept += keep; waterScale *= 2.03;
+    waterTurn = vec2( 0.8 * waterTurn.x - 0.6 * waterTurn.y, 0.6 * waterTurn.x + 0.8 * waterTurn.y );
   }
   waterUp = normalize( waterUp - vec3( waterSlope.x, 0.0, waterSlope.y ) * uWaterLook.y + waterLie - vec3( 0.0, 1.0, 0.0 ) );
   // The back of a wave seen at a glance would mirror what is under the horizon, which is the ground of the sky's picture and
@@ -220,7 +252,7 @@ if ( uWaterLive > 0.5 ) {
   // The scene dims its sky light to balance shade; a mirror shows the sky as it is.
   vec3 waterShine = reflectedLight.directSpecular + reflectedLight.indirectSpecular * uWaterSky;
   vec3 waterBody = waterLit;
-  float waterShore = 0.0;
+  float waterShore = 0.0, waterSurf = 0.0, waterFace = 0.0;
   {
     vec2 waterUv = gl_FragCoord.xy * uWaterTexel;
     float waterSelf = vViewPosition.z, waterRaw = texture2D( uWaterDepth, waterUv ).x, waterScene = waterViewDepth( waterRaw );
@@ -255,11 +287,34 @@ if ( uWaterLive > 0.5 ) {
     waterBehind *= 1.0 + waterCaustic( waterFloor * uWaterCells, uWaterTime ) * uWaterLook.w * waterLaid * exp( - waterDeep * 0.3 ) * smoothstep( 0.0, 0.1, waterDeep );
     waterBody = waterTop ? waterBehind * waterThrough + waterLit * ( 1.0 - waterThrough ) : waterBehind;
     waterShore = ( 1.0 - smoothstep( 0.0, uWaterFoam.x * ( 0.75 + 0.25 * sin( uWaterTime * 1.3 + ( vWaterAt.x + vWaterAt.z ) * uWaterFoam.w * 0.4 ) ), waterDeep ) ) * ( 1.0 - vWaterStill );
+    // A swell breaks where the ground shoals under it, and nowhere else: lines of foam that follow the shore in, one
+    // behind another, each white at its front and trailing off behind, and washing up the land when it gets there.
+    // Open water does not break, nor water over a level bed, nor a wave that meets a wall. How deep the water is
+    // under a spot, and how steeply its bed shelves there, is read from a map of the bed made once from above (soundWater):
+    // what the eye sees through the surface lies further off than the spot it is seen through, the more so the flatter
+    // the look, and would put the surf of a beach looked along in the wrong place or nowhere.
+    vec2 waterOnMap = ( vWaterAt.xz * uWaterUnit - uWaterBedBox.xy ) * uWaterBedBox.zw;
+    if ( uWaterFoam.y > 0.0 && uWaterBedBox.z > 0.0 && waterOnMap.x >= 0.0 && waterOnMap.y >= 0.0 && waterOnMap.x <= 1.0 && waterOnMap.y <= 1.0 ) {
+      vec2 waterSounded = texture2D( uWaterBedMap, waterOnMap ).rg;
+      float waterSound = waterSounded.r * 2.0 * uWaterFoam.y, waterShoal = waterSounded.g * 2.0;
+      float waterBreaks = smoothstep( 0.012, 0.05, waterShoal ) * ( 1.0 - smoothstep( 0.7, 1.4, waterShoal ) ) * ( 1.0 - vWaterStill );
+      float waterIn = waterSound / uWaterFoam.y, waterNear = 1.0 - smoothstep( 0.5, 1.0, waterIn );
+      // One comes in for every two of the swell, sooner here and later there along the beach.
+      float waterBeat = uWaterTime * 0.5 * sqrt( 1.5613 / uWaterWaves[ 0 ].w ) + waterNoise( vWaterAt.xz * uWaterFoam.w * 0.045 + uWaterTime * 0.013 ).x * 1.6;
+      // Its front is ragged: no wave breaks along a ruled line.
+      float waterRoll = fract( waterIn * 2.2 + waterBeat + ( waterNoise( vWaterAt.xz * uWaterFoam.w * 0.5 + uWaterTime * 0.05 ).x - 0.5 ) * 0.16 );
+      // Behind its front the broken water thins out; what is left of the last one still lies on the shallows when the next comes.
+      waterSurf = max( 1.0 - smoothstep( 0.0, 0.6, waterRoll ), 0.22 * waterNear ) * waterNear * waterBreaks;
+      // The face of the wave, ahead of its foam, is steep and darker for it.
+      waterFace = smoothstep( 0.86, 1.0, waterRoll ) * waterNear * waterBreaks;
+      float waterWash = pow( 1.0 - fract( waterBeat ), 3.0 );
+      waterShore = max( waterShore, ( 1.0 - smoothstep( 0.0, uWaterFoam.x * ( 0.6 + 1.2 * waterWash ), waterSound ) ) * ( 0.45 + 0.55 * waterWash ) * ( 1.0 - vWaterStill ) );
+    }
   }
   // Light scattered back out of a crest makes it glow against the trough.
   waterBody += waterLit * max( waterCrest, 0.0 ) * 1.2;
+  waterBody *= 1.0 - 0.3 * waterFace;
   vec2 waterRun = vWaterAt.xz - uWaterFlow.xy * uWaterTime;
-  float waterGrain = waterNoise( waterRun * uWaterFoam.w + uWaterTime * vec2( 0.11, 0.07 ) ).x * 0.6 + waterNoise( waterRun * uWaterFoam.w * 2.7 - uWaterTime * vec2( 0.09, 0.13 ) ).x * 0.4;
   // Under a waterfall the water is white with air: all foam at the foot, breaking into lace as it spreads, in rings that run outwards.
   for ( int i = 0; i < 4; i ++ ) {
     vec4 waterFell = uWaterChurn[ i ];
@@ -271,23 +326,112 @@ if ( uWaterLive > 0.5 ) {
     float waterOut = length( waterFrom ) / waterFell.z;
     waterShore = max( waterShore, waterFell.w * ( 1.0 - smoothstep( 0.3, 1.0, waterOut ) ) * ( 0.86 + 0.14 * sin( waterOut * 19.0 - uWaterTime * 3.2 ) ) );
   }
-  // Lace, not paint: foam is solid only at the very edge and breaks into flecks away from it.
-  float waterFoam = saturate( ( smoothstep( 0.72 - 0.5 * waterShore, 0.9 - 0.42 * waterShore, waterGrain ) * sqrt( waterShore )
-    // Whitecaps come in drifts across the sea, not on every crest of a regular swell.
-    + smoothstep( uWaterFoam.y, 1.0, waterCrest ) * smoothstep( 0.45, 0.75, waterGrain ) * smoothstep( 0.35, 0.7, waterNoise( vWaterAt.xz * uWaterFoam.w * 0.013 + uWaterTime * 0.01 + 7.3 ).x ) ) * uWaterFoam.z );
+  // Lace, not paint: foam is solid only where it is thickest and opens into a net of bubbles away from there. There is
+  // none on open water: a crest out at sea glows, and breaks only where it comes to land.
+  float waterWhite = max( waterShore, waterSurf ), waterFoam = 0.0;
+  float waterFine = length( fwidth( vWaterAt.xz ) ) * uWaterFoam.w;
+  if ( waterWhite > 0.002 ) waterFoam = saturate( waterLace( waterRun * uWaterFoam.w, uWaterTime, waterWhite, waterFine ) * sqrt( waterWhite ) * mix( uWaterFoam.z, 1.0, waterSurf ) );
   if ( uWaterFlow.z > 0.0 ) {
     // White water: air drawn into a fast stream runs down it in streaks, long the way it flows and narrow across.
     vec2 waterWay = normalize( uWaterFlow.xy ), waterLane = vec2( dot( waterRun, waterWay ), dot( vWaterAt.xz, vec2( - waterWay.y, waterWay.x ) ) ) * uWaterFoam.w;
     float waterStreak = waterNoise( waterLane * vec2( 0.12, 0.9 ) ).x * 0.6 + waterNoise( waterLane * vec2( 0.31, 2.3 ) + 9.1 ).x * 0.4;
     waterFoam = saturate( waterFoam + smoothstep( 0.66 - 0.3 * uWaterFlow.z, 0.86 - 0.12 * uWaterFlow.z, waterStreak ) * uWaterFlow.z * uWaterFoam.z * ( 1.0 - vWaterStill ) );
   }
-  if ( waterTop ) outgoingLight = mix( waterBody * ( 1.0 - waterMirror ), waterLight * 0.85, waterFoam ) + waterShine * ( 1.0 - waterFoam * 0.8 );
+  if ( waterTop ) outgoingLight = mix( waterBody * ( 1.0 - waterMirror ), waterLight * 0.92, waterFoam ) + waterShine * ( 1.0 - waterFoam * 0.8 );
   // From below, the sky is seen through a bright window overhead; beyond it the surface mirrors the deep.
   else {
     vec3 waterVeil = exp( - uWaterAbsorb * length( vViewPosition ) / uWaterUnit );
     outgoingLight = mix( uWaterGlow * 0.5, waterBody, smoothstep( 0.55, 0.75, waterFacing ) ) * waterVeil + uWaterGlow * ( 1.0 - waterVeil );
   }
 }`;
+
+/**
+ * How deep the water is where its swell starts to break, in the water's own
+ * metres; 0 for water that never does. Surf needs a swell and room for it to
+ * gather: a sea has it, where a pond, a canal, a marsh or a stream only laps
+ * at its banks. `surf` says otherwise: a depth, or false for none.
+ */
+export function surfDepth(options = {}, { size = 0, wavelength = 1, strength = 0 } = {}) {
+  if (options.surf === false || options.flow) return 0;
+  if (typeof options.surf === 'number') return Math.max(0, options.surf);
+  return options.surf === true || (size >= 30 && strength >= .3) ? wavelength * .09 : 0;
+}
+
+/** How many cells a side the map of a bed has. */
+export const BED_CELLS = 256;
+
+const bedMap = () => {
+  const map = new THREE.DataTexture(new Uint8Array(BED_CELLS * BED_CELLS * 2).fill(255), BED_CELLS, BED_CELLS, THREE.RGFormat, THREE.UnsignedByteType);
+  map.magFilter = map.minFilter = THREE.LinearFilter; map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping; map.generateMipmaps = false; map.colorSpace = THREE.NoColorSpace;
+  map.needsUpdate = true;
+  return map;
+};
+
+/**
+ * Sounds the bed of a water that has surf, so its swell breaks where the
+ * ground really shoals, seen from anywhere. `heightAt(x, z)` gives the height
+ * of the land at a place in the world, or nothing where there is none, and
+ * `box` ({ min: [x, z], size: [x, z] }) the stretch of the world to sound:
+ * the water's shores, with room off them for the swell to gather. The map
+ * keeps, for each cell, how far the bed lies under the still surface, up to
+ * twice the depth the swell starts to break at, and how steeply it shelves.
+ * Land above the water is depth 0, and a bed that is supposed (supposeBed)
+ * counts where nothing real lies nearer the surface, as it does to the eye.
+ * Call it again when the land has changed. Returns false for a water that
+ * has no surf, which keeps no map.
+ */
+export function soundWater(water, box, heightAt) {
+  const uniforms = waterUniforms(water?.material), map = uniforms?.uWaterBedMap?.value;
+  if (!map || !(uniforms.uWaterFoam.value.y > 0) || !(box?.size?.[0] > 0) || !(box.size[1] > 0) || typeof heightAt !== 'function') return false;
+  water.updateWorldMatrix(true, false);
+  if (!water.geometry.boundingBox) water.geometry.computeBoundingBox();
+  const n = map.image.width, data = map.image.data, unit = Math.max(1e-6, water.matrixWorld.getMaxScaleOnAxis());
+  const level = new THREE.Box3().copy(water.geometry.boundingBox).applyMatrix4(water.matrixWorld).max.y, reach = uniforms.uWaterFoam.value.y * 2 * unit;
+  // A shelf of sand supposed off the shores, as the surface draws it: `SURFACE`, to the same numbers.
+  const bed = uniforms.uWaterBed.value.w, shapes = uniforms.uWaterShapes.value, turns = uniforms.uWaterTurns.value;
+  const into = new THREE.Matrix4().copy(water.matrixWorld).invert(), across = uniforms.uWaterAcross.value, along = uniforms.uWaterAlong.value, spot = new THREE.Vector3();
+  const awayAt = (x, z) => {
+    spot.set(x, level, z).applyMatrix4(into);
+    const onX = spot.dot(across), onY = spot.dot(along);
+    let away = 1e5;
+    for (let k = 0; k < 4; k++) {
+      const shape = shapes[k], turn = turns[k];
+      if (turn.z < .5) continue;
+      const px = onX - shape.x, py = onY - shape.y, qx = Math.abs(px * turn.x + py * turn.y) - shape.z, qy = Math.abs(py * turn.x - px * turn.y) - shape.w;
+      away = Math.min(away, shape.w > 0 ? Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) : Math.hypot(px, py) - shape.z);
+    }
+    return away;
+  };
+  const shelfAt = (x, z) => { const out = Math.max(0, awayAt(x, z)) / bed; return bed * (.1 * out + .24 * out * out) * unit; };
+  // A sheet laid on the ground has the basin that was supposed under it: the lawn a hand under its surface is what it
+  // was laid on, not its bed, and a lake is not one shoal from bank to bank.
+  const dugAt = (x, z) => { const away = awayAt(x, z); return (away > 9e4 ? -bed : -bed * (1 - Math.exp(1.2 * Math.min(0, away) / -bed))) * unit; };
+  let deep = new Float32Array(n * n), next = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = box.min[0] + (i + .5) / n * box.size[0], z = box.min[1] + (j + .5) / n * box.size[1], high = heightAt(x, z);
+    const real = Number.isFinite(high) ? Math.min(reach, Math.max(0, level - high)) : reach;
+    deep[j * n + i] = bed > 0 ? Math.min(real, shelfAt(x, z)) : bed < 0 && real > 0 ? Math.min(reach, Math.max(real, dugAt(x, z))) : real;
+  }
+  // A bed laid in triangles and read in cells comes out in steps: it is evened out, twice, so the surf runs in lines and not in stairs.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      let sum = 0, count = 0;
+      for (let b = Math.max(0, j - 1); b <= Math.min(n - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(n - 1, i + 1); a++) { sum += deep[b * n + a]; count++; }
+      next[j * n + i] = sum / count;
+    }
+    [deep, next] = [next, deep];
+  }
+  const dx = box.size[0] / n, dz = box.size[1] / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const at = j * n + i, l = deep[j * n + Math.max(0, i - 1)], r = deep[j * n + Math.min(n - 1, i + 1)], d = deep[Math.max(0, j - 1) * n + i], u = deep[Math.min(n - 1, j + 1) * n + i];
+    const steep = Math.hypot((r - l) / (dx * (i > 0 && i < n - 1 ? 2 : 1)), (u - d) / (dz * (j > 0 && j < n - 1 ? 2 : 1)));
+    data[at * 2] = Math.round(255 * deep[at] / reach);
+    data[at * 2 + 1] = Math.round(255 * Math.min(1, steep / 2));
+  }
+  map.needsUpdate = true;
+  uniforms.uWaterBedBox.value.set(box.min[0], box.min[1], 1 / box.size[0], 1 / box.size[1]);
+  return true;
+}
 
 /**
  * How far apart the vertices of a sheet `size` metres across have to be for
@@ -403,6 +547,7 @@ export function waterSurface(geometry, options = {}) {
     if (flat) geometry.rotateX(-Math.PI / 2);
     cell = Math.max(plane.width / cut(plane.width), plane.height / cut(plane.height));
   }
+  const surf = surfDepth(options, { size, wavelength, strength });
   const uniforms = {
     uWaterTime: { value: 0 },
     uWaterUnit: { value: 1 },
@@ -420,7 +565,10 @@ export function waterSurface(geometry, options = {}) {
     uWaterSky: { value: 1 },
     uWaterGlow: { value: new THREE.Color(0, 0, 0) },
     uWaterLook: { value: new THREE.Vector4(1 / (wavelength * 0.09), 0.1 * (options.ripples ?? 1), 0.07 * (options.refraction ?? 1), options.caustics ?? 0.8) },
-    uWaterFoam: { value: new THREE.Vector4(options.shore ?? wavelength * 0.03, 0.55, options.foam ?? 0.7, 1 / (wavelength * 0.05)) },
+    uWaterFoam: { value: new THREE.Vector4(options.shore ?? wavelength * 0.03, surf, options.foam ?? 0.7, 1 / (wavelength * 0.05)) },
+    // Only a water with surf keeps a map of its bed. It is blank, and nothing breaks, until the land is there to sound (soundWater).
+    uWaterBedMap: { value: surf > 0 ? bedMap() : null },
+    uWaterBedBox: { value: new THREE.Vector4(0, 0, 0, 0) },
     uWaterCells: { value: 1 / (wavelength * 0.13) },
     uWaterBed: { value: new THREE.Vector4(0, 0, 0, 0) },
     uWaterShapes: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
@@ -463,40 +611,219 @@ const FALL_VERTEX = `
 uniform vec3 uFallLip;
 uniform vec3 uFallDown;
 uniform vec3 uFallAcross;
-varying vec2 vFallOn;   // across from the middle, and down from the lip, in the sheet's own metres`;
+uniform vec4 uFallOut;   // the way it is thrown clear of the rock, in the sheet's own coordinates, and how fast it leaves the lip (metres a second)
+uniform vec4 uFallSize;
+// 0 for the water against the rock, up to 1 for what falls furthest out. Absent, it reads 0.
+attribute float fallLayer;
+varying vec2 vFallOn;    // across from the middle, and down from the lip, in the sheet's own metres
+varying float vFallLayer;
+varying vec3 vFallSide;  // the way across the sheet, as the eye sees it`;
+
+// Where a vertex of the sheet is drawn: thrown clear of the rock, further the further down.
+const FALL_THROWN = `
+vFallOn = vec2( dot( transformed - uFallLip, uFallAcross ), dot( transformed - uFallLip, uFallDown ) );
+vFallLayer = fallLayer;
+vFallSide = normalize( ( modelViewMatrix * vec4( uFallAcross, 0.0 ) ).xyz );
+// Water leaves the lip at the speed it came to it and from there only falls, so it lands further out the further it
+// drops, and what is in front the furthest: a fall has depth, and stands clear of the rock behind it.
+transformed += uFallOut.xyz * ( uFallOut.w * ( 0.25 + 0.75 * fallLayer ) * sqrt( 2.0 * max( vFallOn.y, 0.0 ) * uFallSize.z / 9.81 ) / uFallSize.z );`;
 
 const FALL_FRAGMENT = `
 uniform float uFallTime;
 uniform vec4 uFallSize;  // width, height, metres of the world to one of the sheet, how white the foot is
 uniform vec3 uFallTint;
 varying vec2 vFallOn;
-float fallHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-float fallNoise( vec2 p ) {
-  vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f );
-  return mix( mix( fallHash( i ), fallHash( i + vec2( 1.0, 0.0 ) ), u.x ), mix( fallHash( i + vec2( 0.0, 1.0 ) ), fallHash( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );
-}`;
+varying float vFallLayer;
+varying vec3 vFallSide;
+float fallRough = 0.3, fallLean = 0.0;
+${PATTERN}`;
 
 const FALL_SURFACE = `
 {
   float fallUnit = uFallSize.z, fallWide = max( uFallSize.x, 1e-4 ), fallHigh = max( uFallSize.y, 1e-4 );
-  float fallT = clamp( vFallOn.y / fallHigh, 0.0, 1.0 ), fallX = vFallOn.x / fallWide;
+  float fallT = clamp( vFallOn.y / fallHigh, 0.0, 1.0 ), fallX = vFallOn.x / fallWide, fallFront = clamp( vFallLayer, 0.0, 1.0 );
   // Water that is this far below the lip left it a while ago: sqrt( 2 s / g ). What is seen at a height is what
   // went over the lip that long before, so the pattern stretches and quickens as it comes down, as falling water does.
   float fallMetres = max( vFallOn.y, 0.0 ) * fallUnit, fallSince = sqrt( 2.0 * ( fallMetres + 0.05 ) / 9.81 ), fallLeft = uFallTime - fallSince;
-  float fallGrain = vFallOn.x * fallUnit;
-  float fallStrand = fallNoise( vec2( fallGrain * 2.3, fallLeft * 2.6 ) ) * 0.5 + fallNoise( vec2( fallGrain * 6.1 + 3.7, fallLeft * 5.3 ) ) * 0.3 + fallNoise( vec2( fallGrain * 15.0 + 8.1, fallLeft * 9.0 ) ) * 0.2;
+  // Each sheet of it has strands of its own, and what is clear of the rock falls a little faster.
+  float fallLane = vFallOn.x * fallUnit * ( 1.0 + 0.35 * fallFront ) + fallFront * 31.7, fallGone = fallLeft * ( 1.0 + 0.12 * fallFront );
+  vec3 fallCoarse = waterNoise( vec2( fallLane * 1.3, fallGone * 2.2 ) ), fallFine = waterNoise( vec2( fallLane * 3.9 + 3.7, fallGone * 4.9 ) ), fallHair = waterNoise( vec2( fallLane * 11.0 + 8.1, fallGone * 9.5 ) );
+  float fallStrand = fallCoarse.x * 0.5 + fallFine.x * 0.32 + fallHair.x * 0.18;
   // Clear and smooth where it goes over, broken and white once it has fallen a stride, and all spray at the foot.
-  float fallBroken = smoothstep( 0.0, 1.2, fallMetres ), fallFoot = smoothstep( 0.8, 1.0, fallT ) * uFallSize.w;
-  float fallWhite = saturate( mix( 0.12, 0.35 + 0.65 * smoothstep( 0.3, 0.7, fallStrand ), fallBroken ) + fallFoot );
+  float fallBroken = smoothstep( 0.0, 1.4, fallMetres ), fallFoot = smoothstep( 0.82, 1.0, fallT ) * uFallSize.w;
+  // Broken water does not come down as combed threads: it tears into bursts that chase each other down.
+  float fallBurst = waterNoise( vec2( fallLane * 0.9 + 2.3, fallGone * 13.0 ) ).x * 0.6 + waterNoise( vec2( fallLane * 2.7, fallGone * 27.0 + 4.0 ) ).x * 0.4;
+  // And more comes over the lip at one moment than at the next: it comes down in surges.
+  float fallThick = mix( fallStrand, fallStrand * 0.55 + fallBurst * 0.45, fallBroken ) * 0.74 + waterNoise( vec2( fallLane * 0.3, fallGone * 0.8 ) + 5.3 ).x * 0.26;
+  // What is against the rock is a whole sheet that tears lower down. What is thrown clear begins a little under the lip,
+  // as strands, and thins to spray: between them the water behind shows, which is what gives a fall its depth.
+  float fallNeed = mix( 0.3, 0.56, fallFront ) * fallBroken - 0.2 * ( 1.0 - fallBroken );
+  float fallBorn = mix( 1.0, smoothstep( 0.25, 1.5, fallMetres ), step( 0.01, fallFront ) );
+  float fallCover = smoothstep( fallNeed - 0.1, fallNeed + 0.1, fallThick ) * fallBorn;
   // It thins to strands towards its sides, and frays more the further it has fallen.
-  float fallEdge = 1.0 - smoothstep( 0.36 - 0.12 * fallBroken, 0.5, abs( fallX ) + ( fallStrand - 0.5 ) * 0.22 * fallBroken );
-  float fallBody = mix( 0.82, 0.5 + 0.5 * smoothstep( 0.25, 0.6, fallStrand ), fallBroken * 0.8 );
-  diffuseColor.rgb = mix( uFallTint, vec3( 0.93, 0.96, 0.98 ), fallWhite );
-  diffuseColor.a = saturate( fallBody * fallEdge + fallFoot * fallEdge * 0.6 );
+  float fallEdge = 1.0 - smoothstep( 0.36 - 0.12 * fallBroken, 0.5, abs( fallX ) * ( 1.0 + 0.2 * fallFront ) + ( fallThick - 0.5 ) * 0.24 * fallBroken );
+  // At its foot it goes into the spray it raises, and ends in no line.
+  float fallLands = 1.0 - smoothstep( 0.94, 1.0, fallT + ( fallThick - 0.5 ) * 0.08 );
+  float fallWhite = saturate( mix( 0.1, 0.4 + 0.6 * smoothstep( 0.3, 0.72, fallThick ), fallBroken ) + fallFoot );
+  // Thin water lets the shade behind it through, and water behind water stands in its shade.
+  vec3 fallAir = mix( vec3( 0.66, 0.78, 0.86 ), vec3( 0.95, 0.97, 0.98 ), smoothstep( 0.3, 0.75, fallThick ) ) * mix( 0.82, 1.0, fallFront );
+  diffuseColor.rgb = mix( uFallTint, fallAir, fallWhite );
+  diffuseColor.a = saturate( max( fallCover, fallFoot * 0.7 ) * fallEdge * fallLands );
+  // Glass where it is whole, and matt where it is full of air. Each strand is round: it takes the light on one side.
+  fallRough = mix( 0.1, 0.62, fallWhite );
+  fallLean = ( fallCoarse.y * 0.65 + fallFine.y * 1.25 + fallHair.y * 1.98 ) * 0.1 * fallBroken;
 }`;
 
 /** The live values of a falling-water material, or undefined for any other. */
 export const fallUniforms = material => material?.fallUniforms;
+
+/** How many sheets a fall with depth is drawn as: one against the rock, the others thrown clear of it. */
+export const FALL_LAYERS = 3;
+
+/**
+ * The sheets of a fall that has depth, for a waterfall drawn as one flat
+ * rectangle: `layers` of them lying in that rectangle, cut finely down their
+ * length so each can curve away from the rock as it falls. `lip` is the
+ * middle of the top edge, `down` and `across` the rectangle's two sides as
+ * vectors of its height and width, all in the coordinates the fall is drawn
+ * in. Each vertex says which sheet it is of (`fallLayer`, 0 to 1), and the
+ * sheet against the rock is drawn first.
+ */
+export function fallSheet({ lip, down, across, layers = FALL_LAYERS, rows = 28, columns = 4 } = {}) {
+  const count = Math.max(1, Math.round(layers)), positions = [], normals = [], uvs = [], layer = [], index = [];
+  const facing = new THREE.Vector3().crossVectors(across, down).normalize(), at = new THREE.Vector3();
+  for (let l = 0; l < count; l++) {
+    const first = positions.length / 3;
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= columns; c++) {
+      at.copy(lip).addScaledVector(across, c / columns - .5).addScaledVector(down, r / rows);
+      positions.push(at.x, at.y, at.z); normals.push(facing.x, facing.y, facing.z); uvs.push(c / columns, 1 - r / rows); layer.push(count > 1 ? l / (count - 1) : 0);
+    }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+      const a = first + r * (columns + 1) + c, b = a + 1, d = a + columns + 1, e = d + 1;
+      index.push(a, d, b, b, d, e);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('fallLayer', new THREE.Float32BufferAttribute(layer, 1));
+  geometry.setIndex(index);
+  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const MIST_VERTEX = `
+uniform float uMistTime;
+uniform vec3 uMistFoot;    // the middle of the line the water lands on, in the fall's own coordinates
+uniform vec3 uMistAcross;  // along that line
+uniform vec3 uMistUp;
+uniform float uMistFell;   // how far the water fell to get here, in the fall's own metres
+uniform vec4 uFallOut;     // away from the rock, and how fast the water left the lip
+uniform vec4 uMistSize;    // how wide the fall is, how high its spray rises, how large a cloud of it is, and metres of the world to one of the fall
+attribute vec4 mist;       // where along the foot, when in its life, how large, and how it differs from the next
+varying vec2 vMistAt;
+varying float vMistFade;`;
+
+// A cloud of spray: born at the foot, it rises fast and slows, drifts out from the rock, swells and thins.
+const MIST_PLACE = `
+float mistAge = fract( uMistTime * ( 0.11 + 0.07 * mist.w ) + mist.y ), mistRisen = 1.0 - ( 1.0 - mistAge ) * ( 1.0 - mistAge );
+vec3 transformed = uMistFoot + uMistAcross * ( mist.x - 0.5 ) * uMistSize.x * ( 1.15 + 0.5 * mistAge )
+  + uFallOut.xyz * ( ( 0.25 + mistAge * ( 0.9 + 1.4 * mist.w ) ) * uMistSize.y * 0.5 + uFallOut.w * 0.6 * sqrt( 2.0 * uMistFell * uMistSize.w / 9.81 ) / uMistSize.w )
+  + uMistUp * uMistSize.y * mistRisen * ( 0.35 + 0.65 * mist.z );
+vMistAt = position.xy;
+vMistFade = smoothstep( 0.0, 0.12, mistAge ) * ( 1.0 - mistAge ) * ( 1.0 - mistAge );`;
+
+const MIST_PROJECT = `
+vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+// It faces whoever looks at it, and something this soft is not drawn right in front of the eye.
+mvPosition.xy += position.xy * uMistSize.z * uMistSize.w * ( 0.55 + 1.6 * mistAge ) * ( 0.7 + 0.6 * mist.z );
+vMistFade *= smoothstep( 0.8, 3.0, - mvPosition.z );
+gl_Position = projectionMatrix * mvPosition;`;
+
+const MIST_FRAGMENT = `
+uniform float uMistAmount;
+varying vec2 vMistAt;
+varying float vMistFade;`;
+
+const MIST_SURFACE = `
+{
+  float mistRim = 1.0 - smoothstep( 0.0, 0.5, length( vMistAt ) );
+  diffuseColor.a *= mistRim * mistRim * vMistFade * uMistAmount;
+}`;
+
+/** The live values of the spray at the foot of a fall, or undefined for anything else. */
+export const mistUniforms = material => material?.mistUniforms;
+
+/**
+ * The spray a fall raises where it lands: soft clouds that rise from its
+ * foot, drift out from the rock and thin away. They take the light and the
+ * shade of the place, and nothing can stand on or be stopped by them.
+ * `uniforms` are the fall's own; `foot` is the middle of the line it lands
+ * on and `across` and `up` the directions along it and away from the ground,
+ * in the fall's coordinates; `width` and `height` the fall's size there.
+ */
+export function fallMist(uniforms, { foot, across, up, width = 1, height = 1, amount = 1 } = {}) {
+  const puffs = Math.round(Math.min(64, Math.max(14, 14 + width * 5))), corners = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]];
+  const positions = [], seeds = [], index = [];
+  // The same clouds every time: a scene looks the same each time it is opened.
+  let state = 0x9e3779b9;
+  const random = () => ((state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x297a2d39 | 0, (state >>> 8) / 0x1000000));
+  for (let i = 0; i < puffs; i++) {
+    const seed = [(i + random()) / puffs, random(), random(), random()];
+    for (const [x, y] of corners) { positions.push(x, y, 0); seeds.push(...seed); }
+    index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(positions.length).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+  geometry.setAttribute('mist', new THREE.Float32BufferAttribute(seeds, 4));
+  geometry.setIndex(index);
+  // Spray rises a part of the way the water fell: more from a high fall, and never out of scale with a small one.
+  const own = {
+    uMistTime: { value: 0 },
+    uMistFoot: { value: foot.clone() },
+    uMistAcross: { value: across.clone().normalize() },
+    uMistUp: { value: up.clone().normalize() },
+    uMistFell: { value: height },
+    uFallOut: uniforms.uFallOut,
+    uMistSize: { value: new THREE.Vector4(width, Math.min(height * .3, 1.2 + height * .12), Math.min(height * .22, .8 + width * .12), 1) },
+    uMistAmount: { value: .5 * amount },
+  };
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, transparent: true, depthWrite: false });
+  Object.defineProperty(material, 'mistUniforms', { value: own });
+  material.userData.weathering = false;
+  const under = hookOf(material);
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, own);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${MIST_VERTEX}`)
+      // Lit as the ground under it is, from above, whichever way the eye looks at it.
+      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );')
+      .replace('#include <begin_vertex>', MIST_PLACE)
+      .replace('#include <project_vertex>', MIST_PROJECT);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${MIST_FRAGMENT}`)
+      .replace('#include <alphatest_fragment>', `${MIST_SURFACE}\n#include <alphatest_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'fall-mist';
+  material.onBeforeRender = (renderer, scene, camera, drawn, object) => {
+    own.uMistTime.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000 % 3600;
+    if (object?.matrixWorld) own.uMistSize.value.w = Math.max(1e-4, object.matrixWorld.getMaxScaleOnAxis());
+  };
+  mistNodes(material, own);
+  pairHook(material, under);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'Waterfall_mist';
+  // Where its clouds are is worked out as they are drawn, so it is never taken to be out of sight; and it is nothing to
+  // stand on, measure, mirror or pick.
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  Object.assign(mesh.userData, { isWaterMist: true, engineBuilt: true, cover: true, excludeFromBBox: true, probeHidden: true, castShadow: false });
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
 
 /**
  * Falling water over `geometry`: an upright or steep sheet, as a waterfall is
@@ -506,12 +833,20 @@ export const fallUniforms = material => material?.fallUniforms;
  * middle of its top edge and `down` and `across` the two directions it lies
  * in, all in the geometry's own coordinates; `width` and `height` its size
  * there. `color` is the colour of the water it falls from.
+ *
+ * A fall has depth where it has room for it. `out` is the way clear of the
+ * rock it comes over, in the same coordinates, and `speed` how fast the water
+ * leaves the lip (metres a second): each sheet of a geometry made by
+ * `fallSheet` is then thrown out along the curve water falls in, the front
+ * the furthest. Without `out` it hangs flat where it was drawn; `faceFall`
+ * says it later. `mist` (default true) raises spray at its foot.
  */
-export function fallingWater(geometry, { color = 0x0d5f6e, lip = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), across = new THREE.Vector3(1, 0, 0), width = 1, height = 1, foot = 1 } = {}) {
+export function fallingWater(geometry, { color = 0x0d5f6e, lip = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), across = new THREE.Vector3(1, 0, 0), width = 1, height = 1, foot = 1, out = null, speed = 0, mist = true } = {}) {
   const tint = new THREE.Color(color);
   // Falling water is full of air and light: its own colour shows only where it is still whole.
   const hsl = tint.getHSL({ h: 0, s: 0, l: 0 });
   tint.setHSL(hsl.h, Math.min(.6, hsl.s), Math.min(.62, Math.max(.42, hsl.l + .25)));
+  const way = out?.lengthSq?.() > 0 ? out.clone().normalize() : new THREE.Vector3();
   const uniforms = {
     uFallTime: { value: 0 },
     uFallSize: { value: new THREE.Vector4(width, height, 1, foot) },
@@ -519,6 +854,7 @@ export function fallingWater(geometry, { color = 0x0d5f6e, lip = new THREE.Vecto
     uFallLip: { value: lip.clone() },
     uFallDown: { value: down.clone().normalize() },
     uFallAcross: { value: across.clone().normalize() },
+    uFallOut: { value: new THREE.Vector4(way.x, way.y, way.z, way.lengthSq() > 0 ? speed : 0) },
   };
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .32, metalness: 0, side: THREE.DoubleSide, transparent: true, alphaTest: .3 });
   Object.defineProperty(material, 'fallUniforms', { value: uniforms });
@@ -528,10 +864,12 @@ export function fallingWater(geometry, { color = 0x0d5f6e, lip = new THREE.Vecto
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${FALL_VERTEX}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFallOn = vec2( dot( transformed - uFallLip, uFallAcross ), dot( transformed - uFallLip, uFallDown ) );');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${FALL_THROWN}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FALL_FRAGMENT}`)
-      .replace('#include <alphatest_fragment>', `${FALL_SURFACE}\n#include <alphatest_fragment>`);
+      .replace('#include <alphatest_fragment>', `${FALL_SURFACE}\n#include <alphatest_fragment>`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fallRough;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( normal - vFallSide * fallLean );');
   };
   material.customProgramCacheKey = () => 'falling-water';
   // The clock is the frame's own: whoever draws the sheet moves the water.
@@ -546,7 +884,32 @@ export function fallingWater(geometry, { color = 0x0d5f6e, lip = new THREE.Vecto
   mesh.userData.isWaterfall = true;
   mesh.userData.castShadow = false;
   mesh.castShadow = false; mesh.receiveShadow = true;
+  if (mist) {
+    const fell = uniforms.uFallDown.value.clone().multiplyScalar(height);
+    mesh.add(fallMist(uniforms, { foot: lip.clone().add(fell), across, up: fell.clone().negate(), width, height, amount: foot }));
+  }
   return mesh;
+}
+
+/**
+ * Tells a fall which way is clear of the rock it comes over (`out`, in the
+ * world) and how fast its water leaves the lip, once the scene around it is
+ * known. Its sheets curve out that way and its spray drifts that way.
+ */
+export function faceFall(fall, out, speed = 1) {
+  const uniforms = fallUniforms(fall?.material);
+  if (!uniforms || !(out?.lengthSq?.() > 0)) return false;
+  fall.updateWorldMatrix(true, false);
+  const way = out.clone().transformDirection(new THREE.Matrix4().copy(fall.matrixWorld).invert());
+  uniforms.uFallOut.value.set(way.x, way.y, way.z, Math.max(0, speed));
+  // Sheets made here face the open side, as a drawn one does: a shadow is looked up a little way along the normal, and
+  // one that pointed into the rock would find the fall in the dark of it.
+  const normal = fall.geometry.attributes.normal;
+  if (fall.geometry.attributes.fallLayer && normal && normal.getX(0) * way.x + normal.getY(0) * way.y + normal.getZ(0) * way.z < 0) {
+    for (let i = 0; i < normal.array.length; i++) normal.array[i] = -normal.array[i];
+    normal.needsUpdate = true;
+  }
+  return true;
 }
 
 /**

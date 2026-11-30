@@ -1,6 +1,6 @@
 // What is done to a finished frame when nodes draw the viewer: the same
 // steps, in the same order, as the GLSL composer the viewer builds for WebGL
-// (ambient occlusion, light in the air, bloom, depth of field, drops on the lens, the look of
+// (ambient occlusion, light in the air, bloom, depth of field, the look of
 // being under water, chromatic fringes, lens flare, colour grade, grain and
 // vignette, tone mapping, antialiasing), written as nodes. The viewer's own
 // setters (setBloom, setAO, setDoF, ...) reach both through the same names.
@@ -28,7 +28,6 @@ const glUV = /*@__PURE__*/ vec2(screenUV.x, screenUV.y.oneMinus());
 const read = (frame, at) => frame.sample(vec2(at.x, at.y.oneMinus()));
 
 const hash1 = /*@__PURE__*/ Fn(([p]) => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453)));
-const hash2 = /*@__PURE__*/ Fn(([p]) => fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))).mul(43758.5453)));
 
 const rgbToHsv = /*@__PURE__*/ Fn(([c]) => {
   const p = mix(vec4(c.b, c.g, -1, 2 / 3), vec4(c.g, c.b, 0, -1 / 3), step(c.b, c.g));
@@ -93,7 +92,6 @@ export function createGpuPost({ renderer, scene, camera }) {
     hue: uniform(0), saturation: uniform(1), contrast: uniform(1), lift: uniform(new THREE.Color(0x000000)), gain: uniform(new THREE.Color(0xffffff)),
     flare: uniform(0), flareSun: uniform(new THREE.Vector2(-10, -10)), flareSeen: uniform(1), flareTint: uniform(new THREE.Color(0xffd8a8)), flareStreak: uniform(1),
     wet: uniform(0), wetColor: uniform(new THREE.Color(0x0a3c5a)), wetDistort: uniform(.004), wetRays: uniform(.35),
-    drops: uniform(0), dropSpeed: uniform(.6), dropSize: uniform(.07),
     focus: uniform(5), focal: uniform(2), bokeh: uniform(0),
   };
   let glow = null;
@@ -175,16 +173,6 @@ export function createGpuPost({ renderer, scene, camera }) {
     const light = mix(1, pow(denoise(occlusion.getTextureNode(), depth, null, camera).r, u.ao.mul(AO_MATCH)), near);
     return vec4(mix(u.aoColor, frame.rgb, light), frame.a);
   };
-  const dropped = input => Fn(() => {
-    const frame = convertToTexture(input), cell = glUV.mul(vec2(8, 5)), id = floor(cell), local = fract(cell).sub(.5), rnd = hash2(id);
-    const fall = fract(time.mul(u.dropSpeed).mul(rnd.x.mul(.8).add(.6)).add(rnd.y)), centre = vec2(rnd.x.sub(.5).mul(.6), float(.5).sub(fall));
-    const r = u.dropSize.mul(rnd.x.mul(.8).add(.6)), tear = length(local.sub(centre).mul(vec2(1, .6)));
-    const mask = smoothstep(r, r.mul(.6), tear).mul(smoothstep(0, .1, fall)).mul(smoothstep(1, .8, fall)), bend = local.sub(centre).mul(mask).mul(.35);
-    const at = glUV.add(bend.mul(.08).mul(u.drops));
-    const through = vec3(read(frame, at.add(bend.mul(.006))).r, read(frame, at).g, read(frame, at.sub(bend.mul(.006))).b);
-    const shine = smoothstep(.5, 1, mask).mul(pow(max(float(1).sub(length(bend).mul(4)), 0), 4)).mul(.4);
-    return vec4(mix(read(frame, glUV).rgb, through.add(shine), clamp(mask.mul(u.drops).mul(2), 0, 1)), 1);
-  })();
   const submerged = input => Fn(() => {
     const frame = convertToTexture(input);
     const at = glUV.add(vec2(sin(glUV.y.mul(40).add(time.mul(1.6))), sin(glUV.x.mul(30).add(time.mul(1.2)))).mul(u.wetDistort));
@@ -228,7 +216,7 @@ export function createGpuPost({ renderer, scene, camera }) {
   const lens = new WaterLens(scene, camera);
   const neutral = () => u.hue.value === 0 && u.saturation.value === 1 && u.contrast.value === 1 && u.lift.value.getHex() === 0 && u.gain.value.getHex() === 0xffffff;
   // Which steps the values ask for now. A step at nothing is left out of the graph.
-  const steps = () => ({ lens: lens.submerged, ao: aoEnabled && u.ao.value > 1e-3, air: air.enabled && air.density > 0 ? (sunShadow() ? 'sun' : 'lamps') : false, bloom: !!glow && glow.strength.value > 1e-5, dof: u.bokeh.value > .01, drops: u.drops.value > .001, wet: u.wet.value >= .001,
+  const steps = () => ({ lens: lens.submerged, ao: aoEnabled && u.ao.value > 1e-3, air: air.enabled && air.density > 0 ? (sunShadow() ? 'sun' : 'lamps') : false, bloom: !!glow && glow.strength.value > 1e-5, dof: u.bokeh.value > .01, wet: u.wet.value >= .001,
     chroma: u.chroma.value >= .001, flare: u.flare.value >= .001, grade: !neutral(), grain: u.grain.value > 1e-4 || u.vignette.value > 1e-4, smaa: antialiased });
   function build(on) {
     let frame = lit;
@@ -243,7 +231,6 @@ export function createGpuPost({ renderer, scene, camera }) {
     // Laid over as a screen, as the GLSL bloom is: light is added, less where the frame is already bright.
     if (on.bloom) frame = vec4(frame.rgb.add(glow.rgb).sub(min(frame.rgb.mul(glow.rgb), 1)), frame.a);
     if (on.dof) frame = dof(frame, scenePass.getViewZNode(), u.focus, u.focal, u.bokeh);
-    if (on.drops) frame = dropped(frame);
     if (on.wet) frame = submerged(frame);
     if (on.chroma) frame = fringed(frame);
     if (on.flare) frame = flared(frame);
@@ -266,7 +253,6 @@ export function createGpuPost({ renderer, scene, camera }) {
     grade: held({ uHueShift: u.hue, uSaturation: u.saturation, uContrast: u.contrast, uLift: u.lift, uGain: u.gain }),
     flare: held({ uSunScreen: u.flareSun, uOcclusion: u.flareSeen, uStrength: u.flare, uTint: u.flareTint, uAnamorphic: u.flareStreak }),
     underwater: held({ uActive: u.wet, uColor: u.wetColor, uDistort: u.wetDistort, uRays: u.wetRays }),
-    droplet: held({ uDensity: u.drops, uSpeed: u.dropSpeed, uSize: u.dropSize }),
     bloom: {
       get intensity() { return glowing; }, set intensity(value) { glowing = value; glow.strength.value = value * BLOOM_MATCH; },
       luminanceMaterial: { get threshold() { return glow.threshold.value; }, set threshold(value) { glow.threshold.value = value; },

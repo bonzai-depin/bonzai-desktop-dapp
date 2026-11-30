@@ -14,7 +14,6 @@ setBloom({ intensity: 0.2, threshold: 1.2 })
 
 ## Overrides worth calling
 setLensFlare({ position: Vector3, strength: 0.6, occlusionTest: true, tint?, anamorphic? })
-setScreenDroplets(density, { speed?, size? })      // 0..1 — lens rain
 setColorGrade({ hue?, saturation?, contrast?, lift?, gain? })
 setDoF({ aperture: 0.015 })                        // stronger product-shot blur
 setAO({ radius: 1.2, intensity: 5.0, quality: "Ultra" })
@@ -63,5 +62,5 @@ SHADER.wetSurface({ color?, rainFactor?, puddleScale?, puddleBias?,
     // MeshPhysicalMaterial that procedurally carves fBm puddle zones,
     // generates radial ripple normals inside them, and drops roughness
     // so wet spots become sharp reflectors. Use on floors/roads/plazas
-    // when the scene is rainy; pair with setScreenDroplets for
-    // matched lens rain.
+    // when the scene is rainy. Never draw drops on the lens: rain is
+    // shown in the air and on the ground it wets.
