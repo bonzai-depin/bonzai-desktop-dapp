@@ -65,10 +65,10 @@ import { createShade, shadeBox, shadeCasters, shadeWaters } from './gen3d/shade.
 const SHADE_SKY = .5, SHADE_BOUNCE = .28;
 import { fitScanTexels } from './gen3d/texelDensity.js';
 import { STUDIO_LIGHTS, STUDIO_LOOK, STUDIO_PLACEMENT, STUDIO_ROOM, STUDIO_PANELS, studioBackdrop, studioStage, disposeStage, studioExposure, meterLuminance, steadyStage } from './gen3d/studio.js';
-import { WaterPass, waterSwell } from './gen3d/water.js';
+import { WaterPass, waterSwell, carryToHorizon } from './gen3d/water.js';
 import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
-import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater } from './gen3d/sceneUpgrade.js';
+import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, openSeas, settlePonds, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
 import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround } from './gen3d/groundCover.js';
 import { bringWildlife } from './gen3d/wildlife.js';
@@ -76,14 +76,14 @@ import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain
 import { layRoads } from './gen3d/roads.js';
 import { architect, dressOpenings, trimRoofs } from './gen3d/architecture.js';
 import { attachSetPieces, findSetPieces, levelPalette, stampAddresses } from './gen3d/setPieces.js';
-import { noteRepaints, partAt, settleSceneEdits, stampParts } from './gen3d/sceneEdits.js';
+import { levelFootprint, noteRepaints, partAt, settleSceneEdits, stampParts } from './gen3d/sceneEdits.js';
 import { createPaintings } from './gen3d/paintedSurfaces.js';
 import { levelEditingHelpers, seededLevelMath, sceneSourceSeed } from './gen3d/levelEditing.js';
 import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecovery.js';
 import * as THREE from "three";
 // The second renderer: nodes on WebGPU for every scene that nothing but nodes can draw (gen3d/gpu.js).
 import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } from "three/webgpu";
-import { backendNote, chooseBackend, gpuAvailable, gpuFailed, gpuFailure, maxAnisotropy, registerPairs, sceneNeedsWebGL, sourceNeedsWebGL } from './gen3d/gpu.js';
+import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shadowBudget, shadowFirst, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
 import { spritePoints } from './gen3d/pointSprites.js';
 import { createGpuPost } from './gen3d/gpuPost.js';
 import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
@@ -948,10 +948,19 @@ export default {
       let nodes = this._backendWanted === 'webgpu' && await gpuAvailable(), renderer = null;
       if (nodes) {
         try {
-          renderer = registerPairs(new WebGPURenderer({ antialias: false, alpha: true }));
-          await renderer.init();
-          // Without a device three would draw the nodes through WebGL 2 instead: a path nothing here was checked on.
-          if (!renderer.backend?.isWebGPUBackend) throw new Error('no WebGPU device was given');
+          // The device is asked for as many textures in one shader as its adapter gives: a lit, scanned surface under a
+          // few shadows reads more than the 16 a device has unless asked. A device that refuses is asked for a plain one.
+          const start = async limits => {
+            const made = registerPairs(new WebGPURenderer({ antialias: false, alpha: true, requiredLimits: limits }));
+            try {
+              await made.init();
+              // Without a device three would draw the nodes through WebGL 2 instead: a path nothing here was checked on.
+              if (!made.backend?.isWebGPUBackend) throw new Error('no WebGPU device was given');
+              return made;
+            } catch (error) { try { made.dispose(); } catch { /* nothing was made */ } throw error; }
+          };
+          const limits = gpuLimits();
+          renderer = Object.keys(limits).length ? await start(limits).catch(() => start({})) : await start({});
           // A device that goes away later (a driver reset, a card unplugged) is not asked for again.
           renderer.onDeviceLost = info => { if (info?.reason !== 'destroyed') gpuFailed(`the graphics device was lost (${info?.message || 'no reason given'})`); };
         } catch (error) {
@@ -963,7 +972,7 @@ export default {
           this.backendWhy = fallen.why; this.backendReason = fallen.reason;
         }
       }
-      renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
+      renderer ??= shareShadows(new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false }));
       this.backend = nodes ? 'webgpu' : 'webgl';
       renderer.setSize(width, height, true);
       // Full Retina — was previously capped at 1.5, which renders a
@@ -3931,6 +3940,8 @@ export default {
       main.position.set(-3, 7, 4);
       main.target.position.set(0, 0, 0);
       main.castShadow = true;
+      // Where a scene brings more lamps than its surfaces have room to take shadows from, the sun keeps its own first.
+      shadowFirst(main);
       main.shadow.mapSize.width = 4096;
       main.shadow.mapSize.height = 4096;
       main.shadow.bias = -0.0003;
@@ -5648,6 +5659,8 @@ export default {
       return { candidates: findSetPieces(root), palette: levelPalette(root), report: root.userData?.setPieces ?? [],
         entry: entry && Number.isFinite(entry.x) && Number.isFinite(entry.z) ? { x: entry.x, z: entry.z } : null };
     },
+    /** Where the shadows of the scene stand on this graphics device (`shadowBudget` in gen3d/gpu.js). */
+    shadowBudget() { return shadowBudget(this.renderer); },
     describeScene(brief) {
       this._sceneBrief = String(brief ?? '');
     },
@@ -5780,7 +5793,10 @@ export default {
         pass.reach = a.interior ? 46 : 70;
       }
       // A few lamps nearest the start cast shadows. The level stands still, so each map is drawn once and kept.
-      const origin = this._levelProbeAt || bounds.getCenter(new THREE.Vector3()), wanted = this._lampShadows || 0;
+      // GLSL has a fixed number of texture units and no count of what a surface reads, so its lamps are held to what
+      // is known to fit. Nodes count each material as it is built and leave dark what does not fit (gen3d/gpu.js).
+      const origin = this._levelProbeAt || bounds.getCenter(new THREE.Vector3());
+      const wanted = this.backend === 'webgpu' ? this._lampShadows || 0 : Math.min(this._lampShadows || 0, glLampShadows(this.renderer?.capabilities?.maxTextures));
       [...this._levelLamps].sort((x, y) => x.at.distanceToSquared(origin) - y.at.distanceToSquared(origin)).forEach(({ light }, index) => {
         const cast = index < wanted;
         if (cast) {
@@ -5790,6 +5806,8 @@ export default {
         }
         light.castShadow = cast;
       });
+      // Of these, the device may still have room for fewer: the node renderer then leaves the weakest dark (gen3d/gpu.js).
+      shadowsDecided(this.renderer, this._levelLamps.map(lamp => lamp.light));
       this._lampShadowFrames = 4;
     },
     // Called every frame: the halos drawn are those of the lamps brightest from where the camera stands.
@@ -6065,6 +6083,7 @@ export default {
     },
     clear() {
       if (!this.scene) return;
+      resetShadowBudget(this.renderer);
       this._levelNavigation?.setEnabled(false);this._levelNavigation?.setTerrain(null);this._walkSurface=null;this._levelFrameTarget=null;
       this.isLevelScene=false;this.navigationMode='orbit';this._levelBounds=null;
       this._shadeFor = null; this._shadeDue = 0; this._shade?.clear(); this._blockWatch = null;
@@ -6603,6 +6622,12 @@ export default {
         // A world of blocks is drawn now that every block is set, before the scene is measured.
         for (const world of blockWorlds) world.build();
         if (result && result.isObject3D) {
+          // What surrounds a level is not the level. It is set aside while the level is measured and finished, and
+          // finished afterwards as a place of its own: a backdrop three hundred metres across must never decide what
+          // the level's ground is, whether it lies under water, or where its grass, its animals and its paintings go.
+          const backdrops = [];
+          result.traverse(node => { if (node.userData?.background && node.parent) backdrops.push({ node, home: node.parent, sea: null }); });
+          for (const { node, home } of backdrops) home.remove(node);
           let visibleGeometryCount = 0;
           const generatedBounds = new THREE.Box3();
           generatedBounds.makeEmpty();
@@ -6655,12 +6680,20 @@ export default {
           if (!authored) {
             scenery += upgradeWater(result, { strict: !walked, wet: aboutOpenWater({ brief: options.brief ?? this._sceneBrief, title: objectInfo?.title, description: objectInfo?.description }) });
             scenery += upgradeTrees(result, { plant: planter.trees, strict: !walked });
+            // The sea a backdrop lays round the level is the level's own from here on: its land comes down to it as a
+            // shore, and it runs to the horizon. Surroundings that are about the sea and came without one are given one.
+            for (const backdrop of backdrops) {
+              const { centre, radius } = levelFootprint(backdrop.home);
+              backdrop.sea = layBackdropSea(backdrop.home, backdrop.node, { centre, radius, wanted: aboutOpenWater({ brief: backdrop.node.userData.title }) });
+            }
           }
           // Nothing natural is a perfect square: ground and ponds drawn as rectangles get an outline of their own,
           // unless the brief asked for a square one. Before the seas are opened, so a shore is the land's to draw.
           if (!authored && !asksForSquare(options.brief ?? this._sceneBrief)) shapeNatural(result, { strict: !walked, landscape: scenery > 0, scale: walked ? 1 : Math.max(generatedSize.x, generatedSize.y, generatedSize.z) / 8 });
           // A sea goes on to the horizon instead of ending in a square, however it was made.
           if (walked) openSeas(result);
+          // The sea round a level has no far shore, whatever stands in it.
+          for (const { sea } of backdrops) if (sea && !sea.getObjectByName('water_horizon')) carryToHorizon(sea);
           // A pond drawn as a disc lying on the grass is given the depth it has none of.
           settlePonds(result);
           // The overview stays above an open sea: orbiting under it shows only the haze of deep water.
@@ -6711,6 +6744,24 @@ export default {
             // The surfaces the scene shows most of are painted for it by the image model on this device, at 2048 px: its ground,
             // its rock, its road, its walls. They wear their photographs until the paintings arrive, and keep them without that model.
             paintings.surfaces(result, { limit: walked ? 3 : 2 });
+          }
+          // The level is finished. What surrounds it comes back and is finished as a place of its own: its water, its
+          // trees, its ground, rock and landforms, its buildings. Nothing is scattered or painted there.
+          for (const { node, home, sea } of backdrops) {
+            home.add(node);
+            if (authored) continue;
+            const said = String(node.userData.title ?? ''), scan = (id, wanted) => _engine.MAT.scanned(id, wanted);
+            upgradeWater(node, { wet: true });
+            settleBackdrop(node, sea);
+            upgradeTrees(node, { plant: planter.trees });
+            if (!asksForSquare(said)) shapeNatural(node, { landscape: true, scale: 1 });
+            await upgradeGround(node, { scanned: scan, landscape: true });
+            upgradeRocks(node, { make: mason, scale: 1 });
+            upgradeLandforms(node, { make: mason, scale: 1 });
+            shapeTerrain(node, { scale: 1, make: mason, paths: [], calm: landCalm(said), round: !asksForSquare(said), vary: stone => varyGround(stone, { span: 9, depth: .24 }) });
+            dressOpenings(node, { build: joiner, scale: 1 });
+            trimRoofs(node, { build: joiner, scale: 1 });
+            await upgradeSurfaces(node, { scanned: scan, scale: 1 });
           }
           // What surrounds the level is left out of its measure, and what the person had painted again waits for the painting of its seed.
           settleSceneEdits(result, paintings);

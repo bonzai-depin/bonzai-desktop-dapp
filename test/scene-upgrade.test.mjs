@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
-import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, openSeas, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater } from '../src/components/gen3d/sceneUpgrade.js';
+import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater } from '../src/components/gen3d/sceneUpgrade.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { treePlanter } from '../src/components/gen3d/vegetation.js';
 import { fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
@@ -949,4 +949,82 @@ test('ground a scene drew itself with MAT.surface is still the ground: it takes 
   const hall = new THREE.Group(); hall.userData.atmosphere = 'dungeon';
   hall.add(mesh(new THREE.BoxGeometry(60, 1, 60), drawn('ground', 'dirt'), 'cave_ground', [0, -.5, 0]));
   assert.equal(findPlainGround(hall).length, 0);
+});
+
+// A level 30 m across, and what a model builds when asked to surround it: reefs out at the distance it was told to
+// reach, and (as `sea` says) a sea drawn as a ring that stops short of the level, at the height of the level's ground.
+function surrounded({ sea = 'ring', level = 0 } = {}) {
+  const home = new THREE.Group(), backdrop = new THREE.Group();
+  home.add(mesh(new THREE.BoxGeometry(30, 1, 30), matte(0x6f8f4f), 'ground', [0, -.5, 0]), mesh(new THREE.BoxGeometry(12, .1, 12), matte(0x5f9a42), 'meadow', [4, .05, 4]), mesh(new THREE.BoxGeometry(4, 3, 4), matte(0x8a6a4a), 'hut', [5, 1.5, -3]));
+  backdrop.name = 'background'; Object.assign(backdrop.userData, { background: true, setPiece: true, title: 'Coral reef atoll' });
+  for (let i = 0; i < 14; i++) { const reef = mesh(new THREE.SphereGeometry(7, 14, 10), matte(0xd9c79a), `reef_${i}`, [Math.cos(i / 14 * Math.PI * 2) * 141, -.4, Math.sin(i / 14 * Math.PI * 2) * 141]); reef.scale.y = .25; backdrop.add(reef); }
+  if (sea) { const sheet = mesh(sea === 'ring' ? new THREE.RingGeometry(23, 160, 64) : new THREE.PlaneGeometry(320, 320), matte(0x1f8fb0, { roughness: .3 }), 'sea', [0, level, 0]); sheet.rotation.x = -Math.PI / 2; backdrop.add(sheet); }
+  home.updateMatrixWorld(true);
+  return { home, backdrop, where: { centre: [0, 0], radius: 21 } };
+}
+const kinds = found => found.map(({ node, kind }) => `${node.name}:${kind}`).sort();
+const topOf = water => { water.updateWorldMatrix(true, false); return new THREE.Box3().copy((water.geometry.computeBoundingBox(), water.geometry.boundingBox)).applyMatrix4(water.matrixWorld).max.y; };
+
+test('a backdrop standing in the same scene takes the ground from under a level: this is why it is set aside', () => {
+  // The business reason for the whole arrangement: ground is found by its share of the scene and by not lying under
+  // water, so a level finished together with its surroundings lost its grass, its relief, its cover and its animals.
+  const { home, backdrop } = surrounded({ sea: null });
+  assert.deepEqual(kinds(findPlainGround(home, {})), ['ground:grass', 'meadow:grass']);
+  home.add(backdrop); home.updateMatrixWorld(true);
+  assert.deepEqual(kinds(findPlainGround(home, {})), [], 'a level 30 m across is no part of a scene 290 m across');
+  const flooded = surrounded({ sea: 'ring', level: 0 });
+  flooded.home.add(flooded.backdrop); flooded.home.updateMatrixWorld(true);
+  upgradeWater(flooded.home, { wet: true });
+  assert.deepEqual(kinds(findPlainGround(flooded.home, {})).filter(name => name.startsWith('ground')), [], 'and a sea drawn at the height of its ground makes that ground a sea bed');
+});
+
+test('the sea a backdrop lays round a level becomes the level\'s own: whole, a step below its ground, on to the horizon', () => {
+  for (const [sea, level] of [['ring', 0], ['plane', 0], ['plane', -6], ['ring', -.3]]) {
+    const { home, backdrop, where } = surrounded({ sea, level });
+    const water = layBackdropSea(home, backdrop, { ...where, wanted: true });
+    assert.ok(waterUniforms(water?.material), `${sea} at ${level}: the sheet is the engine's water`);
+    assert.equal(water.parent, home, 'it is the level\'s own');
+    assert.equal(backdrop.parent, null, 'the backdrop is given back as it came, set aside');
+    assert.ok(Math.abs(topOf(water) + .3) < 1e-6, `${sea} at ${level}: it lies a step below the ground, not at ${topOf(water)}`);
+    assert.ok(sheetCover(water) > .7, 'a ring that stopped short of the level is laid whole, under it: no gap is left round the land');
+    assert.deepEqual(kinds(findPlainGround(home, {})), ['ground:grass', 'meadow:grass'], 'the level keeps its ground, all of it');
+    assert.equal(openSeas(home), 1);
+    assert.ok(water.getObjectByName('water_horizon'), 'and its sea has no far shore');
+    assert.equal(findWaterSheets(backdrop, { wet: true }).length, 0, 'the backdrop has no second sea left to draw');
+  }
+});
+
+test('surroundings that are about the sea and came without one are given one; others are not', () => {
+  const atoll = surrounded({ sea: null }), made = layBackdropSea(atoll.home, atoll.backdrop, { ...atoll.where, wanted: true });
+  assert.ok(waterUniforms(made?.material), 'an atoll with no sea drawn has a sea');
+  assert.ok(Math.abs(topOf(made) + .3) < 1e-6);
+  assert.equal(made.geometry.type, 'RingGeometry', 'laid round: a square of water would be given a shore of its own, like a drawn pond');
+  assert.ok(new THREE.Box3().setFromObject(made).getSize(new THREE.Vector3()).x >= 280, 'as wide as its surroundings are asked to be');
+  const hills = surrounded({ sea: null });
+  assert.equal(layBackdropSea(hills.home, hills.backdrop, { ...hills.where, wanted: false }), null, 'a ring of hills is not flooded');
+  assert.equal(hills.backdrop.parent, null);
+
+  // A level that already stands in its own sea keeps that one, and the backdrop's is not drawn over it.
+  const island = surrounded({ sea: 'plane', level: -.2 });
+  const own = mesh(new THREE.PlaneGeometry(200, 200), matte(0x1f8fb0, { roughness: .3 }), 'sea', [0, -.4, 0]); own.rotation.x = -Math.PI / 2; island.home.add(own); island.home.updateMatrixWorld(true);
+  assert.equal(upgradeWater(island.home, { wet: true }), 1);
+  assert.equal(layBackdropSea(island.home, island.backdrop, { ...island.where, wanted: true }), null);
+  assert.equal(findWaterSheets(island.backdrop, { wet: true }).length, 0, 'the second sea is put away');
+});
+
+test('with the sea laid, a lagoon at its level and a floor just under it are put away, and the reef stays', () => {
+  const { home, backdrop, where } = surrounded({ sea: 'ring', level: 0 });
+  const lagoon = mesh(new THREE.CylinderGeometry(30, 30, .1, 48), matte(0x2fb0b8, { roughness: .2 }), 'lagoon', [90, -.3, 0]);
+  const floor = mesh(new THREE.CylinderGeometry(150, 150, .5, 48), matte(0xd9c79a), 'seabed', [0, -.75, 0]);
+  const deep = mesh(new THREE.CylinderGeometry(150, 150, .5, 48), matte(0xd9c79a), 'deep_floor', [0, -4, 0]);
+  backdrop.add(lagoon, floor, deep);
+  const water = layBackdropSea(home, backdrop, { ...where, wanted: true });
+  home.add(backdrop); home.updateMatrixWorld(true);
+  upgradeWater(backdrop, { wet: true });
+  assert.equal(settleBackdrop(backdrop, water), 2);
+  assert.equal(floor.userData.retired, 'seabed', 'a floor a hand under the surface would come up through every trough');
+  assert.ok(!deep.userData.retired, 'the bed of deep water is seen through it');
+  assert.equal(backdrop.children.filter(child => /^reef_/.test(child.name) && !child.userData.retired).length, 14);
+  let lagoons = 0; backdrop.traverse(node => { if (node.isMesh && waterUniforms(node.material) && !node.userData.retired) lagoons++; });
+  assert.equal(lagoons, 0, 'the lagoon is the sea that lies there already');
 });

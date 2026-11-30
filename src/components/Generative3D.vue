@@ -255,6 +255,12 @@
                 <button v-if="creationMode === 'game'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.sound }" :aria-pressed="production.sound" :title="$t('levelEditor.gameSoundHint')" @click="production.sound = !production.sound">{{ $t('levelEditor.gameSound') }}</button>
               </div>
             </div>
+            <div v-if="production.paint && paintsHere" class="bz-3d-control-group" data-paint-time>
+              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">timer</span><span>{{ $t('levelEditor.paintTime') }}</span></div>
+              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.paintTime')">
+                <button v-for="seconds in PAINT_BUDGETS" :key="seconds" type="button" class="bz-3d-option" :class="{ 'is-selected': paintBudget === seconds }" :aria-pressed="paintBudget === seconds" :title="$t('levelEditor.paintTimeHint')" @click="paintBudget = seconds">{{ paintTimeLabel(seconds) }}</button>
+              </div>
+            </div>
             <div class="bz-3d-control-group">
               <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">view_in_ar</span><span>Presentation</span></div>
               <div class="bz-3d-selector" role="group" aria-label="Presentation">
@@ -722,6 +728,7 @@ import ThreeViewer from "./ThreeViewer.vue";
 import { useI18n } from "../i18n/index.js";
 import LevelEditor from './gen3d/LevelEditor.vue';
 import SceneEditor from './gen3d/SceneEditor.vue';
+import { PAINT_BUDGET, PAINT_BUDGETS } from './gen3d/generatedAssets.js';
 import { backgroundBrief, buildSceneEdit, levelFootprint, partBrief, repaintSeed, repaintSurface as repaintInSource, replaceBackground, replacePart } from './gen3d/sceneEdits.js';
 import { compileLevelPreview, setLevelPartEdit, sourceForBuilder, assetBuilder } from './gen3d/levelEditing.js';
 import { recordedMintGeneration } from "../services/mintValidation.js";
@@ -792,13 +799,15 @@ import { taskJournal } from '../stores/taskJournal.js';
 import TaskHistoryRows from './TaskHistoryRows.vue';
 import { createGenerationTrace } from './gen3d/generationTrace.js';
 import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces } from './gen3d/setPieces.js';
-import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel } from '../services/sceneAssets.service.js';
+import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel, paintingAsk } from '../services/sceneAssets.service.js';
 import { exportGame, publishGame, canPublish } from '../services/gameExport.service.js';
 import { formatGenerationTime } from '../shared/generationTiming.js';
 import { traceLog, contextSaid } from './gen3d/generationTrace.js';
 const skillFiles = import.meta.glob('../skills/threejs/*/CHEATSHEET.md', { as: 'raw', eager: true });
 
 // Server URL for downloads
+// The longest side, in pixels, of the picture kept with a result.
+const PREVIEW_EDGE = 1280;
 const SERVER_URL =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
   (window?.electronAPI?.env && window.electronAPI.env.API_BASE) ||
@@ -1814,6 +1823,14 @@ export default {
     watch(() => production.detail, on => localStorage.setItem('bonzai-3d-detail-objects', on ? 'on' : 'off'));
     watch(() => production.paint, on => localStorage.setItem('bonzai-3d-paint-textures', on ? 'on' : 'off'));
     watch(() => production.sound, on => { localStorage.setItem('bonzai-3d-game-sound', on ? 'on' : 'off'); threeViewer.value?.setGameSound?.(on); });
+    // How long the image model on this device may take over one painting, in seconds. On most machines it carries its
+    // weights from disk at every step, so time is size: five minutes paints 512 px on a Mac with 32 GB, an hour far more.
+    const keptPaintTime = Number(localStorage.getItem('bonzai-3d-paint-time'));
+    const paintBudget = ref(PAINT_BUDGETS.includes(keptPaintTime) ? keptPaintTime : PAINT_BUDGET);
+    watch(paintBudget, seconds => localStorage.setItem('bonzai-3d-paint-time', String(seconds)));
+    const paintTimeLabel = seconds => (seconds >= 3600 ? t('levelEditor.paintHours', { hours: seconds / 3600 }) : t('levelEditor.paintMinutes', { minutes: seconds / 60 }));
+    // Another device that paints for this one is not timed here.
+    const paintsHere = computed(() => !remoteMediaEnabled('image'));
     const productionStage = ref('');
     const productionSkipped = ref(false);
     const productionNote = ref('');
@@ -3815,14 +3832,17 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
     const nextFrame = () => new Promise((resolve) => { const timer = setTimeout(resolve, 250); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
     const captureViewerSnapshot = async (label = "Preview") => {
       await nextTick();
+      // The picture of a result is a preview, kept with every entry of the history and shown on its card: a JPEG no
+      // wider than PREVIEW_EDGE. The canvas as it stands is a PNG of several megabytes on a dense display, kept twice
+      // with each entry, and a card whose picture will not load shows none.
       // A frame that drew nothing is not kept as the picture of a result: it is taken again on the frames that follow,
       // and only after those as whatever the viewer shows.
       for (let attempt = 0; attempt < 3; attempt++) {
         await nextFrame();
-        const shot = threeViewer.value?.captureSnapshot?.(label, { quality: "ultra", rejectBlank: true });
+        const shot = threeViewer.value?.captureSnapshot?.(label, { quality: "ultra", rejectBlank: true, maxEdge: PREVIEW_EDGE });
         if (shot) return shot;
       }
-      return threeViewer.value?.captureSnapshot?.(label, { quality: "ultra" }) || null;
+      return threeViewer.value?.captureSnapshot?.(label, { quality: "ultra", maxEdge: PREVIEW_EDGE }) || null;
     };
 
     // Each thing standing in a level or game is built again on its own, with the budget and contract of a single object,
@@ -3870,14 +3890,19 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       });
     };
 
+    // How long the image model on this device is expected to take over one painting, in whole minutes; 0 before it has timed one.
+    const paintingMinutes = job => { const seconds = remoteMediaEnabled('image') ? null : paintingAsk(job, undefined, paintBudget.value).seconds; return seconds ? Math.max(1, Math.round(seconds / 60)) : 0; };
+
     // Surfaces and pictures the scene asked to have painted are painted now, by the image model on this machine, and laid
     // over it where it stands. Without that model the scene keeps the scans it was built with.
     const paintSceneTextures = async (viewer, { reuseOnly = false } = {}) => {
       try {
-        const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, reuseOnly, cancelled: () => productionSkipped.value,
+        const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, reuseOnly, budget: paintBudget.value, cancelled: () => productionSkipped.value,
           onProgress: ({ index, total, job }) => {
             productionStage.value = 'paint';
-            lastStatus.value = `Painting ${job.kind === 'picture' ? 'picture' : 'surface'} ${index + 1} of ${total}…`;
+            // One painting is minutes of work for the image model on most machines: how many, once this one has timed a first.
+            const minutes = paintingMinutes(job);
+            lastStatus.value = `Painting ${job.kind === 'picture' ? 'picture' : 'surface'} ${index + 1} of ${total}${minutes ? `, about ${minutes} min` : ''}…`;
             _resetStream("Painting Textures", 1, job.description);
           } });
         // The image model turned out not to be here: it joins what this view asks to download, with nothing said beside it.
@@ -4209,8 +4234,10 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         const entry = { kind: surface.kind, description: surface.description, match: surface.match, seed: Math.max(repaintSeed(before, surface) + 1, Math.floor(Date.now() / 1000)) };
         const made = viewer.repaintSurface(entry);
         if (!made.jobs.length) throw worded(t('levelEditor.editNoPaint'));
+        const minutes = paintingMinutes(made.jobs[0]);
+        if (minutes) sceneStage('Painting Textures', t('levelEditor.editPaintingAbout', { minutes }));
         let outcome;
-        try { outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs: made.jobs, cancelled: () => sceneEditCancelled }); }
+        try { outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs: made.jobs, budget: paintBudget.value, cancelled: () => sceneEditCancelled }); }
         catch (error) { made.undo(); throw error; }
         if (!outcome.painted.length && !outcome.reused.length) {
           made.undo();
@@ -4219,6 +4246,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
           if (sceneEditCancelled || reason === 'cancelled') throw editStopped();
           if (/view of a place/.test(reason)) throw worded(t('levelEditor.editPaintRefused'));
           if (/being generated/.test(reason)) throw worded(t('levelEditor.editPaintBusy'));
+          if (/did not finish/.test(reason)) throw worded(t('levelEditor.editPaintSlow'));
           throw new Error(reason || 'The image pipeline returned no image');
         }
         sceneEditUndo.value = [...sceneEditUndo.value, before].slice(-20);
@@ -5551,6 +5579,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
         if (production.sound && creationMode.value === 'game' && !usedReferenceFallback) await measureGeneration('Compose soundtrack', () => scoreGameSoundtrack(viewer));
         productionStage.value = '';
         viewOpen();
+        // A result is never kept without its picture while the viewer can still take one.
+        if (!snapshot?.dataUrl) { snapshot = await captureViewerSnapshot("Preview"); if (snapshot) screenshots = [snapshot, ...screenshots.slice(1)]; }
         const assemblyReport=inspectAssembly(viewer.scene.getObjectByName('GeneratedObject'),lastAssemblyContract.value);
         const measured = activeGenerationTrace?.snapshot('saving');
         const tokensPerSecond = measured?.tokensPerSecond?.toFixed(1) || null;
@@ -6027,7 +6057,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       pendingDelete,
       dismissDeleteToast,
       confirmDeleteObject,
-      production, productionStage, productionSkipped, productionNote,
+      production, productionStage, productionSkipped, productionNote, paintBudget, paintTimeLabel, paintsHere, PAINT_BUDGETS,
       webExport, confirmPublish, copyWebLink, rebuild,
       actionsFor,
       handleAction,

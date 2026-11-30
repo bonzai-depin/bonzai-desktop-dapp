@@ -626,3 +626,88 @@ test('a shadow map that loses its textures is made again, never drawn from', { s
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }
 });
+
+// A clearing with scanned ground, rock, sand and bark, a pond, and six lamps that all ask to cast shadows.
+const LAMPS = { kind: 'level', brief: 'A forest clearing with a pond, a beach and watch towers', code: `setObjectInfo({title:'Clearing',description:'A forest clearing with a pond, a beach and watch towers'});root.userData.worldScale=true;
+  ${part('ground', 'new THREE.BoxGeometry(180,3,150)', M('0x4a7a3a', .95), [0, -1.5, 0])}
+  ${part('cliff', 'new THREE.BoxGeometry(110,12,30)', M('0x7a7468', .95), [0, 6, -55])}
+  ${part('beach_sand', 'new THREE.BoxGeometry(40,.2,30)', 'MAT.surface("sand")', [50, .1, 40])}
+  ${part('watch_tower', 'new THREE.CylinderGeometry(2,2.4,9,16)', M('0x8a8478', .9), [-10, 4.5, 10])}
+  ${part('pond_water', 'new THREE.CylinderGeometry(9,9,.1,40)', 'new THREE.MeshStandardMaterial({color:0x2f6fa8,roughness:.1})', [-40, .06, 25])}
+  root.add(H.trees('pine',[[-50,0,30],[-30,0,-12],[10,0,50],[20,0,-20]],{height:9}));
+  for(let i=0;i<6;i++){const lamp=new THREE.PointLight(0xffd0a0,30+i*5,25);lamp.name='tower_lamp_'+i;lamp.position.set(-10+i*9,8,13);lamp.castShadow=true;root.add(lamp);}
+  root.userData.entry={x:0,y:1.7,z:40};` };
+
+test('a level with more lamps than its surfaces have room to take shadows from is drawn whole, on both renderers', { skip: !url, timeout: 420000 }, async t => {
+  // Every light that casts a shadow costs a material two textures and two samplers on the node renderer, and a device
+  // gives a shader 16 samplers. The High and Ultra tiers let three and five lamps cast beside the sun: a scanned
+  // surface then asked for 17 and more, the device refused its pipeline, and the ground, rocks and trunks of the level
+  // were not drawn at all. GLSL ran out of texture units the same way and warned on every draw.
+  for (const quality of ['high', 'ultra']) {
+    const seen = await onBoth(t, async (page, graphics) => page.evaluate(async ([scene, quality, graphics]) => {
+      const v = window.viewer;
+      v.setRenderQuality(quality);
+      const shown = await window.shown(scene, 9000);
+      const casting = []; v.scene.traverse(node => { if (node.isLight && node.castShadow) casting.push(node.name || 'sun'); });
+      const adapter = graphics === 'webgpu' ? (await navigator.gpu.requestAdapter()).limits : null;
+      return { frame: shown.frame, backend: shown.backend, casting, sun: v._lights.main.castShadow, budget: v.shadowBudget(), offered: adapter && { textures: adapter.maxSampledTexturesPerShaderStage, samplers: adapter.maxSamplersPerShaderStage } };
+    }, [LAMPS, quality, graphics]));
+    for (const [graphics, drawn] of Object.entries(seen)) {
+      assert.equal(drawn.backend, graphics);
+      // The sun's shadow is the one a level cannot lose, and some lamp still casts one.
+      assert.equal(drawn.sun, true, `${graphics} at ${quality}: the sun casts its shadow`);
+      assert.ok(drawn.casting.length >= 2, `${graphics} at ${quality}: ${drawn.casting.join(', ')} cast shadows`);
+      // A picture of ground under a sky, not a frame with the ground missing from it.
+      assert.ok(Math.max(...drawn.frame) - Math.min(...drawn.frame) > 40, `${graphics} at ${quality}: the frame is nearly flat`);
+    }
+    if (seen.webgpu) {
+      const { budget, offered, casting } = seen.webgpu;
+      // The device was asked for what its adapter offers, and nothing was built past what it gave.
+      assert.equal(budget.limit.textures, Math.min(48, Math.max(16, offered.textures)));
+      assert.equal(budget.limit.samplers, Math.min(32, Math.max(16, offered.samplers)));
+      assert.ok(casting.length <= budget.room, `${casting.length} lights cast shadows where there is room for ${budget.room}`);
+      assert.ok(budget.own.samplers + 2 * casting.length <= budget.limit.samplers, `the heaviest surface reads ${budget.own.samplers} and ${casting.length} shadows on top`);
+      // No surface had to give up its shadows for the others to be drawn.
+      assert.equal(budget.bare, 0);
+      // With the ground refused, the two renderers showed different pictures: sky where GLSL drew grass.
+      const gap = apart(seen.webgpu.frame, seen.webgl.frame);
+      assert.ok(gap.overall <= 10, `${quality}: the renderers differ by ${gap.overall.toFixed(1)} of 255 overall`);
+      assert.ok(gap.cell <= 40, `${quality}: one part of the frame differs by ${gap.cell} of 255 between the renderers`);
+    } else t.diagnostic('this machine has no WebGPU adapter: the GLSL renderer alone was tried');
+  }
+});
+
+test('a surface too heavy for a single shadow is drawn without one, and the device refuses nothing', { skip: !url, timeout: 420000 }, async t => {
+  // Counting lights is not enough: a material can read so many textures of its own that even the sun's shadow does
+  // not fit. It is then built without shadows before the device is asked for anything; the sun goes on casting for
+  // everything else. The statuette is given one more map at a time until it is that heavy.
+  const browser = await launch();
+  try {
+    const page = await open(browser, { graphics: 'auto' });
+    if (!await hasAdapter(page)) return t.skip('this machine has no WebGPU adapter');
+    const slots = ['map', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'normalMap', 'clearcoatMap', 'clearcoatRoughnessMap', 'clearcoatNormalMap', 'sheenColorMap',
+      'sheenRoughnessMap', 'specularIntensityMap', 'specularColorMap', 'iridescenceMap', 'iridescenceThicknessMap', 'anisotropyMap'];
+    const scene = maps => ({ kind: 'object', brief: 'A lacquered statuette on a plinth', code: `setObjectInfo({title:'Statuette',description:'A lacquered statuette on a plinth'});root.userData.weathering=false;
+      const lacquer=new THREE.MeshPhysicalMaterial({color:0xb04030,roughness:.5,metalness:.2,clearcoat:1,sheen:1,iridescence:1,anisotropy:1,emissive:0x101010});lacquer.name='lacquer';
+      ${JSON.stringify(slots.slice(0, maps))}.forEach((slot,i)=>{const t=new THREE.DataTexture(new Uint8Array([200,120+i*8,128,255]),1,1);t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;lacquer[slot]=t;});
+      ${part('statuette', 'new THREE.SphereGeometry(.5,48,32)', 'lacquer', [0, 1.1, 0])}
+      ${part('plinth', 'new THREE.BoxGeometry(1.4,.6,1.4)', M('0xd9d2c4', .7), [0, .3, 0])}` });
+    let heavy = null;
+    for (let maps = 4; maps <= slots.length && !heavy; maps++) {
+      const result = await page.evaluate(async scene => {
+        const v = window.viewer, before = v.shadowBudget().bare, shown = await window.shown(scene, 2500);
+        return { bare: v.shadowBudget().bare - before, sun: v._lights.main.castShadow, frame: shown.frame, backend: shown.backend, budget: v.shadowBudget() };
+      }, scene(maps));
+      assert.equal(result.backend, 'webgpu');
+      // Whatever the statuette carries, the device has refused nothing and the page has thrown nothing.
+      assert.deepEqual(await gpuSaid(page), [], `with ${maps} maps`);
+      assert.deepEqual(page.problems, [], `with ${maps} maps`);
+      if (result.bare > 0) heavy = { maps, ...result };
+    }
+    assert.ok(heavy, 'the statuette was never too heavy for the sun\'s shadow: give it more maps');
+    assert.equal(heavy.sun, true, 'the sun goes on casting its shadow for everything else');
+    assert.ok(Math.max(...heavy.frame) - Math.min(...heavy.frame) > 40, 'the frame is nearly flat');
+    t.diagnostic(`with ${heavy.maps} maps the statuette was built without shadows; the device gives ${heavy.budget.limit.samplers} samplers`);
+  } finally { await browser.close(); }
+});
+

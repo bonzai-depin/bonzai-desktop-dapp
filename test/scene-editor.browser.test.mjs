@@ -44,7 +44,12 @@ async function open(browser, viewport = { width: 1440, height: 1000 }) {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (path === '/pipelines/plan') return route.fulfill({ status: page.imageModel === false ? 200 : 200, headers: cors, json: page.imageModel === false ? { ok: false, repos: [{ repo: 'black-forest-labs/flux-klein', ok: false, missing: ['transformer'] }], required_files: [] } : { ok: true } });
-    if (path === '/image/turbo') { page.painted.push(request.postDataJSON()); return route.fulfill({ status: 200, headers: cors, json: { image: page.picture, mime_type: 'image/png' } }); }
+    // `page.pace` says how long this device takes over so many pixels; the service reports it with each image, as the real one does.
+    if (path === '/image/turbo') {
+      const asked = request.postDataJSON(), seconds = page.pace?.(asked.width * asked.height);
+      page.painted.push(asked);
+      return route.fulfill({ status: 200, headers: cors, json: { image: page.picture, mime_type: 'image/png', ...(seconds ? { load_seconds: 20, inference_seconds: seconds - 20 } : {}) } });
+    }
     return route.fulfill({ status: 404, headers: cors, json: { error: 'not simulated' } });
   });
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -128,7 +133,7 @@ const scene = page => page.evaluate(() => {
     background: !background ? null : { title: background.userData.title, reefs: background.children.filter(child => /^reef_/.test(child.name)).length || (() => { let n = 0; background.traverse(part => { if (/^reef_/.test(part.name)) n++; }); return n; })(), box: box(background) },
     painted: ground?.material?.userData?.generated ?? null, wanted: (root.userData.generatedAssets ?? []).map(job => [job.kind, job.description, job.key]),
     report: viewer.describeSetPieces().report.map(entry => [entry.title, entry.ok]),
-    records: records.map(record => ({ id: record.id, prompt: record.prompt, kind: record.assetKind, kept: record.designSignature, picture: String(record.thumbnail).slice(0, 22), pieces: (record.code.match(/H\.setPieces\(root,\[/g) ?? []).length,
+    records: records.map(record => ({ id: record.id, prompt: record.prompt, kind: record.assetKind, kept: record.designSignature, picture: String(record.thumbnail).slice(0, String(record.thumbnail).indexOf(',') + 1), pieces: (record.code.match(/H\.setPieces\(root,\[/g) ?? []).length,
       hut: /targets:\["hut"\]/.test(record.code), shaft: record.code.includes('tower_shaft'), background: /background:true/.test(record.code), reef: record.code.includes('reef_'), repaint: record.code.match(/H\.repaint\?\.\(root,(\[.*\])\);/)?.[1] ?? null,
       yard: record.code.includes("ground.name='ground'") })),
     shown: window.vm.objectInferences.length, tasks: window.journal.tasks.value.map(task => [task.status, task.title, !!task.edit]), message: window.vm.sceneEdit.message, error: window.vm.sceneEdit.error, undo: window.vm.sceneEditUndo.length };
@@ -197,7 +202,7 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     assert.equal(now.records.length, 1); assert.equal(now.shown, 1);
     const kept = now.records[0];
     assert.notEqual(kept.id, 'yard');
-    assert.deepEqual([kept.prompt, kept.kind, kept.kept, kept.pieces, kept.hut, kept.shaft, kept.yard, kept.picture], ['A harbour yard with a hut and crates', 'level', 'kept', 1, true, true, true, 'data:image/png;base64,']);
+    assert.deepEqual([kept.prompt, kept.kind, kept.kept, kept.pieces, kept.hut, kept.shaft, kept.yard, kept.picture], ['A harbour yard with a hut and crates', 'level', 'kept', 1, true, true, true, 'data:image/jpeg;base64,']);
     // The model was asked for one thing, told what it replaces and the room it has; the task left the journal when it ended.
     const asked = await page.evaluate(() => window.prompts.map(entry => [entry.kind, /Create one original game asset: Watchtower\./.test(entry.prompt), /takes the place of the hut/.test(entry.prompt)]));
     assert.deepEqual(asked, [['part', true, true]]);
@@ -223,6 +228,8 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     assert.equal(repaint.length, 1);
     assert.ok(picture.prompt.toLowerCase().includes(repaint[0].description.toLowerCase().split(',')[0]), `the picture asked for is of that surface: ${picture.prompt} / ${repaint[0].description}`);
     assert.deepEqual([picture.auto_download, repaint[0].kind, repaint[0].seed > 0], [false, 'surface', true]);
+    // Asked at a size this device can paint: a repaint asked blindly at 2048 px ran past ten minutes and failed with a timeout.
+    assert.deepEqual([picture.width, picture.height], [512, 512]);
     assert.ok(now.wanted.some(([kind, description]) => kind === 'surface' && description === repaint[0].description), 'the scene on show wants that painting, so an export carries it');
     assert.deepEqual([now.records.length, now.records[0].pieces, now.records[0].hut, now.detail?.shaft, now.undo], [1, 1, true, true, 2], 'the tower is still there and both edits can be undone');
     const firstSeed = repaint[0].seed, firstKey = now.wanted.find(([, description]) => description === repaint[0].description)[2];
@@ -506,6 +513,51 @@ test('the same clicks pick and edit on the GLSL renderer', { skip: !url, timeout
     await page.mouse.click(sky.x, sky.y);
     await page.waitForSelector('.scene-editor__popup');
     assert.equal((await card(page)).kind, 'background');
+    assert.deepEqual(page.problems, []);
+  } finally { await browser.close(); }
+});
+
+test('the time given to one painting decides its size on this device, and the choice is kept', { skip: !url, timeout: 600000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  try {
+    const page = await open(browser);
+    // A device that carries the image model from disk at every step: 512 px in 280 s, 1024 px in 700 s, 2048 px in forty minutes.
+    page.pace = pixels => 140 + 140 * pixels / (512 * 512);
+    await mount(page, { code: YARD });
+    const choice = () => page.locator('[data-paint-time] .bz-3d-option').evaluateAll(buttons => buttons.map(button => [button.textContent.trim(), button.getAttribute('aria-pressed')]));
+    assert.deepEqual(await choice(), [['5 min', 'true'], ['15 min', 'false'], ['1 h', 'false']]);
+    await page.locator('[data-scene-edit-toggle]').click();
+    await page.waitForSelector('.scene-editor__hint');
+    // The lawn is painted again, and the size the image model was asked for is what comes back.
+    const repainted = async () => {
+      await look(page);
+      const lawn = await pointOf(page, [0, 0, 9]);
+      await page.mouse.click(lawn.x, lawn.y);
+      await page.waitForSelector('[data-scene-edit-repaint]');
+      await page.locator('[data-scene-edit-repaint]').click();
+      await settled(page);
+      assert.equal((await scene(page)).error, '');
+      await page.keyboard.press('Escape');
+      return [page.painted.at(-1).width, page.painted.at(-1).height];
+    };
+    // Nothing timed yet: the least size. It took nearly five minutes, so five minutes buys no more than that.
+    assert.deepEqual(await repainted(), [512, 512]);
+    assert.deepEqual(await repainted(), [512, 512]);
+    // A quarter of an hour buys 1024 px, and no more once that has been timed; an hour buys the whole surface.
+    await page.locator('[data-paint-time] .bz-3d-option').nth(1).click();
+    assert.deepEqual(await repainted(), [1024, 1024]);
+    assert.deepEqual(await repainted(), [1024, 1024]);
+    await page.locator('[data-paint-time] .bz-3d-option').nth(2).click();
+    assert.deepEqual(await repainted(), [2048, 2048]);
+    // The choice is this device's, kept for the next session.
+    assert.equal(await page.evaluate(() => localStorage.getItem('bonzai-3d-paint-time')), '3600');
+    await page.locator('[data-scene-edit-toggle]').click();
+    await page.evaluate(() => window.app.unmount());
+    await mount(page, { code: YARD });
+    assert.deepEqual((await choice()).map(([, pressed]) => pressed), ['false', 'false', 'true']);
+    // With nothing painted there is no time to give.
+    await page.getByRole('button', { name: 'Paint textures', exact: true }).click();
+    assert.equal(await page.locator('[data-paint-time]').count(), 0);
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }
 });

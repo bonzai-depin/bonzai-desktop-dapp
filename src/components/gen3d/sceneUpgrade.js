@@ -260,7 +260,7 @@ const engineMade = (node, root) => { for (let at = node; at && at !== root; at =
 
 // A level sheet over the top of `node`, in its own coordinates, cut finely enough to carry waves. `across` is a box
 // in those coordinates to lay it over instead of the node's own: the whole of a sea of which the node is one tile.
-function sheetOver(node, { whole = false, across = null, facing = null } = {}) {
+function sheetOver(node, { whole = false, across = null, facing = null, disc = false } = {}) {
   const geometry = node.geometry, q = geometry.parameters ?? {};
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const bounds = across ?? geometry.boundingBox, extent = bounds.getSize(new THREE.Vector3()), centre = bounds.getCenter(new THREE.Vector3());
@@ -279,7 +279,8 @@ function sheetOver(node, { whole = false, across = null, facing = null } = {}) {
     && (!facing || extent.getComponent(axis) <= Math.max(extent.x, extent.y, extent.z) * 1e-4);
   const round = (geometry.type === 'CylinderGeometry' && axis === 1) || geometry.type === 'CircleGeometry' || geometry.type === 'RingGeometry';
   // `whole` asks for the rectangle over everything the sheet covers, whatever its outline: a sea has no outline to keep.
-  if (plane || (geometry.type === 'BoxGeometry' && geometry.attributes.position.count === 24) || (whole && !round)) {
+  // With `disc` it is laid round instead: a square of open water is given a shore of its own like any drawn pond.
+  if (!(whole && disc) && (plane || (geometry.type === 'BoxGeometry' && geometry.attributes.position.count === 24) || (whole && !round))) {
     const a = extent.getComponent(first), b = extent.getComponent(second);
     return lay(new THREE.PlaneGeometry(a, b, cut(a), cut(b)));
   }
@@ -693,6 +694,98 @@ export function settlePonds(root) {
     if (rests >= 6 && supposeBed(water, { basin: waterClarity(water) * .6 })) dug++;
   }
   return dug;
+}
+
+// ── What surrounds a level ───────────────────────────────────────────────────
+
+// How far under the ground of its level a sea laid round it lies, in metres: near enough for the land to come down
+// to it as a shore, far enough that no swell washes over the grass.
+const SEA_DROP = .3;
+// Whether a box lies round a level: over its middle and out past most of its reach on every side.
+const surrounds = (box, [x, z], radius) => box.min.x <= x - radius * .6 && box.max.x >= x + radius * .6 && box.min.z <= z - radius * .6 && box.max.z >= z + radius * .6;
+
+/**
+ * The sea a backdrop lays round its level, made the level's own before the
+ * level is finished: its land then comes down to the water as a shore, reeds
+ * and shells are found along it, fish swim in it and it runs on to the
+ * horizon, as for a level that was written with its sea. `home` is the level
+ * and `backdrop` what was built to surround it, set aside from it (given back
+ * as it came). `centre` ([x, z]) and `radius` say where the level stands.
+ *
+ * A model asked for surroundings draws its sea as a ring that stops short of
+ * the level, at the height of the level's own ground, twice, or not at all.
+ * So the sheet is laid whole, under the level; it lies a step below the
+ * ground the level was drawn on; a second sheet round the level is dropped;
+ * and where surroundings that are about the sea (`wanted`: an atoll, a
+ * coast) came with none, one is laid. A level that already stands in a sea
+ * of its own keeps that one. Returns the water, or null.
+ */
+export function layBackdropSea(home, backdrop, { centre = [0, 0], radius = 14, wanted = false } = {}) {
+  home.updateWorldMatrix(true, true);
+  let own = false;
+  home.traverse(node => {
+    if (own || !node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || node.name === 'water_horizon' || node.userData?.flow || !waterUniforms(single(node))) return;
+    if (surrounds(boxOf(node.geometry, node.matrixWorld), centre, radius)) own = true;
+  });
+  // The ground the level stands on, as it was drawn: the top of its widest slab.
+  const slabs = findPlainGround(home, {}).map(({ node }) => boxOf(node.geometry, node.matrixWorld)).sort((a, b) => (b.max.x - b.min.x) * (b.max.z - b.min.z) - (a.max.x - a.min.x) * (a.max.z - a.min.z));
+  const ground = slabs.length ? slabs[0].max.y : null;
+  // Looked at where it will stand, among the level's own coordinates.
+  home.add(backdrop);
+  try {
+    const drawn = findWaterSheets(backdrop, { wet: true }).filter(sheet => !sheet.lie && surrounds(sheet.box, centre, radius));
+    if (own) { for (const { node } of drawn) retire(node, 'water'); return null; }
+    let sheet = drawn[0]?.node ?? null;
+    for (const { node } of drawn.slice(1)) retire(node, 'water');
+    if (!sheet) {
+      if (!wanted) return null;
+      const span = Math.max(radius * 4, radius + 120) * 2;
+      sheet = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshStandardMaterial({ color: 0x1f86a8, roughness: .2 }));
+      sheet.name = 'sea'; sheet.rotation.x = -Math.PI / 2;
+      sheet.position.set(centre[0], (ground ?? 0) - SEA_DROP, centre[1]);
+    }
+    // Among the level's own things, where it was put (`attach` keeps a thing where it is in the world).
+    if (sheet.parent) home.attach(sheet); else { home.add(sheet); sheet.position.applyMatrix4(home.matrixWorld.clone().invert()); }
+    sheet.updateWorldMatrix(true, false);
+    if (ground !== null) {
+      const top = boxOf(sheet.geometry, sheet.matrixWorld).max.y;
+      // At the ground's own height it floods the level; metres under it, the level hangs in the air.
+      if (top > ground - SEA_DROP * .5 || top < ground - 1) { sheet.position.y -= (top - (ground - SEA_DROP)) / Math.max(1e-6, home.getWorldScale(new THREE.Vector3()).y); sheet.updateWorldMatrix(true, false); }
+    }
+    const laid = sheetOver(sheet, { whole: true, disc: true });
+    if (!laid) return null;
+    const water = waterSurface(laid, { color: deepWaterColor(topMaterial(sheet)?.color) });
+    water.name = sheet.name || 'sea';
+    water.position.copy(sheet.position); water.quaternion.copy(sheet.quaternion); water.scale.copy(sheet.scale);
+    water.receiveShadow = true; water.userData.backdropSea = true;
+    home.add(water);
+    retire(sheet, 'water');
+    water.updateWorldMatrix(true, false);
+    return water;
+  } finally { home.remove(backdrop); }
+}
+
+/**
+ * What a backdrop drew that the sea round its level (`sea`, from
+ * layBackdropSea) has made needless or would spoil: a lagoon or a second sea
+ * at the level of that sea, which lies there already, and a floor laid just
+ * under its surface, which would come up through every trough. Called with
+ * the backdrop back in its place, its own water already made. Returns how
+ * many things were put away.
+ */
+export function settleBackdrop(backdrop, sea = null) {
+  if (!sea?.geometry) return 0;
+  backdrop.updateWorldMatrix(true, true); sea.updateWorldMatrix(true, false);
+  const level = boxOf(sea.geometry, sea.matrixWorld).max.y, unit = Math.max(1e-6, sea.matrixWorld.getMaxScaleOnAxis());
+  const shoal = Math.max(.5, (waterSwell(sea) * 1.5 + waterUniforms(sea.material).uWaterFoam.value.x * 2) * unit), away = [];
+  backdrop.traverse(node => {
+    if (!node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || node.isInstancedMesh || node.isSkinnedMesh || node.name === 'water_horizon') return;
+    const box = boxOf(node.geometry, node.matrixWorld), size = box.getSize(new THREE.Vector3());
+    if (waterUniforms(single(node))) { if (!node.userData.flow && !node.userData.isWaterfall && size.y <= Math.max(size.x, size.z) * .02 && Math.abs(box.max.y - level) <= shoal) away.push([node, 'water']); return; }
+    if (box.max.y <= level + 1e-3 && level - box.max.y <= shoal && Math.min(size.x, size.z) >= 20 && flatTopped(node, box)) away.push([node, 'seabed']);
+  });
+  for (const [node, reason] of away) retire(node, reason);
+  return away.length;
 }
 
 // ── Ground ───────────────────────────────────────────────────────────────────

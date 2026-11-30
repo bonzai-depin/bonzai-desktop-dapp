@@ -534,6 +534,40 @@ afresh, whatever the cause. A change of quality leaves the sun's shadow map to
 the node renderer, which resizes it itself; only the GLSL renderer's map is
 disposed.
 
+A graphics device gives one stage of a shader a fixed number of textures and
+samplers: 16 of each unless more is asked for, and 16 samplers on most adapters
+whatever is asked. The node renderer spends two of each on every light that
+casts a shadow, in every material the light falls on, and counts nothing. A
+scanned surface reads nine to twelve by itself (its maps, its relief, the shade
+volumes, the environment), so a level under the sun and three lamps asked for
+17 and more: the device refused the pipeline of every ground, rock and trunk
+("The number of sampled textures (18) in the Fragment stage exceeds the maximum
+per-stage limit (16)") and none of them was drawn. `gen3d/gpu.js` keeps every
+scene inside what its device gives, in three steps:
+
+- The device is asked for the textures and samplers its adapter offers
+  (`gpuLimits`, passed as `requiredLimits`; a device that refuses is asked for a
+  plain one).
+- Before the first render of a scene in each picture, the lights that cast
+  shadows are chosen (`allotShadows`): a light that is on before one that is
+  off, the viewer's sun (`shadowFirst`), a sun the scene brought, a light that
+  casts already before one that was left dark, then the stronger. There is room
+  for as many as the heaviest material in the scene leaves (`shadowRoom`). The
+  others go on lighting and cast no shadow. While a scene is being built it is
+  held to what the last scene weighed, and after 30 pictures with nothing new
+  built to what its own materials were measured at.
+- Each material is counted as it is built (`sampledBy`), which is before the
+  device is asked for its layout. One still over the limit, because it is
+  heavier than any seen before or too heavy for a single shadow, is built again
+  without shadows, so nothing is refused and nothing goes missing.
+
+The viewer's `shadowBudget()` reads the result: the device's limit, what the
+heaviest surface reads, the room that leaves, how many lights cast and how many
+were left dark, and how many materials were built bare. GLSL has 16 texture
+units on most devices and no count of what a material reads, so it is held to
+the sun and `glLampShadows` lamps (two on 16 units) by `shareShadows`; past
+that three bound nothing and warned on every draw.
+
 New shader work comes with nodes beside its GLSL, or every scene that uses it
 falls back to the GLSL renderer. A helper that cannot have nodes is added to
 `GLSL_ONLY_HELPERS`, so its scenes are built for GLSL straight away. What the
@@ -615,7 +649,9 @@ test/gpu-rendering.browser.test.mjs` draws an object, the studio and a level on
 both renderers in a real browser and compares the frames (a town with water
 and trees among them), sends a scene with its own GLSL to the GLSL renderer,
 takes a picture right after a light changes, and changes renderer back and
-forth; it skips, with a note, on a machine without a WebGPU adapter. Every
+forth; it lights a level with six lamps on both renderers at High and Ultra and
+loads a statuette with maps until no shadow fits, and the device must refuse
+nothing. It skips, with a note, on a machine without a WebGPU adapter. Every
 other browser test mounts the viewer as the app does, so on a machine with an
 adapter it runs on nodes.
 
@@ -648,8 +684,10 @@ distance haze, taken from `root.userData.atmosphere`:
   it and a sealed room gets no sky light at all. A planned world is sampled at its
   spawn; a hand-built level sets `root.userData.entry = {x, y, z}` in world metres
   at eye height. Without either, the level keeps the sky environment.
-- On High the three lamps nearest the start cast shadows, on Ultra five. Their
-  shadow maps are drawn once, not every frame. Low and Medium keep unshadowed lamps.
+- On High the three lamps nearest the start ask to cast shadows, on Ultra five;
+  as many of them do as the surfaces of the level have room for on the graphics
+  device (see "Two renderers"), usually one or two beside the sun. Their shadow
+  maps are drawn once, not every frame. Low and Medium keep unshadowed lamps.
 
 `gen3d/atmosphere.js` is plain data and arithmetic with no Three.js, so the mood
 survives cloning, saved projects and GLB export. The level contract lists the moods
@@ -1132,6 +1170,13 @@ beside it; a retry that fails leaves the entry as it was.
 The actions of a 3D history card wrap onto further lines, so none is left behind a
 sideways scroll.
 
+A history picture is a JPEG no wider than `PREVIEW_EDGE` (1280 px), not the
+canvas as it stands: on a dense display that was a PNG of several megabytes,
+kept twice in each entry of a history that is written whole on every save, and a
+card hides a picture that fails to load. A generation whose first picture could
+not be taken is pictured once more just before it is saved. Entries saved
+earlier keep the picture they have until they are rebuilt.
+
 **Rocks** (`rockGeometry`). A boulder starts between a ball and a block, is cut by
 seven planes that leave it flat faces, is swollen and pitted by noise, stands on a
 flattened base and is scaled to exactly the box asked for. Each face is mapped from
@@ -1425,6 +1470,13 @@ is, the device's turbo image model paints it:
   round, up to the 4096 px the image model takes.
 - A plain flat panel named for a picture (`sign`, `poster`, `rug`, `banner`, `map`
   and the like) gets a request without the model asking.
+  A group is often named for the picture and for what holds it (`flag_pole`,
+  `sign_post`), and its parts carry no name of their own. Then one part takes the
+  picture: the largest panel that hangs (`findPaintable`, `held`). A panel lying
+  flat under a pole is its base, not its flag, unless the picture is one that
+  lies (a rug, a map). The picture is described by its own word alone: a
+  `flag_pole` asks for "Flag", never for "Flag pole", because the image model
+  paints every word it is given.
 - The largest photographed surfaces of every scene are painted without the model
   asking (`paintings.surfaces`): the ground, the rock, the road and the widest
   wall families, three in a level or a game and two on an object, counted
@@ -1468,11 +1520,62 @@ The workspace has three switches under **Production** (Detail objects, Paint
 textures, Sound), on by default and remembered, and a Skip button while a stage
 runs. Skipping keeps what is finished.
 
+**The size a painting is asked at.** A painting is laid at 2048 px (a surface) or
+full HD (a picture), but the image model is not asked for that blindly. Only a
+machine with room for the whole model paints it resident. Every other one (a
+Mac with 48 GB or less, a card with less free memory than the model and its
+encoder need) carries the weights from disk at every denoising step
+(`inference_memory.configure_pipeline`): 256 px took 157 s on an M1 Max with
+32 GB, and a 2048 px surface asked of that machine was still being painted when
+the request gave up after ten minutes (29 November 2026). So:
+
+- `paintingSizes` lists what one painting may be asked at: its own size, then
+  the same shape at 3/4, 1/2, 3/8 and 1/4, never under `PAINT_LEAST` (512 px) on
+  the shorter side.
+- The device's pace is kept (`paintPace`, in `localStorage`): the pixels and the
+  seconds the media service reports for each painting it finishes
+  (`load_seconds` + `inference_seconds`).
+- `paintingFit` asks for the largest size expected within the time one painting
+  is given, and for the least one when none is or when nothing has been timed
+  yet. The first painting on a device is therefore 512 px, and it decides the
+  next. `paintingSeconds` takes half of a painting's time not to depend on its
+  size.
+- The time is the person's choice: **Painting time** under Production, 5 min
+  (`PAINT_BUDGET`, the default), 15 min or 1 h (`PAINT_BUDGETS`), kept in
+  `localStorage` (`bonzai-3d-paint-time`) and used by a generation and by
+  Repaint alike. It is shown while Paint textures is on and this device paints.
+  With 512 px timed at 280 s, 5 min asks for 512 px, 15 min for 1024 px and 1 h
+  for the whole 2048 px.
+- A painting kept from when less time was given, smaller than this device would
+  be asked for now, is painted again at that size during a generation
+  (`paintScene`, `budget`). If the larger one does not come (skipped, too slow,
+  the model gone) the scene wears the one it had. A saved scene being opened
+  asks for nothing, whatever the time given.
+- The viewer draws what comes back up to the size it is laid at
+  (`paintedSurfaces.apply`), so keys, tiling and the derived maps do not change.
+  A painting made by another device (remote media) is asked whole.
+- The workspace says how long a painting is expected to take once one has been
+  timed ("about 5 min").
+- One painting is waited for no longer than `PAINT_WAIT` (30 minutes, or twice
+  the time it was given when that is more). Past it the service is told to stop (`/image/cancel`), the error says so in words
+  (code `slow`), and nothing more is asked for that scene.
+
+One painting loads the image model, runs it and frees it again, which takes
+minutes on most devices, and a scene has up to six. So Skip does not wait for
+the painting in hand: `paintAll` gives up its wait at once, the request is
+dropped (`requestPainting`, `signal`) and the media service is told to stop
+(`POST /image/cancel`). The service checks between denoising steps
+(`IMAGE_CANCEL`), frees the model and answers 499; the scene keeps the scan or
+colour it shows. A skipped painting is not counted as a failure and is not
+cached, so the next build asks for it again.
+
 The drawn-style opt-out above applies to all of it: nothing is dressed, surfaced
 or painted for a low-poly, voxel or toon brief, or under `userData.asAuthored`.
 
 Limits: set pieces add one generation each (up to four) after the level itself,
 and painting adds image-model time; neither was run against a live model here.
+On a machine that carries the image model from disk a painting is 512 px drawn
+up to 2048, not 2048 px of detail, and six of them are still most of an hour.
 The pieces, the paintings and the music in the tests are hand-written stand-ins
 fed through the same code paths. Cone and prism roofs are not trimmed. A piece
 is fitted to its sketch by scale alone, so a sketch with very different
@@ -1480,10 +1583,13 @@ proportions gives a piece smaller than its footprint on one axis.
 
 Tests: `node --test test/set-pieces.test.mjs test/architecture.test.mjs
 test/generated-assets.test.mjs test/scene-assets-service.test.mjs
-test/scene-upgrade.test.mjs`; with the preview
+test/scene-upgrade.test.mjs`; `python -m unittest discover -s test -p
+'test_qwen_image*.py'` for the stop on the media service; with the preview
 running, `test/level-production.browser.test.mjs` builds one model-style village
 as a level, a game and an object in real WebGL, stands a separately made cart in
-it, paints its sign, and builds it again under a low-poly brief.
+it, paints its sign, and builds it again under a low-poly brief;
+`test/scene-editor.browser.test.mjs` repaints a lawn under each Painting time
+against a media service that reports a slow device's times.
 
 ### Editing the scene on show
 
@@ -1522,12 +1628,40 @@ around a revision (`splitSetPieces`, `rejoinSetPieces`).
   mountain range, city skyline, forest, dunes, snowy peaks, hills, night sky).
   It is the `background:true` piece of that same statement: real geometry beyond
   the level's footprint, one per scene, kept out of framing and shadow bounds.
+  Its brief (`backgroundBrief`) gives the level's footprint and ground height,
+  forbids a floor across the level, and for surroundings by the sea asks first
+  for one flat sheet named `sea`, 0.3 m under the level's ground.
 - **Repaint** a surface, with no prompt: `/image/turbo` paints it again from a
   new seed, only that surface, cached by key like every painting. It is stored
   as `H.repaint?.(root,[{kind,description,seed,match}])` and applied again on
   every build (`noteRepaints`, `settleSceneEdits`), so `describeExport().paintings`
   carries the new key. Without the image model nothing is painted and the model
   is listed under Download Required.
+
+**A level is finished apart from its surroundings.** A backdrop reaches several
+times the level's width, and the engine sizes everything against the scene it is
+given: ground is the widest floor, and ground under a wider sheet of water is a
+lake bed. Finished together, a 30 m meadow inside a 280 m sea stopped being
+ground at all, and with that went its relief, its grass, its animals, its dust
+and its painting (seen 29 November 2026). So `applyModuleCode` takes every
+`userData.background` group out before it measures or finishes the level, and
+puts it back afterwards:
+
+- The level is finished exactly as it would be alone.
+- `layBackdropSea(home, backdrop, {centre, radius, wanted})` makes the sea the
+  level's own before the land is shaped, so the land gets a shore: the sheet the
+  backdrop drew round the footprint, or, where the request is about open water
+  (`aboutOpenWater` on its title) and none was drawn, one the engine lays. It is
+  a whole disc, moved to 0.3 m (`SEA_DROP`) under the top of the level's ground
+  when it was drawn less than 0.15 m or more than 1 m under it, and carried to
+  the horizon
+  (`carryToHorizon`). A level that already stands in water of its own keeps it
+  and the backdrop's sheet is put away.
+- The backdrop is then finished by itself (water, trees, natural outlines,
+  ground, rock, landforms, relief, openings, roofs, surfaces) with no ground
+  cover, wildlife or paintings, which belong where the player walks.
+  `settleBackdrop(backdrop, sea)` puts away a second sheet of water at the sea's
+  level and a flat floor just under it, which would show through the swell.
 
 An edit replaces the history entry on show (a tokenized entry is kept and a new
 one added). It runs as a task in the journal (`edit: true`), with its state and
@@ -1541,8 +1675,10 @@ rules. An address can go stale if a later revision reorders the scene; names
 are used wherever they are unique. Not run against a live model or image
 pipeline: both are stand-ins in the tests.
 
-Tests: `node --test test/scene-edits.test.mjs`; with the preview running,
-`test/scene-editor.browser.test.mjs`.
+Tests: `node --test test/scene-edits.test.mjs test/scene-upgrade.test.mjs`; with
+the preview running, `test/scene-editor.browser.test.mjs` and
+`test/level-backdrop.browser.test.mjs`, which surrounds a meadow with an atoll
+and checks that it keeps its ground, grass and animals and stands in a sea.
 
 ### Edge softening and helper names
 

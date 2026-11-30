@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { backendNote, chooseBackend, drawOrder, drawnByNodes, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, maxAnisotropy, ownNodes, pairHook, sceneNeedsWebGL, shared, sourceNeedsWebGL } from '../src/components/gen3d/gpu.js';
+import { allotShadows, backendNote, chooseBackend, drawOrder, drawnByNodes, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, limitsToAsk, maxAnisotropy, ownNodes, pairHook, sampledBy, sceneNeedsWebGL, shadowRoom, shared, sourceNeedsWebGL, withinLimit } from '../src/components/gen3d/gpu.js';
 import { weatherMaterial } from '../src/components/gen3d/weathering.js';
 import { varyGround } from '../src/components/gen3d/groundCover.js';
 import { skyNodes } from '../src/components/gen3d/viewerNodes.js';
@@ -212,4 +212,94 @@ test('texture filtering is asked of whichever renderer is drawing', () => {
   assert.equal(maxAnisotropy({ capabilities: { getMaxAnisotropy: () => 16 } }), 16);
   assert.equal(maxAnisotropy({ getMaxAnisotropy: () => 8 }), 8);
   assert.equal(maxAnisotropy(null), 1);
+});
+
+// ─── What one material may sample ───────────────────────────────────────────
+// A level with a sun and three lamps asked the device for 18 textures in one shader where it gives 16: every ground,
+// rock and trunk in it was refused and not drawn. These are the sums that keep a scene inside what its device gives.
+
+test('a device is asked for the textures its adapter offers, and never for more', () => {
+  // Chrome on a Mac offers 48 textures and 16 samplers: more textures are asked for, and samplers are left alone.
+  assert.deepEqual(limitsToAsk({ maxSampledTexturesPerShaderStage: 48, maxSamplersPerShaderStage: 16 }), { maxSampledTexturesPerShaderStage: 48 });
+  // Asking for what an adapter does not offer makes it refuse the device altogether.
+  assert.deepEqual(limitsToAsk({ maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16 }), {});
+  assert.deepEqual(limitsToAsk({ maxSampledTexturesPerShaderStage: 24, maxSamplersPerShaderStage: 20 }), { maxSampledTexturesPerShaderStage: 24, maxSamplersPerShaderStage: 20 });
+  // An adapter that offers a great many is asked for enough, not for all of it.
+  assert.deepEqual(limitsToAsk({ maxSampledTexturesPerShaderStage: 1048576, maxSamplersPerShaderStage: 1048576 }), { maxSampledTexturesPerShaderStage: 48, maxSamplersPerShaderStage: 32 });
+  for (const nothing of [null, undefined, {}]) assert.deepEqual(limitsToAsk(nothing), {});
+});
+
+test('what a material reads is counted for the stage that lights it, shadows apart', () => {
+  const sun = { name: 'ShadowDepthTexture' }, lamp = { name: 'lamp map' }, colour = { name: 'colour' };
+  const texture = (value, visibility = 2) => ({ isSampler: true, isSampledTexture: true, visibility, texture: value });
+  const sampler = (visibility = 2) => ({ isSampler: true, visibility });
+  const bindings = [
+    { bindings: [{ isUniformsGroup: true, visibility: 3 }, sampler(), texture(colour), sampler(), texture(sun), texture(lamp)] },
+    // A texture read without a sampler, one both stages read, and one only the vertex stage reads.
+    { bindings: [texture({ name: 'depth' }), sampler(3), texture({ name: 'height' }, 3), texture({ name: 'sway' }, 1)] },
+  ];
+  const count = sampledBy(bindings, value => value === lamp || /Shadow/.test(value.name));
+  assert.deepEqual(count, { textures: 5, samplers: 3, shadows: 2, vertex: { textures: 2, samplers: 1 } });
+  assert.deepEqual(sampledBy(undefined), { textures: 0, samplers: 0, shadows: 0, vertex: { textures: 0, samplers: 0 } });
+
+  const device = { textures: 48, samplers: 16 };
+  assert.equal(withinLimit({ textures: 16, samplers: 16, vertex: { textures: 0, samplers: 0 } }, device), true);
+  // The count that was refused: 18 textures through 18 samplers, where a device gives 16 samplers whatever is asked.
+  assert.equal(withinLimit({ textures: 18, samplers: 18, vertex: { textures: 0, samplers: 0 } }, device), false);
+  assert.equal(withinLimit({ textures: 17, samplers: 12, vertex: { textures: 0, samplers: 0 } }, { textures: 16, samplers: 16 }), false);
+  assert.equal(withinLimit({ textures: 2, samplers: 2, vertex: { textures: 17, samplers: 17 } }, device), false);
+});
+
+test('a surface has room for as many shadows as its own textures leave', () => {
+  const device = { textures: 48, samplers: 16 };
+  // A scanned surface that reads 12 by itself has room for the sun and one lamp; the High tier asked for the sun and three.
+  assert.equal(shadowRoom(device, { textures: 12, samplers: 12 }), 2);
+  assert.equal(shadowRoom(device, { textures: 9, samplers: 9 }), 3);
+  assert.equal(shadowRoom(device, { textures: 15, samplers: 15 }), 0);
+  assert.equal(shadowRoom(device, { textures: 20, samplers: 20 }), 0);
+  // Samplers are what runs out, however many textures the device was asked for.
+  assert.equal(shadowRoom({ textures: 16, samplers: 16 }, { textures: 12, samplers: 12 }), shadowRoom(device, { textures: 12, samplers: 12 }));
+  assert.equal(shadowRoom({ textures: 48, samplers: 32 }, { textures: 12, samplers: 12 }), 10);
+});
+
+test('the sun keeps its shadow, then the strongest lamps, and lamps that flicker never trade places', () => {
+  const light = (name, intensity, more = {}) => ({ name, intensity, id: name.length + intensity, ...more });
+  const sun = light('sun', 4, { isDirectionalLight: true }), near = light('near', 30), far = light('far', 45), weak = light('weak', 12);
+  const names = list => list.map(item => item.name);
+  const first = new Set([sun]);
+
+  let shared = allotShadows([weak, near, sun, far], 2, { first });
+  assert.deepEqual(names(shared.cast), ['sun', 'far']);
+  assert.deepEqual(names(shared.dark), ['near', 'weak']);
+  // Room for all: nothing is left dark.
+  assert.deepEqual(names(allotShadows([weak, near, sun, far], 6, { first }).dark), []);
+  // No room at all is no shadows, and never a negative count.
+  assert.deepEqual(names(allotShadows([sun, near], -1, { first }).cast), []);
+
+  // `near` now burns brighter than `far`, which has the shadow: it does not take it, or every flicker would rebuild every material.
+  near.intensity = 60;
+  shared = allotShadows([weak, near, sun, far], 2, { first, muted: new Set([near, weak]) });
+  assert.deepEqual(names(shared.cast), ['sun', 'far']);
+  // When room opens, the strongest of those left dark is the one given a shadow.
+  shared = allotShadows([weak, near, sun, far], 3, { first, muted: new Set([near, weak]) });
+  assert.deepEqual(names(shared.cast), ['sun', 'far', 'near']);
+
+  // At night the sun gives no light: its place goes to a lamp. At dawn the weaker of the two lamps gives it back.
+  sun.intensity = 0;
+  assert.deepEqual(names(allotShadows([sun, near, far], 2, { first, muted: new Set([near]) }).cast), ['far', 'near']);
+  sun.intensity = 4;
+  shared = allotShadows([sun, near, far], 2, { first, muted: new Set([sun]) });
+  assert.deepEqual(names(shared.cast), ['sun', 'near']);
+  assert.deepEqual(names(shared.dark), ['far']);
+  // A sun the scene brought comes before its lamps, after the viewer's own.
+  const moon = light('moon', 1, { isDirectionalLight: true });
+  assert.deepEqual(names(allotShadows([far, moon, near, sun], 2, { first }).cast), ['sun', 'moon']);
+});
+
+test('GLSL is given the lamp shadows its texture units are known to hold', () => {
+  // Sixteen units: with three lamps three ran out of them and warned on every draw.
+  assert.equal(glLampShadows(16), 2);
+  assert.equal(glLampShadows(32), 10);
+  assert.equal(glLampShadows(8), 0);
+  assert.equal(glLampShadows(undefined), 2);
 });

@@ -1,5 +1,24 @@
 {
-  "ref": "master",
-  "sha": "f4cc787b9f9e9fa7b6c9eeef7a767bc40e5f7e3d",
-  "builtAt": "2026-05-17T08:46:53.235Z"
+  "ref": "00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f",
+  "sha": "00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f",
+  "cmakeFlags": [
+    "-DGGML_RPC=ON",
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DLLAMA_BUILD_TESTS=OFF",
+    "-DLLAMA_BUILD_EXAMPLES=OFF",
+    "-DLLAMA_BUILD_COMMON=ON",
+    "-DLLAMA_BUILD_TOOLS=ON",
+    "-DLLAMA_BUILD_SERVER=ON",
+    "-DLLAMA_BUILD_APP=OFF",
+    "-DLLAMA_BUILD_UI=OFF",
+    "-DLLAMA_USE_PREBUILT_UI=OFF",
+    "-DLLAMA_OPENSSL=OFF",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DGGML_METAL=ON",
+    "-DGGML_BLAS=OFF",
+    "-DGGML_OPENMP=OFF",
+    "-DGGML_NATIVE=OFF",
+    "-DCMAKE_OSX_ARCHITECTURES=arm64"
+  ],
+  "builtAt": "2026-11-27T09:53:41.069Z"
 }

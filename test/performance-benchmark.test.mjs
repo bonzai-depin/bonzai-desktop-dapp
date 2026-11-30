@@ -49,7 +49,7 @@ test('numeric allowlists reject non-finite values, text and booleans', () => {
 test('all registered multimodal inference routes are represented in the catalog', () => {
   const source=readFileSync(new URL('../src/server/diffuser.py',import.meta.url),'utf8');
   const catalog=JSON.parse(readFileSync(new URL('../src/shared/performanceCatalog.json',import.meta.url),'utf8'));
-  const routes=[...source.matchAll(/@app.route\("([^\"]+)", methods=\["POST"\]\)/g)].map(m=>m[1]).filter(p => /^(\/image\/|\/audio\/|\/video|\/vision\/|\/forecast$|\/workflows\/finger-frame\/)/.test(p) && !p.endsWith('/unload'));
+  const routes=[...source.matchAll(/@app.route\("([^\"]+)", methods=\["POST"\]\)/g)].map(m=>m[1]).filter(p => /^(\/image\/|\/audio\/|\/video|\/vision\/|\/forecast$|\/workflows\/finger-frame\/)/.test(p) && !/\/(unload|cancel)$/.test(p));
   for(const route of routes) assert.ok(catalog.some(item=>item.id===route),route);
 });
 

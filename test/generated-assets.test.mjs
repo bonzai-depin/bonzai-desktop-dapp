@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { PAINT_LIMIT, PAINT_SIZE, PAINT_WORDING, colourSpread, deriveNormal, deriveRoughness, findPaintable, looksLikeScene, makeTileable, paintAll, paintingKey, paintingPrompt, paintingSeed, paintingSize } from '../src/components/gen3d/generatedAssets.js';
+import { PAINT_BUDGET, PAINT_LEAST, PAINT_LIMIT, PAINT_SIZE, PAINT_WORDING, colourSpread, deriveNormal, deriveRoughness, findPaintable, looksLikeScene, makeTileable, notePace, paintAll, paintingFit, paintingKey, paintingPrompt, paintingSeconds, paintingSeed, paintingSize, paintingSizes } from '../src/components/gen3d/generatedAssets.js';
 
 const matte = color => new THREE.MeshStandardMaterial({ color });
 const panel = (w, h, d, name, material = matte(0x6b4a2a)) => { const made = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); made.name = name; return made; };
@@ -208,4 +208,80 @@ test('a painting that is a view of a place is never laid on a surface: it is ask
   // A check that cannot be made refuses nothing.
   const unchecked = await paintAll({ jobs: [{ key: 'd' }], accept: async () => { throw new Error('cannot decode'); }, request: async () => 'x', apply: async () => {} });
   assert.deepEqual(unchecked.painted, ['d']);
+});
+
+test('a painting that takes minutes is given up the moment the person skips, not after it', async () => {
+  // The image model loads and paints for minutes; Skip that waited for it would look like a stage that never ends.
+  let skipped = false, aborted = 0, asked = 0;
+  setTimeout(() => { skipped = true; }, 60);
+  const started = Date.now();
+  const result = await paintAll({ jobs: ['a', 'b', 'c'].map(key => ({ key })), apply: async () => {}, cancelled: () => skipped,
+    request: (job, { signal }) => { asked++; return new Promise((resolve, reject) => signal.addEventListener('abort', () => { aborted++; reject(new Error('aborted')); })); } });
+  assert.ok(Date.now() - started < 1500, 'the wait ends with the click');
+  assert.deepEqual([asked, aborted], [1, 1], 'the request in flight is told, and nothing more is asked');
+  assert.deepEqual(result.painted, []);
+  assert.deepEqual(result.skipped.map(item => item.reason), ['cancelled', 'cancelled', 'cancelled']);
+
+  // What was finished before the click is kept; a busy model is not waited for once it is skipped.
+  let done = 0, tries = 0;
+  const partly = await paintAll({ jobs: ['a', 'b'].map(key => ({ key })), retry: 5, apply: async () => {}, cancelled: () => tries >= 2,
+    request: async () => { if (!done) { done++; return 'x'; } tries++; throw Object.assign(new Error('Another image is being generated'), { code: 'busy' }); } });
+  assert.deepEqual([partly.painted, partly.skipped.map(item => item.reason)], [['a'], ['cancelled']]);
+});
+
+test('a flag pole is given one flag: the panel that hangs, described as a flag and never as a pole', () => {
+  // The image model was asked for "…a flag…: Flag pole. …no pole…" and the picture went on whichever flat part came first.
+  const plain = color => new THREE.MeshStandardMaterial({ color, roughness: .9 });
+  const root = new THREE.Group(), flagpole = new THREE.Group(); flagpole.name = 'Flag pole'; root.add(flagpole);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(.6, .05, .6), plain(0x777777));
+  const small = new THREE.Mesh(new THREE.BoxGeometry(.4, .3, .02), plain(0xaa3333)); small.position.set(.3, 2, 0);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.2, .8, .02), plain(0xaa3333)); cloth.position.set(.7, 4, 0);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 5), plain(0xcccccc)); pole.position.y = 2.5;
+  flagpole.add(plate, small, cloth, pole);
+  const signpost = new THREE.Group(); signpost.name = 'sign_post'; signpost.position.x = 5; root.add(signpost);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1, .6, .05), plain(0x8a6a4a)); board.position.y = 2; signpost.add(board);
+  const mapStand = new THREE.Group(); mapStand.name = 'map stand'; mapStand.position.x = -5; root.add(mapStand);
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(1, .02, .7), plain(0xd8c9a0)); sheet.position.y = 1; mapStand.add(sheet);
+  const named = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1, .02), plain(0x3344aa)); named.name = 'flag'; named.position.set(10, 3, 0); root.add(named);
+  const found = findPaintable(root, { limit: 8 });
+  assert.deepEqual(found.filter(item => item.node.parent === flagpole).map(item => item.node), [cloth], 'the cloth, not the plate the pole stands on nor a second panel');
+  const said = found.find(item => item.node === cloth).description;
+  assert.match(said, /flag.*: Flag$/i);
+  assert.doesNotMatch(said, /pole/i, 'what holds a picture is no part of what is painted on it');
+  assert.match(found.find(item => item.node === board).description, /sign.*: Sign$/i);
+  assert.ok(found.some(item => item.node === sheet), 'a map lies flat on its stand, and is still the map');
+  assert.match(found.find(item => item.node === named).description, /: Flag$/, 'a panel named for itself is taken as before');
+});
+
+test('a painting is asked at the size this device paints in minutes, not at the size it is laid at', () => {
+  // The image model is carried from disk at every step on most machines. A 2048 px surface, asked for blindly, was
+  // still being painted when the request gave up after ten minutes, and no scene on such a machine was ever painted.
+  const surface = paintingSize('surface'), picture = paintingSize('picture', 16 / 9);
+  assert.deepEqual(paintingSizes(surface), [[2048, 2048], [1536, 1536], [1024, 1024], [768, 768], [512, 512]]);
+  assert.deepEqual(paintingSizes(picture).at(-1), [912, 512], 'a picture keeps its shape down to the least size');
+  for (const [width, height] of [...paintingSizes(surface), ...paintingSizes(picture)]) assert.ok(width % 16 === 0 && height % 16 === 0 && Math.min(width, height) >= PAINT_LEAST, `${width}x${height}`);
+
+  // Nothing timed yet: the least size, which says how fast this device paints.
+  assert.equal(paintingSeconds(512 * 512, []), null);
+  assert.deepEqual(paintingFit(surface, []), [512, 512]);
+  // A slow device (512 px in under five minutes, the next size up well over) stays there.
+  const slow = notePace([], 512 * 512, 280);
+  assert.deepEqual([paintingFit(surface, slow), paintingFit(picture, slow)], [[512, 512], [912, 512]]);
+  assert.ok(paintingSeconds(768 * 768, slow) > PAINT_BUDGET);
+  // A quick one is asked for the whole of it from then on.
+  assert.deepEqual(paintingFit(surface, notePace([], 512 * 512, 8)), [2048, 2048]);
+  // One that turned out slower at a large size than its small paintings promised steps back down.
+  const learned = notePace(notePace([], 512 * 512, 30), 2048 * 2048, 420);
+  assert.deepEqual(paintingFit(surface, learned), [1024, 1024]);
+  // The latest time for a size replaces the earlier one, and nothing that is not a time is kept.
+  assert.deepEqual(notePace(notePace(slow, 512 * 512, 200), 0, NaN), [{ pixels: 512 * 512, seconds: 200 }]);
+});
+
+test('a painting the device could not finish ends the painting of that scene', async () => {
+  // The next one would take as long: three more waits of half an hour are not what the person stayed for.
+  const asked = [], jobs = ['ground', 'rock', 'road'].map(key => ({ key, kind: 'surface', description: key, seed: 1, width: 2048, height: 2048 }));
+  const outcome = await paintAll({ jobs, apply: async () => {}, request: async job => { asked.push(job.key); throw Object.assign(new Error('The image model on this device did not finish'), { code: 'slow' }); } });
+  assert.deepEqual(asked, ['ground']);
+  assert.deepEqual(outcome.skipped.map(item => item.key), ['ground', 'rock', 'road']);
+  assert.match(outcome.skipped[0].reason, /did not finish/);
 });

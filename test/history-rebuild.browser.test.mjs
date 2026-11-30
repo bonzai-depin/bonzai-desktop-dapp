@@ -68,7 +68,7 @@ test('a stored result is built again with the engine as it is, and its card show
    root.traverse(node=>{if(node.name==='water_horizon')horizon++;else if(node.isMesh&&node.material?.waterUniforms&&node.visible)surfaces++;if(node.isMesh&&node.userData.retired==='water')slab=node;});
    const records=window.saved.unifiedObjectInferences,island=records.find(item=>item.id==='island'),yard=records.find(item=>item.id==='yard');
    return {horizon,surfaces,slabShown:slab?.visible,slabWide:slab&&Math.round(new v.camera.position.constructor().copy(slab.geometry.boundingBox.max).sub(slab.geometry.boundingBox.min).x),count:records.length,ids:records.map(item=>item.id),
-    thumb:island.thumbnail.slice(0,22),bytes:island.thumbnail.length,shots:island.screenshots.map(shot=>[shot.label,shot.dataUrl===island.thumbnail]),previewed:island.previewedAt>0,
+    thumb:island.thumbnail.slice(0,island.thumbnail.indexOf(',')+1),bytes:island.thumbnail.length,shots:island.screenshots.map(shot=>[shot.label,shot.dataUrl===island.thumbnail]),previewed:island.previewedAt>0,
     kept:[island.prompt,island.designSignature,island.notes,island.model,island.mode],sameCode:island.code.includes("terrain.name='terrain'"),yard:yard.thumbnail.slice(0,24),yardPreviewed:yard.previewedAt??null,chat:window.chatCalls};
   });
   // The scene on show is the island as the engine builds it now: its slab of sea is water that runs to the horizon,
@@ -76,8 +76,10 @@ test('a stored result is built again with the engine as it is, and its card show
   assert.deepEqual([after.horizon,after.surfaces,after.slabShown,after.slabWide],[1,1,false,160]);
   // The card shows that picture, and it is what was stored.
   const shown=await island.locator('.three-history-preview img').getAttribute('src');
-  assert.ok(shown.startsWith('data:image/png;base64,')&&shown.length>20000,`a rendered picture, ${shown.length} characters`);
-  assert.equal(after.thumb,'data:image/png;base64,'); assert.equal(after.bytes,shown.length); assert.ok(after.previewed);
+  // A picture of the scene, and one small enough to keep: the history is written whole each time it is saved, so a
+  // full canvas as a PNG of megabytes in every entry is what made pictures go missing.
+  assert.ok(shown.startsWith('data:image/jpeg;base64,')&&shown.length>20000&&shown.length<1500000,`a rendered picture, ${shown.length} characters`);
+  assert.equal(after.thumb,'data:image/jpeg;base64,'); assert.equal(after.bytes,shown.length); assert.ok(after.previewed);
   assert.deepEqual(after.shots,[['Preview',true]]);
   // Nothing else about the result changed, no other result was touched, none was added, and no model was asked.
   assert.deepEqual(after.kept,['An island with a park and a jetty','kept','kept','test-model','level']); assert.ok(after.sameCode);
@@ -141,7 +143,7 @@ test('Retry puts the new result in the place of the one it was asked from',{skip
   // Newest first: the lagoon, the island, the yard.
   assert.equal(await cards.count(),3);
   const state=()=>page.evaluate(()=>{const records=window.saved.unifiedObjectInferences,shown=records.filter(item=>item.success!==false),project=window.vm.gameProject;
-   return {ids:shown.map(item=>item.id),prompts:shown.map(item=>item.prompt),titles:shown.map(item=>item.code.match(/title:'([^']+)'/)?.[1]??''),thumbs:shown.map(item=>item.thumbnail.slice(0,22)),failed:records.length-shown.length,
+   return {ids:shown.map(item=>item.id),prompts:shown.map(item=>item.prompt),titles:shown.map(item=>item.code.match(/title:'([^']+)'/)?.[1]??''),thumbs:shown.map(item=>item.thumbnail.slice(0,item.thumbnail.indexOf(',')+1)),failed:records.length-shown.length,
     minted:shown.map(item=>!!item.nft),levels:project.levels.map(level=>[level.title,level.sourceInferenceId,level.code.match(/title:'([^']+)'/)?.[1]??'']),order:project.levelOrder.length,status:window.vm.lastStatus,loading:window.vm.isLoading,prompt:window.vm.form.prompt};});
   const retry=async(card,settled)=>{const asked=await page.evaluate(()=>{window.round++;return window.asked;});await card.getByRole('button',{name:'Retry',exact:true}).click();
    await page.waitForFunction(({asked,settled})=>(settled||window.asked>asked)&&!window.vm.isLoading&&!window.vm.threeViewer.isGenerating,{asked,settled},{timeout:150000});};
@@ -152,11 +154,11 @@ test('Retry puts the new result in the place of the one it was asked from',{skip
   // Still three results, in the same order: the island's place holds the new one, and the old one is gone.
   assert.equal(await cards.count(),3,JSON.stringify(now));
   assert.deepEqual([now.ids[0],now.ids[2],now.ids.includes('island'),now.ids.length],['yard','lagoon',false,3],JSON.stringify(now));
-  assert.deepEqual([now.prompts[1],now.titles[1],now.thumbs[1]],['An island with a park and a jetty','Island 1','data:image/png;base64,']);
+  assert.deepEqual([now.prompts[1],now.titles[1],now.thumbs[1]],['An island with a park and a jetty','Island 1','data:image/jpeg;base64,']);
   const first=now.ids[1],shown=await cards.nth(1).locator('.three-history-preview img').getAttribute('src');
-  assert.ok(shown.startsWith('data:image/png;base64,')&&shown.length>20000,'the card shows the picture of the new result');
+  assert.ok(shown.startsWith('data:image/jpeg;base64,')&&shown.length>20000,'the card shows the picture of the new result');
   // The others are as they were, and the level the game has is the new one.
-  assert.deepEqual([now.thumbs[0],now.thumbs[2]],[stale.slice(0,22),stale.slice(0,22)]);
+  assert.deepEqual([now.thumbs[0],now.thumbs[2]],[stale.slice(0,24),stale.slice(0,24)]);
   assert.deepEqual(now.levels,[['An island with a park and a jetty',first,'Island 1']]);
 
   // Asked again, it replaces again: one result and one level, not one more of each.

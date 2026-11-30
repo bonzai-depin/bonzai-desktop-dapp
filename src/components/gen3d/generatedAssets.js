@@ -54,6 +54,65 @@ export function paintingSize(kind = 'surface', aspect = 1) {
   return ratio >= 1 ? [long, short] : [short, long];
 }
 
+/**
+ * How long one painting may take on this device before a smaller one is asked
+ * for instead, in seconds. Only a machine with room for the whole image model
+ * paints 2048 pixels in less. Every other one (a Mac with 32 GB, a 24 GB card)
+ * carries the model's weights from disk at every step: 256 pixels took 157 s
+ * on an M1 Max, and 2048 pixels are sixty-four times as many.
+ */
+export const PAINT_BUDGET = 300;
+/** What the person may give one painting instead: five minutes, a quarter of an hour, an hour. More time is a larger painting. */
+export const PAINT_BUDGETS = [300, 900, 3600];
+/** The least the image model is asked for, on the shorter side. A painting is asked at this size however long it takes. */
+export const PAINT_LEAST = 512;
+const PAINT_STEPS = [1, .75, .5, .375, .25];
+
+/**
+ * The sizes one painting may be asked at, largest first: the size it is laid
+ * at, then smaller ones of the same shape down to PAINT_LEAST on the shorter
+ * side. Whatever comes back is drawn up to the first of them by the viewer.
+ */
+export function paintingSizes([width, height]) {
+  const short = Math.min(width, height), side = value => Math.max(16, Math.round(value / 16) * 16), sizes = [];
+  for (const step of PAINT_STEPS) {
+    const scale = Math.min(1, Math.max(step, PAINT_LEAST / short)), size = [side(width * scale), side(height * scale)];
+    if (!sizes.some(([w, h]) => w === size[0] && h === size[1])) sizes.push(size);
+  }
+  return sizes;
+}
+
+/**
+ * How long a painting of so many pixels takes on this device, in seconds, from
+ * what earlier ones took (`pace`: [{ pixels, seconds }]). Null before any was
+ * timed. Half of a painting's time is taken not to depend on its size (loading
+ * the model, reading the prompt, carrying weights to the processor), so a
+ * larger one is not promised sooner than it comes and a smaller one not later.
+ */
+export function paintingSeconds(pixels, pace = []) {
+  const timed = pace.filter(item => item?.pixels > 0 && item.seconds > 0);
+  if (!timed.length || !(pixels > 0)) return null;
+  const near = timed.reduce((best, item) => (Math.abs(Math.log(item.pixels / pixels)) < Math.abs(Math.log(best.pixels / pixels)) ? item : best));
+  return near.seconds * (.5 + .5 * pixels / near.pixels);
+}
+
+/**
+ * The size to ask the image model for: the largest of `paintingSizes` this
+ * device is expected to paint within the budget, and the least of them when
+ * none is, or when the device has timed no painting yet. That first one says
+ * how fast the device paints, and the next is asked as large as that allows.
+ */
+export function paintingFit(size, pace = [], budget = PAINT_BUDGET) {
+  const sizes = paintingSizes(size);
+  return sizes.find(([width, height]) => { const seconds = paintingSeconds(width * height, pace); return seconds !== null && seconds <= budget; }) ?? sizes.at(-1);
+}
+
+/** `pace` with one more painting timed: the latest time kept for each size, and no more than eight sizes. */
+export function notePace(pace = [], pixels, seconds) {
+  if (!(pixels > 0) || !(seconds > 0) || !Number.isFinite(seconds)) return pace;
+  return [...pace.filter(item => item?.pixels > 0 && item.seconds > 0 && item.pixels !== pixels), { pixels, seconds: Math.round(seconds * 10) / 10 }].slice(-8);
+}
+
 /** One painting, named by what was asked for: the same words always give the same key, and so the same picture. */
 export function paintingKey({ kind = 'surface', description, seed = 0, width = PAINT_SIZE, height = PAINT_SIZE }) {
   return `p${fnv(`${kind}|${tidy(description).toLowerCase()}|${seed}|${width}x${height}|w${PAINT_WORDING}`).toString(16).padStart(8, '0')}`;
@@ -194,14 +253,21 @@ const PICTURES = [
   [['label', 'etiquette'], 'A printed paper label'],
 ];
 const NOT_PICTURES = new Set(['post', 'pole', 'frame', 'stand', 'holder', 'bracket', 'mount', 'arm', 'chain', 'rope', 'light', 'lamp', 'glow', 'screen', 'window', 'door', 'trigger', 'collider']);
+// Pictures that lie flat. Every other one hangs or stands: a board lying on the ground under a flag is its base.
+const LYING = new Set(['rug', 'carpet', 'tapis', 'mat', 'map', 'chart', 'carte']);
 const PANELS = new Set(['BoxGeometry', 'PlaneGeometry', 'RoundedBoxGeometry']);
 const title = name => { const text = words(name).join(' '); return text ? text[0].toUpperCase() + text.slice(1) : ''; };
 
 /**
  * The flat panels under `root` that are named for a picture and were painted
  * one plain colour: a shop sign as a brown board, a rug as a red rectangle.
- * Largest first. Returns [{ node, description, aspect }], `aspect` being the
- * panel's width over its height as it is seen.
+ * An unnamed panel is what its group is named for, with care where the group
+ * is named for the picture and for what holds it ("flag pole", "sign post"):
+ * there the picture is the one panel that hangs, the largest of them, not the
+ * plate the pole stands on, and it is described as the picture alone (a flag,
+ * never a "flag pole", which the image model would draw). Largest first.
+ * Returns [{ node, description, aspect }], `aspect` being the panel's width
+ * over its height as it is seen.
  */
 export function findPaintable(root, { limit = 4, scale = 1 } = {}) {
   root.updateWorldMatrix(true, true);
@@ -216,6 +282,8 @@ export function findPaintable(root, { limit = 4, scale = 1 } = {}) {
     if (own.some(word => NOT_PICTURES.has(word))) return;
     const match = PICTURES.find(([names]) => names.some(word => own.includes(word))) ?? (own.length ? null : PICTURES.find(([names]) => names.some(word => parent.includes(word))));
     if (!match) return;
+    // Named by a group that is also named for what holds the picture: only one of its panels is the picture.
+    const held = !own.length && parent.some(word => NOT_PICTURES.has(word));
     const geometry = node.geometry;
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const extent = geometry.boundingBox.getSize(new THREE.Vector3());
@@ -225,10 +293,14 @@ export function findPaintable(root, { limit = 4, scale = 1 } = {}) {
     if (metres[thin] > Math.min(metres[wide[0]], metres[wide[1]]) * .35 || Math.max(metres[wide[0]], metres[wide[1]]) < .25 * scale) return;
     // Which in-plane side is "up" as the panel is seen: the one standing most upright, or for a rug the shorter one.
     const upright = wide.map(i => Math.abs(axes[i].clone().normalize().y)), up = upright[0] === upright[1] ? (metres[wide[0]] <= metres[wide[1]] ? 0 : 1) : upright[0] > upright[1] ? 0 : 1;
-    const name = title(own.length ? node.name : node.parent.name);
-    found.push({ node, description: `${match[1]}: ${name}`, aspect: metres[wide[1 - up]] / Math.max(metres[wide[up]], 1e-6), area: metres[wide[0]] * metres[wide[1]] });
+    if (held && !match[0].some(word => LYING.has(word)) && Math.abs(axes[thin].clone().normalize().y) > .5) return;
+    // What holds a picture is no part of what is painted on it.
+    const name = title((own.length ? own : parent).filter(word => !NOT_PICTURES.has(word)).join(' '));
+    found.push({ node, description: `${match[1]}: ${name}`, aspect: metres[wide[1 - up]] / Math.max(metres[wide[up]], 1e-6), area: metres[wide[0]] * metres[wide[1]], held: held ? node.parent : null });
   });
-  return found.sort((a, b) => b.area - a.area).slice(0, Math.max(0, limit)).map(({ node, description, aspect }) => ({ node, description, aspect: Math.round(aspect * 100) / 100 }));
+  found.sort((a, b) => b.area - a.area);
+  const hung = new Set();
+  return found.filter(({ held }) => !held || (!hung.has(held) && !!hung.add(held))).slice(0, Math.max(0, limit)).map(({ node, description, aspect }) => ({ node, description, aspect: Math.round(aspect * 100) / 100 }));
 }
 
 // ── Painting a scene's requests ──────────────────────────────────────────────
@@ -240,12 +312,16 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * request at a time. `cached(key)` returns a stored image or null;
  * `request(job)` runs the image model and returns an image, or throws an error
  * whose `code` is 'unavailable' (the model is not installed: nothing more is
- * asked), 'busy' (something else is being generated: asked again shortly) or
+ * asked), 'busy' (something else is being generated: asked again shortly),
+ * 'slow' (the device could not finish it in time: nothing more is asked) or
  * anything else (that painting is skipped); `store(key, image)` keeps it;
  * `apply(key, image)` lays it on the scene. `accept(job, image)` says whether
  * an image is what was asked for (a surface, not a view of a place): one that
  * is not is never laid on or kept; it is asked for once more, from another
- * seed, and left out if that fails too. Returns { painted, reused, skipped }.
+ * seed, and left out if that fails too. `cancelled()` is looked at all the
+ * while: the moment it says so, the painting being waited for is given up
+ * (`request` is handed `{ signal }`, aborted then, so it can let go of the
+ * model) and nothing more is asked. Returns { painted, reused, skipped }.
  */
 export async function paintAll({ jobs, cached = async () => null, request, store = async () => {}, apply, accept = async () => true, onProgress = () => {}, cancelled = () => false, limit = PAINT_LIMIT, retry = 2000, patience = 20 }) {
   // A check that cannot be made (an image that will not decode here) refuses nothing.
@@ -253,6 +329,16 @@ export async function paintAll({ jobs, cached = async () => null, request, store
   const painted = [], reused = [], skipped = [], queue = (jobs ?? []).slice(0, Math.max(0, limit));
   for (const job of (jobs ?? []).slice(queue.length)) skipped.push({ key: job.key, reason: 'over the limit for one scene' });
   let unavailable = null, failures = 0;
+  // One request, given up the moment the person skips: a painting can take minutes, and Skip is not "after this one".
+  const ask = job => {
+    const control = typeof AbortController === 'function' ? new AbortController() : null;
+    let watch = null;
+    const given = new Promise((_, reject) => { watch = setInterval(() => { if (cancelled()) { control?.abort(); reject(Object.assign(new Error('cancelled'), { code: 'cancelled' })); } }, 120); });
+    const run = Promise.resolve().then(() => request(job, { signal: control?.signal }));
+    // What the abandoned request says later is of no interest.
+    run.catch(() => {});
+    return Promise.race([run, given]).finally(() => clearInterval(watch));
+  };
   for (const [index, job] of queue.entries()) {
     if (cancelled()) { skipped.push({ key: job.key, reason: 'cancelled' }); continue; }
     try {
@@ -266,7 +352,7 @@ export async function paintAll({ jobs, cached = async () => null, request, store
       for (let again = 0; ; again++) {
         const asked = again ? { ...job, seed: (Number(job.seed) || 0) + again } : job;
         for (let attempt = 0; ; attempt++) {
-          try { image = await request(asked); break; }
+          try { image = await ask(asked); break; }
           catch (error) { if (error?.code !== 'busy' || attempt >= patience || cancelled()) throw error; await wait(retry); }
         }
         if (await wanted(job, image)) break;
@@ -277,8 +363,9 @@ export async function paintAll({ jobs, cached = async () => null, request, store
       painted.push(job.key); failures = 0;
     } catch (error) {
       const reason = String(error?.message ?? error).slice(0, 200);
-      if (error?.code === 'unavailable') unavailable = reason; else failures++;
-      skipped.push({ key: job.key, reason });
+      // A painting this device could not finish in time ends the stage: the next would take as long.
+      if (error?.code === 'unavailable') unavailable = reason; else if (error?.code === 'slow') failures = 2; else if (!cancelled()) failures++;
+      skipped.push({ key: job.key, reason: cancelled() ? 'cancelled' : reason });
     }
   }
   return { painted, reused, skipped, unavailable };

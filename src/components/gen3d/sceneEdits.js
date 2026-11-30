@@ -435,12 +435,13 @@ export function partBrief({ title = '', prompt, size = [1, 1, 1] }, { brief = ''
 }
 /** The brief what surrounds a level is built from: what was asked, where the level stands, and how far away to begin. */
 export function backgroundBrief({ prompt, footprint }, { brief = '', palette = [] } = {}) {
-  const { centre, size, radius, ground } = footprint, from = round(radius * 1.08), to = round(Math.max(radius * 4, radius + 120));
+  const { centre, size, radius, ground } = footprint, from = round(radius * 1.08), to = round(Math.max(radius * 4, radius + 120)), sea = round(ground - .3);
   const lines = [
     `Create the surroundings of an existing level: ${String(prompt).trim()}.`,
     `The level is already built and is not yours to change: ${levelSaid(brief)}`,
-    `It covers about ${size[0]} m by ${size[1]} m around x = ${centre[0]}, z = ${centre[1]}, with its ground at y = ${ground}. Build ONLY what lies beyond it: nothing nearer than ${from} m from that point, and out to about ${to} m, all the way round.`,
-    'Build it as real geometry in metres with the engine helpers, seen from inside the level: a sea as one flat sheet named "sea" at its own level (the engine gives it waves and a horizon), mountains and hills as solid landforms named "mountain" or "hill" that stand on the ground, a town as buildings named "building" with windows, a forest with H.trees, rocks with H.rocks. Join what you build to the edge of the level so no gap shows.',
+    `It covers about ${size[0]} m by ${size[1]} m around x = ${centre[0]}, z = ${centre[1]}, with its ground at y = ${ground}. Build ONLY what lies beyond it: nothing nearer than ${from} m from that point, and out to about ${to} m, all the way round. Lay no floor, ground or sea bed across the level itself or at the height of its ground: beyond the level the land lies a little lower and meets its edge there, so no gap shows.`,
+    `Build it as real geometry in metres with the engine helpers, seen from inside the level: mountains and hills as solid landforms named "mountain" or "hill", islands, reefs and sandbanks as solid landforms that stand up out of the sea, a town as buildings named "building" with windows, a forest with H.trees, rocks with H.rocks.`,
+    `Where the surroundings are by the sea (open sea, an island, a coast, a reef, an atoll, a harbour), the sea is the first thing you build: ONE flat sheet named "sea", in a blue or green of water, at y = ${sea}, as wide as everything you build, passing under the level. The engine joins it to the level's shore and gives it waves and a horizon.`,
     'Name every part for what it is. Largest forms first, then what breaks their outline. No sky dome, sun, fog, camera, controls, player or GAME session. To change the hour or the sky, set root.userData.atmosphere to a mood.',
   ];
   if (palette.length) lines.push(`LEVEL MATERIALS (reuse these same scans where they suit): ${palette.map(({ id }) => id).join('; ')}.`);

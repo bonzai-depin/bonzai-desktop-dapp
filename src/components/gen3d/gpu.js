@@ -189,7 +189,7 @@ export function backendNote({ backend = 'webgl', reason = '', why = [], failure 
 /** The sharpest filtering at a glancing angle that `renderer` offers, whichever renderer it is. */
 export const maxAnisotropy = renderer => renderer?.capabilities?.getMaxAnisotropy?.() ?? renderer?.getMaxAnisotropy?.() ?? 1;
 
-let adapter = null, failed = '';
+let adapter = null, failed = '', offered = null;
 /**
  * Whether this device can draw with WebGPU on its graphics hardware. Asked
  * once. A software adapter does not count: it draws, far too slowly, and the
@@ -200,11 +200,31 @@ export function gpuAvailable() {
   adapter ??= (async () => {
     try {
       const found = typeof navigator !== 'undefined' && navigator.gpu ? await navigator.gpu.requestAdapter() : null;
-      return !!found && !(found.info?.isFallbackAdapter ?? found.isFallbackAdapter);
+      const real = !!found && !(found.info?.isFallbackAdapter ?? found.isFallbackAdapter);
+      if (real) offered = found.limits ?? null;
+      return real;
     } catch { return false; }
   })();
   return adapter;
 }
+
+// What every WebGPU device gives one stage of a shader unless more is asked for.
+const STAGE_FLOOR = 16;
+
+/**
+ * What to ask a graphics device for, from what its adapter offers (`GPUAdapter.limits`): as many textures and
+ * samplers in one shader as the adapter gives, where that is more than the 16 a device has unless asked. A device
+ * is never asked for more than its adapter offers, which it would refuse. Empty where there is nothing more to have.
+ */
+export function limitsToAsk(limits) {
+  const ask = {}, textures = Math.floor(+limits?.maxSampledTexturesPerShaderStage || 0), samplers = Math.floor(+limits?.maxSamplersPerShaderStage || 0);
+  if (textures > STAGE_FLOOR) ask.maxSampledTexturesPerShaderStage = Math.min(textures, 48);
+  if (samplers > STAGE_FLOOR) ask.maxSamplersPerShaderStage = Math.min(samplers, 32);
+  return ask;
+}
+
+/** `requiredLimits` for a node renderer on this device: `limitsToAsk` of the adapter `gpuAvailable` found. */
+export const gpuLimits = () => limitsToAsk(offered);
 
 /**
  * Says that nodes cannot draw on this device after all: an adapter was offered and the renderer did not start on it,
@@ -250,9 +270,226 @@ export function registerPairs(renderer) {
     outlive(this);
     current(this);
     replaced(this);
+    budgeted(this);
     return ready;
   };
   return renderer;
+}
+
+// ─── What one material may sample ───────────────────────────────────────────
+// A graphics device lets one stage of a shader read so many textures through so many samplers: 16 of each unless
+// more is asked for, and seldom more than 16 samplers whatever is asked. The node renderer spends two of each on
+// every light that casts a shadow, in every material that light falls on, and counts nothing. A level with a sun
+// and three lamps asked for 18: the device refused the pipeline of every ground, rock and trunk in it, and they
+// were not drawn at all.
+//
+// Three things keep a scene inside what its device gives. The device is asked for what its adapter offers
+// (`gpuLimits`). Before a picture is drawn, the lights that cast shadows are chosen: the sun first, then the
+// strongest, as many as the heaviest material in the scene has room for. The others go on lighting and cast none.
+// And a material that is over the limit all the same (one heavier than any seen before, or too heavy for a single
+// shadow) is built again without shadows before the device is asked for anything, so nothing is refused and nothing
+// goes missing. The GLSL renderer has the same ceiling in texture units and cannot count: `shareShadows` holds it
+// to a fixed number of lamps.
+
+const SHADOW_MAP = /Shadow(Map|DepthTexture)$/;
+// What a light that casts a shadow costs a material, in textures and in samplers: the depth of its shadow map, and
+// the colour a translucent thing gives its shadow.
+const SHADOW_COST = 2;
+// What the heaviest material of the last scene read by itself. The next scene is held to it while it is being built:
+// its light things are drawn first, and shadows shared out by those alone would be taken back a moment later.
+let known = { textures: 12, samplers: 12 };
+// How many pictures of a scene go by with nothing new built before what its own materials read is taken as all of it.
+const SETTLED = 30;
+const budgets = new WeakMap(), foremost = new WeakSet();
+
+/**
+ * What one built material reads: { textures, samplers, shadows, vertex: { textures, samplers } }. The first three
+ * count its fragment stage, where a surface is lit, and `shadows` those of its textures that `isShadow` says are
+ * shadow maps. `bindings` are the groups of a node builder state.
+ */
+export function sampledBy(bindings, isShadow = () => false) {
+  const count = { textures: 0, samplers: 0, shadows: 0, vertex: { textures: 0, samplers: 0 } };
+  for (const group of bindings ?? []) for (const binding of group?.bindings ?? []) {
+    const texture = binding?.isSampledTexture === true;
+    if (!texture && binding?.isSampler !== true) continue;
+    if (binding.visibility & 1) count.vertex[texture ? 'textures' : 'samplers']++;
+    if (!(binding.visibility & 2)) continue;
+    count[texture ? 'textures' : 'samplers']++;
+    if (texture && isShadow(binding.texture)) count.shadows++;
+  }
+  return count;
+}
+
+/** Whether a device that gives `limit` ({ textures, samplers } for one stage) takes a material that reads `count`. */
+export const withinLimit = (count, limit) => count.textures <= limit.textures && count.samplers <= limit.samplers
+  && (count.vertex?.textures ?? 0) <= limit.textures && (count.vertex?.samplers ?? 0) <= limit.samplers;
+
+/** How many lights may cast shadows on a material that reads `own` by itself, on a device that gives `limit`. */
+export function shadowRoom(limit, own, cost = SHADOW_COST) {
+  return Math.max(0, Math.floor(Math.min(limit.textures - own.textures, limit.samplers - own.samplers) / Math.max(1, cost)));
+}
+
+/**
+ * Which of `lights` cast shadows when there is room for `room` of them: { cast, dark }. A light that is on comes
+ * before one that is off, then a light named `first` (the sun of a viewer), then a sun the scene brought, then a
+ * light that casts already before one that was `muted`, so two lamps that flicker never trade places, and last the
+ * stronger before the weaker.
+ */
+export function allotShadows(lights, room, { muted = new Set(), first = new Set() } = {}) {
+  const rank = light => [light.intensity > 0 ? 0 : 1, first.has(light) ? 0 : 1, light.isDirectionalLight ? 0 : 1, muted.has(light) ? 1 : 0, -(+light.intensity || 0), light.id ?? 0];
+  const ranked = lights.map(light => [light, rank(light)]).sort(([, a], [, b]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; }).map(([light]) => light);
+  const kept = Math.max(0, Math.floor(room));
+  return { cast: ranked.slice(0, kept), dark: ranked.slice(kept) };
+}
+
+/**
+ * How many lamps may cast shadows beside the sun on the GLSL renderer, which cannot count what a material reads
+ * before it is built: a lit, scanned surface under the sun takes 12 of the `units` a fragment shader has, and each
+ * lamp's shadow up to two more. Past that three binds nothing and warns on every draw.
+ */
+export const glLampShadows = units => Math.max(0, Math.floor(((+units || STAGE_FLOOR) - 12) / 2));
+
+/** Says that `light` keeps its shadow before any other does: the sun of a viewer. */
+export function shadowFirst(light) { if (light) foremost.add(light); return light; }
+
+/**
+ * Says that whoever looks after `lights` has just set which of them cast shadows: what was switched off here to
+ * make room is theirs to decide again, and is not switched back on behind them.
+ */
+export function shadowsDecided(renderer, lights) { const budget = budgets.get(renderer); if (budget) for (const light of lights ?? []) budget.muted.delete(light); }
+
+/** Forgets how heavy the materials of the last scene were: call it when a viewer is given another scene. */
+export function resetShadowBudget(renderer) { const budget = budgets.get(renderer); if (budget && !budget.units) { budget.peak = null; budget.quiet = 0; } }
+
+// What the heaviest material is taken to read by itself: what this scene's own were measured at once it has stood
+// still, and until then no less than the last scene's.
+const settled = budget => !!budget.peak && budget.quiet >= SETTLED;
+const heaviest = budget => (settled(budget) ? budget.peak
+  : { textures: Math.max(budget.peak?.textures ?? 0, known.textures), samplers: Math.max(budget.peak?.samplers ?? 0, known.samplers) });
+
+/**
+ * Where the shadows of a renderer stand, or null for one nothing here looks after: the `limit` of its device, what
+ * the heaviest material reads by itself (`own`, which GLSL cannot count: null), the `room` that leaves, how many
+ * lights `cast` shadows and how many were left `dark` at the last picture, how many materials were built `bare` of
+ * shadows, and whether the scene has stood still long enough to be measured by its own materials (`settled`).
+ */
+export function shadowBudget(renderer) {
+  const budget = budgets.get(renderer);
+  if (!budget) return null;
+  if (budget.units) return { limit: { textures: budget.units, samplers: budget.units }, own: null, room: budget.room(), cast: budget.cast, dark: budget.dark, bare: 0, settled: true };
+  return { limit: limitOf(renderer), own: { ...heaviest(budget) }, room: budget.room(), cast: budget.cast, dark: budget.dark, bare: budget.bare, settled: settled(budget) };
+}
+
+const limitOf = renderer => {
+  const limits = renderer.backend?.device?.limits;
+  return { textures: limits?.maxSampledTexturesPerShaderStage || STAGE_FLOOR, samplers: limits?.maxSamplersPerShaderStage || STAGE_FLOOR };
+};
+
+function budgeted(renderer) {
+  const nodes = renderer._nodes, build = nodes?.getForRender;
+  if (typeof build !== 'function' || typeof nodes.get !== 'function' || !nodes.nodeBuilderCache || typeof nodes.getForRenderCacheKey !== 'function' || typeof renderer.render !== 'function') return;
+  const budget = { counts: new WeakMap(), muted: new WeakSet(), redraw: new Map(), cost: SHADOW_COST, peak: null, quiet: 0, cast: 0, dark: 0, bare: 0, told: false, said: '' };
+  budget.room = () => Math.max(1, shadowRoom(limitOf(renderer), heaviest(budget), budget.cost));
+  // One more picture with nothing new built. At the last of them, what this scene weighs is what the next starts from.
+  budget.pictured = () => { if (budget.quiet < SETTLED && ++budget.quiet === SETTLED && budget.peak) known = { ...budget.peak }; };
+  budget.steady = () => settled(budget);
+  budgets.set(renderer, budget);
+
+  const measured = (state, renderObject) => {
+    const lights = renderObject.lightsNode?.getLights?.() ?? [], maps = new Set();
+    for (const light of lights) { const map = light.shadow?.map; if (map) { maps.add(map.texture); maps.add(map.depthTexture); } }
+    const count = sampledBy(state.bindings, texture => !!texture && (maps.has(texture) || SHADOW_MAP.test(texture.name ?? '')));
+    const casting = lights.filter(light => light.castShadow && light.shadow).length;
+    if (count.shadows && casting) budget.cost = Math.min(4, Math.max(budget.cost, Math.ceil(count.shadows / casting)));
+    return count;
+  };
+
+  // A material is counted when it is built, which is before the device is asked for its layout or its pipeline.
+  nodes.getForRender = function (renderObject) {
+    const fresh = this.get(renderObject).nodeBuilderState === undefined;
+    let state = build.call(this, renderObject);
+    if (!fresh || budget.counts.has(state)) return state;
+    const limit = limitOf(renderer), object = renderObject.object;
+    let count = measured(state, renderObject);
+    const own = { textures: count.textures - count.shadows, samplers: count.samplers - count.shadows }, shadowed = count.shadows > 0;
+    if (!withinLimit(count, limit) && shadowed && object?.receiveShadow === true) {
+      // Over what the device gives, with shadows in the count: what was built is dropped, and the material is built
+      // with none. Three reads `receiveShadow` while it builds and nowhere else in between.
+      if (--state.usedTimes <= 0) this.nodeBuilderCache.delete(this.getForRenderCacheKey(renderObject));
+      this.get(renderObject).nodeBuilderState = undefined;
+      object.receiveShadow = false;
+      try { state = build.call(this, renderObject); } finally { object.receiveShadow = true; }
+      count = { ...sampledBy(state.bindings), bare: true };
+      budget.bare++;
+    }
+    budget.counts.set(state, count);
+    // What a material that takes shadows reads by itself sets the room every light is given, unless it is too heavy
+    // for a single shadow: then it alone goes without.
+    if (shadowed) budget.quiet = 0;
+    if (shadowed && shadowRoom(limit, own, budget.cost) >= 1)
+      budget.peak = { textures: Math.max(budget.peak?.textures ?? 0, own.textures), samplers: Math.max(budget.peak?.samplers ?? 0, own.samplers) };
+    if (!withinLimit(count, limit) && !budget.told) {
+      budget.told = true;
+      console.warn(`[BonzAI 3D] The material "${renderObject.material?.name || renderObject.material?.type}" reads ${count.textures} textures by itself; this graphics device gives a shader ${limit.textures} through ${limit.samplers} samplers.`);
+    }
+    return state;
+  };
+
+  sharing(renderer, budget);
+}
+
+// The shadows of a scene are shared out before the first render of it that a picture asks for, and stand for the
+// rest of that picture: the scene inside a post-processing pass counts, the renders of its own shadow maps do not.
+// A light is never switched while something drawn with its shadow map waits to be sent to the device.
+function sharing(renderer, budget) {
+  const render = renderer.render, shared = new Set();
+  let within = 0;
+  renderer.render = function (scene, camera) {
+    if (!shared.has(scene)) { shared.add(scene); share(this, scene, budget); }
+    within++;
+    try { return render.call(this, scene, camera); } finally { if (--within === 0) shared.clear(); }
+  };
+}
+
+/**
+ * Holds a GLSL renderer to the shadows its texture units are known to take: the sun's, and `glLampShadows` more.
+ * It has no count of what a material reads, so the room is the same for every scene. Returns the renderer.
+ */
+export function shareShadows(renderer) {
+  if (!renderer?.isWebGLRenderer || typeof renderer.render !== 'function' || budgets.has(renderer)) return renderer;
+  const units = renderer.capabilities?.maxTextures || STAGE_FLOOR;
+  const budget = { muted: new WeakSet(), redraw: new Map(), units, cast: 0, dark: 0, said: '', room: () => 1 + glLampShadows(units), pictured() {}, steady: () => true };
+  budgets.set(renderer, budget);
+  sharing(renderer, budget);
+  return renderer;
+}
+
+function share(renderer, scene, budget) {
+  if (!scene?.isObject3D || renderer.shadowMap?.enabled === false) return;
+  const wanting = [];
+  const walk = node => {
+    if (node.visible === false) return;
+    if (node.isLight && node.shadow && (node.castShadow || budget.muted.has(node))) wanting.push(node);
+    for (const child of node.children) walk(child);
+  };
+  walk(scene);
+  if (!wanting.length) return;
+  budget.pictured();
+  const { cast, dark } = allotShadows(wanting, budget.room(), { muted: budget.muted, first: foremost });
+  for (const light of cast) if (budget.muted.has(light)) { budget.muted.delete(light); light.castShadow = true; budget.redraw.set(light, 4); }
+  for (const light of dark) if (light.castShadow) { light.castShadow = false; budget.muted.add(light); budget.redraw.delete(light); }
+  // A lamp whose map is drawn once and kept has lost it: the map it is given back is drawn over the next pictures.
+  for (const [light, left] of budget.redraw) {
+    if (light.shadow) light.shadow.needsUpdate = true;
+    if (left > 1) budget.redraw.set(light, left - 1); else budget.redraw.delete(light);
+  }
+  budget.cast = cast.length; budget.dark = dark.length;
+  // Said once the scene stands still, and again only when it changes: which lamps are dark is not an error.
+  const say = dark.length ? `${cast.length} of ${wanting.length}` : '';
+  if (budget.steady() && say !== budget.said) {
+    budget.said = say;
+    if (say) console.info(`[BonzAI 3D] ${say} lights cast shadows: the surfaces here have room for no more on this graphics device.`);
+  }
 }
 
 // The node renderer reads its lights once for each animation frame, not for each picture. A picture drawn in the

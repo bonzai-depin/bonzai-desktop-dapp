@@ -199,6 +199,12 @@ FLUX_KLEIN_9B_GGUF_URL = "https://huggingface.co/unsloth/FLUX.2-klein-9B-GGUF/re
 FLUX_KLEIN_9B_LORA_NAME = "flux-2-klein-9b-lora.safetensors"
 FLUX_KLEIN_9B_LORA_EXTRA_NAME = "flux-2-klein-9b-lora-extra.safetensors"
 QWEN_IMAGE_21_LOCK = threading.Lock()
+# Set by /image/cancel: the image in progress is given up at its next step.
+IMAGE_CANCEL = threading.Event()
+
+
+class GenerationCancelled(Exception):
+    """Whoever asked for the image no longer wants it."""
 QWEN_IMAGE_21_REPO = "Qwen/Qwen-Image-2.1"
 QWEN_IMAGE_21_GGUF_NAME = "qwen-image-2.1-q4_k_m.gguf"
 QWEN_IMAGE_21_GGUF_URL = "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-Q4_K_M.gguf"
@@ -3671,6 +3677,8 @@ def image_qwen_21(edit=False, turbo=False):
         return jsonify({"error": "An image generation is already running"}), 409
     pipe = transformer = None
     gen_id = None
+    # A cancel is for the image that was running when it was asked, never for the next one.
+    IMAGE_CANCEL.clear()
     try:
         guard = _ensure_files_present_or_start("image_turbo" if turbo else "image_standard", auto_download=data.get("auto_download", False))
         if guard:
@@ -3739,8 +3747,14 @@ def image_qwen_21(edit=False, turbo=False):
         loaded = time.monotonic()
         genbus.progress(gen_id, "generating", 1, steps + 2)
         def report_step(_pipe, index, _timestep, tensors):
+            if IMAGE_CANCEL.is_set():
+                raise GenerationCancelled("The image generation was cancelled")
             genbus.progress(gen_id, "generating", index + 2, steps + 2)
             return tensors
+
+        # Loading cannot be interrupted; a cancel that came during it stops the image before its first step.
+        if IMAGE_CANCEL.is_set():
+            raise GenerationCancelled("The image generation was cancelled")
 
         conditioning = {}
         if edit:
@@ -3772,6 +3786,11 @@ def image_qwen_21(edit=False, turbo=False):
         genbus.progress(gen_id, "complete", steps + 2, steps + 2)
         genbus.finish(gen_id, {"ok": True})
         return jsonify(_json_sanitize(result)), 201
+    except GenerationCancelled as error:
+        logger.info("Qwen Image 2.1 generation cancelled")
+        if gen_id:
+            genbus.error(gen_id, str(error))
+        return jsonify({"error": str(error), "cancelled": True}), 499
     except Exception as error:
         logger.exception("Qwen Image 2.1 generation failed")
         if gen_id:
@@ -3790,6 +3809,15 @@ def image_qwen_21(edit=False, turbo=False):
 @app.route("/image/turbo", methods=["POST"])
 def image_turbo_qwen():
     return image_qwen_21(turbo=True)
+
+
+@app.route("/image/cancel", methods=["POST"])
+def image_cancel():
+    """Gives up the image being generated, if there is one, at its next step."""
+    running = QWEN_IMAGE_21_LOCK.locked()
+    if running:
+        IMAGE_CANCEL.set()
+    return jsonify({"cancelling": running}), 200
 
 
 @app.route("/image/image/turbo", methods=["POST"])

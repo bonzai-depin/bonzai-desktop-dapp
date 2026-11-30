@@ -154,6 +154,9 @@ test('what surrounds a level is one piece on its root, replaced when asked again
   const brief = backgroundBrief({ prompt: 'A coral reef atoll', footprint }, { brief: 'An island shelter' });
   assert.match(brief, /^Create the surroundings of an existing level: A coral reef atoll\./);
   assert.match(brief, /nothing nearer than \d+(\.\d+)? m/);
+  // A sea drawn at the height of the level's ground floods it, and a floor laid across the level buries it: the brief says where both go.
+  assert.match(brief, /ONE flat sheet named "sea".* at y = -0\.3, .*passing under the level/);
+  assert.match(brief, /Lay no floor, ground or sea bed across the level itself or at the height of its ground/);
   const level = `const g=new THREE.Group();g.name='hut';root.add(g);`;
   const sea = replaceBackground(level, { title: 'Open sea', seed: 'b1', code: 'root.add(new THREE.Group());' });
   const reef = replaceBackground(replacePart(sea.code, { title: 'Tower', target: 'hut', code: 'root.add(new THREE.Group());' }).code, { title: 'Coral reef atoll', seed: 'b2', code: 'root.add(new THREE.Group());' });
