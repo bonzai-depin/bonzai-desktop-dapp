@@ -510,10 +510,27 @@ reads. `gen3d/gpu.js` holds what both halves share:
   do the same; `under` is the patch it was laid over, read with
   `hookOf(material)` before the new one is assigned. A chain of patches counts
   as drawn by nodes only when every link was paired.
-- `ownNodes(material)`, which `pairHook` calls, gives the material a key of its
-  own. The node renderer builds one shader for all materials alike in their
-  plain properties and counts every node as the same node, so without the key a
-  second material is drawn with the first one's uniforms.
+- `ownNodes(material)`, which `pairHook` calls, gives the material the key the
+  node renderer tells it by (`nodesKey`). The renderer builds one shader for
+  all materials alike in their plain properties and takes no notice of nodes
+  hung on one, so without a key a second material is drawn from the first one's
+  nodes. The key names the nodes themselves, slot by slot, and the side drawn:
+  two materials have the same key exactly when they hold the same nodes, and
+  are then one shader.
+- `dressAlike(material, owner, kind, lay)` is how a dressing gets there. It
+  runs `lay()` for the first material and hands the very same nodes to every
+  later material that comes alike (the same nodes in every slot, the same
+  `kind`), for as long as `owner` lives (a viewer's shade, a height field).
+  Wear, shade, rain, relief and reflections are all laid this way. A dressing
+  given nodes of its own for every material is a shader for every material: a
+  dungeon was 345 shaders and 19 s of building. The rule that makes sharing
+  right: `lay` holds nothing of the material it was first called for.
+- `ofMaterial(initial, read)` is one node for a value each material has for
+  itself (how worn it is, how its normal map is laid): `read(material)` is
+  asked for whichever material a surface is being drawn with, the shadow pass
+  included. What must be decided while a shader is built is asked of the
+  material being built, `Fn(({ material }) => ...)`, and must then be part of
+  the key (the side is; three's own key covers flags and which maps exist).
 - `registerPairs(renderer)` teaches a node renderer to draw a `ShaderMaterial`
   from its nodes, and to put the same faces into a shadow map as the GLSL
   renderer does (the far side of a one-sided surface). It also makes two
@@ -669,11 +686,19 @@ Known differences under nodes:
   shadow map that was destroyed. `test/lamps.browser.test.mjs` fails on any
   refused draw.
 - A surface's shader is built again for every camera that draws it, for every
-  render context, and whenever the set of lights or which of them cast
-  shadows changes, at about a tenth of a second a lit surface. Anything that
-  draws the level through a camera of its own, or switches a lamp's shadow,
-  after play has started stalls it. "What a capture costs on WebGPU", under
-  reflections below, has the rules.
+  render context, and whenever the set of lights, which of them cast shadows,
+  or the texture set as the scene's environment changes, at a few hundredths
+  of a second for each kind of lit surface. Anything that draws the level
+  through a camera of its own, or switches a lamp's shadow, after play has
+  started stalls it. "What a capture costs on WebGPU", under reflections
+  below, has the rules and the numbers.
+- A texture node handed another texture is not bound to it. three r182 makes a
+  new bind group for a changed texture only when its `version` differs from
+  the last one's (`Bindings._update` compares "generations"), and two render
+  targets are both at 0: the shader goes on reading the first. One node whose
+  `value` follows `scene.environment` was tried, to spare the rebuild above,
+  and drew every surface lit by the environment from the sky it started on.
+  Write into one texture (as the reflections do) or let the shader be rebuilt.
 - A light that stops casting takes its shadow map with it, and the shaders
   built before still name that map. three r182 keeps one shadow node for each
   light and frees it the first time a surface is built while the light casts
@@ -825,10 +850,10 @@ games, High and Ultra following the viewer) does two things about it.
 shader it builds for a surface under the camera that drew it and the render
 context it was drawn into (`RenderObject.getDynamicCacheKey` hashes
 `camera.id`; `getMaterialCacheKey` appends `context.id`), and under the set of
-lights and which of them cast shadows. A lit surface of a level takes about a
-tenth of a second to build, a shadow caster about a third of that. Left
-alone, that put a game's first nine seconds at fifty frames. Five rules keep
-the building out of play:
+lights, which of them cast shadows and the scene's environment. Each of those
+that changes is every kind of lit surface built again. Left alone, that put a
+game's first nine seconds at fifty frames. Five rules keep the building out of
+play:
 
 - **One camera for all six faces.** `stand` makes a `CubeCamera` only to read
   the six orientations from; one `PerspectiveCamera` is turned to each and
@@ -855,25 +880,61 @@ Never draw a capture through the viewer's camera to share its shaders: a
 capture hides the game's actors, lights riding on them included, so the two
 uses disagree about the lights and every surface is rebuilt at every render.
 
-The cost has not gone, it has moved to before play. Measured on 30 November
-2026 in headless Chrome on Apple silicon, WebGPU at High, instant dungeon
-game: the eye builds 34 lit surfaces for the capture (3.1 s) and the look
-round builds 48 more for the view (4.8 s), after the 61 the first frames
-built (3.6 s) and the shadow casters of three lamps (2 s). The game runs 4 to
-7 s after the click and is playable 13 to 18 s after it; from then on it draws
-56 frames a second with none over 32 ms, where the same walk drew fifty frames
-in nine seconds. While it prepares, the viewer shows "Preparing the light..."
+**What a shader costs to build, and how many there are.** All of the cost is
+JavaScript, in `NodeBuilder.build()`: the pipelines the device compiles from
+the result take 35 ms for a whole level. `registerPairs` makes three repairs
+to that (`gen3d/gpu.js`, "What a shader costs to build"):
+
+- **Types are worked out once.** Asked for its type, an operator or a maths
+  node of r182 asks each of its inputs for theirs, down to the leaves, and
+  remembers nothing; the list of nodes met is searched from the start for
+  every node. While a shader is written out the type of such a node is now
+  kept, and the lists are checked through sets. A lit, dressed surface went
+  from about 100 ms to 25 to 40 ms.
+- **Surfaces dressed alike are one shader.** See `dressAlike` and `ofMaterial`
+  under "Two renderers". The materials stay apart, so an edit to one surface
+  reaches no other; what they share is the shader.
+- **A solid caster casts a plain shadow.** three makes a colour for the shadow
+  pass anew for every material with a map or a colour node, and nodes made
+  anew are a shader built anew: 112 for the casters of three lamps. A caster
+  that is not see-through, cut out or given a shadow colour of its own is left
+  the light's own plain colour (`plainShadows`), and the three lamps build 15.
+
+Measured on 30 November 2026 in headless Chrome on Apple silicon, WebGPU at
+High, instant dungeon game, from the click on "Build and play": the game runs
+after 2 s and is playable after 4 s (3.6 to 5.4 s over the runs), where it was
+13 to 18 s. 130 to 190 shaders are built in that time, 2 to 2.7 s of building,
+where it was 345 shaders and 18.8 s. From then on it draws 56 frames a second
+with none over 32 ms. While it prepares, the viewer shows "Preparing the light..."
 (`isPreparing`, WebGPU only). GLSL compiles its programs as they come into
-view and is not warmed.
+view and is not warmed. `viewer.shaderTally()` gives the count and the time
+(`shaderTally` in `gen3d/gpu.js`); `test/instant-game.browser.test.mjs` holds
+the game to 10 s, 230 shaders and 5 s of building.
+
+Of some 150 lit shaders, the capture's camera builds 24 and the viewer's 67.
+The capture draws the level in two states, before and after the shadows are
+settled, a dozen kinds of surface each. The viewer's camera draws it in three
+or four, and only the last is kept: the frame that validates the build
+(dressed for wear, shade and rain, two lamps casting), the frames before the
+capture once relief has landed, those again when a light that stopped casting
+has retired every shader (`retireShadows`), and the level as it is played
+(reflections dressed, the third lamp given its shadow), which the look round
+builds. It also draws what the
+capture leaves out: the game's actors, and an instanced mesh is a shader of
+its own to three, which keys it by the object. About a second of the four is
+spent on states that are thrown away; drawing nothing through the viewer's
+camera until the capture would save it, and has to keep the lamps' kept
+shadows and the detail culling in step (`_lampShadowFrames`, `_updateDetail`).
 
 While editing (`editMode`) there is no notice and no look round: the scene is
 built again at every change, and a notice over it would take the clicks meant
-for it. The capture is still taken, and there it is the slow part: in the
-editor every placement has a material of its own, the node renderer builds a
-shader for each material that carries nodes of its own (a node's key holds its
-id), and a rebuilt dungeon is 100 builds for the eye, ten seconds. Sharing one
-material between surfaces that look the same is the way to bring both numbers
-down, and is not done.
+for it. The lamps of a rebuilt level are new lights, so every kind of surface
+is built again: 39 lit shaders for the capture, about a second, and some 35
+for the eye. Placing a piece holds the editor for 1.1 to 1.7 s, where it was ten
+(the same test holds it to 3 s). The capture builds each kind twice because
+the scene's environment is the sky for its first round and the capture's own
+picture for the second, and that texture is part of the key; see the trap
+about texture nodes above before trying to spare it.
 
 Tests: `test/reflections.test.mjs` (rooms, when a capture is due, the dressing
 on both renderers, one camera for every face of every capture),
@@ -2206,9 +2267,9 @@ view, 16 November 2026:
 | Model-written game (17 October record, 27B) | 19 min 15 s | Runtime failure, not playable |
 | Instant game, click to playable | 0.9–2.0 s | Playable, collision and win verified, 58–61 FPS |
 
-Those times are GLSL's. On WebGPU a game is playable 13 to 18 s after the
-click at High, most of it the renderer building shaders before play; see
-"What a capture costs on WebGPU" under reflections.
+Those times are GLSL's. On WebGPU a game is playable about 4 s after the
+click at High (30 November 2026), half of it the renderer building shaders
+before play; see "What a capture costs on WebGPU" under reflections.
 
 After the 27 November 2026 vegetation, horizon, atmosphere and lighting work an
 instant level is 11–23 draw calls and 3k–295k triangles, counting the scenery
