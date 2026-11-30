@@ -642,8 +642,56 @@ Known differences under nodes:
 - A `Points` with a shader of its own, an index or a draw range that does not
   start at zero is still drawn as single pixels.
 
+- Two `texture()` nodes that begin on the same texture are one binding: the
+  node builder keys a texture node by the texture's `uuid`. A pass that later
+  points them at two different textures reads the first twice, with no error.
+  Read one texture per pass, or build each node on its own texture.
+- A node material is built again only when its cache key changes (the names
+  of the geometry's attributes are in it; a bare `needsUpdate` is not enough).
+  A geometry given an attribute after its first frame sets `needsUpdate` on
+  its material so the new key is seen.
+- A shared value (`normalWorldGeometry`, the result of an `Fn()`, anything the
+  builder caches) is written into the shader where it is first read. First
+  read inside an `If(...)`, or inside a `select`, which is compiled to a
+  branch, it is assigned only in that branch, and whatever reads it afterwards
+  outside finds a zeroed variable, with no error. The rain's nodes did this:
+  the surface normal was first read while it rained, so in every dry scene the
+  shade that reads it next was measured along a zero normal. Read such a value
+  into a `.toVar()` before the branch. `starved()` in
+  `test/helpers/shader-branches.mjs` finds the pattern in the shader the
+  renderer wrote (`renderer.debug.getShaderAsync(scene, camera, mesh)`), and
+  the browser test below runs it over every surface of a street.
+- A lamp given a shadow needs `shadow.needsUpdate = true` in the same breath.
+  A light that casts with `autoUpdate` off and no map yet hands GLSL an empty
+  shadow texture that is never uploaded, the sampler is bound to a plain
+  texture, and the driver refuses every draw the lamp lights (`Mismatch
+  between texture format and sampler type`); under nodes the same lamp reads a
+  shadow map that was destroyed. `test/lamps.browser.test.mjs` fails on any
+  refused draw.
+- A surface's shader is built again for every camera that draws it, for every
+  render context, and whenever the set of lights or which of them cast
+  shadows changes, at about a tenth of a second a lit surface. Anything that
+  draws the level through a camera of its own, or switches a lamp's shadow,
+  after play has started stalls it. "What a capture costs on WebGPU", under
+  reflections below, has the rules.
+- A light that stops casting takes its shadow map with it, and the shaders
+  built before still name that map. three r182 keeps one shadow node for each
+  light and frees it the first time a surface is built while the light casts
+  nothing (`AnalyticLightNode.setup`); a shader built earlier is found again
+  by its key as soon as the lights are what they were. The viewer's sun casts
+  in the studio, not in a dungeon, and again in the studio: the studio floor,
+  out of the picture in between, was drawn by its old shader, which updated a
+  map that was gone (`Cannot read properties of null (reading
+  'depthTexture')`), and the picture was lost. `retireShadows` in
+  `gen3d/gpu.js` runs before every picture: when a light in it has stopped
+  casting since the picture before, it marks `renderer.contextNode` changed.
+  That version is part of every key, so nothing built before is found again.
+  Switching `castShadow` off is therefore never cheap on WebGPU, and nothing
+  should do it in play.
+
 Tests: `node --test test/gpu-backend.test.mjs` holds the choice of renderer,
-the pairing of patches and the key of each material. With the UI server up,
+the pairing of patches, the key of each material and when shaders are
+retired. With the UI server up,
 `BONZAI_UI_URL=... node --test --test-concurrency=1
 test/gpu-rendering.browser.test.mjs` draws an object, the studio and a level on
 both renderers in a real browser and compares the frames (a town with water
@@ -651,7 +699,9 @@ and trees among them), sends a scene with its own GLSL to the GLSL renderer,
 takes a picture right after a light changes, and changes renderer back and
 forth; it lights a level with six lamps on both renderers at High and Ultra and
 loads a statuette with maps until no shadow fits, and the device must refuse
-nothing. It skips, with a note, on a machine without a WebGPU adapter. Every
+nothing, and it reads the shader written for every surface of a wet, lamp-lit
+street for a value assigned only inside a branch. It skips, with a note, on a
+machine without a WebGPU adapter. Every
 other browser test mounts the viewer as the app does, so on a machine with an
 adapter it runs on nodes.
 
@@ -742,6 +792,235 @@ height, and water narrower than a cell is filled straight down only.
 Tests: `node --test test/shade.test.mjs`; in a browser,
 `test/gpu-rendering.browser.test.mjs` draws a room and a basin of water with
 the shade on and off on both renderers.
+
+### Reflections that stay where they belong
+
+A level is lit by a picture of itself taken where its player starts. Shown
+plainly, that picture is right only at that spot: everywhere else a lamp
+mirrored in a polished floor slides across it as the camera moves, and a
+corridor mirrors the hall it leads from. `gen3d/reflections.js` (levels and
+games, High and Ultra following the viewer) does two things about it.
+
+- **Bent to the room.** The room around the capture is read from the shade
+  grid: the nearest wall, floor and ceiling in each direction over a patch two
+  metres wide, so a doorway does not open a wall and a post does not make one;
+  the floor under the viewer is taken exactly, by a ray. Every lit surface
+  bends the ray it mirrors to where that ray meets the room before looking it
+  up, which puts a reflection where a mirror would. Sky light (the diffuse
+  lookup) is left unbent. GLSL replaces one line of
+  `envmap_physical_pars_fragment` (`LOOKUP`, guarded by a test in case three
+  moves it); nodes hang an `envNode` on the material whose `getUV` bends
+  radiance and passes `normalWorld` through.
+- **Taken again where the viewer goes.** One render target in the layout
+  PMREM uses is the level's environment for good. Whoever stands in the level
+  (a game's player, or the walking camera) is followed: when they have moved
+  out of the room, or far within it, the level is drawn into a cube one face a
+  frame, filtered, and blended into the live picture over half a second while
+  the room eases from the old one to the new. A camera orbited by hand stands
+  nowhere and keeps the entry capture; a place buried in geometry is never
+  captured. Light handed from picture to picture is damped (`PROBE_CARRY`) so
+  it settles where two bounces put it.
+
+**What a capture costs on WebGPU.** In three r182 the node renderer files the
+shader it builds for a surface under the camera that drew it and the render
+context it was drawn into (`RenderObject.getDynamicCacheKey` hashes
+`camera.id`; `getMaterialCacheKey` appends `context.id`), and under the set of
+lights and which of them cast shadows. A lit surface of a level takes about a
+tenth of a second to build, a shadow caster about a third of that. Left
+alone, that put a game's first nine seconds at fifty frames. Five rules keep
+the building out of play:
+
+- **One camera for all six faces.** `stand` makes a `CubeCamera` only to read
+  the six orientations from; one `PerspectiveCamera` is turned to each and
+  draws it. A cube's own six cameras build every surface six times.
+- **The first capture goes the way the rest do.** `capture(at, room, draw)`
+  takes the six faces, prefilters and shows the picture in one call, through
+  that same camera. `PMREMGenerator.fromScene` uses a camera of its own, so
+  nothing it builds is found built by the captures that follow.
+- **Dressed, then captured.** `mirror.dress` runs before the first capture. A
+  surface dressed afterwards is a new surface to the renderer. For the same
+  reason the first capture waits, two seconds at most, while a height field is
+  still being worked out (`reliefPending`, `gen3d/relief.js`): relief landing
+  on a wall after the capture had that wall built again in play.
+- **Shadows settled at the capture.** The shadow budget (`gen3d/gpu.js`)
+  decides which lamps cast once thirty pictures have passed with nothing new
+  built, and a lamp given its shadow back is a change of lights: every lit
+  surface is built again. `settleShadows(renderer)` is called after the first
+  round of the first capture, when the whole level has been drawn and counted.
+- **The view is looked round once.** `_warmSurfaces` turns the viewer's own
+  camera six ways and draws through the normal path, four seconds at most, so
+  what is behind the player is not built the first time they turn.
+
+Never draw a capture through the viewer's camera to share its shaders: a
+capture hides the game's actors, lights riding on them included, so the two
+uses disagree about the lights and every surface is rebuilt at every render.
+
+The cost has not gone, it has moved to before play. Measured on 30 November
+2026 in headless Chrome on Apple silicon, WebGPU at High, instant dungeon
+game: the eye builds 34 lit surfaces for the capture (3.1 s) and the look
+round builds 48 more for the view (4.8 s), after the 61 the first frames
+built (3.6 s) and the shadow casters of three lamps (2 s). The game runs 4 to
+7 s after the click and is playable 13 to 18 s after it; from then on it draws
+56 frames a second with none over 32 ms, where the same walk drew fifty frames
+in nine seconds. While it prepares, the viewer shows "Preparing the light..."
+(`isPreparing`, WebGPU only). GLSL compiles its programs as they come into
+view and is not warmed.
+
+While editing (`editMode`) there is no notice and no look round: the scene is
+built again at every change, and a notice over it would take the clicks meant
+for it. The capture is still taken, and there it is the slow part: in the
+editor every placement has a material of its own, the node renderer builds a
+shader for each material that carries nodes of its own (a node's key holds its
+id), and a rebuilt dungeon is 100 builds for the eye, ten seconds. Sharing one
+material between surfaces that look the same is the way to bring both numbers
+down, and is not done.
+
+Tests: `test/reflections.test.mjs` (rooms, when a capture is due, the dressing
+on both renderers, one camera for every face of every capture),
+`test/relief.test.mjs` (a height still on its way is known),
+`test/reflections.browser.test.mjs`, which checks on both renderers that a
+panel's image in a polished floor is under the panel, that it is not without
+the bend, and that it is still there after a walk, and
+`test/instant-game.browser.test.mjs`, which plays the first seconds of a game
+and fails on a stalled frame or a lamp whose shadow changes.
+
+### Rain on surfaces and on the lens
+
+Rain used to darken nothing. `gen3d/wetness.js` wets what the rain reaches, by
+shape and by shelter, in every scene that takes the measured shade.
+
+- **Shelter** is the shade's own 3D texture read straight up: under a canopy
+  or indoors nothing gets wet. No texture is added, so a wet level casts as
+  many lamp shadows as a dry one.
+- **A film** comes in seconds: porous surfaces darken, roughness falls, more
+  on what faces up.
+- **Standing water** gathers where the ground is low. When it first rains the
+  ground is surveyed from above (up to 1024 cells a side) and each vertex is
+  told how far it lies under the ground about it (`wetLow`): the gutters of a
+  cambered road fill and its crown does not, a dip in a field fills and a
+  slope holds nothing. Flat slabs pool by a slow noise. Puddles are level,
+  mirror the room (they are not shaded a second time: `shadeMirror`), and
+  carry rain rings while it rains.
+- **Time.** A film rises in about five seconds and dries in seventy; puddles
+  fill in about sixteen and outlast the film.
+- **The lens** (`lensRain`): drops are on it in the open, more when the camera
+  moves through the rain or looks up into it, none under a roof, where what
+  was there takes several seconds to run off. A scene that sets its own
+  droplets (`setScreenDroplets`) keeps them.
+
+A surface stays dry with `material.userData.wet = false`. Tests:
+`test/wetness.test.mjs`, and `test/wetness.browser.test.mjs` for a street on
+both renderers (the gutter holds water, the crown is wet, under the canopy
+nothing changes, and the two renderers agree).
+
+### Lamps as fixtures, and their beams
+
+`H.lamp({kind})` (`gen3d/lamps.js`) returns a street lamp, wall sconce,
+ceiling pendant, strip batten, lantern, bollard, floodlight or lit sign: a
+toned metal body, a glowing lens and the light itself. Whatever is fixed to a
+surface throws its light away from it as a spot (a pool on the floor, a
+scallop on the wall), so nothing is burnt white behind the fitting; a lantern
+and a bollard light all round. `power` multiplies the kind's own strength,
+`on: false` gives a dark fitting, `flicker` a guttering one, `light: false` a
+lamp that glows and lights nothing. Fixtures of one colour share materials,
+and past `LAMP_LIGHTS` lit fixtures the rest only glow.
+
+After a level is built, `settleLamps` has its lights and lamps agree:
+
+- a light with nothing to come from gets the fixture its place calls for (a
+  sconce on the nearer wall, a pendant under a ceiling, a post over open
+  ground, a bollard or lantern near it), in the light's colour and carrying no
+  second light;
+- a light named as fill, bounce, moon and the like, or one with no reach, is
+  left alone;
+- a drawn lamp that glows and lights nothing gets a light, the largest first,
+  six at most.
+
+Spot lights are level lamps like point lights: the nearest cast shadows, and
+in haze a lamp that points is seen as its beam. The halo integral of
+`gen3d/volumetric.js` is taken over the stretch of each view ray inside the
+lamp's cone (`inCone`; `coneSpan` is the same in JS for the tests), three
+cones deep for a soft edge, and stops where the beam lands.
+
+Tests: `test/lamps.test.mjs`, `test/volumetric.test.mjs`, and
+`test/lamps.browser.test.mjs` (the air under a street lamp is lit, the air
+over it is not, on both renderers).
+
+### Rooms behind windows
+
+Every pane made by `H.window`, or dressed from a rectangle pasted on a wall,
+shows a room behind it (`gen3d/rooms.js`). No room is built: the pane carries
+the size of its opening and a number of its own in two vertex attributes, and
+the shader follows the eye's ray into a box behind the glass and paints what
+it lands on (far wall with a picture and something standing against it, side
+walls, floor, ceiling, one lamp, curtains at the glass). The room stays put as
+the viewer walks past. By day it is a dim depth under the sky's reflection.
+As the hour goes (`ROOMS_LIT`: none by day, most at night) rooms light up one
+at a time over about a quarter of a minute; a window asked for with `lit` is
+always on, in its colour. One glass serves every window of a scene and no
+texture is read. Tests: `test/rooms.test.mjs`, `test/rooms.browser.test.mjs`.
+
+### What is too small to see
+
+`gen3d/detail.js` leaves out of the picture, and of the shadows, whatever is
+under a few pixels tall from where the camera stands (`DETAIL_PIXELS`: 4 at
+Low to 1.5 at Ultra), and brings it back once it is 1.4 times that, so
+nothing flickers on the threshold. Every mesh under 12 units across is
+watched, a made window, door or lamp as one thing; whatever glows, is
+instanced or skinned, or sets `userData.detail = false` is always drawn. It
+works through the camera's layer, never `visible`, so a game's own hiding and
+showing is untouched. A sixth of the scene is measured each frame, all of it
+before a snapshot, and everything is drawn while a level's lamps draw the
+shadow maps they keep. Tests: `test/detail.test.mjs`.
+
+### Road vehicles
+
+`H.vehicle({kind})` (`gen3d/vehicles.js`) returns a finished car, van, lorry
+or bus. A model fills a table of numbers well and places a vertex badly, so a
+vehicle is a table: sections measured along its length (half width, deck,
+shoulder and sill heights, corner round), its axles, its cabin. The body is
+skinned through the sections, the arches are cut round the tyres at full
+steering lock, the glass is let into the pillars, the lamps sit in pockets
+and the doors are the gaps between panels. It is merged geometry on plain
+physical materials: it exports, and neither renderer needs a shader for it.
+
+| Option | Meaning |
+| --- | --- |
+| `kind` | `hatchback`, `sedan`, `coupe`, `suv`, `pickup`, `van`, `truck`, `bus`, or a word that means one (`taxi`, `lorry`, `jeep`); `vehicleKind(word)` says which. |
+| `length` | Metres; the kind's own when left out (4.05 m for a hatchback to 11.5 m for a bus). Everything scales with it. |
+| `paint`, `trim`, `seed` | Body colour, the colour of what is not painted, and the number a colour is drawn from when none is given. |
+| `lights` | `'off'`, `'on'` (head and tail lamps lit) or `'brake'`. `beams: true` adds two spot lights for the head lamps; none are made otherwise, since a level may hold dozens of cars. |
+| `detail` | `'near'` (about 45,000 triangles), `'mid'` (about 11,000) or `'far'` (about 2,000). |
+| `stations`, `axles`, `cabin` | A table of the caller's own in place of a kind's. |
+
+It stands on y = 0 with its nose along +Z, which is the way the game runtime
+drives an actor left unturned; left is +X. The wheels hang on pivots named
+`wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`: `H.vehicle.steer(car,
+radians)` turns the front pair (to `STEER_LOCK` at most), `H.vehicle.spin(car,
+metres)` rolls all four by a distance driven, and `H.vehicle.setLights(car,
+state)` changes the lamps. `car.userData.vehicle` holds its measurements.
+
+A level or game is told to ask for its vehicles, and the helper is offered to
+a single object whose brief names one. For what was stacked from boxes
+anyway, `upgradeVehicles` (`gen3d/sceneUpgrade.js`) runs with the other scene
+upgrades in every kind of scene: a group named for a vehicle, or an unnamed
+one with a wheel at each corner in a scene whose brief asks for traffic, made
+of 3 to 48 plain primitives, longer than it is wide and no flatter or taller
+than a vehicle is, is replaced by a vehicle of that kind (from its name, else
+its size) at the same length, on the same spot, in its body's colour, lit if
+its lamps glowed, and facing the way its lamps or cab say. The boxes are
+retired, not removed. One object that is itself a car is left as its author
+built it; a car in a diorama is upgraded. With many in a scene the lighter
+tiers are used (near up to 4, mid up to 12, far beyond). A drawn style
+(low-poly, voxel, toon) is left alone, as for every upgrade.
+
+Known limits: the kinds share a small number of faces (a sedan, hatchback and
+SUV differ in proportion more than in front end), lamps are flat close up,
+nothing has texture coordinates, and the far tier's wheels have twelve sides.
+
+Tests: `test/vehicles.test.mjs` (sections, arches against the tyres at lock,
+pivots, tiers, lights), `test/scene-upgrade.test.mjs` (which stacks of boxes
+are cars and which are not; length, place, paint and facing kept).
 
 ### Stones, prisms and solid glass
 
@@ -1668,6 +1947,13 @@ one added). It runs as a task in the journal (`edit: true`), with its state and
 Stop on the card; one that fails or is stopped leaves the scene and its source
 as they were. Undo rebuilds the source from before the last edit.
 
+When a thing has been regenerated, a band of light runs once up it
+(`viewer.sweepOver(object)`, `gen3d/reveal.js`, 0.9 s): in a scene where
+everything else stayed where it was, the eye is shown what changed. The band is
+plain additive geometry beside the scene, on both renderers; it is never
+framed, picked or exported, and a picture taken while it runs leaves it out.
+The Build tab does the same for a part or placed asset it regenerates.
+
 Limits: levels and games put together in the Build tab (records with
 `levelProject` or `projectManifest`) are edited there, not here. In a game a
 regenerated thing is a visual replacement: the stand-in keeps its part in the
@@ -1675,7 +1961,8 @@ rules. An address can go stale if a later revision reorders the scene; names
 are used wherever they are unique. Not run against a live model or image
 pipeline: both are stand-ins in the tests.
 
-Tests: `node --test test/scene-edits.test.mjs test/scene-upgrade.test.mjs`; with
+Tests: `node --test test/scene-edits.test.mjs test/scene-upgrade.test.mjs
+test/reveal.test.mjs`; with
 the preview running, `test/scene-editor.browser.test.mjs` and
 `test/level-backdrop.browser.test.mjs`, which surrounds a meadow with an atoll
 and checks that it keeps its ground, grass and animals and stands in a sea.
@@ -1794,6 +2081,24 @@ The runtime currently provides:
 - actor options `pickup`, `heal`, `contactDamage` and `behavior` (`chase`, `patrol`),
   which move through the same collision as the player
 - repeating triggers (`cooldown`) and `R` to replay a finished run
+- enemies that fight, declared as data: an actor whose `behavior` names
+  `attacks`, `sight`, `fov`, `forget` or `leash` is given a mind
+  (`actor.combat`). It sees the player only in range, in its field of view and
+  with no solid between; pursues; winds up with a warning the runtime draws
+  itself (a ground wedge named `attack_telegraph` showing reach and arc, a
+  lean and a warm glow); lands each swing once inside its `active` window;
+  recovers; is staggered when hurt during a wind-up or recovery unless the
+  attack has `armor`; forgets after `forget` seconds unseen and walks home
+  past its `leash`. `GAME.create({ maxAttackers })` (default 2) caps how many
+  attack at once. Attack fields and defaults are `ATTACK_DEFAULTS`
+  (`attackOf`, `sampleAttack`); events are `windup`, `attack`, `hit`, `miss`,
+  `recover` and `stagger`. Without those fields the older `chase`, `patrol`
+  and `contactDamage` path runs unchanged
+- a camera eased apart in place and aim, drawn in at once by what stands
+  between it and the player and let out slowly, with `session.lockOn(id)`
+  (released on defeat or after a few seconds out of sight) and
+  `session.shake(metres, seconds)`, which also answers player damage and does
+  nothing under reduced motion
 
 ### Sound and music
 
@@ -1801,7 +2106,9 @@ Every game sounds without its code asking (`gen3d/gameAudio.js`). There is no
 sound-effect model on the device, so effects are synthesised: `renderSound(name)`
 returns samples for `collect`, `score`, `jump`, `land`, `step`, `hit`, `damage`,
 `defeat`, `shoot`, `open`, `interact`, `objective`, `levelClear`, `win`, `lose`,
-`fall`, `start`, `pause` and `resume`. The runtime's own events play theirs
+`fall`, `start`, `pause`, `resume`, and for enemies that fight `windup`, `swing`
+and `stagger` (played only for a runtime swing, so an older game's own `attack`
+event stays silent). The runtime's own events play theirs
 (`EVENT_SOUNDS`), and footsteps follow the player on the ground.
 
 Music loops under the game in one of six moods (`calm`, `playful`, `heroic`,
@@ -1899,6 +2206,10 @@ view, 16 November 2026:
 | Model-written game (17 October record, 27B) | 19 min 15 s | Runtime failure, not playable |
 | Instant game, click to playable | 0.9–2.0 s | Playable, collision and win verified, 58–61 FPS |
 
+Those times are GLSL's. On WebGPU a game is playable 13 to 18 s after the
+click at High, most of it the renderer building shaders before play; see
+"What a capture costs on WebGPU" under reflections.
+
 After the 27 November 2026 vegetation, horizon, atmosphere and lighting work an
 instant level is 11–23 draw calls and 3k–295k triangles, counting the scenery
 beyond the play area (every theme and size, three seeds). `test/world-kit.test.mjs`
@@ -1968,6 +2279,18 @@ with both renderable source and an editable `levelProject` snapshot, which can
 be reopened or exported as GLB. Runtime checks and bounded repair attempts do
 not establish the visual quality of a generated replacement.
 
+An enemy placed in a level shows on the ground what it does from where it
+stands: an amber band at the distance it notices the player from, with a faint
+fill inside it, and a red fan for its attack, from its near edge to its far one
+(lunge included) across its arc, turned the way it faces. The numbers are
+`placementReach(placement)` (`gen3d/gameProject.js`), the same the compiled
+game is given, and the marks are `reachMarks` (`gen3d/levelEditControls.js`).
+Every enemy's marks are drawn at once, the selected one at full strength; they
+follow it as it is moved or turned, change with its settings without the level
+being built again, are seen through walls, and go with the editor, so no saved
+picture or export holds them. An enemy that neither moves nor attacks has
+none. Enemies have no patrol routes, so none are drawn.
+
 Validation: `node --test test/level-editing.test.mjs test/game-project.test.mjs`.
 With Vite running, `BONZAI_UI_URL=http://127.0.0.1:5179 node --test
 test/level-editor.browser.test.mjs` checks the actual editor with deterministic
@@ -1980,6 +2303,14 @@ conditions can require all conditions or any one of them. Reach is one gameplay 
 not an assumed finish marker. Authored interactions connect placed instances and support
 activation, collection, damage and unlocking. Playtesting runs directly inside
 Build. Publishing becomes available beside the level tabs when every level validates.
+
+An enemy's settings are `health`, `damage`, `speed`, `range` (how far it
+notices, 11 m unless given), `behavior: "static"` for one that stands still,
+and `attack`: `"strike"` or `"pounce"` (`ENEMY_ATTACKS`), `true` for a strike,
+or an attack written out in the runtime's own fields. With an attack it winds
+up, warns and swings as described under Gameplay runtime, doing the
+placement's damage; without one it hurts on contact as it always did, so a
+saved project compiles to what it compiled to before.
 
 Game collectibles are registered with a manifest hash in
 `BonzaiGameRegistry`. `GameTokenFactory` only issues an ERC-20 when the caller
