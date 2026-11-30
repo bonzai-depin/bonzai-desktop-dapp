@@ -41,7 +41,9 @@ export function ruleCondition(level, rule) {
   throw new Error(`Unknown rule ${rule}. Use one of: ${GAME_RULES.join(', ')}`);
 }
 
-const PIECES = [['Hero', 'hero', 'player', { speed: 5.2, jump: 1.1 }], ['Sentinel', 'sentinel', 'enemy', {}], ['Slime', 'slime', 'enemy', {}], ['Crystal', 'crystal', 'collectible', {}],
+// Each guardian fights its own way: the sentinel strikes where it stands, the slime leaps.
+const ATTACK = { sentinel: 'strike', slime: 'pounce' };
+const PIECES = [['Hero', 'hero', 'player', { speed: 5.2, jump: 1.1 }], ['Sentinel', 'sentinel', 'enemy', { attack: ATTACK.sentinel }], ['Slime', 'slime', 'enemy', { attack: ATTACK.slime }], ['Crystal', 'crystal', 'collectible', {}],
   ['Coin', 'coin', 'collectible', {}], ['Repair orb', 'orb', 'buff', { heal: 30 }], ['Portal', 'portal', 'goal', {}], ['Spikes', 'spikes', 'trap', {}], ['Checkpoint', 'beacon', 'checkpoint', {}]];
 
 /** Adds the built-in pieces a project does not have yet, so any level can become a game by hand. */
@@ -88,8 +90,11 @@ export function createInstantGame({ prompt = '', template = 'collect', difficult
   const trapSlots = take(wanted.traps, layout.slots), healSlots = take(wanted.heals, layout.slots);
 
   if (enemySlots.length) {
-    const enemy = asset(outdoors ? 'Slime' : 'Sentinel', outdoors ? 'slime' : 'sentinel', 'enemy',
-      { health: template === 'hunt' ? 68 : 100, damage: threat.damage, speed: threat.speed * (template === 'survive' ? 1.15 : 1), range: template === 'survive' ? 60 : 11 });
+    // A guardian notices the player it can see, winds up and swings: a blow that can be read and stepped out of.
+    // In a survival game the pack stays what it was, on the player's heels from anywhere on the map.
+    const kind = outdoors ? 'slime' : 'sentinel';
+    const enemy = asset(outdoors ? 'Slime' : 'Sentinel', kind, 'enemy',
+      { health: template === 'hunt' ? 68 : 100, damage: threat.damage, speed: threat.speed * (template === 'survive' ? 1.15 : 1), range: template === 'survive' ? 60 : 11, ...(template === 'survive' ? {} : { attack: ATTACK[kind] }) });
     for (const slot of enemySlots) put(enemy, slot, random.range(0, Math.PI * 2));
   }
   if (pickupSlots.length) { const crystal = asset('Crystal', 'crystal', 'collectible', {}, { color: glow }); for (const slot of pickupSlots) put(crystal, slot); }

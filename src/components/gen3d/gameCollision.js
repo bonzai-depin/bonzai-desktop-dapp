@@ -77,6 +77,36 @@ export function createGameCollisions(THREE) {
       }
       return top;
     },
+    /**
+     * Whether a solid stands between two points: what stops a walk also stops a look.
+     * A solid that either point is inside of hides nothing, as it stops no walk begun inside it.
+     */
+    blocks(from, to, { levelId } = {}) {
+      for (const solid of solids.values()) {
+        const box = solid.bounds;
+        if (!visible(solid.object) || solid.levelId && solid.levelId !== levelId || box.isEmpty()) continue;
+        // Land hides what lies behind a rise of it, not everything inside its envelope.
+        if (solid.surface) {
+          const steps = Math.max(2, Math.min(24, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z))));
+          for (let i = 1; i < steps; i++) {
+            const t = i / steps, top = solid.surface(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
+            if (top !== null && top > from.y + (to.y - from.y) * t) return true;
+          }
+          continue;
+        }
+        if (box.containsPoint(from) || box.containsPoint(to)) continue;
+        let enter = 0, exit = 1;
+        for (const axis of ['x', 'y', 'z']) {
+          const span = to[axis] - from[axis];
+          if (Math.abs(span) < epsilon) { if (from[axis] < box.min[axis] || from[axis] > box.max[axis]) { enter = 2; break; } continue; }
+          const a = (box.min[axis] - from[axis]) / span, b = (box.max[axis] - from[axis]) / span;
+          enter = Math.max(enter, Math.min(a, b)); exit = Math.min(exit, Math.max(a, b));
+          if (enter > exit) break;
+        }
+        if (enter <= exit) return true;
+      }
+      return false;
+    },
     clear() { solids.clear(); },
   };
 }

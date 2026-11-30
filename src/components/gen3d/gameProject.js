@@ -25,6 +25,39 @@ export const CLEAR_CONDITION_TYPES = Object.freeze([
   "score",
   "custom",
 ]);
+// The attacks an enemy placement can be given by name (`settings.attack`). A name keeps a placement's settings
+// short where they are read, and the timing a player has to learn in one place. Damage is the placement's own.
+export const ENEMY_ATTACKS = Object.freeze({
+  strike: Object.freeze({ id: "strike", range: [0, 1.9], arc: 110, windup: 0.55, recover: 0.7, knockback: 0.6 }),
+  pounce: Object.freeze({ id: "pounce", range: [0, 1.4], arc: 80, windup: 0.6, active: 0.2, recover: 0.8, lunge: 1.2 }),
+});
+const enemyAttack = (setting) =>
+  setting === true ? ENEMY_ATTACKS.strike
+    : typeof setting === "string" ? (Object.hasOwn(ENEMY_ATTACKS, setting) ? ENEMY_ATTACKS[setting] : null)
+      : setting && typeof setting === "object" && !Array.isArray(setting) ? setting : null;
+
+/**
+ * How far an enemy placement reaches, for whoever lays out a level: `sight` is how far off it notices the player,
+ * and each of `attacks` is { id, range: [min, max], arc } in metres and degrees, its lunge counted into its reach.
+ * Null for anything that is no enemy, and for one that neither moves nor attacks: it only hurts what touches it.
+ * These are the numbers the compiled game is given, so the editor's drawing and the game cannot disagree.
+ */
+export function placementReach(placement) {
+  if (placement?.role !== "enemy") return null;
+  const settings = placement.settings || {}, attack = enemyAttack(settings.attack);
+  if (settings.behavior === "static" && !attack) return null;
+  const length = (value, fallback) => (Number.isFinite(value) && value >= 0 ? value : fallback);
+  const attacks = [];
+  if (attack) {
+    const range = Array.isArray(attack.range) ? attack.range : [0, attack.range], min = length(range[0], 0);
+    attacks.push({
+      id: String(attack.id ?? "attack-1"),
+      range: [min, Math.max(min, length(range[1], 1.8)) + length(attack.lunge, 0)],
+      arc: Math.min(360, Math.max(1, length(attack.arc, 120))),
+    });
+  }
+  return { sight: Number(settings.range || 11), attacks };
+}
 
 const id = (prefix) =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -497,6 +530,9 @@ export function compileGameProject(project) {
         if (placement.role === "enemy") {
           options.contactDamage = Number(settings.damage || 20);
           if (settings.behavior !== "static") options.behavior = { type: "chase", speed: Number(settings.speed || 2.2), range: Number(settings.range || 11) };
+          // With an attack it winds up and swings, which a player can read and avoid; one that stands still swings from where it stands.
+          const attack = enemyAttack(settings.attack);
+          if (attack) (options.behavior ??= { speed: 0, sight: Number(settings.range || 11) }).attacks = [{ ...attack, damage: Number(attack.damage ?? options.contactDamage) }];
         }
         lines.push(`game.actor(${JSON.stringify(placement.id)}, ${placementVariable}, ${JSON.stringify(options)});`);
       }

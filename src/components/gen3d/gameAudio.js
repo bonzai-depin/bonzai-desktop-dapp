@@ -69,6 +69,10 @@ const SOUNDS = {
   step: [.07, s => { s.noise({ length: .05, gain: .14, from: 1400, to: 300 }); s.tone({ from: 95, to: 70, length: .05, gain: .09 }); }],
   hit: [.11, s => { s.noise({ length: .07, gain: .3, from: 4000, to: 600 }); s.tone({ from: 180, to: 90, length: .09, gain: .22 }); }],
   damage: [.28, s => { s.noise({ length: .16, gain: .32, from: 3000, to: 400 }); s.tone({ from: 300, to: 85, length: .24, gain: .22, wave: 'saw', curve: 3 }); }],
+  // An enemy's swing in three parts: it rises while there is still time to move, cuts the air, or breaks off.
+  windup: [.38, s => { s.tone({ from: 150, to: 420, length: .34, gain: .16, wave: 'saw', attack: .12, curve: 1.5 }); s.noise({ length: .3, gain: .08, from: 400, to: 2400, attack: .2, curve: 1.2 }); }],
+  swing: [.18, s => { s.noise({ length: .16, gain: .3, from: 900, to: 5000, attack: .03, curve: 2.5 }); s.tone({ from: 320, to: 140, length: .12, gain: .08, wave: 'triangle' }); }],
+  stagger: [.24, s => { s.noise({ length: .05, gain: .3, from: 5000, to: 900 }); s.tone({ from: 520, to: 210, length: .2, gain: .18, wave: 'square', curve: 5 }); s.tone({ at: .02, from: 1240, to: 980, length: .12, gain: .07 }); }],
   defeat: [.5, s => { [0, .07, .14].forEach((at, i) => s.tone({ at, from: NOTE(72 - i * 5), to: NOTE(69 - i * 5), length: .14, gain: .17, wave: 'square' })); s.noise({ at: .12, length: .3, gain: .2, from: 2500, to: 200 }); }],
   shoot: [.16, s => { s.noise({ length: .1, gain: .26, from: 6000, to: 900 }); s.tone({ from: 880, to: 160, length: .13, gain: .16, wave: 'saw', curve: 5 }); }],
   open: [.4, s => { s.noise({ length: .32, gain: .14, from: 500, to: 1600, attack: .08, curve: 2 }); s.tone({ at: .26, from: 140, to: 90, length: .1, gain: .2 }); }],
@@ -86,7 +90,10 @@ const SOUNDS = {
 export const SOUND_NAMES = Object.freeze(Object.keys(SOUNDS));
 // Which effect each of the runtime's own events plays.
 export const EVENT_SOUNDS = Object.freeze({ collect: 'collect', score: 'score', jump: 'jump', damage: 'damage', defeat: 'defeat', interaction: 'interact', objective: 'objective',
-  'level-clear': 'levelClear', win: 'win', lose: 'lose', fall: 'fall', start: 'start', pause: 'pause', resume: 'resume', reach: 'open' });
+  'level-clear': 'levelClear', win: 'win', lose: 'lose', fall: 'fall', start: 'start', pause: 'pause', resume: 'resume', reach: 'open',
+  // A blow that lands is heard as the damage it does, so `hit` has no cue of its own to double it.
+  windup: 'windup', attack: 'swing', stagger: 'stagger' });
+const SWING_EVENTS = new Set(['windup', 'attack', 'stagger']);
 
 /** One effect as mono samples between -1 and 1. */
 export function renderSound(name, { sampleRate = 44100 } = {}) {
@@ -264,7 +271,10 @@ export function createGameAudio({ Context = globalThis.AudioContext ?? globalThi
    */
   function bind(session, about = {}) {
     wanted = soundtrackFor(about);
-    for (const [event, name] of Object.entries(EVENT_SOUNDS)) unbind.push(session.on(event, () => {
+    for (const [event, name] of Object.entries(EVENT_SOUNDS)) unbind.push(session.on(event, (detail) => {
+      // A swing's cues are for swings the runtime made, which carry an action. An older game's own event of the
+      // same name stays as silent as it was.
+      if (SWING_EVENTS.has(event) && !detail?.action) return;
       if (event === 'start') {
         // The music begins a moment after the game does, so composing it never holds up the first frame.
         setTimeout(() => { if (disposed || muted || playing) return; const kept = trackFor(wanted.key); kept ? track(kept).catch(() => music({ mood: wanted.mood, seed: about.seed })) : music({ mood: wanted.mood, seed: about.seed }); }, 250);

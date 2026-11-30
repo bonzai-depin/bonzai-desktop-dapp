@@ -17,6 +17,50 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const GRAVITY = 22;
 // A hidden level hides its actors through the parent, not through their own flag.
 const shown = (object) => { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; };
+// The shortest way round from one bearing to another, in radians.
+const turn = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+// Whoever asked their system for less motion gets none they did not cause. Node has no matchMedia.
+const calm = () => { try { return !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch { return false; } };
+// Eases a vector towards a goal so that a second gives the same place however it is cut into frames, even while
+// the goal moves: the goal is taken to have gone from where it was to where it is at a steady speed.
+function easeTo(value, was, goal, rate, dt) {
+  const span = rate * dt;
+  if (!(span > 1e-9)) return value;
+  const kept = Math.exp(-span), mean = (1 - kept) / span;
+  return value.multiplyScalar(kept).addScaledVector(was, mean - kept).addScaledVector(goal, 1 - mean);
+}
+
+/** What an attack is where its author said nothing: seconds, metres and degrees. */
+export const ATTACK_DEFAULTS = Object.freeze({ range: Object.freeze([0, 1.8]), arc: 120, windup: 0.5, active: 0.15, recover: 0.6, cooldown: 0.8, damage: 10, knockback: 0, lunge: 0, armor: false });
+const measure = (value, fallback) => Number.isFinite(value) && value >= 0 ? value : fallback;
+
+/** One entry of `behavior.attacks` with every field present. `range` is a reach or [min, max]. */
+export function attackOf(attack, index = 0) {
+  const given = attack && typeof attack === "object" ? attack : {}, usual = ATTACK_DEFAULTS;
+  const range = Array.isArray(given.range) ? given.range : [0, given.range], min = measure(range[0], usual.range[0]);
+  return {
+    id: String(given.id ?? `attack-${index + 1}`),
+    range: [min, Math.max(min, measure(range[1], usual.range[1]))],
+    arc: clamp(measure(given.arc, usual.arc), 1, 360),
+    windup: measure(given.windup, usual.windup), active: measure(given.active, usual.active), recover: measure(given.recover, usual.recover),
+    cooldown: measure(given.cooldown, usual.cooldown), damage: measure(given.damage, usual.damage),
+    knockback: measure(given.knockback, usual.knockback), lunge: measure(given.lunge, usual.lunge), armor: given.armor === true,
+  };
+}
+
+/**
+ * Where a move is `elapsed` seconds after its wind-up began: `phase` is 'windup', 'attack', 'recover' or 'done',
+ * `t` runs 0 to 1 through that phase, and `active` says whether it can hit now. The window is open from the end of
+ * the wind-up to `active` seconds later, both ends included. The runtime decides every swing with this.
+ */
+export function sampleAttack(attack, elapsed) {
+  const usual = ATTACK_DEFAULTS, windup = measure(attack?.windup, usual.windup), active = measure(attack?.active, usual.active);
+  const closes = windup + active, ends = closes + measure(attack?.recover, usual.recover), time = Math.max(0, Number(elapsed) || 0);
+  if (time < windup) return { phase: "windup", t: time / windup, active: false };
+  if (time <= closes) return { phase: "attack", t: active > 0 ? (time - windup) / active : 1, active: true };
+  if (time < ends) return { phase: "recover", t: (time - closes) / (ends - closes), active: false };
+  return { phase: "done", t: 1, active: false };
+}
 
 export function validateGameSpec(spec = {}) {
   const errors = [];
@@ -49,7 +93,8 @@ export function validateGeneratedGameCode(code = "") {
     ["a registered player", /\b(?:game|session)\.player\s*\(/],
     ["at least one objective", /\bobjectives\s*:\s*\[\s*\{/],
     ["an interaction or trigger", /\b(?:game|session)\.(?:trigger|collect|damage|on|emit)\s*\(/],
-    ["a fail path", /\b(?:game|session)\.(?:lose|damage)\s*\(/],
+    // An enemy that attacks is a way to lose, with no damage call written by hand.
+    ["a fail path", /\b(?:game|session)\.(?:lose|damage)\s*\(|\battacks["']?\s*:\s*\[\s*\{/],
     ["a start call", /\b(?:game|session)\.start\s*\(/],
   ];
   const missing = requirements.filter(([, pattern]) => !pattern.test(source)).map(([label]) => label);
@@ -150,6 +195,11 @@ export function createGameRuntime({
     let hud = null;
 
     let cameraMode = 'third', yaw = 0, pitch = 0, lookPointer = null;
+    // The view with nothing shaking it: where the camera is, what it looks at, where each was heading a frame ago and
+    // how far it is drawn in from its full boom. A shake is laid over this and is never written back into it.
+    const rig = { position: new THREE.Vector3(), look: new THREE.Vector3(), goal: new THREE.Vector3(), aim: new THREE.Vector3(), pull: 0, held: false };
+    let shaking = null, lock = null;
+    const quake = (dt) => { if (shaking && (shaking.clock += dt) >= shaking.seconds) shaking = null; };
     const canvas = renderer?.domElement;
     const previousControls = controls ? { enabled: controls.enabled, autoRotate: controls.autoRotate } : null;
     const cameraRay = new THREE.Raycaster();
@@ -180,25 +230,56 @@ export function createGameRuntime({
       if (controls) { controls.enabled = false; controls.autoRotate = false; }
       player.object.updateWorldMatrix(true, false);
       const target = player.object.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, player.eyeHeight ?? 1.35, 0));
+      // Locked on, the view comes round to put the target beyond the player and looks part of the way towards it.
+      let aim = target;
+      if (lock) {
+        const focus = lock.actor.object.getWorldPosition(new THREE.Vector3()), dx = target.x - focus.x, dz = target.z - focus.z, apart = Math.hypot(dx, dz);
+        if (apart > .2) yaw += turn(Math.atan2(dx, dz) - yaw) * (1 - Math.exp(-8 * dt));
+        focus.y += (lock.actor.height ?? 1.6) * .6;
+        aim = target.clone().lerp(focus, Math.min(.5, 3 / Math.max(apart, 1e-6)));
+      }
       const rotation = new THREE.Euler(pitch, yaw, 0, 'YXZ');
       if (cameraMode === 'first') {
         camera.position.copy(target);
         camera.lookAt(target.clone().add(new THREE.Vector3(0, 0, -1).applyEuler(rotation)));
+        rig.held = false;
       } else {
-        const offset = (player.cameraOffset || new THREE.Vector3(0, 1.8, 5.5)).clone().applyEuler(rotation);
-        const distance = offset.length();
-        cameraRay.set(target, offset.clone().normalize());
-        cameraRay.far = distance;
-        const meshes = [...collisions.solids.values()].filter(solid => !solid.levelId || solid.levelId === session.activeLevelId).map(solid => solid.object);
-        const hit = cameraRay.intersectObjects(meshes, true)[0];
-        if (hit) offset.setLength(Math.max(.25, hit.distance - .2));
-        camera.position.lerp(target.clone().add(offset), immediate ? 1 : clamp(dt * 10, 0, 1));
-        camera.lookAt(target);
+        const goal = target.clone().add((player.cameraOffset || new THREE.Vector3(0, 1.8, 5.5)).clone().applyEuler(rotation)), snap = immediate || !rig.held;
+        // Place and aim are eased apart, each from the player's pose of this very tick.
+        if (snap) { rig.position.copy(goal); rig.look.copy(aim); }
+        else { easeTo(rig.position, rig.goal, goal, 10, dt); easeTo(rig.look, rig.aim, aim, 16, dt); }
+        rig.goal.copy(goal); rig.aim.copy(aim); rig.held = true;
+        // The ray runs to where the camera really is. What it meets draws the camera in at once, so it is never
+        // behind a wall, and the boom is let out again slowly, so the view does not jump back when the wall is gone.
+        const boom = rig.position.clone().sub(target), length = boom.length();
+        let need = 0;
+        if (length > 1e-4) {
+          cameraRay.set(target, boom.divideScalar(length));
+          cameraRay.far = length;
+          // A level's colliders are often boxes declared on one merged mesh: it is tested once, not once per box.
+          const meshes = [...new Set([...collisions.solids.values()].filter(solid => !solid.levelId || solid.levelId === session.activeLevelId).map(solid => solid.object))];
+          const hit = cameraRay.intersectObjects(meshes, true)[0];
+          if (hit) need = Math.max(0, length - Math.max(.25, hit.distance - .2));
+        }
+        rig.pull = snap || need >= rig.pull ? need : need + (rig.pull - need) * Math.exp(-3 * dt);
+        camera.position.copy(target).addScaledVector(boom, length - rig.pull);
+        camera.lookAt(rig.look);
       }
       controls?.target?.copy(target);
+      if (shaking) {
+        const fade = 1 - shaking.clock / shaking.seconds, power = shaking.strength * fade * fade, time = shaking.clock;
+        camera.translateX(power * Math.sin(time * 67 + 1));
+        camera.translateY(power * Math.sin(time * 89 + 2));
+        camera.rotateZ(power * .15 * Math.sin(time * 53));
+      }
       camera.near = .05;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
+    }
+    function unlock(reason) {
+      const { actor } = lock;
+      lock = null;
+      emit('lock-off', { actor, reason });
     }
 
     const emit = (type, detail = {}) => {
@@ -325,11 +406,11 @@ export function createGameRuntime({
     }
 
     // Shared by the player and by behaviours, so enemies respect the same walls.
-    function travel(actor, move) {
+    function travel(actor, move, turns = true) {
       const walks = actor.id === "player" ? !actor.gravity : !grounds.size, from = land && walks ? actor.object.getWorldPosition(new THREE.Vector3()) : null;
       if (collisions.solids.size) move.copy(collisions.move(actor.object, move, { radius: actor.radius, height: actor.height, levelId: session.activeLevelId }));
       else actor.object.position.add(move);
-      if (move.lengthSq() > 1e-10) actor.object.rotation.y = Math.atan2(move.x, move.z);
+      if (turns && move.lengthSq() > 1e-10) actor.object.rotation.y = Math.atan2(move.x, move.z);
       if (actor.id !== "player" && grounds.size) {
         const world = actor.object.getWorldPosition(new THREE.Vector3());
         actor.object.position.y += groundAt(world.x, world.z) - world.y + (actor.hover || 0);
@@ -337,8 +418,278 @@ export function createGameRuntime({
       if (from) follow(actor, from);
     }
 
+    // ── Enemies that fight ───────────────────────────────────────────────────
+    // An actor whose behavior names sight, fov, forget, leash or attacks is given a mind (actor.combat). Its states,
+    // and the one thing that takes it from each to the next:
+    //   idle → pursue      the player is seen: in sight and fov, with no solid between
+    //   pursue → windup    an attack is legal (player seen and in its range, off cooldown) and the cap on attackers has room
+    //   windup → attack    the wind-up has run its length;  attack → recover  the window has closed
+    //   recover → pursue   the recovery has run its length
+    //   windup or recover → stagger   it was hurt and the attack has no armor;  stagger → pursue  the stagger is over
+    //   pursue → return    the player went unseen for `forget` seconds, or it has gone past its leash
+    //   return → idle      it is home;  any → defeated  its health reached zero
+    // A state is kept for at least DWELL seconds (a move, for its own length), so nothing flickers at a boundary.
+    const DWELL = { idle: .2, pursue: .15, return: .4 }, SWINGING = new Set(["windup", "attack", "recover", "stagger"]);
+    const maxAttackers = Number.isFinite(spec.maxAttackers) && spec.maxAttackers >= 1 ? Math.floor(spec.maxAttackers) : 2;
+    const fights = (behavior) => !!behavior && (Array.isArray(behavior.attacks) || behavior.sight != null || behavior.fov != null || behavior.forget != null || behavior.leash != null);
+    const here = new THREE.Vector3(), there = new THREE.Vector3(), pace = new THREE.Vector3(), eyes = new THREE.Vector3(), mark = new THREE.Vector3(), ahead = new THREE.Vector3();
+    const heading = (object) => { object.getWorldDirection(ahead); return Math.atan2(ahead.x, ahead.z); };
+    // three.js writes a turn of more than a quarter circle back as two half turns about the other axes; setting the
+    // bearing alone on top of those would mirror it, so they are cleared.
+    const face = (actor, angle) => {
+      const rotation = actor.object.rotation, flipped = Math.abs(Math.abs(rotation.x) - Math.PI) < 1e-6 && Math.abs(Math.abs(rotation.z) - Math.PI) < 1e-6;
+      if (flipped) rotation.set(0, angle, 0); else rotation.y = angle;
+    };
+    const chest = (actor) => actor.eyeHeight ?? (actor.height ?? 1.6) * .7;
+    const footing = (actor, at) => grounds.size ? groundAt(at.x, at.z) : at.y - (actor.hover || 0);
+    const go = (combat, next) => { combat.state = next; combat.since = state.elapsed; };
+    const swinging = (self) => { let count = 0; for (const other of actors.values()) if (other !== self && (other.combat?.state === "windup" || other.combat?.state === "attack")) count++; return count; };
+
+    function mind(actor) {
+      const combat = actor.combat ??= { state: "idle", since: state.elapsed, attack: null, action: null, seen: false, facing: heading(actor.object), swings: 0,
+        attacks: [], reach: null, source: null, ready: {}, lastSeen: -Infinity, known: null, home: null, leashed: false, move: null, t: 0, landed: false, reel: 0, stuck: null, tell: null };
+      const attacks = actor.behavior.attacks;
+      if (combat.source !== attacks) {
+        combat.source = attacks;
+        combat.attacks = Array.isArray(attacks) ? attacks.map(attackOf) : [];
+        combat.reach = combat.attacks.length ? Math.min(...combat.attacks.map((attack) => attack.range[1])) : null;
+      }
+      return combat;
+    }
+
+    // The warning the engine draws itself, for an enemy whose model has none: it swells and leans back, its emissive
+    // warms, and a ring on the ground shows where the blow will reach and fills as the wind-up runs out.
+    const WARM = new THREE.Color(0xff5a1f), LEAN = new THREE.Quaternion(), ACROSS = new THREE.Vector3(1, 0, 0);
+    // What each material looked like before it was warmed, and how many enemies are warming it: two that share one
+    // material hand it back once, as it was.
+    const warmed = new Map();
+    let ringLooks = null;
+    function sector(inner, outer, half, segments, bound) {
+      const positions = new Float32Array((segments + 1) * 6), normals = new Float32Array((segments + 1) * 6), index = [];
+      for (let i = 0; i <= segments; i++) {
+        const angle = -half + 2 * half * i / segments, x = Math.sin(angle), z = Math.cos(angle);
+        positions.set([x * inner, 0, z * inner, x * outer, 0, z * outer], i * 6);
+        normals[i * 6 + 1] = normals[i * 6 + 4] = 1;
+        if (i < segments) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+      geometry.setIndex(index);
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), bound);
+      return geometry;
+    }
+    function telegraph(actor, move, position) {
+      if (actor.behavior.telegraph === false) return;
+      const combat = actor.combat, object = actor.object, parent = object.parent, materials = [];
+      object.traverse((node) => {
+        if (node.isMesh) for (const material of [].concat(node.material)) if (material?.emissive?.isColor && Number.isFinite(material.emissiveIntensity) && !materials.includes(material)) materials.push(material);
+      });
+      for (const material of materials) {
+        if (!warmed.has(material)) warmed.set(material, { emissive: material.emissive.clone(), intensity: material.emissiveIntensity, users: 0 });
+        warmed.get(material).users++;
+      }
+      // Under reduced motion the ring and the warmth stay; the pose is left alone.
+      const sign = combat.tell = { materials, pose: calm() ? null : { rotation: object.rotation.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() },
+        ring: null, fill: null, inner: move.range[0], reach: move.range[1] + move.lunge, half: move.arc * Math.PI / 360 };
+      if (!parent) return;
+      ringLooks ??= [.16, .5].map((opacity) => new THREE.MeshBasicMaterial({ color: WARM, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false, fog: false }));
+      const segments = Math.max(6, Math.ceil(move.arc / 10)), ring = sign.ring = new THREE.Group();
+      ring.name = "attack_telegraph";
+      sign.fill = new THREE.Mesh(sector(sign.inner, sign.inner, sign.half, segments, sign.reach), ringLooks[1]);
+      for (const mesh of [new THREE.Mesh(sector(sign.inner, sign.reach, sign.half, segments, sign.reach), ringLooks[0]), sign.fill]) {
+        mesh.castShadow = mesh.receiveShadow = false; mesh.renderOrder = 2;
+        // Never in the way of a ray: the camera's, or an editor's pick.
+        mesh.raycast = () => {};
+        ring.add(mesh);
+      }
+      // Flat on the ground under the enemy and turned the way it faces, whatever its parent is doing.
+      parent.updateWorldMatrix(true, false);
+      ring.matrix.copy(parent.matrixWorld).invert().multiply(new THREE.Matrix4().makeRotationY(combat.facing).setPosition(position.x, footing(actor, position) + .04, position.z));
+      ring.matrixAutoUpdate = false; ring.matrixWorldNeedsUpdate = true;
+      parent.add(ring);
+    }
+    function telegraphed(actor, t) {
+      const sign = actor.combat.tell;
+      if (!sign) return;
+      const swell = t * t * (3 - 2 * t), object = actor.object;
+      for (const material of sign.materials) {
+        const kept = warmed.get(material);
+        material.emissive.copy(kept.emissive).lerp(WARM, .5 * swell);
+        material.emissiveIntensity = kept.intensity + (Math.max(kept.intensity, 1) - kept.intensity) * swell;
+      }
+      if (sign.pose) {
+        object.quaternion.copy(sign.pose.quaternion).multiply(LEAN.setFromAxisAngle(ACROSS, -.16 * swell));
+        object.scale.copy(sign.pose.scale).multiplyScalar(1 + .06 * swell);
+      }
+      if (sign.fill) {
+        const rim = sign.fill.geometry.attributes.position, radius = sign.inner + (sign.reach - sign.inner) * t, segments = rim.count / 2 - 1;
+        for (let i = 0; i <= segments; i++) { const angle = -sign.half + 2 * sign.half * i / segments; rim.setXYZ(i * 2 + 1, Math.sin(angle) * radius, 0, Math.cos(angle) * radius); }
+        rim.needsUpdate = true;
+      }
+    }
+    function untelegraph(actor) {
+      const sign = actor.combat?.tell;
+      if (!sign) return;
+      actor.combat.tell = null;
+      const object = actor.object;
+      if (sign.pose) {
+        // Handed back through whichever of the two three.js had derived the other from, so both are exactly as they were.
+        object.rotation.copy(sign.pose.rotation);
+        if (!object.quaternion.equals(sign.pose.quaternion)) object.quaternion.copy(sign.pose.quaternion);
+        object.scale.copy(sign.pose.scale);
+      }
+      for (const material of sign.materials) {
+        const kept = warmed.get(material);
+        if (!kept || --kept.users > 0) continue;
+        material.emissive.copy(kept.emissive); material.emissiveIntensity = kept.intensity;
+        warmed.delete(material);
+      }
+      if (sign.ring) { sign.ring.removeFromParent(); for (const mesh of sign.ring.children) mesh.geometry.dispose(); }
+    }
+
+    // Whatever it was doing is over: on a restart, on its defeat, or when its level is put away.
+    function settle(actor, next = "idle") {
+      const combat = actor.combat;
+      if (!combat) return;
+      untelegraph(actor);
+      Object.assign(combat, { attack: null, action: null, seen: false, lastSeen: -Infinity, known: null, move: null, t: 0, landed: false, stuck: null });
+      go(combat, next);
+    }
+    // Hurt while winding up or recovering, an enemy without armor loses its swing and reels for a moment.
+    function flinch(actor, source) {
+      const combat = actor.combat, move = combat.move, seconds = actor.behavior?.stagger ?? .4;
+      if (combat.state !== "windup" && combat.state !== "recover" || !move || move.armor || !(seconds > 0)) return;
+      const { attack, action } = combat;
+      untelegraph(actor);
+      combat.ready[move.id] = state.elapsed + move.cooldown;
+      Object.assign(combat, { move: null, attack: null, action: null, reel: seconds });
+      go(combat, "stagger");
+      emit("stagger", { actor, attack, action, seconds, source });
+    }
+    function windup(actor, player, move, position, dx, dz) {
+      const combat = actor.combat;
+      // Turned to the player once, here. From now until the swing is over it cannot follow a player who steps aside.
+      if (dx * dx + dz * dz > 1e-12) face(actor, combat.facing = Math.atan2(dx, dz));
+      // One id for the whole swing, from its warning to its recovery: it can land once, and the next swing has another.
+      Object.assign(combat, { move, t: 0, landed: false, attack: move.id, action: `${actor.id}:${move.id}:${++combat.swings}` });
+      go(combat, "windup");
+      telegraph(actor, move, position);
+      const middle = move.lunge + (move.range[0] + move.range[1]) / 2;
+      emit("windup", { actor, target: player, attack: move.id, action: combat.action, lands: move.windup, facing: combat.facing, range: [move.range[0], move.range[1] + move.lunge], arc: move.arc,
+        at: new THREE.Vector3(position.x + Math.sin(combat.facing) * middle, footing(actor, position), position.z + Math.cos(combat.facing) * middle) });
+    }
+
+    /** One tick of a fighting actor. Returns how far it now stands from the player, on the ground. */
+    function fight(actor, player, dt) {
+      const combat = mind(actor), behavior = actor.behavior, object = actor.object, now = state.elapsed;
+      const origin = player.object.getWorldPosition(there), position = object.getWorldPosition(here);
+      if (combat.state === "defeated") go(combat, "idle");
+      combat.home ??= position.clone();
+      const dx = origin.x - position.x, dz = origin.z - position.z, distance = Math.hypot(dx, dz), leash = behavior.leash ?? Infinity;
+      // At rest it looks wherever its model points, so a scene that turns a sentry turns what the sentry sees.
+      if (combat.state === "idle") combat.facing = heading(object);
+      const sightline = () => !collisions.blocks(eyes.copy(position).setY(position.y + chest(actor)), mark.copy(origin).setY(origin.y + chest(player)), { levelId: session.activeLevelId });
+      let seen = Math.abs(origin.y - position.y) < 2.5 && distance <= (behavior.sight ?? behavior.range ?? 12);
+      if (seen && distance > 1e-6 && (behavior.fov ?? 360) < 360) seen = Math.abs(turn(Math.atan2(dx, dz) - combat.facing)) <= behavior.fov * Math.PI / 360;
+      if (seen) seen = sightline();
+      combat.seen = seen;
+      if (seen) { combat.lastSeen = now; (combat.known ??= new THREE.Vector3()).copy(origin); }
+      const dwelt = now - combat.since >= (DWELL[combat.state] ?? 0);
+      // Walks towards a point, stopping `keep` short of it, and says how far off it still is.
+      const walk = (x, z, keep) => {
+        const gx = x - position.x, gz = z - position.z, gap = Math.hypot(gx, gz), speed = behavior.speed ?? 2;
+        if (gap > keep + 1e-6 && speed > 0) travel(actor, pace.set(gx, 0, gz).multiplyScalar(Math.min(gap - keep, speed * dt) / gap));
+        if (gap > .05) face(actor, combat.facing = Math.atan2(gx, gz));
+        object.getWorldPosition(position);
+        return Math.hypot(x - position.x, z - position.z);
+      };
+
+      if (combat.state === "idle") {
+        // Brought home by its leash, it leaves the player alone until they come back inside it: no running out and back for ever.
+        if (seen && dwelt && !(combat.leashed && Math.hypot(origin.x - combat.home.x, origin.z - combat.home.z) > leash)) { combat.leashed = false; go(combat, "pursue"); }
+        else if (behavior.type === "patrol" && behavior.points?.length) {
+          const target = behavior.points[(behavior.index ||= 0) % behavior.points.length];
+          pace.set(target[0] - object.position.x, 0, target[2] - object.position.z);
+          if (pace.length() < 0.15) behavior.index++;
+          else travel(actor, pace.normalize().multiplyScalar((behavior.speed ?? 2) * dt));
+        }
+      } else if (combat.state === "pursue") {
+        const strayed = Math.hypot(position.x - combat.home.x, position.z - combat.home.z) > leash;
+        if (dwelt && (strayed || !seen && now - combat.lastSeen >= (behavior.forget ?? 3))) {
+          Object.assign(combat, { leashed: strayed, known: null, lastSeen: -Infinity, stuck: null });
+          go(combat, "return");
+        } else {
+          // Over the cap, it waits a step outside its reach for its turn, so a crowd cannot land a chain nobody could avoid.
+          const crowded = combat.reach !== null && swinging(actor) >= maxAttackers;
+          const move = seen && dwelt && !crowded ? combat.attacks.find((attack) => distance >= attack.range[0] && distance <= attack.range[1] && now >= (combat.ready[attack.id] ?? 0)) : null;
+          if (move) windup(actor, player, move, position, dx, dz);
+          else if (seen) walk(origin.x, origin.z, behavior.stop ?? (combat.reach === null ? .7 : crowded ? combat.reach + 1 : combat.reach * .8));
+          else if (combat.known) walk(combat.known.x, combat.known.z, .1);
+        }
+      } else if (combat.move) {
+        const move = combat.move, before = combat.t, was = sampleAttack(move, before), is = sampleAttack(move, combat.t += dt);
+        if (combat.state === "windup") {
+          if (is.phase === "windup") telegraphed(actor, is.t);
+          else { untelegraph(actor); go(combat, "attack"); emit("attack", { actor, target: player, attack: move.id, action: combat.action }); }
+        }
+        if (combat.state === "attack" && combat.move === move) {
+          const opens = move.windup, closes = opens + move.active;
+          // It steps in as it swings, by the share of the window this tick covers; walls stop it as they stop a walk.
+          const share = move.active > 0 ? clamp((Math.min(combat.t, closes) - Math.max(before, opens)) / move.active, 0, 1) : Number(was.phase === "windup");
+          if (move.lunge > 0 && share > 0) {
+            const fx = Math.sin(combat.facing), fz = Math.cos(combat.facing);
+            object.getWorldPosition(position); player.object.getWorldPosition(origin);
+            // A player still in its path stops it at arm's length: it lands in front of them, not through them.
+            const along = (origin.x - position.x) * fx + (origin.z - position.z) * fz, aside = Math.abs((origin.x - position.x) * fz - (origin.z - position.z) * fx), room = (actor.radius || .6) + (player.radius || .3) + .05;
+            const stride = along > 0 && aside < room ? Math.min(move.lunge * share, Math.max(0, along - room)) : move.lunge * share;
+            if (stride > 0) { travel(actor, pace.set(fx, 0, fz).multiplyScalar(stride)); face(actor, combat.facing); }
+          }
+          // Decided here, from where the two stand and the way it faced when it wound up, never from what a mesh looks
+          // like: on every tick the window is open, and once when a slow frame steps right over it.
+          if (!combat.landed && (is.active || was.phase === "windup")) {
+            object.getWorldPosition(position); player.object.getWorldPosition(origin);
+            const hx = origin.x - position.x, hz = origin.z - position.z, gap = Math.hypot(hx, hz);
+            const inside = gap >= move.range[0] && gap <= move.range[1] && Math.abs(origin.y - position.y) < 2.5
+              && (move.arc >= 360 || gap < 1e-6 || Math.abs(turn(Math.atan2(hx, hz) - combat.facing)) <= move.arc * Math.PI / 360 + 1e-9);
+            if (inside && sightline()) {
+              combat.landed = true;
+              emit("hit", { actor, target: player, attack: move.id, action: combat.action, damage: move.damage });
+              if (move.knockback > 0) (player.knock ??= new THREE.Vector3()).add(pace.set(gap > 1e-6 ? hx / gap : Math.sin(combat.facing), 0, gap > 1e-6 ? hz / gap : Math.cos(combat.facing)).multiplyScalar(move.knockback));
+              session.damage("player", move.damage, actor.id);
+            }
+          }
+          if (!is.active && combat.move === move && phase === "running") {
+            if (!combat.landed) emit("miss", { actor, target: player, attack: move.id, action: combat.action });
+            // `seconds` is what is left of the opening from this tick, which is the first one after the window closed.
+            if (combat.move === move) { go(combat, "recover"); emit("recover", { actor, attack: move.id, action: combat.action, seconds: Math.max(0, closes + move.recover - combat.t) }); }
+          }
+        }
+        if (combat.state === "recover" && combat.move === move && is.phase === "done") {
+          combat.ready[move.id] = now + move.cooldown;
+          Object.assign(combat, { move: null, attack: null, action: null });
+          go(combat, "pursue");
+        }
+      } else if (combat.state === "stagger") {
+        if (now - combat.since >= combat.reel) go(combat, "pursue");
+      } else if (combat.state === "return") {
+        const gap = walk(combat.home.x, combat.home.z, 0), stuck = combat.stuck ??= { gap, since: now };
+        if (gap < stuck.gap - .05) { stuck.gap = gap; stuck.since = now; }
+        // Home; or no nearer to it for a while, and then it stays where it stands instead of pushing at a wall for good.
+        if (dwelt && (gap < .2 || now - stuck.since >= 1.5)) {
+          if (gap < .2) object.quaternion.copy(actor.spawnQuaternion);
+          combat.stuck = null;
+          go(combat, "idle");
+        }
+      }
+      object.getWorldPosition(position); player.object.getWorldPosition(origin);
+      return Math.hypot(origin.x - position.x, origin.z - position.z);
+    }
+
     function tick({ deltaTime = 0, time = 0 } = {}) {
       if (disposed || phase !== "running") {
+        // A blow that ends or pauses the run still shakes the view, and the shake still dies away over the held frame.
+        if (shaking && !disposed && phase !== "ready" && actors.get("player")?.controller !== false) { quake(clamp(deltaTime, 0, 1 / 20)); updateCamera(0); }
         justPressed.clear();
         return;
       }
@@ -388,6 +739,13 @@ export function createGameRuntime({
           travel(player, move);
           emit("move", { actor: player, movement: move });
         }
+        // A blow pushes the player back over a few frames, through the same walls as a walk and without turning them.
+        if (player.knock) {
+          const push = pace.copy(player.knock).multiplyScalar(1 - Math.exp(-16 * dt));
+          player.knock.sub(push);
+          if (player.knock.lengthSq() < 1e-6) { push.add(player.knock); player.knock = null; }
+          travel(player, push, false);
+        }
         if (actionPressed("action")) {
           const playerPosition = player.object.getWorldPosition(new THREE.Vector3());
           const target = [...actors.values()]
@@ -400,7 +758,6 @@ export function createGameRuntime({
             .sort((a, b) => a.distance - b.distance)[0]?.actor;
           if (target) session.interact("player", target.id);
         }
-        updateCamera(dt);
       }
 
       if (player?.gravity && player.controller !== false) {
@@ -421,14 +778,32 @@ export function createGameRuntime({
         if (phase !== "running") { justPressed.clear(); return; }
       }
 
+      // A lock is let go when its target is gone, or has stayed hidden or behind a wall for too long.
+      if (lock) {
+        const target = lock.actor;
+        if (target.health === 0 || target.collected || actors.get(target.id) !== target) unlock("defeated");
+        else if (shown(target.object) && !(player && collisions.blocks(eyes.copy(player.object.getWorldPosition(there)).setY(there.y + (player.eyeHeight ?? 1.35)), mark.copy(target.object.getWorldPosition(here)).setY(here.y + chest(target)), { levelId: session.activeLevelId }))) lock.unseen = 0;
+        else if ((lock.unseen += dt) >= lock.forget) unlock("lost");
+      }
+      // The view is taken once the player's whole move of this tick is known (walk, push, jump and fall), so it
+      // never follows a pose that is a frame old.
+      if (player && player.controller !== false) { quake(dt); updateCamera(dt); }
+
       if (player) {
         const origin = player.object.getWorldPosition(new THREE.Vector3()), position = new THREE.Vector3(), step = new THREE.Vector3();
         for (const actor of actors.values()) {
-          if (actor === player || actor.collected || actor.health === 0 || !(actor.pickup || actor.behavior || actor.contactDamage) || !shown(actor.object)) continue;
+          if (actor === player || actor.collected || actor.health === 0 || !(actor.pickup || actor.behavior || actor.contactDamage) || !shown(actor.object)) {
+            // Put away with its level, hidden or collected, a fighter stops what it was doing and frees its turn.
+            if (actor.combat && actor.health !== 0 && actor.combat.state !== "idle") settle(actor);
+            continue;
+          }
           actor.object.getWorldPosition(position);
           let distance = Math.hypot(origin.x - position.x, origin.z - position.z);
           const near = Math.abs(origin.y - position.y) < 2.5, behavior = actor.behavior;
-          if (behavior?.type === "chase" && near && distance <= (behavior.range ?? 12) && distance > (behavior.stop ?? 0.7)) {
+          if (fights(behavior)) {
+            distance = fight(actor, player, dt);
+            if (phase !== "running") { justPressed.clear(); return; }
+          } else if (behavior?.type === "chase" && near && distance <= (behavior.range ?? 12) && distance > (behavior.stop ?? 0.7)) {
             step.set(origin.x - position.x, 0, origin.z - position.z).normalize().multiplyScalar(Math.min(distance, (behavior.speed ?? 2) * dt));
             travel(actor, step);
             distance -= step.length();
@@ -444,7 +819,7 @@ export function createGameRuntime({
           if (actor.pickup) {
             if (actor.heal) { player.health = clamp(player.health + actor.heal, 0, player.maxHealth); state.health = player.health; }
             session.collect(actor.id, 1, [...actor.tags][0]);
-          } else if (actor.contactDamage && state.elapsed - (actor.lastHit ?? -Infinity) >= (actor.contactCooldown ?? 0.8)) {
+          } else if (actor.contactDamage && !SWINGING.has(actor.combat?.state) && state.elapsed - (actor.lastHit ?? -Infinity) >= (actor.contactCooldown ?? 0.8)) {
             actor.lastHit = state.elapsed;
             session.damage("player", actor.contactDamage, actor.id);
           }
@@ -504,7 +879,7 @@ export function createGameRuntime({
        */
       terrain(sampler) {
         land = typeof sampler?.rise === "function" ? sampler : null;
-        for (const actor of actors.values()) { actor.spawn = actor.object.position.clone(); actor.rose = undefined; }
+        for (const actor of actors.values()) { actor.spawn = actor.object.position.clone(); actor.rose = undefined; if (actor.combat) actor.combat.home = null; }
         return session;
       },
       /** Height the player stands on: a number or (x, z) => y, optionally for one level. */
@@ -569,6 +944,29 @@ export function createGameRuntime({
         updateCamera(0, true);
       },
       framePlayer() { updateCamera(0, true); },
+      /**
+       * Shakes the view: `strength` metres at its worst, dying away over `seconds`. It is laid over the camera and
+       * never moves it for good; a weaker shake does not replace a stronger one still running. Nothing happens for a
+       * player who asked for reduced motion.
+       */
+      shake(strength = .12, seconds = .3) {
+        if (!(strength > 0) || !(seconds > 0) || calm()) return session;
+        const running = shaking ? shaking.strength * (1 - shaking.clock / shaking.seconds) ** 2 : 0;
+        if (strength >= running) shaking = { strength: Math.min(strength, 1), seconds: Math.min(seconds, 3), clock: 0 };
+        return session;
+      },
+      /**
+       * Keeps an actor in frame with the player: session.lockOn('guard'), and session.lockOn(null) to let go.
+       * Returns whether it is locked. Let go of by itself when the target is defeated, or stays hidden for `forget` seconds.
+       */
+      lockOn(id = null, { forget = 3 } = {}) {
+        const actor = id == null ? null : actors.get(id);
+        if (lock && lock.actor !== actor) unlock("cleared");
+        if (!actor || actor.id === "player" || actor.health === 0 || actor.collected || !shown(actor.object)) return false;
+        if (!lock) { lock = { actor, forget: forget > 0 ? forget : 3, unseen: 0 }; emit("lock-on", { actor }); }
+        return true;
+      },
+      get lockedOn() { return lock?.actor.id ?? null; },
       pause() {
         if (phase !== "running") return;
         phase = "paused";
@@ -592,14 +990,19 @@ export function createGameRuntime({
           objective.complete = false;
         });
         clearGroups.forEach((group) => { group.complete = false; });
+        shaking = null;
+        if (lock) unlock("cleared");
         for (const actor of actors.values()) {
+          // A swing in progress gives the pose and the colours back before the spawn is restored over them.
+          settle(actor);
+          if (actor.combat) Object.assign(actor.combat, { swings: 0, ready: {}, home: null, leashed: false });
           if (actor.spawn) actor.object.position.copy(actor.spawn);
           if (actor.spawnQuaternion) actor.object.quaternion.copy(actor.spawnQuaternion);
           if (actor.spawnScale) actor.object.scale.copy(actor.spawnScale);
           actor.object.visible = actor.spawnVisible;
           actor.health = actor.maxHealth;
           actor.collected = false;
-          actor.lastHit = undefined; actor.vy = 0; actor.fell = false; actor.rose = undefined;
+          actor.lastHit = undefined; actor.vy = 0; actor.fell = false; actor.rose = undefined; actor.knock = null;
           if (actor.behavior) actor.behavior.index = 0;
         }
         for(const trigger of triggers.values()){trigger.fired=false;trigger.lastFired=undefined;}
@@ -624,6 +1027,7 @@ export function createGameRuntime({
           tags: new Set(options.tags || []),
         };
         actors.set(id, actor);
+        if (fights(actor.behavior)) mind(actor);
         return actor;
       },
       player(object, options = {}) {
@@ -680,7 +1084,7 @@ export function createGameRuntime({
           // A player placed in level one must not disappear with that level.
           if (player.object.parent !== next.object) next.object.attach(player.object);
           if (next.entry) player.object.position.copy(next.entry);
-          player.vy = 0; player.grounded = true; player.fell = false;
+          player.vy = 0; player.grounded = true; player.fell = false; player.knock = null;
         }
         session.activeLevelId = id;
         updateCamera(0, true);
@@ -703,7 +1107,12 @@ export function createGameRuntime({
         actor.health = clamp(actor.health - amount, 0, actor.maxHealth);
         if (id === "player") state.health = actor.health;
         emit("damage", { actor, amount, source });
+        // A blow is felt: small, over in a moment, and laid over the view rather than moving it.
+        if (id === "player" && amount > 0) session.shake(Math.min(.16, .05 + .3 * amount / (actor.maxHealth || 100)), .25);
+        if (actor.combat && actor.health > 0 && amount > 0) flinch(actor, source);
         if (actor.health === 0) {
+          if (actor.combat) settle(actor, "defeated");
+          if (lock?.actor === actor) unlock("defeated");
           actor.object.visible = false;
           if (id === "player") session.lose("You were defeated");
           emit("defeat", { actor, tag: [...actor.tags][0] });
@@ -759,6 +1168,10 @@ export function createGameRuntime({
         if (controls && previousControls) Object.assign(controls, previousControls);
         const player = actors.get('player');
         if (player) player.object.visible = player.spawnVisible;
+        // No ring, pose or warmth of a wind-up outlives the game that drew it.
+        for (const actor of actors.values()) untelegraph(actor);
+        ringLooks?.forEach((material) => material.dispose());
+        ringLooks = null; shaking = null; lock = null;
         hud?.remove();
         audio?.dispose();
         listeners.clear();

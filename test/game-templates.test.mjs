@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GAME_TEMPLATES, GAME_DIFFICULTIES, GAME_RULES, createInstantGame, createInstantLevel, ruleCondition, addGamePieces } from '../src/components/gen3d/gameTemplates.js';
-import { validateGameProject, compileGameProject, importLevelSnapshot, createGameProject, addLevel, placeObject, addClearCondition, removePlacement } from '../src/components/gen3d/gameProject.js';
+import { validateGameProject, compileGameProject, importLevelSnapshot, createGameProject, addLevel, placeObject, addClearCondition, removePlacement, ENEMY_ATTACKS } from '../src/components/gen3d/gameProject.js';
 import { createGameRuntime, validateGeneratedGameCode, inspectGameSession } from '../src/components/gen3d/gameRuntime.js';
 import { WORLD_THEMES, WORLD_SIZES } from '../src/components/gen3d/worldLayout.js';
 import { worldHelpers } from '../src/components/gen3d/worldKit.js';
@@ -87,6 +87,39 @@ test('terrain games keep the player and enemies on the ground they are drawn on'
   const chasers = [...game.actors.values()].filter(actor => actor.behavior && actor.object.position.distanceTo(actor.spawn) > 0.5);
   assert.ok(chasers.length > 0, 'enemies pursue in a survival game');
   for (const actor of chasers) assert.ok(Math.abs(actor.object.position.y - heightAt(actor.object.position.x, actor.object.position.z)) < 0.02);
+});
+
+test('a guardian of an instant game winds up where the player can see it before its blow lands, and misses one who steps away', async () => {
+  for (const [theme, attack] of [['dungeon', 'strike'], ['forest', 'pounce']]) {
+    const project = createInstantGame({ template: 'hunt', theme, size: 'small', seed: 5 }), { game, run } = await play(project);
+    const player = game.actors.get('player'), guard = [...game.actors.values()].find(actor => actor.behavior?.attacks);
+    assert.equal(guard?.behavior.attacks[0].id, attack, `${theme}: its guardians ${attack}`);
+    const heard = [], move = ENEMY_ATTACKS[attack];
+    game.on('*', event => { if (event.actor === guard) heard.push({ ...event, when: game.state.elapsed }); });
+    const first = type => heard.find(event => event.type === type);
+    const wait = type => { for (let i = 0; i < 600 && !first(type); i++) run(1 / 60); return first(type); };
+    // The player walks up to it from whichever side is open.
+    const at = guard.object.getWorldPosition(new THREE.Vector3());
+    const side = [[0, 1.2], [1.2, 0], [0, -1.2], [-1.2, 0]].find(([x, z]) => { player.object.position.set(at.x + x, at.y, at.z + z); run(.05); return guard.combat.seen; });
+    assert.ok(side, `${theme}: the guardian sees a player standing next to it`);
+    const warned = wait('windup'), struck = wait('hit');
+    assert.ok(warned && struck, `${theme}: it warned and it struck, heard ${heard.map(event => event.type)}`);
+    assert.deepEqual(heard.filter(event => event.type === 'damage'), [], 'it hurt with its blow, not by standing near');
+    const waited = struck.when - warned.when;
+    assert.ok(waited >= move.windup - 1e-9 && waited < move.windup + 1 / 30, `${theme}: the blow came ${waited} s after the warning`);
+    assert.equal(struck.damage, 20, 'for the damage of its difficulty');
+    // The next time it winds up, the player is gone before the blow.
+    wait('recover');
+    heard.length = 0;
+    assert.ok(wait('windup'), `${theme}: it swings again`);
+    player.object.position.set(at.x + side[0] * 8, player.object.position.y, at.z + side[1] * 8);
+    wait('recover');
+    assert.ok(first('miss') && !first('hit'), `${theme}: a player who steps away is missed, heard ${heard.map(event => event.type)}`);
+  }
+  // A survival game is still the swarm it was: on the player's heels from anywhere, hurting by touch.
+  const { game } = await play(createInstantGame({ template: 'survive', theme: 'dungeon', size: 'small', seed: 5 }));
+  const pack = [...game.actors.values()].filter(actor => actor.tags.has('enemy'));
+  assert.ok(pack.length > 0 && pack.every(actor => actor.behavior.type === 'chase' && actor.behavior.range === 60 && !actor.behavior.attacks && actor.combat === undefined));
 });
 
 test('adding instant levels to a project keeps one hero that stays visible in every level', async () => {

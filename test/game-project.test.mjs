@@ -9,14 +9,17 @@ import {
   buildGameCollectibleManifest,
   compileGameProject,
   createGameProject,
+  ENEMY_ATTACKS,
   moveLevel,
   placeObject,
+  placementReach,
   removePlacement,
   removeLevel,
   setLevelMarker,
   updatePlacement,
   validateGameProject,
 } from "../src/components/gen3d/gameProject.js";
+import { attackOf } from "../src/components/gen3d/gameRuntime.js";
 
 test("a game collectible preserves ordered levels, reusable objects and placements", () => {
   const project = createGameProject({ title: "Temple Run" });
@@ -209,4 +212,54 @@ test("placement roles compile to behaviour, not only to labels", () => {
   assert.match(code, new RegExp(`game\\.solid\\("${ledge.id}", placement0_6, \\{ levelId: "${level.id}" \\}\\)`));
   assert.match(code, /H\.worldColliders\(levelRoot0\)\.forEach/);
   assert.ok(hero.id);
+});
+
+test("an enemy given an attack by name winds up and swings; one given none plays as it always did", () => {
+  const project = createGameProject({ title: "Fight" });
+  const level = addLevel(project, { title: "Yard", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(20,1,20)));" });
+  const asset = addObjectAsset(project, { title: "Piece", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1)));" });
+  const place = (role, settings) => placeObject(project, level.id, asset.id, { role, settings });
+  place("player");
+  const plain = place("enemy", { damage: 15, speed: 3 }), striker = place("enemy", { damage: 15, speed: 3, attack: "strike" });
+  const leaper = place("enemy", { attack: "pounce" }), turret = place("enemy", { behavior: "static", range: 6, attack: true });
+  const own = place("enemy", { attack: { id: "slam", windup: 1, damage: 40, armor: true } }), unknown = place("enemy", { attack: "constructor" });
+  const code = compileGameProject(project);
+  const options = (placement) => JSON.parse(code.split("\n").find((row) => row.includes(`game.actor("${placement.id}"`)).match(/, (\{.*\})\);$/)[1]);
+  // A saved project has no attack setting: what it compiles to must not move.
+  assert.deepEqual(options(plain), { tags: ["enemy"], health: 100, controller: false, contactDamage: 15, behavior: { type: "chase", speed: 3, range: 11 } });
+  assert.deepEqual(options(unknown), { ...options(plain), contactDamage: 20, behavior: { type: "chase", speed: 2.2, range: 11 } }, "a name that is no attack is no attack");
+  // The attack does the damage the placement was given, with the timing the name stands for.
+  assert.deepEqual(options(striker).behavior, { type: "chase", speed: 3, range: 11, attacks: [{ ...ENEMY_ATTACKS.strike, damage: 15 }] });
+  assert.deepEqual(options(leaper).behavior.attacks, [{ ...ENEMY_ATTACKS.pounce, damage: 20 }]);
+  assert.ok(ENEMY_ATTACKS.strike.windup >= 0.4 && ENEMY_ATTACKS.pounce.windup >= 0.4, "long enough to see coming");
+  assert.deepEqual(options(turret).behavior, { speed: 0, sight: 6, attacks: [{ ...ENEMY_ATTACKS.strike, damage: 20 }] }, "a guard that stands still swings from where it stands");
+  assert.deepEqual(options(own).behavior.attacks, [{ id: "slam", windup: 1, damage: 40, armor: true }], "an attack written out in full is passed on as written");
+});
+
+test("what the editor draws of an enemy's reach is what the game it compiles to plays", () => {
+  // The circle and the fan drawn round an enemy while a level is laid out are a promise about the game. They are
+  // checked against what the runtime does with the options the project compiles to, not against themselves.
+  const project = createGameProject({ title: "Reach" });
+  const level = addLevel(project, { title: "Yard", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(20,1,20)));" });
+  const asset = addObjectAsset(project, { title: "Piece", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1)));" });
+  const place = (role, settings) => placeObject(project, level.id, asset.id, { role, settings });
+  place("player");
+  const enemies = [place("enemy", { speed: 3 }), place("enemy", { attack: "strike", range: 7 }), place("enemy", { attack: "pounce" }),
+    place("enemy", { behavior: "static", range: 6, attack: true }), place("enemy", { attack: { id: "slam", range: 3, arc: 500, lunge: 2 } }),
+    place("enemy", { attack: { range: [1, 4] } }), place("enemy", { attack: "constructor" })];
+  const code = compileGameProject(project);
+  const played = (placement) => {
+    const { behavior } = JSON.parse(code.split("\n").find((row) => row.includes(`game.actor("${placement.id}"`)).match(/, (\{.*\})\);$/)[1]);
+    // As the runtime reads them: it notices within `sight`, or the range it chases in; a swing reaches its range and its lunge.
+    return { sight: behavior.sight ?? behavior.range ?? 12, attacks: (behavior.attacks || []).map(attackOf).map((move) => ({ id: move.id, range: [move.range[0], move.range[1] + move.lunge], arc: move.arc })) };
+  };
+  for (const enemy of enemies) assert.deepEqual(placementReach(enemy), played(enemy), JSON.stringify(enemy.settings));
+  const pounce = placementReach(enemies[2]);
+  assert.deepEqual({ sight: pounce.sight, id: pounce.attacks[0].id, arc: pounce.attacks[0].arc }, { sight: 11, id: "pounce", arc: 80 });
+  assert.ok(Math.abs(pounce.attacks[0].range[1] - 2.6) < 1e-9, "a pounce reaches as far as it leaps");
+  assert.deepEqual(placementReach(enemies[4]).attacks, [{ id: "slam", range: [0, 5], arc: 360 }]);
+  // Nothing is drawn round what has no reach: a guard that only hurts what touches it, and everything that is no enemy.
+  assert.equal(placementReach(place("enemy", { behavior: "static" })), null);
+  for (const role of ["player", "collectible", "buff", "trap", "platform"]) assert.equal(placementReach(place(role, { attack: "strike" })), null, role);
+  assert.equal(placementReach(null), null);
 });

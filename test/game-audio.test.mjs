@@ -44,6 +44,24 @@ test('each event the runtime raises has a sound of its own', () => {
   assert.ok(Object.values(EVENT_SOUNDS).every(name => SOUND_NAMES.includes(name)));
 });
 
+test('an enemy attack is heard coming: the wind-up, the swing and a broken swing each sound different', () => {
+  const cues = ['windup', 'attack', 'stagger'].map(event => EVENT_SOUNDS[event]);
+  assert.ok(cues.every(name => SOUND_NAMES.includes(name)), cues.join());
+  assert.equal(new Set(cues).size, 3);
+  // The warning is the long one: it has to be heard before the blow it warns of.
+  assert.ok(renderSound(EVENT_SOUNDS.windup).length > renderSound(EVENT_SOUNDS.attack).length);
+  // A landed blow already sounds as the damage it does; a second cue on the same frame would only be louder.
+  assert.equal(EVENT_SOUNDS.hit, undefined);
+  const { Context, started } = fakeAudio(), audio = createGameAudio({ Context, muted: false }), bound = session();
+  audio.bind(bound);
+  const swing = { action: 'guard:slash:1' };
+  for (const event of ['windup', 'attack', 'stagger']) { const before = started.length; bound.emit(event, swing); assert.equal(started.length, before + 1, `${event} plays`); }
+  for (const event of ['hit', 'miss', 'recover']) { const before = started.length; bound.emit(event, swing); assert.equal(started.length, before, `${event} is silent`); }
+  // A game written before enemies could fight may raise an event of its own called "attack": it gains no sound.
+  for (const event of ['windup', 'attack', 'stagger']) { const before = started.length; bound.emit(event); bound.emit(event, { by: 'player' }); assert.equal(started.length, before, `a game's own ${event} event is as silent as it was`); }
+  audio.dispose();
+});
+
 test('music is written for a mood, the same for the same game, and loops without a seam', () => {
   assert.deepEqual([...MUSIC_MOODS].sort(), ['calm', 'dark', 'heroic', 'mystery', 'playful', 'tense']);
   for (const mood of MUSIC_MOODS) {
