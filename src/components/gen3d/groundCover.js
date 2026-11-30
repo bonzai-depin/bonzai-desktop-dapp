@@ -14,6 +14,7 @@ import { seedOf, tuftGeometry, rosetteGeometry, litterGeometry, cardMaterial, gr
 import { waterUniforms } from './water.js';
 import { onShapedGround } from './naturalOutline.js';
 import { terrainOf, terrainUnder } from './terrain.js';
+import { createSurvey, surveyMesh, topAt } from './wetness.js';
 import { findAtmosphere, resolveAtmosphere } from './atmosphere.js';
 import { Fn, dot, float, materialReference, max, mix, positionWorld, vec3, vec4 } from 'three/tsl';
 import { drawn, hookOf, noise2, pairHook } from './gpu.js';
@@ -131,7 +132,15 @@ export function insideWater(node, box) {
   const q = geometry.parameters ?? {}, round = (geometry.type === 'RingGeometry' && !(q.innerRadius > 0)) || geometry.type === 'CircleGeometry' || geometry.type === 'CylinderGeometry';
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, rx = Math.max(1e-6, (box.max.x - box.min.x) / 2), rz = Math.max(1e-6, (box.max.z - box.min.z) / 2);
   if (round) return (x, z) => ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 <= 1;
-  return (x, z) => x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z;
+  // A sheet laid at an angle (a river running across the level) is as wide as it was drawn, not as its box.
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const own = geometry.boundingBox, extent = own.getSize(new THREE.Vector3()), thin = extent.x <= extent.y && extent.x <= extent.z ? 0 : extent.y <= extent.z ? 1 : 2, [a, b] = [0, 1, 2].filter(axis => axis !== thin);
+  const slack = 1e-6 * Math.max(extent.x, extent.y, extent.z);
+  return (x, z) => {
+    if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) return false;
+    point.set(x, level, z).applyMatrix4(inverse);
+    return point.getComponent(a) >= own.min.getComponent(a) - slack && point.getComponent(a) <= own.max.getComponent(a) + slack && point.getComponent(b) >= own.min.getComponent(b) - slack && point.getComponent(b) <= own.max.getComponent(b) + slack;
+  };
 }
 
 // Everything under `root` that ground can be judged against: the slabs of natural ground themselves, and all that
@@ -166,8 +175,10 @@ function laidOut(ground, others, { entry = null, scale = 1 } = {}) {
   if (land) anchor.y = land.level(anchor.x, anchor.z);
   const heightAt = land ? (x, z) => land.height(x, z) ?? plane(x, z) : plane;
   // Where something else touches the ground, cell by cell: `taken` by anything at all, `built` by all but water.
-  const cell = .5 * scale, columns = Math.max(1, Math.ceil(size.x / cell)), rows = Math.max(1, Math.ceil(size.z / cell)), taken = new Uint8Array(columns * rows), built = new Uint8Array(columns * rows), waters = [];
+  const cell = .5 * scale, columns = Math.max(1, Math.ceil(size.x / cell)), rows = Math.max(1, Math.ceil(size.z / cell)), taken = new Uint8Array(columns * rows), built = new Uint8Array(columns * rows), waters = [], seas = [];
   for (const { node, box: other, sea } of others) {
+    // A sea lies over the whole level and takes none of it; what it covers is told apart place by place, below.
+    if (sea && waterUniforms(node.material)) seas.push({ level: other.max.y, inside: insideWater(node, other) });
     if (node === ground || sea || other.max.y < (level ? top : box.min.y) - .05 * scale || other.min.y > top + .6 * scale || other.max.x < box.min.x || other.min.x > box.max.x || other.max.z < box.min.z || other.min.z > box.max.z) continue;
     // A slab as broad as the ground itself is another layer of it, not something standing on it.
     const wet = !!waterUniforms(node.material);
@@ -189,7 +200,9 @@ function laidOut(ground, others, { entry = null, scale = 1 } = {}) {
     if (ground.geometry.userData?.outline) return onShapedGround(ground.geometry, point);
     return point.x >= local.min.x + edge && point.x <= local.max.x - edge && (ground.geometry.type === 'PlaneGeometry' ? point.y >= local.min.y + edge && point.y <= local.max.y - edge : point.z >= local.min.z + edge && point.z <= local.max.z - edge);
   };
-  const open = (x, z) => !taken[cellOf(x, z)] && within(x, z);
+  // Under a sea: where the land has gone down below its surface. Nothing that grows on land grows there.
+  const drowned = (x, z) => seas.some(({ level: sea, inside }) => heightAt(x, z) < sea + .04 * scale && inside(x, z));
+  const open = (x, z) => !taken[cellOf(x, z)] && within(x, z) && !(seas.length && drowned(x, z));
   // A bank: dry ground with water lying no further than `band` from it. Nothing built stands there.
   const bank = (x, z, band) => !built[cellOf(x, z)] && waters.some(({ box: wet, inside }) => x > wet.min.x - band && x < wet.max.x + band && z > wet.min.z - band && z < wet.max.z + band
     && !inside(x, z) && AROUND.some(([dx, dz]) => inside(x + dx * band, z + dz * band) || inside(x + dx * band * .5, z + dz * band * .5))) && within(x, z);
@@ -260,10 +273,13 @@ const shellGeometry = metre => { const fan = new THREE.SphereGeometry(.05 * metr
  * the ground (a path, a pond, a wall, a post) or where the player starts.
  * `make` is a rock maker (rocks.js); `scale` the size of a metre; `seed` the
  * scene's own, so two scenes laid out alike are not planted alike.
+ * `density` is how thick all of it is scattered (1 as tuned), for the
+ * performance setting the scene is built under (renderQuality.GEOMETRY).
  * Returns how many of each were placed: { tufts, stones, flowers, ferns,
  * reeds, leaves, twigs, mushrooms, shells }.
  */
-export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0 } = {}) {
+export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0, density = 1 } = {}) {
+  const thick = Math.min(3, Math.max(.1, Number(density) || 1));
   const { grounds, others } = gather(root, kind => !!COVER[kind]);
   const total = { tufts: 0, stones: 0, flowers: 0, ferns: 0, reeds: 0, leaves: 0, twigs: 0, mushrooms: 0, shells: 0 };
   if (!grounds.length) return total;
@@ -279,11 +295,11 @@ export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0 } 
     if (!laid) continue;
     const cover = COVER[laid.kind], { box, size, heightAt, open, area, salt, lush } = laid;
     const tufts = [], stones = [];
-    for (let i = 0, wanted = Math.min(limit, Math.round(area * cover.tufts)); i < wanted; i++) {
+    for (let i = 0, wanted = Math.min(Math.round(limit * thick), Math.round(area * cover.tufts * thick)); i < wanted; i++) {
       const x = box.min.x + hash(i, 1, salt) * size.x, z = box.min.z + hash(i, 2, salt) * size.z, growth = lush(x, z);
       if (growth >= cover.gather && open(x, z)) tufts.push({ x, z, s: (.7 + hash(i, 3, salt) * .8) * (.75 + growth * .5), r: hash(i, 4, salt) * Math.PI, c: cover.greens[Math.floor(hash(i, 5, salt) * cover.greens.length) % cover.greens.length], v: .8 + hash(i, 6, salt) * .4 });
     }
-    for (let i = 0, wanted = Math.min(1400, Math.round(area * cover.stones)); make && i < wanted; i++) {
+    for (let i = 0, wanted = Math.min(Math.round(1400 * thick), Math.round(area * cover.stones * thick)); make && i < wanted; i++) {
       const x = box.min.x + hash(i, 7, salt) * size.x, z = box.min.z + hash(i, 8, salt) * size.z;
       // Stones lie where grass is thin, a few of them the size of a head and the rest of a fist.
       if (lush(x, z) < cover.gather + .12 && open(x, z)) stones.push({ x, z, s: hash(i, 9, salt) < .06 ? .3 + hash(i, 10, salt) * .3 : .07 + hash(i, 10, salt) * .16, r: hash(i, 11, salt) * Math.PI * 2, k: i % 3 });
@@ -314,8 +330,8 @@ export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0 } 
     // What else belongs on this ground. Each is thrown at random over the slab and kept where it would grow or come to rest.
     const mixed = salt + (seedOf(seed) % 9973) * 3, drift = (x, z, span, s) => groundNoise(x / (span * scale), z / (span * scale), mixed + s);
     const throwOver = (kind, per, channel, keep) => {
-      const list = grown[kind], most = MOST[kind];
-      for (let i = 0, wanted = Math.min(most, Math.round(area * (per ?? 0))); i < wanted && list.length < most; i++) {
+      const list = grown[kind], most = Math.round(MOST[kind] * thick);
+      for (let i = 0, wanted = Math.min(most, Math.round(area * (per ?? 0) * thick)); i < wanted && list.length < most; i++) {
         const x = box.min.x + hash(i, channel, mixed) * size.x, z = box.min.z + hash(i, channel + 1, mixed) * size.z, item = keep(x, z, i);
         if (item && open(x, z)) list.push({ laid, x, z, y: heightAt(x, z), ...item });
       }
@@ -333,8 +349,8 @@ export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0 } 
     throwOver('shells', cover.shells, 75, (x, z, i) => ({ s: .6 + hash(i, 77, mixed) * .9, r: hash(i, 78, mixed) * Math.PI * 2, c: pick(SHELLS, hash(i, 79, mixed)), v: .9 + hash(i, 80, mixed) * .2 }));
     // Reeds stand on the bank of whatever water lies on this ground, thickest at the water's edge.
     if (cover.reeds && laid.waters.length) {
-      const band = 1.3 * scale, share = cover.reeds * laid.cell * laid.cell / (scale * scale);
-      for (let r = 0; r < laid.rows && grown.reeds.length < MOST.reeds; r++) for (let c = 0; c < laid.columns; c++) {
+      const band = 1.3 * scale, share = cover.reeds * laid.cell * laid.cell / (scale * scale) * thick;
+      for (let r = 0; r < laid.rows && grown.reeds.length < MOST.reeds * thick; r++) for (let c = 0; c < laid.columns; c++) {
         if (hash(c, r, mixed + 81) >= share) continue;
         const x = box.min.x + (c + hash(c, r, mixed + 82)) * laid.cell, z = box.min.z + (r + hash(c, r, mixed + 83)) * laid.cell;
         if (laid.bank(x, z, band)) grown.reeds.push({ laid, x, z, y: heightAt(x, z), s: .65 + hash(c, r, mixed + 84) * .65, r: hash(c, r, mixed + 85) * Math.PI, c: pick(RUSHES, hash(c, r, mixed + 86)), v: .85 + hash(c, r, mixed + 87) * .3 });
@@ -371,6 +387,189 @@ export function scatterCover(root, { make, scale = 1, limit = 12000, seed = 0 } 
   // Placed in the world, then handed to the scene in its own coordinates.
   if (group.children.length) { group.applyMatrix4(root.matrixWorld.clone().invert()); root.add(group); }
   return total;
+}
+
+// ── Growth keeps to the land ─────────────────────────────────────────────────
+
+// What grows from the ground, and which of it is a tree. A rock lies where it fell.
+const GROWN = new Set(['tree', 'trees', 'trunk', 'trunks', 'crown', 'crowns', 'foliage', 'bush', 'bushes', 'shrub', 'shrubs', 'hedge', 'hedges', 'plant', 'plants', 'flower', 'flowers', 'fern', 'ferns', 'grass', 'mushroom', 'mushrooms', 'cactus', 'cacti', 'palm', 'palms', 'pine', 'pines', 'fir', 'firs', 'oak', 'oaks', 'birch', 'sapling', 'saplings', 'bamboo']);
+const TREES = new Set(['tree', 'trees', 'trunk', 'trunks', 'crown', 'crowns', 'palm', 'palms', 'pine', 'pines', 'fir', 'firs', 'oak', 'oaks', 'birch', 'sapling', 'saplings', 'bamboo']);
+const MANY = new Set(['trees', 'trunks', 'crowns', 'bushes', 'shrubs', 'hedges', 'plants', 'flowers', 'ferns', 'mushrooms', 'cacti', 'palms', 'pines', 'firs', 'oaks', 'saplings', 'forest', 'grove', 'wood', 'woods', 'garden', 'vegetation']);
+// What lives in the water, and so stays in it: a water lily, a lotus, algae, kelp, reeds at the edge. Told by any
+// word of its name or by a part of one, since "waterlilies" and "seagrass" are written as one word as often as two.
+const AQUATIC = new Set(['lily', 'lilies', 'lilypad', 'lilypads', 'lotus', 'lotuses', 'kelp', 'algae', 'alga', 'coral', 'corals', 'anemone', 'anemones', 'mangrove', 'mangroves', 'reed', 'reeds', 'rush', 'rushes', 'bulrush', 'bulrushes', 'cattail', 'cattails', 'papyrus']);
+// And what a plant is called when it was meant for the water: a swamp tree, marsh grass, floating plants.
+const OF_WATER = new Set(['aquatic', 'underwater', 'submerged', 'marsh', 'swamp', 'bog', 'floating', 'water', 'pond', 'sea', 'ocean', 'river', 'lake']);
+const AQUATIC_PART = /water(lil|plant|weed|grass|fern|hyacinth|lettuce|cress|moss)|lil(y|ies)pad|seaweed|seagrass|eelgrass|duckweed|pondweed|nenuphar|nymphea|posidonia/;
+// A plant someone put in a pot stands where the pot was put; a power plant is no plant.
+const NOT_GROWN = new Set(['pot', 'pots', 'potted', 'planter', 'planters', 'vase', 'basket', 'bonsai', 'box', 'power', 'nuclear', 'factory', 'house', 'stump', 'stumps', 'log', 'logs']);
+// What is built, and what is driven: no tree stands on it or in it.
+const BUILT = new Set(['roof', 'roofs', 'house', 'houses', 'home', 'hut', 'cabin', 'cottage', 'building', 'buildings', 'tower', 'church', 'chapel', 'barn', 'shed', 'shop', 'store', 'garage', 'inn', 'tavern', 'car', 'cars', 'truck', 'bus', 'van', 'vehicle', 'boat', 'ship']);
+// What is laid on the ground to be walked or driven along: where it crosses natural ground, the tree stands beside it.
+const LAID = new Set(['road', 'roads', 'street', 'streets', 'highway', 'path', 'paths', 'pathway', 'footpath', 'walkway', 'trail', 'track', 'lane', 'driveway', 'bridge', 'pier', 'dock', 'jetty', 'boardwalk']);
+
+/**
+ * Growth keeps to the land. A model scatters its trees and bushes over a
+ * level by chance, and some of them land in the lake, in the middle of the
+ * road or inside a house. Every plant under `root`, drawn as copies or one by
+ * one, is judged where it is rooted, and taken out when
+ *   - water lies over the ground there, unless it lives in water: a water
+ *     lily, a lotus, algae, kelp, seaweed, reeds and rushes, a mangrove;
+ *   - it is a tree that would have to grow through what is built over it: a
+ *     roof, a floor above, a bridge deck;
+ *   - it is a tree rooted on or in something built (a house, its roof, a
+ *     car) or on a road or a path that crosses natural ground.
+ * A copy keeps its place in its list and is drawn as nothing, so whatever
+ * names a tree by its number still names the same tree; a plant built one
+ * by one is hidden. A potted plant, and anything the engine put there
+ * itself, is left alone. `scale` is the size of a metre.
+ * Returns how many were taken out for each reason: { water, roof, built }.
+ */
+export function keepGrowthOnLand(root, { scale = 1 } = {}) {
+  root.updateWorldMatrix(true, true);
+  const done = { water: 0, roof: 0, built: 0 }, metre = scale;
+  const said = node => { const all = []; for (let at = node; at && at !== root; at = at.parent) all.push(...words(at.name)); return all; };
+  const kept = node => { for (let at = node; at && at !== root; at = at.parent) if (at.userData?.cover || at.userData?.engineBuilt || at.userData?.asAuthored || at.userData?.world) return true; return false; };
+  const copies = [], singles = [], waters = [], solids = [], grounds = [];
+  root.traverse(node => {
+    if (!node.isMesh || !node.geometry?.attributes?.position || node.userData?.retired || node.name === 'water_horizon' || !shown(node, root)) return;
+    const material = Array.isArray(node.material) ? node.material[0] : node.material;
+    if (waterUniforms(material)) { if (!node.userData?.isWaterfall) waters.push(node); return; }
+    if (node.userData?.isWaterfall || node.userData?.excludeFromBBox || node.isSkinnedMesh) return;
+    const names = said(node), grown = names.some(word => GROWN.has(word) || AQUATIC.has(word) || AQUATIC_PART.test(word)) && !names.some(word => NOT_GROWN.has(word) || BUILT.has(word));
+    if (grown && !kept(node)) { (node.isInstancedMesh ? copies : singles).push({ node, names, tree: names.some(word => TREES.has(word)), wet: names.some(word => AQUATIC.has(word) || OF_WATER.has(word) || AQUATIC_PART.test(word)) || AQUATIC_PART.test(names.join('')) }); return; }
+    // Everything else that is solid and is not the land itself: what a tree may stand under, on or in.
+    if (node.userData?.groundFrom && !node.isInstancedMesh) grounds.push(worldBox(node));
+    if (grown || node.isInstancedMesh || node.userData?.groundFrom || node.userData?.cover || !material || material.visible === false || material.depthWrite === false || (material.transparent && (material.opacity ?? 1) < .35)) return;
+    solids.push({ node, names });
+  });
+  if (!copies.length && !singles.length) return done;
+
+  // Water, each sheet by its own outline and its own level.
+  const land = terrainUnder(root), point = new THREE.Vector3();
+  const wet = waters.map(node => {
+    const box = worldBox(node);
+    return { box, level: box.max.y, inside: insideWater(node, box), sea: !!node.getObjectByName('water_horizon') };
+  });
+  // A sea covers what has gone down under it. Inside the outline of a pond, a lake or a river nothing stands that does not stand clear of the water.
+  const inWater = (x, y, z) => wet.some(({ box, level, inside, sea }) => {
+    if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || !inside(x, z)) return false;
+    const ground = land?.(x, z, y, 3 * metre) ?? y;
+    return sea ? ground < level - .02 * metre : ground <= level + .12 * metre;
+  });
+
+  // What is built, seen from above, for a tree to be measured against. Made only if there is a tree to measure.
+  let survey = null;
+  const builtOver = () => {
+    if (survey !== null) return survey;
+    const all = new THREE.Box3();
+    for (const { node } of solids) all.union(worldBox(node));
+    if (all.isEmpty()) return (survey = false);
+    survey = createSurvey([all.min.x, all.min.z], [all.max.x - all.min.x, all.max.z - all.min.z], { cells: 640, finest: .2 * metre });
+    for (const { node } of solids) surveyMesh(survey, node);
+    return survey;
+  };
+  // Through a roof: what is built stands over the whole of the root, well above it, and lower than the tree is tall.
+  const throughRoof = (x, y, z, tall) => {
+    const seen = builtOver();
+    if (!seen) return false;
+    const reach = Math.max(.6 * metre, seen.step * 1.5);
+    let lowest = Infinity;
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const top = topAt(seen, x + dx * reach, z + dz * reach);
+      if (top === null || top < y + 1.5 * metre) return false;
+      lowest = Math.min(lowest, top);
+    }
+    return lowest <= y + tall - .3 * metre;
+  };
+  // On or in something built: within what it was drawn as, turned as it is turned.
+  const frames = solids.filter(({ names }) => names.some(word => BUILT.has(word) || LAID.has(word))).map(({ node, names }) => {
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    return { box: worldBox(node), own: node.geometry.boundingBox, inverse: new THREE.Matrix4().copy(node.matrixWorld).invert(), laid: !names.some(word => BUILT.has(word)) };
+  });
+  const onBuilt = (x, y, z) => frames.some(({ box, own, inverse, laid }) => {
+    if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || y < box.min.y - .3 * metre || y > box.max.y + .4 * metre) return false;
+    point.set(x, Math.min(box.max.y, Math.max(box.min.y, y)), z).applyMatrix4(inverse);
+    if (!own.containsPoint(point)) return false;
+    // A road is no place for a tree where there is ground beside it to stand on; a street of a town has its trees.
+    if (laid) return grounds.some(ground => x >= ground.min.x && x <= ground.max.x && z >= ground.min.z && z <= ground.max.z && y >= ground.min.y - .5 * metre && y <= ground.max.y + 1.5 * metre);
+    return true;
+  });
+  const judged = (x, y, z, tall, { tree, wet: aquatic }) => (!aquatic && inWater(x, y, z) ? 'water' : tree && throughRoof(x, y, z, tall) ? 'roof' : tree && onBuilt(x, y, z) ? 'built' : null);
+
+  // Copies. A trunk and its crown are two lists of one stand: what is decided for one is decided for both.
+  const matrix = new THREE.Matrix4(), place = new THREE.Vector3(), stands = new Map();
+  for (const copy of copies) {
+    if (copy.node.count > 20000) continue;
+    const key = `${copy.node.parent?.uuid}:${copy.node.count}`;
+    (stands.get(key) ?? stands.set(key, []).get(key)).push(copy);
+  }
+  for (const stand of stands.values()) {
+    const count = stand[0].node.count, verdict = new Array(count).fill(null);
+    const roots = stand.map(({ node }) => {
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      const top = node.geometry.boundingBox.max.y, at = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        node.getMatrixAt(i, matrix); matrix.premultiply(node.matrixWorld); place.setFromMatrixPosition(matrix);
+        at.set([place.x, place.y, place.z, Math.max(0, top) * Math.hypot(matrix.elements[4], matrix.elements[5], matrix.elements[6])], i * 4);
+      }
+      return at;
+    });
+    // Lists rooted at the same places are one stand; the planter hangs several stands of the same number side by side.
+    const sets = [];
+    roots.forEach((at, index) => {
+      const same = sets.find(set => { const first = roots[set[0]]; for (let i = 0; i < count; i++) if (Math.hypot(at[i * 4] - first[i * 4], at[i * 4 + 2] - first[i * 4 + 2]) > .5 * metre) return false; return true; });
+      if (same) same.push(index); else sets.push([index]);
+    });
+    for (const set of sets) {
+      for (let i = 0; i < count; i++) {
+        // Rooted where the lowest of its parts is hung; as tall as the highest of them reaches.
+        let x = 0, y = Infinity, z = 0, top = -Infinity;
+        for (const index of set) { const at = roots[index]; if (at[i * 4 + 1] < y) { x = at[i * 4]; y = at[i * 4 + 1]; z = at[i * 4 + 2]; } top = Math.max(top, at[i * 4 + 1] + at[i * 4 + 3]); }
+        if (top - y <= 1e-6 * metre) continue;
+        verdict[i] = judged(x, land?.(x, z, y, 40 * metre) ?? y, z, top - y, { tree: set.some(index => stand[index].tree), wet: set.some(index => stand[index].wet) });
+      }
+      for (const index of set) {
+        const { node } = stand[index];
+        let changed = false;
+        for (let i = 0; i < count; i++) {
+          if (!verdict[i]) continue;
+          node.getMatrixAt(i, matrix);
+          for (const e of [0, 1, 2, 4, 5, 6, 8, 9, 10]) matrix.elements[e] = 0;
+          node.setMatrixAt(i, matrix); changed = true;
+        }
+        if (changed) { node.instanceMatrix.needsUpdate = true; node.computeBoundingBox(); node.computeBoundingSphere(); }
+      }
+      for (let i = 0; i < count; i++) if (verdict[i]) { done[verdict[i]]++; verdict[i] = null; }
+    }
+  }
+
+  // Plants built one by one. A tree is the group its parts were put in, as long as that group is one tree and not the wood.
+  const plants = new Map();
+  for (const single of singles) {
+    let unit = single.node;
+    for (let up = unit.parent; up && up !== root; up = up.parent) {
+      const named = words(up.name);
+      // "trees" is the wood; so is anything far wider than it is tall.
+      if (!named.some(word => GROWN.has(word)) || named.some(word => MANY.has(word))) break;
+      const wider = new THREE.Box3().setFromObject(up);
+      if (Math.hypot(wider.max.x - wider.min.x, wider.max.z - wider.min.z) > (wider.max.y - wider.min.y) * 1.6 + 2 * metre) break;
+      unit = up;
+    }
+    const plant = plants.get(unit) ?? plants.set(unit, { parts: [], tree: false, wet: false }).get(unit);
+    plant.parts.push(single.node); plant.tree ||= single.tree; plant.wet ||= single.wet;
+  }
+  for (const [unit, plant] of plants) {
+    const all = new THREE.Box3(); let foot = null;
+    for (const part of plant.parts) { const box = worldBox(part); all.union(box); if (!foot || box.min.y < foot.min.y - 1e-4 * metre) foot = box; }
+    // A hedge down the side of a garden is not one plant with one root.
+    if (Math.max(all.max.x - all.min.x, all.max.z - all.min.z) > 14 * metre) continue;
+    const x = (foot.min.x + foot.max.x) / 2, z = (foot.min.z + foot.max.z) / 2, y = all.min.y;
+    const why = judged(x, land?.(x, z, y, 3 * metre) ?? y, z, all.max.y - all.min.y, plant);
+    if (!why) continue;
+    unit.visible = false; unit.userData.offLand = why; done[why]++;
+  }
+  return done;
 }
 
 // ── Dust in the air ──────────────────────────────────────────────────────────

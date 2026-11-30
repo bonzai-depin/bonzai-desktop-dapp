@@ -52,7 +52,7 @@ import { constructionHelpers } from './gen3d/constructionHelpers.js';
 import { productionGeometry } from './gen3d/productionGeometry.js';
 import { inspectScene, qualityViews } from './gen3d/sceneInspection.js';
 import { inspectGameSession } from './gen3d/gameRuntime.js';
-import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit } from './gen3d/renderQuality.js';
+import { prepareGeneratedSurfaces, softenBoxEdges, fitDirectionalShadow, fitLevelOrbit, nearPlaneFor, settleCoplanar, geometryFor } from './gen3d/renderQuality.js';
 import { resolveAtmosphere, findAtmosphere, hazeColor, hazeDensity, hazeFrom, levelLightBalance, airDensity, weatherAir } from './gen3d/atmosphere.js';
 import { reliefMaterial, reliefPending, reliefRevision } from './gen3d/relief.js';
 import { VolumetricPass, pickGlows } from './gen3d/volumetric.js';
@@ -74,7 +74,7 @@ import { treePlanter } from './gen3d/vegetation.js';
 import { shapeNatural, asksForSquare } from './gen3d/naturalOutline.js';
 import { upgradeWater, upgradeTrees, upgradeGround, upgradeRocks, upgradeLandforms, upgradeSurfaces, upgradeVehicles, openSeas, settlePonds, soundSeas, keepsAuthoredScene, aboutOpenWater, layBackdropSea, settleBackdrop } from './gen3d/sceneUpgrade.js';
 import { rockMaker } from './gen3d/rocks.js';
-import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround } from './gen3d/groundCover.js';
+import { layPaths, scatterCover, raiseDust, findPathStrips, varyGround, keepGrowthOnLand } from './gen3d/groundCover.js';
 import { bringWildlife } from './gen3d/wildlife.js';
 import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain.js';
 import { layRoads } from './gen3d/roads.js';
@@ -5039,7 +5039,7 @@ export default {
         console.warn("[ThreeViewer] fallback ambience failed:", err);
       }
     },
-    setRenderQuality(level = "high") {
+    setRenderQuality(level = "high", { rebuild = false } = {}) {
       const presets = {
         low: {
           pixelRatio: 1.0,
@@ -5123,6 +5123,30 @@ export default {
       if (!q.dofAllowed && this._dofEffect) this._dofEffect.bokehScale = 0;
       // Weather system particle count + motion blur scale with perf.
       if (this._rainLines) this._rainLines.setQuality(level);
+      // The node renderer smooths its edges in three passes of its own, which the lowest setting does without, as the
+      // GLSL composer always has. And the sun's shadow is drawn again every frame only on the top setting.
+      this._gpuPost?.setAntialiasing?.(q.smaa);
+      this._shadowEvery = geometryFor(level).shadows;
+      // How much the scene is made of follows the setting too. Only when the person changed it (`rebuild`): a picture
+      // taken at the top setting for a moment is not a reason to build anything.
+      if (rebuild) this._rebuildForTier();
+    },
+    // A level standing under a setting it was not built for is built again from the same source, and seen from where
+    // it was being looked at. A game in play is left alone (it would start over), and so is a scene still being made:
+    // those take the setting the next time they are built.
+    _rebuildForTier() {
+      clearTimeout(this._tierTimer);
+      const built = this._built;
+      if (!built || !this.isLevelScene || built.options?.kind === 'game' || built.tier === geometryFor(this._renderQuality)) return;
+      this._tierTimer = setTimeout(async () => {
+        if (this._built !== built || this.isGenerating || built.tier === geometryFor(this._renderQuality)) return;
+        // Put back the moment the new level is framed, not when its last photograph has loaded: by then the person
+        // may have moved on.
+        if (this.camera) this._keepView = { eye: this.camera.position.clone(), turned: this.camera.quaternion.clone(), target: this.controls?.target?.clone() };
+        try { await this.applyModuleCode(built.code, 'replace', built.options); }
+        catch (error) { console.warn('[ThreeViewer] the scene was not built again for the new setting:', error?.message || error); }
+        finally { this._keepView = null; }
+      }, 600);
     },
     _broadcastRainFactor(factor) {
       // Traverse the scene and update any CSM-based wet-surface material's
@@ -5284,6 +5308,7 @@ export default {
         this._updateSkyDome(t);
         this._updateCloudShell(t);
         this._updateLevelHaze();
+        this._paceShadows();
         this._applyRelief();
         if (this._shadeDue && performance.now() >= this._shadeDue) this._measureShade();
         // A merged build of blocks goes back to boxes when the scene has moved one of them (gen3d/voxels.js).
@@ -5598,9 +5623,32 @@ export default {
         }
       });
     },
-    // Called every frame: the haze a camera looks through depends on where it stands.
+    // Called every frame. A level stands still: below the top setting the sun's shadow is drawn every second or third
+    // frame, and what does move (a walker, a branch in the wind) casts a shadow a frame or two old, which no eye
+    // finds. Whatever moves the sun or sizes the map asks for it at once (`shadow.needsUpdate`), as before.
+    _paceShadows() {
+      const sun = this._lights?.main, every = this._shadowEvery || 1;
+      if (!sun?.shadow || !sun.castShadow) return;
+      if (every <= 1) { if (!sun.shadow.autoUpdate) sun.shadow.autoUpdate = true; return; }
+      const shadow = sun.shadow, map = shadow.map;
+      shadow.autoUpdate = false;
+      this._shadowTick = (this._shadowTick || 0) + 1;
+      // Never a frame drawn from a map that is not there, is not the size asked for, or has had a texture taken from
+      // it or marked changed since it was last drawn: WebGL refuses that draw, and the node renderer throws in the
+      // middle of the frame, which stops the picture for good. Such a map is drawn again now, whatever the turn.
+      const mark = map ? `${map.uuid ?? ''}:${map.width}:${map.texture?.version ?? 0}:${map.depthTexture?.version ?? 0}` : '';
+      if (!map || map.width !== shadow.mapSize.x || mark !== this._shadowMark || this._shadowTick % every === 0) shadow.needsUpdate = true;
+      this._shadowMark = mark;
+    },
+    // Called every frame: the haze a camera looks through depends on where it stands, and so does how near it must see.
     _updateLevelHaze() {
       const fog = this.scene?.fog;
+      if (this._levelBounds && this.camera) {
+        // A camera that has left the level behind gives up the near sight it has no use for, and the depth it frees
+        // tells a road from the grass under it (renderQuality.nearPlaneFor).
+        const near = nearPlaneFor(this._levelBounds.distanceToPoint(this.camera.position));
+        if (Math.abs(near - this.camera.near) > this.camera.near * .08) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+      }
       if (!this._atmosphere || !fog?.isFogExp2 || !this._levelBounds || !this.camera) return;
       fog.density = hazeFrom(this._hazeDensity, this._levelBounds.distanceToPoint(this.camera.position), this._atmosphereExtent);
     },
@@ -5920,7 +5968,7 @@ export default {
       this.controls.maxDistance=Math.max(12,size.length()*6);
       // A level needs a near plane suitable for close inspection even after
       // framing a large map. Object framing scales it too aggressively.
-      this.camera.near=.05;this.camera.updateProjectionMatrix();
+      this.camera.near=.1;this.camera.updateProjectionMatrix();
       this.controls.minDistance=.1;
       this.controls.autoRotate=false;
       this.controls.update();
@@ -5939,6 +5987,9 @@ export default {
       this._retargetLookdevRig(this._lightingMetrics);
       this._applyLevelAtmosphere(root, bounds);
       this.frameLevel();
+      // Built again for a new setting, a level is seen from where it was being looked at (_rebuildForTier).
+      const view = this._keepView; this._keepView = null;
+      if (view && this.camera) { this.camera.position.copy(view.eye); this.camera.quaternion.copy(view.turned); if (view.target && this.controls?.target) { this.controls.target.copy(view.target); this.controls.update?.(); } }
       for(const key of ['ground','groundTint','grid']) {const item=this._sceneObjects.get(key);if(item)item.visible=false;}
     },
     /** Shows the scene over the whole screen, or brings it back into the page. Esc leaves it too. */
@@ -6534,7 +6585,9 @@ export default {
         });
         this._activeEngine = _engine;
         // Grown trees for any object, level or game: H.tree(kind, options) and H.trees(kind, placements, options).
-        const planter = treePlanter({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
+        // How much the scene is made of follows the performance setting it is built under (renderQuality.GEOMETRY).
+        const tier = geometryFor(this._renderQuality);
+        const planter = treePlanter({ scanned: (id, scan) => _engine.MAT.scanned(id, scan), budget: tier.trees });
         helpers.tree = planter.tree; helpers.trees = planter.trees;
         // Boulders with broken faces and photographed stone, for a model that wants a rock and not a grey box.
         const mason = rockMaker({ scanned: (id, scan) => _engine.MAT.scanned(id, scan) });
@@ -6722,15 +6775,18 @@ export default {
             // A grey block named a cliff, a mesa or a mountain is standing rock, and is made as the land is.
             upgradeLandforms(result, { make: mason, strict: !walked, scale: metre });
             const brief = options.brief ?? this._sceneBrief;
-            if (shapeTerrain(result, { scale: metre, make: mason, paths: walked ? findPathStrips(result, { scale: metre }) : [], calm: landCalm(`${brief ?? ''} ${objectInfo?.title ?? ''}`), round: !asksForSquare(brief), vary: stone => varyGround(stone, { span: 9, depth: .24 }) }).land && options.kind === 'game' && _engine.GAME?.active) {
+            if (shapeTerrain(result, { scale: metre, make: mason, paths: walked ? findPathStrips(result, { scale: metre }) : [], calm: landCalm(`${brief ?? ''} ${objectInfo?.title ?? ''}`), round: !asksForSquare(brief), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: tier.land }).land && options.kind === 'game' && _engine.GAME?.active) {
               for (const solid of _engine.GAME.active.solids.values()) { const land = terrainOf(solid.object); if (land) solid.surface = land.height; }
               _engine.GAME.active.terrain(terrainUnder(result));
             }
+            // Growth keeps to the land: a tree the model scattered into the lake, onto the road or through a roof is taken
+            // out, now that the land and the water have their shape. What lives in water (a lily, kelp, reeds) stays in it.
+            keepGrowthOnLand(result, { scale: metre });
             // A level's footpaths are worn into its ground. Ground itself, in a level, a game or an object that has some, grows
             // what belongs on it: grass and stones, flowers, ferns, fallen leaves, reeds along a bank, shells on sand.
             if (walked) await layPaths(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), make: mason, scale: metre });
             const lifeSeed = sceneSourceSeed(fixedCode);
-            if (result.userData.groundCover !== false) scatterCover(result, { make: mason, scale: metre, seed: lifeSeed });
+            if (result.userData.groundCover !== false) scatterCover(result, { make: mason, scale: metre, seed: lifeSeed, density: tier.cover });
             // A street is a made road: cambered, laid on its ground, lined down its middle, its pavements ending in kerbstones.
             if (walked) await layRoads(result, { scanned: (id, scan) => _engine.MAT.scanned(id, scan), scale: metre });
             // And what lives there: fish in its water, animals on its ground, birds over it, each kept to where it belongs
@@ -6765,7 +6821,8 @@ export default {
             await upgradeGround(node, { scanned: scan, landscape: true });
             upgradeRocks(node, { make: mason, scale: 1 });
             upgradeLandforms(node, { make: mason, scale: 1 });
-            shapeTerrain(node, { scale: 1, make: mason, paths: [], calm: landCalm(said), round: !asksForSquare(said), vary: stone => varyGround(stone, { span: 9, depth: .24 }) });
+            shapeTerrain(node, { scale: 1, make: mason, paths: [], calm: landCalm(said), round: !asksForSquare(said), vary: stone => varyGround(stone, { span: 9, depth: .24 }), coarse: Math.max(1.25, tier.land) });
+            keepGrowthOnLand(node, { scale: 1 });
             dressOpenings(node, { build: joiner, scale: 1 });
             trimRoofs(node, { build: joiner, scale: 1 });
             await upgradeSurfaces(node, { scanned: scan, scale: 1 });
@@ -6773,6 +6830,9 @@ export default {
           // The land has its shape, the level's and what surrounds it: every sea is told where it shoals, so its swell
           // breaks on its shores and nowhere else.
           soundSeas(result);
+          // Parts drawn in one plane (a floor flush with the ground, two roads crossing) are told which is in front, and
+          // so is what lies a few centimetres over something broader: none of it flashes through the other.
+          settleCoplanar(result, { scale: walked ? 1 : Math.max(generatedSize.x, generatedSize.y, generatedSize.z) / 8, under: terrainUnder(result) });
           // What surrounds the level is left out of its measure, and what the person had painted again waits for the painting of its seed.
           settleSceneEdits(result, paintings);
           await joiner.settled();
@@ -6793,7 +6853,7 @@ export default {
           }
           // A level's edges take a chamfer of a few centimetres, within a triangle budget that leaves room for the level itself.
           // A level drawn in a flat style keeps its hard edges, as it keeps its unworn faces below.
-          if (!(walked && authored)) softenBoxEdges(result, walked ? { world: true, budget: 120000 } : {});
+          if (!(walked && authored)) softenBoxEdges(result, walked ? { world: true, budget: tier.bevels } : {});
           // Scanned surfaces at their real size, with grain along each part. Terrain and modules mapped by the metre are left as laid.
           fitScanTexels(result, walked ? { limit: 2500 } : {});
           this.autoEnhanceObject(result, THREE);
@@ -6858,6 +6918,9 @@ export default {
             if (world) for (const key of ['ground','groundTint','grid']) { const item = this._sceneObjects.get(key); if (item) item.visible = false; }
             if (world) this._applyLevelAtmosphere(result, this._getHeroBounds(result)?.box || generatedBounds);
           }
+          // What was built, and under which performance setting: a level is built again when the person changes it,
+          // since how much there is to draw follows the setting (_rebuildForTier).
+          this._built = mode === 'replace' ? { code, options, tier } : null;
           // The scene is judged by what it built: a shader with no nodes beside it is drawn black by the node renderer,
           // so the scene is built once more for the one that draws it.
           if (this.backend === 'webgpu') {

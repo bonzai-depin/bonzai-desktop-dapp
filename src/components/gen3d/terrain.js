@@ -45,6 +45,9 @@ export const CLIFF_FROM = 3.5;
 /** Things no wider than this ride the land they stand on; anything wider keeps a level pad under it. Metres. */
 export const RIDES = 4;
 
+/** A part of a building this far above its foot, or nearer, shelters the ground under it: a roof, a floor above, an awning. Metres. */
+export const SHELTERS = 14;
+
 /** How high open land may come to stand above the level it was drawn at, in a scene whose ground runs `extent` metres. */
 export const landRise = extent => Math.min(4.2, Math.max(.2, extent * .03));
 
@@ -480,11 +483,14 @@ export function terrainUnder(root) {
  * `round` (on by default) takes the square corners off rock that was drawn as
  * a box; `vary(material)` is given the stone of each rock face, to break the
  * repeat of its photograph (varyGround).
+ * `coarse` is how wide the land is cut against the cell it was tuned at (1),
+ * for the performance setting (renderQuality.GEOMETRY): the same land in
+ * fewer or more triangles.
  * Returns { land, cliffs, moved, scree }: the slabs made into land, the rock
  * faces raised, the things carried with the land, the blocks laid at the feet
  * of cliffs.
  */
-export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 1, round = true, vary = null } = {}) {
+export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 1, round = true, vary = null, coarse = 1 } = {}) {
   root.updateWorldMatrix(true, true);
   const metre = scale, done = { land: 0, cliffs: 0, moved: 0, scree: 0 }, slabs = [], waters = [], solids = [], copies = [], strips = new Set(paths.map(path => path.node));
   root.traverse(node => {
@@ -608,10 +614,22 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
     const ground = solids.length <= 5000 && Math.max(size.x, size.z) <= RIDES * metre ? groundAt(centre.x, centre.z, thing.box.min.y, 3 * metre) : null;
     if (ground) {
       riders.push({ thing, ground, x: centre.x, z: centre.z });
-      // Under anything broader than a post the land is level at the height it carries it to, and eases away around it.
-      const radius = Math.max(size.x, size.z) * .55;
+      // Under anything broader than a post the land is level at the height it carries it to, and eases away around it:
+      // level out to its corners, or the ground would come up through the edge of a blanket or the floor of a shed.
+      const radius = Math.hypot(size.x, size.z) * .5 + .1 * metre;
       if (radius > .5 * metre && thing.box.min.y <= onSlab(ground, centre.x, centre.z)[2] + band[1]) pads.push({ x: centre.x, z: centre.z, r: radius, at: new Map() });
-    } else for (const part of thing.parts) if (touches(part.box, over)) prints.push(part.box);
+    } else {
+      // What is built keeps the ground level under it, and so does what it shelters: under a roof the land is a floor,
+      // whether or not a floor was drawn, so no turf comes up inside a house whose walls stand on the grass.
+      const stands = thing.parts.filter(part => touches(part.box, over));
+      for (const part of stands) prints.push(part.box);
+      if (stands.length) for (const part of thing.parts) {
+        const box = part.box;
+        if (stands.includes(part) || box.min.y > thing.box.min.y + SHELTERS * metre || Math.min(box.max.x - box.min.x, box.max.z - box.min.z) < metre) continue;
+        const shelter = new THREE.Box3(new THREE.Vector3(Math.max(box.min.x, foot.min.x), box.min.y, Math.max(box.min.z, foot.min.z)), new THREE.Vector3(Math.min(box.max.x, foot.max.x), box.max.y, Math.min(box.max.z, foot.max.z)));
+        if (shelter.min.x < shelter.max.x && shelter.min.z < shelter.max.z) prints.push(shelter);
+      }
+    }
   }
   const soft = 1.5 * metre, yard = 8 * metre, padsIn = new Map();
   for (const pad of pads) for (let c = Math.floor((pad.x - pad.r - soft * 3) / yard); c <= Math.floor((pad.x + pad.r + soft * 3) / yard); c++) for (let r = Math.floor((pad.z - pad.r - soft * 3) / yard); r <= Math.floor((pad.z + pad.r + soft * 3) / yard); r++) {
@@ -645,7 +663,7 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
     const node = slab.node, from = node.geometry;
     let area = 0;
     for (let i = 0, j = slab.polygon.length - 1; i < slab.polygon.length; j = i++) area += (slab.polygon[j][0] * slab.polygon[i][1] - slab.polygon[i][0] * slab.polygon[j][1]) / 2;
-    const cell = Math.max(.6 * metre, Math.sqrt(Math.abs(area) / 14000), slab.span / 220), base = slab.box.max.y - slab.thick;
+    const cell = Math.max(.6 * metre, Math.sqrt(Math.abs(area) / 14000), slab.span / 220) * Math.min(2.5, Math.max(.6, coarse)), base = slab.box.max.y - slab.thick;
     // What the land may not sink below: its own underside, and any water it stands in.
     let deep = slab.thick > 1e-6 ? slab.thick * .75 : Infinity;
     for (const water of waters) if (water.box.max.y < slab.box.max.y && beside(slab, water.box)) deep = Math.min(deep, slab.box.max.y - water.box.max.y - .15 * metre);
@@ -662,7 +680,7 @@ export function shapeTerrain(root, { scale = 1, make = null, paths = [], calm = 
       const close = padsIn.get(`${Math.floor(wx / yard)},${Math.floor(wz / yard)}`);
       if (close) for (const pad of close) {
         // Level as far as it stands, and no less far than the mesh can show.
-        const away = Math.hypot(wx - pad.x, wz - pad.z), flat = Math.min(pad.r + soft * 2, Math.max(pad.r, cell * 1.45));
+        const away = Math.hypot(wx - pad.x, wz - pad.z), flat = Math.min(pad.r + soft * 2, Math.max(pad.r + cell, cell * 1.45));
         if (away >= flat + soft) continue;
         let held = pad.at.get(slab);
         if (held === undefined) { const [px, py] = onSlab(slab, pad.x, pad.z); held = raw(pad.x, pad.z, px, py); pad.at.set(slab, held); }

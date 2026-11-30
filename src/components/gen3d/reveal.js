@@ -47,7 +47,8 @@ export function createSweep(box, { color = SWEEP_COLOR, seconds = SWEEP_SECONDS 
   // The plane the band rides on: where it cuts the thing, the thing shows through it as a line of light.
   const cut = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...light, color: tint, side: THREE.DoubleSide }));
   cut.name = 'sweep_cut';
-  const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners.map(([x, z]) => new THREE.Vector3(x, 0, z))), new THREE.LineBasicMaterial({ ...light, color: tint }));
+  // A line that ends where it began: the node renderer draws no line loops (it logs an error for each one, every frame).
+  const edge = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...corners, corners[0]].map(([x, z]) => new THREE.Vector3(x, 0, z))), new THREE.LineBasicMaterial({ ...light, color: tint }));
   edge.name = 'sweep_edge';
   const object = new THREE.Group();
   object.name = 'sweep';

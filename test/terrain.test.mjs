@@ -169,3 +169,66 @@ test('only ground with a flat top to speak of is made into land, and each kind l
   assert.ok(grass > 1 && grass < 4.5 && rock > grass, `grass to ${grass.toFixed(2)} m, rock to ${rock.toFixed(2)} m`);
   for (const kind of ['grass', 'sand', 'earth', 'snow', 'rock', 'forest']) assert.ok(Math.abs(landHeight(13, 29, { ...open, kind, free: .2 })) < 1e-12, kind);
 });
+
+// How far the land comes up above the foot of a thing, over the whole of what it covers.
+const landOver = (root, thing) => {
+  root.updateMatrixWorld(true);
+  const under = terrainUnder(root), box = new THREE.Box3().setFromObject(thing);
+  let over = -Infinity;
+  for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) {
+    const height = under(box.min.x + (box.max.x - box.min.x) * i / 12, box.min.z + (box.max.z - box.min.z) * j / 12);
+    if (height !== null) over = Math.max(over, height - box.min.y);
+  }
+  return over;
+};
+
+test('land never comes up through what stands on it: level to the corners of a blanket, a shed and a stall', () => {
+  // A thing small enough to ride the land goes up and down with it, and the land is level under all of it. Level
+  // under its middle only, and turf comes up through the corner of a blanket or the floor of a shed.
+  const part = (name, w, h, d, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), matte(0x888888), name, [x, y, z]);
+  const group = (name, x, z, ...parts) => { const made = new THREE.Group(); made.name = name; made.position.set(x, 0, z); made.add(...parts); return made; };
+  for (const extent of [80, 160]) {
+    const root = new THREE.Group(), meadow = ground(new THREE.BoxGeometry(extent, 1, extent), 'grass', 'ground', [0, -.5, 0]);
+    const things = {
+      blanket: part('picnic_blanket', 2.4, .02, 1.8, 14, .01, 0),
+      table: group('table', -20, -20, part('top', 1.6, .06, .9, 0, .76, 0), part('leg', .08, .74, .08, -.7, .37, -.4), part('leg', .08, .74, .08, .7, .37, .4)),
+      statue: group('statue', -20, 14, part('plinth', 1.4, .5, 1.4, 0, .25, 0), part('figure', .6, 2, .5, 0, 1.5, 0)),
+      shed: group('shed', 28, 22, part('wall', 3, 2.2, .1, 0, 1.1, -1.5), part('wall', 3, 2.2, .1, 0, 1.1, 1.5), part('wall', .1, 2.2, 3, -1.5, 1.1, 0), part('roof', 3.4, .1, 3.4, 0, 2.25, 0)),
+      stall: group('market_stall', -6, 24, part('awning', 3, .06, 2, 0, 2.3, 0), part('pole', .06, 2.3, .06, -1.4, 1.15, -.9), part('pole', .06, 2.3, .06, 1.4, 1.15, .9), part('counter', 2.6, .9, .7, 0, .45, 0)),
+      stage: part('stage', 8, .5, 6, -20, .25, 0),
+      paving: part('plaza_paving', 16, .08, 16, 0, .04, 5),
+    };
+    root.add(meadow, ...Object.values(things));
+    assert.equal(shapeTerrain(root).land, 1);
+    for (const [name, thing] of Object.entries(things)) {
+      const over = landOver(root, thing);
+      assert.ok(over <= .012, `on ground ${extent} m across the land stands ${(over * 100).toFixed(1)} cm above the foot of the ${name}`);
+    }
+    // And it is still land between them: level under things is not level everywhere.
+    const heights = points(meadow).filter(({ n, p }) => n.y > .5 && p.y > -.9).map(({ p }) => p.y);
+    assert.ok(Math.max(...heights) - Math.min(...heights) > .5, 'the open ground still rolls');
+  }
+});
+
+test('under a roof the land is a floor, whether or not a floor was drawn', () => {
+  // A house drawn as four walls and a roof standing on the grass has no floor of its own: the grass is its floor.
+  // Land that rolls between its walls puts a knoll in the kitchen.
+  const root = new THREE.Group(), meadow = ground(new THREE.BoxGeometry(140, 1, 140), 'grass', 'ground', [0, -.5, 0]), stone = matte(0xb9a58a);
+  const house = new THREE.Group(); house.name = 'house'; house.position.set(20, 0, -15);
+  // Sixteen metres by twelve: far wider than the stride of level ground a wall keeps beside itself.
+  house.add(mesh(new THREE.BoxGeometry(16, 3, .3), stone, 'wall_n', [0, 1.5, -6]), mesh(new THREE.BoxGeometry(16, 3, .3), stone, 'wall_s', [0, 1.5, 6]),
+    mesh(new THREE.BoxGeometry(.3, 3, 12), stone, 'wall_w', [-8, 1.5, 0]), mesh(new THREE.BoxGeometry(.3, 3, 12), stone, 'wall_e', [8, 1.5, 0]),
+    mesh(new THREE.BoxGeometry(17, .3, 13), matte(0x7a4a3a), 'roof', [0, 3.15, 0]));
+  // The same four walls with no roof over them are a walled garden, and a garden may roll.
+  const garden = new THREE.Group(); garden.name = 'yard'; garden.position.set(-35, 0, 30);
+  garden.add(mesh(new THREE.BoxGeometry(30, 1.2, .3), stone, 'wall_n', [0, .6, -15]), mesh(new THREE.BoxGeometry(30, 1.2, .3), stone, 'wall_s', [0, .6, 15]),
+    mesh(new THREE.BoxGeometry(.3, 1.2, 30), stone, 'wall_w', [-15, .6, 0]), mesh(new THREE.BoxGeometry(.3, 1.2, 30), stone, 'wall_e', [15, .6, 0]));
+  root.add(meadow, house, garden);
+  shapeTerrain(root);
+  root.updateMatrixWorld(true);
+  const under = terrainUnder(root), spread = (cx, cz, w, d) => { let low = Infinity, high = -Infinity; for (let i = 0; i <= 14; i++) for (let j = 0; j <= 14; j++) { const y = under(cx - w / 2 + w * i / 14, cz - d / 2 + d * j / 14); low = Math.min(low, y); high = Math.max(high, y); } return [low, high]; };
+  const [low, high] = spread(20, -15, 15, 11);
+  assert.ok(high - low < .01 && Math.abs(high) < .01, `the floor of the house lies between ${low.toFixed(3)} and ${high.toFixed(3)} m: level, at the height it was drawn`);
+  const [dip, knoll] = spread(-35, 30, 22, 22);
+  assert.ok(knoll - dip > .08, `a walled garden with no roof is open ground and keeps its relief (${(knoll - dip).toFixed(2)} m)`);
+});

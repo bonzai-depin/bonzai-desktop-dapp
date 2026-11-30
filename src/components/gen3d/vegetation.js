@@ -76,9 +76,12 @@ function place(entry, index, options, natural) {
  * material (MAT.scanned); `foliage(kind)` may supply the leaf material and its
  * shadow material, which otherwise come from the engine's leaf cards.
  * Trees are whole the moment they are returned; `settled()` resolves once
- * their bark has its photograph.
+ * their bark has its photograph. `budget` ({ hero, mid }) is how many trees
+ * of a stand get the full model and how many more the lighter one, for the
+ * performance setting the scene is built under (renderQuality.GEOMETRY).
  */
-export function treePlanter({ scanned, foliage } = {}) {
+export function treePlanter({ scanned, foliage, budget = TREE_BUDGET } = {}) {
+  const most = { hero: Math.max(0, Math.round(budget?.hero ?? TREE_BUDGET.hero)), mid: Math.max(0, Math.round(budget?.mid ?? TREE_BUDGET.mid)) };
   const leaves = new Map(), barks = new Map(), models = new Map(), pending = [];
   const model = (kind, detail, variant, snowy) => {
     const key = `${kind}:${detail}:${variant}:${snowy}`;
@@ -125,7 +128,7 @@ export function treePlanter({ scanned, foliage } = {}) {
     const tone = item => (item.color != null ? leafTone(item.color) : palette[Math.floor(hash(item.x, item.z, 3 + seed) * palette.length) % palette.length]).clone().multiplyScalar(1.75);
     // Detail goes to the trees nearest where the scene is looked at from: its entry, or the middle of the stand.
     const focus = options.focus ?? { x: items.reduce((sum, item) => sum + item.x, 0) / items.length, z: items.reduce((sum, item) => sum + item.z, 0) / items.length };
-    const ranked = items.length > TREE_BUDGET.hero ? [...items].sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z)) : items;
+    const ranked = items.length > most.hero ? [...items].sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z)) : items;
     const snowy = !!options.snowy, bark = barkOf(name), dummy = new THREE.Object3D();
     const plant = (list, detail, variant, suffix) => {
       if (!list.length) return;
@@ -145,11 +148,11 @@ export function treePlanter({ scanned, foliage } = {}) {
       };
       group.add(build(parts.bark, bark, 'tree_trunks', false), sways(build(parts.foliage, foliageOf.material, 'tree_crowns', true), foliageOf.depth, { shaded: detail === 'hero' }));
     };
-    const hero = ranked.slice(0, TREE_BUDGET.hero);
+    const hero = ranked.slice(0, most.hero);
     plant(hero.filter((_, index) => index % 2 === 0), 'hero', 0, '');
     plant(hero.filter((_, index) => index % 2 === 1), 'hero', 1, '_b');
-    plant(ranked.slice(TREE_BUDGET.hero, TREE_BUDGET.hero + TREE_BUDGET.mid), 'mid', 2, '_mid');
-    plant(ranked.slice(TREE_BUDGET.hero + TREE_BUDGET.mid), 'far', 0, '_low');
+    plant(ranked.slice(most.hero, most.hero + most.mid), 'mid', 2, '_mid');
+    plant(ranked.slice(most.hero + most.mid), 'far', 0, '_low');
     // Plain data: it survives saving, cloning and export.
     group.userData.trees = { kind: name, count: items.length };
     return group;

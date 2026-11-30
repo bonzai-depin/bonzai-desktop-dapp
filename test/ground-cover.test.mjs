@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { coverFor, findPathStrips, layPaths, moteKind, pathRibbon, pathScan, raiseDust, scatterCover, surveyGround, varyGround } from '../src/components/gen3d/groundCover.js';
+import { coverFor, findPathStrips, keepGrowthOnLand, layPaths, moteKind, pathRibbon, pathScan, raiseDust, scatterCover, surveyGround, varyGround } from '../src/components/gen3d/groundCover.js';
+import { treePlanter } from '../src/components/gen3d/vegetation.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { waterSurface } from '../src/components/gen3d/water.js';
 import { resolveMaterial } from '../src/components/gen3d/materialCatalogue.js';
@@ -282,4 +283,108 @@ test('the air over natural ground carries what the ground gives it, round whoeve
   assert.equal(raiseDust(new THREE.Group()), null);
   const hall = new THREE.Group(), floor = mesh(new THREE.BoxGeometry(60, 2, 60), matte(0x7a5a3a), 'ground', [0, -1, 0]); floor.userData.groundFrom = 'earth'; hall.add(floor); hall.userData.atmosphere = 'cave';
   assert.equal(raiseDust(hall), null, 'nor in a cave, whatever its floor is made of');
+});
+
+// ── Growth keeps to the land ─────────────────────────────────────────────────
+
+// How big copy `i` of a list is drawn: 0 for one that was taken out.
+const drawnSize = (lot, i) => { const m = new THREE.Matrix4(); lot.getMatrixAt(i, m); return m.getMaxScaleOnAxis(); };
+const placedAt = (lot, i) => { const m = new THREE.Matrix4(); lot.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixPosition(m); };
+const sheet = (width, depth, at, turn = 0) => { const water = waterSurface(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2)); water.position.set(...at); water.rotation.y = turn; return water; };
+const oneTree = (name, at) => { const tree = new THREE.Group(); tree.name = name; tree.position.set(...at); tree.add(mesh(new THREE.CylinderGeometry(.2, .3, 2), matte(0x6b4a2f), 'trunk', [0, 1, 0]), mesh(new THREE.SphereGeometry(1.6), matte(0x3f8f3a), 'leaves', [0, 3.2, 0])); return tree; };
+
+test('a tree scattered by chance keeps to the land: out of the pond, the river and the road, and its neighbours stay', () => {
+  // A model throws its trees over the level with a random number. The ones that land in water or on the road are
+  // what makes a generated level look generated.
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(120, 1, 120), matte(0x5fa043), 'ground', [0, -.5, 0]); ground.userData.groundFrom = 'grass';
+  const pond = sheet(10, 10, [-20, .03, -20]), river = sheet(4, 60, [25, .03, 0], Math.PI / 4);
+  const road = mesh(new THREE.BoxGeometry(5, .06, 60), matte(0x55555a), 'road', [-40, .03, 20]);
+  const places = [[10, 0, 40], [-20, 0, -20], [-17, 0, -23], [25, 0, 0], [40, 0, -15], [9, 0, 16], [-40, 0, 20], [-46, 0, 20]];
+  const stand = treePlanter().trees('broadleaf', places.map(([x, y, z]) => ({ x, y, z, height: 6 })));
+  root.add(ground, pond, river, road, stand, oneTree('tree_a', [-22, 0, -18]), oneTree('tree_b', [0, 0, -40]));
+  root.updateMatrixWorld(true);
+  const lots = stand.children.filter(node => node.isInstancedMesh), listed = lots.map(lot => lot.count);
+  // The planter thins its stand into trunks and crowns: find each tree again by where it stands.
+  const sizeAt = ([x, , z]) => lots.flatMap(lot => Array.from({ length: lot.count }, (_, i) => (Math.hypot(placedAt(lot, i).x - x, placedAt(lot, i).z - z) < .01 ? drawnSize(lot, i) : null)).filter(size => size !== null));
+  const done = keepGrowthOnLand(root);
+  assert.deepEqual(done, { water: 4, roof: 0, built: 1 }, 'two in the pond, one in the river, one built by hand in the pond, one on the road');
+  assert.deepEqual(lots.map(lot => lot.count), listed, 'a tree taken out keeps its number: whatever names tree 12 still names the same tree');
+  const stays = [0, 5, 7], goes = [1, 2, 3, 6];
+  for (const i of stays) assert.ok(sizeAt(places[i]).length >= 2 && sizeAt(places[i]).every(size => size > .1), `the tree at ${places[i]} stands on open ground and stays, trunk and crown`);
+  for (const i of goes) assert.ok(sizeAt(places[i]).length >= 2 && sizeAt(places[i]).every(size => size === 0), `the tree at ${places[i]} is in water or on the road and is drawn as nothing, trunk and crown alike`);
+  // The river runs across the level at an angle: it is as wide as it was drawn, and a tree in the corner of its box is on dry land.
+  assert.ok(sizeAt(places[4]).every(size => size > .1) && sizeAt(places[5]).every(size => size > .1), 'beside a river laid at an angle is not in it');
+  assert.equal(root.getObjectByName('tree_a').visible, false, 'a tree built by hand in the pond is hidden whole');
+  assert.equal(root.getObjectByName('tree_a').userData.offLand, 'water');
+  assert.equal(root.getObjectByName('tree_b').visible, true);
+  assert.deepEqual(keepGrowthOnLand(root), { water: 0, roof: 0, built: 0 }, 'and asking twice takes nothing more');
+});
+
+test('what lives in water stays in it, however it was named', () => {
+  // The rule is about land plants. A pond without its lilies, or a sea bed without its kelp, would be the poorer for it.
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(80, 1, 80), matte(0x5fa043), 'ground', [0, -.5, 0]); ground.userData.groundFrom = 'grass';
+  const pond = sheet(20, 20, [0, .03, 0]), pad = new THREE.CircleGeometry(.3, 12).rotateX(-Math.PI / 2), green = matte(0x3f8f3a);
+  const copiesOf = (name, at) => { const lot = new THREE.InstancedMesh(new THREE.ConeGeometry(.3, 1, 6).translate(0, .5, 0), green, at.length); lot.name = name; at.forEach(([x, z], i) => lot.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, z))); return lot; };
+  const lilies = new THREE.InstancedMesh(pad, green, 3); lilies.name = 'waterlilies'; [[1, 1], [-3, 2], [4, -4]].forEach(([x, z], i) => lilies.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, .04, z)));
+  const names = ['lily_pads', 'lotus', 'algae_patch', 'kelp', 'seaweed_3', 'reeds', 'cattails', 'swampTree', 'floating_plants', 'Aquatic Plant', 'waterLily'];
+  const living = names.map((name, i) => mesh(new THREE.ConeGeometry(.3, 1, 6), green, name, [-8 + i * 1.5, .5, 6]));
+  const bushes = copiesOf('bushes', [[2, -2], [30, 30]]), fern = mesh(new THREE.ConeGeometry(.3, 1, 6), green, 'fern', [5, .5, 5]);
+  root.add(ground, pond, lilies, ...living, bushes, fern);
+  root.updateMatrixWorld(true);
+  assert.deepEqual(keepGrowthOnLand(root), { water: 2, roof: 0, built: 0 }, 'only the bush and the fern, which grow on land');
+  for (let i = 0; i < 3; i++) assert.ok(drawnSize(lilies, i) > .9, 'every water lily is still on the pond');
+  for (const plant of living) assert.equal(plant.visible, true, `${plant.name} lives in water`);
+  assert.equal(drawnSize(bushes, 0), 0); assert.ok(drawnSize(bushes, 1) > .9); assert.equal(fern.visible, false);
+});
+
+test('a tree does not grow through a roof or stand in a house, and a potted one stays where it was put', () => {
+  const root = new THREE.Group(), ground = mesh(new THREE.BoxGeometry(120, 1, 120), matte(0x5fa043), 'ground', [0, -.5, 0]); ground.userData.groundFrom = 'grass';
+  const wood = matte(0x8a6a4a), stone = matte(0x9a9a9a);
+  // A market hall: a roof on posts, three metres up. A pavilion: the same, twelve metres up. A wire between two poles.
+  const hall = mesh(new THREE.BoxGeometry(10, .3, 10), wood, 'canopy_top', [-30, 3, 0]), pavilion = mesh(new THREE.BoxGeometry(10, .3, 10), wood, 'awning', [-30, 12, 30]);
+  const wire = mesh(new THREE.BoxGeometry(20, .05, .05), matte(0x222222), 'wire', [30, 4, 30]);
+  const house = new THREE.Group(); house.name = 'house_1'; house.position.set(20, 0, -20); house.rotation.y = Math.PI / 4;
+  house.add(mesh(new THREE.BoxGeometry(8, 3, 6), stone, 'walls', [0, 1.5, 0]), mesh(new THREE.ConeGeometry(6, 2.5, 4), wood, 'roof', [0, 4.25, 0]));
+  const car = mesh(new THREE.BoxGeometry(1.8, 1.4, 4.2), matte(0xaa2222), 'car', [0, .7, 40]);
+  const places = [[-30, 0, 0], [-30, 0, 30], [30, 0, 30], [20, 0, -20], [20, 0, -14.5], [0, 0, 40], [50, 0, 50]];
+  const stand = treePlanter().trees('pine', places.map(([x, y, z]) => ({ x, y, z, height: 7 })));
+  // On the roof of the house, a metre in from its eave: rooted on something built.
+  const onRoof = oneTree('tree_c', [20, 3, -20]);
+  const potted = oneTree('potted_tree', [-30, 12.15, 30]), bonsai = mesh(new THREE.ConeGeometry(.2, .4, 6), matte(0x3f8f3a), 'bonsai_tree', [0, 1.6, 40]);
+  root.add(ground, hall, pavilion, wire, house, car, stand, onRoof, potted, bonsai);
+  root.updateMatrixWorld(true);
+  const lots = stand.children.filter(node => node.isInstancedMesh);
+  const sizeAt = ([x, , z]) => lots.flatMap(lot => Array.from({ length: lot.count }, (_, i) => (Math.hypot(placedAt(lot, i).x - x, placedAt(lot, i).z - z) < .01 ? drawnSize(lot, i) : null)).filter(size => size !== null));
+  const done = keepGrowthOnLand(root);
+  assert.equal(done.water, 0); assert.equal(done.roof + done.built, 4, 'under the hall roof, in the house, in the car and on the roof');
+  assert.ok(sizeAt(places[0]).every(size => size === 0), 'a seven-metre pine under a roof three metres up would grow through it');
+  assert.ok(sizeAt(places[1]).every(size => size > .1), 'under a roof it does not reach, it stands: an atrium, the span of a high bridge');
+  assert.ok(sizeAt(places[2]).every(size => size > .1), 'a wire overhead is not a roof');
+  assert.ok(sizeAt(places[3]).every(size => size === 0), 'inside the walls of a house');
+  assert.ok(sizeAt(places[4]).every(size => size > .1), 'by the corner of a house that stands at an angle: inside its box, outside its walls');
+  assert.ok(sizeAt(places[5]).every(size => size === 0), 'through a parked car');
+  assert.ok(sizeAt(places[6]).every(size => size > .1));
+  assert.equal(onRoof.visible, false);
+  assert.equal(potted.visible, true, 'a potted tree on a terrace was put there'); assert.equal(bonsai.visible, true);
+});
+
+test('an island keeps the trees that stand above the sea, and nothing grows on the bed under it', () => {
+  const root = new THREE.Group(), green = matte(0x5fa043);
+  // Two slabs of sand: one stands out of the sea, one lies under it.
+  const island = mesh(new THREE.BoxGeometry(30, 2, 30), matte(0xd9c58a), 'island', [0, 0, 0]); island.userData.groundFrom = 'sand';
+  const shoal = mesh(new THREE.BoxGeometry(30, 2, 30), matte(0xd9c58a), 'shoal', [40, -2, 0]); shoal.userData.groundFrom = 'sand';
+  const sea = sheet(400, 400, [0, .4, 0]), far = new THREE.Mesh(new THREE.RingGeometry(200, 3000, 8).rotateX(-Math.PI / 2), sea.material); far.name = 'water_horizon'; sea.add(far);
+  const palms = treePlanter().trees('palm', [[0, 1, 0], [8, 1, -6], [40, -1, 0], [44, -1, 5], [80, .4, 0]]);
+  root.add(island, shoal, sea, palms);
+  root.updateMatrixWorld(true);
+  assert.deepEqual(keepGrowthOnLand(root), { water: 3, roof: 0, built: 0 }, 'the palms on the shoal and the one in open sea; the island keeps its own');
+  const where = palms.children.filter(node => node.isInstancedMesh && node.name.startsWith('tree_trunks')).flatMap(trunks => Array.from({ length: trunks.count }, (_, i) => [Math.round(placedAt(trunks, i).x), drawnSize(trunks, i) > 0]));
+  assert.deepEqual(where.filter(([, stands]) => stands).map(([x]) => x).sort((a, b) => a - b), [0, 8]);
+  // Ground cover follows the same rule: shells and driftwood on the beach, none on the sea bed.
+  const total = scatterCover(root, { make: rockMaker(), seed: 'source:3' }), cover = root.getObjectByName('ground_cover');
+  assert.ok(total.shells + total.twigs + total.stones > 0, 'the island has what a beach has');
+  const at = new THREE.Vector3(), m = new THREE.Matrix4(); let drowned = 0, dry = 0;
+  cover.updateMatrixWorld(true);
+  cover.traverse(lot => { if (lot.isInstancedMesh) for (let i = 0; i < lot.count; i++) { lot.getMatrixAt(i, m); at.setFromMatrixPosition(m).applyMatrix4(lot.matrixWorld); if (at.x > 24) drowned++; else dry++; } });
+  assert.ok(dry > 0); assert.equal(drowned, 0, 'nothing that grows or lies on land is scattered under the sea');
 });

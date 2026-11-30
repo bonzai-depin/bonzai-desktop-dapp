@@ -27,7 +27,9 @@ test('world-scale levels render, frame and explore without capturing form input'
    window.levelFixture=code;
    return {scale:root.scale.x,level:window.viewer.isLevelScene,near:window.viewer.camera.near,orbit:window.viewer.controls.enabled,world:root.userData.worldScale,ground:window.viewer._sceneObjects.get('ground').visible};
   });
-  assert.deepEqual(rendered,{scale:1,level:true,near:.05,orbit:true,world:true,ground:false});
+  // A level's camera sees from 10 cm: nearer than that buys nothing a walker can use, and costs the depth that tells a
+  // road from the grass under it.
+  assert.deepEqual(rendered,{scale:1,level:true,near:.1,orbit:true,world:true,ground:false});
   await page.getByRole('button',{name:'Overview',exact:true}).click();
   assert.equal(await page.evaluate(()=>window.viewer.controls.target.distanceTo(window.viewer._levelBounds.getCenter(window.viewer.controls.target.clone())) < .001),true,'orbital preview must stay centred on the level');
   await page.getByRole('button',{name:'Explore',exact:true}).click();

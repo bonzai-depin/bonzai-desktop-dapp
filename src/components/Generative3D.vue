@@ -3013,7 +3013,9 @@ ${detail === 'full' ? `Relevant Three.js references:\n${skillsContext}\n\n` : ''
 
     const setPerformance = (level) => {
       currentPerformance.value = level;
-      threeViewer.value?.setRenderQuality(level);
+      // A level is built again for the setting: how many trees are modelled in full, how thick the grass is, how
+      // finely the land is cut all follow it (gen3d/renderQuality.js GEOMETRY).
+      threeViewer.value?.setRenderQuality(level, { rebuild: true });
     };
     const setWeather = (weather) => {
       currentWeather.value = weather;
