@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {latheProfile, bevelPanel, strutBetween} from './productionGeometry.js';
+import {vehicle} from './vehicles.js';
 
 // Dimensions are shared by mating parts. Invalid measurements fail before any
 // scene mutation. Every helper returns ordinary geometry/meshes for GLB export.
@@ -162,4 +163,4 @@ export function facetedGem({radius=0.2,height=0.4,facets=8,material:m}={}) {
  const n=loftBody({rings:[[0,radius*.02,radius*.02],[height*.55,radius,radius],[height*.7,radius,radius],[height,radius*.45,radius*.45]],segments:facets,material:m});
  const indexed=n.geometry;n.geometry=indexed.toNonIndexed();indexed.dispose();n.geometry.computeVertexNormals();n.name='gem';return n;
 }
-export const constructionHelpers={hollowTube,openVessel,pipeRun,wallOpening,fittedWindow,hingedPanel,stairFlight,ramp,railing,supportFrame,shelfUnit,wheel,wheelAxle,gear,pulley,boltCircle,truss,taperedBranch,terrainPatch,seatedProp,lightSource,openBox,loftBody,clothPanel,spring,beamGrid,archedSpan,facetedGem};
+export const constructionHelpers={hollowTube,openVessel,pipeRun,wallOpening,fittedWindow,hingedPanel,stairFlight,ramp,railing,supportFrame,shelfUnit,wheel,wheelAxle,gear,pulley,boltCircle,truss,taperedBranch,terrainPatch,seatedProp,lightSource,openBox,loftBody,clothPanel,spring,beamGrid,archedSpan,facetedGem,vehicle};

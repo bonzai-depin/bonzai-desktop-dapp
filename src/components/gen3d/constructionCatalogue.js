@@ -1,6 +1,7 @@
 // Routing metadata is shared by prompting and the example coverage audit.
 // Helper availability is NOT evidence that an entire generated asset is correct.
 export const CONSTRUCTION_CATALOGUE = [
+ ['vehicle',"{kind:'sedan'|'hatchback'|'coupe'|'suv'|'pickup'|'van'|'truck'|'bus' or a word like 'taxi',length,paint,trim,seed,lights:'off'|'on'|'brake',detail:'near'|'mid'|'far',steer}",'Finished road vehicle from one word: lofted body, cut wheel arches, glazing, lamps, wheels on pivots wheel_fl/fr/rl/rr. Metres, stands on y=0, nose +Z; place and turn the Group. Never stack boxes for a car or add wheels to it. H.vehicle.steer(car,radians), .spin(car,metres), .setLights(car,state).',/\bcars?\b|taxi|\bcabs?\b|\bvans?\b|truck|lorry|\bbus(es)?\b|sedan|saloon|hatchback|coupe|\bsuv\b|pickup|jeep|limo|vehicle|traffic|parking|car park|garage|street|highway|motorway|racing|race ?car|rally|convoy/i],
  ['hollowTube','{radius,height,wall,material,segments=48}','Open-ended tube, real wall thickness; Y axis, base y=0.',/pipe|tube|barrel|cannon|conduit|chimney|tunnel|tuyau/i],
  ['openVessel','{radius,height,wall,base,material}','Hollow vessel with a closed floor and open top; base y=0.',/bowl|vessel|cup|pot|bottle|flask|fountain|basin|tank|goblet|urn|pan\b|fontaine/i],
  ['pipeRun','{points:[[x,y,z],...],radius,material,segments=48}','Continuous curved cable/pipe surface along control points; distinct points.',/pipe|cable|rope|hose|tube|curv|arter|wire|pendulum|chain|tentacle|root|vines/i],

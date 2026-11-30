@@ -236,3 +236,78 @@ test('a sea laid in tiles, a river down a hillside and a fall over a cliff are s
   assert.deepEqual(errors,[]);
  } finally { await browser.close(); }
 });
+
+// What a model writes when asked for a car in a street: a slab, a smaller slab on it, four cylinders. It calls no helper.
+const boxStreet=(title,size=1)=>`setObjectInfo({title:${JSON.stringify(title)},description:'A street with a parked car'});${size===1?'root.userData.worldScale=true;':''}
+ const S=${size},paint=new THREE.MeshStandardMaterial({color:0x7c1519,roughness:.4}),dark=new THREE.MeshStandardMaterial({color:0x15171a,roughness:.8});
+ const road=new THREE.Mesh(new THREE.BoxGeometry(40*S,.2*S,16*S),new THREE.MeshStandardMaterial({color:0x3a3d42,roughness:.95}));road.name='road';road.position.y=-.1*S;root.add(road);
+ const house=new THREE.Mesh(new THREE.BoxGeometry(8*S,6*S,5*S),new THREE.MeshStandardMaterial({color:0xb9a58a,roughness:.9}));house.name='house';house.position.set(-9*S,3*S,-5*S);root.add(house);
+ const car=new THREE.Group();car.name='car_1';
+ const body=new THREE.Mesh(new THREE.BoxGeometry(4.2*S,.7*S,1.8*S),paint);body.position.y=.65*S;car.add(body);
+ const cabin=new THREE.Mesh(new THREE.BoxGeometry(2.2*S,.6*S,1.6*S),paint);cabin.position.set(-.3*S,1.3*S,0);car.add(cabin);
+ for(const x of [-1.4,1.4])for(const z of [-.9,.9]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.33*S,.33*S,.25*S,16),dark);wheel.rotation.x=Math.PI/2;wheel.position.set(x*S,.33*S,z*S);car.add(wheel);}
+ for(const z of [-.6,.6]){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.06*S,.14*S,.3*S),new THREE.MeshStandardMaterial({color:0xfff2cc,emissive:0xfff2cc,emissiveIntensity:2}));lamp.position.set(2.1*S,.75*S,z*S);car.add(lamp);}
+ car.position.set(5*S,0,3*S);root.add(car);`;
+const streetGame=`${boxStreet('Street')}
+ const hero=new THREE.Mesh(new THREE.CapsuleGeometry(.35,1,6,12),new THREE.MeshStandardMaterial({color:0xd94f3a}));hero.position.set(-4,.85,4);root.add(hero);
+ const session=GAME.create({title:'Street',objectives:[{id:'far',type:'survive',target:30,label:'Stay on the street'}]});session.player(hero,{speed:5,camera:false});session.start();`;
+
+test('a car stacked from boxes is shown as a car, where it stood and facing as it faced, in a level, a game and a diorama',{skip:!url,timeout:180000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
+ try {
+  const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
+  await page.goto(`${url}/src/assets/tokens.css`);
+  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0"><div id="app" style="height:720px"></div></body></html>');
+  await page.evaluate(async()=>{
+   const source=await fetch('/src/components/ThreeViewer.vue').then(r=>r.text());const runtime=source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
+   const {createApp}=await import(runtime);const {default:Viewer}=await import('/src/components/ThreeViewer.vue');
+   window.normalize=(await import('/src/components/Generative3D.vue')).normalizeLLMCode;
+   window.viewer=createApp(Viewer,{enablePhysics:false}).mount('#app');
+   window.parked=async(code,kind,brief)=>{
+    const v=window.viewer;v.describeScene(brief);
+    await v.applyModuleCode(window.normalize(code),'replace',{kind});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const root=v.scene.getObjectByName('GeneratedObject'),stack=root.getObjectByName('car_1'),made=[];
+    root.traverse(n=>{if(n.name==='vehicle'&&n.userData.vehicle)made.push(n);});
+    const boxes=stack.children.filter(n=>n.isMesh&&!n.userData.vehicle),box=n=>{root.updateMatrixWorld(true);const b=n.geometry.boundingBox??(n.geometry.computeBoundingBox(),n.geometry.boundingBox);return b.clone().applyMatrix4(n.matrixWorld);};
+    // Where the slab stood, in the world, and how long it was.
+    const slab=box(boxes[0]),seen={made:made.length,retired:boxes.filter(n=>n.userData.retired&&!n.visible).length,boxes:boxes.length,backend:v.backend};
+    if(made[0]){
+     const car=made[0],own=slab.clone().makeEmpty();let triangles=0,drawn=0;
+     car.traverse(n=>{if(!n.isMesh)return;let shown=true;for(let at=n;at&&at!==root.parent;at=at.parent)shown&&=at.visible;if(!shown)return;drawn++;own.union(box(n));triangles+=(n.geometry.index?.count??n.geometry.getAttribute('position').count)/3;});
+     const way=car.getWorldDirection(car.position.clone());
+     Object.assign(seen,{drawn,triangles,kind:car.userData.vehicle.kind,way:[+way.x.toFixed(2),+way.z.toFixed(2)],long:[own.max.x-own.min.x,slab.max.x-slab.min.x],
+      off:[(own.min.x+own.max.x)/2-(slab.min.x+slab.max.x)/2,(own.min.z+own.max.z)/2-(slab.min.z+slab.max.z)/2],foot:own.min.y,floor:Math.min(...boxes.map(n=>box(n).min.y)),
+      paint:car.userData.vehicle.paint??null,lit:car.userData.vehicle.lights});
+    }
+    return seen;
+   };
+  });
+  await page.waitForFunction(()=>window.viewer.isReady,{timeout:60000});
+  const check=(seen,what)=>{
+   assert.equal(seen.made,1,`${what}: the stack of boxes is still the car`);
+   assert.equal(seen.retired,seen.boxes,`${what}: a box of the stack is still drawn beside the car`);
+   assert.ok(seen.drawn>0&&seen.triangles>1500,`${what}: the car is ${seen.triangles} triangles`);
+   // It is the car that was laid out: as long, on the same spot and floor, nose where the lamps were.
+   assert.ok(Math.abs(seen.long[0]-seen.long[1])<seen.long[1]*.06,`${what}: ${seen.long[0].toFixed(2)} long where the stack was ${seen.long[1].toFixed(2)}`);
+   assert.ok(Math.hypot(...seen.off)<seen.long[1]*.08,`${what}: it stands ${Math.hypot(...seen.off).toFixed(2)} from where it was put`);
+   assert.ok(Math.abs(seen.foot-seen.floor)<seen.long[1]*.03,`${what}: its wheels are ${(seen.foot-seen.floor).toFixed(3)} off the road`);
+   assert.deepEqual(seen.way,[1,0],`${what}: it faces away from its own head lamps`);
+   assert.equal(seen.lit,'on',`${what}: its lamps were lit`);
+  };
+  const level=await page.evaluate(code=>window.parked(code,'level','A street with a parked car'),boxStreet('Street'));
+  check(level,'level');
+  const game=await page.evaluate(code=>window.parked(code,'game','Stay on the street'),streetGame);
+  check(game,'game');
+  assert.ok(await page.evaluate(()=>!!window.viewer._activeEngine.GAME.active.actors.get('player')),'the game still plays');
+  // A tabletop street a twentieth of the size: the car is a part of the object, not the object.
+  const diorama=await page.evaluate(code=>window.parked(code,'object','A street corner diorama'),boxStreet('Street corner diorama',.05));
+  check(diorama,'diorama');
+  // A drawn style is the brief's decision: the same boxes are shown as they were modelled.
+  const drawn=await page.evaluate(code=>window.parked(code,'level','A low-poly street with a parked car'),boxStreet('Street'));
+  assert.deepEqual([drawn.made,drawn.retired],[0,0]);
+  assert.deepEqual(errors,[]);
+ } finally { await browser.close(); }
+});
+

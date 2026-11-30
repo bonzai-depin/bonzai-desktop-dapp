@@ -19,6 +19,7 @@ import { waterSurface, waterUniforms, waterCell, carryToHorizon, relayWater, sup
 import { treeKind } from './vegetation.js';
 import { slabOf } from './terrain.js';
 import { surfaceTone } from './surfaceMaterials.js';
+import { vehicle, vehicleKind } from './vehicles.js';
 
 const STYLES = /low[\s-]?poly|voxel|blocky|flat[\s-]?shaded|cartoon|\btoon|cel[\s-]?shaded|stylis|styliz|minimalis|pixel|papercraft|origami|lego|wireframe|schematic|isometric diagram/i;
 
@@ -1297,5 +1298,122 @@ export function upgradeLandforms(root, { make, strict = false, scale = 1 } = {})
     node.castShadow = true; node.receiveShadow = true;
   }
   return found.length;
+}
+
+// ── Vehicles ─────────────────────────────────────────────────────────────────
+
+// What a model calls a road vehicle. `car` alone says nothing of the kind: its shape does.
+const VEHICLE_WORDS = new Set(['car', 'automobile', 'sedan', 'saloon', 'hatchback', 'coupe', 'suv', 'jeep', 'taxi', 'pickup', 'truck', 'lorry', 'van', 'minivan', 'bus', 'vehicle', 'voiture', 'camion', 'camionnette', 'autobus']);
+const PLAIN_VEHICLE = new Set(['car', 'automobile', 'vehicle', 'voiture']);
+// Named with one of those words and not one of them: a place for cars, a part of one, or a machine with a body of its
+// own that a saloon would be a poor stand-in for.
+const NOT_VEHICLE = new Set(['park', 'parking', 'lot', 'garage', 'wash', 'stop', 'station', 'shelter', 'depot', 'lane', 'road', 'sign', 'light', 'lights', 'track', 'tracks', 'bed', 'door', 'doors', 'wheel', 'wheels',
+  'seat', 'window', 'roof', 'body', 'chassis', 'bumper', 'toy', 'wreck', 'wrecked', 'burnt', 'burned', 'crushed', 'scrap', 'cart', 'wagon', 'train', 'tram', 'cable', 'carriage', 'tank', 'kart', 'bike', 'boat',
+  'food', 'ice', 'tow', 'dump', 'garbage', 'cement', 'mixer', 'monster', 'tanker', 'crane', 'forklift', 'tractor', 'trailer', 'caravan', 'hover', 'flying', 'space', 'futuristic', 'armored', 'armoured', 'military',
+  'race', 'racing', 'formula', 'rally', 'buggy', 'limo', 'limousine', 'hearse', 'convertible', 'vintage', 'antique', 'classic', 'steam', 'horse', 'bumper']);
+const IN_ENGLISH = { camion: 'truck', camionnette: 'van', autobus: 'bus' };
+const WHEEL_WORDS = new Set(['wheel', 'wheels', 'tyre', 'tyres', 'tire', 'tires', 'roue', 'roues']);
+// What a stand-in is stacked from. Anything else was modelled, and is kept.
+const VEHICLE_SHAPES = new Set(['BoxGeometry', 'RoundedBoxGeometry', 'CylinderGeometry', 'SphereGeometry', 'CapsuleGeometry', 'TorusGeometry', 'PlaneGeometry', 'CircleGeometry']);
+// Whether the words of a brief ask for road vehicles, and not for carts.
+const TRAFFIC = /\b(cars?|traffic|taxis?|trucks?|lorr(?:y|ies)|vans?|bus(?:es)?|vehicles?|parking|car park|highway|motorway|voitures?|camions?)\b/i;
+
+/**
+ * The groups under `root` that stand for a road vehicle: a few boxes with wheels under them, named for a vehicle, or
+ * unnamed in a scene whose `brief` asks for traffic and with a wheel at each corner. `scale` is the size of a metre.
+ * `strict` is for a single object: there only a named vehicle that is a small part of the object is one, since an
+ * object that is itself a car was modelled as its maker meant. Each is { node, parts, box, kind, paint, lit,
+ * length, axis, front }: the group, the meshes that drew it, its bounds in the group's own space, and which way it
+ * faces along `axis` ('x' or 'z').
+ */
+export function findBoxVehicles(root, { strict = false, scale = 1, brief = '' } = {}) {
+  root.updateWorldMatrix(true, true);
+  const found = [], expected = !strict && TRAFFIC.test(String(brief ?? '')), whole = strict ? new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()) : null;
+  const inverse = new THREE.Matrix4(), matrix = new THREE.Matrix4(), size = new THREE.Vector3(), centre = new THREE.Vector3(), at = new THREE.Vector3();
+  const made = node => { for (let up = node; up && up !== root.parent; up = up.parent) if (up.userData?.vehicle || up.userData?.asAuthored || up.userData?.engineBuilt || up.userData?.fixture || up.userData?.opening) return true; return false; };
+  const visit = node => {
+    if (node !== root && !node.isMesh && node.children.length && node.visible && !node.userData?.retired && !made(node)) {
+      const own = words(node.name), called = any(own, VEHICLE_WORDS) && !any(own, NOT_VEHICLE);
+      if ((called || (expected && !own.length)) && consider(node, own, called)) return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  const consider = (node, own, called) => {
+    const parts = []; let plain = true;
+    node.traverse(part => {
+      if (part === node || !plain) return;
+      if (part.isLight || part.isCamera) return;
+      if (!part.isMesh) { if (part.children.length && any(words(part.name), VEHICLE_WORDS)) plain = false; return; }
+      if (!part.visible || part.userData?.retired) return;
+      if (part.isSkinnedMesh || part.isInstancedMesh || Array.isArray(part.material) || !VEHICLE_SHAPES.has(part.geometry?.type) || part.material?.isShaderMaterial || waterUniforms(part.material)) { plain = false; return; }
+      parts.push(part);
+    });
+    // A handful of plain solids: fewer is a crate, more was modelled with care.
+    if (!plain || parts.length < 3 || parts.length > 48) return false;
+    inverse.copy(node.matrixWorld).invert();
+    const box = new THREE.Box3(), boxes = parts.map(part => { const b = boxOf(part.geometry, matrix.multiplyMatrices(inverse, part.matrixWorld)); box.union(b); return b; });
+    box.getSize(size); box.getCenter(centre);
+    const axis = size.x > size.z ? 'x' : 'z', across = axis === 'x' ? 'z' : 'x', long = size[axis], wide = size[across], metres = long * node.matrixWorld.getMaxScaleOnAxis() / Math.max(scale, 1e-9);
+    if (!(long > 0) || long < wide * 1.35 || size.y > long * .95 || size.y < long * .16) return false;
+    if (strict ? Math.max(size.x, size.y, size.z) * node.matrixWorld.getMaxScaleOnAxis() > Math.max(whole.x, whole.y, whole.z) * .6 : metres < 2.2 || metres > 14) return false;
+    // Wheels: round, low, and out at the sides.
+    const wheels = parts.filter((part, i) => (['CylinderGeometry', 'TorusGeometry'].includes(part.geometry.type) || any(words(part.name), WHEEL_WORDS))
+      && boxes[i].getCenter(at).y < box.min.y + size.y * .45 && boxes[i].getSize(at).y < size.y * .7 && Math.abs(boxes[i].getCenter(at)[across] - centre[across]) > wide * .2);
+    const sides = new Set(wheels.map(part => Math.sign(boxes[parts.indexOf(part)].getCenter(at)[across] - centre[across]))), ends = new Set(wheels.map(part => Math.sign(boxes[parts.indexOf(part)].getCenter(at)[axis] - centre[axis])));
+    // Named, two wheels seen from one side will do; unnamed, it has one at each corner or it is not taken for a car.
+    if (called ? wheels.length < 2 : wheels.length < 4 || sides.size < 2 || ends.size < 2) return false;
+    // The body is the largest solid that is not a wheel, and its colour is the paint.
+    let body = null, most = 0, cabin = null, top = -Infinity, lamps = 0, lampsAt = 0, lit = false;
+    parts.forEach((part, i) => {
+      if (wheels.includes(part)) return;
+      const b = boxes[i], extent = b.getSize(at), volume = extent.x * extent.y * extent.z, names = words(part.name), glow = part.material.emissive?.isColor && (part.material.emissiveIntensity ?? 1) > .2 ? hslOf(part.material.emissive) : null;
+      if (volume > most && part.geometry.type !== 'PlaneGeometry') { most = volume; body = part; }
+      if (b.max.y > top + 1e-6 && extent[axis] < long * .85 && extent[axis] > long * .15) { top = b.max.y; cabin = b.getCenter(new THREE.Vector3()); }
+      // Lamps say which end is which: white or yellow ahead, red behind.
+      const along = b.getCenter(at)[axis] - centre[axis], ahead = any(names, new Set(['head', 'headlight', 'headlights', 'headlamp', 'front', 'grille'])) || (glow && glow.l > .05 && (glow.s < .35 || (glow.h > .08 && glow.h < .2)));
+      const behind = any(names, new Set(['tail', 'taillight', 'taillights', 'rear', 'brake', 'back'])) || (glow && glow.l > .05 && glow.s >= .35 && (glow.h < .04 || glow.h > .95));
+      if (glow && glow.l > .05) lit = true;
+      if (Math.abs(along) > long * .3 && (ahead || behind) && !(ahead && behind)) { lamps++; lampsAt += Math.sign(along) * (ahead ? 1 : -1); }
+    });
+    if (!body || !body.material?.color?.isColor) return false;
+    const said = own.filter(word => VEHICLE_WORDS.has(word) && !PLAIN_VEHICLE.has(word)).map(word => IN_ENGLISH[word] ?? word);
+    const kind = said.length ? vehicleKind(said.join(' '))
+      : metres > 9 ? 'bus' : metres > 6.2 ? 'truck' : size.y > long * .48 ? 'van' : size.y > long * .4 ? 'suv' : 'sedan';
+    // Which end is the nose: the lamps say; failing them the cabin, which sits back on a car and forward on a truck.
+    const lean = cabin ? cabin[axis] - centre[axis] : 0, forward = ['pickup', 'truck'].includes(kind);
+    const front = lamps && lampsAt ? Math.sign(lampsAt) : Math.abs(lean) > long * .04 ? Math.sign(lean) * (forward ? 1 : -1) : 1;
+    found.push({ node, parts, box: box.clone(), kind, paint: body.material.color.getHex(), lit, length: metres, axis, front });
+    return true;
+  };
+  visit(root);
+  return found;
+}
+
+/**
+ * Puts a finished vehicle (gen3d/vehicles.js) in the place of every stack of boxes that stands for one: the same
+ * length on the same spot, facing the same way, in the same paint. The boxes stay in their group, hidden, and the
+ * vehicle joins them there, so whatever drives the group drives the vehicle. Returns how many were changed.
+ */
+export function upgradeVehicles(root, { strict = false, scale = 1, brief = '' } = {}) {
+  const found = findBoxVehicles(root, { strict, scale, brief });
+  // A street of them is seen from further off than one car is: the more there are, the lighter each is built.
+  const detail = found.length <= 4 ? 'near' : found.length <= 12 ? 'mid' : 'far', place = new THREE.Vector3();
+  let changed = 0;
+  for (const { node, parts, box, kind, paint, lit, length, axis, front } of found) {
+    place.setFromMatrixPosition(node.matrixWorld);
+    const pick = Math.sin(place.x * 12.9898 + place.z * 78.233) * 43758.5453;
+    let car;
+    try { car = vehicle({ kind, length, paint, lights: lit ? 'on' : 'off', detail, seed: 1 + Math.floor((pick - Math.floor(pick)) * 997) }); } catch { continue; }
+    const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+    // As long as what it stands for, whatever a metre is in this group, and on the ground the boxes stood on.
+    car.scale.setScalar(size[axis] / car.userData.vehicle.length);
+    car.position.set(centre.x, box.min.y, centre.z);
+    car.rotation.y = axis === 'z' ? (front > 0 ? 0 : Math.PI) : (front > 0 ? Math.PI / 2 : -Math.PI / 2);
+    car.name = 'vehicle'; car.userData.vehicleFrom = parts.length;
+    for (const part of parts) retire(part, 'vehicle');
+    node.add(car);
+    changed++;
+  }
+  return changed;
 }
 

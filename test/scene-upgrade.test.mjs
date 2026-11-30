@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createSurfaceLibrary } from '../src/components/gen3d/surfaceMaterials.js';
-import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater } from '../src/components/gen3d/sceneUpgrade.js';
+import { GROUND_TILE, aboutOpenWater, drawnGround, sheetCover, findBlobTrees, findBlockRocks, findPlainGround, findPlainSurfaces, findWaterSheets, groundKind, joinWater, keepsAuthoredLook, keepsAuthoredScene, layBackdropSea, openSeas, settleBackdrop, settlePonds, surfaceKind, upgradeGround, upgradeRocks, upgradeSurfaces, upgradeTrees, upgradeWater, findBoxVehicles, upgradeVehicles } from '../src/components/gen3d/sceneUpgrade.js';
 import { rockMaker } from '../src/components/gen3d/rocks.js';
 import { treePlanter } from '../src/components/gen3d/vegetation.js';
 import { fallUniforms, waterSurface, waterUniforms } from '../src/components/gen3d/water.js';
@@ -1028,3 +1028,86 @@ test('with the sea laid, a lagoon at its level and a floor just under it are put
   let lagoons = 0; backdrop.traverse(node => { if (node.isMesh && waterUniforms(node.material) && !node.userData.retired) lagoons++; });
   assert.equal(lagoons, 0, 'the lagoon is the sea that lies there already');
 });
+
+// ── Vehicles ─────────────────────────────────────────────────────────────────
+
+// A car the way a model draws one: a slab, a smaller slab on it set back from the nose, a wheel at each corner.
+// It is `long` metres along x and drives towards +x unless `towards` says otherwise.
+function boxCar(name, { at = [0, 0, 0], color = 0xc0392b, long = 4.4, high = .7, lamps = false, towards = 1, wheels = 4, wheelNames = false } = {}) {
+  const car = new THREE.Group(); car.name = name;
+  car.add(mesh(new THREE.BoxGeometry(long, high, 1.8), matte(color), '', [0, .4 + high / 2, 0]), mesh(new THREE.BoxGeometry(long * .45, .6, 1.6), matte(0x222831), '', [-towards * long * .08, .7 + high, 0]));
+  const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].slice(0, wheels);
+  for (const [x, z] of corners) { const wheel = mesh(new THREE.CylinderGeometry(.35, .35, .25, 16), matte(0x111111), wheelNames ? 'wheel' : '', [x * long * .32, .35, z * .9]); wheel.rotation.x = Math.PI / 2; car.add(wheel); }
+  if (lamps) for (const z of [-.6, .6]) car.add(mesh(new THREE.BoxGeometry(.06, .16, .3), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2c8, emissiveIntensity: 2 }), '', [towards * long / 2, .8, z]));
+  car.position.set(...at);
+  return car;
+}
+const street = (...things) => { const root = new THREE.Group(); root.userData.worldScale = true; root.add(mesh(new THREE.BoxGeometry(80, 1, 80), matte(0x3a3b3f), 'road', [0, -.5, 0]), ...things); root.updateMatrixWorld(true); return root; };
+
+test('a stack of boxes named for a car becomes a car: as long, on the same spot, in its paint, facing the way it faced', () => {
+  const taxi = boxCar('taxi_2', { at: [6, 0, -3], color: 0xf2c230, lamps: true, towards: -1 });
+  taxi.rotation.y = .4;
+  const root = street(taxi), before = new THREE.Box3().setFromObject(taxi), boxes = [...taxi.children];
+  const [found] = findBoxVehicles(root);
+  assert.equal(found.node, taxi);
+  assert.deepEqual([found.kind, found.paint, found.lit, found.axis, found.front], ['sedan', 0xf2c230, true, 'x', -1], 'a taxi is a saloon, in the yellow it was drawn in, lit, its lamps at the -x end');
+  assert.ok(Math.abs(found.length - 4.4) < .1, `it is ${found.length.toFixed(2)} m long`);
+  assert.equal(upgradeVehicles(root), 1);
+  root.updateMatrixWorld(true);
+  const car = taxi.getObjectByName('vehicle');
+  assert.ok(car?.userData.vehicle, 'a vehicle of the engine stands in the group');
+  assert.equal(car.parent, taxi, 'in the group itself, so whatever moves the group moves the car');
+  // The boxes are kept, out of sight: a game that turns one of them finds it.
+  for (const box of boxes) { assert.equal(box.parent, taxi); assert.equal(box.visible, false); assert.equal(box.userData.retired, 'vehicle'); }
+  // The same length on the same ground: measured along the car in its own group, where the boxes were measured.
+  const own = new THREE.Box3(), inverse = taxi.matrixWorld.clone().invert();
+  car.traverse(node => { if (node.isMesh) { node.geometry.computeBoundingBox(); own.union(node.geometry.boundingBox.clone().applyMatrix4(inverse.clone().multiply(node.matrixWorld))); } });
+  assert.ok(Math.abs((own.max.x - own.min.x) - 4.46) < .25, `the car is ${(own.max.x - own.min.x).toFixed(2)} m long where the boxes were 4.46`);
+  assert.ok(Math.abs(own.min.y) < .05, `it stands ${own.min.y.toFixed(3)} m off the road`);
+  assert.ok(Math.abs((own.min.x + own.max.x) / 2) < .2 && Math.abs((own.min.z + own.max.z) / 2) < .2, 'it stands where the boxes stood');
+  // Its nose is where the head lamps were: towards -x of the group.
+  const nose = car.localToWorld(new THREE.Vector3(0, 0, 1)), tail = car.localToWorld(new THREE.Vector3(0, 0, -1));
+  assert.ok(taxi.worldToLocal(nose).x < taxi.worldToLocal(tail).x, 'it faces the way its lamps did');
+  assert.equal(car.userData.vehicle.lights, 'on', 'lamps that were lit are lit');
+  assert.ok(new THREE.Box3().setFromObject(car).intersectsBox(before));
+  assert.equal(upgradeVehicles(root), 0, 'a car is not made twice');
+});
+
+test('what is named with a car and is not one, and what only looks like one, is left alone', () => {
+  const park = boxCar('car_park'), stop = boxCar('bus_stop'), cart = boxCar('cart', { color: 0x7a5230 }), wreck = boxCar('wrecked_car'), fire = boxCar('food_truck');
+  // A table: a top on four legs that stand tall under it.
+  const table = new THREE.Group(); table.add(mesh(new THREE.BoxGeometry(3, .1, 1.4), matte(0x7a5230), '', [0, 1, 0]));
+  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) table.add(mesh(new THREE.CylinderGeometry(.06, .06, 1, 8), matte(0x7a5230), '', [x * 1.3, .5, z * .6]));
+  const loose = boxCar('', { at: [20, 0, 0] }), twoWheeled = boxCar('', { at: [30, 0, 0], wheels: 2 });
+  // A car somebody modelled: its body is not a box.
+  const modelled = boxCar('car', { at: [-20, 0, 0] }); modelled.add(mesh(new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(.5, .2), new THREE.Vector2(0, .4)], 12), matte(0x999999), '', [0, 1.2, 0]));
+  const root = street(park, stop, cart, wreck, fire, table, loose, twoWheeled, modelled);
+  assert.deepEqual(findBoxVehicles(root), [], 'a scene that asks for no traffic has no unnamed cars in it');
+  assert.equal(upgradeVehicles(root), 0);
+  // The brief asks for traffic: a box with a wheel at each corner is then a car, and nothing else here is.
+  assert.deepEqual(findBoxVehicles(root, { brief: 'A city street with parked cars' }).map(found => found.node), [loose]);
+  // Words for a cart do not make a brief about traffic.
+  assert.deepEqual(findBoxVehicles(root, { brief: 'A medieval market with a cart' }), []);
+});
+
+test('an object that is itself a car is kept as it was modelled; a car in a small scene is not', () => {
+  const alone = new THREE.Group(), car = boxCar('car'); alone.add(car); alone.updateMatrixWorld(true);
+  assert.deepEqual(findBoxVehicles(alone, { strict: true }), [], 'the whole object is the car: its maker meant it');
+  const diorama = new THREE.Group(), parked = boxCar('car', { at: [4, 0, 2] });
+  diorama.add(mesh(new THREE.BoxGeometry(24, .4, 16), matte(0x556655), 'base', [0, -.2, 0]), mesh(new THREE.BoxGeometry(6, 5, 5), matte(0xb0a090), 'house', [-5, 2.5, 0]), parked); diorama.updateMatrixWorld(true);
+  assert.deepEqual(findBoxVehicles(diorama, { strict: true }).map(found => found.node), [parked]);
+});
+
+test('the kind follows the name, then the shape; a street full of cars is built lighter than one car', () => {
+  const pickup = boxCar('pickup', { at: [0, 0, 10] }), camion = boxCar('camion', { at: [0, 0, 20], long: 7 }), long = boxCar('vehicle', { at: [0, 0, 30], long: 11, high: 2.2 });
+  const kinds = findBoxVehicles(street(pickup, camion, long)).map(found => found.kind);
+  assert.deepEqual(kinds, ['pickup', 'truck', 'bus']);
+  // A pickup's cab is at the front, where a saloon's cabin sits back: the same boxes face the other way.
+  assert.equal(findBoxVehicles(street(boxCar('pickup', { towards: 1 })))[0].front, -1);
+  assert.equal(findBoxVehicles(street(boxCar('car', { towards: 1 })))[0].front, 1);
+  const few = street(boxCar('car')), many = street(...Array.from({ length: 13 }, (_, i) => boxCar('car', { at: [(i % 5) * 8 - 16, 0, Math.floor(i / 5) * 6 - 6] })));
+  assert.equal(upgradeVehicles(few), 1); assert.equal(upgradeVehicles(many), 13);
+  const tier = root => { let found = null; root.traverse(node => { if (!found && node.userData?.vehicle) found = node.userData.vehicle.detail; }); return found; };
+  assert.deepEqual([tier(few), tier(many)], ['near', 'far']);
+});
+

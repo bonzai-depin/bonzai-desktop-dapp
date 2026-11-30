@@ -37,7 +37,7 @@ test('construction library builds through the real viewer and exports a complete
    const glb=await new GLTFExporter().parseAsync(root,{binary:true});
    return {errors:report.errors,meshes:report.meshes,bytes:glb.byteLength,magic:new DataView(glb).getUint32(0,true),helpers:ids.length};
   });
-  assert.deepEqual(result.errors,[]);assert.equal(result.helpers,28);assert.ok(result.meshes>60);assert.ok(result.bytes>10000);assert.equal(result.magic,0x46546c67);
+  assert.deepEqual(result.errors,[]);assert.equal(result.helpers,29,'every helper, the road vehicle among them, is built and exported');assert.ok(result.meshes>60);assert.ok(result.bytes>10000);assert.equal(result.magic,0x46546c67);
   await page.locator('canvas').first().screenshot({path:'/tmp/bonzai-construction-library.png'});
  }finally{await browser.close();}
 });
