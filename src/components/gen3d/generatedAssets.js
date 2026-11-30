@@ -25,11 +25,11 @@ export const PAINT_LIMIT = 6;
  */
 export const PAINT_WORDING = 2;
 /**
- * The least any painting may be: full HD, 1920 by 1080 pixels, whichever way
+ * The least a painting is named at: full HD, 1920 by 1080 pixels, whichever way
  * round it hangs. The short side is 1088, the next size the image model takes.
  */
 export const PAINT_LONG = 1920, PAINT_SHORT = 1088;
-/** The side of a square surface, in pixels: past full HD both ways, and a size a tile repeats cleanly at. */
+/** The side a square surface is named at, in pixels: past full HD both ways, and a size a tile repeats cleanly at. */
 export const PAINT_SIZE = 2048;
 // The longest side the image model takes, and so the most a picture can be longer than it is tall.
 const PAINT_MOST = 4096, PAINT_STRETCH = 3.75;
@@ -44,8 +44,10 @@ function fnv(text) {
 }
 
 /**
- * The pixel size of a painting: a square surface, or a picture of the given
- * width over height. Never less than full HD, and each side a multiple of 16.
+ * The pixel size a painting is named at, and the most it is ever painted at: a
+ * square surface, or a picture of the given width over height. Never less than
+ * full HD, and each side a multiple of 16. It is part of the painting's key, so
+ * the same surface is the same painting at every resolution (`paintingAt`).
  */
 export function paintingSize(kind = 'surface', aspect = 1) {
   if (kind === 'surface' || !(aspect > 0) || !Number.isFinite(aspect)) return [PAINT_SIZE, PAINT_SIZE];
@@ -55,31 +57,28 @@ export function paintingSize(kind = 'surface', aspect = 1) {
 }
 
 /**
- * How long one painting may take on this device before a smaller one is asked
- * for instead, in seconds. Only a machine with room for the whole image model
- * paints 2048 pixels in less. Every other one (a Mac with 32 GB, a 24 GB card)
- * carries the model's weights from disk at every step: 256 pixels took 157 s
- * on an M1 Max, and 2048 pixels are sixty-four times as many.
+ * The resolutions a painting can be made at: the side of a square surface, in pixels. The person chooses one, and that
+ * is what the image model is asked for and what the scene wears. Each step is four times the pixels of the one before:
+ * four times the memory a surface holds on the graphics card (its colour, its relief and its roughness: about 4 MB,
+ * 16 MB and 64 MB a surface), and on a machine that carries the image model's weights from disk at every step (a Mac
+ * with 32 GB, a 24 GB card) about five minutes, twelve, and the better part of an hour for one painting.
  */
-export const PAINT_BUDGET = 300;
-/** What the person may give one painting instead: five minutes, a quarter of an hour, an hour. More time is a larger painting. */
-export const PAINT_BUDGETS = [300, 900, 3600];
-/** The least the image model is asked for, on the shorter side. A painting is asked at this size however long it takes. */
+export const PAINT_RESOLUTIONS = [512, 1024, 2048];
+/** The resolution of a device on which nothing was chosen and nothing was painted yet. */
+export const PAINT_RESOLUTION = 1024;
+/** The least the image model is asked for, on the shorter side. */
 export const PAINT_LEAST = 512;
-const PAINT_STEPS = [1, .75, .5, .375, .25];
 
 /**
- * The sizes one painting may be asked at, largest first: the size it is laid
- * at, then smaller ones of the same shape down to PAINT_LEAST on the shorter
- * side. Whatever comes back is drawn up to the first of them by the viewer.
+ * The size of a painting at a resolution: a surface is a square of that side; a picture, named at full HD or more, is
+ * the same share of the size it was named at, and keeps its shape. Never less than PAINT_LEAST on the shorter side,
+ * never more than the size it was named at, each side a multiple of 16. This is the size the image model is asked
+ * for and the size the painting is laid at: nothing is drawn up to a size it was not painted at.
  */
-export function paintingSizes([width, height]) {
-  const short = Math.min(width, height), side = value => Math.max(16, Math.round(value / 16) * 16), sizes = [];
-  for (const step of PAINT_STEPS) {
-    const scale = Math.min(1, Math.max(step, PAINT_LEAST / short)), size = [side(width * scale), side(height * scale)];
-    if (!sizes.some(([w, h]) => w === size[0] && h === size[1])) sizes.push(size);
-  }
-  return sizes;
+export function paintingAt([width, height], resolution = PAINT_RESOLUTION) {
+  const short = Math.min(width, height), side = value => Math.max(16, Math.round(value / 16) * 16);
+  const scale = Math.min(1, Math.max((Number(resolution) || PAINT_RESOLUTION) / PAINT_SIZE, PAINT_LEAST / short));
+  return [side(width * scale), side(height * scale)];
 }
 
 /**
@@ -88,6 +87,7 @@ export function paintingSizes([width, height]) {
  * timed. Half of a painting's time is taken not to depend on its size (loading
  * the model, reading the prompt, carrying weights to the processor), so a
  * larger one is not promised sooner than it comes and a smaller one not later.
+ * It is what the person is told a resolution costs; it decides nothing.
  */
 export function paintingSeconds(pixels, pace = []) {
   const timed = pace.filter(item => item?.pixels > 0 && item.seconds > 0);
@@ -96,15 +96,21 @@ export function paintingSeconds(pixels, pace = []) {
   return near.seconds * (.5 + .5 * pixels / near.pixels);
 }
 
+// Before a resolution could be chosen, the time given to one painting was: five minutes unless the person gave it a
+// quarter of an hour or an hour, and the device painted the largest size it finished in that time.
+const PAINT_TIMES = { 300: 512, 900: 1024, 3600: 2048 };
 /**
- * The size to ask the image model for: the largest of `paintingSizes` this
- * device is expected to paint within the budget, and the least of them when
- * none is, or when the device has timed no painting yet. That first one says
- * how fast the device paints, and the next is asked as large as that allows.
+ * The resolution a device paints at: the one chosen there (`resolution`), and on a device where none was chosen yet,
+ * the one it was painting at. That is the largest it finished in the painting time kept there (`time`, in seconds;
+ * five minutes where none was kept) going by what its paintings took (`pace`), or before it timed any, what that time
+ * was said to give. A device that never painted and was given no time starts at PAINT_RESOLUTION.
  */
-export function paintingFit(size, pace = [], budget = PAINT_BUDGET) {
-  const sizes = paintingSizes(size);
-  return sizes.find(([width, height]) => { const seconds = paintingSeconds(width * height, pace); return seconds !== null && seconds <= budget; }) ?? sizes.at(-1);
+export function chosenResolution({ resolution = null, time = null, pace = [] } = {}) {
+  if (PAINT_RESOLUTIONS.includes(Number(resolution))) return Number(resolution);
+  const given = PAINT_TIMES[Number(time)] ? Number(time) : null, seconds = given ?? 300;
+  const timed = PAINT_RESOLUTIONS.map(side => [side, paintingSeconds(side * side, pace)]).filter(([, took]) => took !== null);
+  if (!timed.length) return given ? PAINT_TIMES[given] : PAINT_RESOLUTION;
+  return timed.filter(([, took]) => took <= seconds).at(-1)?.[0] ?? PAINT_RESOLUTIONS[0];
 }
 
 /** `pace` with one more painting timed: the latest time kept for each size, and no more than eight sizes. */

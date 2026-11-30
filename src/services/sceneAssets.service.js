@@ -9,7 +9,7 @@
 // `fetchPaintingModel`), and without the music model the composed music plays.
 
 import axios from 'axios';
-import { paintAll, looksLikeScene, paintingFit, paintingSeconds, notePace, PAINT_BUDGET } from '../components/gen3d/generatedAssets.js';
+import { paintAll, looksLikeScene, paintingAt, paintingSeconds, notePace, chosenResolution, PAINT_RESOLUTIONS } from '../components/gen3d/generatedAssets.js';
 import { routeFlaskRequest } from './inferenceRouter.service.js';
 
 const DATABASE = 'bonzai-3d-generated', STORE = 'assets';
@@ -95,15 +95,7 @@ export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, can
   }
 }
 
-/**
- * One run of the turbo image pipeline for `job` ({ prompt, width, height, seed }).
- * Returns an image Blob. Throws with `code` 'unavailable' when the image model
- * is not installed here, and 'busy' while another image is being generated.
- * `signal`, once aborted, drops the request and tells the media service to
- * give the image up at its next step, so the model is free for what is asked
- * next and not held for minutes by a picture nobody is waiting for.
- */
-// How long this device took over its paintings, kept from one session to the next: it decides the size of the next one.
+// How long this device took over its paintings, kept from one session to the next: it is what a resolution is said to cost here.
 const PACE = 'bonzai-3d-paint-pace';
 let paced = null;
 export const paintPace = {
@@ -119,41 +111,69 @@ export const paintPace = {
   },
 };
 
-/** The longest one painting is waited for, in milliseconds, and never less than twice the time it was given. Past it the image model is told to stop. */
+// The resolution paintings are made at on this device, kept from one session to the next. Before it could be chosen,
+// the time given to one painting was: that is read once, to keep the device at the size it was painting at.
+const RESOLUTION = 'bonzai-3d-paint-size', TIME = 'bonzai-3d-paint-time';
+let resolved = null;
+export const paintResolution = {
+  read() {
+    if (resolved) return resolved;
+    const kept = name => { try { return globalThis.window?.localStorage?.getItem(name) ?? null; } catch { return null; } };
+    const stored = kept(RESOLUTION);
+    resolved = chosenResolution({ resolution: stored, time: kept(TIME), pace: paintPace.read() });
+    // Written down the first time it is worked out: what a device paints at changes when the person says so, and never by itself.
+    if (Number(stored) !== resolved) this.choose(resolved);
+    return resolved;
+  },
+  choose(resolution) {
+    if (!PAINT_RESOLUTIONS.includes(Number(resolution))) return this.read();
+    resolved = Number(resolution);
+    try { globalThis.window?.localStorage?.setItem(RESOLUTION, String(resolved)); } catch { /* kept for this session only */ }
+    return resolved;
+  },
+};
+
+/** The least one painting is waited for, in milliseconds. Past its wait the image model is told to stop. */
 export const PAINT_WAIT = 30 * 60 * 1000;
-const waitFor = budget => Math.max(PAINT_WAIT, budget * 2000);
+/**
+ * How long one painting is waited for: twice what this device is expected to take over it, and never less than
+ * PAINT_WAIT. Before the device has timed a painting, half an hour for each 1024 px square of it: two hours for a
+ * 2048 px surface, which is what the person asked for and may well take most of one.
+ */
+export const paintingWait = ({ width, height, seconds = null }) => Math.max(PAINT_WAIT, seconds > 0 ? seconds * 2000 : PAINT_WAIT * width * height / (1024 * 1024));
 
 /**
- * The size the image model on this device is asked for when a painting is to
- * be laid at `job`'s size and may take `budget` seconds, and how long that
- * should take (seconds, or null before the device has timed a painting).
+ * What the image model is asked for when `job` is painted at `resolution` (the one chosen on this device unless
+ * another is given): its size in pixels, and how long this device should take over it (seconds, or null before it
+ * has timed a painting). The time is told to the person; the size never depends on it.
  */
-export function paintingAsk(job, pace = paintPace, budget = PAINT_BUDGET) {
-  const [width, height] = paintingFit([job.width, job.height], pace.read(), budget);
+export function paintingAsk(job, resolution = paintResolution.read(), pace = paintPace) {
+  const [width, height] = paintingAt([job.width, job.height], resolution);
   return { width, height, seconds: paintingSeconds(width * height, pace.read()) };
 }
 
 /**
- * Asks the image model for one painting. It is asked at the size this device
- * paints in a few minutes (`paintingAsk`), never blindly at the size it is
- * laid at: on most machines the model is carried from disk at every step, and
- * a 2048 px painting takes the better part of an hour there. The viewer draws
- * what comes back up to the size it is laid at. `budget` is the time the
- * person gives one painting, in seconds. A painting still not done after
- * `wait` is stopped on the server too, and the error says so.
+ * One run of the turbo image pipeline for `job` ({ prompt, width, height, seed }),
+ * at the resolution the person chose (`paintingAsk`): that size is asked of
+ * whichever device paints, and nothing is drawn up to a larger one afterwards.
+ * Returns an image Blob. Throws with `code` 'unavailable' when the image model
+ * is not installed here, 'busy' while another image is being generated, and
+ * 'slow' when the painting was still not done after `wait` and was stopped.
+ * `signal`, once aborted, drops the request and tells the media service to
+ * give the image up at its next step, so the model is free for what is asked
+ * next and not held for minutes by a picture nobody is waiting for.
  */
-export async function requestPainting(job, { serverUrl, signal = null, http = axios, pace = paintPace, budget = PAINT_BUDGET, wait = waitFor(budget) }) {
+export async function requestPainting(job, { serverUrl, signal = null, http = axios, pace = paintPace, resolution = paintResolution.read(), wait = null }) {
   const giveUp = () => { void Promise.resolve(http.post(`${serverUrl}/image/cancel`, {}, { timeout: 5000, validateStatus: () => true })).catch(() => {}); };
   if (signal?.aborted) throw coded('cancelled', 'cancelled');
-  // Another device paints as large as it is asked: the pace kept here is this device's own.
-  const whole = { prompt: job.prompt, width: job.width, height: job.height, seed: job.seed, steps: 8, guidance_scale: 1.0, auto_download: false };
-  const routed = await routeFlaskRequest('/image/turbo', whole);
-  if (routed.handled) return pictured(routed.result);
+  const ask = paintingAsk(job, resolution, pace), { width, height } = ask, patience = wait ?? paintingWait(ask);
   // Eight steps at guidance 1 is the pipeline's own turbo preset. Never a download: a scene must not start one by itself.
-  const { width, height } = paintingAsk(job, pace, budget), payload = { ...whole, width, height };
+  const payload = { prompt: job.prompt, width, height, seed: job.seed, steps: 8, guidance_scale: 1.0, auto_download: false };
+  const routed = await routeFlaskRequest('/image/turbo', payload);
+  if (routed.handled) return pictured(routed.result);
   signal?.addEventListener?.('abort', giveUp, { once: true });
   try {
-    const response = await http.post(`${serverUrl}/image/turbo`, payload, { timeout: wait, validateStatus: () => true, ...(signal ? { signal } : {}) });
+    const response = await http.post(`${serverUrl}/image/turbo`, payload, { timeout: patience, validateStatus: () => true, ...(signal ? { signal } : {}) });
     if (response.status === 412 || response.status === 202 || response.data?.error === 'assets_missing') throw coded('The image model is not installed on this device', 'unavailable');
     if (response.status === 409) throw coded('Another image is being generated', 'busy');
     if (response.status >= 400) throw coded(String(response.data?.message ?? response.data?.error ?? `The image pipeline answered ${response.status}`), response.status === 503 ? 'memory' : 'failed');
@@ -164,7 +184,7 @@ export async function requestPainting(job, { serverUrl, signal = null, http = ax
     // Nobody is waiting for it any more: the model is told to stop, or it would paint on and keep every other image out.
     if (error?.code !== 'ECONNABORTED' && error?.code !== 'ETIMEDOUT') throw error;
     giveUp();
-    throw coded(`The image model on this device did not finish a ${width} by ${height} painting in ${Math.round(wait / 60000)} minutes, and was stopped`, 'slow');
+    throw coded(`The image model on this device did not finish a ${width} by ${height} painting in ${Math.round(patience / 60000)} minutes, and was stopped`, 'slow');
   } finally { signal?.removeEventListener?.('abort', giveUp); }
 }
 function pictured(data) {
@@ -190,20 +210,40 @@ async function pixelsOf(blob) {
   catch { return 0; }
 }
 
+// The resolution each painting was last made at in this session. A device that paints smaller than it is asked
+// (another machine painting for this one) is not asked for the same painting over and over.
+const madeAt = new Map();
+
+/**
+ * What the scene on show still wants of the image model at `resolution` (the one chosen on this device unless
+ * another is given): what wears no painting yet, and what wears one made for a lower resolution. This is what the
+ * viewer's edit mode offers to paint, since nothing is painted there until the person asks.
+ */
+export function awaitingPaint(viewer, resolution = paintResolution.read()) {
+  return (viewer?.pendingPaintings?.({ resolution }) ?? []).filter(job => !(madeAt.get(job.key) >= resolution));
+}
+
 /**
  * Paints everything the scene on show still wants, or only `jobs` when they
- * are given. `reuseOnly` lays on what this device already holds and asks the
- * image model for nothing (a saved scene being opened). `budget` is the time
- * the person gives one painting, in seconds: a painting kept from when less
- * was given, smaller than this device would be asked for now, is painted
- * again at that size, and laid as it is if the larger one does not come.
- * Returns { painted, reused, skipped, unavailable }.
+ * are given, at `resolution` (the one chosen on this device unless another is
+ * given). `reuseOnly` lays on what this device already holds and asks the
+ * image model for nothing: a saved scene being opened, a thing built in the
+ * viewer's edit mode. A painting kept smaller than the resolution asks for is
+ * painted again at that size, and laid as it is if the larger one does not
+ * come; one kept larger is laid at the resolution, so a scene never wears more
+ * pixels than were chosen. Returns { painted, reused, skipped, unavailable }.
  */
-export async function paintScene(viewer, { serverUrl, reuseOnly = false, jobs = viewer?.pendingPaintings?.() ?? [], onProgress = () => {}, cancelled = () => false, request = requestPainting, store = assetStore, accept = (job, blob) => job.kind !== 'surface' || isSurface(blob), budget = PAINT_BUDGET, pace = paintPace, measure = pixelsOf } = {}) {
+export async function paintScene(viewer, { serverUrl, reuseOnly = false, resolution = paintResolution.read(), jobs = reuseOnly ? viewer?.pendingPaintings?.() ?? [] : awaitingPaint(viewer, resolution), onProgress = () => {}, cancelled = () => false, request = requestPainting, store = assetStore, accept = (job, blob) => job.kind !== 'surface' || isSurface(blob), pace = paintPace, measure = pixelsOf } = {}) {
   if (!jobs.length) return { painted: [], reused: [], skipped: [], unavailable: null };
   const apply = async (key, blob) => {
-    const image = await createImageBitmap(blob);
-    try { viewer.applyPainting(key, image); } finally { image.close?.(); }
+    const job = jobs.find(item => item.key === key);
+    let image = await createImageBitmap(blob);
+    try {
+      const [width, height] = job ? paintingAt([job.width, job.height], resolution) : [image.width, image.height];
+      // Kept from when more was chosen: it is laid at what is chosen now, and stays whole on this device.
+      if (image.width > width || image.height > height) { const fitted = await createImageBitmap(image, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' }); image.close?.(); image = fitted; }
+      viewer.applyPainting(key, image);
+    } finally { image.close?.(); }
   };
   const smaller = new Map();
   // `jobs` is what the viewer says is wanted, already kept to a scene's share, or the one surface the person asked to have painted again.
@@ -211,14 +251,15 @@ export async function paintScene(viewer, { serverUrl, reuseOnly = false, jobs = 
     cached: async key => {
       const kept = await store.get(key), job = jobs.find(item => item.key === key);
       if (!kept || reuseOnly || !job) return kept;
-      const ask = paintingAsk(job, pace, budget), pixels = await measure(kept);
-      if (!(pixels > 0) || pixels >= ask.width * ask.height) return kept;
+      const ask = paintingAsk(job, resolution, pace), pixels = await measure(kept);
+      if (!(pixels > 0) || pixels >= ask.width * ask.height || madeAt.get(key) >= resolution) return kept;
       smaller.set(key, kept);
       return null;
     },
     store: (key, blob) => store.put(key, blob),
-    request: (job, { signal } = {}) => { if (reuseOnly) throw coded('Not painted while opening a saved scene', 'unavailable'); return request(job, { serverUrl, signal, budget, pace }); },
+    request: (job, { signal } = {}) => { if (reuseOnly) throw coded('Not painted: only what this device already holds is laid on', 'unavailable'); return request(job, { serverUrl, signal, resolution, pace }); },
   });
+  for (const key of outcome.painted) madeAt.set(key, resolution);
   // The larger painting did not come (skipped, too slow, the model gone): the one already kept is what the scene wears.
   for (const [key, kept] of smaller) {
     if (outcome.painted.includes(key)) continue;

@@ -8,12 +8,20 @@
         <button v-if="backgrounds" type="button" class="scene-editor__tool" data-scene-edit-background :disabled="busy" :aria-pressed="popup?.kind === 'background'" @click="openBackground">
           <span class="material-symbols-outlined" aria-hidden="true">landscape</span>{{ $t('levelEditor.editBackground') }}
         </button>
+        <button v-if="waiting > 0" type="button" class="scene-editor__tool" data-scene-edit-paint :disabled="busy" :title="$t('levelEditor.editPaintWaitingHint', { pixels: resolution })" @click="$emit('paint')">
+          <span class="material-symbols-outlined" aria-hidden="true">format_paint</span>{{ $tc('levelEditor.editPaintWaiting', waiting) }}
+        </button>
         <button type="button" class="scene-editor__tool scene-editor__tool--icon" data-scene-edit-undo :disabled="busy || !canUndo" :title="$t('levelEditor.editUndo')" :aria-label="$t('levelEditor.editUndo')" @click="$emit('undo')">
           <span class="material-symbols-outlined" aria-hidden="true">undo</span>
         </button>
       </template>
     </div>
-    <p v-if="active && !popup" class="scene-editor__hint" :class="{ 'is-error': !!error }" role="status">{{ error || message || $t(backgrounds ? 'levelEditor.editHint' : 'levelEditor.editHintObject') }}</p>
+    <!-- Work started from the bar (painting what waits) has no card to say how it goes, or to stop it from. -->
+    <div v-if="active && !popup && busy" class="scene-editor__hint scene-editor__hint--running" role="status" aria-live="polite" @pointerdown.stop @click.stop>
+      <span>{{ status || $t('levelEditor.busy') }}</span>
+      <button type="button" class="scene-editor__tool" data-scene-edit-stop @click="$emit('cancel')">{{ $t('levelEditor.editStop') }}</button>
+    </div>
+    <p v-else-if="active && !popup" class="scene-editor__hint" :class="{ 'is-error': !!error }" role="status">{{ error || message || $t(backgrounds ? 'levelEditor.editHint' : 'levelEditor.editHintObject') }}</p>
 
     <form v-if="active && popup" ref="card" class="scene-editor__popup" role="dialog" :aria-label="heading" :style="place" :data-scene-edit-kind="popup.kind"
       @submit.prevent="submit" @pointerdown.stop @click.stop @keydown.esc.stop.prevent="close(true)">
@@ -68,8 +76,12 @@ const props = defineProps({
   backgrounds: Boolean,
   /** Counts the times the scene was built again: what was selected in the old one is let go. */
   revision: Number,
+  /** How many surfaces and pictures of the scene wait for a painting. Nothing is painted in edit mode until the person asks: the bar offers it. */
+  waiting: { type: Number, default: 0 },
+  /** The resolution they would be painted at, in pixels. */
+  resolution: { type: Number, default: 0 },
 });
-const emit = defineEmits(['update:active', 'repaint', 'regenerate', 'background', 'undo', 'cancel']);
+const emit = defineEmits(['update:active', 'paint', 'repaint', 'regenerate', 'background', 'undo', 'cancel']);
 const { t } = useI18n();
 
 const host = ref(null), card = ref(null), field = ref(null), paint = ref(null), toggle = ref(null);
@@ -220,6 +232,9 @@ defineExpose({ open: (target, x = 8, y = 44) => open(target, x, y), close });
 .scene-editor .material-symbols-outlined { font-size: 18px; font-variation-settings: 'wght' 300; }
 .scene-editor__hint { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); margin: 0; padding: 6px 12px; border: 1px solid var(--bz-border); border-radius: 8px; background: var(--bz-panel); color: var(--bz-fg-mid); font-size: 12px; line-height: 1.4; text-align: center; }
 .scene-editor__hint.is-error { color: var(--bz-danger); }
+.scene-editor__hint--running { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 12px; text-align: left; pointer-events: auto; }
+.scene-editor__hint--running span { min-width: 0; overflow-wrap: anywhere; }
+.scene-editor__hint--running .scene-editor__tool { flex: none; min-height: 28px; padding: 4px 10px; border-color: var(--bz-border); font-size: 12px; }
 .scene-editor__popup { position: absolute; display: grid; gap: 10px; width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; padding: 14px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); box-shadow: 0 12px 32px rgb(0 0 0 / .28); pointer-events: auto; scrollbar-width: thin; }
 .scene-editor__head { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
 .scene-editor__eyebrow { display: block; font-size: 10px; color: var(--bz-fg-mid); text-transform: uppercase; letter-spacing: .08em; }

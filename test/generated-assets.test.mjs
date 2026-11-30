@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { PAINT_BUDGET, PAINT_LEAST, PAINT_LIMIT, PAINT_SIZE, PAINT_WORDING, colourSpread, deriveNormal, deriveRoughness, findPaintable, looksLikeScene, makeTileable, notePace, paintAll, paintingFit, paintingKey, paintingPrompt, paintingSeconds, paintingSeed, paintingSize, paintingSizes } from '../src/components/gen3d/generatedAssets.js';
+import { PAINT_LEAST, PAINT_LIMIT, PAINT_RESOLUTION, PAINT_RESOLUTIONS, PAINT_SIZE, PAINT_WORDING, chosenResolution, colourSpread, deriveNormal, deriveRoughness, findPaintable, looksLikeScene, makeTileable, notePace, paintAll, paintingAt, paintingKey, paintingPrompt, paintingSeconds, paintingSeed, paintingSize } from '../src/components/gen3d/generatedAssets.js';
 
 const matte = color => new THREE.MeshStandardMaterial({ color });
 const panel = (w, h, d, name, material = matte(0x6b4a2a)) => { const made = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); made.name = name; return made; };
@@ -26,7 +26,7 @@ test('the same words always name the same painting, so it is made once and found
   assert.ok(Number.isInteger(paintingSeed(key)) && paintingSeed(key) >= 0 && paintingSeed(key) < 2 ** 31);
 });
 
-test('every painting is at least full HD: a tile is seen from a pace away and a sign fills the view', () => {
+test('every painting is at least full HD at the top resolution: a tile is seen from a pace away and a sign fills the view', () => {
   assert.deepEqual(paintingSize('surface', 3), [PAINT_SIZE, PAINT_SIZE]);
   assert.ok(PAINT_SIZE >= 1920, 'a square surface is past full HD both ways');
   assert.deepEqual(paintingSize('picture', 2), [2176, 1088]);
@@ -253,28 +253,52 @@ test('a flag pole is given one flag: the panel that hangs, described as a flag a
   assert.match(found.find(item => item.node === named).description, /: Flag$/, 'a panel named for itself is taken as before');
 });
 
-test('a painting is asked at the size this device paints in minutes, not at the size it is laid at', () => {
-  // The image model is carried from disk at every step on most machines. A 2048 px surface, asked for blindly, was
-  // still being painted when the request gave up after ten minutes, and no scene on such a machine was ever painted.
+test('a painting is made at the resolution the person chose, whatever that costs on this device', () => {
+  // The setting used to be a time: how long one painting may take, with the device deciding the size from it. People
+  // think of a texture by its resolution and could not tell what a time would give them. They choose the resolution
+  // now; the time is what they are told it costs, and it decides nothing.
   const surface = paintingSize('surface'), picture = paintingSize('picture', 16 / 9);
-  assert.deepEqual(paintingSizes(surface), [[2048, 2048], [1536, 1536], [1024, 1024], [768, 768], [512, 512]]);
-  assert.deepEqual(paintingSizes(picture).at(-1), [912, 512], 'a picture keeps its shape down to the least size');
-  for (const [width, height] of [...paintingSizes(surface), ...paintingSizes(picture)]) assert.ok(width % 16 === 0 && height % 16 === 0 && Math.min(width, height) >= PAINT_LEAST, `${width}x${height}`);
-
-  // Nothing timed yet: the least size, which says how fast this device paints.
-  assert.equal(paintingSeconds(512 * 512, []), null);
-  assert.deepEqual(paintingFit(surface, []), [512, 512]);
-  // A slow device (512 px in under five minutes, the next size up well over) stays there.
-  const slow = notePace([], 512 * 512, 280);
-  assert.deepEqual([paintingFit(surface, slow), paintingFit(picture, slow)], [[512, 512], [912, 512]]);
-  assert.ok(paintingSeconds(768 * 768, slow) > PAINT_BUDGET);
-  // A quick one is asked for the whole of it from then on.
-  assert.deepEqual(paintingFit(surface, notePace([], 512 * 512, 8)), [2048, 2048]);
-  // One that turned out slower at a large size than its small paintings promised steps back down.
-  const learned = notePace(notePace([], 512 * 512, 30), 2048 * 2048, 420);
-  assert.deepEqual(paintingFit(surface, learned), [1024, 1024]);
+  assert.deepEqual(PAINT_RESOLUTIONS, [512, 1024, 2048]);
+  assert.deepEqual(PAINT_RESOLUTIONS.map(side => paintingAt(surface, side)), [[512, 512], [1024, 1024], [2048, 2048]], 'a surface is a square of the side chosen');
+  // A picture keeps its shape, is the same share of its full size, and is never less than the least the image model paints well.
+  assert.deepEqual(PAINT_RESOLUTIONS.map(side => paintingAt(picture, side)), [[912, 512], [976, 544], [1936, 1088]]);
+  for (const side of PAINT_RESOLUTIONS) for (const [width, height] of [paintingAt(surface, side), paintingAt(picture, side)]) {
+    assert.ok(width % 16 === 0 && height % 16 === 0 && Math.min(width, height) >= PAINT_LEAST, `${width}x${height}: the image pipeline takes multiples of 16`);
+    assert.ok(width <= 4096 && height <= 4096 && width >= 256 && height >= 256, `${width}x${height}: within what the image pipeline takes`);
+  }
+  // A slow device and a quick one are asked for the same pixels: the size no longer follows the clock.
+  const slow = notePace([], 512 * 512, 280), quick = notePace([], 512 * 512, 8);
+  assert.ok(paintingSeconds(2048 * 2048, slow) > 30 * 60 && paintingSeconds(2048 * 2048, quick) < 2 * 60);
+  assert.deepEqual(paintingAt(surface, 2048), [2048, 2048]);
+  // What a resolution costs is still known from what earlier paintings took, to be told beside the choice.
+  assert.equal(paintingSeconds(512 * 512, []), null, 'nothing is promised before a painting was timed');
+  assert.equal(paintingSeconds(512 * 512, slow), 280);
+  assert.equal(paintingSeconds(1024 * 1024, slow), 700, 'four times the pixels is not four times the wait: half of it is loading the model');
   // The latest time for a size replaces the earlier one, and nothing that is not a time is kept.
   assert.deepEqual(notePace(notePace(slow, 512 * 512, 200), 0, NaN), [{ pixels: 512 * 512, seconds: 200 }]);
+  // Nonsense for a resolution is the default one, not a painting of no size.
+  assert.deepEqual(paintingAt(surface, NaN), paintingAt(surface, PAINT_RESOLUTION));
+});
+
+test('a device that was given a painting time keeps painting at the size that time gave it', () => {
+  // Nobody should find their scenes painted larger (an hour each) or smaller (blurred) the day the setting changed its name.
+  const slow = notePace([], 512 * 512, 280), quick = notePace([], 512 * 512, 8);
+  // A Mac that carries the image model from disk: five minutes gave 512 px, a quarter of an hour 1024 px, an hour 2048 px.
+  assert.deepEqual(['300', '900', '3600'].map(time => chosenResolution({ time, pace: slow })), [512, 1024, 2048]);
+  // One with room for the model painted the whole surface in any of them.
+  assert.deepEqual(['300', '900', '3600'].map(time => chosenResolution({ time, pace: quick })), [2048, 2048, 2048]);
+  // No time was ever chosen: every device was given five minutes, and keeps what five minutes gave it.
+  assert.equal(chosenResolution({ pace: slow }), 512);
+  assert.equal(chosenResolution({ pace: quick }), 2048);
+  // One that turned out slower at a large size than its small paintings promised had stepped back down.
+  assert.equal(chosenResolution({ pace: notePace(notePace([], 512 * 512, 30), 2048 * 2048, 420) }), 1024);
+  // A time kept on a device that never painted gives what it was said to give; a device new to all of it starts in the middle.
+  assert.deepEqual(['300', '900', '3600', null, 'soon'].map(time => chosenResolution({ time })), [512, 1024, 2048, PAINT_RESOLUTION, PAINT_RESOLUTION]);
+  assert.equal(PAINT_RESOLUTION, 1024);
+  // Once a resolution is chosen it is the answer, whatever time is still kept beside it and however the device paints.
+  assert.equal(chosenResolution({ resolution: '2048', time: '300', pace: slow }), 2048);
+  assert.equal(chosenResolution({ resolution: 512, time: '3600', pace: quick }), 512);
+  assert.equal(chosenResolution({ resolution: '700', time: '900', pace: slow }), 1024, 'a size that is not offered is no choice');
 });
 
 test('a painting the device could not finish ends the painting of that scene', async () => {

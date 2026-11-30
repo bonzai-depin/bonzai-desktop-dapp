@@ -255,10 +255,10 @@
                 <button v-if="creationMode === 'game'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.sound }" :aria-pressed="production.sound" :title="$t('levelEditor.gameSoundHint')" @click="production.sound = !production.sound">{{ $t('levelEditor.gameSound') }}</button>
               </div>
             </div>
-            <div v-if="production.paint && paintsHere" class="bz-3d-control-group" data-paint-time>
-              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">timer</span><span>{{ $t('levelEditor.paintTime') }}</span></div>
-              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.paintTime')">
-                <button v-for="seconds in PAINT_BUDGETS" :key="seconds" type="button" class="bz-3d-option" :class="{ 'is-selected': paintBudget === seconds }" :aria-pressed="paintBudget === seconds" :title="$t('levelEditor.paintTimeHint')" @click="paintBudget = seconds">{{ paintTimeLabel(seconds) }}</button>
+            <div v-if="production.paint || sceneEditing" class="bz-3d-control-group" data-paint-size>
+              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">photo_size_select_large</span><span>{{ $t('levelEditor.paintSize') }}</span></div>
+              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.paintSize')">
+                <button v-for="side in PAINT_RESOLUTIONS" :key="side" type="button" class="bz-3d-option" :class="{ 'is-selected': paintResolution === side }" :aria-pressed="paintResolution === side" :title="paintSizeHint(side)" @click="paintResolution = side">{{ $t('levelEditor.paintPixels', { pixels: side }) }}</button>
               </div>
             </div>
             <div class="bz-3d-control-group">
@@ -398,8 +398,8 @@
               />
               <SceneEditor v-if="workspaceTab === 'generate' && canEditScene" v-model:active="sceneEditing" :viewer="threeViewer"
                 :busy="sceneEdit.busy" :status="sceneEdit.status" :error="sceneEdit.error" :message="sceneEdit.message" :revision="sceneEdit.revision"
-                :can-undo="sceneEditUndo.length > 0" :model-ready="sceneEditModelReady" :backgrounds="creationMode !== 'object'"
-                @repaint="repaintSceneSurface" @regenerate="regenerateScenePart" @background="regenerateSceneBackground" @undo="undoSceneEdit" @cancel="cancelSceneEdit" />
+                :can-undo="sceneEditUndo.length > 0" :model-ready="sceneEditModelReady" :backgrounds="creationMode !== 'object'" :waiting="paintWaiting" :resolution="paintResolution"
+                @paint="paintSceneWaiting" @repaint="repaintSceneSurface" @regenerate="regenerateScenePart" @background="regenerateSceneBackground" @undo="undoSceneEdit" @cancel="cancelSceneEdit" />
               <p v-if="workspaceTab === 'build' && projectStatus" class="build-status">{{ projectStatus }}</p>
             </div>
 
@@ -728,7 +728,7 @@ import ThreeViewer from "./ThreeViewer.vue";
 import { useI18n } from "../i18n/index.js";
 import LevelEditor from './gen3d/LevelEditor.vue';
 import SceneEditor from './gen3d/SceneEditor.vue';
-import { PAINT_BUDGET, PAINT_BUDGETS } from './gen3d/generatedAssets.js';
+import { PAINT_RESOLUTIONS, PAINT_SIZE } from './gen3d/generatedAssets.js';
 import { backgroundBrief, buildSceneEdit, levelFootprint, partBrief, repaintSeed, repaintSurface as repaintInSource, replaceBackground, replacePart } from './gen3d/sceneEdits.js';
 import { compileLevelPreview, setLevelPartEdit, sourceForBuilder, assetBuilder, findLevelPart } from './gen3d/levelEditing.js';
 import { recordedMintGeneration } from "../services/mintValidation.js";
@@ -801,7 +801,7 @@ import { taskJournal } from '../stores/taskJournal.js';
 import TaskHistoryRows from './TaskHistoryRows.vue';
 import { createGenerationTrace } from './gen3d/generationTrace.js';
 import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces, piecesTitled } from './gen3d/setPieces.js';
-import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel, paintingAsk } from '../services/sceneAssets.service.js';
+import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel, paintingAsk, awaitingPaint, paintResolution as keptPaintResolution } from '../services/sceneAssets.service.js';
 import { exportGame, publishGame, canPublish } from '../services/gameExport.service.js';
 import { formatGenerationTime } from '../shared/generationTiming.js';
 import { traceLog, contextSaid } from './gen3d/generationTrace.js';
@@ -1830,14 +1830,20 @@ export default {
     watch(() => production.detail, on => localStorage.setItem('bonzai-3d-detail-objects', on ? 'on' : 'off'));
     watch(() => production.paint, on => localStorage.setItem('bonzai-3d-paint-textures', on ? 'on' : 'off'));
     watch(() => production.sound, on => { localStorage.setItem('bonzai-3d-game-sound', on ? 'on' : 'off'); threeViewer.value?.setGameSound?.(on); });
-    // How long the image model on this device may take over one painting, in seconds. On most machines it carries its
-    // weights from disk at every step, so time is size: five minutes paints 512 px on a Mac with 32 GB, an hour far more.
-    const keptPaintTime = Number(localStorage.getItem('bonzai-3d-paint-time'));
-    const paintBudget = ref(PAINT_BUDGETS.includes(keptPaintTime) ? keptPaintTime : PAINT_BUDGET);
-    watch(paintBudget, seconds => localStorage.setItem('bonzai-3d-paint-time', String(seconds)));
-    const paintTimeLabel = seconds => (seconds >= 3600 ? t('levelEditor.paintHours', { hours: seconds / 3600 }) : t('levelEditor.paintMinutes', { minutes: seconds / 60 }));
+    // The resolution paintings are made at: the side of a square surface, in pixels. It is what the image model is asked
+    // for and what the scene wears. What a resolution costs is said beside it and decides nothing: on most machines the
+    // image model carries its weights from disk at every step, and 2048 px is the better part of an hour there.
+    const paintResolution = ref(keptPaintResolution.read());
     // Another device that paints for this one is not timed here.
     const paintsHere = computed(() => !remoteMediaEnabled('image'));
+    const paintSizeHint = side => {
+      const seconds = paintsHere.value ? paintingAsk({ width: PAINT_SIZE, height: PAINT_SIZE }, side).seconds : null;
+      return [t(`levelEditor.paintSizeHint_${side}`), seconds ? t('levelEditor.paintSizeAbout', { minutes: Math.max(1, Math.round(seconds / 60)) }) : ''].filter(Boolean).join(' ');
+    };
+    // How many surfaces and pictures of the scene on show wait for a painting, or wear one smaller than the resolution
+    // chosen. In edit mode nothing is painted until the person asks, and this is what the editor offers to paint.
+    const paintWaiting = ref(0);
+    const countPaintWaiting = () => { try { paintWaiting.value = awaitingPaint(threeViewer.value, paintResolution.value).length; } catch { paintWaiting.value = 0; } };
     const productionStage = ref('');
     const productionSkipped = ref(false);
     const productionNote = ref('');
@@ -3905,14 +3911,17 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
     };
 
     // How long the image model on this device is expected to take over one painting, in whole minutes; 0 before it has timed one.
-    const paintingMinutes = job => { const seconds = remoteMediaEnabled('image') ? null : paintingAsk(job, undefined, paintBudget.value).seconds; return seconds ? Math.max(1, Math.round(seconds / 60)) : 0; };
+    const paintingMinutes = job => { const seconds = remoteMediaEnabled('image') ? null : paintingAsk(job, paintResolution.value).seconds; return seconds ? Math.max(1, Math.round(seconds / 60)) : 0; };
 
     // Surfaces and pictures the scene asked to have painted are painted now, by the image model on this machine, and laid
     // over it where it stands. Without that model the scene keeps the scans it was built with.
-    const paintSceneTextures = async (viewer, { reuseOnly = false } = {}) => {
+    const paintSceneTextures = async (viewer, { reuseOnly = false, jobs = undefined } = {}) => {
       try {
-        const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, reuseOnly, budget: paintBudget.value, cancelled: () => productionSkipped.value,
+        // Skip is for a stage that takes minutes. Laying on what is held takes moments, and a Skip from earlier does not reach it.
+        const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, reuseOnly, resolution: paintResolution.value, ...(jobs ? { jobs } : {}), cancelled: () => !reuseOnly && productionSkipped.value,
           onProgress: ({ index, total, job }) => {
+            // Laying on what this device holds is not painting: nothing is said of it, and no stage begins.
+            if (reuseOnly) return;
             productionStage.value = 'paint';
             // One painting is minutes of work for the image model on most machines: how many, once this one has timed a first.
             const minutes = paintingMinutes(job);
@@ -3925,8 +3934,16 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       } catch (error) {
         console.warn('[3D] Painting stopped:', error?.message);
         return { painted: [], reused: [], skipped: [], unavailable: null };
-      }
+      } finally { countPaintWaiting(); }
     };
+    // Another resolution is what the scene on show wears from now on: what this device holds of its paintings is laid
+    // again at that size, at once. Nothing is asked of the image model; what it would have to paint larger waits.
+    watch(paintResolution, async side => {
+      keptPaintResolution.choose(side);
+      const viewer = threeViewer.value;
+      if (!viewer || isLoading.value) { countPaintWaiting(); return; }
+      await paintSceneTextures(viewer, { reuseOnly: true, jobs: viewer.pendingPaintings?.({ all: true }) ?? [] });
+    });
 
     // A game is given its own soundtrack by the music model on this machine. Until then, and without that model,
     // the music the engine composes for the game's mood keeps playing.
@@ -4085,6 +4102,8 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
     const sceneEditing = ref(false);
     const sceneEdit = reactive({ busy: false, status: '', error: '', message: '', revision: 0 });
     const sceneEditUndo = ref([]);
+    // What waits for paint is counted when edit mode opens and when an edit ends: the editor offers to paint it.
+    watch(() => [sceneEditing.value, sceneEdit.busy], ([editing, busy]) => { if (editing && !busy) countPaintWaiting(); });
     // The history entry the viewer shows, while it shows it.
     const shownItemId = ref('');
     let sceneEditCancelled = false, sceneEditTimer = null, shownHeld = null;
@@ -4179,11 +4198,13 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       return record;
     };
     const finishSceneEdit = async (before, userCode) => {
-      // What the new piece asked to have painted is painted as a generation's is; what was painted already is laid back on.
-      await paintSceneTextures(threeViewer.value, { reuseOnly: !production.paint });
+      // In edit mode a thing is built and shown at once, and the image model is not run for it: a painting is minutes
+      // of work, and the person may be about to change the thing again. What was painted already is laid back on;
+      // what is new stands in its own material until the person chooses Paint (`paintSceneWaiting`).
+      await paintSceneTextures(threeViewer.value, { reuseOnly: true });
       productionStage.value = '';
       sceneEditUndo.value = [...sceneEditUndo.value, before].slice(-20);
-      await keepSceneEdit(userCode, t('levelEditor.editSaved'));
+      await keepSceneEdit(userCode, t(paintWaiting.value ? 'levelEditor.editSavedUnpainted' : 'levelEditor.editSaved'));
     };
     const checkedScenePiece = source => {
       const verdict = validateSceneBody(source);
@@ -4232,6 +4253,23 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         compose: source => replaceBackground(before, { title: prompt.slice(0, 80), seed: `background:${Date.now()}`, code: source }) });
       await finishSceneEdit(before, made.code);
     } });
+    // Without the image model nothing is painted and nothing else is put in its place: the model joins what this view asks to download.
+    const paintNeedsModel = async () => { production.paint = true; await refreshPaintModel(); return worded(t('levelEditor.editPaintModel')); };
+    const paintModelHere = async () => {
+      if (remoteMediaEnabled('image')) return;
+      const status = await paintingModelStatus({ serverUrl: SERVER_URL });
+      if (status.known && !status.ready) throw await paintNeedsModel();
+    };
+    // Why nothing came of a painting the person asked for, in words they can act on.
+    const paintFailure = async outcome => {
+      const reason = outcome.skipped[0]?.reason || '';
+      if (outcome.unavailable) return paintNeedsModel();
+      if (sceneEditCancelled || reason === 'cancelled') return editStopped();
+      if (/view of a place/.test(reason)) return worded(t('levelEditor.editPaintRefused'));
+      if (/being generated/.test(reason)) return worded(t('levelEditor.editPaintBusy'));
+      if (/did not finish/.test(reason)) return worded(t('levelEditor.editPaintSlow'));
+      return new Error(reason || 'The image pipeline returned no image');
+    };
     // A surface is painted again by the image model on this device, from a seed it was never painted from. Only that
     // surface is asked for; the scene is not built again.
     const repaintSceneSurface = ({ target }) => {
@@ -4239,12 +4277,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       if (!surface) return;
       return runSceneEdit({ title: t('levelEditor.editTaskRepaint', { what: target.title || t('levelEditor.editKind_surface') }), stage: t('levelEditor.editPainting'), work: async () => {
         const viewer = threeViewer.value, before = lastGeneratedCode.value;
-        // Without the image model nothing is painted and nothing else is put in its place: the model joins what this view asks to download.
-        const needsModel = async () => { production.paint = true; await refreshPaintModel(); return worded(t('levelEditor.editPaintModel')); };
-        if (!remoteMediaEnabled('image')) {
-          const status = await paintingModelStatus({ serverUrl: SERVER_URL });
-          if (status.known && !status.ready) throw await needsModel();
-        }
+        await paintModelHere();
         sceneStage('Painting Textures', t('levelEditor.editPainting'));
         const entry = { kind: surface.kind, description: surface.description, match: surface.match, seed: Math.max(repaintSeed(before, surface) + 1, Math.floor(Date.now() / 1000)) };
         const made = viewer.repaintSurface(entry);
@@ -4252,22 +4285,29 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         const minutes = paintingMinutes(made.jobs[0]);
         if (minutes) sceneStage('Painting Textures', t('levelEditor.editPaintingAbout', { minutes }));
         let outcome;
-        try { outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs: made.jobs, budget: paintBudget.value, cancelled: () => sceneEditCancelled }); }
+        try { outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs: made.jobs, resolution: paintResolution.value, cancelled: () => sceneEditCancelled }); }
         catch (error) { made.undo(); throw error; }
-        if (!outcome.painted.length && !outcome.reused.length) {
-          made.undo();
-          const reason = outcome.skipped[0]?.reason || '';
-          if (outcome.unavailable) throw await needsModel();
-          if (sceneEditCancelled || reason === 'cancelled') throw editStopped();
-          if (/view of a place/.test(reason)) throw worded(t('levelEditor.editPaintRefused'));
-          if (/being generated/.test(reason)) throw worded(t('levelEditor.editPaintBusy'));
-          if (/did not finish/.test(reason)) throw worded(t('levelEditor.editPaintSlow'));
-          throw new Error(reason || 'The image pipeline returned no image');
-        }
+        if (!outcome.painted.length && !outcome.reused.length) { made.undo(); throw await paintFailure(outcome); }
         sceneEditUndo.value = [...sceneEditUndo.value, before].slice(-20);
         await keepSceneEdit(repaintInSource(before, entry), t('levelEditor.editSaved'));
       } });
     };
+    // The asking that edit mode waits for: everything in the scene on show that waits for a painting, or wears one
+    // smaller than the resolution chosen, is painted now, one after another, and the scene's picture is taken again.
+    const paintSceneWaiting = () => runSceneEdit({ title: t('levelEditor.editTaskPaint'), stage: t('levelEditor.editPaintingAll'), work: async () => {
+      const viewer = threeViewer.value;
+      await paintModelHere();
+      const jobs = awaitingPaint(viewer, paintResolution.value);
+      if (!jobs.length) return;
+      sceneStage('Painting Textures', t('levelEditor.editPaintingAll'));
+      const outcome = await paintScene(viewer, { serverUrl: SERVER_URL, jobs, resolution: paintResolution.value, cancelled: () => sceneEditCancelled,
+        onProgress: ({ index, total, job }) => {
+          const minutes = paintingMinutes(job);
+          sceneStage('Painting Textures', t(minutes ? 'levelEditor.editPaintingOfAbout' : 'levelEditor.editPaintingOf', { index: index + 1, total, minutes }));
+        } });
+      if (!outcome.painted.length && !outcome.reused.length) throw await paintFailure(outcome);
+      await keepSceneEdit(lastGeneratedCode.value, t('levelEditor.editPainted'));
+    } });
     const undoSceneEdit = () => {
       const previous = sceneEditUndo.value.at(-1);
       if (previous == null) return;
@@ -6073,7 +6113,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       pendingDelete,
       dismissDeleteToast,
       confirmDeleteObject,
-      production, productionStage, productionSkipped, productionNote, paintBudget, paintTimeLabel, paintsHere, PAINT_BUDGETS,
+      production, productionStage, productionSkipped, productionNote, paintResolution, paintSizeHint, paintsHere, PAINT_RESOLUTIONS, paintWaiting, paintSceneWaiting,
       webExport, confirmPublish, copyWebLink, rebuild,
       actionsFor,
       handleAction,

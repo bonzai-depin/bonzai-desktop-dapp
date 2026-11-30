@@ -5405,9 +5405,9 @@ export default {
     // What the person asked for, kept beside the scene it produced. A build reads it to honour a drawn style
     // (low-poly, voxel, toon) on every render of that scene: drafts, repairs, reopened history and exports.
     /** What stands in the level on show that could be built on its own, and the scans the level is made of. */
-    /** The paintings the scene on show still wants: [{ key, kind, description, prompt, width, height, seed }]. */
-    pendingPaintings() {
-      return this.scene?.getObjectByName('GeneratedObject') ? this._paintings?.pending() ?? [] : [];
+    /** The paintings the scene on show still wants: [{ key, kind, description, prompt, width, height, seed }]. `options` is `pending`'s in gen3d/paintedSurfaces.js. */
+    pendingPaintings(options) {
+      return this.scene?.getObjectByName('GeneratedObject') ? this._paintings?.pending(options) ?? [] : [];
     },
     /** Lays one painting (anything a canvas can draw) over every surface of the scene that asked for it. */
     applyPainting(key, image) {

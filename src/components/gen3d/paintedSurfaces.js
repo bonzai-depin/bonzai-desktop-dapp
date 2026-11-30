@@ -9,9 +9,12 @@
 // tile, reads a normal and a roughness map off it, and puts it on every
 // material that asked. A painting made once is kept for as long as the viewer
 // lives, so a scene built again (a review pass, a revision) is finished at once.
+// A painting is laid at the size it arrives at, which is the resolution the
+// person chose: it is never drawn up to the size it was named at, which would
+// cost sixteen times the memory of a 512 px painting and show nothing more.
 
 import * as THREE from 'three';
-import { PAINT_LIMIT, deriveNormal, deriveRoughness, findPaintable, makeTileable, paintingKey, paintingPrompt, paintingSeed, paintingSize } from './generatedAssets.js';
+import { PAINT_LIMIT, deriveNormal, deriveRoughness, findPaintable, makeTileable, paintingAt, paintingKey, paintingPrompt, paintingSeed, paintingSize } from './generatedAssets.js';
 import { maxAnisotropy } from './gpu.js';
 
 const MAP_SLOTS = ['map', 'emissiveMap', 'alphaMap'];
@@ -106,6 +109,12 @@ export function surfaceSaid(node, material, title = '') {
   const tone = TONELESS.has(known) ? '' : colourSaid(Number.isFinite(material.userData?.tone) ? material.userData.tone : scan ? NaN : material.color?.getHex?.());
   // A named material is the same wherever it is used; one nobody named is told by its colour.
   return { kind: 'surface', description: (tone ? `${what}, ${tone}` : what).slice(0, 300), match: name ? { name } : { name: '', color: toneOf(material) } };
+}
+
+// The size a painting is laid at: the image's own, and never more than the size it was named at.
+function laidSize(job, image) {
+  const width = Number(image.naturalWidth || image.videoWidth || image.width), height = Number(image.naturalHeight || image.videoHeight || image.height);
+  return width > 0 && height > 0 ? [Math.min(job.width, Math.round(width)), Math.min(job.height, Math.round(height))] : [job.width, job.height];
 }
 
 /**
@@ -217,22 +226,28 @@ export function createPaintings({ scanned } = {}) {
 
   /**
    * Lays one painting over everything under `root` that asked for it. `image`
-   * is anything a canvas can draw. Returns how many materials changed.
+   * is anything a canvas can draw, and is laid at its own size, up to the size
+   * the painting was named at. The same painting arriving at another size (the
+   * person chose another resolution) takes the place of the one laid before.
+   * Returns how many materials changed.
    */
   function apply(root, key, image, renderer = null) {
     const job = asked.get(key) ?? [...painted.values()].find(item => item.key === key);
     if (!job || !image) return 0;
-    if (!painted.has(key)) {
-      const anisotropy = Math.min(8, renderer ? maxAnisotropy(renderer) : 8), { width, height } = job;
+    const [width, height] = laidSize(job, image), before = painted.get(key);
+    if (!before || before.laid[0] !== width || before.laid[1] !== height) {
+      const anisotropy = Math.min(8, renderer ? maxAnisotropy(renderer) : 8), named = { key: job.key, kind: job.kind, description: job.description, width: job.width, height: job.height, laid: [width, height] };
       if (job.kind === 'surface') {
         const source = drawn(image, width, height).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height);
         const tile = makeTileable(source.data, width, height);
-        painted.set(key, { ...job, map: textureOf(fromPixels(tile, width, height), { colour: true, anisotropy }),
+        painted.set(key, { ...named, map: textureOf(fromPixels(tile, width, height), { colour: true, anisotropy }),
           normalMap: textureOf(fromPixels(deriveNormal(tile, width, height), width, height), { anisotropy }),
           roughnessMap: textureOf(fromPixels(deriveRoughness(tile, width, height), width, height), { anisotropy }) });
-      } else painted.set(key, { ...job, map: textureOf(drawn(image, width, height), { colour: true, repeat: false, anisotropy }) });
+      } else painted.set(key, { ...named, map: textureOf(drawn(image, width, height), { colour: true, repeat: false, anisotropy }) });
     }
     const set = painted.get(key), replaced = new Set();
+    // What was laid at another size is let go of once everything wears this one.
+    if (before && before !== set) for (const slot of ['map', 'normalMap', 'roughnessMap']) if (before[slot]) replaced.add(before[slot]);
     let changed = 0;
     root?.traverse(node => {
       for (const material of [].concat(node.material ?? [])) {
@@ -317,10 +332,22 @@ export function createPaintings({ scanned } = {}) {
     begin() { asked = new Map(); },
     /** What the scene asked for, as plain data to keep with it. */
     asked: () => [...asked.values()].map(({ key, kind, description }) => ({ key, kind, description })),
-    /** The paintings still wanted, ready for the image model: [{ key, kind, description, prompt, width, height, seed }]. */
-    pending: () => {
+    /**
+     * The paintings still wanted, ready for the image model: [{ key, kind, description, prompt, width, height, seed }].
+     * `width` and `height` are the size a painting is named at; what it is painted at is the resolution's doing. With
+     * `resolution`, a painting laid with fewer pixels than that resolution gives it is wanted again; with `all`, every
+     * painting the scene asked for is listed, laid or not, for them to be laid again at another resolution.
+     */
+    pending: ({ resolution = null, all = false } = {}) => {
+      const wanted = job => {
+        const laid = painted.get(job.key)?.laid;
+        if (!laid || all) return true;
+        if (!resolution) return false;
+        const [width, height] = paintingAt([job.width, job.height], resolution);
+        return laid[0] * laid[1] < width * height;
+      };
       // What the person asked for by hand is not counted against what a scene may ask for by itself.
-      const waiting = [...asked.values()].filter(job => !painted.has(job.key));
+      const waiting = [...asked.values()].filter(wanted);
       return [...waiting.filter(job => job.chosen), ...waiting.filter(job => !job.chosen).slice(0, PAINT_LIMIT)].map(job => ({ ...job, prompt: paintingPrompt(job), seed: paintingSeed(job.key) }));
     },
     has: key => painted.has(key),

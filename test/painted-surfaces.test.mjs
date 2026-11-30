@@ -61,3 +61,51 @@ test('a scene never asks for more than its share, and nothing without a photogra
   const fresh = createPaintings(); fresh.begin();
   assert.equal(fresh.surfaces(bare), 0);
 });
+
+// The page's canvas, as far as laying a painting needs it: a size, and pixels of that size. Nothing is drawn.
+function withCanvas(run) {
+  const real = { document: globalThis.document, ImageData: globalThis.ImageData };
+  const pen = canvas => ({ drawImage() {}, putImageData() {}, fillRect() {}, getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4).fill(128), width, height }), set fillStyle(value) { canvas.filled = value; } });
+  globalThis.document = { createElement: () => { const canvas = { width: 0, height: 0 }; canvas.getContext = () => pen(canvas); return canvas; } };
+  globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
+  try { return run(); } finally { globalThis.document = real.document; globalThis.ImageData = real.ImageData; }
+}
+
+test('a scene wears a painting at the resolution it was painted at, and one painted smaller than is now chosen waits to be painted again', () => withCanvas(() => {
+  // A 512 px painting used to be drawn up to 2048 px before it was laid: sixteen times the memory on the graphics
+  // card, three maps a surface, for a picture no sharper. And a resolution chosen later changed nothing already laid.
+  const paintings = createPaintings(), { root, grass } = village();
+  paintings.begin();
+  paintings.surfaces(root, { limit: 1 });
+  const [job] = paintings.pending();
+  assert.deepEqual([job.width, job.height], [PAINT_SIZE, PAINT_SIZE], 'named at its full size, whatever it is painted at');
+  assert.ok(paintings.apply(root, job.key, { width: 512, height: 512 }) > 0);
+  const first = { map: grass.map, normalMap: grass.normalMap, roughnessMap: grass.roughnessMap };
+  for (const texture of Object.values(first)) assert.deepEqual([texture.image.width, texture.image.height], [512, 512], 'laid as it came, not drawn up');
+
+  // Nothing waits at the resolution it was painted at, or at none; at a higher one it does, and everything can be listed.
+  assert.deepEqual(paintings.pending(), []);
+  assert.deepEqual(paintings.pending({ resolution: 512 }), []);
+  assert.deepEqual(paintings.pending({ resolution: 1024 }).map(item => item.key), [job.key]);
+  assert.deepEqual(paintings.pending({ all: true }).map(item => item.key), [job.key]);
+
+  // The larger painting arrives: it takes the place of the smaller on everything that wore it, and the smaller is let go.
+  const freed = []; for (const [slot, texture] of Object.entries(first)) texture.addEventListener('dispose', () => freed.push(slot));
+  assert.ok(paintings.apply(root, job.key, { width: 1024, height: 1024 }) > 0);
+  assert.deepEqual([grass.map.image.width, grass.normalMap.image.width, grass.roughnessMap.image.width], [1024, 1024, 1024]);
+  assert.deepEqual(freed.sort(), ['map', 'normalMap', 'roughnessMap']);
+  assert.deepEqual(paintings.pending({ resolution: 1024 }), []);
+  // The same painting at the same size again changes no texture: a scene opened twice is not uploaded twice.
+  const held = grass.map;
+  paintings.apply(root, job.key, { width: 1024, height: 1024 });
+  assert.equal(grass.map, held);
+  // More pixels than it was named at are never laid, and a painting that says no size is laid at its named one.
+  paintings.apply(root, job.key, { width: 4096, height: 4096 });
+  assert.equal(grass.map.image.width, PAINT_SIZE);
+  // A scene built again in the same viewer wears what is laid at once, at the size it was laid.
+  const again = village();
+  paintings.begin();
+  paintings.surfaces(again.root, { limit: 1 });
+  assert.equal(again.grass.map, grass.map);
+  assert.deepEqual(paintings.pending({ resolution: 2048 }), []);
+}));

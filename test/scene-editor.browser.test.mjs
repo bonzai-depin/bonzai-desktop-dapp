@@ -223,9 +223,12 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     assert.deepEqual(asked, [['part', true, true]]);
     assert.deepEqual(now.tasks, []);
     assert.equal(await card(page), null, 'the card is let go of when the edit is done');
-    // With painting switched on, what the scene wanted painted was painted as a generation paints it: each surface once.
+    // Building a thing in edit mode paints nothing, with painting switched on as it is here: the image model is not run
+    // until the person asks, and the bar says how much waits for it.
     const laid = page.painted.length;
-    assert.equal(new Set(page.painted.map(job => job.prompt)).size, laid);
+    assert.equal(laid, 0, 'the edit ran the image model');
+    assert.match(now.message, /not painted yet/);
+    assert.match(await page.locator('[data-scene-edit-paint]').textContent(), /Paint \d+ surfaces?$/);
 
     // ── A surface: painted again from a new seed, and only that surface. ──
     await look(page);
@@ -243,8 +246,8 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     assert.equal(repaint.length, 1);
     assert.ok(picture.prompt.toLowerCase().includes(repaint[0].description.toLowerCase().split(',')[0]), `the picture asked for is of that surface: ${picture.prompt} / ${repaint[0].description}`);
     assert.deepEqual([picture.auto_download, repaint[0].kind, repaint[0].seed > 0], [false, 'surface', true]);
-    // Asked at a size this device can paint: a repaint asked blindly at 2048 px ran past ten minutes and failed with a timeout.
-    assert.deepEqual([picture.width, picture.height], [512, 512]);
+    // Asked at the texture resolution chosen on this device: 1024 px where nobody chose another.
+    assert.deepEqual([picture.width, picture.height], [1024, 1024]);
     assert.ok(now.wanted.some(([kind, description]) => kind === 'surface' && description === repaint[0].description), 'the scene on show wants that painting, so an export carries it');
     assert.deepEqual([now.records.length, now.records[0].pieces, now.records[0].hut, now.detail?.shaft, now.undo], [1, 1, true, true, 2], 'the tower is still there and both edits can be undone');
     const firstSeed = repaint[0].seed, firstKey = now.wanted.find(([, description]) => description === repaint[0].description)[2];
@@ -532,15 +535,18 @@ test('the same clicks pick and edit on the GLSL renderer', { skip: !url, timeout
   } finally { await browser.close(); }
 });
 
-test('the time given to one painting decides its size on this device, and the choice is kept', { skip: !url, timeout: 600000 }, async () => {
+test('the texture resolution chosen is the size a painting is asked at, and the choice is kept', { skip: !url, timeout: 600000 }, async () => {
+  // The setting was a time, from which the device worked out a size. A person thinks of a texture by its resolution:
+  // that is what they choose now, and what it costs on this device is told beside each choice.
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   try {
     const page = await open(browser);
     // A device that carries the image model from disk at every step: 512 px in 280 s, 1024 px in 700 s, 2048 px in forty minutes.
     page.pace = pixels => 140 + 140 * pixels / (512 * 512);
     await mount(page, { code: YARD });
-    const choice = () => page.locator('[data-paint-time] .bz-3d-option').evaluateAll(buttons => buttons.map(button => [button.textContent.trim(), button.getAttribute('aria-pressed')]));
-    assert.deepEqual(await choice(), [['5 min', 'true'], ['15 min', 'false'], ['1 h', 'false']]);
+    const choice = () => page.locator('[data-paint-size] .bz-3d-option').evaluateAll(buttons => buttons.map(button => [button.textContent.trim(), button.getAttribute('aria-pressed')]));
+    assert.deepEqual(await choice(), [['512 px', 'false'], ['1024 px', 'true'], ['2048 px', 'false']]);
+    assert.equal(await page.locator('[data-paint-time]').count(), 0, 'no time is asked for any more');
     await page.locator('[data-scene-edit-toggle]').click();
     await page.waitForSelector('.scene-editor__hint');
     // The lawn is painted again, and the size the image model was asked for is what comes back.
@@ -555,24 +561,77 @@ test('the time given to one painting decides its size on this device, and the ch
       await page.keyboard.press('Escape');
       return [page.painted.at(-1).width, page.painted.at(-1).height];
     };
-    // Nothing timed yet: the least size. It took nearly five minutes, so five minutes buys no more than that.
-    assert.deepEqual(await repainted(), [512, 512]);
-    assert.deepEqual(await repainted(), [512, 512]);
-    // A quarter of an hour buys 1024 px, and no more once that has been timed; an hour buys the whole surface.
-    await page.locator('[data-paint-time] .bz-3d-option').nth(1).click();
+    // Nothing timed yet, then twelve minutes for one painting: the size is the one chosen both times. It no longer follows the clock.
     assert.deepEqual(await repainted(), [1024, 1024]);
     assert.deepEqual(await repainted(), [1024, 1024]);
-    await page.locator('[data-paint-time] .bz-3d-option').nth(2).click();
+    // What each resolution costs here is told once the device has timed a painting.
+    const costs = await page.locator('[data-paint-size] .bz-3d-option').evaluateAll(buttons => buttons.map(button => Number(button.title.match(/About (\d+) min/)?.[1])));
+    assert.ok(costs[0] < costs[1] && costs[1] < costs[2] && costs[1] === 12, `minutes a painting: ${costs}`);
+    await page.locator('[data-paint-size] .bz-3d-option').nth(0).click();
+    assert.deepEqual(await repainted(), [512, 512]);
+    await page.locator('[data-paint-size] .bz-3d-option').nth(2).click();
     assert.deepEqual(await repainted(), [2048, 2048]);
     // The choice is this device's, kept for the next session.
-    assert.equal(await page.evaluate(() => localStorage.getItem('bonzai-3d-paint-time')), '3600');
+    assert.equal(await page.evaluate(() => localStorage.getItem('bonzai-3d-paint-size')), '2048');
     await page.locator('[data-scene-edit-toggle]').click();
     await page.evaluate(() => window.app.unmount());
     await mount(page, { code: YARD });
     assert.deepEqual((await choice()).map(([, pressed]) => pressed), ['false', 'false', 'true']);
-    // With nothing painted there is no time to give.
+    // With nothing painted, and no edit mode to paint in by hand, there is no resolution to choose.
     await page.getByRole('button', { name: 'Paint textures', exact: true }).click();
-    assert.equal(await page.locator('[data-paint-time]').count(), 0);
+    assert.equal(await page.locator('[data-paint-size]').count(), 0);
+    assert.deepEqual(page.problems, []);
+  } finally { await browser.close(); }
+});
+
+test('in edit mode a thing is built without a painting being made, and what waits is painted when the person asks', { skip: !url, timeout: 600000 }, async () => {
+  // A painting is minutes of work for the image model. Every thing built in edit mode used to start one, while the
+  // person was still trying things out. Nothing is painted there now until they choose Paint, which says how much waits.
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  try {
+    const page = await open(browser);
+    await mount(page, { code: YARD });
+    await page.locator('[data-scene-edit-toggle]').click();
+    await page.waitForSelector('.scene-editor__hint');
+    await look(page);
+    const hut = await pointOf(page, 'hut');
+    await page.mouse.click(hut.x, hut.y);
+    await page.waitForSelector('.scene-editor__popup');
+    await page.locator('[data-scene-edit-option="watchtower"]').click();
+    await page.evaluate(tower => { window.answers.part = tower; }, TOWER);
+    // Nothing the person sees while the thing is built speaks of painting.
+    await page.evaluate(() => { window.said = new Set(); window.saying = setInterval(() => { window.said.add(window.vm.sceneEdit.status); window.said.add(window.vm.productionStage); }, 30); });
+    await page.locator('[data-scene-edit-regenerate]').click();
+    await settled(page);
+    const state = () => page.evaluate(() => ({ error: window.vm.sceneEdit.error, message: window.vm.sceneEdit.message, waiting: window.vm.paintWaiting, button: document.querySelector('[data-scene-edit-paint]')?.textContent.replace('format_paint', '').trim() ?? null,
+      tower: !!window.vm.threeViewer.scene.getObjectByName('GeneratedObject').getObjectByName('tower_shaft'), records: window.saved.unifiedObjectInferences.length, undo: window.vm.sceneEditUndo.length }));
+    let now = await state();
+    const said = await page.evaluate(() => { clearInterval(window.saying); return [...window.said].filter(text => /paint/i.test(String(text))); });
+    assert.deepEqual([now.error, now.tower, page.painted.length, said], ['', true, 0, []], 'the tower stands, and the image model was not run for it');
+    assert.match(now.message, /Saved\. What is new is not painted yet/);
+    assert.ok(now.waiting >= 1, 'the scene has surfaces that wait for a painting');
+    assert.equal(now.button, `Paint ${now.waiting} surface${now.waiting === 1 ? '' : 's'}`, 'the bar says how many');
+    assert.match(await page.locator('[data-scene-edit-paint]').getAttribute('title'), /at 1024 px/);
+
+    // The person asks: each is painted once, at the resolution chosen, and the entry in the history takes its new picture.
+    const waiting = now.waiting;
+    await page.locator('[data-scene-edit-paint]').click();
+    await settled(page);
+    now = await state();
+    assert.deepEqual([now.error, now.waiting, now.button, now.records, now.undo], ['', 0, null, 1, 1]);
+    assert.match(now.message, /Painted/);
+    assert.deepEqual(page.painted.map(job => [job.width, job.height, job.auto_download]), Array.from({ length: waiting }, () => [1024, 1024, false]));
+    assert.equal(new Set(page.painted.map(job => job.prompt)).size, waiting, 'each surface once');
+
+    // A higher resolution: what was painted for less waits again. Choosing it paints nothing by itself.
+    await page.locator('[data-paint-size] .bz-3d-option').nth(2).click();
+    await page.waitForFunction(count => window.vm.paintWaiting === count, waiting);
+    assert.equal(page.painted.length, waiting, 'choosing a resolution ran the image model');
+    assert.match(await page.locator('[data-scene-edit-paint]').getAttribute('title'), /at 2048 px/);
+    // Undo builds the scene from before the edit, and paints nothing either.
+    await page.locator('[data-scene-edit-undo]').click();
+    await settled(page);
+    assert.equal(page.painted.length, waiting);
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }
 });
