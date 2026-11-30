@@ -630,7 +630,7 @@ node renderer does differently, and a twin has to allow for:
 already has for its composer's passes, so one set of setters moves both
 renderers: the lens under water, occlusion (GTAO, its normals read from depth),
 light in the air (the march of `volumetric.js`, at half size, with the same
-ordered dither), bloom, depth of field, drops on the lens, the underwater look,
+ordered dither), bloom, depth of field, the underwater look,
 colour fringe, lens flare, grade, grain, tone mapping and SMAA. Steps that are
 off are left out of the graph. The stock node effects are stronger than the
 GLSL ones at the same settings; two measured constants bring them to the same
@@ -753,6 +753,14 @@ distance haze, taken from `root.userData.atmosphere`:
   shadow map whether the sun reaches it, so trunks, crowns and walls cut shafts.
   Up to four lamps nearest the camera add a halo at no extra steps. An airless
   mood (`alien`) sets it to 0 (`gen3d/volumetric.js`).
+- The weather says how much of that haze hangs in the air today (`WEATHER_AIR`):
+  a sunny day keeps 40 % of the mood's distance haze and 28 % of the light
+  caught in the air, cloud 80 % and 65 %, rain and snow a little more than the
+  mood's own, fog four times. `clear` is how far the sun stands out from the
+  sky light: shade is deep on a clear day and flat under cloud. A mood's `haze`
+  is therefore its haziest day, not every day; before this a sunny afternoon
+  looked like one seen through mist. Weather nobody named keeps the mood's own
+  air, and a room keeps its air whatever the weather.
 - A level is lit by its own surroundings. Three frames after it loads, the viewer
   captures the lit level twice from where the player starts and uses the result as
   the environment, so shade takes the colour of the ground, walls and lamps around
@@ -945,10 +953,23 @@ the bend, and that it is still there after a walk, and
 `test/instant-game.browser.test.mjs`, which plays the first seconds of a game
 and fails on a stalled frame or a lamp whose shadow changes.
 
-### Rain on surfaces and on the lens
+### Rain: what falls and what it wets
 
-Rain used to darken nothing. `gen3d/wetness.js` wets what the rain reaches, by
-shape and by shelter, in every scene that takes the measured shade.
+**What falls** (`src/engine/weather/RainLines.js`; under nodes `rainNodes` and
+`splashNodes` in `gen3d/viewerNodes.js`). Rain and snow are one field of
+instanced quads that repeats round the camera. A drop stops where it lands:
+`rain.land(heightAt, floor)` gives each one the height of the highest thing
+under it, from the same survey from above that the puddles use (`topAt`), so
+nothing falls through a roof, into a room or under the ground. A streak is the
+blur of one falling drop: soft across, thinning to nothing at both ends, no two
+alike in weight, length and speed, and lit by the place, so rain at night is
+not white. It is never drawn thinner than a pixel and a half; thinner than that
+it flickers from frame to frame, so it is drawn at that width and fainter.
+Where a drop lands it throws a small crown and leaves a ring on that surface
+(`RainSplashes`). Test: `test/rain.test.mjs`.
+
+**What it wets.** `gen3d/wetness.js` wets what the rain reaches, by shape and
+by shelter, in every scene that takes the measured shade.
 
 - **Shelter** is the shade's own 3D texture read straight up: under a canopy
   or indoors nothing gets wet. No texture is added, so a wet level casts as
@@ -964,10 +985,15 @@ shape and by shelter, in every scene that takes the measured shade.
   carry rain rings while it rains.
 - **Time.** A film rises in about five seconds and dries in seventy; puddles
   fill in about sixteen and outlast the film.
-- **The lens** (`lensRain`): drops are on it in the open, more when the camera
-  moves through the rain or looks up into it, none under a roof, where what
-  was there takes several seconds to run off. A scene that sets its own
-  droplets (`setScreenDroplets`) keeps them.
+- **Nothing is drawn on the lens.** Drops and impact rings on the screen were
+  removed on 30 November 2026: they read as an overlay, not as weather.
+  `setScreenDroplets` is kept as a name that does nothing, so stored scenes
+  that call it still build.
+- A wet colour is never the power of a channel under nothing. A tint laid on by
+  vertex can leave a channel a hair below zero, and its power is not a number;
+  one such pixel in the picture a level is lit by is spread over all of it when
+  that picture is blurred, and every surface went black the first time it
+  rained (`wetBase`, in both shaders).
 
 A surface stays dry with `material.userData.wet = false`. Tests:
 `test/wetness.test.mjs`, and `test/wetness.browser.test.mjs` for a street on
@@ -1020,6 +1046,31 @@ As the hour goes (`ROOMS_LIT`: none by day, most at night) rooms light up one
 at a time over about a quarter of a minute; a window asked for with `lit` is
 always on, in its colour. One glass serves every window of a scene and no
 texture is read. Tests: `test/rooms.test.mjs`, `test/rooms.browser.test.mjs`.
+
+### Homes and interiors
+
+`H.home({kind, width, depth, seed})` (`gen3d/furnishing.js`,
+`gen3d/furniture.js`) builds a one-storey building someone can walk into:
+walls with real door and window openings, a floor 0.15 m above the ground, a
+roof and chimney, and rooms chosen from its kind and size (house, cottage,
+shop, tavern, office, workshop, smithy). Each room is furnished by rule as one
+household's choice: furniture grouped by use, backed to walls where it
+belongs, clear of every doorway, with a walkable path between doors, a lamp,
+and small things left out. The same seed gives the same home.
+`H.furnishedRoom` furnishes a room the scene built itself, and
+`H.furniture(kind)` returns one piece at human scale.
+
+Scenes that draw houses as named boxes or furniture as blocks are upgraded in
+place by `upgradeHomes` (levels and games) and `upgradeFurniture` (every
+kind), which retire the sketch and keep its footprint, facing and colour. In a
+game, `H.home.solid(GAME, house)` registers walls, furniture and floor so the
+doorways stay open. A home is merged per material and uses standard materials
+only, so it renders on both backends.
+
+Limits: one storey; a hut under about 14 m² gets a stool and no table; at most
+six sketched houses are rebuilt in a scene; chairs at tables are not solid in a
+game; a game that had already called `GAME.solid` on a sketched house is not
+registered again. Test: `test/furnishing.test.mjs`.
 
 ### What is too small to see
 
@@ -1235,6 +1286,16 @@ mirrored more at a shallow angle, which is what gives a low sun its glitter path
 With the camera below the surface the whole view is hazed, lit from above and
 crossed by sun shafts.
 
+Ripples and foam are drawn from gradient noise with its slope worked out
+alongside (`waterNoise`). Each corner of its grid gives a tilt, not a height,
+so hills and hollows lie across the grid and no square shows on a pond seen
+close; the value noise it replaces drew the surface as small muddy tiles.
+Nothing in it is a sine of position, so it is the same on every graphics card
+and does not band far from the middle of a scene. Foam is a raft of bubbles
+(`waterLace`): white along the walls between them, a net as it thins, and, once
+a bubble is smaller than a pixel, the white it adds up to, so foam far off is a
+pale band and not a crawl of sparks.
+
 Everything is measured in the model's own metres: an object that the viewer rescales
 keeps its waves, depth colour and foam in proportion. Water casts no shadow, is lit
 by the scene's lights with the shadows already drawn that frame, is found by its
@@ -1308,7 +1369,20 @@ What counts as a sea, and what is done to it (`openSeas`, `settlePonds` in
 - A sheet laid on the ground like a rug (most of nine probes under it hit something
   within a few centimetres) is a pond: `supposeBed(water, {basin})` takes it to be
   dug, deep in the middle and shallow at the banks of a disc or a rectangle, and
-  calms its waves. Water with real depth under it is left alone.
+  calms its waves. Water with real depth under it is left alone. The sheet is
+  given a polygon offset, so it does not flicker against the lawn it lies on.
+- A swell breaks on land and nowhere else. Water wide and rough enough for surf
+  (`surfDepth`: 30 m across with `waves` of 0.3 or more, or `surf` given; never
+  a river) keeps a map of its bed seen from above, 256 cells a side
+  (`BED_CELLS`): how deep it is and how steeply it shelves. `soundSeas(root)`
+  fills the map once the land has its shape (`soundWater`), from the scene's
+  ground and rock and anything else at least 10 m across; a boat, a jetty or a
+  buoy is not a shore. Lines of foam follow the shore in where the bed shoals.
+  Open water, water over a level bed and a wave that meets a wall do not
+  break, and a crest out at sea only glows. A bed that was supposed (the shelf
+  or the basin above) counts where nothing real lies nearer the surface, so a
+  lake laid on a lawn is not one shoal of foam. Call `soundSeas` again when the
+  land changes.
 - In Orbit the camera is kept above an open sea (its level plus its swell plus
   0.4 m). Explore walks on the ground and wades no deeper than a metre; games
   move freely and can go under.
@@ -1436,7 +1510,16 @@ Water that is not one level sheet:
   breaking into white strands that quicken on the way down, frayed at its sides
   and all spray at its foot. Level water under its foot is white along the whole
   line it lands on (`churnWater`, `uWaterChurnLine`), further out the further it
-  fell; a thin thread from a height does not whiten a lake.
+  fell; a thin thread from a height does not whiten a lake. A fall drawn as one
+  flat upright sheet is given the depth falling water has (`fallSheet`): three
+  sheets (`FALL_LAYERS`), one against the rock and the others thrown clear of
+  it, cut finely enough to curve outwards as they fall. Which way is clear, and
+  how fast the water leaves the lip, is told once the scene round it is known
+  (`faceFall`): towards the water it lands in, or away from what stands behind
+  it. Thin water lets the shade behind it through, whole water is glass and
+  broken water matt, and the fall ends in the spray it raises (`fallMist`:
+  soft lit clouds that rise from the foot and drift out) and not in a line. A
+  curved curtain or a chute down a slope is kept as drawn.
 
 Light gathered on the bed plays only over what faces up, so a quay wall or a cliff
 under water is not striped down its length.
@@ -1555,6 +1638,17 @@ in place as land:
   fences, crates, lamps) ride the land instead: each is moved with the ground
   under it, whole group and all, and stands on a level pad. Instanced grass, trees
   and stones are moved instance by instance.
+- Land never comes up through what stands on it. A pad is level out to the
+  corners of the thing it carries (half its diagonal plus 10 cm, and never less
+  than a cell and a half of the land's own mesh), or turf showed through the
+  edge of a blanket and the floor of a shed. Under a roof the land is a floor
+  whether or not a floor was drawn: any part of a building within 14 m above
+  its foot (`SHELTERS`: a roof, a floor above, an awning) keeps the ground
+  under it level, so nothing grows up inside a house whose walls stand on the
+  grass. A walled garden with no roof keeps its relief.
+- How finely the land is cut follows the performance setting (`coarse`, see
+  "Geometry by performance setting"): the same land in fewer or more
+  triangles.
 - The side of a slab is a bank of the same turf when it is low and a rock face
   when it is high (`CLIFF_FROM`, 3.5 m; rock ground from 0.8 m). A face is a
   child mesh `<name>_cliff` in photographed stone with beds, joints, ledges,
@@ -1685,6 +1779,29 @@ flowers, 2,400 ferns, 1,500 reeds, 4,800 leaves, 1,400 twigs, 420 mushrooms and
 sway in the wind (GLSL and TSL, `cardMaterial`); twigs, mushrooms and shells are
 small solid geometry with standard materials.
 
+**Growth keeps to the land** (`keepGrowthOnLand` in `gen3d/groundCover.js`,
+every level and game, and each backdrop). A model scatters trees and bushes by
+chance, and some land in the lake, on the road or through a roof. After the
+land is shaped, every plant the scene made is judged where it is rooted:
+
+- in water it goes: a pond, lake or river inside the sheet's own outline (a
+  river laid at an angle is as wide as it was drawn, not as its box), a sea
+  where the ground is under the surface. An island keeps what stands above
+  the sea;
+- through a roof it goes: a top-down survey of what is built finds anything
+  solid between 1.5 m over the root and the top of the plant;
+- on something built it goes: a road, a bridge, a pier, a car, by the name of
+  what lies under it.
+
+Instanced copies are collapsed in place, so indices stay what scene edits
+recorded; a hand-built plant is hidden whole (`userData.offLand`). The trunks
+and crowns of one stand share a verdict. Plants that live in water stay in it,
+however they were named: water lilies, lotus, reeds, rushes, kelp, seaweed,
+algae, duckweed, mangroves, and anything called aquatic, floating, marsh or
+pond (`AQUATIC`, `AQUATIC_PART`, `OF_WATER`). So does what was put somewhere on
+purpose: a potted tree, a planter, a bonsai (`NOT_GROWN`). The engine's own
+cover already kept off water and built things and now also stays off a sea bed.
+
 **Dust** (`raiseDust`, object `air_motes`). Where a walked scene has natural
 ground and its atmosphere is not an interior, 420 motes (160 at low quality)
 drift in a 26 m box that stays round the camera, only over the ground and a
@@ -1693,40 +1810,58 @@ little above it: `pollen` over grass and forest, `dust` over earth and sand,
 by an update callback without allocating, and drawn on both renderers (WebGPU
 through `gen3d/pointSprites.js`).
 
-**Wildlife** (`gen3d/wildlife.js`, group `wildlife`). `surveyLevel` measures the
-open square metres of each ground, every sheet of water and whether it is a sea,
-and `chooseWildlife` picks from that:
+**Wildlife** (`gen3d/wildlife.js`, bodies in `gen3d/wildlifeBodies.js`, group
+`wildlife`). `surveyLevel` measures the open square metres of each ground,
+every sheet of water (a sea, a river, still water, water something built
+holds) and the mood, and `chooseWildlife` gives each kind of place the animals
+that belong together in it (`HABITATS`, `WATERS`):
 
-| Animal | Where it is put | Most |
-| --- | --- | --- |
-| fish | a sea, or 3 m² of water lying on natural ground: shoals off the land in a sea, under the surface of a pond | 30 a sea, 16 a pond, 60 a level |
-| rabbit | 80 m² of grass, forest or snow | 7 |
-| fox | 700 m² of grass, forest, earth or snow | 2 |
-| deer | 1,100 m² of forest or grass | 4 |
-| crab | 40 m² of sand in a scene with water | 8 |
-| butterfly | 25 m² of grass or forest, round the flowers when there are some | 14 |
-| bird | 150 m² of open ground of any kind, circling above the highest thing | 11 |
-| gull | a sea | 6 |
+| Place | Who lives there |
+| --- | --- |
+| meadow (grass) | rabbits, does or fallow deer, a fox, butterflies; sparrows or swallows overhead |
+| woodland (forest) | squirrels, stags, a fox, butterflies; thrushes |
+| upland (earth) | goats, green lizards; crows, an eagle soaring |
+| desert (sand no sea washes) | camels, fennecs, lizards; a vulture. A pond in it is an oasis |
+| beach (other sand) | crabs or ghost crabs at the edge of open water |
+| tundra (snow) | hares, arctic foxes, reindeer; buntings |
+| pond | one cast of koi and goldfish, perch and roach, roach and carp, or minnow and perch; ducks afloat |
+| river, tarn | trout and minnow; char among snow |
+| sea, reef, ice sea, open sea | mackerel or herring with bass; clownfish, tang, butterflyfish and parrotfish off sand; herring and cod off snow; gulls over any sea |
+
+Where a place offers alternatives the scene's seed picks, each on its own draw,
+so adding water never changes what walks the land. How many is in `SPECIES`
+(`each`: the square metres one animal needs, `least`, `most`), scaled by the
+performance setting; a level carries at most 60 fish in 5 breeds and 8 kinds
+on land.
+
+Every breed (43 in `BREEDS`) is a skin swept over a spine, with its coat in
+vertex colours: a rabbit has haunches, a chest and ears, a fish a body that
+tapers to a forked tail with fins. A breed is one instanced lot for the body
+and one for each part that moves (legs, a head that grazes, a tail, wings), at
+most three draws, on a plain `MeshStandardMaterial`, so both renderers draw it
+with no shader of its own. Each animal has its own size, build and tint.
+Motion is a closed form of the time alone: rabbits hop and sit up, deer graze
+and look about, fish shoal on curved paths, ducks dabble, large birds soar.
+The same scene at the same second looks the same, nothing is stored between
+frames and nothing is allocated in one.
 
 Nothing is put in an interior or where the atmosphere has no air, and no fish in
 water that something built holds: a basin, a fountain in a paved square, a
-swimming pool on a lawn (water on no natural ground, or named for what holds it).
-Land animals
-keep to open cells of their own ground, fish never leave their water or break its
-surface, and coats turn white where most of the ground is snow. Each species is
-one low-poly instanced body and at most one instanced set of limbs (tails, wings
-or legs) with one vertex-coloured `MeshStandardMaterial`, so a level with all
-eight species adds at most 16 draws. Motion is a closed form of the time alone:
-the same scene at the same second looks the same, nothing is stored between
-frames and nothing is allocated in one. Animals are scenery: they are not solid,
-are not actors of a game and are left out of framing and inspection.
+swimming pool on a lawn. Land animals keep to open cells of their own ground
+and fish never leave their water or break its surface. Animals are scenery:
+they are not solid, are not actors of a game and are left out of framing and
+inspection.
 
 **What a scene can rely on.** Every root added here carries
 `userData.generatedBy` (`'cover'`, `'dust'` or `'wildlife'`) and a stable name
 (`ground_cover`, `air_motes`, `wildlife`; meshes inside are named for what they
 are, `fish`, `fish_tails`, `flowers`), and `userData.cover = true`, which keeps it
 out of terrain, walking surfaces, natural outlines and water joins. Dust and
-wildlife also carry `excludeFromBBox`. A scene turns any of them off with
+wildlife also carry `excludeFromBBox`, and wildlife `probeHidden`: what moves
+is left out of the picture a level is lit by, which on the node renderer also
+spares a shader for every lot of animals and each camera of that capture (403
+to 358 shaders and 7.0 to 5.3 s of building at the start of the valley of
+`test/level-life.browser.test.mjs`). A scene turns any of them off with
 `root.userData.groundCover = false`, `dust = false` or `wildlife = false`; a scene
 kept as authored gets none. Cover and wildlife reach objects that truly have
 natural ground (a diorama grows grass; a lamp gets nothing); dust is for scenes
@@ -1735,8 +1870,8 @@ is being edited. The standalone player imports the same viewer, so exported game
 grow and move the same way.
 
 Limits: pond fish swim just under the surface, because a pond drawn as a disc
-lies centimetres above its ground; bodies do not pitch with a slope; trees are
-kept clear only where they are instanced; card textures are raw-pixel
+lies centimetres above its ground; bodies do not pitch with a slope; goats and
+camels do not graze; card textures are raw-pixel
 `DataTexture`s, and how cover and wildlife export to GLB was not checked. None of
 this was measured with a live model generation.
 
@@ -1860,45 +1995,74 @@ The workspace has three switches under **Production** (Detail objects, Paint
 textures, Sound), on by default and remembered, and a Skip button while a stage
 runs. Skipping keeps what is finished.
 
-**The size a painting is asked at.** A painting is laid at 2048 px (a surface) or
-full HD (a picture), but the image model is not asked for that blindly. Only a
-machine with room for the whole model paints it resident. Every other one (a
-Mac with 48 GB or less, a card with less free memory than the model and its
-encoder need) carries the weights from disk at every denoising step
-(`inference_memory.configure_pipeline`): 256 px took 157 s on an M1 Max with
-32 GB, and a 2048 px surface asked of that machine was still being painted when
-the request gave up after ten minutes (29 November 2026). So:
+**Two panels, one for the request and one for the picture.** Over the canvas
+the workspace shows **Generation** on the left (the kind of thing, the prompt,
+the Production switches, the texture resolution, the instant build and Refine)
+and **Scene display** on the right (Presentation, Performance, Lighting,
+Weather). Everything on the left decides what the next generation makes and
+what it costs; everything on the right changes the scene already on show, at
+once, and nothing a generation makes. The Production switches and the
+resolution used to sit among the display choices, where a setting of the
+request could not be told from a toggle of the picture. One choice among
+several is a segmented control (`.bz-3d-selector`, `aria-pressed`), on and off
+is a switch (`.bz-3d-switch`, `role="switch"`). The display choices keep their
+places whatever the other panel holds, so they do not move when the kind of
+thing changes; a narrow display panel stacks its rows by its own width (a
+container query, not the window's). A model still to download is told above
+both panels (`.three-download`). Tests: `test/three-workspace-layout.browser.test.mjs`.
 
-- `paintingSizes` lists what one painting may be asked at: its own size, then
-  the same shape at 3/4, 1/2, 3/8 and 1/4, never under `PAINT_LEAST` (512 px) on
-  the shorter side.
-- The device's pace is kept (`paintPace`, in `localStorage`): the pixels and the
-  seconds the media service reports for each painting it finishes
-  (`load_seconds` + `inference_seconds`).
-- `paintingFit` asks for the largest size expected within the time one painting
-  is given, and for the least one when none is or when nothing has been timed
-  yet. The first painting on a device is therefore 512 px, and it decides the
-  next. `paintingSeconds` takes half of a painting's time not to depend on its
-  size.
-- The time is the person's choice: **Painting time** under Production, 5 min
-  (`PAINT_BUDGET`, the default), 15 min or 1 h (`PAINT_BUDGETS`), kept in
-  `localStorage` (`bonzai-3d-paint-time`) and used by a generation and by
-  Repaint alike. It is shown while Paint textures is on and this device paints.
-  With 512 px timed at 280 s, 5 min asks for 512 px, 15 min for 1024 px and 1 h
-  for the whole 2048 px.
-- A painting kept from when less time was given, smaller than this device would
-  be asked for now, is painted again at that size during a generation
-  (`paintScene`, `budget`). If the larger one does not come (skipped, too slow,
-  the model gone) the scene wears the one it had. A saved scene being opened
-  asks for nothing, whatever the time given.
-- The viewer draws what comes back up to the size it is laid at
-  (`paintedSurfaces.apply`), so keys, tiling and the derived maps do not change.
-  A painting made by another device (remote media) is asked whole.
-- The workspace says how long a painting is expected to take once one has been
-  timed ("about 5 min").
-- One painting is waited for no longer than `PAINT_WAIT` (30 minutes, or twice
-  the time it was given when that is more). Past it the service is told to stop (`/image/cancel`), the error says so in words
-  (code `slow`), and nothing more is asked for that scene.
+**The resolution a painting is made at.** The person chooses it: **Texture
+resolution** beside Production in the Generation panel, 512, 1024 or 2048 px (`PAINT_RESOLUTIONS`), kept
+in `localStorage` (`bonzai-3d-paint-size`) and used by a generation, by Repaint
+and by the editor's Paint alike. It replaces Painting time: a time said nothing
+of what the scene would look like, and the same time bought different pictures
+on different devices. What it costs is said on each choice, and why it is not
+simply the largest: each step is four times the painting work and four times
+the memory a surface holds on the graphics card (about 4, 16 and 64 MB with
+its relief and roughness). Only a machine with room for the whole image model
+paints it resident; every other one (a Mac with 48 GB or less, a card with
+less free memory than the model and its encoder need) carries the weights from
+disk at every denoising step (`inference_memory.configure_pipeline`), about
+five minutes, twelve, and most of an hour for one painting.
+
+- `paintingAt(size, resolution)` is the size asked of the image model and the
+  size the painting is laid at: a surface is a square of that side; a picture
+  is the same share of the size it was named at and keeps its shape. Never
+  under `PAINT_LEAST`
+  (512 px) on the shorter side, each side a multiple of 16. Nothing is drawn
+  up to a size it was not painted at.
+- The device's pace is kept (`paintPace`): the pixels and seconds the media
+  service reports for each painting it finishes. `paintingSeconds` turns it
+  into what a resolution is expected to take, which the control shows ("About
+  12 min a painting on this device"). It decides nothing.
+- A device where nothing was chosen keeps what it was painting at
+  (`chosenResolution`): the size its stored Painting time bought at its pace,
+  read once from the old key, which is left alone. A device that never painted
+  starts at 1024 px (`PAINT_RESOLUTION`).
+- A painting kept at a lower resolution than the one chosen is painted again
+  at that resolution during a generation (`paintScene`). If the larger one does
+  not come (skipped, too slow, the model gone) the scene wears the one it had.
+  Changing the resolution lays what the device already holds at the new size at
+  once and asks the image model for nothing; a saved scene being opened asks
+  for nothing either.
+- A painting made by another device (remote media) is asked at the chosen
+  resolution too.
+- One painting is waited for twice its expected time and never less than
+  `PAINT_WAIT` (30 minutes); before the device has timed one, half an hour for
+  each 1024 px square of it, so two hours for a 2048 px surface
+  (`paintingWait`). Past it the service is told to stop (`/image/cancel`), the
+  error says so in words (code `slow`), and nothing more is asked for that
+  scene.
+
+**Nothing is painted in edit mode until it is asked for.** Building, moving or
+regenerating a part lays on only what the device already holds
+(`finishSceneEdit`, `reuseOnly`), so an edit never starts the image model and
+never holds the editor for minutes. The editor bar shows **Paint N surfaces**
+while something waits (`awaitingPaint`: what wears no painting yet and what
+wears one below the chosen resolution). It paints them one after another with
+a count, an expected time and a Stop, then retakes the history picture.
+Painting otherwise starts only from Repaint on one surface, or from a
+generation or revision outside edit mode, which paint by default as before.
 
 One painting loads the image model, runs it and frees it again, which takes
 minutes on most devices, and a scene has up to six. So Skip does not wait for
@@ -1914,8 +2078,8 @@ or painted for a low-poly, voxel or toon brief, or under `userData.asAuthored`.
 
 Limits: set pieces add one generation each (up to four) after the level itself,
 and painting adds image-model time; neither was run against a live model here.
-On a machine that carries the image model from disk a painting is 512 px drawn
-up to 2048, not 2048 px of detail, and six of them are still most of an hour.
+On a machine that carries the image model from disk, six paintings at 1024 px
+are still most of an hour.
 The pieces, the paintings and the music in the tests are hand-written stand-ins
 fed through the same code paths. Cone and prism roofs are not trimmed. A piece
 is fitted to its sketch by scale alone, so a sketch with very different
@@ -1928,8 +2092,9 @@ test/scene-upgrade.test.mjs`; `python -m unittest discover -s test -p
 running, `test/level-production.browser.test.mjs` builds one model-style village
 as a level, a game and an object in real WebGL, stands a separately made cart in
 it, paints its sign, and builds it again under a low-poly brief;
-`test/scene-editor.browser.test.mjs` repaints a lawn under each Painting time
-against a media service that reports a slow device's times.
+`test/scene-editor.browser.test.mjs` repaints a lawn at each texture resolution
+against a media service that reports a slow device's times, and checks that an
+edit asks for no painting until Paint is chosen.
 
 ### Editing the scene on show
 
@@ -2027,6 +2192,73 @@ test/reveal.test.mjs`; with
 the preview running, `test/scene-editor.browser.test.mjs` and
 `test/level-backdrop.browser.test.mjs`, which surrounds a meadow with an atoll
 and checks that it keeps its ground, grass and animals and stands in a sea.
+
+### Geometry by performance setting
+
+The performance setting used to change how a scene was drawn (shadows,
+post-processing, resolution) and nothing of what it was made of, so Low drew
+the same triangles as Ultra and gained little. `GEOMETRY`
+(`gen3d/renderQuality.js`, `geometryFor(level)`) says how much a level is made
+of:
+
+| Setting | Full trees / mid trees | Ground cover | Land cell | Animals | Bevel triangles | Sun shadow drawn |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | 8 / 40 | 35 % | 1.6× | 50 % | 40,000 | every third frame |
+| Medium | 20 / 90 | 65 % | 1.25× | 75 % | 80,000 | every second frame |
+| High | 40 / 140 | 100 % | 1× | 100 % | 120,000 | every second frame |
+| Ultra | 90 / 260 | 160 % | 0.75× | 130 % | 240,000 | every frame |
+
+Trees past the two budgets of a species are its low model, nearest the entry
+first (`treePlanter`, `budget`). Cover is `scatterCover`'s `density`, the land
+cell `shapeTerrain`'s `coarse`, animals `bringWildlife`'s `plenty`, bevels
+`softenBoxEdges`'s `budget`. The sun's shadow map is drawn again every so many
+frames (`shadow.autoUpdate = false` and `needsUpdate`, which both renderers of
+r182 honour; `_paceShadows`). The turn is not waited for when there is no map
+to draw from: a map that is missing, is not the size asked for, or has had a
+texture taken from it or marked changed since it was last drawn is drawn again
+in that frame. A frame drawn from such a map is refused by WebGL and throws in
+the node renderer, which stops the picture for good. When the person changes the setting, a level on show is built
+again from its code at the new tier (`setRenderQuality(level, { rebuild: true
+})`, 0.6 s after the last change) with the camera kept where it was. A game in
+play, an object and a generation in progress are left alone, and the
+temporary Ultra of a history picture builds nothing. In a game the setting
+also reaches `GAME.setQuality(level)`, which says how many rigid bodies move
+at once.
+
+Measured on 30 November 2026 in headless Chrome on Apple silicon, WebGPU,
+1440 × 1000 with the frame cap off, on a 160 m village with a lake, a river,
+150 trees and four houses: script time a frame was 13.5 to 14 ms at every
+setting before. After, it is 6.2 to 6.9 ms on Low (land in 17,700 triangles,
+16 full trees, 2,000 tufts), 11.5 to 12.4 ms on High and 13 to 14 ms on Ultra
+(land in 63,000 triangles, every tree full, 8,900 tufts). Frames there are
+bound by the processor, not the graphics card: a profile gave 28 % to
+`writeBuffer`, 19 % to `createCommandEncoder`, 12 % to the shadow pass and 16 %
+to bloom, which is why fewer things to draw helps where a smaller picture does
+not. Test: `test/render-quality.test.mjs`.
+
+### Parts in one plane, and how near a camera sees
+
+Two faces drawn in the same plane flicker as the camera moves, and a model
+lays a road on the grass and a rug on a floor at the very height of what is
+under them. `settleCoplanar(root, { scale, under })` (`gen3d/renderQuality.js`,
+every build) finds flat parts (boxes, planes, discs) whose faces lie in one
+plane within 2 mm and face the same way, and moves the smaller one off by 3 to
+12 mm, or thickens it where it is flush on both sides. A thin level slab lying
+within 15 cm over a broader part or over shaped land is drawn with a polygon
+offset on the material it already has, and only where every user of that
+material lies on something and none is lain upon. No material is cloned: a
+clone loses its shader hooks and their node twins and sends the whole scene
+back to WebGL. Water, landforms, shader materials, instanced and skinned
+meshes and ground cover are left alone.
+
+Depth precision is the other half. The near plane of a level's camera follows
+how far the camera stands outside the level (`nearPlaneFor`: half that
+distance, 0.1 to 4 m), so an overview from 300 m does not spend its depth on
+the first five centimetres and can tell a road from the grass under it.
+Walking and games see from 0.1 m. A pond laid on a lawn has an offset of its
+own (see Water). `THREE.LineLoop` does not exist under WebGPU and logged an
+error every frame: the reveal's sweep edge is a `THREE.Line` that closes on
+its first point.
 
 ### Edge softening and helper names
 
@@ -2160,6 +2392,38 @@ The runtime currently provides:
   (released on defeat or after a few seconds out of sight) and
   `session.shake(metres, seconds)`, which also answers player damage and does
   nothing under reduced motion
+- collision that holds (`gameCollision.js`): a body's footprint is measured
+  once and does not grow into a wall as it turns; a body found inside a solid
+  is pushed out along the axis of least penetration instead of walking on
+  through; the player under gravity steps up 0.35 m (kerbs, stairs) and
+  everything clears 0.12 m of floor trim; a jump stops at a ceiling and is as
+  high at 20 frames a second as at 144; enemies give way to one another and
+  block the player; and the camera boom asks the walk surfaces, not every
+  triangle, so leaves, grass and water no longer pull it in. In walk mode
+  (`levelNavigation.js`) the front of the body is probed from above between
+  knee and head, so rails, table tops and counters stop the walker
+
+**Physics.** Games are arcade by default: solids are boxes a walk is swept
+against, and nothing else is loaded. A game made with `GAME.create({ physics:
+'realistic' })`, or switched in the editor under Rules & Goals → Physics and
+stored as `gameplay.physics`, loads `gen3d/gamePhysics.js` on demand and with
+it Rapier, which ships with the app. Things declared with `game.body(id,
+object, options)`, and every `prop` placement of a compiled project, become
+rigid bodies. Shape, mass, friction and bounce come from what a thing is
+called, what it looks like and how large it is (`shapeOf`, `substanceOf`,
+`SUBSTANCES`); anything over 3.2 m or 4000 kg stays part of the level, and
+`settings.loose: false` pins a prop. The level's registered solids and
+declared ground are the static colliders, with shaped land as a heightfield.
+The player and enemies keep their arcade walk as kinematic cylinders: they
+push light things, are stopped by heavy ones, stand on them, and their blows
+throw them (`game.physics.strike`, `impulse`, `launch`, `blast`). Time
+advances in fixed 1/60 s steps with interpolation, resting bodies sleep, and
+the number that move at once follows the performance setting (`BODY_LIMITS`:
+24, 48, 96, 192). `await game.physics.ready` before `game.start()` opens a
+game with its world live; if physics cannot start, the game continues as an
+arcade one. Not done: contact sounds, drivable vehicles, a moving body
+carrying the player, physics in walk mode. Tests: `test/game-physics.test.mjs`,
+`test/game-collision.test.mjs`.
 
 ### Sound and music
 
@@ -2704,5 +2968,5 @@ Playtest uses an independent player camera with first- and third-person modes.
 WASD/arrows move relative to the view, dragging looks around, Shift sprints,
 E/Space interacts, and Escape pauses. Restart resets the run; Back to Build
 restores editing. Orbit controls and the studio ground are disabled during play.
-The default controller remains grounded; jumping and rigid-body physics require
-a custom controller using the physics API.
+The default controller remains grounded; jumping needs `jump` on the player,
+and rigid bodies the Realistic setting under Rules & Goals → Physics.
