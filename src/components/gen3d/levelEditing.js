@@ -85,6 +85,21 @@ export function indexLevelParts(root) {
   return index;
 }
 
+/**
+ * The node of a built level that an edit's `target` names: a placed asset by its placement, a part of the level by
+ * its path. Null when the level no longer holds it. After a part is replaced, this is what was built in its place.
+ */
+export function findLevelPart(root, target) {
+  if (!root || !target) return null;
+  let found = null;
+  root.traverse(node => {
+    const part = node.userData.bonzaiPart;
+    if (found || !part) return;
+    if (target.placementId ? part.placementId === target.placementId : part.path === target.path && part.instanceId === target.instanceId) found = node;
+  });
+  return found;
+}
+
 export function validateTransform(transform) {
   for (const field of ['position','rotation','scale']) {
     if (!transform?.[field] || !['x','y','z'].every(axis => Number.isFinite(transform[field][axis]))) throw new Error('Invalid object transform');

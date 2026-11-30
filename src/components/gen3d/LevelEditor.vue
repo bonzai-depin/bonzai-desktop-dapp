@@ -83,7 +83,7 @@
 <script setup>
 import {ref,computed,watch,nextTick,onBeforeUnmount} from 'vue';
 import {LevelEditControls} from './levelEditControls.js';
-const props=defineProps({viewer:Object,revision:Number,assets:{type:Array,default:()=>[]},busy:Boolean,generating:Boolean,modelReady:{type:Boolean,default:true},canUndo:Boolean,canRedo:Boolean,canAddPieces:Boolean,message:String,panel:{type:String,default:'build'}});
+const props=defineProps({viewer:Object,revision:Number,assets:{type:Array,default:()=>[]},busy:Boolean,generating:Boolean,modelReady:{type:Boolean,default:true},canUndo:Boolean,canRedo:Boolean,canAddPieces:Boolean,message:String,panel:{type:String,default:'build'},reach:{type:Object,default:()=>({})}});
 const emit=defineEmits(['selection','transform','regenerate','place','save','undo','redo','cancel-generation','add-pieces','update:panel']);
 const entries=ref([]),selected=ref(null),draft=ref(null),prompt=ref(''),mode=ref('translate'),snap=ref(false),pending=ref(''),error=ref('');
 const panelOpen=ref(false);
@@ -123,13 +123,15 @@ function drop(event){
   try{emit('place',{asset,position:controller.dropPosition(event.clientX,event.clientY)});}catch(e){error.value=e.message;}
 }
 const dragOver=event=>{if(!props.busy){event.preventDefault();event.dataTransfer.dropEffect='copy';}};
+// How far each enemy placed in the level sees and hits, by placement: drawn on the ground while the level is laid out.
+const reachOf=id=>props.reach?.[id]||null;
 let element;
 function detach(){controller?.dispose();controller=null;element?.removeEventListener('drop',drop);element?.removeEventListener('dragover',dragOver);}
 async function refresh(){
   const target=selected.value?.target;detach();await nextTick();if(disposed)return;
   const root=props.viewer?.scene?.getObjectByName('GeneratedObject')?.children.find(node=>node.userData.bonzaiLevelId);
   if(!root)return;
-  controller=new LevelEditControls({viewer:props.viewer,root,onSelect:select,onTransform:value=>{select(value);emit('transform',value);},onPlace:(asset,position)=>{armAsset(null);emit('place',{asset,position});}});
+  controller=new LevelEditControls({viewer:props.viewer,root,onSelect:select,onTransform:value=>{select(value);emit('transform',value);},onPlace:(asset,position)=>{armAsset(null);emit('place',{asset,position});},reachOf});
   entries.value=controller.entries().map(({node,...entry})=>entry);
   controller.setMode(mode.value);controller.setSnap(snap.value);controller.setDisabled(props.busy);
   element=props.viewer.renderer.domElement;element.addEventListener('drop',drop);element.addEventListener('dragover',dragOver);
@@ -137,6 +139,7 @@ async function refresh(){
 }
 watch(()=>props.revision,refresh,{immediate:true});
 watch(()=>props.busy,value=>controller?.setDisabled(value));
+watch(()=>props.reach,()=>controller?.showReach(reachOf));
 onBeforeUnmount(()=>{disposed=true;detach();});
 defineExpose({detach,refresh,getMarkerPosition:()=>controller?.markerPosition(),selectTarget:target=>controller?.selectTarget(target),getSelection:()=>selected.value});
 </script>

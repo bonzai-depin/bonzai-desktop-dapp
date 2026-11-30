@@ -187,8 +187,19 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     await page.locator('[data-scene-edit-option="watchtower"]').click();
     assert.equal(await page.locator('.scene-editor__popup textarea').inputValue(), 'Watchtower');
     await page.evaluate(tower => { window.answers.part = tower; }, TOWER);
+    // Every band of light the viewer runs from here on is noted with where it stood.
+    await page.evaluate(() => {
+      const viewer = window.vm.threeViewer; window.swept = [];
+      const watch = () => { for (const node of viewer.scene.children) if (node.name === 'sweep' && !node.userData.noted) { node.userData.noted = true; window.swept.push([node.position.x, node.position.z]); } window.sweepWatch = requestAnimationFrame(watch); };
+      watch();
+    });
     await go.click();
     await settled(page);
+    // One band ran up the tower that was just built, where the hut stood, and was gone within moments.
+    await page.waitForFunction(() => window.swept.length > 0 && !window.vm.threeViewer.scene.children.some(node => node.name === 'sweep'), null, { timeout: 8000 });
+    const swept = await page.evaluate(() => { cancelAnimationFrame(window.sweepWatch); return window.swept; });
+    assert.equal(swept.length, 1, 'only what was built again is shown to the eye');
+    assert.ok(Math.abs(swept[0][0] - 7) < .3 && Math.abs(swept[0][1] + 3) < .3, `the band stood at ${swept[0]}`);
     let now = await scene(page);
     assert.equal(now.error, ''); assert.match(now.message, /Saved/);
     // The tower stands where the hut stood, on the same ground, and the hut is drawn no more. Nothing else moved.

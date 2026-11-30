@@ -99,16 +99,51 @@ test('level editor selects, moves, places, regenerates, undoes and saves without
   await page.waitForFunction(()=>!window.vm.editorBusy&&window.vm.activeLevel.placements.length===1);
   assert.ok(Math.abs(await page.evaluate(()=>window.vm.activeLevel.placements[0].position.y)-2)<.001);
   await page.waitForFunction(()=>window.vm.levelEditor?.getSelection()?.target.placementId===window.vm.activeLevel.placements[0].id);
+  // An enemy shows on the ground how far off it notices the player and where its attack lands, so a level is laid
+  // out against what the game will do. Nothing else in the level is given marks.
+  const reach=()=>page.evaluate(()=>{const v=window.vm.threeViewer,id=window.vm.activeLevel.placements[0].id;let node=null;v.scene.traverse(n=>{if(n.userData.bonzaiPart?.placementId===id)node=n;});
+   const at=node.getWorldPosition(node.position.clone()),way=node.getWorldDirection(node.position.clone());
+   return v.scene.children.filter(n=>n.name==='reach').map(marks=>{const ring=marks.getObjectByName('reach_sight'),edge=ring.geometry.getAttribute('position');let sight=0;for(let i=0;i<edge.count;i++)sight=Math.max(sight,Math.hypot(edge.getX(i),edge.getZ(i))*marks.scale.x);
+    return{parts:marks.children.map(n=>n.name).filter(name=>name!=='reach_area'),off:Math.hypot(marks.position.x-at.x,marks.position.z-at.z),turned:marks.rotation.y-Math.atan2(way.x,way.z),sight,strength:ring.material.opacity,seen:marks.visible&&ring.visible};});});
+  assert.deepEqual(await reach(),[],'a prop has no reach to draw');
+  await page.evaluate(()=>window.vm.commitSelectedPlacement('enemy'));
+  await page.waitForFunction(()=>!window.vm.editorBusy&&window.vm.activeLevel.placements[0].role==='enemy'&&window.vm.threeViewer.scene.children.some(n=>n.name==='reach'));
+  let marks=await reach();
+  assert.deepEqual(marks.map(mark=>mark.parts),[['reach_sight']],'an enemy that only chases has a circle and no fan');
+  assert.ok(marks[0].off<.01&&Math.abs(marks[0].sight-11)<1e-4&&marks[0].seen,JSON.stringify(marks));
+  // The gameplay brief gives it an attack and shorter sight: the marks are the new numbers without the level being built again.
+  const built=await page.evaluate(()=>window.vm.editorRevision);
+  await page.evaluate(async()=>{const {applyGameplayPatch}=await import('/src/components/gen3d/gameProject.js');applyGameplayPatch(window.vm.gameProject,{placementUpdates:[{placementId:window.vm.activeLevel.placements[0].id,settings:{attack:'strike',range:6}}]});});
+  await page.waitForFunction(()=>window.vm.threeViewer.scene.children.some(n=>n.name==='reach'&&n.getObjectByName('reach_attack')));
+  marks=await reach();
+  assert.deepEqual(marks.map(mark=>mark.parts),[['reach_sight','reach_attack']]);
+  assert.ok(Math.abs(marks[0].sight-6)<1e-4,'the circle is the sight the game is given');
+  assert.equal(await page.evaluate(()=>window.vm.editorRevision),built,'a setting must not rebuild the scene');
+  // Turned in the editor, it looks and swings the other way, and the marks turn with it.
+  await page.getByRole('spinbutton',{name:'Rotation Y',exact:true}).fill('90');await page.getByRole('spinbutton',{name:'Rotation Y',exact:true}).press('Tab');
+  await page.waitForFunction(()=>!window.vm.editorBusy&&Math.abs(window.vm.activeLevel.placements[0].rotation.y-Math.PI/2)<1e-6);
+  marks=await reach();
+  assert.ok(Math.abs(marks[0].turned)<1e-4&&marks[0].off<.01,`the marks face ${marks[0].turned.toFixed(2)} rad away from the enemy`);
+  assert.ok(marks[0].strength>.8,'the enemy in hand is drawn at full strength');
+  await page.locator('.viewer-container').screenshot({path:'/tmp/bonzai-editor-reach.png'});
   // A second copy must retain its original asset when the first is regenerated.
   await page.evaluate(()=>window.vm.placeEditorAsset({asset:window.vm.buildObjectLibrary[0],position:{x:0,y:0,z:3}}));
   await page.waitForFunction(()=>!window.vm.editorBusy&&window.vm.activeLevel.placements.length===2);
   await chooseObject('node:2');
+  assert.ok((await reach())[0].strength<.5,'with something else in hand the reach stays, drawn faintly');
   const ids=await page.evaluate(()=>window.vm.activeLevel.placements.map(p=>({id:p.id,objectId:p.objectId})));
   await chooseObject(`placement:${ids[0].id}`);
   await openRedesign();
   await page.getByLabel('Regenerate selection',{exact:true}).fill('An ornate brass lantern');
   await page.getByRole('button',{name:'Regenerate selection',exact:true}).click();
   await page.waitForFunction(()=>!window.vm.editorBusy&&window.vm.activeLevel.placements[0].objectId!==window.vm.activeLevel.placements[1].objectId);
+  // A band of light runs once up what was just built again, and only that: the other copy stayed as it was.
+  const swept=await page.evaluate(()=>{const v=window.vm.threeViewer,bands=v.scene.children.filter(n=>n.name==='sweep'),id=window.vm.activeLevel.placements[0].id;let node=null;v.scene.traverse(n=>{if(n.userData.bonzaiPart?.placementId===id)node=n;});
+   const at=node.getWorldPosition(node.position.clone());return{bands:bands.length,off:bands[0]?Math.hypot(bands[0].position.x-at.x,bands[0].position.z-at.z):null};});
+  assert.equal(swept.bands,1,'the replaced object is not shown to the eye');
+  assert.ok(swept.off<.75,`the band stands ${swept.off?.toFixed(2)} m from what it shows`);
+  await page.waitForFunction(()=>!window.vm.threeViewer.scene.children.some(n=>n.name==='sweep'),null,{timeout:5000});
+  assert.deepEqual((await reach()).map(mark=>mark.parts),[['reach_sight','reach_attack']],'built again, the enemy still shows its reach');
   assert.equal(await page.evaluate(()=>window.vm.activeLevel.placements[1].objectId),ids[1].objectId);
   assert.ok((await page.evaluate(()=>window.chatCalls[0])).includes('Replace only this selected level object'));
   await page.getByRole('button',{name:'Undo',exact:true}).click();

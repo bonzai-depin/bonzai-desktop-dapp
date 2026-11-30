@@ -410,7 +410,7 @@
             :can-undo="editUndo.length>0" :can-redo="editRedo.length>0" :message="projectStatus"
             @selection="levelEditorSelection=$event; selectedPlacementId=$event?.target?.placementId || ''" @transform="commitLevelTransform"
             @place="placeEditorAsset" @regenerate="regenerateLevelSelection" @save="saveEditedLevel"
-            :can-add-pieces="canAddGamePieces" @add-pieces="addBuiltInPieces"
+            :can-add-pieces="canAddGamePieces" @add-pieces="addBuiltInPieces" :reach="levelReach"
             @undo="undoLevelEdit" @redo="redoLevelEdit">
             <template #rules>
               <GameRulesPanel v-if="activeLevel && buildPanel==='rules'" :level="activeLevel" :busy="editorBusy" :selection="levelEditorSelection" @add="addEditorObjective" @remove="deleteClearCondition" @mode="setEditorClearMode" @marker="setEditorMarker" @rename="renameEditorLevel">
@@ -730,7 +730,7 @@ import LevelEditor from './gen3d/LevelEditor.vue';
 import SceneEditor from './gen3d/SceneEditor.vue';
 import { PAINT_BUDGET, PAINT_BUDGETS } from './gen3d/generatedAssets.js';
 import { backgroundBrief, buildSceneEdit, levelFootprint, partBrief, repaintSeed, repaintSurface as repaintInSource, replaceBackground, replacePart } from './gen3d/sceneEdits.js';
-import { compileLevelPreview, setLevelPartEdit, sourceForBuilder, assetBuilder } from './gen3d/levelEditing.js';
+import { compileLevelPreview, setLevelPartEdit, sourceForBuilder, assetBuilder, findLevelPart } from './gen3d/levelEditing.js';
 import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import ExampleLibrary from "./gen3d/ExampleLibrary.vue";
@@ -767,6 +767,7 @@ import {
   createGameProject,
   moveLevel,
   placeObject,
+  placementReach,
   removePlacement,
   addClearCondition,
   removeClearCondition,
@@ -798,7 +799,7 @@ import { fitPrompt, writeWhole, wholeLines, joinContinuation, excerpt, sceneRoom
 import { taskJournal } from '../stores/taskJournal.js';
 import TaskHistoryRows from './TaskHistoryRows.vue';
 import { createGenerationTrace } from './gen3d/generationTrace.js';
-import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces } from './gen3d/setPieces.js';
+import { planSetPieces, setPieceBrief, detailSetPieces, splitSetPieces, rejoinSetPieces, piecesTitled } from './gen3d/setPieces.js';
 import { paintScene, scoreGame, paintingModelStatus, fetchPaintingModel, paintingAsk } from '../services/sceneAssets.service.js';
 import { exportGame, publishGame, canPublish } from '../services/gameExport.service.js';
 import { formatGenerationTime } from '../shared/generationTiming.js';
@@ -1805,6 +1806,11 @@ export default {
       .map((levelId) => gameProject.value.levels.find((level) => level.id === levelId))
       .filter(Boolean));
     const activeLevel = computed(() => gameProject.value.levels.find((level) => level.id === forgeLevelId.value) || null);
+    // How far each enemy placed in the level notices the player and where its attack lands, for the editor to draw on
+    // the ground. They are the numbers the compiled game is given.
+    const levelReach = computed(() => Object.fromEntries((activeLevel.value?.placements || []).map(placement => [placement.id, placementReach(placement)]).filter(([, reach]) => reach)));
+    // A band of light runs once up what an edit has just built, so the eye finds it among everything that stayed.
+    const sweepBuilt = nodes => { for (const node of nodes) if (node) threeViewer.value?.sweepOver?.(node); };
     const activeLevelPlacements = computed(() => activeLevel.value?.placements || []);
     const selectedPlacement = computed(() => activeLevelPlacements.value.find((placement) => placement.id === selectedPlacementId.value) || null);
     const selectedPlacementAsset = computed(() => gameProject.value.objects.find((asset) => asset.id === selectedPlacement.value?.objectId) || null);
@@ -2751,7 +2757,7 @@ This is a PLAYABLE GAME, not a diorama. Build the complete world under root, the
 - Multi-level games must call game.goToLevel(id) and use level-change triggers instead of keeping every level visible.
 - Register a visible player with game.player(playerMesh, { speed, cameraOffset }).
 - Register enemies, collectibles and goal zones with game.actor() and game.trigger().
-- Implement interaction, damage, collection, scoring and enemy behavior through actor update functions and game events.
+- Implement interaction, collection and scoring through actor update functions and game events. Enemies that fight are declared as data (behavior.attacks, below): never hurt the player by touch or in an update as well.
 - Include an explicit win condition and fail state. Start with game.start().
 - Required objectives are ANDed: include BOTH collection and exit objectives when all items must be collected before exiting. For a locked exit, use a custom objective with event:'unlocked-exit' and a once:false trigger whose onEnter emits that event ONLY after collection is complete. A reach objective completes on any entry, even an early visit; do not use it for a locked exit.
 - Use GAME input actions only. Do not add DOM listeners, requestAnimationFrame, HTML or a second render loop.
@@ -2764,11 +2770,13 @@ game.player(object,{speed?,health?,sprintMultiplier?,cameraOffset:new THREE.Vect
 game.solid(id,mesh,{levelId?}); // Register individual walls/obstacles for the built-in grounded XZ controller. Never register a whole hollow room: preserve door openings. Jumping/slopes use P or a custom player update.
 game.level(id,object,{entry?}); game.goToLevel(id);
 game.actor(id,object,{tags?,health?,radius?,score?,update:({dt,time,state,input,actor,game})=>{}}); // update receives ONE context object, never a numeric dt argument
+game.actor(id,object,{tags:['enemy'],health,behavior:{speed,sight,fov,forget,leash,attacks:[{id,damage,range:[min,max],arc,windup,active,recover,cooldown,knockback?,lunge?}]}}); // An enemy that fights, as data (metres, degrees, seconds; only damage is required). The runtime checks line of sight, shows the wind-up on the ground, lands each swing once, staggers an enemy hit while winding up and lets two attack at a time. Events: windup{actor,attack,lands,at}, attack, hit, miss, recover{seconds}, stagger.
+game.lockOn(actorId|null); game.shake(metres,seconds); // The camera is smoothed, kept out of walls and shaken on damage by the host.
 game.trigger(id,object,{radius?,once?,onEnter?});
 game.collect(id,amount?,tag?); game.damage(id,amount,source?); game.score(amount,reason?);
 game.on(event,handler); game.emit(event,detail?); game.checkpoint(id); game.restore(id);
 game.agent({companionId,damage?}); game.stopAgent();
-game.sound(name,{volume?,pitch?}); game.music({mood}); // Sound is built in: collect, damage, defeat, jump, objective, level-clear, win, lose and start already play an effect, footsteps follow the player and music loops in the mood of the title and objectives. Call game.sound only for what those miss ('hit','shoot','open','interact','land','score','fall'). Moods: calm, playful, heroic, tense, dark, mystery. Never create an AudioContext or <audio>.
+game.sound(name,{volume?,pitch?}); game.music({mood}); // Sound is built in: collect, damage, defeat, jump, objective, level-clear, win, lose, start and an enemy's windup, attack and stagger already play an effect, footsteps follow the player and music loops in the mood of the title and objectives. Call game.sound only for what those miss ('hit','shoot','open','interact','land','score','fall'). Moods: calm, playful, heroic, tense, dark, mystery. Never create an AudioContext or <audio>.
 game.input.down(action); game.input.pressed(action); // actions: forward, backward, left, right, sprint, action, pause
 // A reach objective needs trigger:'registered-trigger-id'; a custom objective needs event:'event-name'.
 // Pickups need a trigger whose onEnter calls game.collect(actorId,1,tag). Registering an actor alone does not collect it.
@@ -3695,6 +3703,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
           }});
         if(editCancelled)throw new Error('Generation cancelled');
         finishLevelEdit(before,result.result);
+        sweepBuilt([findLevelPart(threeViewer.value?.scene?.getObjectByName('GeneratedObject')?.children.find(node=>node.userData.bonzaiLevelId),selection.target)]);
       }catch(error){
         if(!editDisposed){try{await previewLevelEditor(true,before);}catch{}projectStatus.value=editCancelled?t('levelEditor.cancelled'):error.message;}
       }finally{editingBusy.value=false;}
@@ -4209,6 +4218,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
       const made = await writeScenePiece({ what: prompt, brief, mode: 'object', before,
         compose: source => replacePart(before, { title: prompt.slice(0, 80), target: target.target, hides: target.hides, size: target.size, seed: `edit:${Date.now()}`, code: source }) });
       await finishSceneEdit(before, made.code);
+      sweepBuilt(piecesTitled(viewer.scene.getObjectByName('GeneratedObject'), prompt.slice(0, 80)));
     } });
     const regenerateSceneBackground = ({ prompt }) => runSceneEdit({ title: t('levelEditor.editTask', { what: prompt }), stage: t('levelEditor.editWriting', { what: prompt }), work: async () => {
       const viewer = threeViewer.value, before = lastGeneratedCode.value;
@@ -5966,6 +5976,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       draggedObjectId,
       buildLibrary,
       buildObjectLibrary,
+      levelReach,
       orderedProjectLevels,
       activeLevel,
       activeLevelPlacements,

@@ -314,6 +314,15 @@ function hang(piece, box, lengths, wanted = null) {
   return holder;
 }
 
+/** The pieces standing in a built scene under `title`: what `H.setPieces` hung there, wherever each one stands. */
+export function piecesTitled(root, title) {
+  const found = [];
+  root?.traverse(node => {
+    if (node.userData?.setPiece && !node.userData.background && node.children.some(turned => turned.children.some(piece => piece.name === title))) found.push(node);
+  });
+  return found;
+}
+
 /**
  * H.setPieces(root, pieces): builds each piece and stands it in for every
  * target it names. A piece that fails to build leaves its stand-in as it was

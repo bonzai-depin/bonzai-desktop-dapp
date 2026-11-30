@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SET_PIECE_LIMIT, attachSetPieces, composeSetPieces, detailSetPieces, findSetPieces, levelPalette, planSetPieces, rejoinSetPieces, setPieceBrief, splitSetPieces, stampAddresses, standIn } from '../src/components/gen3d/setPieces.js';
+import { SET_PIECE_LIMIT, attachSetPieces, composeSetPieces, detailSetPieces, findSetPieces, levelPalette, piecesTitled, planSetPieces, rejoinSetPieces, setPieceBrief, splitSetPieces, stampAddresses, standIn } from '../src/components/gen3d/setPieces.js';
 import { sceneSourceSeed } from '../src/components/gen3d/levelEditing.js';
 
 const matte = (color, name = '') => { const made = new THREE.MeshStandardMaterial({ color }); made.name = name; return made; };
@@ -115,6 +115,11 @@ test('H.setPieces stands each piece in every target, and a failed piece leaves i
   assert.deepEqual(report.map(item => [item.title, item.ok, item.placed]), [['Hay cart', true, 1], ['Market stall', true, 2], ['Building', false, 0], ['Well', false, 0]]);
   assert.match(report[2].error, /red_brick_03/, 'the reason is kept for a repair');
   assert.ok(stalls.every(stall => stall.children.some(child => child.userData.setPiece)));
+  // What an edit has just built is found again by its title, wherever it stands: the editor sweeps a light over each.
+  assert.deepEqual(piecesTitled(root, 'Market stall').map(holder => holder.parent), stalls);
+  assert.deepEqual(piecesTitled(root, 'Hay cart').map(holder => holder.parent), [cart]);
+  assert.deepEqual(piecesTitled(root, 'Building'), [], 'a piece that failed stands nowhere');
+  assert.deepEqual(piecesTitled(null, 'Hay cart'), []);
   assert.ok(houses.every(house => drawn(house) === 3), 'a building whose piece failed is still drawn as sketched');
   assert.ok(drawn(cart) > 3);
   assert.deepEqual(JSON.parse(JSON.stringify(root.userData.setPieces)), root.userData.setPieces, 'the report is plain data: it survives saving and export');
