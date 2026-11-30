@@ -62,8 +62,26 @@
           </nav>
 
           <ExampleLibrary v-if="showExamples && workspaceTab === 'generate'" :initial-kind="creationMode" @select="useExample" />
+          <DownloadRequirement category="3d"
+            v-if="workspaceTab === 'generate' && (needsDownload || downloads.active)"
+            class="three-download"
+            :items="missingRequiredModels"
+            :active="downloads.active"
+            cancellable
+            :cancelling="isCancellingDownloads"
+            @cancel="cancelActiveDownloads"
+            :progress="downloads.total_progress || downloads.progress || 0"
+            :tasks="downloadTaskList"
+            :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
+            @download="downloadAllModels"
+          />
           <div class="three-controls-layout" v-if="workspaceTab === 'generate'">
-          <div class="models__activity--payouts">
+          <!-- GENERATION: what is made, and with what -->
+          <div class="models__activity--payouts" role="group" :aria-label="$t('levelEditor.panelCreate')">
+          <header class="bz-3d-panel__head">
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+            <h2 class="bz-3d-panel__title">{{ $t('levelEditor.panelCreate') }}</h2>
+          </header>
           <!-- GENERATION PROGRESS -->
           <div v-if="isLoading && workspaceTab === 'generate'" class="three-progress-card">
             <div class="three-progress-card__head">
@@ -105,20 +123,7 @@
 
             <div class="columns">
               <div class="column is-12">
-                <DownloadRequirement category="3d"
-                  v-if="needsDownload || downloads.active"
-                  :items="missingRequiredModels"
-                  :active="downloads.active"
-                  cancellable
-                  :cancelling="isCancellingDownloads"
-                  @cancel="cancelActiveDownloads"
-                  :progress="downloads.total_progress || downloads.progress || 0"
-                  :tasks="downloadTaskList"
-                  :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
-                  @download="downloadAllModels"
-                />
-
-                <p class="three-model-label">{{ currentModel.modelname }}</p>
+                <div class="bz-3d-kind">
                 <div class="bz-3d-mode" role="group" aria-label="Creation type">
                   <button
                     type="button"
@@ -150,6 +155,7 @@
                   <button type="button" :class="{ 'is-selected': objectInputMode === 'image' }" :aria-pressed="objectInputMode === 'image'" @click="objectInputMode = 'image'">
                     <span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>Prompt + image
                   </button>
+                </div>
                 </div>
 
                 <div v-if="creationMode === 'object' && objectInputMode === 'image'" class="bz-3d-reference">
@@ -190,33 +196,47 @@
                   @submit="onSubmit"
                 ><template #before-submit><GenerationDrafts kind="3d" :controller="generationDraft" :disabled="isLoading" /></template></GenerativeInput>
 
-                <!-- INSTANT BUILD: planned locally, no model required -->
-                <div v-if="creationMode !== 'object'" class="bz-3d-control-group bz-3d-instant">
-                  <div class="bz-3d-control-head">
-                    <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
-                    <span>{{ $t('levelEditor.instant') }}</span>
+                <!-- PRODUCTION: what a generation goes on to make, and at what resolution it paints -->
+                <div class="bz-3d-production">
+                  <div class="bz-3d-control-group bz-3d-control-group--production">
+                    <div class="bz-3d-control-head"><span>{{ $t('levelEditor.production') }}</span></div>
+                    <div class="bz-3d-switches" role="group" :aria-label="$t('levelEditor.production')">
+                      <button v-if="creationMode !== 'object'" type="button" class="bz-3d-switch" role="switch" :aria-checked="production.detail" :title="$t('levelEditor.detailObjectsHint')" @click="production.detail = !production.detail"><span class="bz-3d-switch__track" aria-hidden="true"><span></span></span><span class="bz-3d-switch__label">{{ $t('levelEditor.detailObjects') }}</span></button>
+                      <button type="button" class="bz-3d-switch" role="switch" :aria-checked="production.paint" :title="$t('levelEditor.paintTexturesHint')" @click="production.paint = !production.paint"><span class="bz-3d-switch__track" aria-hidden="true"><span></span></span><span class="bz-3d-switch__label">{{ $t('levelEditor.paintTextures') }}</span></button>
+                      <button v-if="creationMode === 'game'" type="button" class="bz-3d-switch" role="switch" :aria-checked="production.sound" :title="$t('levelEditor.gameSoundHint')" @click="production.sound = !production.sound"><span class="bz-3d-switch__track" aria-hidden="true"><span></span></span><span class="bz-3d-switch__label">{{ $t('levelEditor.gameSound') }}</span></button>
+                    </div>
                   </div>
-                  <div class="bz-3d-instant__body">
-                    <select v-if="creationMode === 'game'" v-model="instantTemplate" class="bz-3d-instant__rules" :aria-label="$t('levelEditor.instantRules')" :disabled="instantBusy">
-                      <option v-for="template in gameTemplates" :key="template.id" :value="template.id">{{ $t(`levelEditor.template_${template.id}`) }}</option>
-                    </select>
-                    <button
-                      type="button"
-                      class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic"
-                      :disabled="isLoading || instantBusy || editorBusy"
-                      @click="creationMode === 'game' ? buildInstantGame() : buildInstantLevel()"
-                    >
-                      <span class="material-symbols-outlined" aria-hidden="true">{{ creationMode === 'game' ? 'sports_esports' : 'landscape' }}</span>
-                      {{ creationMode === 'game' ? $t('levelEditor.instantGame') : $t('levelEditor.instantLevel') }}
-                    </button>
-                    <p v-if="instantStatus" class="bz-3d-instant__status" role="status">{{ instantStatus }}</p>
+                  <div v-if="production.paint || sceneEditing" class="bz-3d-control-group bz-3d-control-group--paint-size" data-paint-size>
+                    <div class="bz-3d-control-head"><span>{{ $t('levelEditor.paintSize') }}</span></div>
+                    <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.paintSize')">
+                      <button v-for="side in PAINT_RESOLUTIONS" :key="side" type="button" class="bz-3d-option" :class="{ 'is-selected': paintResolution === side }" :aria-pressed="paintResolution === side" :title="paintSizeHint(side)" @click="paintResolution = side">{{ $t('levelEditor.paintPixels', { pixels: side }) }}</button>
+                    </div>
+                  </div>
+                  <!-- INSTANT BUILD: planned locally, no model required -->
+                  <div v-if="creationMode !== 'object'" class="bz-3d-control-group bz-3d-instant">
+                    <div class="bz-3d-control-head"><span>{{ $t('levelEditor.instant') }}</span></div>
+                    <div class="bz-3d-instant__body">
+                      <select v-if="creationMode === 'game'" v-model="instantTemplate" class="bz-3d-instant__rules" :aria-label="$t('levelEditor.instantRules')" :disabled="instantBusy">
+                        <option v-for="template in gameTemplates" :key="template.id" :value="template.id">{{ $t(`levelEditor.template_${template.id}`) }}</option>
+                      </select>
+                      <button
+                        type="button"
+                        class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic"
+                        :disabled="isLoading || instantBusy || editorBusy"
+                        @click="creationMode === 'game' ? buildInstantGame() : buildInstantLevel()"
+                      >
+                        <span class="material-symbols-outlined" aria-hidden="true">{{ creationMode === 'game' ? 'sports_esports' : 'landscape' }}</span>
+                        {{ creationMode === 'game' ? $t('levelEditor.instantGame') : $t('levelEditor.instantLevel') }}
+                      </button>
+                      <p v-if="instantStatus" class="bz-3d-instant__status" role="status">{{ instantStatus }}</p>
+                    </div>
                   </div>
                 </div>
 
                 <!-- REFINE MODE -->
                 <div
                   v-if="lastGeneratedCode && !isLoading"
-                  class="refine-section mt-3"
+                  class="refine-section"
                 >
                   <div class="field has-addons">
                     <div class="control is-expanded">
@@ -244,40 +264,48 @@
             </div>
           </div>
 
-          <!-- ENVIRONMENT CONTROLS -->
-          <section v-if="workspaceTab === 'generate'" class="bz-3d-advanced mt-5" aria-label="Scene controls">
+          <!-- SCENE DISPLAY: how the scene on show is lit, placed and drawn. Nothing here changes what is generated. -->
+          <section v-if="workspaceTab === 'generate'" class="bz-3d-advanced" :aria-label="$t('levelEditor.panelView')">
             <div class="environment-controls bz-3d-environment">
+            <header class="bz-3d-panel__head">
+              <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+              <h2 class="bz-3d-panel__title">{{ $t('levelEditor.panelView') }}</h2>
+              <span class="bz-3d-panel__meta">{{ $t('levelEditor.panelViewHint') }}</span>
+            </header>
+            <div class="bz-3d-display-row">
             <div class="bz-3d-control-group">
-              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>{{ $t('levelEditor.production') }}</span></div>
-              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.production')">
-                <button v-if="creationMode !== 'object'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.detail }" :aria-pressed="production.detail" :title="$t('levelEditor.detailObjectsHint')" @click="production.detail = !production.detail">{{ $t('levelEditor.detailObjects') }}</button>
-                <button type="button" class="bz-3d-option" :class="{ 'is-selected': production.paint }" :aria-pressed="production.paint" :title="$t('levelEditor.paintTexturesHint')" @click="production.paint = !production.paint">{{ $t('levelEditor.paintTextures') }}</button>
-                <button v-if="creationMode === 'game'" type="button" class="bz-3d-option" :class="{ 'is-selected': production.sound }" :aria-pressed="production.sound" :title="$t('levelEditor.gameSoundHint')" @click="production.sound = !production.sound">{{ $t('levelEditor.gameSound') }}</button>
-              </div>
-            </div>
-            <div v-if="production.paint || sceneEditing" class="bz-3d-control-group" data-paint-size>
-              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">photo_size_select_large</span><span>{{ $t('levelEditor.paintSize') }}</span></div>
-              <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.paintSize')">
-                <button v-for="side in PAINT_RESOLUTIONS" :key="side" type="button" class="bz-3d-option" :class="{ 'is-selected': paintResolution === side }" :aria-pressed="paintResolution === side" :title="paintSizeHint(side)" @click="paintResolution = side">{{ $t('levelEditor.paintPixels', { pixels: side }) }}</button>
-              </div>
-            </div>
-            <div class="bz-3d-control-group">
-              <div class="bz-3d-control-head"><span class="material-symbols-outlined" aria-hidden="true">view_in_ar</span><span>Presentation</span></div>
+              <div class="bz-3d-control-head"><span>Presentation</span></div>
               <div class="bz-3d-selector" role="group" aria-label="Presentation">
                 <button v-for="mode in ['studio', 'environment']" :key="mode" type="button" class="bz-3d-option" :class="{ 'is-selected': presentation === mode }" :aria-pressed="presentation === mode" @click="presentation = mode">
                   {{ mode === 'studio' ? 'Studio' : 'Environment' }}
                 </button>
               </div>
             </div>
-            <div class="bz-3d-control-group bz-3d-control-group--lighting">
-              <div class="bz-3d-control-head">
-                <span class="material-symbols-outlined" aria-hidden="true">wb_sunny</span>
-                <span>Lighting</span>
+            <div class="bz-3d-control-group bz-3d-control-group--performance">
+              <div class="bz-3d-control-head"><span>Performance</span></div>
+              <div class="bz-3d-selector" role="group" aria-label="Performance preset">
+                <button
+                  v-for="preset in performancePresets"
+                  :key="preset.id"
+                  type="button"
+                  class="bz-3d-option"
+                  :class="{ 'is-selected': currentPerformance === preset.id }"
+                  :aria-pressed="currentPerformance === preset.id"
+                  @click="setPerformance(preset.id)"
+                  :title="preset.label"
+                >
+                  <span>{{ preset.label }}</span>
+                </button>
               </div>
-              <div class="bz-3d-selector" role="group" aria-label="Lighting preset">
+            </div>
+            </div>
+            <div class="bz-3d-control-group bz-3d-control-group--lighting">
+              <div class="bz-3d-control-head"><span>Lighting</span></div>
+              <div class="bz-3d-selector bz-3d-selector--tiles" role="group" aria-label="Lighting preset">
                 <button
                   v-for="preset in lightingPresets"
                   :key="preset.id"
+                  type="button"
                   class="bz-3d-option"
                   :class="{ 'is-selected': currentTime === preset.id }"
                   :aria-pressed="currentTime === preset.id"
@@ -291,14 +319,12 @@
             </div>
 
             <div class="bz-3d-control-group bz-3d-control-group--weather">
-              <div class="bz-3d-control-head">
-                <span class="material-symbols-outlined" aria-hidden="true">cloud</span>
-                <span>Weather</span>
-              </div>
-              <div class="bz-3d-selector" role="group" aria-label="Weather preset">
+              <div class="bz-3d-control-head"><span>Weather</span></div>
+              <div class="bz-3d-selector bz-3d-selector--tiles" role="group" aria-label="Weather preset">
                 <button
                   v-for="weather in weatherOptions"
                   :key="weather.id"
+                  type="button"
                   class="bz-3d-option"
                   :class="{ 'is-selected': currentWeather === weather.id }"
                   :aria-pressed="currentWeather === weather.id"
@@ -307,27 +333,6 @@
                 >
                   <span class="material-symbols-outlined" aria-hidden="true">{{ weather.class }}</span>
                   <span>{{ weather.label }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="bz-3d-control-group bz-3d-control-group--performance">
-              <div class="bz-3d-control-head">
-                <span class="material-symbols-outlined" aria-hidden="true">speed</span>
-                <span>Performance</span>
-              </div>
-              <div class="bz-3d-selector" role="group" aria-label="Performance preset">
-                <button
-                  v-for="preset in performancePresets"
-                  :key="preset.id"
-                  class="bz-3d-option"
-                  :class="{ 'is-selected': currentPerformance === preset.id }"
-                  :aria-pressed="currentPerformance === preset.id"
-                  @click="setPerformance(preset.id)"
-                  :title="preset.label"
-                >
-                  <span class="material-symbols-outlined" aria-hidden="true">{{ preset.class }}</span>
-                  <span>{{ preset.label }}</span>
                 </button>
               </div>
             </div>
@@ -6160,37 +6165,86 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 <style scoped>
 /* The playtest bar spans the top of the canvas; the game HUD sits below it. */
 .viewer-container.is-build .viewer-wrapper.has-builder :deep(.bonzai-game-hud) { top: 76px; }
-.bz-3d-instant { margin-top: var(--bz-space-3, 12px); }
 .bz-3d-instant__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2, 8px); min-width: 0; }
 .bz-3d-instant__rules { flex: 1 1 160px; min-width: 0; min-height: 36px; padding: 0 var(--bz-space-2, 8px); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-radius-sm, 3px); outline: 0; background: var(--bz-card); color: var(--bz-fg); font: 400 13px var(--bz-font-ui); }
 .bz-3d-instant__rules:focus-visible { border-color: var(--bz-accent, var(--bz-fg)); }
 .bz-3d-instant__status { flex: 1 1 100%; margin: 0; color: var(--bz-fg-low); font-size: var(--bz-size-meta, 13px); font-weight: 400; text-align: left; overflow-wrap: anywhere; }
-/* Keep editing controls compact so the canvas remains in the working viewport. */
+/* Two panels over the canvas, kept compact so the canvas stays in the working viewport. Left: what is generated and
+   with what (type, prompt, production stages, texture resolution, instant build). Right: how the scene on show is
+   displayed (studio or environment, performance, light, weather), which changes nothing of what a generation makes.
+   One choice among several is a segmented control; on and off is a switch. */
+.three-download { margin:0 0 var(--bz-space-4, 16px); }
 .three-controls-layout { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; align-items:stretch; }
 .three-controls-layout, .three-controls-layout * { box-sizing:border-box; }
-.three-controls-layout > * { min-width:0; margin:0 !important; min-height:340px; overflow:visible; scrollbar-gutter:stable; }
-.three-controls-layout .models__activity--payouts { padding:16px !important; }
-.three-controls-layout :deep(.bz-gen-input) { padding:10px; gap:8px; }
-.three-model-label { margin:0 0 12px; color:var(--bz-fg-mid); font-size:12px; overflow-wrap:anywhere; }
-.three-controls-layout .models__activity--payouts > .columns { margin:0; flex:1; min-height:0; }
-.three-controls-layout .models__activity--payouts { display:flex; flex-direction:column; }
-.three-controls-layout .models__activity--payouts > .columns > .column { padding:0; display:flex; flex-direction:column; gap:12px; }
-.three-controls-layout :deep(.bz-gen-input) { flex:1; display:flex; flex-direction:column; min-height:180px; }
+.three-controls-layout > * { min-width:0; margin:0 !important; overflow:visible; }
+.three-controls-layout .models__activity--payouts,
+.three-controls-layout .environment-controls.bz-3d-environment { display:flex; flex-direction:column; gap:16px; height:100%; padding:16px !important; border:1px solid var(--bz-border); border-radius:var(--bz-r) !important; background:var(--bz-card); }
+/* The display controls keep their places whatever the other panel holds: a taller Generation panel leaves room under
+   them, it does not move them. */
+.three-controls-layout .environment-controls.bz-3d-environment { justify-content:flex-start; container:bz3d-display / inline-size; }
+.bz-3d-panel__head { display:flex; align-items:center; gap:8px; min-width:0; min-height:20px; padding-bottom:12px; border-bottom:1px solid var(--bz-border); }
+.bz-3d-panel__head > .material-symbols-outlined { flex:0 0 auto; font-size:18px; color:var(--bz-accent); }
+.bz-3d-panel__title { flex:0 0 auto; margin:0; color:var(--bz-fg); font:600 14px/1.2 var(--bz-font-ui); letter-spacing:0; }
+.bz-3d-panel__meta { flex:1 1 auto; min-width:0; margin:0 0 0 auto; overflow:hidden; color:var(--bz-fg-low); font:400 12px/1.2 var(--bz-font-ui); text-align:right; text-overflow:ellipsis; white-space:nowrap; }
+.three-controls-layout .models__activity--payouts > .columns { display:flex; margin:0; flex:1; min-height:0; }
+.three-controls-layout .models__activity--payouts > .columns > .column { flex:1 1 100%; min-width:0; padding:0; display:flex; flex-direction:column; gap:12px; }
+.three-controls-layout .three-progress-card { margin:0; }
+.bz-3d-kind { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.three-controls-layout .bz-3d-mode, .three-controls-layout .object-input-mode { margin:0; flex-wrap:wrap; gap:2px; padding:3px; border-radius:8px; }
+.three-controls-layout .bz-3d-mode button, .three-controls-layout .object-input-mode button { min-height:30px; border-radius:6px; font:500 13px/1.1 var(--bz-font-ui); }
+.three-controls-layout .bz-3d-mode button.is-selected, .three-controls-layout .object-input-mode button.is-selected { color:var(--bz-control-selected-fg); background:var(--bz-control-selected-bg); box-shadow:none; }
+.three-controls-layout :deep(.bz-gen-input) { flex:1; display:flex; flex-direction:column; min-height:150px; padding:10px; gap:8px; }
 .three-controls-layout :deep(.bz-gen-input__shell) { flex:1; display:flex; flex-direction:column; }
-.three-controls-layout :deep(textarea) { flex:1; min-height:120px !important; max-height:none; }
-.three-controls-layout .bz-3d-mode, .three-controls-layout .object-input-mode { margin:0; flex-wrap:wrap; gap:4px; }
-.three-controls-layout .environment-controls.bz-3d-environment { height:100%; align-content:start; padding:16px !important; gap:12px; grid-template-columns:1fr; }
-.three-controls-layout .bz-3d-control-group { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:start; gap:10px; }
-.three-controls-layout .bz-3d-control-head { font-size:11px; padding-top:10px; }
-.three-controls-layout .bz-3d-option { font-size:12px; }
-.three-controls-layout .bz-3d-selector { display:flex; flex-wrap:wrap; }
-.three-controls-layout .bz-3d-option { min-height:34px; padding:7px 10px; flex:1 0 auto; }
+.three-controls-layout :deep(textarea) { flex:1; min-height:84px !important; max-height:none; }
+.bz-3d-production { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px 20px; }
+.bz-3d-control-group { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.bz-3d-control-group--production { flex:0 1 auto; }
+.bz-3d-control-group--paint-size { flex:0 0 auto; }
+.bz-3d-instant { flex:1 1 300px; }
+.bz-3d-instant__body > .bz-btn, .bz-3d-instant__rules { min-height:38px; }
+.bz-3d-control-head { color:var(--bz-fg-low); font:600 11px/1 var(--bz-font-ui); letter-spacing:0; text-transform:uppercase; }
+.bz-3d-switches { display:flex; flex-wrap:wrap; align-items:center; gap:4px 18px; min-height:38px; }
+.bz-3d-switch { display:inline-flex; align-items:center; gap:8px; min-height:30px; padding:0; border:0; background:transparent; color:var(--bz-fg-mid); font:500 13px/1.2 var(--bz-font-ui); white-space:nowrap; cursor:pointer; }
+.bz-3d-switch:hover, .bz-3d-switch[aria-checked="true"] { color:var(--bz-fg); }
+.bz-3d-switch:focus-visible { outline:2px solid var(--bz-accent); outline-offset:3px; border-radius:4px; }
+.bz-3d-switch__track { flex:0 0 auto; width:32px; height:18px; padding:3px; border-radius:var(--bz-r-pill); background:color-mix(in srgb, var(--bz-fg-low) 72%, var(--bz-card)); transition:background-color var(--bz-dur-fast) var(--bz-ease-stand); }
+.bz-3d-switch__track > span { display:block; width:12px; height:12px; border-radius:50%; background:var(--bz-card); transition:transform var(--bz-dur-fast) var(--bz-ease-stand), background-color var(--bz-dur-fast) var(--bz-ease-stand); }
+.bz-3d-switch[aria-checked="true"] .bz-3d-switch__track { background:var(--bz-control-selected-bg); }
+.bz-3d-switch[aria-checked="true"] .bz-3d-switch__track > span { background:var(--bz-control-selected-fg); transform:translateX(14px); }
+.bz-3d-selector { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:2px; padding:3px; border:1px solid var(--bz-border); border-radius:8px; background:var(--bz-panel); }
+.bz-3d-option { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; min-height:30px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--bz-fg-mid); font:500 12px/1.1 var(--bz-font-ui); cursor:pointer; transition:color var(--bz-dur-fast) var(--bz-ease-stand), background-color var(--bz-dur-fast) var(--bz-ease-stand); }
+.bz-3d-option:hover { color:var(--bz-fg); background:var(--bz-raised); }
+.bz-3d-option.is-selected { color:var(--bz-control-selected-fg); background:var(--bz-control-selected-bg); }
+.bz-3d-option:focus-visible { outline:2px solid var(--bz-accent); outline-offset:1px; }
+.bz-3d-option .material-symbols-outlined { flex:0 0 auto; font-size:20px; color:currentColor; }
+.bz-3d-option span:last-child { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bz-3d-selector--tiles .bz-3d-option { flex-direction:column; min-height:58px; padding:8px 2px 7px; gap:6px; font-size:11.5px; }
+.bz-3d-control-group--paint-size .bz-3d-option { padding:0 12px; }
+.bz-3d-display-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:16px 14px; }
+.three-controls-layout .refine-section .field { display:flex; gap:8px; margin:0; }
+.three-controls-layout .refine-section .control.is-expanded { flex:1; min-width:0; }
+.three-controls-layout .refine-section .bz-field-input { min-height:38px; background:var(--bz-panel); }
+.three-controls-layout .refine-section .bz-field-input::placeholder { color:var(--bz-fg-low) !important; }
+.three-controls-layout .refine-section .bz-btn { min-height:38px; }
 .three-controls-layout + .viewer-container:not(.is-build) { height:clamp(280px,51vh,800px); aspect-ratio:auto; margin:16px 0; position:sticky; top:0; z-index:2; }
+/* A narrow display panel, whatever makes it narrow (a small window, the two panels side by side): its rows stack and
+   the seven kinds of weather take two rows, so no label is cut short. */
+@container bz3d-display (max-width: 460px) {
+ .bz-3d-display-row { grid-template-columns:1fr; }
+ .bz-3d-control-group--weather .bz-3d-selector { grid-auto-flow:row; grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@container bz3d-display (max-width: 330px) {
+ .bz-3d-control-group--lighting .bz-3d-selector { grid-auto-flow:row; grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .bz-3d-option { padding:0 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+ .bz-3d-switch__track, .bz-3d-switch__track > span, .bz-3d-option { transition:none; }
+}
 @media(max-width:760px) {
  .three-controls-layout { grid-template-columns:1fr; }
  .three-controls-layout > * { height:auto; max-height:none; overflow:visible; }
- .three-controls-layout .bz-3d-control-group { grid-template-columns:1fr; gap:8px; }
- .three-controls-layout .bz-3d-control-head { padding-top:0; }
+ .bz-3d-panel__head { flex-wrap:wrap; }
+ .bz-3d-panel__meta { flex-basis:100%; margin:0; text-align:left; white-space:normal; }
  .three-controls-layout + .viewer-container:not(.is-build) { height:42vh; min-height:240px; }
 }
 .three-workspace-tabs {
@@ -7459,100 +7513,9 @@ p {
 .notification {
   opacity: 0.8;
 }
-.environment-controls.bz-3d-environment {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr);
-  gap: var(--bz-space-4, 16px);
-  padding: var(--bz-space-5, 20px) !important;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-radius-lg, 8px);
-  background: var(--bz-surface);
-}
-.bz-3d-option:focus-visible,
 .example-card:focus-visible {
   outline: 2px solid var(--bz-accent);
   outline-offset: 3px;
-}
-.bz-3d-control-group {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-3, 12px);
-}
-.bz-3d-control-group--performance {
-  grid-column: 1 / -1;
-}
-.bz-3d-control-head {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2, 8px);
-  color: var(--bz-fg);
-  font-size: var(--bz-size-meta, 13px);
-  font-weight: 700;
-  line-height: 1;
-  text-transform: uppercase;
-  letter-spacing: 0;
-}
-.bz-3d-control-head .material-symbols-outlined {
-  font-size: 19px;
-  color: var(--bz-accent);
-}
-.bz-3d-selector {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: var(--bz-space-2, 8px);
-}
-.bz-3d-control-group--weather .bz-3d-selector {
-  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
-}
-.bz-3d-control-group--performance .bz-3d-selector {
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-}
-.bz-3d-option {
-  min-width: 0;
-  min-height: 54px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--bz-space-2, 8px);
-  padding: 10px 12px;
-  color: var(--bz-fg-muted);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-radius-md, 8px);
-  background: var(--bz-panel-soft, var(--bz-surface-alt));
-  cursor: pointer;
-  font-family: "Fira Sans", sans-serif;
-  font-size: var(--bz-size-body, 14px);
-  font-weight: 650;
-  line-height: 1.1;
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease, transform 160ms ease;
-}
-.bz-3d-option:hover {
-  color: var(--bz-fg);
-  border-color: var(--bz-border-strong, var(--bz-accent));
-  background: var(--bz-surface-raised, var(--bz-surface));
-  transform: translateY(-1px);
-}
-.bz-3d-option.is-selected {
-  color: var(--bz-control-selected-fg);
-  border-color: var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
-.bz-3d-option .material-symbols-outlined {
-  flex: 0 0 auto;
-  font-size: 20px;
-  color: currentColor;
-}
-.bz-3d-option span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 980px) {
-  .environment-controls.bz-3d-environment {
-    grid-template-columns: 1fr;
-  }
 }
 .mode-buttons {
   display: flex;
@@ -8340,23 +8303,6 @@ ol.chat .history-item:not(:first-child) hr {
   gap: 0.5rem;
   padding: 1rem 1.5rem;
   border-top: 1px solid var(--bz-border);
-}
-
-.refine-section {
-  border: 1px solid var(--bz-emerald-soft);
-  border-radius: 6px;
-  padding: 0.5rem;
-  background: rgba(72, 199, 142, 0.05);
-}
-
-.refine-section .input {
-  background: var(--bz-scrim);
-  border-color: var(--bz-emerald-soft);
-  color: var(--bz-fg);
-}
-
-.refine-section .input::placeholder {
-  color: var(--bz-fg-low);
 }
 
 .three-progress-card,

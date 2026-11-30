@@ -127,7 +127,8 @@ test('RC shell, modal keyboard paths and constrained layouts', { skip: !url, tim
     assert.ok(await firstStyle.isVisible(), 'selecting a style keeps the palette visible')
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'game' })))
     await page.locator('.bz-3d-advanced').waitFor()
-    assert.equal(await page.getByRole('button', { name: 'Clear', exact: true }).isDisabled(), true)
+    // The action that clears the scene, in the screen's own actions: the weather has a choice of the same name.
+    assert.equal(await page.locator('.bz-screen-actions').getByRole('button', { name: 'Clear', exact: true }).isDisabled(), true)
     assert.equal(await page.locator('.bz-3d-option').first().isVisible(), true)
     assert.ok(await page.locator('.bz-3d-option[aria-pressed="true"]').count() >= 1)
     assert.deepEqual(pageErrors, [], 'route transitions must not throw uncaught renderer errors')

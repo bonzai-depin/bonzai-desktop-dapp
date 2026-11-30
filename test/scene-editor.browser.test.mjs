@@ -578,7 +578,7 @@ test('the texture resolution chosen is the size a painting is asked at, and the 
     await mount(page, { code: YARD });
     assert.deepEqual((await choice()).map(([, pressed]) => pressed), ['false', 'false', 'true']);
     // With nothing painted, and no edit mode to paint in by hand, there is no resolution to choose.
-    await page.getByRole('button', { name: 'Paint textures', exact: true }).click();
+    await page.getByRole('switch', { name: 'Paint textures', exact: true }).click();
     assert.equal(await page.locator('[data-paint-size]').count(), 0);
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }

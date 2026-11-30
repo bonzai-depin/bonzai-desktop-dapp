@@ -126,4 +126,7 @@ Object.assign(fr, { editScene: 'Modifier', editBackground: 'Arrière-plan', edit
   editOption_chest: 'Coffre au trésor', editOption_bench: 'Banc en bois', editOption_fountain: 'Fontaine en pierre', editOption_stoneArch: 'Arche de pierre', editOption_woodenBridge: 'Passerelle en bois', editOption_signpost: 'Poteau indicateur',
   editBackground_openSea: 'Mer ouverte jusqu’à l’horizon', editBackground_coralAtoll: 'Atoll de corail', editBackground_mountains: 'Chaîne de montagnes', editBackground_snowyPeaks: 'Sommets enneigés',
   editBackground_cityskyline: 'Ligne de toits d’une ville', editBackground_forest: 'Forêt dense', editBackground_desertDunes: 'Dunes du désert', editBackground_rollingHills: 'Collines vallonnées', editBackground_nightSky: 'Collines sombres sous un ciel de nuit' });
+// The two panels over the canvas: what is generated, and how the scene on show is displayed.
+Object.assign(en, { panelCreate: 'Generation', panelView: 'Scene display', panelViewHint: 'Applies at once to the scene on show' });
+Object.assign(fr, { panelCreate: 'Génération', panelView: 'Affichage de la scène', panelViewHint: 'S’applique aussitôt à la scène affichée' });
 export const levelEditorMessages={en:{levelEditor:en},fr:{levelEditor:fr}};
