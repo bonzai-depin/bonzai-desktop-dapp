@@ -9,11 +9,15 @@
 // It is a property of how the object is shown, not of the object: geometry,
 // textures and saved projects are left as generated.
 
-import { DoubleSide } from 'three';
+import { DoubleSide, Vector4 } from 'three';
 import { Fn, abs, clamp, cross, dFdx, dFdy, dot, faceDirection, float, length, max, min, mix, normalViewGeometry, normalize, positionGeometry, positionView, positionWorld, sign, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
-import { drawn, hookOf, noise3, pairHook, shared } from './gpu.js';
+import { dressAlike, drawn, hookOf, noise3, ofMaterial, pairHook } from './gpu.js';
 
 const uniforms = new WeakMap();
+// The four numbers of whichever material is being drawn, through one node: wear is then the same nodes on every
+// material, and one shader for all that are alike, while each surface keeps its own amount, height and size.
+let wearOf = null;
+const WEAR = {};
 
 const PARS = `
 uniform vec4 uWear; // ground height, object height, amount, object size
@@ -86,8 +90,8 @@ const WORLD = `
 }`;
 
 // The same wear for the node renderer (gpu.js), from the same four numbers: `SURFACE` and `UNEVEN` above, term for term.
-function wearNodes(material, uniform) {
-  const wear = shared(uniform), amount = wear.z, size = wear.w, at = positionGeometry, grain = float(28).div(max(size, .05));
+function wearNodes(material) {
+  const wear = wearOf ||= ofMaterial(new Vector4(0, 1, 0, 1), drawn => uniforms.get(drawn)?.value), amount = wear.z, size = wear.w, at = positionGeometry, grain = float(28).div(max(size, .05));
   const broad = noise3(at.mul(grain).mul(.22)), fine = noise3(at.mul(grain));
   const bump = noise3(at.mul(grain).mul(3.1)).mul(.5).add(noise3(at.mul(grain).mul(7.7)).mul(.5)).mul(amount);
   // The eye's side of the surface, as GLSL has it in vViewPosition.
@@ -148,7 +152,7 @@ export function weatherMaterial(material, values) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${UNEVEN}`);
   };
   material.customProgramCacheKey = () => `${keyed ? keyed.call(material) : ''}|wear`;
-  wearNodes(material, uniform);
+  dressAlike(material, WEAR, 'wear', () => wearNodes(material));
   pairHook(material, under);
   material.needsUpdate = true;
   return true;

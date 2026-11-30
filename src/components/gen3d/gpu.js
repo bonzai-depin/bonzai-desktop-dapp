@@ -52,18 +52,78 @@ export function drawOrder(a, b) {
   return a.id - b.id;
 }
 
-let stamped = 0;
+// Which nodes hang on a material, slot by slot, by their ids.
+const slotKey = material => { let key = ''; for (const slot of NODE_SLOTS) { const node = material[slot]; key += node ? `${node.id ?? 'x'}.` : '.'; } return key; };
+
 /**
- * Says that the nodes on `material` are its own. The node renderer compiles
- * one shader for all the materials that are alike in their plain properties,
- * and counts any node as the same node: without a key of its own, a second
- * material would be drawn from the first one's nodes, with the first one's
- * uniforms. Call it whenever nodes are hung on a material that is not a node
- * material; `pairHook` does. The GLSL renderer never reads the key.
+ * Says that `material` carries nodes of its own, and gives it the key the
+ * node renderer tells it from other materials by. The renderer compiles one
+ * shader for all the materials that are alike in their plain properties and
+ * takes no notice of nodes hung on one: without a key, a second material
+ * would be drawn from the first one's nodes, with the first one's uniforms.
+ *
+ * The key names the nodes themselves (and the side drawn, which the nodes
+ * here ask about and the renderer's own key cannot tell a back from both), so
+ * two materials have the same key exactly when they hold the same nodes. That
+ * is what lets one shader serve many surfaces: a shader takes a few hundredths
+ * of a second to build and a level has hundreds of materials, most of them
+ * dressed alike (`dressAlike`). It is read each time the renderer asks, so
+ * nodes hung later change it by themselves. Call it whenever nodes are hung
+ * on a material that is not a node material; `pairHook` does. The GLSL
+ * renderer never reads the key.
  */
 export function ownNodes(material) {
-  material.nodesKey = `own${++stamped}`;
+  if (!Object.getOwnPropertyDescriptor(material, 'nodesKey')?.get)
+    Object.defineProperty(material, 'nodesKey', { get() { return `nodes:${slotKey(this)}:${this.side}`; }, enumerable: true, configurable: true });
   return material;
+}
+
+const alike = new WeakMap();
+/**
+ * Lays one dressing's nodes on `material`: `lay()` hangs them, as it would by
+ * itself, and they are kept, so that the next material to come alike (the same
+ * nodes in every slot, the same `kind`) is given the very same nodes instead
+ * of new ones that do the same. Materials that hold the same nodes are one
+ * shader to the node renderer (`ownNodes`); given nodes of their own they were
+ * a shader each, however alike. `owner` is whatever the dressing belongs to
+ * (a viewer's shade, a height field): its nodes are forgotten with it. `kind`
+ * names the dressing and everything `lay` reads from the material while it
+ * makes the nodes, other than the nodes already on it.
+ *
+ * For this to be right, `lay` must hold nothing of the material it was first
+ * called for: a value each material has for itself is read through
+ * `ofMaterial`, and what is asked while a shader is built (`Fn(({ material })
+ * => ...)`) is asked of the material being built.
+ */
+export function dressAlike(material, owner, kind, lay) {
+  let kept = alike.get(owner);
+  if (!kept) alike.set(owner, kept = new Map());
+  const key = `${kind}|${slotKey(material)}`, known = kept.get(key);
+  if (known) { for (const slot in known) material[slot] = known[slot]; return material; }
+  const before = NODE_SLOTS.map(slot => material[slot]);
+  lay();
+  const laid = {};
+  NODE_SLOTS.forEach((slot, index) => { if (material[slot] !== before[index]) laid[slot] = material[slot]; });
+  kept.set(key, laid);
+  return material;
+}
+
+/**
+ * One node for a value that every material holds for itself: `read(material)`
+ * gives the value (a number, or a vector, colour or matrix, which is read from
+ * the same object and never copied) of the material a surface is being drawn
+ * with, and `initial` is one of the same kind to start from. The nodes of a
+ * dressing can then be the same nodes on every material (`dressAlike`) while
+ * each surface is still drawn with its own numbers, as three's own nodes read
+ * a material's colour.
+ */
+export function ofMaterial(initial, read) {
+  return uniform(initial).onObjectUpdate(({ material, object }) => {
+    let value = material ? read(material) : undefined;
+    // A pass that draws everything with one material of its own (a shadow map) still draws this surface.
+    if (value === undefined || value === null) { const own = object?.material; if (own && !Array.isArray(own) && own !== material) value = read(own); }
+    return value === null ? undefined : value;
+  });
 }
 
 // The GLSL patch on a material whose nodes do the same, when every patch under it was matched too.
@@ -270,6 +330,8 @@ export function registerPairs(renderer) {
     outlive(this);
     current(this);
     replaced(this);
+    quickened(this);
+    plainShadows(this);
     budgeted(this);
     return ready;
   };
@@ -365,8 +427,8 @@ export function resetShadowBudget(renderer) { const budget = budgets.get(rendere
  * Says that every surface of the scene has now been built and counted, so its shadows can be shared out by its own
  * materials at the next picture instead of thirty quiet pictures on. A viewer that has just drawn a level all the
  * way round (the capture it is lit by) calls this while the level is still being put up: a lamp given its shadow
- * back later is a change of lights, for which the node renderer builds every lit surface again, a tenth of a second
- * each, and that then fell a second into play. Nothing is settled before a surface that takes shadows was counted.
+ * back later is a change of lights, for which the node renderer builds every lit surface again, a few hundredths of a
+ * second each, and that then fell a second into play. Nothing is settled before a surface that takes shadows was counted.
  */
 export function settleShadows(renderer) {
   const budget = budgets.get(renderer);
@@ -578,6 +640,100 @@ function outlive(renderer) {
   nodes.delete = function (object) {
     if (object?.isRenderObject && this.data.get(object)?.nodeBuilderState === undefined) { this.data.delete(object); return null; }
     return release.call(this, object);
+  };
+}
+
+// ─── What a shader costs to build ───────────────────────────────────────────
+// The node renderer writes a surface's shader by walking its nodes, and in three r182 two things in that walk grow
+// with the square of the shader, or worse. Asked for its type, an operator or a maths node asks each of its inputs
+// for theirs, down to the leaves, and remembers nothing: writing `a * b` asks for the type of the product, then of
+// `a` and of `b`, each of which walks all that is under it again, and an input read in two places is walked from
+// both. And every node met is looked for in a plain list of those met so far. On a lit, scanned surface dressed for
+// shade, rain and reflections that was 100 ms a shader, more than half of it spent answering "what type is this"
+// some millions of times, and a level is a few hundred shaders.
+//
+// So, for a builder made by a renderer of ours: while the shader is being written out (`generate`, when every node
+// has been set up and a type no longer changes) the type of an operator or a maths node is worked out once and
+// kept. Whatever sets a node up late, in the middle of writing, has the builder forget what it kept, since a node's
+// type may be another once it is set up; and types are kept apart for each cache of the builder, as the builder
+// keeps what it knows of a node. The lists of nodes met are checked through sets.
+const TYPES = Symbol('types');
+const tallies = new WeakMap();
+/**
+ * How many shaders a renderer has had built since it started and the milliseconds that took, as `{ built, ms }`:
+ * what a level cost before it could be played. Null for a renderer nothing here looks after.
+ */
+export function shaderTally(renderer) { const tally = tallies.get(renderer); return tally ? { ...tally } : null; }
+
+// Has `Class` (a node whose type follows from its inputs alone) keep its type for a builder that asks to have it kept.
+function remembered(Class) {
+  const proto = Class?.prototype, read = proto?.getNodeType;
+  if (typeof read !== 'function' || read.remembers) return;
+  proto.getNodeType = function (builder, output = null) {
+    const kept = builder?.[TYPES];
+    if (!kept || builder.buildStage !== 'generate') return read.call(this, builder, output);
+    if (kept.cache !== builder.cache) {
+      kept.cache = builder.cache;
+      kept.types = kept.caches.get(builder.cache);
+      if (!kept.types) kept.caches.set(builder.cache, kept.types = new Map());
+    }
+    let type = kept.types.get(this);
+    if (type === undefined) { type = read.call(this, builder, null); kept.types.set(this, type); }
+    // With an input of no type, an operator is of the type it was asked to be.
+    return type === 'void' ? output || 'void' : type;
+  };
+  proto.getNodeType.remembers = true;
+}
+
+let operators = false;
+function quickened(renderer) {
+  const backend = renderer.backend, make = backend?.createNodeBuilder;
+  if (typeof make !== 'function') return;
+  if (!operators) {
+    operators = true;
+    // Neither class is exported. An operator or a function written in TSL comes wrapped in a variable that is only
+    // declared when it is needed, and holds the node itself.
+    const sum = float(1).add(1), sine = sin(float(1));
+    for (const node of [sum?.node ?? sum, sine?.node ?? sine]) if (node?.isOperatorNode || node?.isMathNode) remembered(Object.getPrototypeOf(node).constructor);
+  }
+  const tally = { built: 0, ms: 0 };
+  tallies.set(renderer, tally);
+  backend.createNodeBuilder = function (...given) {
+    const builder = make.apply(this, given);
+    if (typeof builder?.build === 'function') {
+      const build = builder.build;
+      builder.build = function (...asked) { const began = performance.now(); try { return build.apply(this, asked); } finally { tally.built++; tally.ms += performance.now() - began; } };
+    }
+    if (!builder || typeof builder.setBuildStage !== 'function' || !Array.isArray(builder.nodes) || !Array.isArray(builder.sequentialNodes) || typeof builder.setHashNode !== 'function') return builder;
+    const kept = builder[TYPES] = { cache: null, types: null, caches: new WeakMap() }, stage = builder.setBuildStage;
+    builder.setBuildStage = function (to) {
+      if (to === 'setup') { kept.cache = null; kept.types = null; kept.caches = new WeakMap(); }
+      return stage.call(this, to);
+    };
+    const met = new Set(), ordered = new Set();
+    builder.addNode = function (node) { if (met.has(node)) return; met.add(node); this.nodes.push(node); this.setHashNode(node, node.getHash(this)); };
+    builder.addSequentialNode = function (node) { if (ordered.has(node)) return; ordered.add(node); this.sequentialNodes.push(node); };
+    return builder;
+  };
+}
+
+// Into a shadow map everything is drawn with the light's one material, which borrows from each caster what shapes its
+// shadow: where its vertices are, and its colour, since a map's alpha may cut the shadow out or thin it. three r182
+// makes that colour anew for every material that has a map or a colour node (`Renderer._getShadowNodes`), and nodes
+// made anew are a shader built anew: forty casters of one lamp were forty shaders, though all but the fence and the
+// leaves cast the same solid shadow. A caster that is drawn solid (not see-through, nothing cut out of it, no shadow
+// colour of its own) is drawn into the map as black whatever its colour is, so it is left the light's own plain
+// colour, and one shader serves every solid caster of a kind.
+const solid = material => !material.transparent && !(material.alphaTest > 0) && !material.alphaTestNode && !material.alphaHash && !material.alphaToCoverage
+  && !(material.transmission > 0) && !material.transmissionNode && !material.backdropNode && !material.castShadowNode && !material.maskNode;
+export function plainShadows(renderer) {
+  const borrowed = renderer._getShadowNodes;
+  if (typeof borrowed !== 'function') return;
+  renderer._getShadowNodes = function (material) {
+    const nodes = borrowed.call(this, material);
+    // What three hands back is kept by it for the material as it now is, so this is asked once for each.
+    if (nodes && nodes.colorNode !== null && solid(material)) nodes.colorNode = null;
+    return nodes;
   };
 }
 

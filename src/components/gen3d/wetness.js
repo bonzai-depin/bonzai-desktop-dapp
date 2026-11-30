@@ -23,7 +23,7 @@
 
 import { BufferAttribute, DoubleSide, Matrix3, Vector3, Vector4 } from 'three';
 import { Fn, If, abs, attribute, cameraViewMatrix, clamp, dot, faceDirection, float, floor, fract, fwidth, length, min, mix, normalWorldGeometry, normalize, positionWorld, pow, sin, smoothstep, texture3D, vec2, vec3, vec4 } from 'three/tsl';
-import { drawn, hookOf, pairHook, shared } from './gpu.js';
+import { dressAlike, drawn, hookOf, pairHook, shared } from './gpu.js';
 import { SHADE_SPREAD, shadedBy } from './shade.js';
 
 /** The attribute a ground vertex carries: how far it lies under the ground around it, in metres. */
@@ -354,7 +354,7 @@ export function wetMaterial(material, holder) {
       .replace('#include <clearcoat_normal_fragment_begin>', `${WET}\n#include <clearcoat_normal_fragment_begin>`);
   };
   material.customProgramCacheKey = () => `${keyed ? keyed.call(material) : ''}|wet`;
-  wetNodes(material, holder);
+  dressAlike(material, holder, 'wet', () => wetNodes(material, holder));
   pairHook(material, under);
   material.needsUpdate = true;
   return true;

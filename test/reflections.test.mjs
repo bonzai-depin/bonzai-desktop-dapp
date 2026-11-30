@@ -168,8 +168,8 @@ const noting = () => {
 const prefilters = () => ({ made: 0, fromCubemap(cube, into) { this.made++; return into || new THREE.WebGLRenderTarget(768, 1024); }, dispose() {} });
 
 test('every face of every capture is drawn through one camera, so what the first has the renderer build the rest find built', () => {
-  // The node renderer files the shader it builds for a surface under the camera that drew it, at a tenth of a second
-  // a surface. Six cameras for six faces, or a camera of its own for the first capture, had a level built again
+  // The node renderer files the shader it builds for a surface under the camera that drew it, at a few hundredths of
+  // a second for each kind of surface. Six cameras for six faces, or a camera of its own for the first capture, had a level built again
   // face by face while someone was already walking through it.
   const renderer = noting(), prefilter = prefilters(), mirror = createReflections({ renderer, pmrem: () => prefilter });
   const eyes = new Set(), faces = [], looks = new Set(), from = [];

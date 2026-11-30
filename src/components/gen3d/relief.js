@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Break, Fn, If, Loop, abs, clamp, cross, dFdx, dFdy, dot, float, length, max, mix, normalize, positionView, select, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
-import { drawn, hookOf, pairHook, shared } from './gpu.js';
+import { Break, Fn, If, Loop, abs, clamp, cross, dFdx, dFdy, dot, float, length, max, mix, normalize, positionView, select, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { dressAlike, drawn, hookOf, ofMaterial, pairHook, shared } from './gpu.js';
 
 // Relief: surfaces drawn with real depth. A material whose normal map has a
 // height field on record is traced through that field for every pixel
@@ -64,8 +64,11 @@ vec2 reliefTrace() {
 
 // The same trace for the node renderer (gpu.js): how far the texture slides under a pixel, in the mesh's own texture
 // coordinates. Every map laid out like the normal map is then read that much further along.
+// Nothing here is the material's own: how its normal map is laid is read from whichever material is being drawn, so
+// every material on one height field holds the same nodes and the node renderer builds one shader for them all.
+let laidOf = null;
 function reliefNodes(material, relief, uniforms, { steps, far }) {
-  const normal = material.normalMap, laid = uniform(normal.matrix), depth = shared(uniforms.reliefDepth), base = uv(normal.channel);
+  const laid = laidOf ||= ofMaterial(new THREE.Matrix3(), drawing => drawing.normalMap?.matrix), depth = shared(uniforms.reliefDepth), base = uv(material.normalMap.channel);
   const onMap = at => laid.mul(vec3(at, 1)).xy;
   const shift = Fn(() => {
     const at = positionView, fade = smoothstep(far * .5, far, length(at)).oneMinus();
@@ -119,7 +122,8 @@ export function reliefMaterial(material, { steps = 20, far = 16 } = {}) {
   const before = hookOf(m);
   const key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey : null;
   const signature = `|relief:${Math.round(steps)}:${far}:${relief.channel}:${slots.map(([flag]) => flag).join(',')}`;
-  const uniforms = { reliefDepth: { value: relief.depth }, reliefMap: { value: relief.height } };
+  // One pair for every material on this height field: both renderers read them, and nodes made from them are shared.
+  const uniforms = relief.uniforms ||= { reliefDepth: { value: relief.depth }, reliefMap: { value: relief.height } };
   m.onBeforeCompile = (shader, renderer) => {
     before?.call(m, shader, renderer);
     if (!shader.fragmentShader.includes('void main() {') || shader.fragmentShader.includes('reliefTrace')) return;
@@ -131,7 +135,7 @@ export function reliefMaterial(material, { steps = 20, far = 16 } = {}) {
       .replace('void main() {', `${defines}\n${TRACE}\n${slide}\nvoid main() {\n\treliefShift = reliefTrace();`);
   };
   m.customProgramCacheKey = () => (key ? key.call(m) : before ? before.toString() : '') + signature;
-  reliefNodes(m, relief, uniforms, { steps, far });
+  dressAlike(m, relief, `relief:${Math.round(steps)}:${far}:${normal.channel}`, () => reliefNodes(m, relief, uniforms, { steps, far }));
   pairHook(m, before);
   m.userData.relief = relief.depth;
   hooked.set(m, m.onBeforeCompile);

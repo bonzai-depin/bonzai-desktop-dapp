@@ -22,7 +22,7 @@ async function mount(browser,viewport){
 }
 const game=page=>page.evaluate(()=>{const g=window.vm.threeViewer._activeEngine?.GAME?.active;if(!g)return null;const p=g.actors.get('player').object.position;return{phase:g.phase,score:g.state.score,health:g.state.health,solids:g.solids.size,x:p.x,y:p.y,z:p.z,level:g.activeLevelId};});
 
-test('one click builds a playable game without a model, and it can then be edited and extended by hand',{skip:!url,timeout:240000},async()=>{
+test('one click builds a playable game without a model, and it can then be edited and extended by hand',{skip:!url,timeout:240000},async t=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--ignore-gpu-blocklist']});
  try{
   const {page,errors}=await mount(browser,{width:1440,height:1000});
@@ -30,14 +30,24 @@ test('one click builds a playable game without a model, and it can then be edite
   // The brief stays editable although the code model is missing.
   await page.locator('textarea').first().fill('a haunted castle dungeon');
   assert.equal(await page.getByRole('button',{name:'Generate game',exact:true}).isDisabled(),true);
-  const started=Date.now();
+  const tally=()=>page.evaluate(()=>({backend:window.vm.threeViewer.backend,...window.vm.threeViewer.shaderTally()}));
+  const had=await tally(),started=Date.now();
   await page.getByRole('button',{name:'Build and play',exact:true}).click();
   // Playable is when the game runs and the viewer has stopped preparing it: on WebGPU every surface is built before
   // play (the first capture of the level's light, then a look round), behind a notice, so that none is built during it.
   await page.waitForFunction(()=>{const v=window.vm.threeViewer;return window.vm.isPlaytesting&&v._activeEngine?.GAME?.active?.phase==='running'&&!v.isPreparing&&!(v._probeDue>0);},{timeout:90000});
   const elapsed=Date.now()-started;
-  // Seconds, not the minutes a model-written game takes. Generous for a loaded CI machine.
-  assert.ok(elapsed<30000,`click to playable took ${elapsed} ms`);
+  // Seconds, not the minutes a model-written game takes: about four on WebGPU at High on Apple silicon, where it was
+  // thirteen to eighteen while every material was a shader of its own. The limit leaves a loaded machine twice that.
+  assert.ok(elapsed<10000,`click to playable took ${elapsed} ms`);
+  // On WebGPU that wait is the node renderer building shaders. Surfaces dressed alike are one shader (gen3d/gpu.js):
+  // this dungeon was 345 of them, a tenth of a second each, and is 130 to 190, a few hundredths of a second each.
+  const has=await tally(),built={backend:has.backend,count:has.built-had.built,ms:Math.round(has.ms-had.ms)};
+  t.diagnostic(`playable ${elapsed} ms after the click on ${built.backend}${built.backend==='webgpu'?`: ${built.count} shaders built in ${built.ms} ms`:''}`);
+  if(built.backend==='webgpu'){
+   assert.ok(built.count<=230,`${built.count} shaders were built before play`);
+   assert.ok(built.ms<5000,`building shaders took ${built.ms} ms before play`);
+  }
   assert.equal(await page.locator('.loading-overlay').count(),0,'the notice is taken down when play starts');
   assert.equal(await page.evaluate(()=>window.chatCalls),0,'no inference call is made');
   const start=await game(page);
@@ -87,8 +97,18 @@ test('one click builds a playable game without a model, and it can then be edite
   assert.equal(await page.getByRole('button',{name:'Add game pieces',exact:true}).count(),0,'pieces are offered once');
   await page.getByRole('button',{name:'Crystal',exact:true}).click();
   const box=await page.locator('.viewer-wrapper canvas').first().boundingBox();
+  // An edit builds the level again and lights it again, and nothing moves while the node renderer builds its
+  // surfaces: the longest wait for a frame is how long the editor stood still under the hand that placed the piece.
+  await page.evaluate(()=>{const seen=window.editFrames={longest:0};let last=performance.now();
+   const tick=()=>{if(seen.over)return;const now=performance.now();seen.longest=Math.max(seen.longest,now-last);last=now;requestAnimationFrame(tick);};requestAnimationFrame(tick);});
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
   await page.waitForFunction(count=>!window.vm.editorBusy&&window.vm.activeLevel.placements.filter(x=>x.role==='collectible').length===count+1,before.crystals);
+  await page.waitForFunction(()=>!(window.vm.threeViewer._probeDue>0));
+  await page.waitForTimeout(500);
+  const stood=await page.evaluate(()=>{window.editFrames.over=true;return{longest:window.editFrames.longest,backend:window.vm.threeViewer.backend};});
+  t.diagnostic(`placing a piece held the editor for ${Math.round(stood.longest)} ms at most on ${stood.backend}`);
+  // It was ten seconds on WebGPU, a level's worth of shaders built twice over for the capture and once more for the eye.
+  assert.ok(stood.longest<3000,`the editor stood still for ${Math.round(stood.longest)} ms after a piece was placed on ${stood.backend}`);
   // A hand-added rule, with no model call.
   await page.locator('.level-editor__tabs').getByRole('button',{name:'Rules & Goals'}).click();
   await page.locator('.game-rules__presets button').nth(2).click();

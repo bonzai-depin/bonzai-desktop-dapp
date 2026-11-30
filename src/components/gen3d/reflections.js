@@ -23,7 +23,7 @@ import { CubeCamera, CubeUVReflectionMapping, HalfFloatType, LinearFilter, Linea
 import { Node, NodeMaterial, QuadMesh, RenderTarget } from 'three/webgpu';
 import { max, min, mix, normalWorld, normalize, pmremTexture, positionWorld, smoothstep, step, texture, uniform, uv, vec3, vec4 } from 'three/tsl';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { hookOf, pairHook, shared } from './gpu.js';
+import { dressAlike, hookOf, pairHook, shared } from './gpu.js';
 
 /** How far a side with nothing on it is taken to be, in metres: far enough to be the sky, near enough to be eased towards. */
 export const OPEN = 400;
@@ -242,7 +242,8 @@ export function reflectMaterial(material, holder) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', LOOKUP);
   };
   material.customProgramCacheKey = () => `${keyed ? keyed.call(material) : ''}|probe`;
-  material.envNode = new ProbeLight(holder);
+  // One light for every surface of the level: materials that hold the same nodes are one shader to the node renderer.
+  dressAlike(material, holder, 'probe', () => { material.envNode = new ProbeLight(holder); });
   pairHook(material, under);
   material.needsUpdate = true;
   return true;

@@ -91,7 +91,7 @@ import { generatedThreeAPI, awaitSceneConstruction } from './gen3d/runtimeRecove
 import * as THREE from "three";
 // The second renderer: nodes on WebGPU for every scene that nothing but nodes can draw (gen3d/gpu.js).
 import { WebGPURenderer, PMREMGenerator as NodePMREMGenerator, RenderTarget } from "three/webgpu";
-import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shadowBudget, shadowFirst, settleShadows, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
+import { backendNote, chooseBackend, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, gpuLimits, maxAnisotropy, registerPairs, resetShadowBudget, sceneNeedsWebGL, shaderTally, shadowBudget, shadowFirst, settleShadows, shadowsDecided, shareShadows, sourceNeedsWebGL } from './gen3d/gpu.js';
 import { spritePoints } from './gen3d/pointSprites.js';
 import { createGpuPost } from './gen3d/gpuPost.js';
 import { skyNodes, cloudNodes, starNodes, groundNodes, gradientNodes, rainNodes } from './gen3d/viewerNodes.js';
@@ -5690,6 +5690,8 @@ export default {
     },
     /** Where the shadows of the scene stand on this graphics device (`shadowBudget` in gen3d/gpu.js). */
     shadowBudget() { return shadowBudget(this.renderer); },
+    /** How many shaders the node renderer has had built for this viewer, and the time that took (`shaderTally` in gen3d/gpu.js). */
+    shaderTally() { return shaderTally(this.renderer); },
     describeScene(brief) {
       this._sceneBrief = String(brief ?? '');
     },
@@ -6046,8 +6048,8 @@ export default {
     // frame of play.
     _probeDraw(eye, target, face) { this.renderer.setRenderTarget(target, face); this.renderer.render(this.scene, eye); },
     // Looks all the way round a level once through the viewer's own camera, drawn the way every frame is, while the
-    // level is still being put up. The node renderer builds a surface's shader the first time a camera sees it, about
-    // a tenth of a second each: a surface first seen in play was six dropped frames as it came round a corner. What
+    // level is still being put up. The node renderer builds a surface's shader the first time a camera sees it, a few
+    // hundredths of a second each: the kinds of surface a corner brought into view were a frame held for half a second. What
     // is too small to draw from here is drawn for this once, so it is not built the moment it is walked up to. It
     // stops when it has taken `seconds`: a level too large to look round in that time builds the rest as it is seen.
     _warmSurfaces(seconds = 4) {

@@ -18,6 +18,10 @@ const SCENES = {
     ${part('steel_ball', 'new THREE.SphereGeometry(.45,48,32)', M('0xc8ccd2', .08, 1), [0, .45, .4])}
     ${part('clay_ball', 'new THREE.SphereGeometry(.4,48,32)', M('0xb04030', .5), [.2, .4, -.9])}
     ${part('post', 'new THREE.CylinderGeometry(.12,.12,1.8,24)', M('0xd9d2c4', .7), [1.2, .9, 0])}` },
+  // Two crates with nothing to tell their materials apart: one shader to the node renderer.
+  twins: { kind: 'object', brief: 'Two crates', code: `setObjectInfo({title:'Twins',description:'Two crates alike'});
+    ${part('left_crate', 'new THREE.BoxGeometry(1,1,1)', M('0xb8864b', .8), [-.8, .5, 0])}
+    ${part('right_crate', 'new THREE.BoxGeometry(1,1,1)', M('0xb8864b', .8), [.8, .5, 0])}` },
   // Ground that is varied, a cliff and a hut that are worn, sky, clouds, haze and the sun's shadows.
   level: { kind: 'level', brief: 'A meadow under a rock outcrop', code: `setObjectInfo({title:'Meadow',description:'A meadow under a rock outcrop'});root.userData.worldScale=true;
     ${part('ground', 'new THREE.BoxGeometry(120,3,120)', M('0x4a7a3a', .95), [0, -1.5, 0])}
@@ -369,6 +373,38 @@ test('nothing a surface reads in its shader was worked out only inside a branch'
     }
     assert.deepEqual(page.problems, []);
   } finally { await browser.close(); }
+});
+
+test('two crates alike are one shader to the node renderer, and each is drawn with its own wear', { skip: !url, timeout: 300000 }, async t => {
+  // Materials dressed alike are built once (gen3d/gpu.js): a level was a shader for every material, and seconds of
+  // building for each. What a material holds for itself is then read as each surface is drawn. Read once for the
+  // shader, it had the second crate wear what the first does, on this renderer only.
+  const drawn = await onBoth(t, async page => page.evaluate(async scene => {
+    const shown = await window.shown(scene, 2000), v = window.viewer;
+    const { weatherMaterial } = await import('/src/components/gen3d/weathering.js');
+    const [left, right] = ['left_crate', 'right_crate'].map(name => v.scene.getObjectByName(name).material), key = left.nodesKey;
+    // Dust all the way up a crate (its floor is put far above it), at full strength or not at all.
+    const wear = async (onLeft, onRight) => {
+      weatherMaterial(left, { x: 1e6, y: 1, z: onLeft, w: 1.7 }); weatherMaterial(right, { x: 1e6, y: 1, z: onRight, w: 1.7 });
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return window.frame();
+    };
+    const clean = await wear(0, 0), onRight = await wear(0, 1), onLeft = await wear(1, 0);
+    return { backend: shown.backend, apart: left !== right, alike: !!key && left.nodesKey === right.nodesKey, kept: left.nodesKey === key, clean, onRight, onLeft };
+  }, SCENES.twins));
+  const change = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+  for (const [graphics, { backend, apart, alike, kept, clean, onRight, onLeft }] of Object.entries(drawn)) {
+    assert.equal(backend, graphics);
+    assert.equal(apart, true, 'each crate has a material of its own: an edit to one must not reach the other');
+    assert.equal(alike, true, `${graphics}: the two hold the same nodes, which is one shader to the node renderer`);
+    assert.equal(kept, true, `${graphics}: wearing a crate more is a number changed, not a surface dressed again`);
+    t.diagnostic(`${graphics}: dust on the right crate changes the picture by ${change(clean, onRight)} of 255, on the left by ${change(clean, onLeft)}, one for the other by ${change(onLeft, onRight)}`);
+    assert.ok(change(clean, onRight) >= 8, `${graphics}: dust on the right crate does not show (${change(clean, onRight)})`);
+    assert.ok(change(clean, onLeft) >= 8, `${graphics}: dust on the left crate does not show (${change(clean, onLeft)})`);
+    assert.ok(change(onLeft, onRight) >= 8, `${graphics}: whichever crate is dusty, the picture is the same (${change(onLeft, onRight)})`);
+  }
+  agree({ webgpu: drawn.webgpu?.onRight, webgl: drawn.webgl.onRight });
+  agree({ webgpu: drawn.webgpu?.onLeft, webgl: drawn.webgl.onLeft });
 });
 
 test('a scene that brings its own GLSL is drawn by the GLSL renderer, and says why', { skip: !url, timeout: 240000 }, async t => {

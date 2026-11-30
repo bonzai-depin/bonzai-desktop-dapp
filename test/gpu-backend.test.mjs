@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { allotShadows, backendNote, chooseBackend, drawOrder, drawnByNodes, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, limitsToAsk, maxAnisotropy, ownNodes, pairHook, retireShadows, sampledBy, sceneNeedsWebGL, shadowRoom, shared, sourceNeedsWebGL, withinLimit } from '../src/components/gen3d/gpu.js';
+import { vec4 } from 'three/tsl';
+import { allotShadows, backendNote, chooseBackend, drawOrder, drawn, drawnByNodes, dressAlike, glLampShadows, gpuAvailable, gpuFailed, gpuFailure, hasNodes, hookOf, limitsToAsk, maxAnisotropy, ofMaterial, pairHook, plainShadows, retireShadows, sampledBy, sceneNeedsWebGL, shadowRoom, shared, sourceNeedsWebGL, withinLimit } from '../src/components/gen3d/gpu.js';
 import { weatherMaterial } from '../src/components/gen3d/weathering.js';
 import { varyGround } from '../src/components/gen3d/groundCover.js';
 import { skyNodes } from '../src/components/gen3d/viewerNodes.js';
@@ -113,23 +114,85 @@ test('the engine\'s own surface patches never push a scene back to GLSL', () => 
   assert.deepEqual(sceneNeedsWebGL(sceneOf(worn, ground, both)), []);
 });
 
-test('two materials that look alike keep their own nodes and uniforms', () => {
-  // The node renderer compiles one shader for every material alike in its plain properties and counts any node as
-  // the same node, so without a key of its own a second surface was drawn with the first one's wear, or colour.
+test('materials dressed alike are one shader to the node renderer, and nodes of their own keep them apart', () => {
+  // The node renderer compiles one shader for every material alike in its plain properties and takes no notice of the
+  // nodes hung on one, so each dressed material carries a key that names its nodes. The key used to be one of its own
+  // for every material: the shader of a lit surface takes a few hundredths of a second to build, a level holds a few
+  // hundred materials dressed in the same wear, shade and rain, and a dungeon was 19 s of building before it could
+  // be played. Materials that hold the very same nodes now have the same key, and are built once.
   const a = lit(), b = lit();
   weatherMaterial(a, new THREE.Vector4(0, 0, 0, 1));
   weatherMaterial(b, new THREE.Vector4(1, 4, 1, 9));
-  assert.ok(a.nodesKey && b.nodesKey);
-  assert.notEqual(a.nodesKey, b.nodesKey);
-  assert.ok(Object.keys(a).includes('nodesKey'), 'the key has to be a plain property: that is what the renderer reads');
+  assert.ok(a.nodesKey);
+  assert.equal(a.colorNode, b.colorNode, 'wear is the same nodes on every material');
+  assert.equal(a.nodesKey, b.nodesKey, 'so the two are one shader');
+  assert.ok(Object.keys(a).includes('nodesKey'), 'the key has to be a property the renderer lists: that is what it reads');
 
+  // Nodes made for one material alone are read from that material's own uniforms: it must not share a shader.
   const skies = [0, 1].map(() => skyNodes(new THREE.ShaderMaterial({ uniforms: Object.fromEntries(['topColor', 'midColor', 'bottomColor', 'horizonColor', 'uWeatherTint']
     .map(name => [name, { value: new THREE.Color() }]).concat(['horizonWidth', 'horizonIntensity', 'uWeatherMix', 'uWeatherDim'].map(name => [name, { value: 1 }]))) })));
   assert.notEqual(skies[0].nodesKey, skies[1].nodesKey);
 
-  // A patch added later changes the nodes, so the key changes with it and the renderer builds the material again.
+  // A patch added to one of them later changes its nodes, so its key changes by itself and it is built again, alone.
   const before = a.nodesKey;
-  assert.notEqual(ownNodes(a).nodesKey, before);
+  varyGround(a);
+  assert.notEqual(a.nodesKey, before);
+  assert.equal(b.nodesKey, before, 'the other surface is left as it was');
+
+  // The nodes here ask which side is drawn while a shader is built, and three's own key cannot tell back from both.
+  const back = lit({ side: THREE.BackSide }), both = lit({ side: THREE.DoubleSide });
+  weatherMaterial(back, new THREE.Vector4(0, 0, 0, 1));
+  weatherMaterial(both, new THREE.Vector4(0, 0, 0, 1));
+  assert.notEqual(back.nodesKey, both.nodesKey);
+});
+
+test('a dressing lays the same nodes on every material that comes alike, and new ones on one that does not', () => {
+  const owner = {}, other = {}, laid = [];
+  const dress = (material, from = owner, kind = 'paint') => dressAlike(material, from, kind, () => { laid.push(material); material.colorNode = vec4(drawn.color(material).rgb.mul(.5), 1); pairHook(material); });
+  const a = dress(lit()), b = dress(lit());
+  assert.equal(laid.length, 1, 'the nodes are made once');
+  assert.equal(b.colorNode, a.colorNode);
+  // A material that already holds other nodes is not alike: what is laid on it reads those.
+  const worn = lit();
+  weatherMaterial(worn, new THREE.Vector4(0, 0, 1, 1));
+  dress(worn);
+  assert.equal(laid.length, 2);
+  assert.notEqual(worn.colorNode, a.colorNode);
+  // Another dressing, or the same one belonging to something else (another viewer's shade), is not the same nodes.
+  assert.notEqual(dress(lit(), owner, 'varnish').colorNode, a.colorNode);
+  assert.notEqual(dress(lit(), other).colorNode, a.colorNode);
+  assert.equal(laid.length, 4);
+});
+
+test('one node hands each surface the value of the material it is drawn with', () => {
+  // What lets a dressing be the same nodes on every material: a number each material has for itself (how worn it is,
+  // how its normal map is laid) is read from whichever material a surface is being drawn with.
+  const wear = new WeakMap(), a = lit(), b = lit();
+  wear.set(a, new THREE.Vector4(1, 2, 3, 4)); wear.set(b, new THREE.Vector4(5, 6, 7, 8));
+  const node = ofMaterial(new THREE.Vector4(), material => wear.get(material));
+  const drawnWith = (material, object) => { node.update({ material, object }); return node.value; };
+  assert.equal(node.updateType, 'object', 'asked again for every surface drawn');
+  assert.equal(drawnWith(a), wear.get(a), 'the vector itself, never a copy: both renderers read the one object');
+  assert.equal(drawnWith(b), wear.get(b));
+  assert.equal(drawnWith(a), wear.get(a));
+  // Into a shadow map a surface is drawn with the light's material, not its own; it is still that surface.
+  const shadows = lit(), mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), b);
+  assert.equal(drawnWith(shadows, mesh), wear.get(b));
+});
+
+test('a solid caster is drawn into a shadow map with the light\'s own plain shader', () => {
+  // three makes a colour for the shadow pass anew for every material that has a map, and nodes made anew are a
+  // shader built anew: one for every caster of every lamp. Only what is cut out or seen through shapes its shadow
+  // by its colour.
+  const borrowed = [], renderer = { _getShadowNodes(material) { borrowed.push(material); return { version: material.version, colorNode: material.map ? {} : null, depthNode: null, positionNode: material.positionNode ?? null }; } };
+  plainShadows(renderer);
+  const map = new THREE.Texture(), sway = {};
+  assert.equal(renderer._getShadowNodes(lit({ map })).colorNode, null, 'a wall casts black whatever is painted on it');
+  assert.ok(renderer._getShadowNodes(lit({ map, alphaTest: .5 })).colorNode, 'a leaf is cut out by its picture');
+  assert.ok(renderer._getShadowNodes(lit({ map, transparent: true })).colorNode, 'glass thins its shadow');
+  const moved = Object.assign(lit({ map }), { positionNode: sway });
+  assert.equal(renderer._getShadowNodes(moved).positionNode, sway, 'what moves a solid caster still moves its shadow');
+  assert.equal(borrowed.length, 4);
 });
 
 test('one uniform moves both renderers', () => {

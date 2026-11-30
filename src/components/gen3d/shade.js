@@ -22,7 +22,7 @@
 
 import { ClampToEdgeWrapping, Color, Data3DTexture, DoubleSide, LinearFilter, Matrix4, RGBAFormat, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { Fn, If, abs, clamp, diffuseColor, dot, faceDirection, float, floor, length, max, metalness, min, mix, normalWorldGeometry, positionWorld, smoothstep, texture3D, vec3 } from 'three/tsl';
-import { drawn, hookOf, pairHook, shared } from './gpu.js';
+import { dressAlike, drawn, hookOf, pairHook, shared } from './gpu.js';
 import { isFluid } from './optics.js';
 
 /** Cells along x, y and z. Fixed, so one texture serves every scene and is only ever written into. */
@@ -582,7 +582,8 @@ export function shadeMaterial(material, holder) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${TAKE}`);
   };
   material.customProgramCacheKey = () => `${keyed ? keyed.call(material) : ''}|shade`;
-  shadeNodes(material, holder);
+  // The same nodes for every material that comes alike, so the node renderer builds one shader for them all.
+  dressAlike(material, holder, 'shade', () => shadeNodes(material, holder));
   pairHook(material, under);
   material.needsUpdate = true;
   return true;
