@@ -15,6 +15,7 @@ import {
   placementReach,
   removePlacement,
   removeLevel,
+  setGamePhysics,
   setLevelMarker,
   updatePlacement,
   validateGameProject,
@@ -262,4 +263,42 @@ test("what the editor draws of an enemy's reach is what the game it compiles to 
   assert.equal(placementReach(place("enemy", { behavior: "static" })), null);
   for (const role of ["player", "collectible", "buff", "trap", "platform"]) assert.equal(placementReach(place(role, { attack: "strike" })), null, role);
   assert.equal(placementReach(null), null);
+});
+
+test("physics is a choice of the game: one that never made it compiles to the lines it always did", () => {
+  // Games already made and published must play as they did; only a game whose author asked gets rigid bodies,
+  // and then its scenery is what gives way, not its enemies, pickups or platforms, which keep their own rules.
+  const project = createGameProject({ title: "Yard" });
+  const level = addLevel(project, { title: "Yard", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(20,1,20)));" });
+  const asset = addObjectAsset(project, { title: "Crate", code: "root.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1)));" });
+  const place = (role, settings) => placeObject(project, level.id, asset.id, { role, settings });
+  place("player");
+  const crate = place("prop"), anvil = place("prop", { loose: false }), keg = place("prop", { material: "metal", mass: 30 });
+  const enemy = place("enemy"), ledge = place("platform"), gem = place("collectible");
+  const arcade = compileGameProject(project);
+  assert.equal(project.gameplay.physics, undefined, "a new game is an arcade one, and says nothing about it");
+  assert.doesNotMatch(arcade, /physics|game\.body\(/);
+
+  setGamePhysics(project, "realistic");
+  const code = compileGameProject(project), rows = code.split("\n"), line = (text) => rows.find((row) => row.includes(text)) || "";
+  assert.match(code, /^  physics: "realistic",$/m);
+  assert.equal(line(`game.body("${crate.id}"`), `game.body("${crate.id}", placement0_1, {"levelId":"${level.id}","name":"Crate"});`, "what its author called it says what it is");
+  assert.match(line(`game.body("${anvil.id}"`), /"type":"fixed"/, "a prop its author pinned stands whatever hits it");
+  assert.match(line(`game.body("${keg.id}"`), /"material":"metal","mass":30/);
+  for (const other of [enemy, ledge, gem]) assert.equal(line(`game.body("${other.id}"`), "", "only scenery becomes a loose body");
+  assert.match(line(`game.actor("${crate.id}"`), /"tags":\["prop"\]/, "and it is still the actor that rules and interactions name");
+  assert.equal(rows.indexOf("await game.physics.ready;"), rows.indexOf("game.start();") - 1, "the game opens with its loose things already loose");
+  // Taking the choice back leaves no trace of it.
+  assert.deepEqual(rows.filter((row) => !arcade.split("\n").includes(row)), [`  physics: "realistic",`, line(`game.body("${crate.id}"`), line(`game.body("${anvil.id}"`), line(`game.body("${keg.id}"`), "await game.physics.ready;"]);
+  setGamePhysics(project, "arcade");
+  assert.equal(compileGameProject(project), arcade);
+  assert.equal("physics" in project.gameplay, false);
+
+  applyGameplayPatch(project, { physics: "realistic" });
+  assert.equal(project.gameplay.physics, "realistic");
+  addClearCondition(project, level.id, { type: "collect", all: true, tag: "collectible", label: "Collect every gem" });
+  assert.equal(buildGameCollectibleManifest(project).gameplay.physics, "realistic", "a published game keeps its choice");
+  assert.throws(() => setGamePhysics(project, "moon"), /Unsupported physics moon/);
+  project.gameplay.physics = "moon";
+  assert.deepEqual(validateGameProject(project, { requireClearConditions: false }).errors, ["unsupported physics"]);
 });

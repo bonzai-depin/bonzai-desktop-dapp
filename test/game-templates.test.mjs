@@ -162,7 +162,7 @@ test('a level becomes a game by hand: built-in pieces keep their role and rules 
   const project = createGameProject({ title: 'Hand built' });
   const level = addLevel(project, { title: 'Yard', code: 'root.add(new THREE.Mesh(new THREE.BoxGeometry(30, 1, 30).translate(0, -.5, 0)));' });
   const pieces = addGamePieces(project), piece = title => project.objects.find(object => object.title === title);
-  assert.deepEqual(pieces.map(item => item.role), ['player', 'enemy', 'enemy', 'collectible', 'collectible', 'buff', 'goal', 'trap', 'checkpoint']);
+  assert.deepEqual(pieces.map(item => item.role), ['player', 'enemy', 'enemy', 'collectible', 'collectible', 'buff', 'goal', 'trap', 'checkpoint', 'prop', 'prop', 'prop']);
   assert.deepEqual(addGamePieces(project), [], 'pieces are added once');
   const themed = createInstantGame({ prompt: 'castle dungeon', template: 'collect' });
   assert.equal(addGamePieces(themed).some(item => ['Hero', 'Crystal', 'Portal'].includes(item.title)), false, 'a themed piece the game already has is not offered twice');

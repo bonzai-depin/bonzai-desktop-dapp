@@ -26,6 +26,10 @@ export const WALK = Object.freeze({
 
 const MOVES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ShiftLeft', 'ShiftRight']);
 const UP = new THREE.Vector3(0, 1, 0);
+// How far apart, in metres, a step is looked over for what bars it: thinner than the thinnest rail built.
+const REACH = .03;
+// Where the front of the body is looked under: straight ahead and to either side of it, as [cosine, sine].
+const FRONT = [[1, 0], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]];
 
 export function createLevelNavigation({ camera, element, orbit, events = window, onState = () => {} }) {
   const keys = new Set(), forward = new THREE.Vector3(), right = new THREE.Vector3(), motion = new THREE.Vector3();
@@ -106,6 +110,40 @@ export function createLevelNavigation({ camera, element, orbit, events = window,
     }
     return step;
   }
+  // The rays above are three heights of a body that is all of them. What lies between two of them (a rail, a
+  // table top, the back of a chair, a counter) is found from over it instead: wherever the front of the body
+  // would be, every few centimetres of the step, anything that stands higher than a knee under the head. Each
+  // height found is one more the body is tried at, so such a thing stops a walk and is slid along as a wall is.
+  function bars(step, height) {
+    const found = [], length = step.length();
+    if (length < 1e-7) return found;
+    motion.copy(step).divideScalar(length);
+    const head = feet.y + height - .1, knee = feet.y + WALK.step + .05, parts = Math.max(1, Math.ceil(length / REACH));
+    for (const [c, s] of FRONT) {
+      const dx = motion.x * c - motion.z * s, dz = motion.z * c + motion.x * s;
+      for (let i = 1; i <= parts; i++) {
+        const along = WALK.radius + length * i / parts, over = terrain.floor(feet.x + dx * along, feet.z + dz * along, head, knee);
+        if (over === null) continue;
+        // Just under its top, where even a thin thing has a side.
+        const at = over - feet.y - .02;
+        if (!found.some(other => Math.abs(other - at) < .04)) found.push(at);
+        break;
+      }
+    }
+    return found;
+  }
+  // What has no side at all to meet, a sheet laid flat, still is not walked through: the step ends before it.
+  function underHead(step, height) {
+    const length = step.length();
+    if (length < 1e-7) return step;
+    motion.copy(step).divideScalar(length);
+    const head = feet.y + height - .1, knee = feet.y + WALK.step + .05, parts = Math.max(1, Math.ceil(length / REACH));
+    for (let i = 1; i <= parts; i++) {
+      const along = WALK.radius + length * i / parts;
+      if (terrain.floor(feet.x + motion.x * along, feet.z + motion.z * along, head, knee) !== null) return step.copy(motion).multiplyScalar(length * (i - 1) / parts);
+    }
+    return step;
+  }
   // Nothing is stood closer to than the body is wide, however obliquely it was come at: a wall brushed along
   // would otherwise end up inside the lens.
   function keepOff(height) {
@@ -135,7 +173,9 @@ export function createLevelNavigation({ camera, element, orbit, events = window,
     if (step.lengthSq() > 0) {
       const pace = speed * (crouching ? .5 : keys.has('ShiftLeft') || keys.has('ShiftRight') ? WALK.run : 1);
       step.normalize().multiplyScalar(pace * dt);
-      clearOf(step, [WALK.step + .05, height * .7, height - .1]);
+      const low = bars(step, height);
+      clearOf(step, [WALK.step + .05, height * .7, height - .1, ...low]);
+      if (low.length) underHead(step, height);
       // Onto ground only: a step that leaves it is tried along each axis, so an edge is walked along and not stuck to.
       let ground = standing(feet.x + step.x, feet.z + step.z, feet.y);
       if (ground === null && step.x && step.z) {
@@ -144,6 +184,7 @@ export function createLevelNavigation({ camera, element, orbit, events = window,
       }
       if (ground !== null) { feet.x += step.x; feet.z += step.z; }
       keepOff(height * .6);
+      for (const at of low) keepOff(at);
     }
     const ground = terrain.floor(feet.x, feet.z, feet.y + WALK.step);
     if (grounded && active && keys.has('Space') && !crouching) { vy = Math.sqrt(2 * WALK.gravity * WALK.jump); grounded = false; }
@@ -154,10 +195,13 @@ export function createLevelNavigation({ camera, element, orbit, events = window,
         else { lift += feet.y - ground; feet.y = ground; }
       }
     } else {
+      // The rise of a frame is the mean of the speed it began and ended with: a jump is then as high in twenty
+      // frames a second as in a hundred.
+      const rising = vy;
       vy -= WALK.gravity * dt;
       // A head that meets a ceiling stops rising.
-      if (vy > 0 && terrain.hit(probe.set(feet.x, feet.y + eye, feet.z), UP, vy * dt + .2)) vy = 0;
-      feet.y += vy * dt;
+      if (rising > 0 && terrain.hit(probe.set(feet.x, feet.y + eye, feet.z), UP, rising * dt + .2)) vy = 0;
+      feet.y += (vy === 0 ? 0 : (rising + vy) / 2) * dt;
       if (ground !== null && feet.y <= ground) { feet.y = ground; vy = 0; grounded = true; }
     }
     eye += (height - eye) * Math.min(1, dt * 12);

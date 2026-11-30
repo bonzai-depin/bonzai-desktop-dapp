@@ -44,7 +44,9 @@ export function ruleCondition(level, rule) {
 // Each guardian fights its own way: the sentinel strikes where it stands, the slime leaps.
 const ATTACK = { sentinel: 'strike', slime: 'pounce' };
 const PIECES = [['Hero', 'hero', 'player', { speed: 5.2, jump: 1.1 }], ['Sentinel', 'sentinel', 'enemy', { attack: ATTACK.sentinel }], ['Slime', 'slime', 'enemy', { attack: ATTACK.slime }], ['Crystal', 'crystal', 'collectible', {}],
-  ['Coin', 'coin', 'collectible', {}], ['Repair orb', 'orb', 'buff', { heal: 30 }], ['Portal', 'portal', 'goal', {}], ['Spikes', 'spikes', 'trap', {}], ['Checkpoint', 'beacon', 'checkpoint', {}]];
+  ['Coin', 'coin', 'collectible', {}], ['Repair orb', 'orb', 'buff', { heal: 30 }], ['Portal', 'portal', 'goal', {}], ['Spikes', 'spikes', 'trap', {}], ['Checkpoint', 'beacon', 'checkpoint', {}],
+  // Scenery, and in a game with realistic physics the things to push, stack and knock over.
+  ['Crate', 'crate', 'prop', {}], ['Barrel', 'barrel', 'prop', {}], ['Ball', 'ball', 'prop', {}]];
 
 /** Adds the built-in pieces a project does not have yet, so any level can become a game by hand. */
 export function addGamePieces(project) {

@@ -49,9 +49,9 @@ function heightsOf(node, box, cells = 32) {
 
 /**
  * Reads the walkable world under `root`. Returns
- * { refresh(), floor(x, z, top), hit(origin, direction, reach), depth(x, z, y), top, centre }:
+ * { refresh(), floor(x, z, top, least), hit(origin, direction, reach), depth(x, z, y), top, centre }:
  * - `floor` is the height of the highest surface at or below `top` under a
- *   point, or null where there is none;
+ *   point (and above `least`, when one is given), or null where there is none;
  * - `hit` is the nearest thing a ray meets within `reach`, as
  *   { distance, normal } in the world, or null;
  * - `depth` is how far a point at height `y` lies under water there.
@@ -104,16 +104,17 @@ export function createWalkSurface(root) {
     for (const found of ray.intersectObjects(below, false)) if (best === null || found.point.y > best) best = found.point.y;
     return best;
   };
-  surface.floor = (x, z, top) => {
+  surface.floor = (x, z, top, least = -Infinity) => {
     const below = []; let lowest = Infinity;
     for (const solid of solids) {
       const box = solid.box;
-      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || box.min.y > top) continue;
+      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || box.min.y > top || box.max.y <= least) continue;
       below.push(solid.node); if (box.min.y < lowest) lowest = box.min.y;
     }
     if (!below.length) return null;
-    const far = top - lowest + .01, first = drop(x, z, top, far, below), second = drop(x + HAIR, z + HAIR * .62, top, far, below);
-    return first === null ? second : second === null ? first : Math.max(first, second);
+    const far = top - Math.max(lowest, least) + .01, first = drop(x, z, top, far, below), second = drop(x + HAIR, z + HAIR * .62, top, far, below);
+    const found = first === null ? second : second === null ? first : Math.max(first, second);
+    return found !== null && found > least ? found : null;
   };
 
   const meet = (origin, direction, distance, near) => {

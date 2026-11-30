@@ -27,6 +27,10 @@ test('the ground is the highest thing at or below where the feet could reach, no
   near(surface.floor(0, -12, 4), 3.2, 'unless one is on it');
   assert.equal(surface.floor(30, 0, 5), null, 'beyond the level there is nothing to stand on');
   near(surface.top, 3.2, 'the top of the world');
+  // What stands between two heights, for whoever asks what is in the way of a body and not what is underfoot.
+  near(surface.floor(-5, 0, 1.6, .55), 1, 'a table top lies between a knee and a head');
+  assert.equal(surface.floor(0, 0, 1.6, .55), null, 'over open ground nothing does');
+  assert.equal(surface.floor(5, 0, 1.6, .55), null, 'a crate lower than a knee does not');
 });
 
 test('what stands in the way is met at its face, which turns the walker back', () => {

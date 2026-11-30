@@ -5124,6 +5124,8 @@ export default {
       if (!q.dofAllowed && this._dofEffect) this._dofEffect.bokehScale = 0;
       // Weather system particle count + motion blur scale with perf.
       if (this._rainLines) this._rainLines.setQuality(level);
+      // A game with real physics keeps as many loose bodies as the setting allows (gen3d/gamePhysics.js).
+      this._activeEngine?.GAME?.setQuality?.(level);
       // The node renderer smooths its edges in three passes of its own, which the lowest setting does without, as the
       // GLSL composer always has. And the sun's shadow is drawn again every frame only on the top setting.
       this._gpuPost?.setAntialiasing?.(q.smaa);
@@ -6585,6 +6587,7 @@ export default {
           renderer: this.renderer,
         });
         this._activeEngine = _engine;
+        _engine.GAME?.setQuality?.(this._renderQuality || "high");
         // Grown trees for any object, level or game: H.tree(kind, options) and H.trees(kind, placements, options).
         // How much the scene is made of follows the performance setting it is built under (renderQuality.GEOMETRY).
         const tier = geometryFor(this._renderQuality);

@@ -83,6 +83,27 @@ const BUILDERS = {
     flame.position.y = 1.9;
     return ({ time }) => { flame.scale.y = 1 + Math.sin(time * 9 + g.id) * .12; };
   },
+  // Loose things. In a game with realistic physics they are pushed, stacked and knocked about (gamePhysics.js
+  // reads what each is from its names); in any other game they are scenery.
+  crate(g, o) {
+    const s = .8, h = s / 2, t = .07, edge = h - t / 2, boards = [], frame = [];
+    for (let i = 0; i < 4; i++) boards.push(rounded(s - .06, s - .06, (s - .06) / 4 - .008, 0, h, ((i - 1.5) * (s - .06)) / 4, .012));
+    // A batten along each of the twelve edges, and a brace across each side.
+    for (const a of [-1, 1]) for (const b of [-1, 1]) frame.push(rounded(t, s, t, a * edge, h, b * edge, .015), rounded(s, t, t, 0, h + a * edge, b * edge, .015), rounded(t, t, s, a * edge, h + b * edge, 0, .015));
+    const brace = Math.hypot(s - 2 * t, s - 2 * t);
+    for (const a of [-1, 1]) frame.push(at(new THREE.BoxGeometry(t * .9, brace, t * .5).rotateZ(Math.PI / 4), 0, h, a * (h - t * .25)), at(new THREE.BoxGeometry(t * .5, brace, t * .9).rotateX(Math.PI / 4), a * (h - t * .25), h, 0));
+    part(g, boards, flat(colour(o.color, 0xa9773f), { roughness: .82, metalness: 0 }), 'crate_boards');
+    part(g, frame, flat(colour(o.accent, 0x70491f), { roughness: .78, metalness: 0 }), 'crate_frame');
+  },
+  barrel(g, o) {
+    const staves = [[0, .015], [.25, .015], [.25, 0], [.275, 0], [.305, .1], [.33, .28], [.338, .45], [.33, .62], [.305, .8], [.275, .9], [.25, .9], [.25, .875], [0, .875]].map(([r, y]) => new THREE.Vector2(r, y));
+    part(g, [new THREE.LatheGeometry(staves, 32)], flat(colour(o.color, 0x8a5a2b), { roughness: .8, metalness: 0 }), 'barrel_staves');
+    part(g, [[.1, .309], [.3, .334], [.6, .334], [.8, .309]].map(([y, r]) => new THREE.CylinderGeometry(r, r, .05, 32, 1, true).translate(0, y, 0)), flat(colour(o.accent, 0x3b3d42), { roughness: .45, metalness: .8, side: THREE.DoubleSide }), 'barrel_hoops');
+  },
+  ball(g, o) {
+    part(g, [new THREE.SphereGeometry(.3, 32, 22).translate(0, .3, 0)], flat(colour(o.color, 0xd9483b), { roughness: .5, metalness: 0 }), 'ball_skin');
+    part(g, [new THREE.TorusGeometry(.3, .012, 8, 48).translate(0, .3, 0), new THREE.TorusGeometry(.3, .012, 8, 48).rotateY(Math.PI / 2).translate(0, .3, 0)], flat(colour(o.accent, 0xf3ead7), { roughness: .5, metalness: 0 }), 'ball_seams');
+  },
 };
 
 export const ACTOR_KINDS = Object.freeze(Object.keys(BUILDERS));

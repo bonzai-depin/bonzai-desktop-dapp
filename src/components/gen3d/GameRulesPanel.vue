@@ -11,13 +11,14 @@
         <label v-if="level.clearConditions?.length>1">{{$t('levelEditor.complete')}}<select class="bz-select" :value="level.clearMode || 'all'" :disabled="busy" @change="$emit('mode',$event.target.value)"><option value="all">{{$t('levelEditor.allObjectives')}}</option><option value="any">{{$t('levelEditor.anyObjective')}}</option></select></label>
       </div>
       <div><h4>{{$t('levelEditor.startFinish')}}</h4><p>{{$t('levelEditor.markerHint')}}</p><div class="game-rules__markers"><button v-for="marker in ['start','finish']" :key="marker" class="bz-btn bz-btn--ghost" :disabled="busy || !selection" @click="$emit('marker',marker)"><span class="material-symbols-outlined" aria-hidden="true">{{marker==='start'?'person_pin_circle':'sports_score'}}</span>{{$t(marker==='start'?'levelEditor.setStart':'levelEditor.setFinish')}}</button></div><details><summary>{{$t('levelEditor.levelSettings')}}</summary><label>{{$t('levelEditor.levelName')}}<input class="bz-input" :value="level.title" :disabled="busy" @change="$emit('rename', $event.target.value)" /></label></details><details><summary>{{$t('levelEditor.exactCoordinates')}}</summary><slot name="markers" /></details></div>
+      <div><h4>{{$t('levelEditor.physics')}}</h4><div class="game-rules__switch" role="group" :aria-label="$t('levelEditor.physics')"><button v-for="mode in ['arcade','realistic']" :key="mode" type="button" :aria-pressed="(physics||'arcade')===mode" :disabled="busy" @click="(physics||'arcade')!==mode&&$emit('physics',mode)">{{$t(mode==='realistic'?'levelEditor.physicsRealistic':'levelEditor.physicsArcade')}}</button></div><p>{{$t(physics==='realistic'?'levelEditor.physicsRealisticHint':'levelEditor.physicsArcadeHint')}}</p></div>
     </div>
   </section>
 </template>
 <script setup>
 import {ref,computed} from 'vue';
-const props=defineProps({level:{type:Object,required:true},busy:Boolean,selection:Object});
-const emit=defineEmits(['add','remove','mode','marker','rename']);
+const props=defineProps({level:{type:Object,required:true},busy:Boolean,selection:Object,physics:String});
+const emit=defineEmits(['add','remove','mode','marker','rename','physics']);
 const type=ref('reach'),amount=ref(5);
 const types=[{id:'reach',label:'Reach the finish',icon:'sports_score'},{id:'collect',label:'Collect objects',icon:'diamond'},{id:'survive',label:'Survive',icon:'timer'}];
 const valid=computed(()=>type.value==='reach'||Number.isInteger(amount.value)&&amount.value>0&&amount.value<=9999);
@@ -45,5 +46,9 @@ function add(){if(!valid.value)return;emit('add',{type:type.value,target:type.va
 .game-rules details { margin-top: 12px; }
 .game-rules summary { cursor: pointer; padding: 10px 0; color: var(--bz-fg-mid); font-size: 12px; }
 .game-rules__markers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.game-rules__switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.game-rules__switch button { min-height: 36px; padding: 8px 12px; border: 1px solid var(--bz-border); border-radius: 6px; color: var(--bz-fg); background: var(--bz-bg); cursor: pointer; font: inherit; font-size: 12px; }
+.game-rules__switch button[aria-pressed=true] { border-color: var(--bz-accent); background: var(--bz-accent-soft); color: var(--bz-accent); }
+.game-rules__switch button:disabled { cursor: default; opacity: .6; }
 .game-rules .material-symbols-outlined { font-size: 18px; font-variation-settings: 'wght' 200; }
 </style>

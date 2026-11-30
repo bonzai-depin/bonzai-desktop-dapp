@@ -1,5 +1,6 @@
 import { createGameCollisions } from './gameCollision.js';
 import { createGameAudio } from './gameAudio.js';
+import { createWalkSurface } from './walkSurface.js';
 
 const DEFAULT_INPUT = {
   forward: ["KeyW", "ArrowUp"],
@@ -131,6 +132,11 @@ export function createGameRuntime({
   now = () => performance.now(),
   // The sound of each session. Pass null for a silent runtime.
   audio: makeAudio = createGameAudio,
+  // Rigid bodies, for the games that ask for them (`physics: 'realistic'`): the module is fetched only then, so
+  // every other game loads and pays nothing for it.
+  physics: loadPhysics = () => import('./gamePhysics.js'),
+  // The viewer's quality: how many loose things a game may have moving at once.
+  quality: startQuality = "high",
 } = {}) {
   if (!THREE) throw new Error("createGameRuntime requires THREE");
   const finiteVector=(value,label)=>{
@@ -140,7 +146,7 @@ export function createGameRuntime({
   };
 
   const sessions = new Set();
-  let active = null;
+  let active = null, quality = startQuality;
 
   function create(spec = {}) {
     const verdict = validateGameSpec(spec);
@@ -187,6 +193,32 @@ export function createGameRuntime({
       const world = actor.object.getWorldPosition(new THREE.Vector3()), rise = land.rise(world.x, world.z, world.y - actor.rose);
       actor.object.position.y += rise - actor.rose; actor.rose = rise;
     };
+    // ── Loose things ─────────────────────────────────────────────────────────
+    // A game made with `physics: 'realistic'` has the things it declares with `game.body` simulated as rigid
+    // bodies (gamePhysics.js): they fall, roll, stack, are pushed by whoever walks into them and thrown by a
+    // blow. Any other game never loads that code, and a body declared in it is what a crate always was: a solid
+    // in the way. So is every body of a game with physics until its world is ready, a moment after it starts.
+    const realistic = spec.physics === "realistic";
+    const loose = new Map();
+    let world = null, groundKey = 0;
+    const adopt = (entry) => {
+      collisions.solids.delete(entry.id);
+      try { world.add(entry.id, entry.object, entry.options); } catch (error) { console.warn(`[GAME] ${entry.id} could not be made a body: ${error.message}`); }
+    };
+    // How high whoever walks is carried up by what they walk onto: the player under gravity, by a step.
+    const climbs = (actor) => actor.id === "player" && actor.gravity ? .35 : 0;
+    const frameOf = (actor) => actor.frame ??= collisions.size(actor.object, { radius: actor.radius, height: actor.height });
+    // The top of a loose thing under the feet, for whoever stands on one.
+    const carried = (actor, feet) => world ? world.support(feet.x, feet.z, feet.y, { radius: actor.radius ?? .3, mass: actor.mass }) : -Infinity;
+    function simulate(dt) {
+      if (!world) return;
+      for (const actor of actors.values()) {
+        if (actor.id !== "player" && !actor.behavior) continue;
+        const size = frameOf(actor);
+        world.place(actor.id, actor.object, { radius: actor.radius ?? size.radius, height: actor.height ?? size.height, step: climbs(actor), present: actor.health !== 0 && !actor.collected && (shown(actor.object) || actor.id === "player" && cameraMode === "first") });
+      }
+      world.step(dt, { solids: collisions.solids, levelId: session.activeLevelId, ground: groundAt, groundKey, floor: spec.killY ?? -25 });
+    }
     let autonomous = null;
     let phase = "ready";
     let disposed = false;
@@ -202,7 +234,26 @@ export function createGameRuntime({
     const quake = (dt) => { if (shaking && (shaking.clock += dt) >= shaking.seconds) shaking = null; };
     const canvas = renderer?.domElement;
     const previousControls = controls ? { enabled: controls.enabled, autoRotate: controls.autoRotate } : null;
-    const cameraRay = new THREE.Raycaster();
+    // What the camera's boom is tested against: the meshes of the level's solids, read as someone on foot reads
+    // them (walkSurface.js). Leaves, grass, water, sprites and drifting points pull no camera in, and only the parts
+    // the boom can touch are asked, where one ray used to go through every triangle of the level each frame.
+    const sights = new Map();
+    let sighted = -Infinity;
+    function boomMeets(from, direction, length) {
+      const stale = now() - sighted > 2000;
+      if (stale) sighted = now();
+      const live = new Set();
+      for (const solid of collisions.solids.values()) if (!solid.levelId || solid.levelId === session.activeLevelId) live.add(solid.object);
+      for (const object of sights.keys()) if (!live.has(object)) sights.delete(object);
+      let nearest = null;
+      for (const object of live) {
+        let sight = sights.get(object);
+        if (!sight) sights.set(object, sight = createWalkSurface(object)); else if (stale) sight.refresh();
+        const met = sight.hit(from, direction, length);
+        if (met && (nearest === null || met.distance < nearest)) nearest = met.distance;
+      }
+      return nearest;
+    }
     const onPointerDown = event => {
       if (phase !== 'running' || event.button !== 0) return;
       lookPointer = event.pointerId;
@@ -254,12 +305,9 @@ export function createGameRuntime({
         const boom = rig.position.clone().sub(target), length = boom.length();
         let need = 0;
         if (length > 1e-4) {
-          cameraRay.set(target, boom.divideScalar(length));
-          cameraRay.far = length;
           // A level's colliders are often boxes declared on one merged mesh: it is tested once, not once per box.
-          const meshes = [...new Set([...collisions.solids.values()].filter(solid => !solid.levelId || solid.levelId === session.activeLevelId).map(solid => solid.object))];
-          const hit = cameraRay.intersectObjects(meshes, true)[0];
-          if (hit) need = Math.max(0, length - Math.max(.25, hit.distance - .2));
+          const met = boomMeets(target, boom.divideScalar(length), length);
+          if (met !== null) need = Math.max(0, length - Math.max(.25, met - .2));
         }
         rig.pull = snap || need >= rig.pull ? need : need + (rig.pull - need) * Math.exp(-3 * dt);
         camera.position.copy(target).addScaledVector(boom, length - rig.pull);
@@ -272,7 +320,8 @@ export function createGameRuntime({
         camera.translateY(power * Math.sin(time * 89 + 2));
         camera.rotateZ(power * .15 * Math.sin(time * 53));
       }
-      camera.near = .05;
+      // Ten centimetres: nothing a player's body lets the eye come nearer to, and twice the depth of five (renderQuality.nearPlaneFor).
+      camera.near = .1;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
     }
@@ -405,10 +454,23 @@ export function createGameRuntime({
       return new THREE.Box3().setFromObject(a.object).intersectsBox(new THREE.Box3().setFromObject(b.object));
     }
 
+    // Who has a body others cannot stand in: whatever moves or fights, while it is there to be met. A pickup, a
+    // hazard and scenery are walked over as before; `solid: false` on an actor says the same of it.
+    const bodily = (actor) => !!actor.behavior && actor.solid !== false && !actor.pickup && !actor.collected && actor.health !== 0 && shown(actor.object);
+    // Who can be made to give way: not one standing its ground, nor one in the middle of a swing.
+    const mobile = (actor) => (actor.behavior?.speed ?? 2) > 0 && actor.behavior?.type !== "static" && !SWINGING.has(actor.combat?.state);
+    const girth = (actor) => actor.radius || (actor.id === "player" ? .3 : .6);
+    // How near the player may come to another: inside the distance a touch is counted at, so a touch still happens,
+    // and inside the distance that one stops at by itself, so it never shoves the player by arriving.
+    const room = (actor, player) => Math.min(.6 * (girth(actor) + girth(player)), .9 * (actor.radius || .65), .8 * (actor.behavior.stop ?? Infinity));
+
     // Shared by the player and by behaviours, so enemies respect the same walls.
     function travel(actor, move, turns = true) {
       const walks = actor.id === "player" ? !actor.gravity : !grounds.size, from = land && walks ? actor.object.getWorldPosition(new THREE.Vector3()) : null;
-      if (collisions.solids.size) move.copy(collisions.move(actor.object, move, { radius: actor.radius, height: actor.height, levelId: session.activeLevelId }));
+      // Loose things first: a light one is pushed along, a heavy one or one against a wall stops the step.
+      if (world) { const size = frameOf(actor); world.walk(actor.id, actor.object, move, { radius: actor.radius ?? size.radius, height: actor.height ?? size.height, mass: actor.mass, step: climbs(actor), dt: pulse }); }
+      // Whoever is carried by what they walk onto (the player, under gravity) walks over a kerb or up a stair.
+      if (collisions.solids.size) move.copy(collisions.move(actor.object, move, { radius: actor.radius, height: actor.height, levelId: session.activeLevelId, climb: climbs(actor) > 0, settled: measured }));
       else actor.object.position.add(move);
       if (turns && move.lengthSq() > 1e-10) actor.object.rotation.y = Math.atan2(move.x, move.z);
       if (actor.id !== "player" && grounds.size) {
@@ -631,7 +693,11 @@ export function createGameRuntime({
         const move = combat.move, before = combat.t, was = sampleAttack(move, before), is = sampleAttack(move, combat.t += dt);
         if (combat.state === "windup") {
           if (is.phase === "windup") telegraphed(actor, is.t);
-          else { untelegraph(actor); go(combat, "attack"); emit("attack", { actor, target: player, attack: move.id, action: combat.action }); }
+          else {
+            untelegraph(actor); go(combat, "attack"); emit("attack", { actor, target: player, attack: move.id, action: combat.action });
+            // What stands loose in the path of the blow is thrown by it, harder the harder the blow.
+            world?.strike(object.getWorldPosition(mark), combat.facing, move.range[1] + move.lunge, move.arc, 60 + 8 * move.damage + 40 * move.knockback);
+          }
         }
         if (combat.state === "attack" && combat.move === move) {
           const opens = move.windup, closes = opens + move.active;
@@ -686,7 +752,15 @@ export function createGameRuntime({
       return Math.hypot(origin.x - position.x, origin.z - position.z);
     }
 
-    function tick({ deltaTime = 0, time = 0 } = {}) {
+    // Whether the solids were measured for the tick that is running (collisions.refresh).
+    let measured = false, pulse = 1 / 60;
+    function tick(frame = {}) {
+      const ran = !disposed && phase === "running";
+      try { advance(frame); } finally { measured = false; }
+      // The loose things of a game with physics move once everybody else has: a paused or finished game holds them still.
+      if (ran && !disposed) simulate(clamp(frame.deltaTime ?? 0, 0, 1 / 20));
+    }
+    function advance({ deltaTime = 0, time = 0 } = {}) {
       if (disposed || phase !== "running") {
         // A blow that ends or pauses the run still shakes the view, and the shake still dies away over the held frame.
         if (shaking && !disposed && phase !== "ready" && actors.get("player")?.controller !== false) { quake(clamp(deltaTime, 0, 1 / 20)); updateCamera(0); }
@@ -694,12 +768,14 @@ export function createGameRuntime({
         return;
       }
       const dt = clamp(deltaTime, 0, 1 / 20);
-      state.elapsed += dt;
+      state.elapsed += dt; pulse = dt;
 
       for (const actor of actors.values()) {
         actor.update?.({ dt, time, state, input: session.input, actor, game: session });
         if (phase !== 'running') { justPressed.clear(); return; }
       }
+      // Every solid is measured where it stands now, once, for all who move this tick.
+      collisions.refresh(); measured = true;
 
       const player = actors.get("player");
       if (player && player.controller !== false) {
@@ -746,6 +822,15 @@ export function createGameRuntime({
           if (player.knock.lengthSq() < 1e-6) { push.add(player.knock); player.knock = null; }
           travel(player, push, false);
         }
+        // Nobody is walked through: whoever stands in the way puts the player back where there is room.
+        const stood = player.object.getWorldPosition(here);
+        for (const actor of actors.values()) {
+          if (actor === player || !bodily(actor)) continue;
+          const other = actor.object.getWorldPosition(there), dx = stood.x - other.x, dz = stood.z - other.z, gap = Math.hypot(dx, dz), need = room(actor, player);
+          if (gap >= need || Math.abs(stood.y - other.y) >= 2.5) continue;
+          travel(player, (gap > 1e-6 ? pace.set(dx / gap, 0, dz / gap) : pace.set(Math.sin(yaw), 0, Math.cos(yaw))).multiplyScalar(need - gap), false);
+          player.object.getWorldPosition(stood);
+        }
         if (actionPressed("action")) {
           const playerPosition = player.object.getWorldPosition(new THREE.Vector3());
           const target = [...actors.values()]
@@ -757,6 +842,8 @@ export function createGameRuntime({
             .filter(({ distance }) => distance <= 2)
             .sort((a, b) => a.distance - b.distance)[0]?.actor;
           if (target) session.interact("player", target.id);
+          // The same key strikes what is loose and within arm's reach in front.
+          world?.strike(playerPosition, heading(player.object), 1.6, 110, player.strike ?? 140);
         }
       }
 
@@ -767,9 +854,19 @@ export function createGameRuntime({
           player.grounded = false;
           emit("jump", { actor: player });
         }
-        player.vy = (player.vy || 0) - GRAVITY * dt;
-        const floor = Math.max(groundAt(feet.x, feet.z), collisions.support(feet.x, feet.z, feet.y, { radius: player.radius, levelId: session.activeLevelId }));
-        let y = feet.y + player.vy * dt;
+        const rising = player.vy || 0;
+        player.vy = rising - GRAVITY * dt;
+        const floor = Math.max(groundAt(feet.x, feet.z), collisions.support(feet.x, feet.z, feet.y, { radius: player.radius, levelId: session.activeLevelId }), carried(player, feet));
+        // By the mean of the speed it had and the speed it has: the same arc however a second is cut into frames,
+        // so a jump is as high at twenty frames a second as at a hundred and twenty.
+        let y = feet.y + (rising + player.vy) / 2 * dt;
+        // What is overhead stops a jump at its underside. Without this a head went through a low slab, and feet
+        // that rose to within a step of its top were stood on it.
+        if (y > feet.y && collisions.solids.size) {
+          const tall = player.height ?? collisions.size(player.object, { radius: player.radius, height: player.height }).height;
+          const roof = collisions.ceiling(feet.x, feet.z, feet.y + tall, { radius: player.radius, levelId: session.activeLevelId });
+          if (y + tall > roof) { y = Math.max(feet.y, roof - tall); player.vy = Math.min(player.vy, 0); }
+        }
         // Walking downhill follows the ground instead of repeatedly falling a few centimetres.
         if (y <= floor || player.grounded && player.vy <= 0 && y - floor < 0.4) { y = floor; player.vy = 0; player.grounded = true; }
         else player.grounded = false;
@@ -790,7 +887,7 @@ export function createGameRuntime({
       if (player && player.controller !== false) { quake(dt); updateCamera(dt); }
 
       if (player) {
-        const origin = player.object.getWorldPosition(new THREE.Vector3()), position = new THREE.Vector3(), step = new THREE.Vector3();
+        const origin = player.object.getWorldPosition(new THREE.Vector3()), position = new THREE.Vector3(), step = new THREE.Vector3(), crowd = [];
         for (const actor of actors.values()) {
           if (actor === player || actor.collected || actor.health === 0 || !(actor.pickup || actor.behavior || actor.contactDamage) || !shown(actor.object)) {
             // Put away with its level, hidden or collected, a fighter stops what it was doing and frees its turn.
@@ -814,6 +911,7 @@ export function createGameRuntime({
             else travel(actor, step.normalize().multiplyScalar((behavior.speed ?? 2) * dt));
             distance = Math.hypot(origin.x - actor.object.position.x, origin.z - actor.object.position.z);
           }
+          if (bodily(actor)) crowd.push(actor);
           const reach = (actor.radius || 0.6) + (player.radius || 0.3);
           if (!near || distance > reach) continue;
           if (actor.pickup) {
@@ -824,6 +922,18 @@ export function createGameRuntime({
             session.damage("player", actor.contactDamage, actor.id);
           }
           if (phase !== "running") { justPressed.clear(); return; }
+        }
+        // Two that came for the same spot stand side by side: of two that overlap, the one further from the
+        // player gives way. They used to stop at the same distance on the same line, one drawn through the other.
+        for (let i = 0; i < crowd.length; i++) for (let j = i + 1; j < crowd.length; j++) {
+          const a = crowd[i], b = crowd[j], at = a.object.getWorldPosition(here), to = b.object.getWorldPosition(there);
+          const dx = to.x - at.x, dz = to.z - at.z, gap = Math.hypot(dx, dz), need = .75 * (girth(a) + girth(b));
+          if (gap >= need || Math.abs(at.y - to.y) >= 2.5) continue;
+          const further = Math.hypot(to.x - origin.x, to.z - origin.z) >= Math.hypot(at.x - origin.x, at.z - origin.z);
+          const yields = further ? (mobile(b) ? b : mobile(a) ? a : null) : (mobile(a) ? a : mobile(b) ? b : null);
+          if (!yields) continue;
+          const sign = yields === b ? 1 : -1;
+          travel(yields, (gap > 1e-6 ? step.set(dx / gap, 0, dz / gap) : step.set(Math.sin((i + j) * 2.4), 0, Math.cos((i + j) * 2.4))).multiplyScalar(sign * (need - gap)), false);
         }
       }
 
@@ -873,19 +983,50 @@ export function createGameRuntime({
       solids: collisions.solids,
       solid: (id, object, options) => collisions.add(id, object, options),
       /**
+       * A loose thing: a crate, a barrel, a ball, a piece of debris. In a game made with `physics: 'realistic'` it is
+       * a rigid body with the shape, weight, grip and bounce of what it is (`options`: shape, material, mass,
+       * friction, restitution, type, levelId; see gamePhysics.js). In any other game it is a solid that stays put.
+       */
+      body(id, object, options = {}) {
+        if (!id || !object?.isObject3D) throw new Error("GAME.body requires an id and THREE.Object3D");
+        const entry = { id, object, options: { ...options } };
+        loose.set(id, entry);
+        if (world) adopt(entry); else collisions.add(id, object, { levelId: options.levelId });
+        return entry;
+      },
+      /**
+       * The physics of this game. `mode` is 'realistic' or 'arcade'; `ready` resolves once loose things are simulated
+       * (at once, with null, in an arcade game); `live` says whether they are now. The rest act on loose things and
+       * do nothing in an arcade game: `impulse(id, [x, y, z])` in N·s, `launch(id, [x, y, z])` in m/s, `strike` and
+       * `blast` (gamePhysics.js), and `stats` for what the world holds.
+       */
+      physics: {
+        mode: realistic ? "realistic" : "arcade",
+        ready: null,
+        get live() { return !!world; },
+        get stats() { return world?.stats ?? null; },
+        get bodies() { return world?.bodies ?? new Map(); },
+        impulse: (id, vector, at) => world?.impulse(id, vector, at) ?? false,
+        launch: (id, velocity, spin) => world?.launch(id, velocity, spin) ?? false,
+        strike: (origin, facing, reach, arc, strength) => world?.strike(origin, facing, reach, arc, strength) ?? [],
+        blast: (centre, radius, strength) => world?.blast(centre, radius, strength) ?? [],
+      },
+      /**
        * The land under the game, once its ground has been shaped: (x, z, near) => height, with `rise` (terrain.js).
        * Called by the viewer after the scene is finished, when everything standing on the land has been moved with it:
        * where each actor stands now is where it starts again.
        */
       terrain(sampler) {
-        land = typeof sampler?.rise === "function" ? sampler : null;
+        land = typeof sampler?.rise === "function" ? sampler : null; groundKey++;
         for (const actor of actors.values()) { actor.spawn = actor.object.position.clone(); actor.rose = undefined; if (actor.combat) actor.combat.home = null; }
+        // So does each loose thing: it was moved with the land, and a body left where it was would pull it back.
+        if (world) for (const entry of loose.values()) adopt(entry);
         return session;
       },
       /** Height the player stands on: a number or (x, z) => y, optionally for one level. */
       ground(height, levelId = "") {
         if (typeof height !== "function" && !Number.isFinite(height)) throw new Error("GAME.ground requires a height or a (x, z) => height function");
-        grounds.set(levelId, height);
+        grounds.set(levelId, height); groundKey++;
         const player = actors.get("player");
         if (player) player.gravity = true;
         return session;
@@ -1006,6 +1147,8 @@ export function createGameRuntime({
           if (actor.behavior) actor.behavior.index = 0;
         }
         for(const trigger of triggers.values()){trigger.fired=false;trigger.lastFired=undefined;}
+        // Everything loose goes back to where it was declared, at rest.
+        world?.reset();
         if(startLevelId)session.goToLevel(startLevelId);
         phase = "running";
         session.setCameraMode(cameraMode);
@@ -1179,6 +1322,7 @@ export function createGameRuntime({
         triggers.clear();
         interactions.clear();
         levels.clear(); checkpoints.clear(); collisions.clear(); grounds.clear(); land = null;
+        world?.dispose(); world = null; loose.clear(); sights.clear();
         sessions.delete(session);
         if (active === session) active = null;
       },
@@ -1187,6 +1331,18 @@ export function createGameRuntime({
     // Every game sounds: its events play effects, and music in the mood of its own words loops under them.
     audio?.bind(session, { title: spec.title, mood: spec.music?.mood ?? spec.mood,
       about: [spec.description, spec.startMessage, ...(Array.isArray(spec.objectives) ? spec.objectives.map(objective => objective?.label) : [])].filter(Boolean).join('. ') });
+    session.physics.ready = !realistic ? Promise.resolve(null) : Promise.resolve().then(loadPhysics).then((module) => module.createGamePhysics({ THREE, quality, gravity: spec.gravity })).then((made) => {
+      if (disposed) { made.dispose(); return null; }
+      world = made;
+      for (const entry of loose.values()) adopt(entry);
+      emit("physics", { physics: session.physics });
+      return session.physics;
+    }).catch((error) => {
+      // The game goes on as an arcade one: its loose things stay solids.
+      console.warn(`[GAME] physics could not start: ${error?.message ?? error}`);
+      return null;
+    });
+    session.setQuality = (level) => { world?.setQuality(level); return session; };
     sessions.add(session);
     active = session;
     return session;
@@ -1196,6 +1352,12 @@ export function createGameRuntime({
     create,
     validate: validateGameSpec,
     get active() { return active; },
+    get quality() { return quality; },
+    /** The viewer's quality ('low', 'medium', 'high', 'ultra'): how many loose things may move at once. */
+    setQuality(level) {
+      quality = level;
+      for (const session of sessions) session.setQuality(level);
+    },
     dispose() {
       for (const session of [...sessions]) session.dispose();
     },

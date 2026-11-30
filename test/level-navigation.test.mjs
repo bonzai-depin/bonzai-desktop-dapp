@@ -225,3 +225,55 @@ test('a walk starts at the level\'s entry looking into it, and is picked up wher
   nav.setEnabled(true);
   about(camera.position.x, -10, 1e-6, 'under the view'); about(camera.position.y, 4.7 + WALK.eye, 1e-4, 'on the roof the view was centred over');
 });
+
+test('what stands between knee and head is not walked through: a rail, a table top, a counter', () => {
+  // A walker was stopped only by what three rays at fixed heights met, so a fence rail, a table or a balustrade
+  // that lay between them was walked straight through, and a furnished room was a room of ghosts.
+  const place = (...things) => { const root = yard(); root.add(...things); return createWalkSurface(root); };
+  const walk = (surface, code, seconds, { speed = 4, fps = 60, from = [0, 0, 0] } = {}) => {
+    const { nav, camera, element, hold, let_go } = stage({ target: from });
+    nav.setTerrain(surface); nav.setSpeed(speed); nav.setEnabled(true); element.focus();
+    camera.rotation.set(0, 0, 0, 'YXZ');
+    hold(code); for (let i = 0; i < Math.round(seconds * fps); i++) nav.update(1 / fps); let_go(code);
+    return camera.position;
+  };
+  // A rail a hand thick at waist height, with no post near: on a fast machine and on a slow one, walking and running.
+  const rail = () => solid(new THREE.BoxGeometry(.06, .08, 8), [3, .95, 0]);
+  for (const fps of [20, 60, 144]) for (const speed of [4, 7.2]) {
+    const at = walk(place(rail()), 'KeyD', 2, { fps, speed });
+    assert.ok(at.x < 3 - WALK.radius + .05, `the rail was walked through at ${fps} frames a second and ${speed} m/s, to ${at.x.toFixed(2)}`);
+    assert.ok(at.x > 3 - WALK.radius - .25, `and is walked up to, not shied from: ${at.x.toFixed(2)}`);
+  }
+  // A table: a top on four thin legs, come at between the legs.
+  const table = () => [solid(new THREE.BoxGeometry(1.6, .05, 3), [3, .76, 0]), ...[[-.7, -1.4], [.7, -1.4], [-.7, 1.4], [.7, 1.4]].map(([x, z]) => solid(new THREE.BoxGeometry(.06, .74, .06), [3 + x, .37, z]))];
+  assert.ok(walk(place(...table()), 'KeyD', 2).x < 2.2 - WALK.radius + .05, 'the table top was walked through');
+  // It is slid along, like a wall: heading into the rail at a slant still makes way along it.
+  { const { nav, camera, element, frames, hold } = stage();
+    nav.setTerrain(place(rail())); nav.setSpeed(4); nav.setEnabled(true); element.focus(); camera.rotation.set(0, 0, 0, 'YXZ');
+    hold('KeyD', 'KeyW'); frames(1.25);
+    assert.ok(camera.position.x < 3 - WALK.radius + .05, `the rail was walked through at a slant, to ${camera.position.x.toFixed(2)}`);
+    assert.ok(camera.position.z < -3, `the walker stuck to the rail instead of going along it: ${camera.position.z.toFixed(2)}`); }
+  // What is no higher than a step is still walked onto, and a rail overhead is walked under.
+  about(walk(place(solid(new THREE.BoxGeometry(.3, .3, 8), [3, .15, 0])), 'KeyD', 1.5).x, 6, .05, 'a low beam is stepped over');
+  about(walk(place(solid(new THREE.BoxGeometry(.06, .08, 8), [3, 2.1, 0])), 'KeyD', 1.5).x, 6, .05, 'a bar overhead is walked under');
+  // And a jump clears a rail that a walk does not.
+  { const { nav, camera, element, frames, hold } = stage();
+    nav.setTerrain(place(solid(new THREE.BoxGeometry(.06, .08, 8), [1.2, .7, 0]))); nav.setSpeed(4); nav.setEnabled(true); element.focus(); camera.rotation.set(0, 0, 0, 'YXZ');
+    hold('KeyD', 'Space'); frames(1.2);
+    assert.ok(camera.position.x > 2, `a low rail is jumped: ${camera.position.x.toFixed(2)}`); }
+});
+
+test('a jump is as high on a slow machine as on a fast one', () => {
+  // Each frame the rise was taken from the speed after gravity had already been taken off it, so the fewer the
+  // frames the lower the jump: a ledge reached at 120 frames a second was out of reach at 20.
+  const heights = [20, 30, 60, 144].map(fps => {
+    const { nav, camera, element, hold } = stage();
+    nav.setTerrain(createWalkSurface(yard())); nav.setEnabled(true); element.focus();
+    hold('Space'); nav.update(1 / fps);
+    let top = 0; for (let i = 0; i < fps; i++) { nav.update(1 / fps); top = Math.max(top, camera.position.y - WALK.eye); }
+    return top;
+  });
+  for (const height of heights) about(height, WALK.jump, .03, `a jump of ${WALK.jump} m`);
+  assert.ok(Math.max(...heights) - Math.min(...heights) < .03, `jumps differ with the frame rate: ${heights.map(h => h.toFixed(3)).join(', ')}`);
+});
+

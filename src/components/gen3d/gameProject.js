@@ -214,9 +214,33 @@ export function removeClearCondition(project, levelId, conditionId) {
   return removed;
 }
 
+// How the loose things of a game behave. 'arcade' is every game made so far: scenery stays where it was put.
+// 'realistic' makes rigid bodies of its props (gamePhysics.js): they fall, stack, and are pushed and struck.
+export const GAME_PHYSICS = Object.freeze(["arcade", "realistic"]);
+
+/** Chooses the physics of a game. Arcade is stored as nothing at all, so a game that never asked reads as it always did. */
+export function setGamePhysics(project, mode) {
+  if (!GAME_PHYSICS.includes(mode)) throw new Error(`Unsupported physics ${mode}`);
+  if (mode === "realistic") project.gameplay.physics = "realistic"; else delete project.gameplay.physics;
+  project.updatedAt = Date.now();
+  return project;
+}
+
+// What a prop is as a body: what its author called it says what it is made of and how it is shaped, and they
+// may pin it (`loose: false`) or say outright what it is made of or weighs.
+const bodyOptions = (levelId, settings, title) => {
+  const options = { levelId };
+  if (title) options.name = String(title).slice(0, 80);
+  if (settings.loose === false) options.type = "fixed";
+  for (const key of ["shape", "material"]) if (typeof settings[key] === "string" && settings[key]) options[key] = settings[key];
+  if (Number(settings.mass) > 0) options.mass = Number(settings.mass);
+  return options;
+};
+
 export function applyGameplayPatch(project, patch = {}) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Gameplay update must be an object");
   if (patch.premise != null) project.gameplay.premise = String(patch.premise).slice(0, 500);
+  if (patch.physics != null) setGamePhysics(project, patch.physics);
 
   for (const update of patch.levelUpdates || []) {
     const level = project.levels.find((candidate) => candidate.id === update.levelId);
@@ -399,6 +423,7 @@ export function validateGameProject(project, { requireClearConditions = true } =
   for (const levelId of project?.levelOrder || []) {
     if (!levelIds.has(levelId)) errors.push(`levelOrder references missing level ${levelId}`);
   }
+  if (project?.gameplay?.physics != null && !GAME_PHYSICS.includes(project.gameplay.physics)) errors.push("unsupported physics");
   for (const interaction of project?.gameplay?.interactions || []) {
     if (!placementIds.has(interaction.sourcePlacementId)) {
       errors.push(`${interaction.id} references missing source placement`);
@@ -431,6 +456,8 @@ export function compileGameProject(project) {
     .flatMap((level) => level.placements || [])
     .find((placement) => placement.role === "player");
   const runtimeId = (placementId) => placementId === playerPlacement?.id ? "player" : placementId;
+  // Nothing of this reaches a game that did not ask: it compiles to the lines it always did.
+  const realistic = project.gameplay?.physics === "realistic";
   // Counted here, so adding or removing a crystal in the editor cannot leave a level unwinnable.
   const every = (level, condition) => (level.placements || []).filter((placement) =>
     (placement.tags?.length ? placement.tags : [placement.role]).includes(condition.tag || (condition.type === "collect" ? "collectible" : "enemy"))).length;
@@ -474,6 +501,7 @@ export function compileGameProject(project) {
     ...objectiveRows.map((objective) => `    ${JSON.stringify(objective)},`),
     `  ],`,
     `  clearGroups: ${JSON.stringify(clearGroups)},`,
+    ...(realistic ? [`  physics: "realistic",`] : []),
     `});`,
     ``,
   ];
@@ -546,6 +574,9 @@ export function compileGameProject(project) {
         );
       } else if (placement.role === "platform") {
         lines.push(`game.solid(${JSON.stringify(placement.id)}, ${placementVariable}, { levelId: ${JSON.stringify(level.id)} });`);
+      } else if (placement.role === "prop" && realistic) {
+        // Scenery that was only looked at is now in the way, and gives way: a crate is pushed, a barrel knocked over.
+        lines.push(`game.body(${JSON.stringify(placement.id)}, ${placementVariable}, ${JSON.stringify(bodyOptions(level.id, settings, project.objects[assetIndex].title))});`);
       } else if (placement.role === "trap" || placement.role === "debuff") {
         // The cooldown turns standing on a trap into repeated hits instead of one hit per frame.
         lines.push(
@@ -592,6 +623,8 @@ export function compileGameProject(project) {
   lines.push(
     `game.on("fall", () => game.damage("player", 100, "level"));`,
     `game.goToLevel(${JSON.stringify(orderedLevels[0].id)});`,
+    // The game opens with its loose things already loose, not a moment after.
+    ...(realistic ? [`await game.physics.ready;`] : []),
     `game.start();`,
   );
 

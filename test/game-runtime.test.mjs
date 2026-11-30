@@ -367,3 +367,104 @@ test('a placed player survives level changes and first-person restart stays unob
   assert.equal(player.parent,first);assert.equal(player.visible,false);
   runtime.dispose();
 });
+
+// ── Collision glitches ───────────────────────────────────────────────────────
+
+const slab = (x, y, z, w, h, d) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d)); mesh.position.set(x, y, z); return mesh; };
+
+test("stairs are walked up: what is no higher than a step lifts the player instead of stopping them", () => {
+  // Every solid was a wall to the feet, so a doorstep, a kerb or a flight of stairs could only be jumped.
+  const { game, body, run, key } = session();
+  const player = body();
+  game.ground(0);
+  for (let i = 0; i < 4; i++) game.solid(`stair-${i}`, slab(-2 - i * .6, (i + 1) * .125, 0, .6, (i + 1) * .25, 4));
+  game.solid("crate", slab(4, .5, 0, 1, 1, 4));
+  game.player(player, { speed: 3, camera: false });
+  game.start();
+  key("keydown", "KeyA");
+  run(1.2);
+  key("keyup", "KeyA");
+  assert.ok(Math.abs(player.position.y - 1) < 1e-6, `after four steps of 25 cm the feet are at ${player.position.y.toFixed(2)} m`);
+  key("keydown", "KeyD");
+  run(4);
+  assert.ok(player.position.x < 3.21 && player.position.y === 0, "back down, and a crate a metre high still stops the walk");
+});
+
+test("a jump stops at what is overhead and never comes out on top of it", () => {
+  // Rising to within a step of the top of a slab counted as standing on it: a jump under a low platform ended on the platform.
+  const { game, body, run, key } = session();
+  const player = body();
+  game.ground(0);
+  game.solid("slab", slab(0, 2.1, 0, 4, .2, 4));
+  game.player(player, { camera: false, jump: 2 });
+  game.start();
+  run(.1);
+  key("keydown", "Space");
+  let apex = 0;
+  for (let i = 0; i < 120; i++) { run(1 / 60); apex = Math.max(apex, player.position.y); }
+  assert.ok(apex <= .4 + 1e-6, `the head (1.6 m) went ${(apex + 1.6 - 2).toFixed(2)} m into a slab whose underside is at 2 m`);
+  assert.equal(player.position.y, 0, "and the player is back on the floor, not on the slab");
+});
+
+test("a jump is as high on a slow machine as on a fast one", () => {
+  // The fall was added up frame by frame, so at 20 frames a second a jump was 15 % lower and a ledge out of reach.
+  const apex = (step) => {
+    const { game, body, run, key } = session();
+    const player = body();
+    game.player(player, { camera: false, jump: 1.1 });
+    game.start();
+    run(step, step);
+    key("keydown", "Space");
+    let top = 0;
+    for (let t = 0; t < 1.5; t += step) { run(step, step); top = Math.max(top, player.position.y); }
+    return top;
+  };
+  const fast = apex(1 / 120), slow = apex(1 / 20);
+  assert.ok(Math.abs(fast - 1.1) < .01, `at 120 frames a second the jump reached ${fast.toFixed(3)} m`);
+  assert.ok(Math.abs(slow - fast) < .03, `at 20 frames a second it reached ${slow.toFixed(3)} m, against ${fast.toFixed(3)} m`);
+});
+
+test("two enemies after the same player do not end up in the same place, and the player cannot walk through one", () => {
+  // They stopped at the same distance on the same line: one enemy drawn twice, flickering through itself.
+  const { game, body, run, key } = session();
+  const player = body(), first = body(), second = body(), guard = body();
+  first.position.set(6, 0, 0); second.position.set(7.5, 0, 0); guard.position.set(-3, 0, 0);
+  game.player(player, { speed: 4, camera: false });
+  game.actor("first", first, { behavior: { type: "chase", speed: 3, range: 20 } });
+  game.actor("second", second, { behavior: { type: "chase", speed: 3, range: 20 } });
+  game.actor("guard", guard, { behavior: { type: "chase", speed: 0, range: 0 } });
+  game.start();
+  run(4);
+  const apart = first.position.distanceTo(second.position);
+  assert.ok(apart > .8, `the two stand ${apart.toFixed(2)} m apart`);
+  assert.ok(first.position.length() < 1.2 && second.position.length() < 2.2, "and both still came for the player");
+  key("keydown", "KeyA");
+  run(3);
+  assert.ok(player.position.x > guard.position.x, `the player walked through the guard to ${player.position.x.toFixed(2)}`);
+  assert.equal(guard.position.x, -3, "who was not shoved along either");
+});
+
+test("an enemy that rounds the end of a wall does not cut through its corner", () => {
+  // Turning made its box wider, the wider box reached into the wall, and a wall that a body already overlapped
+  // stopped nothing: a chaser following a player past the end of a wall came through the wall, 43 cm deep.
+  const { game, body, run, key } = session();
+  const level = new THREE.Group(), player = body(), chaser = body();
+  game.level("one", level);
+  game.solid("wall", level, { levelId: "one", box: [2, 0, -1, 2.5, 3, 6] });
+  chaser.position.set(7, 0, 1);
+  game.player(player, { speed: 4, camera: false });
+  game.actor("chaser", chaser, { behavior: { type: "chase", speed: 2.5, range: 20, stop: .5 } });
+  game.start();
+  let deepest = 0;
+  const watch = (seconds) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      run(1 / 60);
+      // How far the body (60 cm square) reaches into the wall, on the ground plane.
+      const inX = Math.min(chaser.position.x + .3 - 2, 2.5 - (chaser.position.x - .3)), inZ = Math.min(chaser.position.z + .3 + 1, 6 - (chaser.position.z - .3));
+      deepest = Math.max(deepest, Math.min(inX, inZ));
+    }
+  };
+  watch(1); key("keydown", "KeyW"); watch(1.5); key("keyup", "KeyW"); key("keydown", "KeyD"); watch(1); key("keyup", "KeyD"); watch(4);
+  assert.ok(deepest < 1e-3, `the chaser was ${(deepest * 100).toFixed(1)} cm inside the wall on its way round`);
+  assert.ok(chaser.position.distanceTo(player.position) < .6, "and it still reached the player");
+});

@@ -413,7 +413,7 @@
             :can-add-pieces="canAddGamePieces" @add-pieces="addBuiltInPieces" :reach="levelReach"
             @undo="undoLevelEdit" @redo="redoLevelEdit">
             <template #rules>
-              <GameRulesPanel v-if="activeLevel && buildPanel==='rules'" :level="activeLevel" :busy="editorBusy" :selection="levelEditorSelection" @add="addEditorObjective" @remove="deleteClearCondition" @mode="setEditorClearMode" @marker="setEditorMarker" @rename="renameEditorLevel">
+              <GameRulesPanel v-if="activeLevel && buildPanel==='rules'" :level="activeLevel" :busy="editorBusy" :selection="levelEditorSelection" @add="addEditorObjective" @remove="deleteClearCondition" @mode="setEditorClearMode" @marker="setEditorMarker" @rename="renameEditorLevel" :physics="gameProject?.gameplay?.physics" @physics="setEditorPhysics">
               <template #markers>
               <div v-if="activeLevel" class="build-marker-fields">
                 <fieldset v-for="type in ['start','finish']" :key="type" :disabled="editorBusy">
@@ -772,6 +772,7 @@ import {
   addClearCondition,
   removeClearCondition,
   removeLevel,
+  setGamePhysics,
   setLevelMarker,
   updatePlacement,
   validateGameProject,
@@ -2768,6 +2769,7 @@ Core API:
 const game = GAME.create({title, genre?, state?, objectives:[{id,type:'collect|score|defeat|reach|survive|custom',label,target,tag?,trigger?}]});
 game.player(object,{speed?,health?,sprintMultiplier?,cameraOffset:new THREE.Vector3(0,3.2,5.5),update?}); // the host owns the camera; game.camera does not exist
 game.solid(id,mesh,{levelId?}); // Register individual walls/obstacles for the built-in grounded XZ controller. Never register a whole hollow room: preserve door openings. Jumping/slopes use P or a custom player update.
+game.body(id,mesh,{levelId?,material?,mass?}); // Only with GAME.create({physics:'realistic'}): a loose crate/barrel/ball that falls, stacks and is pushed or struck. Name the mesh for what it is (crate, barrel, ball, stone). Add "await game.physics.ready;" before game.start().
 game.level(id,object,{entry?}); game.goToLevel(id);
 game.actor(id,object,{tags?,health?,radius?,score?,update:({dt,time,state,input,actor,game})=>{}}); // update receives ONE context object, never a numeric dt argument
 game.actor(id,object,{tags:['enemy'],health,behavior:{speed,sight,fov,forget,leash,attacks:[{id,damage,range:[min,max],arc,windup,active,recover,cooldown,knockback?,lunge?}]}}); // An enemy that fights, as data (metres, degrees, seconds; only damage is required). The runtime checks line of sight, shows the wind-up on the ground, lands each swing once, staggers an enemy hit while winding up and lets two attack at a time. Events: windup{actor,attack,lands,at}, attack, hit, miss, recover{seconds}, stagger.
@@ -3561,6 +3563,7 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
     }, { render: false });
     const addEditorObjective = condition => editLevel((project,level)=>addClearCondition(project,level.id,condition), {render:false});
     const setEditorClearMode = mode => editLevel((_project,level)=>{level.clearMode=mode==='any'?'any':'all';}, {render:false});
+    const setEditorPhysics = mode => editLevel(project=>setGamePhysics(project,mode), {render:false});
     const renameEditorLevel = title => editLevel((_project,level)=>{level.title=String(title).trim().slice(0,80)||'Untitled level';}, {render:false});
     const setEditorMarker = type => {
       const position=levelEditor.value?.getMarkerPosition();
@@ -5998,7 +6001,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       selectedBuildLevelLibraryId,
       selectedBuildObjectLibraryIds,
       buildEditorReady,
-      isPlaytesting, levelEditorSelection, buildPanel, canPlaytest, levelLabel, addEditorObjective, setEditorClearMode, renameEditorLevel, setEditorMarker,
+      isPlaytesting, levelEditorSelection, buildPanel, canPlaytest, levelLabel, addEditorObjective, setEditorClearMode, setEditorPhysics, renameEditorLevel, setEditorMarker,
       historyLevelLibrary,
       historyObjectLibrary,
       canStartBuildWorkflow,

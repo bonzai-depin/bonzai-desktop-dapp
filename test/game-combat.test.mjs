@@ -504,13 +504,16 @@ test("a game whose only danger is an enemy's attack is accepted as one that can 
 test("games made before attacks existed play exactly as they did", () => {
   // Recorded from the runtime as it was before enemies could fight (commit f7c0411): a chaser behind a wall, a
   // patroller and a spike, all hurting on touch, through a walk, a restart and two frame rates.
+  // The chaser's place from 2.5 s on, and so the moments it touches the player, were recorded again when a body
+  // stopped growing into a wall as it turned: in the first recording it came round this wall's end 43 cm inside
+  // the wall. Played with the old measure of a body, the runtime still gives the first recording to the last digit.
   const recorded = [
     "1s p=0.000000,0.000000,0.000000 c=4.525126,0.000000,0.646447/-1.712693 w=-1.914035,0.000000,-1.914035/0.785398 h=100",
-    "2.5s p=0.000000,0.000000,-6.000000 c=1.890662,0.000000,-1.748864/-2.723119 w=0.464433,0.000000,-4.006004/2.647388 h=97",
-    "3.5s p=4.000000,0.000000,-6.000000 c=2.226963,0.000000,-4.072786/2.397837 w=-0.931356,0.000000,-4.550723/-1.393219 h=97",
-    "7.5s p=4.000000,0.000000,-6.000000 c=3.665708,0.000000,-5.636639/2.397837 w=0.446142,0.000000,-4.796340/-1.393567 h=48",
+    "2.5s p=0.000000,0.000000,-6.000000 c=2.575567,0.000000,-1.675783/-2.604404 w=0.464433,0.000000,-4.006004/2.647388 h=97",
+    "3.5s p=4.000000,0.000000,-6.000000 c=2.564580,0.000000,-4.023909/2.513372 w=-0.931356,0.000000,-4.550723/-1.393219 h=97",
+    "7.5s p=4.000000,0.000000,-6.000000 c=3.715505,0.000000,-5.608346/2.513372 w=0.446142,0.000000,-4.796340/-1.393567 h=48",
     "restart+.5 p=0.000000,0.000000,0.000000 c=5.762563,0.000000,0.823223/-1.712693 w=-2.974695,0.000000,-2.974695/0.785398 h=100",
-    "start@0.0000:: damage@1.5333:3:spike damage@4.2000:7:chaser damage@4.7167:7:chaser damage@5.2333:7:chaser damage@5.7500:7:chaser damage@6.2667:7:chaser damage@6.7833:7:chaser damage@7.3000:7:chaser level-change@0.0000:: restart@0.0000::",
+    "start@0.0000:: damage@1.5333:3:spike damage@4.1333:7:chaser damage@4.6500:7:chaser damage@5.1667:7:chaser damage@5.6833:7:chaser damage@6.2000:7:chaser damage@6.7167:7:chaser damage@7.2333:7:chaser level-change@0.0000:: restart@0.0000::",
   ];
   let update;
   const events = new EventTarget();
