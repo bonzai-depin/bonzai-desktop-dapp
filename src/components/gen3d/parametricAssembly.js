@@ -16,6 +16,7 @@ const optionKeys={
  archedSpan:'width rise depth thickness segments material',facetedGem:'radius height facets material',radialPanels:'radius height sides thickness y material gap',
  framedPanels:'radius height sides rail clearance thickness y glassMaterial frameMaterial',
  vehicle:'kind length paint trim seed lights detail steer beams stations axles cabin',
+ home:'kind width depth height seed palette wall color roof hearth lights',furniture:'kind w d h double stock seed palette',
 };
 const vector=(value,label)=>{if(!Array.isArray(value)||value.length!==3||!value.every(Number.isFinite))throw Error(`${label} must be a finite XYZ vector`);return value;};
 const serializable=(value,depth=0)=>{

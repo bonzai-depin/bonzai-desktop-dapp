@@ -80,6 +80,7 @@ import { shapeTerrain, terrainOf, terrainUnder, landCalm } from './gen3d/terrain
 import { layRoads } from './gen3d/roads.js';
 import { architect, dressOpenings, trimRoofs } from './gen3d/architecture.js';
 import { lampMaker, settleLamps } from './gen3d/lamps.js';
+import { homeMaker, upgradeHomes, upgradeFurniture } from './gen3d/furnishing.js';
 import { createRooms } from './gen3d/rooms.js';
 import { DETAIL_PIXELS, createDetail } from './gen3d/detail.js';
 import { createSweep } from './gen3d/reveal.js';
@@ -6606,6 +6607,10 @@ export default {
         // sign with its body, its glowing lens and its light, thrown away from whatever it is fixed to.
         const lampwright = lampMaker({ addUpdateCallback });
         helpers.lamp = lampwright.lamp;
+        // Homes someone lives in (gen3d/furnishing.js): H.home builds a house with rooms laid out and furnished by
+        // rule, H.furnishedRoom furnishes a room the scene built, H.furniture is one piece at human scale.
+        const homes = homeMaker({ scanned: (id, scan) => _engine.MAT.scanned(id, scan), lamp: lampwright.lamp });
+        helpers.home = homes.home; helpers.furnishedRoom = homes.room; helpers.furniture = homes.furniture;
         // Objects of a level that were each built on their own: H.setPieces(root, [{title, targets, seed, build}]).
         helpers.setPieces = (root, pieces) => attachSetPieces(root, pieces, { addUpdateCallback });
         // Surfaces the person had painted again in the viewer's edit mode: H.repaint(root, [{kind, description, seed, match}]).
@@ -6770,6 +6775,11 @@ export default {
             // A few boxes on four wheels become a car of the same length, on the same spot, in the same paint
             // (gen3d/vehicles.js): the boxes stay in their group, so whatever drives them drives the car.
             upgradeVehicles(result, { strict: !walked, scale: metre, brief: options.brief ?? this._sceneBrief });
+            // A house drawn as a box with a roof becomes a house: walls with a door and windows, rooms, and the
+            // furniture of whoever lives there, on the same footprint, facing the same way, in the same colour. Blocks
+            // named for furniture become that furniture.
+            if (walked) upgradeHomes(result, { build: homes, scale: metre, seed: sceneSourceSeed(fixedCode) });
+            upgradeFurniture(result, { build: homes, scale: metre, seed: sceneSourceSeed(fixedCode) });
             // Ground is land, not a table: every slab of it rolls, sinks into hollows, falls away in a bank or stands on
             // a rock face, and what stands on it goes with it. A game's floor and its solid ground are that land.
             // A grey block named a cliff, a mesa or a mountain is standing rock, and is made as the land is.
@@ -6836,6 +6846,7 @@ export default {
           // What surrounds the level is left out of its measure, and what the person had painted again waits for the painting of its seed.
           settleSceneEdits(result, paintings);
           await joiner.settled();
+          await homes.settled();
           // What this scene wants painted, kept with it as plain data.
           if (paintings.asked().length) result.userData.generatedAssets = paintings.asked();
           // Bark is a photograph; wait for it so the first frame and the thumbnail show finished trees.

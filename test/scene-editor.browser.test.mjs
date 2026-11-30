@@ -128,7 +128,7 @@ const scene = page => page.evaluate(() => {
   const drawn = node => { let any = false; node?.traverse(part => { if (part.isMesh && part.visible && !part.userData.retired) { let shown = true; for (let up = part; up && up !== root; up = up.parent) if (!up.visible) shown = false; any ||= shown; } }); return any; };
   const hut = root.getObjectByName('hut'), detail = root.getObjectByName('hut_detail'), background = root.children.find(child => child.userData.background) ?? null, ground = root.getObjectByName('ground');
   const records = window.saved.unifiedObjectInferences;
-  return { walls: drawn(root.getObjectByName('walls')), roof: drawn(root.getObjectByName('roof')), detail: detail ? { box: box(detail), parent: detail.parent?.name, shaft: !!detail.getObjectByName('tower_shaft') } : null,
+  return { walls: drawn(root.getObjectByName('walls')), roof: drawn(root.getObjectByName('roof')), home: drawn(hut?.getObjectByName('home')), detail: detail ? { box: box(detail), parent: detail.parent?.name, shaft: !!detail.getObjectByName('tower_shaft') } : null,
     crates: root.getObjectByName('crates')?.position.toArray(), cratesDrawn: drawn(root.getObjectByName('crates')), hutAt: hut?.position.toArray(),
     background: !background ? null : { title: background.userData.title, reefs: background.children.filter(child => /^reef_/.test(child.name)).length || (() => { let n = 0; background.traverse(part => { if (/^reef_/.test(part.name)) n++; }); return n; })(), box: box(background) },
     painted: ground?.material?.userData?.generated ?? null, wanted: (root.userData.generatedAssets ?? []).map(job => [job.kind, job.description, job.key]),
@@ -146,7 +146,9 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     await mount(page, { code: YARD });
     await look(page);
     const before = await scene(page);
-    assert.deepEqual([before.walls, before.roof, before.detail, before.background], [true, true, null, null]);
+    // The hut the scene sketched as a box under a cone stands as a home someone could live in (gen3d/furnishing.js): the
+    // sketch is kept in the graph, undrawn, so what the scene does to the hut by name still happens to it.
+    assert.deepEqual([before.walls, before.roof, before.home, before.detail, before.background], [false, false, true, null, null]);
 
     // Nothing is picked until editing is switched on.
     const toggle = page.locator('[data-scene-edit-toggle]');
@@ -203,11 +205,13 @@ test('a click in edit mode changes one thing, one surface or the surroundings, a
     let now = await scene(page);
     assert.equal(now.error, ''); assert.match(now.message, /Saved/);
     // The tower stands where the hut stood, on the same ground, and the hut is drawn no more. Nothing else moved.
-    assert.deepEqual([now.walls, now.roof, now.detail?.parent, now.detail?.shaft], [false, false, 'hut', true]);
+    assert.deepEqual([now.walls, now.roof, now.home, now.detail?.parent, now.detail?.shaft], [false, false, false, 'hut', true], 'the tower stands in place of the hut, the home it had become included');
     const [minX, minY, minZ, maxX, , maxZ] = now.detail.box;
     assert.ok(Math.abs((minX + maxX) / 2 - 7) < .3 && Math.abs((minZ + maxZ) / 2 + 3) < .3, `it stands on the hut's place: ${now.detail.box}`);
     assert.ok(Math.abs(minY) < .35, `on the ground: ${minY}`);
-    assert.deepEqual([now.crates, now.cratesDrawn, now.hutAt], [before.crates, true, before.hutAt]);
+    // The crates are where they were, and the hut's place is the same on the map. Its height is the land's to say: a house
+    // keeps the ground level under it, where a tower as narrow as this one rides the land it stands on.
+    assert.deepEqual([now.crates, now.cratesDrawn, now.hutAt[0], now.hutAt[2]], [before.crates, true, before.hutAt[0], before.hutAt[2]]);
     assert.deepEqual(now.report, [['Watchtower', true]]);
     // The entry in the history is this scene: same prompt and place, its source carrying the piece, its picture taken again.
     assert.equal(now.records.length, 1); assert.equal(now.shown, 1);
