@@ -94,7 +94,6 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 - Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
 - Le brouillon de compte-rendu est un texte à copier ; il n’est pas déposé de lui-même parmi les documents du dossier.
 - L’ordre des règles de courrier se change en les montant une à une.
-- La page du client existe en français et en anglais seulement.
 
 ## Implémentation et tests
 

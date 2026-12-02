@@ -56,6 +56,10 @@ assert.match(page.headers["Content-Security-Policy"], /default-src 'none'/);
 assert.equal(page.headers["Cache-Control"], "no-store");
 assert.equal(page.headers["Referrer-Policy"], "no-referrer");
 assert.match((await call(`/c/${made.token}/`, { now: t0, headers: { "accept-language": "en-GB,en;q=0.9" } })).body, /Preventive planning/);
+// The visitor's choice on the page wins over the browser, and an unknown one is ignored.
+assert.match((await call(`/c/${made.token}/?lang=ja`, { now: t0, headers: { "accept-language": "en-GB,en;q=0.9" } })).body, /<html lang="ja">[\s\S]*予防点検計画/);
+assert.match((await call(`/c/${made.token}/?lang=tlh`, { now: t0, headers: { "accept-language": "es-ES" } })).body, /<html lang="es">/);
+assert.match((await call(`/c/${made.token}/`, { now: t0 })).body, /<html lang="fr">/);
 
 const csv = await call(`/c/${made.token}/interventions.csv`, { now: t0 });
 assert.equal(csv.status, 200);
@@ -75,7 +79,7 @@ assert.equal((await call(`/c/${made.token}/`, { method: "POST", now: t0 })).stat
 
 // Reads are counted, and the audit trail keeps the opening, the day's first read and every file taken.
 const row = links.listLinks(id, acme.id)[0];
-assert.equal(row.accessCount, 5);
+assert.equal(row.accessCount, 8);
 const trail = () => audit.all(id).map((e) => e.action).filter((a) => String(a).startsWith("gmao.clientLink"));
 assert.deepEqual(trail().sort(), ["gmao.clientLink.access", "gmao.clientLink.access", "gmao.clientLink.access", "gmao.clientLink.access", "gmao.clientLink.create"]);
 await call(`/c/${made.token}/`, { now: t0 + DAY });

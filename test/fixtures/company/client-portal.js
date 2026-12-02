@@ -4,7 +4,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as casework from "../../../src/main/db/repos/gmaoCasework.js";
 import { clientView, exportClientView } from "../../../src/main/db/repos/gmaoClientPortal.js";
-import { CLIENT_EXPORT_COLUMNS } from "../../../src/shared/clientPortal.js";
+import { CLIENT_EXPORT_COLUMNS, CLIENT_LOCALES, CLIENT_STATES, chooseClientLocale, clientLocale, clientPortalHtml } from "../../../src/shared/clientPortal.js";
 import { applyIntakeRecord } from "../../../src/main/db/repos/intakeRecords.js";
 import { get } from "./connection.js";
 import * as intake from "../../../src/main/db/repos/companyIntake.js";
@@ -54,6 +54,45 @@ assert.match(out.html, /Planning préventif/);
 assert.match(out.html, /Prise en compte/);
 assert.ok(!/<script|javascript:|\son[a-z]+=|https?:\/\//i.test(out.html), "no script, handler or outside address");
 assert.ok(out.html.includes("=FUITE, &quot;split&quot; bureau"), "text is escaped");
+
+// A client abroad reads the same limited page in their own language: every language of the
+// application has its own wording, and none of them lets anything else through.
+assert.deepEqual(CLIENT_LOCALES, ["en", "fr", "zh", "ko", "ja", "es", "ru"]);
+for (const row of [...Object.values(CLIENT_STATES), ...CLIENT_EXPORT_COLUMNS.map(([, labels]) => labels)]) assert.ok(row.length === 7 && row.every((x) => x && typeof x === "string"));
+const pages = Object.fromEntries(CLIENT_LOCALES.map((locale) => [locale, exportClientView(id, acme.id, { locale })]));
+for (const locale of CLIENT_LOCALES) {
+  const page = pages[locale], text = JSON.stringify(page);
+  assert.ok(page.html.includes(`<html lang="${locale}">`));
+  for (const secret of ["NOTE INTERNE", "Mme Interne", "123456", leak.id, north.id, acme.id, "contact@acme.example"]) assert.ok(!text.includes(secret), `${locale}: not exposed: ${secret}`);
+  assert.ok(!/<script|javascript:|\son[a-z]+=|https?:\/\//i.test(page.html));
+  // The client's own words are never translated, and the fixed vocabularies stay stable.
+  assert.ok(page.html.includes("=FUITE, &quot;split&quot; bureau"));
+  assert.ok(page.files.workOrdersCsv.csv.includes("corrective,received,"));
+  // The counts of the brief sentence are the same figures in every language.
+  assert.deepEqual(page.brief.sentence.match(/\d+/g).filter((n) => n !== "30"), pages.fr.brief.sentence.match(/\d+/g).filter((n) => n !== "30"));
+}
+// No language falls back on another's wording.
+assert.equal(new Set(CLIENT_LOCALES.map((l) => pages[l].brief.sentence)).size, 7);
+assert.equal(new Set(CLIENT_LOCALES.map((l) => pages[l].html.match(/<h2>(.*?)<\/h2>/)[1])).size, 7);
+assert.match(pages.ja.html, /予防点検計画/);
+assert.match(pages.ru.files.workOrdersCsv.csv, /Принята/);
+// Which language a remote visitor gets: their choice on the page, else their browser's order of
+// preference, else French when the browser states nothing and English when it states only others.
+assert.equal(chooseClientLocale("ko", "fr-FR,fr;q=0.9"), "ko");
+assert.equal(chooseClientLocale("xx", "fr-FR,fr;q=0.9"), "fr");
+assert.equal(chooseClientLocale("", "de-DE, ja;q=0.8, en;q=0.9"), "en");
+assert.equal(chooseClientLocale("", "de-DE, ja;q=0.9, en;q=0.8"), "ja");
+assert.equal(chooseClientLocale("", "zh-Hans-CN"), "zh");
+assert.equal(chooseClientLocale("", "en;q=0, es"), "es");
+assert.equal(chooseClientLocale("", ""), "fr");
+assert.equal(chooseClientLocale("", "de, it"), "en");
+assert.equal(chooseClientLocale("", "<script>, ru"), "ru");
+assert.deepEqual([clientLocale("pt-BR"), clientLocale(undefined), clientLocale("es-MX")], ["en", "fr", "es"]);
+// The choice is offered as plain links, and follows the visitor to the files and back from the form.
+const remote = clientPortalHtml(pages.es.view, "es", { downloads: true, request: true, languages: true, chosen: "es" });
+assert.ok(remote.includes('href="?lang=ja"') && !remote.includes('href="?lang=es"') && remote.includes('href="planning.csv?lang=es"') && remote.includes('name="lang" value="es"'));
+assert.ok(!clientPortalHtml(pages.es.view, "es", { downloads: true, languages: true, chosen: "<x>" }).includes("<x>"));
+assert.ok(!pages.es.html.includes("?lang="), "the in-app preview offers no remote link");
 
 // The files carry stable column keys, ISO dates and fixed vocabularies a third-party CMMS can map once.
 const lines = out.files.workOrdersCsv.csv.replace(/^﻿/, "").trim().split("\r\n");

@@ -89,6 +89,18 @@ Règles à respecter quel que soit l’outil :
 - Désactiver la journalisation des adresses complètes sur le mandataire, ou en restreindre l’accès : l’adresse contient le secret.
 - Le fournisseur du tunnel voit passer les pages servies. Choisir un outil et un compte que l’entreprise maîtrise.
 
+### Langue de la page
+
+La page, sa phrase de synthèse, le formulaire de demande et la colonne `status` des exports existent dans les sept langues de l’application (anglais, français, chinois, coréen, japonais, espagnol, russe ; `CLIENT_LOCALES` dans `src/shared/clientPortal.js`). Les mots du client lui-même (intitulés, sites, équipements) ne sont jamais traduits, et les clés de colonnes, `type` et `status_code` restent des vocabulaires fixes.
+
+Pour un visiteur distant, la langue est choisie dans cet ordre (`chooseClientLocale`) :
+
+1. son choix sur la page : des liens `?lang=xx` en bas de page, sans script ni cookie ; le choix suit le visiteur vers les fichiers et au retour du formulaire ;
+2. sinon les langues préférées de son navigateur (`Accept-Language`), dans l’ordre de préférence qu’il déclare ;
+3. sinon le français si le navigateur ne déclare rien, l’anglais s’il ne déclare que d’autres langues.
+
+Dans l’application, l’aperçu suit la langue de l’interface.
+
 ### Demande soumise par le client (facultatif, lien par lien)
 
 Fermé par défaut. Dans la liste des liens, « Autoriser les demandes » exige le nom du responsable et une confirmation ; l’ouverture et le retrait sont inscrits au journal.
@@ -97,7 +109,7 @@ Fermé par défaut. Dans la liste des liens, « Autoriser les demandes » exige 
 - Une demande **n’est pas une intervention**. Elle est rangée dans `gmao_client_requests` et attend dans le point du jour, marquée « texte saisi par le client, non vérifié ». Le responsable l’accepte (il choisit le site, parmi ceux de ce client, et l’intervention corrective est créée) ou la rejette ; il se nomme dans les deux cas.
 - Aucun modèle ne lit la demande et rien n’est envoyé au client en retour : la page confirme seulement la réception.
 - Limites : 5 demandes par heure et 20 demandes en attente par lien ; au-delà, la demande est refusée sans rien révéler.
-- Le formulaire existe en français et en anglais, comme le reste de la page.
+- Le formulaire existe dans les sept langues de la page.
 
 ### Ce qui quitte l’appareil
 

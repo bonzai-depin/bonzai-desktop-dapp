@@ -1,7 +1,7 @@
 import http from "node:http";
 import * as links from "../db/repos/gmaoClientLinks.js";
 import { exportClientView } from "../db/repos/gmaoClientPortal.js";
-import { clientPortalHtml } from "../../shared/clientPortal.js";
+import { clientPortalHtml, chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
 /**
  * Serves a client its own view through a revocable link. The listener binds to
@@ -46,10 +46,12 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       if (!link || (match[2] && !FILES[match[2]])) { misses.push(now); return refuse(res), 404; }
       // Relative download links need the trailing slash.
       if (match[2] === undefined) return send(res, 308, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/` }), 308;
-      const locale = /^\s*en\b/i.test(String(req.headers?.["accept-language"] || "")) ? "en" : "fr",
+      // The visitor's own choice on the page, then what their browser prefers.
+      const query = new URLSearchParams(String(req.url || "").split("?")[1] || ""), asked = String(query.get("lang") || "").toLowerCase(), chosen = CLIENT_LOCALES.includes(asked) ? asked : "",
+        locale = chooseClientLocale(chosen, req.headers?.["accept-language"]),
         out = exportClientView(link.companyId, link.clientId, { locale });
       if (!match[2]) {
-        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: /[?&]sent=1(&|$)/.test(String(req.url || "")) });
+        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen });
         if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
         // Only a link allowed to submit may post, and only back to itself.
         return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body, link.canRequest ? { "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'") } : {}), 200;
@@ -84,7 +86,7 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
     const saved = links.submitRequest(link, { subject: form.get("subject"), details: form.get("details"), site: form.get("site") }, now);
     if (!saved) { misses.push(now); return refuse(res), 404; }
     onAccess(link);
-    return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?sent=1` }), 303;
+    return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?sent=1${CLIENT_LOCALES.includes(form.get("lang")) ? `&lang=${form.get("lang")}` : ""}` }), 303;
   }
   const stop = () => new Promise((done) => {
     if (!server) return done();
