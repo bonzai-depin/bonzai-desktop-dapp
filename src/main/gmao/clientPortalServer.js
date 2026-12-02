@@ -1,5 +1,7 @@
 import http from "node:http";
 import * as links from "../db/repos/gmaoClientLinks.js";
+import * as technicianLinks from "../db/repos/gmaoTechnicianLinks.js";
+import { createTechnicianRoutes } from "./technicianPortal.js";
 import { exportClientView } from "../db/repos/gmaoClientPortal.js";
 import { publishedPage } from "../db/repos/gmaoClientReports.js";
 import { clientPortalHtml, chooseClientLocale, answerClientQuestion, CLIENT_LOCALES } from "../../shared/clientPortal.js";
@@ -36,11 +38,15 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   // One answer for every refusal: an unknown, expired or revoked link cannot be told apart.
   const refuse = (res, status = 404) => send(res, status, "text/plain; charset=utf-8", status === 429 ? "Trop de tentatives.\n" : "Lien inconnu ou expiré.\n");
 
+  // A technician's page has its own links, paths and content policy; only the listener and the guessing limit are shared.
+  const technician = createTechnicianRoutes({ send, refuse, miss: (now) => { misses.push(now); }, onAccess, log });
+
   /** Answers one request. Returns the status, for tests. */
   async function handle(req, res, now = Date.now()) {
     try {
       misses = misses.filter((t) => now - t < WINDOW);
       if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
+      if (String(req.url || "").startsWith("/t/")) return await technician(req, res, now);
       if (req.method === "POST") return await submit(req, res, now);
       if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
       const match = /^\/c\/([A-Za-z0-9_-]{43})(?:\/([a-z0-9.-]*))?$/.exec(String(req.url || "").split("?")[0]),
@@ -117,7 +123,7 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   });
   /** Starts, moves or stops the listener to match the usable links. */
   async function sync() {
-    const wanted = links.activeCount() > 0 ? links.portalSettings().port : null;
+    const wanted = links.activeCount() + technicianLinks.activeCount() > 0 ? links.portalSettings().port : null;
     if (wanted === port) return status();
     await stop();
     if (wanted) {
@@ -132,6 +138,6 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
     return status();
   }
   let lastError = null;
-  const status = () => ({ listening: !!server, port, address: server ? `http://127.0.0.1:${port}` : null, error: lastError, ...links.portalSettings(), activeLinks: links.activeCount() });
+  const status = () => ({ listening: !!server, port, address: server ? `http://127.0.0.1:${port}` : null, error: lastError, ...links.portalSettings(), activeLinks: links.activeCount(), activeTechnicianLinks: technicianLinks.activeCount() });
   return { handle, sync, stop: async () => { clearInterval(timer); timer = null; await stop(); }, status };
 }

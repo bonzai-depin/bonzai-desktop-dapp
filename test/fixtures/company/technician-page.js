@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as intake from "../../../src/main/db/repos/companyIntake.js";
+import * as casework from "../../../src/main/db/repos/gmaoCasework.js";
+import * as audit from "../../../src/main/db/repos/audit.js";
+import * as clientLinks from "../../../src/main/db/repos/gmaoClientLinks.js";
+import * as technicians from "../../../src/main/db/repos/gmaoTechnicianLinks.js";
+import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "tech", now = Date.parse("2026-11-18T09:00:00Z");
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } } });
+companies.save({ ...makeCharter({ name: "Autre", mission: "Other" }), id: "other", name: "Autre", status: "active", roles: { CEO: { companion: "a" } } });
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id, address: "1 rue des Essais", commune: "Lyon" });
+const assign = (order, name) => db.prepare("UPDATE gmao_work_orders SET assignee_human=? WHERE id=?").run(name, order.id);
+const mine = gmao.createWorkOrder(id, { siteId: north.id, title: "Fuite groupe froid", description: "Givre sur l’évaporateur." });
+const theirs = gmao.createWorkOrder(id, { siteId: north.id, title: "Contrôle annuel" });
+const nobody = gmao.createWorkOrder(id, { siteId: north.id, title: "Sans technicien" });
+const closed = gmao.createWorkOrder(id, { siteId: north.id, title: "Terminée" });
+assign(mine, "A. Martin"); assign(theirs, "B. Durand"); assign(closed, "A. Martin");
+db.prepare("UPDATE gmao_work_orders SET status='completed' WHERE id=?").run(closed.id);
+const count = (table) => db.prepare(`SELECT count(*) n FROM ${table} WHERE company_id=?`).get(id).n;
+const quiet = { outbox: count("gmao_outbox"), actions: count("gmao_actions") };
+
+// Opening field access is a named, confirmed decision for one technician.
+assert.throws(() => technicians.createLink(id, { technician: "A. Martin", approvedBy: "Owner" }), /Confirm opening field access/);
+assert.throws(() => technicians.createLink(id, { technician: "", confirmed: true, approvedBy: "Owner" }), /Name the technician/);
+assert.throws(() => technicians.createLink(id, { technician: "A. Martin", confirmed: true }), /Name who approves/);
+const made = technicians.createLink(id, { technician: " a.  martin ", confirmed: true, approvedBy: "Owner", days: 30 }, now);
+assert.match(made.url, /\/t\/[A-Za-z0-9_-]{43}\/$/);
+// Only the hash of the secret is kept.
+assert.equal(JSON.stringify(db.prepare("SELECT * FROM gmao_technician_links").all()).includes(made.token), false);
+assert.deepEqual(technicians.technicians(id), ["A. Martin", "B. Durand"]);
+
+const portal = createClientPortal({ log: {} });
+const call = async (url, { method = "GET", body = null, type = "application/json", at = now, headers = {} } = {}) => {
+  const res = { headers: null, status: 0, body: null, headersSent: false, writeHead(s, h) { this.status = s; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; } };
+  const raw = body == null ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))];
+  await portal.handle(Object.assign(Readable.from(raw), { method, url, headers: { "content-type": type, ...headers } }), res, at);
+  return res;
+};
+const base = `/t/${made.token}/`;
+
+// The page is a shell with a script of its own and no record in it; its policy is not the client page's.
+const page = await call(base, { headers: { "accept-language": "es" } });
+assert.equal(page.status, 200);
+assert.match(page.headers["Content-Security-Policy"], /script-src 'self'/);
+assert.match(page.headers["Content-Security-Policy"], /connect-src 'self'/);
+assert.match(page.body, /<html lang="es">/);
+for (const secret of ["Fuite groupe froid", "SITE NORD", "A. Martin", "ACME", made.token]) assert.equal(page.body.includes(secret), false, secret);
+const script = await call(`${base}app.js`);
+assert.equal(script.status, 200);
+assert.match(script.headers["Content-Type"], /javascript/);
+assert.equal((await call(`${base}sw.js`)).status, 200);
+// The client's page keeps its script-free policy, and a technician's secret opens nothing there.
+const client = clientLinks.createLink(id, acme.id, { confirmed: true, approvedBy: "Owner", days: 30 }, now);
+assert.equal((await call(`/c/${client.token}/`)).headers["Content-Security-Policy"].includes("script-src"), false);
+assert.equal((await call(`/c/${made.token}/`)).status, 404);
+assert.equal((await call(`/t/${client.token}/`)).status, 404);
+
+// Scope: the open work orders assigned to this technician, and nothing about money or anyone else's work.
+const jobs = JSON.parse((await call(`${base}jobs`)).body);
+assert.equal(jobs.technician, "a. martin");
+assert.deepEqual(jobs.jobs.map((j) => j.title), ["Fuite groupe froid"]);
+assert.equal(jobs.jobs[0].address, "1 rue des Essais, Lyon");
+assert.deepEqual(Object.keys(jobs.jobs[0]).sort(), ["address", "checklist", "contact", "description", "dueOn", "equipment", "key", "location", "plannedAt", "priority", "reference", "reportsSent", "site", "title", "type"].sort());
+assert.doesNotMatch(JSON.stringify(jobs), /Contrôle annuel|Sans technicien|Terminée|quote|price|contract|B\. Durand/i);
+
+// A report from the phone: kept as an original and one proposal; nothing is filed, sent or planned.
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]).toString("base64");
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]).toString("base64");
+const report = { day: "2026-11-18", start: "09:00", end: "11:30", breakMinutes: 15, workPerformed: "Recherche de fuite, brasure reprise sur la ligne liquide.", checklist: [{ label: "Pressions relevées", done: true }],
+  equipment: [{ label: "Groupe froid GF-1", outcome: "operational", finding: "fault", measurements: [{ name: "BP", value: "4,2", unit: "bar" }], nextAction: "Contrôle sous un mois" }],
+  parts: [{ name: "Filtre déshydrateur", quantity: "1", reference: "FD-164" }], fluids: [{ refrigerant: "r410a", operation: "added", quantityKg: "1,5", circuit: "C1" }],
+  signature: { name: "C. Petit", signed: true }, remarks: "Accès par le quai." };
+const entry = (extra = {}) => ({ entryKey: "k".repeat(24), job: mine.id, kind: "field_report", report, photos: [{ data: `data:image/jpeg;base64,${JPG}` }], signatureImage: { data: `data:image/png;base64,${PNG}` }, timezone: "Europe/Paris", recordedAt: now - 3600000, ...extra });
+const first = await call(`${base}entry`, { method: "POST", body: entry() });
+assert.equal(first.status, 200, first.body);
+assert.deepEqual(JSON.parse(first.body), { status: "received" });
+const waiting = () => intake.list(id).flatMap((s) => s.actions || []);
+const sources = () => db.prepare("SELECT id, status, data FROM company_intake_sources WHERE company_id=?").all(id).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+assert.equal(sources().length, 1);
+assert.equal(sources()[0].status, "review");
+const capture = sources()[0].data.metadata.capture;
+// The place comes from the link and the records, never from what the phone said.
+assert.equal(capture.technician, "a. martin");
+assert.equal(capture.workOrderId, mine.id);
+assert.equal(capture.siteId, north.id);
+assert.deepEqual(capture.photos.map((p) => p.role), ["photo", "signature"]);
+const proposals = db.prepare("SELECT * FROM company_intake_actions WHERE company_id=?").all(id);
+assert.equal(proposals.length, 1);
+assert.equal(proposals[0].status, "review");
+const data = JSON.parse(proposals[0].data);
+assert.equal(data.type, "maintenance_document");
+assert.equal(data.data.workOrderId, mine.id);
+assert.equal(data.data.fluids[0].quantityKg, 1.5);
+assert.equal(data.data.fluids[0].refrigerant, "R410A");
+assert.equal(data.data.signatures[1].name, "C. Petit");
+assert.equal(casework.snapshot(id, { workOrderId: mine.id }).records.filter((r) => r.kind === "archive").length, 0);
+assert.deepEqual({ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, quiet);
+assert.equal(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(mine.id).status, db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(nobody.id).status);
+assert.ok(audit.all(id).some((a) => a.action === "gmao.fieldEntry.received"));
+
+// Reconciliation: an entry queued without signal and sent again is kept once.
+assert.deepEqual(JSON.parse((await call(`${base}entry`, { method: "POST", body: entry() })).body), { status: "duplicate" });
+assert.equal(sources().length, 1);
+assert.equal(JSON.parse((await call(`${base}jobs`)).body).jobs[0].reportsSent, 1);
+
+// Refusals the phone can act on, each final for that entry.
+const refused = async (extra, code, status = 422) => {
+  const r = await call(`${base}entry`, { method: "POST", body: entry({ entryKey: `x${Math.random().toString(36).slice(2).padEnd(20, "0")}`, ...extra }) });
+  assert.equal(r.status, status, r.body);
+  assert.equal(JSON.parse(r.body).code, code);
+};
+await refused({ job: theirs.id }, "not_assigned");
+await refused({ job: closed.id }, "not_assigned");
+await refused({ job: nobody.id }, "not_assigned");
+await refused({ report: { ...report, workPerformed: "" } }, "invalid");
+await refused({ report: { ...report, end: "08:00" } }, "invalid");
+await refused({ entryKey: "short" }, "invalid");
+await refused({ photos: [{ data: "data:image/svg+xml;base64,PHN2Zz4=" }] }, "photo");
+// A file that only claims to be a picture is refused on its first bytes.
+await refused({ photos: [{ data: `data:image/png;base64,${Buffer.from("<script>alert(1)</script>").toString("base64")}` }] }, "photo");
+await refused({ photos: [{ data: `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(2600000)]).toString("base64")}` }] }, "photo");
+assert.equal((await call(`${base}entry`, { method: "POST", body: "{", })).status, 422);
+assert.equal((await call(`${base}entry`, { method: "POST", body: entry(), headers: { "content-length": String(13 * 1024 * 1024) } })).status, 413);
+// Only JSON sent by the page's own script is read: a form posted from elsewhere is not.
+assert.equal((await call(`${base}entry`, { method: "POST", body: "a=1", type: "application/x-www-form-urlencoded" })).status, 404);
+assert.equal(sources().length, 1);
+
+// A nameplate photographed on site becomes a capture for the team to read, on the work order's site.
+const plate = await call(`${base}entry`, { method: "POST", body: { entryKey: "p".repeat(24), job: mine.id, kind: "nameplate", equipmentType: "Groupe froid", photo: { data: `data:image/jpeg;base64,${JPG}` } } });
+assert.equal(plate.status, 200, plate.body);
+const plateSource = sources().find((s) => s.data.metadata.capture.kind === "nameplate");
+assert.deepEqual(plateSource.data.metadata.capture, { kind: "nameplate", site: "SITE NORD", siteId: north.id, equipmentType: "Groupe froid" });
+assert.equal(plateSource.status, "queued");
+assert.equal(count("gmao_assets"), 0);
+assert.equal(count("gmao_documents"), 0);
+
+// The owner reads the report and files it: only then is it evidence on the dossier.
+const done = intake.review(id, { actionId: proposals[0].id, revision: proposals[0].revision, confirmed: true });
+assert.equal(done.actions[0].status, "applied", done.actions[0].error);
+const filed = casework.snapshot(id, { workOrderId: mine.id }).records.find((r) => r.kind === "archive");
+assert.equal(filed.documents[0].visits[0].segments[0].start, "09:00");
+assert.equal(filed.documents[0].parts[0].name, "Filtre déshydrateur");
+// Its photo and the site representative's signature join the dossier with it.
+assert.deepEqual(db.prepare("SELECT category, mime_type FROM gmao_documents WHERE company_id=? AND work_order_id=? ORDER BY filename").all(id, mine.id).map((r) => [r.category, r.mime_type]), [["field_photo", "image/jpeg"], ["evidence", "image/png"]]);
+assert.deepEqual({ outbox: count("gmao_outbox"), actions: count("gmao_actions") }, quiet);
+
+// Reassigning the work order closes it to this link at once.
+assign(mine, "B. Durand");
+assert.deepEqual(JSON.parse((await call(`${base}jobs`)).body).jobs, []);
+await refused({}, "not_assigned");
+assign(mine, "A. Martin");
+
+// The hourly limit holds entries back without refusing them: the phone keeps them.
+db.prepare("UPDATE gmao_field_entries SET received_at=?").run(now);
+const stuff = db.prepare("INSERT INTO gmao_field_entries(id,company_id,link_id,work_order_id,entry_key,kind,received_at) VALUES(?,?,?,?,?,?,?)");
+for (let i = 0; i < technicians.MAX_ENTRIES_PER_HOUR; i++) stuff.run(`fill-${i}`, id, made.link.id, mine.id, `fill-key-${String(i).padStart(12, "0")}`, "field_report", now);
+const late = await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "l".repeat(24) }) });
+assert.equal(late.status, 429);
+assert.deepEqual(JSON.parse(late.body), { status: "later" });
+assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "l".repeat(24) }), at: now + 3700000 })).status, 200);
+
+// Another team's link opens nothing here; an expired or revoked link is like an unknown one, at once.
+assert.equal(technicians.listLinks(id)[0].entries >= 3, true);
+assert.equal(technicians.listLinks("other").length, 0);
+assert.throws(() => technicians.revokeLink("other", made.link.id, {}), /not found|introuvable/i);
+assert.equal((await call(`${base}jobs`, { at: now + 31 * 86400000 })).status, 404);
+assert.equal(technicians.activeCount(now), 1);
+technicians.revokeLink(id, made.link.id, { revokedBy: "Owner" }, now);
+assert.equal(technicians.activeCount(now), 0);
+for (const path of ["", "jobs", "app.js", "sw.js"]) assert.equal((await call(`${base}${path}`)).status, 404, path);
+assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "r".repeat(24) }) })).status, 404);
+assert.ok(audit.all(id).some((a) => a.action === "gmao.technicianLink.revoke"));
+console.log("Technician page passed");

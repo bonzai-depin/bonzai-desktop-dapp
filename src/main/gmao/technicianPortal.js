@@ -1,0 +1,70 @@
+import * as technicians from "../db/repos/gmaoTechnicianLinks.js";
+import { technicianPageHtml, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../../shared/technicianPage.js";
+import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
+
+/**
+ * The technician's page, on the same loopback listener as the client's page and apart from it in
+ * everything else: its own links, its own paths (`/t/…`), its own content policy. This page runs
+ * its own script, because it has to keep entries on the phone where there is no signal; the
+ * client's page stays script-free. The script may only talk back to this page.
+ */
+// Six photos already reduced on the phone, as text: anything larger is not one of this page's entries.
+export const MAX_ENTRY_BODY = 12 * 1024 * 1024;
+export const MAX_POSTS_PER_MINUTE = 30;
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
+
+export function createTechnicianRoutes({ send, refuse, miss, onAccess = () => {}, log = console }) {
+  let posts = [];
+  const H = { "Content-Security-Policy": TECHNICIAN_CSP };
+  const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
+
+  /** Answers one request under `/t/`. Returns the status, for tests. */
+  return async function handle(req, res, now = Date.now()) {
+    const [path, search = ""] = String(req.url || "").split("?"),
+      match = /^\/t\/([A-Za-z0-9_-]{43})(?:\/([a-z.]*))?$/.exec(path),
+      link = match ? technicians.resolve(match[1], now) : null;
+    // Unknown, expired and revoked links answer alike, and count as a miss.
+    if (!link) { miss(now); return refuse(res), 404; }
+    if (req.method === "POST") {
+      if (match[2] !== "entry" || !/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) { miss(now); return refuse(res), 404; }
+      posts = posts.filter((p) => now - p.at < 60000);
+      if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
+      posts.push({ link: link.id, at: now });
+      if (Number(req.headers?.["content-length"]) > MAX_ENTRY_BODY) return json(res, 413, { status: "rejected", code: "too_large" }), 413;
+      let size = 0; const parts = [];
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_ENTRY_BODY) return json(res, 413, { status: "rejected", code: "too_large" }), 413;
+        parts.push(Buffer.from(chunk));
+      }
+      let input;
+      try { input = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { input = null; }
+      if (!input || typeof input !== "object" || Array.isArray(input)) return json(res, 422, { status: "rejected", code: "invalid" }), 422;
+      try {
+        const out = technicians.submit(link, input, now);
+        if (out.status === "received") onAccess(link);
+        return json(res, 200, out), 200;
+      } catch (error) {
+        // A coded refusal is final for that entry; anything else is this device's fault and the phone keeps the entry.
+        if (!error?.code) { log.warn?.("[technician-portal]", error?.message); return json(res, 500, { status: "later" }), 500; }
+        const status = error.code === "too_many" ? 429 : 422;
+        return json(res, status, status === 429 ? { status: "later" } : { status: "rejected", code: error.code }), status;
+      }
+    }
+    if (!["GET", "HEAD"].includes(req.method)) { miss(now); return refuse(res), 404; }
+    const head = req.method === "HEAD";
+    if (match[2] === undefined) return send(res, 308, "text/plain; charset=utf-8", "", { ...H, Location: `/t/${match[1]}/` }), 308;
+    if (match[2] === "") {
+      const asked = String(new URLSearchParams(search).get("lang") || "").toLowerCase(), chosen = CLIENT_LOCALES.includes(asked) ? asked : "",
+        locale = chooseClientLocale(chosen, req.headers?.["accept-language"]);
+      if (!head) { technicians.recordAccess(link, now); onAccess(link); }
+      return send(res, 200, TYPES.html, head ? "" : technicianPageHtml(locale, { chosen }), H), 200;
+    }
+    if (match[2] === "app.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_APP_JS, H), 200;
+    // The worker may only control this link's own pages.
+    if (match[2] === "sw.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_WORKER_JS, { ...H, "Service-Worker-Allowed": `/t/${match[1]}/` }), 200;
+    if (match[2] === "jobs") return send(res, 200, TYPES.json, head ? "" : JSON.stringify(technicians.jobs(link, now)), H), 200;
+    miss(now);
+    return refuse(res), 404;
+  };
+}

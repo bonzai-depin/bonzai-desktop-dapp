@@ -53,6 +53,7 @@ import * as gmaoRepo from "../db/repos/gmao.js";
 import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
 import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
+import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
 import * as approvalsRepo from "../db/repos/approvals.js";
 import * as distributionRepo from "../db/repos/distribution.js";
@@ -600,7 +601,11 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   });
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
   // Remote client access: a loopback listener that only runs while a link is usable.
-  const clientPortal = createClientPortal({ onAccess: (link) => { broadcast("db:audit:changed", { companyId: link.companyId }); } });
+  const clientPortal = createClientPortal({ onAccess: (link) => {
+    broadcast("db:audit:changed", { companyId: link.companyId });
+    // What a technician sent waits in the review: show it without a reload.
+    if (link.technician) broadcast("db:companyIntake:changed", { companyId: link.companyId });
+  } });
   clientPortal.sync().catch((error) => console.warn("[client-portal]", error?.message));
   const portalChange = (operation) => async (_e, companyId, ...args) => {
     const result = operation(companyId, ...args), portal = await clientPortal.sync();
@@ -613,6 +618,10 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:clientRequests", (_e, companyId, input) => gmaoClientLinks.clientRequests(companyId, input || {}));
   ipcMain.handle("db:gmao:decideClientRequest", (_e, companyId, input) => { try { return gmaoClientLinks.decideRequest(companyId, input || {}, gmaoRepo.createWorkOrder); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:revokeClientLink", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.revokeLink(companyId, linkId, input) })));
+  // Field access for a technician: same listener, its own links. Creating or revoking one moves the listener at once.
+  ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
+  ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));
+  ipcMain.handle("db:gmao:revokeTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.revokeLink(companyId, linkId, input || {}) })));
   ipcMain.handle("db:gmao:saveClientPortal", async (_e, settings) => { gmaoClientLinks.savePortalSettings(settings); return clientPortal.sync(); });
 
   // ─── treasury ─────────────────────────────────────────────────────

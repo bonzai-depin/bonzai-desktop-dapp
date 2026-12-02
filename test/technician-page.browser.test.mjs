@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { chromium } from "playwright";
+import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../src/shared/technicianPage.js";
+
+/**
+ * The phone side of a field link, in a real browser, against a stand-in for the owner's device that
+ * speaks the same contract (the device's own side is covered by the technician-page fixture).
+ * What matters here is what a technician lives through in a plant room: no signal, a reload, the
+ * signal back, an answer lost on the way, a refusal, a link that ended.
+ */
+const token = "A".repeat(43), base = `/t/${token}/`, t = technicianCopy("fr");
+const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 0, jobs: [
+  { key: "w1", reference: "OI-0001", type: "corrective", priority: "P1", title: "Fuite groupe froid", description: "", site: "SITE NORD", address: "1 rue des Essais", location: "", contact: "", equipment: "GF-1", plannedAt: null, dueOn: null, checklist: ["Pressions relevées"], reportsSent: 0 },
+] };
+
+function device() {
+  const state = { mode: "ok", kept: [], posts: 0 };
+  const server = http.createServer(async (req, res) => {
+    const path = req.url.split("?")[0], name = path.startsWith(base) ? path.slice(base.length) : null;
+    const send = (status, type, body) => { res.writeHead(status, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": type }); res.end(body); };
+    if (name == null || state.mode === "ended") return send(404, "text/plain", "no");
+    if (name === "") return send(200, "text/html; charset=utf-8", technicianPageHtml("fr"));
+    if (name === "app.js") return send(200, "text/javascript", TECHNICIAN_APP_JS);
+    if (name === "sw.js") return send(200, "text/javascript", TECHNICIAN_WORKER_JS);
+    if (name === "jobs") return send(200, "application/json", JSON.stringify(jobs));
+    if (name === "entry" && req.method === "POST") {
+      let body = ""; for await (const chunk of req) body += chunk;
+      const input = JSON.parse(body); state.posts++;
+      if (state.mode === "refuse") return send(422, "application/json", JSON.stringify({ status: "rejected", code: "not_assigned" }));
+      const known = state.kept.some((e) => e.entryKey === input.entryKey);
+      if (!known) state.kept.push(input);
+      // The entry is kept, but its answer never reaches the phone.
+      if (state.mode === "lost") return req.socket.destroy();
+      return send(200, "application/json", JSON.stringify({ status: known ? "duplicate" : "received" }));
+    }
+    send(404, "text/plain", "no");
+  });
+  return new Promise((done) => server.listen(0, "127.0.0.1", () => done({ state, url: `http://localhost:${server.address().port}${base}`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) })));
+}
+
+test("a report typed with no signal survives a reload and reaches the device once", { timeout: 120000 }, async () => {
+  const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
+    await page.goto(dev.url);
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
+    assert.equal(await page.locator("#who").textContent(), "Atelier Froid · A. Martin");
+    // Nothing overflows a phone's width.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener("controllerchange", r)))));
+
+    const fill = async (work) => {
+      await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+      await page.getByLabel(t.arrival).fill("09:00");
+      await page.getByLabel(t.departure).fill("11:30");
+      await page.getByLabel(t.work).fill(work);
+      await page.getByLabel("Pressions relevées").check();
+    };
+    // In the plant room: no signal.
+    await context.setOffline(true);
+    await fill("Brasure reprise sur la ligne liquide.");
+    // A half-typed report is kept too: the page can be closed by the phone at any time.
+    await page.reload();
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
+    assert.equal(await page.getByText(t.cached).count() > 0, true);
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+    assert.equal(await page.getByLabel(t.work).inputValue(), "Brasure reprise sur la ligne liquide.");
+    assert.equal(await page.getByLabel("Pressions relevées").isChecked(), true);
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.kept).waitFor();
+    assert.equal(await page.getByText(t.s_waiting).count(), 1);
+    assert.equal(dev.state.kept.length, 0);
+    // The page and the waiting entry are still there after the phone reloads it without signal.
+    await page.reload();
+    await page.getByText(t.s_waiting).waitFor();
+
+    // Back upstairs: the entry goes by itself, once, and says so.
+    await context.setOffline(false);
+    await page.getByText(t.s_sent).waitFor();
+    assert.equal(dev.state.kept.length, 1);
+    assert.equal(dev.state.kept[0].job, "w1");
+    assert.equal(dev.state.kept[0].report.workPerformed, "Brasure reprise sur la ligne liquide.");
+    assert.deepEqual(dev.state.kept[0].report.checklist, [{ label: "Pressions relevées", done: true }]);
+    assert.match(dev.state.kept[0].entryKey, /^[a-f0-9]{32}$/);
+
+    // The device kept an entry but its answer was lost: the phone sends it again and the device counts it once.
+    dev.state.mode = "lost";
+    await fill("Second passage, contrôle de la brasure.");
+    // With a photo, reduced on the phone, and the site representative's name and drawn signature.
+    await page.getByLabel(t.photos).setInputFiles({ name: "piece.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+    await page.locator(".thumbs img").waitFor();
+    await page.getByLabel(t.signer).fill("C. Petit");
+    await page.locator("canvas").scrollIntoViewIfNeeded();
+    const box = await page.locator("canvas").boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await page.mouse.move(box.x + 120, box.y + 80, { steps: 5 }); await page.mouse.up();
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.kept).waitFor();
+    assert.equal(dev.state.kept.length, 2);
+    dev.state.mode = "ok";
+    await page.getByRole("button", { name: t.retry }).click();
+    // (Waits go through locators: the page's own policy forbids evaluated code, a test's included.)
+    await page.getByText(t.s_waiting).waitFor({ state: "detached" });
+    await page.getByText(t.sentOk).waitFor();
+    assert.equal(dev.state.kept.length, 2);
+    assert.equal(new Set(dev.state.kept.map((e) => e.entryKey)).size, 2);
+    assert.match(dev.state.kept[1].photos[0].data, /^data:image\/jpeg;base64,/);
+    assert.match(dev.state.kept[1].signatureImage.data, /^data:image\/png;base64,/);
+    assert.deepEqual(dev.state.kept[1].report.signature, { name: "C. Petit", signed: true });
+    // A report without a drawn signature never claims one.
+    assert.equal(dev.state.kept[0].report.signature.signed, false);
+    assert.equal(dev.state.kept[0].signatureImage, undefined);
+
+    // A refusal is final: it is shown with its reason and not sent again.
+    dev.state.mode = "refuse";
+    await fill("Troisième passage.");
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.r_not_assigned).first().waitFor();
+    const posts = dev.state.posts;
+    dev.state.mode = "ok";
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.waitForTimeout(500);
+    assert.equal(dev.state.posts, posts);
+    assert.equal(dev.state.kept.length, 2);
+    await page.getByRole("button", { name: t.discard }).click();
+    await page.getByText(t.s_refused).waitFor({ state: "detached" });
+
+    // An ended link says so; what was not sent stays on the phone.
+    dev.state.mode = "lost";
+    await fill("Quatrième passage.");
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.kept).waitFor();
+    dev.state.mode = "ended";
+    await page.getByRole("button", { name: t.retry }).click();
+    await page.getByText(t.ended).waitFor();
+    assert.equal(await page.getByText(t.s_waiting).count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await dev.close();
+  }
+});

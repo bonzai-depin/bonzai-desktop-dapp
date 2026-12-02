@@ -149,10 +149,10 @@ function assertChunks(chunks) {
 function fieldCapture(id, input) {
   const site = db().prepare("SELECT id,name FROM gmao_sites WHERE company_id=? AND id=?").get(id, String(input?.siteId || ""));
   if (!site) throw new Error("Choose the site of this capture.");
-  const order = input.kind === "note" ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
+  const order = ["note", "field_report"].includes(input?.kind) ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
   // Names are read from the records, never from the form.
   const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "" });
-  if (!capture || (capture.kind === "note" && !order)) throw new Error(input?.kind === "note" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
+  if (!capture || (capture.kind !== "nameplate" && !order)) throw new Error(input?.kind !== "nameplate" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
   return capture;
 }
 export const ingest = transaction((id, input = {}) => {
@@ -234,6 +234,9 @@ export const ingest = transaction((id, input = {}) => {
       input.error || null,
     );
   event(id, key, "queued", name);
+  // A technician's report is typed field by field: its proposal is ready at once, with no reading
+  // by the team and no model. It still waits for the owner.
+  if (capture?.kind === "field_report" && input.needsExtraction !== true && !input.error) finishChunk(id, read(id, key), { actions: [] });
   return readSource(id, { id: key });
 });
 export const claim = transaction((id) => {
@@ -355,7 +358,7 @@ function apply(id, a, s, reviewed = false, decision = reviewed ? "owner_unchange
       applyIntakeRecord(
         id,
         a.data,
-        { id: s.id, actionId: a.id, name: s.name, chunks: s.data.chunks },
+        { id: s.id, actionId: a.id, name: s.name, chunks: s.data.chunks, capture: s.data.metadata?.capture || null },
         reviewed,
       ),
     )();

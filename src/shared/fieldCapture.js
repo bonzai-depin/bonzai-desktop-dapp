@@ -10,8 +10,9 @@
  * before the owner ever sees it.
  */
 import { normalizeIdentity } from "./companyIntake.js";
+import { normalizeFieldReport, fieldReportDocument } from "./fieldReport.js";
 
-export const CAPTURE_KINDS = Object.freeze(["nameplate", "note"]);
+export const CAPTURE_KINDS = Object.freeze(["nameplate", "note", "field_report"]);
 const clean = (v, n = 200) => String(v ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, n);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -23,6 +24,15 @@ export function captureMetadata(input) {
   // What kind of machine it is is said by whoever stood in front of it: a plate rarely prints it.
   if (input.kind === "nameplate") { const equipmentType = clean(input.equipmentType, 120); return equipmentType ? { kind: "nameplate", site, siteId, equipmentType } : null; }
   const workOrderId = clean(input.workOrderId, 100), day = clean(input.day, 10);
+  if (input.kind === "field_report") {
+    // A report sent from a technician's phone: its fields are checked again every time it is read.
+    const technician = clean(input.technician, 120);
+    if (!workOrderId || !technician) return null;
+    let report;
+    try { report = normalizeFieldReport(input.report); } catch { return null; }
+    const photos = (Array.isArray(input.photos) ? input.photos : []).slice(0, 8).filter((p) => /^[a-f0-9]{64}$/.test(p?.blobId || "") && ["jpg", "png"].includes(p.ext)).map((p) => ({ blobId: p.blobId, ext: p.ext, role: p.role === "signature" ? "signature" : "photo" }));
+    return { kind: "field_report", site, siteId, workOrderId, workOrder: clean(input.workOrder), technician, timezone: clean(input.timezone, 60), linkId: clean(input.linkId, 100), report, photos };
+  }
   if (!workOrderId || !DAY.test(day)) return null;
   return { kind: "note", site, siteId, workOrderId, workOrder: clean(input.workOrder), day, technician: clean(input.technician, 120), timezone: clean(input.timezone, 60) };
 }
@@ -98,6 +108,8 @@ const statesNumber = (text, n) => Number.isFinite(n) && (String(text).match(/\d+
 export function captureActions(capture, text, model = null) {
   const c = captureMetadata(capture), source = String(text ?? ""), haystack = normalizeIdentity(source);
   if (!c || !source.trim()) return [];
+  // Typed field by field by the technician: no reading, no model, and still only a proposal.
+  if (c.kind === "field_report") return [{ type: "maintenance_document", data: fieldReportDocument(c), confidence: 0.8, evidence: source.split(/\r?\n/).find((l) => l.trim().length >= 8) || source.trim().slice(0, 200) }];
   if (c.kind === "nameplate") {
     const read = readNameplate(source), fields = { ...(read?.fields || {}) };
     for (const key of ["serialNumber", "modelReference", "brand"])

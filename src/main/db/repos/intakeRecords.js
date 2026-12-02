@@ -318,6 +318,18 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
       }
       const archive = casework.importHistory(id, {data:{...d,references},sourceId:source.id,actionId:source.actionId,confirmed:true,targetRecordId:target});
       output.push(ref("maintenance_document", archive));
+      // The photos and the signature a technician sent with a report join the dossier with it, once.
+      if (source.capture?.kind === "field_report" && source.capture.workOrderId === d.workOrderId) {
+        const { db } = get(), c = source.capture;
+        c.photos.forEach((p, i) => {
+          if (db.prepare("SELECT 1 FROM gmao_documents WHERE company_id=? AND work_order_id=? AND blob_id=?").get(id, c.workOrderId, p.blobId)) return;
+          gmao.addDocument(id, {
+            workOrderId: c.workOrderId, siteId: c.siteId, category: p.role === "signature" ? "evidence" : "field_photo",
+            filename: `${p.role === "signature" ? "signature-site" : `photo-terrain-${i + 1}`}-${c.report.day}.${p.ext}`, mimeType: p.ext === "jpg" ? "image/jpeg" : "image/png",
+            blobId: p.blobId, blobExt: p.ext, sha256: p.blobId, metadata: { source: "technician_link", role: p.role, technician: c.technician, intakeSourceId: source.id },
+          });
+        });
+      }
       // A passage on file answers the "to schedule" line of the campaign for that building.
       // Only a recent preventive passage can answer a campaign line: a repair does not.
       if (

@@ -1,0 +1,156 @@
+<script setup>
+import { ref, computed, watch } from "vue";
+import { i18n } from "../../i18n/index.js";
+import { operationText, operationError } from "../../i18n/operations.js";
+import * as gmaoApi from "../../services/company/gmao.js";
+
+/**
+ * Field access for technicians. The owner opens one revocable link per technician; on a phone it
+ * shows that technician's open work orders and takes back visit reports and nameplate photos.
+ * Everything sent waits in the review. The link's secret is shown once, here, and never again.
+ */
+const props = defineProps({ companyId: { type: String, required: true } });
+const emit = defineEmits(["open-review"]);
+const ui = (source, params) => operationText(source, i18n.state.locale, params);
+const open = ref(false), busy = ref(false), loading = ref(false), error = ref(""), created = ref(""), copied = ref(false);
+const links = ref([]), names = ref([]), portal = ref(null);
+const form = ref({ technician: "", approvedBy: "", days: 30, confirmed: false });
+const ready = computed(() => !!form.value.technician.trim() && !!form.value.approvedBy.trim() && form.value.confirmed);
+const stateOf = (l) => (l.revokedAt ? "revoked" : l.expiresAt <= Date.now() ? "expired" : "active");
+const active = computed(() => links.value.filter((l) => stateOf(l) === "active").length);
+const day = (ms, time = false) => (ms ? new Intl.DateTimeFormat(i18n.state.locale, time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(new Date(ms)) : "");
+
+function loaded(result) {
+  if (result?.links) links.value = result.links;
+  if (result?.technicians) names.value = result.technicians;
+  if (result?.portal) portal.value = result.portal;
+}
+async function load() {
+  loading.value = true; error.value = "";
+  try { loaded(await gmaoApi.technicianLinks(props.companyId)); }
+  catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { loading.value = false; }
+}
+watch(() => props.companyId, () => { created.value = ""; links.value = []; load(); }, { immediate: true });
+
+async function create() {
+  if (busy.value || !ready.value) return;
+  busy.value = true; error.value = ""; copied.value = false;
+  try {
+    const f = form.value, result = await gmaoApi.createTechnicianLink(props.companyId, { technician: f.technician.trim(), approvedBy: f.approvedBy.trim(), days: f.days, confirmed: f.confirmed });
+    created.value = result.url;
+    form.value = { technician: "", approvedBy: f.approvedBy, days: f.days, confirmed: false };
+    await load();
+  } catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { busy.value = false; }
+}
+async function revoke(link) {
+  if (busy.value) return;
+  busy.value = true; error.value = "";
+  try { await gmaoApi.revokeTechnicianLink(props.companyId, link.id, { revokedBy: form.value.approvedBy.trim() || "Owner" }); created.value = ""; await load(); }
+  catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { busy.value = false; }
+}
+async function copy() {
+  try { await navigator.clipboard.writeText(created.value); copied.value = true; }
+  catch (e) { error.value = operationError(e, i18n.state.locale); }
+}
+</script>
+
+<template>
+  <section class="tech" :aria-label="ui('Accès terrain des techniciens')">
+    <header class="tech-head">
+      <div>
+        <h3>{{ ui("Accès terrain des techniciens") }}</h3>
+        <p class="tech-sub">{{ ui("Un lien par technicien ouvre ses interventions sur son téléphone. Ce qu’il envoie attend votre lecture.") }}</p>
+      </div>
+      <div class="tech-actions">
+        <span v-if="active" class="tech-count">{{ ui("{count} lien(s) actif(s)", { count: active }) }}</span>
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="open" @click="open = !open">
+          <span class="material-symbols-outlined" aria-hidden="true">phone_iphone</span>{{ open ? ui("Fermer") : ui("Gérer les accès") }}
+        </button>
+      </div>
+    </header>
+
+    <div v-if="open" class="tech-body">
+      <p v-if="loading && !links.length" class="tech-note">{{ ui("Chargement…") }}</p>
+      <form class="tech-form" @submit.prevent="create">
+        <label><span>{{ ui("Technicien") }}</span>
+          <input v-model="form.technician" type="text" maxlength="120" list="tech-names" required />
+          <datalist id="tech-names"><option v-for="n in names" :key="n" :value="n" /></datalist>
+          <small>{{ ui("Le nom tel qu’il figure sur les interventions qui lui sont attribuées.") }}</small>
+        </label>
+        <label><span>{{ ui("Responsable qui ouvre l’accès") }}</span><input v-model="form.approvedBy" type="text" maxlength="120" required /></label>
+        <label><span>{{ ui("Validité") }}</span>
+          <select v-model.number="form.days"><option :value="7">{{ ui("7 jours") }}</option><option :value="30">{{ ui("30 jours") }}</option><option :value="90">{{ ui("90 jours") }}</option></select>
+        </label>
+        <label class="tech-check tech-wide"><input v-model="form.confirmed" type="checkbox" required /><span>{{ ui("J’ouvre à ce technicien, depuis son téléphone, l’accès à ses interventions et l’envoi de comptes rendus.") }}</span></label>
+        <p v-if="error" class="tech-error tech-wide" role="alert">{{ error }}</p>
+        <div class="tech-submit tech-wide"><button type="submit" class="bz-btn bz-btn--primary bz-btn--sm" :class="{ 'bz-btn--running': busy }" :disabled="busy || !ready">{{ ui("Créer un lien") }}</button></div>
+      </form>
+
+      <div v-if="created" class="tech-new" role="status">
+        <strong>{{ ui("Lien créé. Copiez-le maintenant : il ne sera plus affiché.") }}</strong>
+        <code>{{ created }}</code>
+        <div class="tech-actions">
+          <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="copy">{{ copied ? ui("Lien copié.") : ui("Copier le lien") }}</button>
+        </div>
+        <small>{{ ui("Quiconque détient ce lien peut envoyer des comptes rendus au nom de ce technicien. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.") }}</small>
+        <small v-if="!portal?.publicUrl">{{ ui("Sans adresse publique, ce lien ne fonctionne que sur cet ordinateur.") }}</small>
+      </div>
+
+      <ul v-if="links.length" class="tech-links">
+        <li v-for="l in links" :key="l.id" :class="{ off: stateOf(l) !== 'active' }">
+          <div>
+            <strong>{{ l.technician }}</strong>
+            <small>{{ stateOf(l) === "active" ? ui("Actif") : stateOf(l) === "revoked" ? ui("Révoqué") : ui("Expiré") }} · {{ ui("Ouvert par {name} le {date}, valable jusqu’au {until}", { name: l.createdBy, date: day(l.createdAt), until: day(l.expiresAt) }) }}</small>
+            <small>{{ l.accessCount ? ui("{count} consultation(s), la dernière le {date}", { count: l.accessCount, date: day(l.lastAccessAt, true) }) : ui("Jamais consulté") }}</small>
+            <small v-if="l.entries">{{ ui("{count} envoi(s) reçu(s), le dernier le {date}", { count: l.entries, date: day(l.lastEntryAt, true) }) }}</small>
+          </div>
+          <div class="tech-actions">
+            <button v-if="l.entries" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-review')">{{ ui("Ouvrir la relecture") }}</button>
+            <button v-if="stateOf(l) === 'active'" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="revoke(l)">{{ ui("Révoquer") }}</button>
+          </div>
+        </li>
+      </ul>
+      <p v-else-if="!loading" class="tech-note">{{ ui("Aucun accès terrain n’est ouvert.") }}</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.tech { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-surface); }
+.tech-head { display: flex; gap: 12px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
+.tech-head > div:first-child { min-width: 0; flex: 1 1 260px; }
+.tech-head h3 { margin: 0; }
+.tech-sub { margin: 4px 0 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
+.tech-actions { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; }
+.tech-actions .bz-btn, .tech-submit .bz-btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.tech-actions .material-symbols-outlined { font-size: 18px; }
+.tech-count { font-size: 14px; color: var(--bz-fg-mid); }
+.tech-body { display: grid; gap: 16px; padding-top: 12px; border-top: 1px solid var(--bz-border); min-width: 0; }
+.tech-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; min-width: 0; }
+.tech-form label { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--bz-fg-mid); align-content: start; }
+.tech-form label > span { font-weight: 600; color: var(--bz-fg); }
+.tech-form small, .tech-links small, .tech-new small { color: var(--bz-fg-mid); font-size: 13px; overflow-wrap: anywhere; }
+.tech-form input[type="text"], .tech-form select { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; height: 40px; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; }
+.tech-form :is(input, select):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+.tech-form .tech-check { display: flex; gap: 12px; align-items: flex-start; }
+.tech-check input { width: 18px; height: 18px; margin-top: 2px; flex: 0 0 auto; }
+.tech-form .tech-check > span { font-weight: 400; overflow-wrap: anywhere; }
+.tech-wide { grid-column: 1 / -1; }
+.tech-submit { display: flex; justify-content: flex-end; }
+.tech-error { margin: 0; color: var(--bz-fg); font-size: 14px; border-left: 3px solid var(--bz-accent); padding-left: 8px; overflow-wrap: anywhere; }
+.tech-note { margin: 0; color: var(--bz-fg-mid); font-size: 14px; }
+.tech-new { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--bz-border-brand); border-radius: 12px; min-width: 0; }
+.tech-new code { font-size: 13px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; overflow-wrap: anywhere; user-select: all; }
+.tech-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tech-links li { display: flex; gap: 12px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: 12px; min-width: 0; }
+.tech-links li > div:first-child { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.tech-links strong { overflow-wrap: anywhere; }
+.tech-links li.off strong { color: var(--bz-fg-mid); }
+@media (max-width: 720px) {
+  .tech-form { grid-template-columns: minmax(0, 1fr); }
+  .tech-actions .bz-btn, .tech-submit .bz-btn { flex: 1 1 100%; justify-content: center; }
+}
+</style>

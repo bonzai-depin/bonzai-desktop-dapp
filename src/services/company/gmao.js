@@ -67,6 +67,9 @@ export const prepareFollowup = (companyId, input) => requireApi().prepareFollowu
 export const briefSeen = (companyId) => requireApi().briefSeen(companyId);
 export const brief = (companyId, options = {}) => requireApi().brief(companyId, options);
 export const clientView = (companyId, clientId, options = {}) => requireApi().clientView(companyId, clientId, options);
+export const technicianLinks = (companyId) => requireApi().technicianLinks(companyId);
+export const createTechnicianLink = (companyId, input) => requireApi().createTechnicianLink(companyId, input);
+export const revokeTechnicianLink = (companyId, linkId, input) => requireApi().revokeTechnicianLink(companyId, linkId, input);
 export const clientLinks = (companyId, clientId) => requireApi().clientLinks(companyId, clientId);
 export const createClientLink = (companyId, clientId, input) => requireApi().createClientLink(companyId, clientId, input);
 export const setClientLinkRequests = (companyId, linkId, input) => requireApi().setClientLinkRequests(companyId, linkId, input);
