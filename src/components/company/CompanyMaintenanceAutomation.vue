@@ -70,10 +70,10 @@ const undo = (f) => run(() => intake().undoAction(props.companyId, { actionId: f
 const sentence = ref(""), unread = ref(false);
 const policy = reactive({ rule: "acknowledge_within", hours: 4, days: 2, clientId: "", confirmed: false, act: false });
 const RULES = Object.keys(POLICY_RULES);
-const ruleLabel = (rule) => ({ acknowledge_within: ui("Délai de prise en compte"), schedule_within: ui("Délai de planification"), preventive_within_month: ui("Préventif dans le mois") })[rule];
+const ruleLabel = (rule) => ({ acknowledge_within: ui("Délai de prise en compte"), schedule_within: ui("Délai de planification"), preventive_within_month: ui("Préventif dans le mois"), announce_before: ui("Annonce de la visite") })[rule];
 const policyParams = computed(() => { const unit = POLICY_RULES[policy.rule].unit; return { ...(unit ? { [unit]: Number(policy[unit]) } : {}), ...(policy.act ? { act: true } : {}) }; });
 // What an instruction prepares when it is told to act, in the owner's words.
-const actSentence = (rule) => ({ acknowledge_within: ui("L’équipe prépare l’accusé de réception ; vous l’approuvez dans le point du jour."), schedule_within: ui("L’équipe propose un créneau ; vous le retenez dans le point du jour."), preventive_within_month: ui("L’équipe propose une date de visite dans le mois ; vous la retenez dans le point du jour.") })[rule];
+const actSentence = (rule) => ({ acknowledge_within: ui("L’équipe prépare l’accusé de réception ; vous l’approuvez dans le point du jour."), schedule_within: ui("L’équipe propose un créneau ; vous le retenez dans le point du jour."), preventive_within_month: ui("L’équipe propose une date de visite dans le mois ; vous la retenez dans le point du jour."), announce_before: ui("L’équipe prépare l’annonce de la visite ; vous l’approuvez dans le point du jour.") })[rule];
 const setActing = (p, act) => run(() => gmao.automation(props.companyId, "savePolicy", { id: p.id, rule: p.rule, params: { ...p.params, act }, clientId: p.clientId || null, approvedBy: owner.value, confirmed: true }), act ? ui("La consigne prépare désormais l’action pour les demandes reçues à partir de maintenant.") : ui("La consigne signale seulement. Les propositions en attente sont retirées."));
 const policyValid = computed(() => { const spec = POLICY_RULES[policy.rule], n = Number(policy[spec.unit]); return !spec.unit || (Number.isInteger(n) && n >= spec.min && n <= spec.max); });
 const clientName = (id) => props.clients.find((c) => c.id === id)?.name || ui("Client supprimé");
@@ -94,7 +94,7 @@ const savePolicy = () =>
   }, ui("Consigne enregistrée. Les écarts apparaissent dans le point du jour."));
 
 // ── Actions that go without asking ───────────────────────────────────────────
-const ACTION_LABEL = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives") })[kind] || kind;
+const ACTION_LABEL = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
 const standing = reactive({ kind: "slot", clientId: "", confirmed: false });
 const enableStanding = () =>
   run(async () => {
@@ -199,7 +199,7 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           </label>
           <label class="auto-field">{{ ui("Règle") }}<select v-model="policy.rule" @change="policy.confirmed = false"><option v-for="rule in RULES" :key="rule" :value="rule">{{ ruleLabel(rule) }}</option></select></label>
           <label v-if="policy.rule === 'acknowledge_within'" class="auto-field">{{ ui("Heures") }}<input v-model.number="policy.hours" type="number" min="1" max="720" step="1" @input="policy.confirmed = false" /></label>
-          <label v-if="policy.rule === 'schedule_within'" class="auto-field">{{ ui("Jours") }}<input v-model.number="policy.days" type="number" min="1" max="365" step="1" @input="policy.confirmed = false" /></label>
+          <label v-if="['schedule_within', 'announce_before'].includes(policy.rule)" class="auto-field">{{ ui("Jours") }}<input v-model.number="policy.days" type="number" min="1" :max="POLICY_RULES[policy.rule].max" step="1" @input="policy.confirmed = false" /></label>
           <label class="auto-field">{{ ui("Client") }}<select v-model="policy.clientId" @change="policy.confirmed = false"><option value="">{{ ui("Tous les clients") }}</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <div class="auto-readback">
             <small>{{ ui("LA RÈGLE QUI SERA APPLIQUÉE") }}</small>
@@ -216,7 +216,8 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
         <p class="auto-sub">{{ ui("Un type d’action préparé par vos consignes peut se faire sans vous consulter après {needed} approbations de suite sans modification, pour tous vos clients ou pour un seul. Un accusé de réception ne part seul que si le contrat du client autorise les messages d’état ; un texte qui cite ce que le dossier ne contient pas attend toujours votre lecture.", { needed: actionAutonomy[0]?.needed || 10 }) }}</p>
         <ul class="auto-list">
           <li v-for="k in actionAutonomy" :key="k.kind" class="auto-row">
-            <div class="auto-row__main"><strong>{{ ACTION_LABEL(k.kind) }}</strong><small>{{ ui("{streak} approbation(s) de suite sur {needed}", k) }}</small></div>
+            <div class="auto-row__main"><strong>{{ ACTION_LABEL(k.kind) }}</strong><small>{{ k.earnable ? ui("{streak} approbation(s) de suite sur {needed}", k) : ui("Toujours décidé par vous.") }}</small>
+              <small v-if="k.record">{{ ui("{unchanged} approuvée(s) telle(s) quelle(s) · {corrected} corrigée(s) · {rejected} écartée(s) · {alone} menée(s) sans consultation", k.record) }}</small></div>
             <ul v-if="k.scopes.length" class="auto-filed">
               <li v-for="s in k.scopes" :key="s.clientId || 'all'">
                 <span>{{ s.clientId ? ui("Pour {client}", { client: s.clientName || clientName(s.clientId) }) : ui("Pour tous les clients") }} <small>· {{ ui("Activé le {date} par {name}", { date: day(s.enabledAt), name: s.enabledBy }) }}</small></span>
@@ -226,7 +227,7 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           </li>
         </ul>
         <form class="auto-form" @submit.prevent="enableStanding">
-          <label class="auto-field">{{ ui("Type d’action") }}<select v-model="standing.kind" @change="standing.confirmed = false"><option v-for="k in actionAutonomy" :key="k.kind" :value="k.kind">{{ ACTION_LABEL(k.kind) }}</option></select></label>
+          <label class="auto-field">{{ ui("Type d’action") }}<select v-model="standing.kind" @change="standing.confirmed = false"><option v-for="k in actionAutonomy.filter((x) => x.earnable)" :key="k.kind" :value="k.kind">{{ ACTION_LABEL(k.kind) }}</option></select></label>
           <label class="auto-field">{{ ui("Client") }}<select v-model="standing.clientId" @change="standing.confirmed = false"><option value="">{{ ui("Tous les clients") }}</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <label class="auto-check auto-field--wide"><input v-model="standing.confirmed" type="checkbox" /><span>{{ ui("J’autorise ce type d’action sans me consulter.") }}</span></label>
           <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || !standing.confirmed">{{ ui("Activer") }}</button>

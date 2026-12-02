@@ -54,7 +54,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
       sections.decide.push({ code: "autonomy_offered", count: k.streak, params: { type: k.kind }, refs: [], autonomy: { kind: k.kind } });
   }
   // What a standing instruction did because the owner let that kind go without asking.
-  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
+  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, slot: a.slot, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
     subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy });
   const carried = actions.carriedOut(companyId, { clientId, since });
   for (const kind of actions.ACTION_KINDS) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), { kind }, actionRef));
@@ -73,7 +73,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
     }
   // What standing instructions prepared: each proposal carries its evidence and waits for one decision.
   const proposed = actions.waiting(companyId, { clientId });
-  for (const kind of actions.ACTION_KINDS) sections.decide.push(...line("actions_proposed", proposed.filter((a) => a.kind === kind), { kind }, actionRef));
+  for (const kind of [...actions.ACTION_KINDS, "followup_offer"]) sections.decide.push(...line("actions_proposed", proposed.filter((a) => a.kind === kind), { kind }, actionRef));
   if (!clientId)
     for (const k of actions.autonomy(companyId).filter((x) => x.offered))
       sections.decide.push({ code: "action_autonomy_offered", count: k.streak, params: { kind: k.kind }, refs: [], actionAutonomy: { kind: k.kind } });

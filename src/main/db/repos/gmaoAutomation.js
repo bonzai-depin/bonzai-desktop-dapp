@@ -37,15 +37,20 @@ export function removePolicy(companyId, { id, confirmed } = {}) {
   audit.append(companyId, { kind: "gmao", action: "gmao.policy", status: "removed", note: row.rule, policyId: id });
   return policies(companyId);
 }
+/** The visit date each client was last told, by work order: read from the notices prepared for them. */
+export function announced(companyId) {
+  return new Map(db().prepare("SELECT work_order_id AS id, json_extract(metadata,'$.scheduledAt') AS at FROM gmao_customer_notifications WHERE company_id=? AND json_extract(metadata,'$.scheduledAt') IS NOT NULL ORDER BY created_at").all(companyId).map((r) => [r.id, r.at]));
+}
 /** The work orders that break each policy now, read straight from the records. */
 export function findings(companyId, { now = Date.now(), clientId = null } = {}) {
   const list = policies(companyId).filter((p) => !clientId || !p.clientId || p.clientId === clientId);
   if (!list.length) return [];
   const sites = db().prepare("SELECT id, client_id FROM gmao_sites WHERE company_id=?").all(companyId);
   const clientOfSite = new Map(sites.map((s) => [s.id, s.client_id]));
+  const told = announced(companyId);
   const orders = db().prepare("SELECT id, site_id, type, status, title, work_order_number, client_oi_number, received_at, reported_at, acknowledged_at, scheduled_at, preventive_due_at FROM gmao_work_orders WHERE company_id=? AND status NOT IN ('completed','cancelled')").all(companyId)
     .filter((o) => !clientId || clientOfSite.get(o.site_id) === clientId)
-    .map((o) => ({ id: o.id, siteId: o.site_id, type: o.type, status: o.status, title: o.title, number: o.client_oi_number || o.work_order_number, receivedAt: o.received_at, reportedAt: o.reported_at, acknowledgedAt: o.acknowledged_at, scheduledAt: o.scheduled_at, preventiveDueAt: o.preventive_due_at }));
+    .map((o) => ({ id: o.id, siteId: o.site_id, type: o.type, status: o.status, title: o.title, number: o.client_oi_number || o.work_order_number, receivedAt: o.received_at, reportedAt: o.reported_at, acknowledgedAt: o.acknowledged_at, scheduledAt: o.scheduled_at, preventiveDueAt: o.preventive_due_at, announcedFor: told.get(o.id) || null }));
   return policyFindings(list, orders, clientOfSite, now);
 }
 

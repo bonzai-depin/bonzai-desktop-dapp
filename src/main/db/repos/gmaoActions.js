@@ -15,7 +15,9 @@ import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
  * asking, for every client or for one; text that states something the records do not carry never
  * goes that way.
  */
-export const ACTION_KINDS = Object.freeze(["acknowledge", "slot", "visit"]);
+export const ACTION_KINDS = Object.freeze(["acknowledge", "slot", "visit", "announce"]);
+// A proposal made to a client about further work is commercial: it is prepared, never let go alone.
+const DRAFT_ONLY = Object.freeze(["followup_offer"]);
 export const ACTION_STREAK = 10;
 // Kinds that only move the team's own calendar can be taken back; a notice prepared for a client cannot.
 const REVERSIBLE = new Set(["slot", "visit"]);
@@ -28,7 +30,7 @@ const view = (r) => {
   return {
     id: r.id, kind: r.kind, workOrderId: r.work_order_id, clientId: r.client_id, policyId: r.policy_id, status: r.status,
     label: p.label, subject: p.subject || null, recipient: p.recipient || null, locale: p.locale || null,
-    scheduledAt: p.scheduledAt || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, policy: p.policy || null,
+    scheduledAt: p.scheduledAt || null, slot: p.slot || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, policy: p.policy || null,
     draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
     decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null), reversible: REVERSIBLE.has(r.kind), createdAt: r.created_at,
   };
@@ -48,7 +50,7 @@ function factsFor(companyId, order, extra = {}) {
   const names = (sql) => db().prepare(sql).all(companyId).map((r) => r.name).filter(Boolean);
   return groundingFacts({
     dates: [order.received_at || order.reported_at, order.scheduled_at, order.preventive_due_at, ...(extra.dates || [])],
-    texts: [order.work_order_number, order.client_oi_number, order.title, order.location_detail, order.requester_name, order.assignee_human, site?.name, client?.name, company?.name, asset?.asset_code, asset?.equipment_type, asset?.brand, asset?.model_reference],
+    texts: [order.work_order_number, order.client_oi_number, order.title, order.location_detail, order.requester_name, order.assignee_human, site?.name, client?.name, company?.name, asset?.asset_code, asset?.equipment_type, asset?.brand, asset?.model_reference, ...(extra.texts || [])],
     amounts: extra.amounts || [],
     // Every other client, site, machine and person the team knows: naming one of them here is a fabrication.
     vocabulary: [
@@ -74,16 +76,47 @@ function acknowledgement(companyId, order, locale) {
  * for this client, the proposal is newer than that permission, and every fact in its text stands.
  */
 export const goesWithoutAsking = (action, standing) => !!standing && action.grounded === true && !(action.createdAt < standing.enabledAt);
+/** The announcement of a planned visit: the reference, the site, the day and the hour, as recorded. */
+function announcement(companyId, order, locale) {
+  const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
+  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const d = new Date(order.scheduled_at), reference = order.client_oi_number || order.work_order_number;
+  const date = fr ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const time = fr ? `${pad(d.getHours())}h${pad(d.getMinutes())}` : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return fr
+    ? { subject: `Intervention ${reference} : visite prévue le ${date}`, text: `Bonjour,\n\nL’intervention ${reference} (${order.title}) sur le site ${site} est prévue le ${date} à ${time}.\n\nCordialement,\n${company}` }
+    : { subject: `Work order ${reference}: visit planned on ${date}`, text: `Hello,\n\nThe visit for ${reference} (${order.title}) on the site ${site} is planned on ${date} at ${time}.\n\nRegards,\n${company}` };
+}
+/** What a finding left to do, offered to the client in the words of the record. */
+function followupOffer(companyId, order, finding, locale) {
+  const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
+  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const reference = order.client_oi_number || order.work_order_number, label = finding.label || order.title;
+  const state = fr ? (finding.outcome === "out_of_service" ? "hors service" : "en fonctionnement dégradé") : finding.outcome === "out_of_service" ? "out of service" : "in a degraded state";
+  return fr
+    ? { subject: `Suite à l’intervention ${reference}`, text: `Bonjour,\n\nLors de l’intervention ${reference} sur le site ${site}, l’équipement ${label} a été laissé ${state}.${finding.nextAction ? ` Action à prévoir : ${finding.nextAction}.` : ""} Souhaitez-vous que nous planifions cette intervention ?\n\nCordialement,\n${company}` }
+    : { subject: `Following work order ${reference}`, text: `Hello,\n\nDuring the visit for ${reference} on the site ${site}, the equipment ${label} was left ${state}.${finding.nextAction ? ` Work to plan: ${finding.nextAction}.` : ""} Would you like us to schedule it?\n\nRegards,\n${company}` };
+}
+/** The fixed wording of a drafted notice and the facts it may state, by kind. */
+function templateFor(companyId, kind, order, payload, locale) {
+  if (kind === "acknowledge") return { ...acknowledgement(companyId, order, locale), facts: factsFor(companyId, order) };
+  if (kind === "announce") return { ...announcement(companyId, order, locale), facts: factsFor(companyId, order) };
+  const record = db().prepare("SELECT data FROM gmao_case_records WHERE company_id=? AND id=?").get(companyId, payload.recordId), finding = parse(record?.data, {});
+  return { ...followupOffer(companyId, order, finding, locale), facts: factsFor(companyId, order, { texts: [finding.label, finding.nextAction, finding.building, finding.room] }) };
+}
 const autonomyRow = (companyId, kind, clientId) =>
   db().prepare("SELECT * FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id IN ('', ?) ORDER BY client_id DESC LIMIT 1").get(companyId, kind, clientId || "");
 
 /** Carries an approved action out through the same functions a person's click uses. */
 function perform(companyId, action, by) {
   const p = parse(action.payload, {});
-  if (action.kind === "acknowledge") {
-    gmao.transitionWorkOrder(companyId, action.work_order_id, "triaged", { actorRole: "Owner", actorName: by, note: "Consigne permanente : demande prise en compte", notifyCustomer: false });
-    // The notice waits in the outbox; it leaves by itself only where the contract lets status messages go.
-    const notice = gmao.saveNotification(companyId, { workOrderId: action.work_order_id, notificationType: `triaged-${action.id}`, subject: p.subject, message: action.draft, metadata: { actionId: action.id, drafter: action.drafter, grounded: !!action.grounded } });
+  if (action.draft != null) {
+    if (action.kind === "acknowledge") gmao.transitionWorkOrder(companyId, action.work_order_id, "triaged", { actorRole: "Owner", actorName: by, note: "Consigne permanente : demande prise en compte", notifyCustomer: false });
+    // The notice waits in the outbox; it leaves by itself only where the contract lets that moment's
+    // status messages go. An offer of further work names no such moment: it always waits for a person.
+    const type = { acknowledge: "triaged", announce: "assigned-announce", followup_offer: "followup" }[action.kind];
+    const notice = gmao.saveNotification(companyId, { workOrderId: action.work_order_id, notificationType: `${type}-${action.id}`, subject: p.subject, message: action.draft,
+      metadata: { actionId: action.id, drafter: action.drafter, grounded: !!action.grounded, ...(action.kind === "announce" ? { scheduledAt: p.slot } : {}) } });
     return { notificationId: notice.id, recipient: notice.recipient || null };
   }
   gmao.updateWorkOrder(companyId, action.work_order_id, { scheduledAt: p.scheduledAt, actorName: by, note: "Consigne permanente : créneau proposé retenu" });
@@ -104,7 +137,8 @@ const settle = (companyId, action, fields) => {
 export function propose(companyId, { now = Date.now(), locale = null } = {}) {
   team(companyId);
   const acting = automation.policies(companyId).filter((p) => p.enabled && p.params.act === true);
-  const known = new Map(db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND kind IN ('acknowledge','slot','visit')").all(companyId).map((r) => [r.request_key, r]));
+  const known = new Map(db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND kind IN ('acknowledge','slot','visit','announce')").all(companyId).map((r) => [r.request_key, r]));
+  const told = automation.announced(companyId);
   const out = { proposed: 0, applied: 0, withdrawn: 0 };
   if (!acting.length && ![...known.values()].some((r) => r.status === "proposed")) return out;
   const clientOfSite = new Map(db().prepare("SELECT id, client_id FROM gmao_sites WHERE company_id=?").all(companyId).map((s) => [s.id, s.client_id]));
@@ -114,9 +148,10 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
     for (const o of orders) {
       const clientId = clientOfSite.get(o.site_id) || null;
       if (policy.clientId && policy.clientId !== clientId) continue;
-      const a = actionFor(policy, { type: o.type, status: o.status, receivedAt: o.received_at, reportedAt: o.reported_at, scheduledAt: o.scheduled_at, preventiveDueAt: o.preventive_due_at, internal: String(o.request_key || "").startsWith("followup:") }, now);
+      const a = actionFor(policy, { type: o.type, status: o.status, receivedAt: o.received_at, reportedAt: o.reported_at, scheduledAt: o.scheduled_at, preventiveDueAt: o.preventive_due_at, announcedFor: told.get(o.id) || null, internal: String(o.request_key || "").startsWith("followup:") }, now);
       if (!a) continue;
-      const key = `${a.kind}:${o.id}`, prior = wanted.get(key);
+      // An announcement is about one date: a visit moved since gets a new one.
+      const key = `${a.kind}:${o.id}${a.slot ? `:${a.slot}` : ""}`, prior = wanted.get(key);
       // Two instructions on one work order: the client's own wins, then the tighter deadline.
       if (!prior || (policy.clientId && !prior.policy.clientId) || (!!policy.clientId === !!prior.policy.clientId && a.deadline < prior.deadline)) wanted.set(key, { ...a, order: o, policy, clientId });
     }
@@ -135,14 +170,15 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
       // Decided once, by the owner or under a standing approval: it is not proposed again.
       if (old && !["proposed", "withdrawn"].includes(old.status)) continue;
       const before = old ? parse(old.payload, {}) : null;
-      if (old?.status === "proposed" && (w.kind === "acknowledge" || before.scheduledAt > now)) continue;
+      if (old?.status === "proposed" && (!["slot", "visit"].includes(w.kind) || before.scheduledAt > now)) continue;
       const payload = { label: `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160), deadline: w.deadline, late: now > w.deadline, policy: { rule: w.policy.rule, ...w.policy.params, scoped: !!w.policy.clientId } };
       let draft = null, check = { grounded: true, issues: [] };
-      if (w.kind === "acknowledge") {
-        const text = acknowledgement(companyId, o, language);
+      if (["acknowledge", "announce"].includes(w.kind)) {
+        if (w.slot) payload.slot = w.slot;
+        const text = templateFor(companyId, w.kind, o, payload, language);
         Object.assign(payload, { subject: text.subject, locale: language, recipient: db().prepare("SELECT email FROM gmao_clients WHERE id=?").get(w.clientId)?.email || null });
         draft = text.text;
-        check = checkGrounding(`${text.subject}\n${draft}`, factsFor(companyId, o));
+        check = checkGrounding(`${text.subject}\n${draft}`, text.facts);
       } else {
         const slot = proposeSlot({ now, notBefore: w.notBefore || 0, deadline: w.deadline, visits, siteId: o.site_id, prefer: w.kind === "visit" ? "even" : "earliest", fits: w.kind === "visit" ? (ms) => inDueMonth({ preventiveDueAt: o.preventive_due_at }, ms) : undefined });
         if (!slot) continue;
@@ -189,13 +225,31 @@ export function carriedOut(companyId, { clientId = null, since = 0 } = {}) {
 export function setDraft(companyId, input = {}) {
   const r = row(companyId, input.id);
   if (r.status !== "proposed" || r.draft == null) throw new Error("This proposal carries no text to rewrite.");
-  if (!["owner", "model"].includes(input.drafter)) throw new Error("Say who wrote this text.");
-  const text = String(input.text || "").trim().slice(0, 4000);
-  if (!text) throw new Error("The message is empty.");
+  if (!["owner", "model", "template"].includes(input.drafter)) throw new Error("Say who wrote this text.");
   const order = owned("gmao_work_orders", companyId, r.work_order_id), p = parse(r.payload, {});
-  const check = checkGrounding(`${p.subject}\n${text}`, factsFor(companyId, order));
+  const base = templateFor(companyId, r.kind, order, p, p.locale);
+  // Going back to the fixed wording is always possible: it is rebuilt from the records as they are now.
+  const text = input.drafter === "template" ? base.text : String(input.text || "").trim().slice(0, 4000);
+  if (!text) throw new Error("The message is empty.");
+  const check = checkGrounding(`${p.subject}\n${text}`, base.facts);
   db().prepare("UPDATE gmao_actions SET draft=?, drafter=?, grounded=?, issues=?, updated_at=? WHERE id=?").run(text, input.drafter, check.grounded ? 1 : 0, JSON.stringify(check.issues), Date.now(), r.id);
   return view(row(companyId, r.id));
+}
+
+/**
+ * Prepares, for the owner to decide, a message offering the client the work a finding left to do.
+ * Once per finding; it is a proposal like any other and tells the client nothing by itself.
+ */
+export function offerFollowup(companyId, { recordId, locale = "fr" } = {}) {
+  const record = owned("gmao_case_records", companyId, recordId), order = owned("gmao_work_orders", companyId, record.work_order_id);
+  const key = `followup_offer:${recordId}`, old = db().prepare("SELECT id FROM gmao_actions WHERE company_id=? AND request_key=?").get(companyId, key);
+  if (old) return view(row(companyId, old.id));
+  const clientId = db().prepare("SELECT client_id FROM gmao_sites WHERE id=?").get(order.site_id)?.client_id || null, language = String(locale).startsWith("fr") ? "fr" : "en";
+  const payload = { label: `${order.client_oi_number || order.work_order_number} · ${order.title}`.slice(0, 160), recordId, locale: language, recipient: (clientId && db().prepare("SELECT email FROM gmao_clients WHERE id=?").get(clientId)?.email) || null };
+  const text = templateFor(companyId, "followup_offer", order, payload, language), check = checkGrounding(`${text.subject}\n${text.text}`, text.facts), id = randomUUID(), now = Date.now();
+  db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,work_order_id,client_id,payload,draft,drafter,grounded,issues,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?)")
+    .run(id, companyId, "followup_offer", key, order.id, clientId, JSON.stringify({ ...payload, subject: text.subject }), text.text, "template", check.grounded ? 1 : 0, JSON.stringify(check.issues), now, now);
+  return view(row(companyId, id));
 }
 
 /** The owner's decision on one proposal: approve it as it stands, approve it changed, or dismiss it. */
@@ -258,14 +312,19 @@ function streak(companyId, kind, clientId) {
   const stop = decisions.findIndex((d) => d.decision !== "owner_unchanged");
   return stop === -1 ? decisions.length : stop;
 }
+/** How the owner decided each kind so far: approved as prepared, corrected, or turned down. */
+function record(companyId, kind) {
+  const n = Object.fromEntries(db().prepare("SELECT decision, count(*) n FROM gmao_actions WHERE company_id=? AND kind=? AND decision IS NOT NULL GROUP BY decision").all(companyId, kind).map((r) => [r.decision, r.n]));
+  return { unchanged: n.owner_unchanged || 0, corrected: (n.owner_edited || 0) + (n.owner_read || 0), rejected: (n.owner_dismissed || 0) + (n.undone || 0), alone: n.auto || 0 };
+}
 export function autonomy(companyId) {
   team(companyId);
   const rows = db().prepare("SELECT a.*, c.name AS client_name FROM gmao_action_autonomy a LEFT JOIN gmao_clients c ON c.id=a.client_id WHERE a.company_id=?").all(companyId);
   return ACTION_KINDS.map((kind) => {
     const scopes = rows.filter((r) => r.kind === kind).map((r) => ({ clientId: r.client_id || null, clientName: r.client_name || null, enabledAt: r.enabled_at, enabledBy: r.enabled_by }));
     const run = streak(companyId, kind, "");
-    return { kind, streak: run, needed: ACTION_STREAK, scopes, offered: !scopes.some((s) => !s.clientId) && run >= ACTION_STREAK };
-  });
+    return { kind, streak: run, needed: ACTION_STREAK, scopes, offered: !scopes.some((s) => !s.clientId) && run >= ACTION_STREAK, earnable: true, record: record(companyId, kind) };
+  }).concat(DRAFT_ONLY.map((kind) => ({ kind, streak: 0, needed: ACTION_STREAK, scopes: [], offered: false, earnable: false, record: record(companyId, kind) })));
 }
 export function setAutonomy(companyId, input = {}) {
   team(companyId);

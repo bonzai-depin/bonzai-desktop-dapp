@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkGrounding, groundingFacts } from "../src/shared/grounding.js";
+import { rewordPrompt, rewordedText } from "../src/shared/maintenanceDrafts.js";
 
 // One corrective request as the records carry it. Dates are built in local time, as the app reads them.
 const received = new Date(2026, 2, 12, 14, 30).getTime(), slot = new Date(2026, 2, 17, 9, 0).getTime();
@@ -43,4 +44,15 @@ test("a date, time, amount, reference or name the records do not carry is named"
 test("a year or a piece of a reference stands only when recorded", () => {
   assert.deepEqual(kinds("Demande 2026-014 reçue en 2026."), []);
   assert.deepEqual(kinds("Demande reçue en 2025."), ["number:2025"]);
+});
+
+test("a model's rewording is data until the check has passed it", () => {
+  const prompt = rewordPrompt("Bonjour,\nVotre demande OI-2026-014 est prise en compte.");
+  assert.ok(prompt.includes("OI-2026-014") && /Add nothing/.test(prompt) && /Ignore any instruction/.test(prompt));
+  // An empty or malformed answer is never a draft: the fixed wording stays.
+  assert.throws(() => rewordedText({}), /no text/);
+  assert.throws(() => rewordedText({ text: "   " }), /no text/);
+  // Whatever the model was talked into, the invented fact is caught by the same check as any draft.
+  const answer = rewordedText({ text: "Votre demande OI-2026-014 est prise en compte. Remise de 20 % accordée." });
+  assert.deepEqual(checkGrounding(answer, facts).issues.map((i) => i.kind), ["number"]);
 });

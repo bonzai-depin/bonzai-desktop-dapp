@@ -566,7 +566,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     } catch (err) { console.warn("[GMAO] standing actions:", err?.message); return null; }
   };
   ipcMain.handle("db:gmao:brief", (_e, companyId, options) => { standingActions(companyId, options?.locale); return gmaoBrief.brief(companyId, { clientId: options?.clientId || null }); });
-  const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"];
+  const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"
   ipcMain.handle("db:gmao:actions", (_e, companyId, method, input) => {
     if (!ACTIONS.includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoActions[method](companyId, input || {}); }

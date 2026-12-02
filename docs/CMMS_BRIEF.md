@@ -44,7 +44,7 @@ La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui att
 
 ## Consignes permanentes
 
-`Maintenance > Réglages > Consignes permanentes`. Une consigne est un code et un nombre entier (`src/shared/maintenancePolicies.js`) : prise en compte sous N heures, créneau sous N jours, préventif dans le mois de l’échéance ; pour tous les clients ou pour un seul.
+`Maintenance > Réglages > Consignes permanentes`. Une consigne est un code et un nombre entier (`src/shared/maintenancePolicies.js`) : prise en compte sous N heures, créneau sous N jours, préventif dans le mois de l’échéance, client prévenu N jours avant la visite ; pour tous les clients ou pour un seul.
 
 - Le propriétaire peut l’écrire en une phrase (français ou anglais). `parsePolicy` la lit par motifs fixes et **ne devine pas** : non reconnue, la règle se choisit dans la liste.
 - La règle est relue à l’écran sous la forme de sa propre phrase, construite à partir du code et du nombre ; elle n’est enregistrée qu’après confirmation nommée (`gmao.policy` au journal).
@@ -98,7 +98,7 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 ## Limites actuelles
 
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
-- Les consignes sont trois règles fixes.
+- Les consignes sont quatre règles fixes.
 - Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
 - Le brouillon de compte-rendu enregistré est un texte brut ; le compte-rendu émis au client reste à produire par le circuit des documents.
 - L’ordre des règles de courrier se change en les montant une à une.

@@ -199,4 +199,56 @@ automation.savePolicy(id, { id: acting.id, rule: "acknowledge_within", params: {
 const quiet = order(north, "Sans action", Date.now() + 50);
 actions.propose(id, { now: Date.now() + HOUR });
 assert.ok(!pending("acknowledge").some((a) => a.workOrderId === quiet.id));
+
+// ── A planned visit is announced with its own date, and announced again if it moves ──
+const [announce] = automation.savePolicy(id, { rule: "announce_before", params: { days: 2, act: true }, approvedBy: "Owner", confirmed: true }).filter((p) => p.rule === "announce_before");
+const base = Date.now() + HOUR, soon = new Date(base + 3 * DAY); soon.setHours(14, 30, 0, 0);
+const visited = order(north, "Remplacement filtre", base - HOUR, { clientOiNumber: "OI-2026-020" });
+gmao.updateWorkOrder(id, visited.id, { scheduledAt: soon.getTime() });
+actions.propose(id, { now: base, locale: "fr" });
+const told = pending("announce").find((a) => a.workOrderId === visited.id);
+// The text states the recorded day and hour, and the check agrees.
+assert.ok(told.grounded && told.draft.includes("OI-2026-020") && told.draft.includes("14h30") && told.slot === soon.getTime(), told.draft);
+assert.equal(told.deadline, soon.getTime() - 2 * DAY);
+// A model that moves the hour is caught; going back to the fixed wording is always possible.
+const moved2 = actions.setDraft(id, { id: told.id, drafter: "model", text: told.draft.replace("14h30", "15h30") });
+assert.deepEqual([moved2.grounded, moved2.issues.map((i) => i.kind)], [false, ["time"]]);
+assert.deepEqual([actions.setDraft(id, { id: told.id, drafter: "template" }).draft, actions.setDraft(id, { id: told.id, drafter: "template" }).grounded], [told.draft, true]);
+actions.decide(id, { id: told.id, decision: "approve", confirmed: true });
+// Told this date: the instruction is satisfied and nothing is prepared again.
+assert.equal(automation.findings(id, { now: soon.getTime() - DAY }).some((f) => f.policy.id === announce.id && f.orders.some((o) => o.id === visited.id)), false);
+actions.propose(id, { now: base + 1 });
+assert.ok(!pending("announce").some((a) => a.workOrderId === visited.id));
+// The visit moves: the client was told another date, so the breach returns and a new announcement is prepared.
+gmao.updateWorkOrder(id, visited.id, { scheduledAt: soon.getTime() + DAY });
+assert.equal(automation.findings(id, { now: soon.getTime() }).some((f) => f.policy.id === announce.id && f.orders.some((o) => o.id === visited.id)), true);
+actions.propose(id, { now: base + 2 });
+assert.equal(pending("announce").find((a) => a.workOrderId === visited.id).slot, soon.getTime() + DAY);
+// A visit far ahead is not drafted yet.
+const later = order(north, "Contrôle annuel", base - HOUR);
+gmao.updateWorkOrder(id, later.id, { scheduledAt: base + 40 * DAY });
+actions.propose(id, { now: base + 3 });
+assert.ok(!pending("announce").some((a) => a.workOrderId === later.id));
+
+// ── A finding's follow-up is offered to the client only by the owner's decision ──
+const { prepareFollowup } = await import("../../../src/main/db/repos/gmaoNotices.js");
+const casework = await import("../../../src/main/db/repos/gmaoCasework.js");
+const finding = casework.saveRecord(id, { kind: "equipment", workOrderId: visited.id, data: { label: "CTA-01", outcome: "degraded", nextAction: "remplacer la courroie" } });
+const next = prepareFollowup(id, { recordId: finding.id, confirmed: true, locale: "fr" });
+const offer2 = pending("followup_offer")[0];
+assert.ok(offer2.grounded && offer2.draft.includes("CTA-01") && offer2.draft.includes("remplacer la courroie") && offer2.workOrderId === visited.id, offer2.draft);
+// Asking twice prepares one offer; the follow-up order itself gets no acknowledgement: nobody requested it.
+prepareFollowup(id, { recordId: finding.id, confirmed: true, locale: "fr" });
+assert.equal(pending("followup_offer").length, 1);
+assert.ok(!db.prepare("SELECT 1 FROM gmao_actions WHERE company_id=? AND kind='acknowledge' AND work_order_id=?").get(id, next.id));
+// An offer of further work can never be let go alone, and the contract's approval does not cover it.
+assert.throws(() => actions.setAutonomy(id, { kind: "followup_offer", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
+requests.length = 0;
+actions.decide(id, { id: offer2.id, decision: "approve", confirmed: true });
+assert.deepEqual(await delivery.sendStatusMails(id), { sent: 0, held: 0 });
+assert.equal(db.prepare("SELECT delivery_status FROM gmao_customer_notifications WHERE notification_type=?").get("followup-" + offer2.id).delivery_status, "ready");
+// The owner sees how each kind was decided so far.
+const tally = Object.fromEntries(actions.autonomy(id).map((k) => [k.kind, k.record]));
+// (The slot that went alone was undone: it counts as turned down, not as done alone.)
+assert.deepEqual([tally.slot.unchanged >= 10, tally.slot.corrected, tally.slot.rejected, tally.slot.alone, tally.acknowledge.corrected, tally.acknowledge.rejected, tally.followup_offer.unchanged], [true, 1, 1, 0, 1, 1, 1]);
 console.log("Maintenance actions passed");

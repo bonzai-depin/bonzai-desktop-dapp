@@ -4,6 +4,7 @@ import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
+import * as actions from "./gmaoActions.js";
 import { parseQuestion, answers, periodField } from "../../../shared/maintenanceQuestions.js";
 
 const DAY = 86400000;
@@ -80,6 +81,8 @@ export function prepareFollowup(companyId, { recordId, confirmed, locale = "fr" 
     requestKey: `followup:${recordId}`,
   });
   audit.append(companyId, { kind: "gmao", action: "gmao.followup", status: "prepared", note: order.workOrderNumber, workOrderId: order.id, recordId });
+  // The client still knows nothing: a message offering this work is prepared for the owner to decide.
+  actions.offerFollowup(companyId, { recordId, locale });
   return order;
 }
 

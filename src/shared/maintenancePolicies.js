@@ -10,6 +10,8 @@ export const POLICY_RULES = Object.freeze({
   schedule_within: { unit: "days", min: 1, max: 365 },
   // A preventive visit is done in the calendar month it is due.
   preventive_within_month: { unit: null },
+  // The client is told the date of a planned visit at least N days before it.
+  announce_before: { unit: "days", min: 1, max: 60 },
 });
 const HOUR = 3600000, DAY = 24 * HOUR;
 
@@ -50,6 +52,8 @@ export function parsePolicy(text) {
     if (!q) return null;
     if (/(acknowledg|accuse|prise? en compte|prendre en compte)/.test(t))
       return normalizePolicy({ rule: "acknowledge_within", params: { hours: q.unit === "hours" ? q.n : q.n * 24 } });
+    if (/(announc|notif|inform|tell the client|preven|annonc|avert)/.test(t))
+      return normalizePolicy({ rule: "announce_before", params: { days: q.unit === "days" ? q.n : Math.max(1, Math.ceil(q.n / 24)) } });
     if (/(schedul|slot|planifi|creneau|programm)/.test(t))
       return normalizePolicy({ rule: "schedule_within", params: { days: q.unit === "days" ? q.n : Math.max(1, Math.ceil(q.n / 24)) } });
   } catch {
@@ -74,6 +78,9 @@ export function breaks(policy, order, now) {
       const due = month(order.preventiveDueAt);
       return month(now) > due || (!!order.scheduledAt && month(order.scheduledAt) > due);
     }
+    case "announce_before":
+      // Told means told this date: a visit moved since is announced again.
+      return Number(order.scheduledAt) > now && order.scheduledAt - now < policy.params.days * DAY && order.announcedFor !== order.scheduledAt;
     default:
       return false;
   }
@@ -90,7 +97,7 @@ export function policyFindings(policies, orders, clientOfSite, now) {
 }
 
 /** What an acting instruction prepares, by rule. */
-export const POLICY_ACTIONS = Object.freeze({ acknowledge_within: "acknowledge", schedule_within: "slot", preventive_within_month: "visit" });
+export const POLICY_ACTIONS = Object.freeze({ acknowledge_within: "acknowledge", schedule_within: "slot", preventive_within_month: "visit", announce_before: "announce" });
 /**
  * The action one instruction calls for on one work order at `now`, or null. An instruction acts
  * only when the owner told it to (`params.act`), and only on work that came in since then: turning
@@ -113,6 +120,13 @@ export function actionFor(policy, order, now) {
       // Proposed from the month before it is due, and for as long as it stays unplanned.
       if (due < month(since) || due > month(now) + 1) return null;
       return { kind: "visit", notBefore: Date.UTC(Math.floor(due / 12), due % 12, 1), deadline: Date.UTC(Math.floor(due / 12), (due % 12) + 1, 1) - 1 };
+    }
+    case "announce_before": {
+      if (!(Number(order.scheduledAt) > now) || order.announcedFor === order.scheduledAt) return null;
+      const deadline = order.scheduledAt - policy.params.days * DAY;
+      // Prepared from a week before it is due, so turning the rule on does not draft a whole season at once.
+      if (now < deadline - 7 * DAY) return null;
+      return { kind: "announce", deadline, slot: order.scheduledAt };
     }
     default:
       return null;

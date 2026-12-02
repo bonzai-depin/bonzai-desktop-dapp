@@ -5,6 +5,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
+import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -27,7 +28,7 @@ const brief = ref(null),
   opened = ref(""),
   checked = ref(""),
   busy = ref(false);
-let serial = 0;
+let serial = 0, unread = false;
 async function load() {
   const mine = ++serial;
   loading.value = !brief.value;
@@ -35,9 +36,11 @@ async function load() {
     const next = await gmao.brief(props.companyId, { clientId: props.clientId || null });
     if (mine !== serial) return;
     brief.value = next;
-    error.value = "";
+    // Only a failed reading is cleared by a good one: a refused decision stays on screen.
+    if (unread) error.value = "";
+    unread = false;
   } catch (e) {
-    if (mine === serial) error.value = operationError(e, i18n.state.locale);
+    if (mine === serial) { error.value = operationError(e, i18n.state.locale); unread = true; }
   } finally {
     if (mine === serial) loading.value = false;
   }
@@ -96,7 +99,8 @@ function sentence(l) {
       contract_lapsing: ui("{count} contrat(s) échu(s) ou à échéance sous 60 jours", p),
       client_without_contact: ui("{count} client(s) avec des interventions ouvertes et sans coordonnées", p),
       site_without_client: ui("{count} site(s) sans client", p),
-      actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p) }[l.params.kind],
+      actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
+        announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
       actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
       action_autonomy_offered: ui("{count} approbations sans modification · peut se faire sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
     }[l.code] || `${l.count} · ${l.code}`
@@ -138,13 +142,15 @@ const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { record
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
 const decideRequest = (r, decision) => run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
-const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives") })[kind] || kind;
+const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
 const when = (ms) => new Date(ms).toLocaleString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const two = (n) => String(n).padStart(2, "0");
 const localInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`; };
 const drafts = ref({}), slots = ref({}), readOk = ref({});
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
 function actionEvidence(r) {
+  if (r.kind === "followup_offer") return ui("Proposition de suite au constat de ce dossier. Elle ne part jamais seule.");
+  if (r.kind === "announce") return ui("Visite prévue le {date}. À annoncer avant le {deadline}.", { date: when(r.slot), deadline: day(r.deadline) });
   if (r.draft != null) return r.late ? ui("Délai de prise en compte dépassé depuis le {date}.", { date: when(r.deadline) }) : ui("À prendre en compte avant le {date}.", { date: when(r.deadline) });
   return [
     ui("Proposé : {date}", { date: when(r.scheduledAt) }),
@@ -160,12 +166,37 @@ const decideAction = (r, decision) =>
         ? ui("Proposition écartée.")
         : a.result?.scheduledAt
           ? ui("Créneau retenu : {date}.", { date: when(a.result.scheduledAt) })
-          : !a.result?.recipient
-            ? ui("Demande prise en compte. Aucune adresse client : le message attend dans la boîte d’envoi.")
-            : a.result.grounded
-              ? ui("Demande prise en compte. Le message pour {recipient} part seul si le contrat l’autorise ; sinon il attend dans la boîte d’envoi.", a.result)
-              : ui("Demande prise en compte. Le message pour {recipient} attend dans la boîte d’envoi : il ne part jamais seul.", a.result),
+          : [
+              a.kind === "acknowledge" ? ui("Demande prise en compte.") : ui("Message approuvé."),
+              !a.result?.recipient
+                ? ui("Aucune adresse client : le message attend dans la boîte d’envoi.")
+                : a.result.grounded && a.kind !== "followup_offer"
+                  ? ui("Le message pour {recipient} part seul si le contrat l’autorise ; sinon il attend dans la boîte d’envoi.", a.result)
+                  : ui("Le message pour {recipient} attend dans la boîte d’envoi : il ne part jamais seul.", a.result),
+            ].join(" "),
   );
+// Rewording is asked of whichever text model is loaded; its answer is checked against the records
+// in the main process before it is shown, and the fixed wording is one click away.
+async function reword(r) {
+  if (busy.value) return;
+  busy.value = true;
+  pending.value = "reword:" + r.id;
+  error.value = "";
+  try {
+    const { _completeJSON } = await import("../../services/company/dispatcher.js");
+    const { json } = await _completeJSON(rewordPrompt(r.draft), { temperature: 0.4, maxTokens: 900, enableThinking: false });
+    await gmao.actions(props.companyId, "setDraft", { id: r.id, text: rewordedText(json), drafter: "model" });
+    delete drafts.value[r.id];
+    delete readOk.value[r.id];
+  } catch {
+    error.value = ui("Reformulation impossible : chargez un modèle de texte, puis réessayez. Le texte proposé reste utilisable.");
+  } finally {
+    busy.value = false;
+    pending.value = "";
+    await load();
+  }
+}
+const baseText = (r) => run(async () => { await gmao.actions(props.companyId, "setDraft", { id: r.id, drafter: "template" }); delete drafts.value[r.id]; }, ui("Texte de base rétabli."));
 const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
 const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: l.actionAutonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
 // Questions: the wording selects a fixed query; the figure is the number of records listed.
@@ -293,7 +324,8 @@ async function decide(l, decision) {
                 <template v-if="r.draft != null">
                   <small>{{ r.recipient ? ui("Destinataire : {recipient}", r) : ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
                   <label class="brief-field">{{ r.subject }}<textarea :value="drafts[r.id] ?? r.draft" rows="7" maxlength="4000" @input="drafts[r.id] = $event.target.value"></textarea></label>
-                  <p v-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
+                  <p v-if="pending === 'reword:' + r.id" class="brief-sub" role="status">{{ ui("Reformulation en cours…") }}</p>
+                  <p v-else-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
                   <p v-else-if="r.grounded" class="brief-sub brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ ui("Chaque date, référence et nom de ce texte figure dans le dossier.") }}</p>
                   <template v-else>
                     <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: r.issues.map((i) => i.value).filter(Boolean).join(", ") }) }}</p>
@@ -302,7 +334,9 @@ async function decide(l, decision) {
                 </template>
                 <label v-else class="brief-field">{{ ui("Créneau proposé") }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r.scheduledAt)" @input="slots[r.id] = $event.target.value" /></label>
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft != null ? ui("Approuver : prendre en compte") : ui("Retenir ce créneau") }}</button>
+                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft == null ? ui("Retenir ce créneau") : r.kind === "acknowledge" ? ui("Approuver : prendre en compte") : ui("Approuver le message") }}</button>
+                  <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
+                  <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="baseText(r)">{{ ui("Revenir au texte de base") }}</button>
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="decideAction(r, 'dismiss')">{{ ui("Écarter") }}</button>
                 </div>
               </div>

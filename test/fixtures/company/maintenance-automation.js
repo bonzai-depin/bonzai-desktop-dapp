@@ -33,6 +33,8 @@ const order = (site, title, at, extra = {}) => {
 assert.deepEqual(parsePolicy("Accuser réception des demandes correctives sous 2 heures"), { rule: "acknowledge_within", params: { hours: 2 } });
 assert.deepEqual(parsePolicy("Corrective requests get a slot within 3 days"), { rule: "schedule_within", params: { days: 3 } });
 assert.deepEqual(parsePolicy("Preventive visits never slip past the contract month"), { rule: "preventive_within_month", params: {} });
+assert.deepEqual(parsePolicy("Prévenir le client 3 jours avant la visite"), { rule: "announce_before", params: { days: 3 } });
+assert.deepEqual(parsePolicy("Tell the client 2 days before a visit"), { rule: "announce_before", params: { days: 2 } });
 assert.equal(parsePolicy("Soyez aimables avec les clients"), null);
 const rule = { rule: "acknowledge_within", params: { hours: 2 } }, fresh = { type: "corrective", status: "reported", receivedAt: now - 2 * HOUR };
 // Two hours means two hours: at the limit it holds, one millisecond later it is broken.
