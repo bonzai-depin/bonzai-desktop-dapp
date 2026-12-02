@@ -61,6 +61,7 @@ export const draftReport = (companyId, input) => requireApi().draftReport(compan
 export const saveReportDraft = (companyId, input) => requireApi().saveReportDraft(companyId, input);
 export const actions = (companyId, method, input) => requireApi().actions(companyId, method, input);
 export const week = (companyId, method, input) => requireApi().week(companyId, method, input);
+export const digest = (companyId, input) => requireApi().digest(companyId, input);
 export const prepareFollowup = (companyId, input) => requireApi().prepareFollowup(companyId, input);
 export const briefSeen = (companyId) => requireApi().briefSeen(companyId);
 export const brief = (companyId, options = {}) => requireApi().brief(companyId, options);

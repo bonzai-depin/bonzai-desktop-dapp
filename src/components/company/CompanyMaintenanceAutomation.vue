@@ -20,6 +20,7 @@ const emit = defineEmits(["changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const intake = () => window.electronAPI.db.companyIntake;
 const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]), actionAutonomy = ref([]);
+const digest = ref(null);
 const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref(""), pending = ref("");
 
 async function load() {
@@ -32,6 +33,7 @@ async function load() {
       // A window opened before this build has no such call yet: the rest of the settings still load.
       typeof window.electronAPI.db.gmao.actions === "function" ? gmao.actions(props.companyId, "autonomy") : [],
     ]);
+    digest.value = typeof window.electronAPI.db.gmao.digest === "function" ? await gmao.digest(props.companyId) : null;
   } catch (e) {
     error.value = operationError(e, i18n.state.locale);
   } finally {
@@ -40,6 +42,8 @@ async function load() {
 }
 onMounted(load);
 watch(() => props.companyId, load);
+// The morning digest is a notification on this computer; the language is the one in use when it is turned on.
+const setDigest = (enabled) => run(async () => { digest.value = await gmao.digest(props.companyId, { enabled, locale: i18n.state.locale }); }, enabled ? ui("Activé. Un résumé vous sera notifié chaque matin où quelque chose attend.") : ui("Résumé du matin arrêté."));
 async function run(fn, done) {
   if (busy.value) return;
   busy.value = true;
@@ -209,6 +213,13 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           </div>
           <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || !policy.confirmed || !policyValid">{{ ui("Enregistrer la consigne") }}</button>
         </form>
+      </article>
+
+      <article v-if="digest" class="auto-card">
+        <h4>{{ ui("Résumé du matin") }}</h4>
+        <p class="auto-sub">{{ ui("Une notification par jour sur cet ordinateur, à partir de {hour} h, quand une décision attend ou qu’un point est à surveiller. Elle ne contient que le nom de l’équipe et deux nombres ; rien n’est envoyé ailleurs.", { hour: digest.hour }) }}</p>
+        <p v-if="!digest.supported" class="auto-sub">{{ ui("Les notifications ne sont pas disponibles sur ce système.") }}</p>
+        <label class="auto-check"><input type="checkbox" :checked="digest.enabled" :disabled="busy || !digest.supported" @change="setDigest($event.target.checked)" /><span>{{ ui("Me notifier le résumé du matin pour cette équipe.") }}</span></label>
       </article>
 
       <article class="auto-card">

@@ -6,6 +6,7 @@ import { intakeLabel } from "../../shared/companyIntake.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
+import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey } from "../../shared/maintenanceSummary.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
@@ -232,6 +233,40 @@ async function reword(r) {
 const baseText = (r) => run(async () => { await gmao.actions(props.companyId, "setDraft", { id: r.id, drafter: "template" }); delete drafts.value[r.id]; }, ui("Texte de base rétabli."));
 const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
 const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: l.actionAutonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
+// The opening sentences. The fixed wording is shown at once; a local model may then compose them
+// from the same lines, and its text replaces the fixed wording only if every number is a line's
+// count. With a remote model configured nothing is sent unless the owner asks for it.
+const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l).replace(/^\d+\s/, "") }))));
+const written = ref(null), composing = ref(false), remoteModel = ref(false), composed = new Map();
+let composeSerial = 0;
+async function compose(asked = false) {
+  const lines = summaryLines.value, key = summaryKey(lines, i18n.state.locale), mine = ++composeSerial;
+  if (!lines.length) { written.value = null; return; }
+  if (composed.has(key)) { written.value = composed.get(key); return; }
+  written.value = { text: plainSummary(lines), by: "rules" };
+  try {
+    remoteModel.value = !!(await window.electronAPI?.openRouter?.status?.())?.active;
+    if (remoteModel.value && !asked) return;
+    composing.value = true;
+    const { _completeJSON } = await import("../../services/company/dispatcher.js");
+    const { json } = await _completeJSON(summaryPrompt(lines, i18n.state.locale), { temperature: 0.3, maxTokens: 400, enableThinking: false });
+    const text = summaryText(json);
+    // A text that states anything the lines do not is dropped without a word: the fixed wording stays.
+    const result = checkSummary(text, lines).grounded ? { text, by: "model" } : { text: plainSummary(lines), by: "rules", refused: true };
+    composed.set(key, result);
+    if (composed.size > 20) composed.delete(composed.keys().next().value);
+    if (mine === composeSerial) written.value = result;
+  } catch {
+    // No model loaded: the fixed wording is the brief.
+  } finally {
+    if (mine === composeSerial) composing.value = false;
+  }
+}
+function keepPlain() {
+  written.value = { text: plainSummary(summaryLines.value), by: "rules", kept: true };
+  composed.set(summaryKey(summaryLines.value, i18n.state.locale), written.value);
+}
+watch(() => summaryKey(summaryLines.value, i18n.state.locale), () => compose(), { immediate: true });
 // Questions: the wording selects a query over a fixed schema, by word patterns first. When those
 // do not read the question, a loaded model may describe it; its description is validated and run
 // in the main process like any other input, and no figure is ever taken from the model.
@@ -358,6 +393,15 @@ async function decide(l, decision) {
         <span class="material-symbols-outlined" aria-hidden="true">refresh</span>{{ ui("Actualiser") }}
       </button>
     </header>
+    <div v-if="written?.text" class="brief-written" :aria-busy="composing">
+      <p>{{ written.text }}</p>
+      <p class="brief-sub">
+        <template v-if="written.by === 'model'">{{ ui("Rédigé par le modèle à partir des lignes ci-dessous ; chaque chiffre a été vérifié contre sa ligne.") }} <button class="brief-link" @click="keepPlain">{{ ui("Texte de base") }}</button></template>
+        <template v-else-if="composing">{{ ui("Rédaction en cours…") }}</template>
+        <template v-else-if="written.refused">{{ ui("Le texte rédigé par le modèle citait autre chose que ces lignes : il a été écarté.") }}</template>
+        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Rédiger avec le modèle") }}</button>
+      </p>
+    </div>
     <form class="brief-ask" @submit.prevent="ask()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">search</span>
         <input v-model="question" type="text" maxlength="500" :placeholder="ui('Posez une question, ou dites à l’équipe quoi faire : « préventif en retard », « prépare les visites du site nord »…')" :aria-label="ui('Question ou consigne pour l’équipe')" /></label>
@@ -564,6 +608,10 @@ async function decide(l, decision) {
 .brief-head h3 span { color: var(--bz-fg-mid); }
 .brief-overline { margin: 0; font-size: 12px; letter-spacing: 0.08em; color: var(--bz-fg-mid); }
 .brief-sub { margin: 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
+.brief-written { display: grid; gap: 4px; }
+.brief-written > p:first-child { margin: 0; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; max-width: 72ch; }
+.brief-link { padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-decoration: underline; cursor: pointer; }
+.brief-link:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .brief-error { margin: 0; color: var(--bz-warning); }
 .brief-notice { margin: 0; display: flex; gap: 12px; justify-content: space-between; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); }
 .brief-notice button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; }

@@ -89,7 +89,7 @@ function broadcast(channel, payload) {
 }
 
 /** Register every IPC handler. Called once from main.js after DB open. */
-export function registerDbIpc({ connectorRequest, readConnectorCredential, ownerAttention } = {}) {
+export function registerDbIpc({ connectorRequest, readConnectorCredential, ownerAttention, morningDigest } = {}) {
   registerWorkspaceIpc();
   const ipcMain = { handle(channel, handler) {
     electronIpcMain.handle(channel, (event, ...args) => {
@@ -567,6 +567,11 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     } catch (err) { console.warn("[GMAO] standing actions:", err?.message); return null; }
   };
   ipcMain.handle("db:gmao:brief", (_e, companyId, options) => { standingActions(companyId, options?.locale); return gmaoBrief.brief(companyId, { clientId: options?.clientId || null }); });
+  // The morning digest is a notification on this computer, off until the owner turns it on for a team.
+  ipcMain.handle("db:gmao:digest", (_e, companyId, input) => {
+    if (!morningDigest || !get().db.prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
+    return input && typeof input.enabled === "boolean" ? morningDigest.set(companyId, { enabled: input.enabled, locale: input.locale }) : morningDigest.get(companyId);
+  });
   // The proposed week only writes slots on the team's own planning; what a client is told stays with the standing instructions.
   ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {
     if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");

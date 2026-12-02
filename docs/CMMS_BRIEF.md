@@ -107,6 +107,24 @@ Limites : les montants sont affichés en euros comme dans le reste de l’écran
 ne sont pas un montant enregistré et ne peuvent pas être additionnées ; la traduction par un modèle
 réel n’a pas été rejouée dans l’application, seule sa validation l’est par les tests.
 
+## Point rédigé et résumé du matin
+
+En tête du point, quelques phrases résument les lignes. Le texte de base est composé par du code à
+partir des lignes les plus pressantes, et s’affiche tout de suite. Un modèle de texte local peut
+ensuite le rédiger (`src/shared/maintenanceSummary.js`) : il reçoit les lignes telles qu’elles sont
+à l’écran (un compte et une phrase), aucun enregistrement. Son texte ne remplace le texte de base
+que si le contrôle fixe passe : chaque nombre est le compte d’une ligne, dans une phrase qui parle
+de cette ligne, et aucun nom, date ou référence étranger aux lignes n’apparaît. Sinon il est écarté
+et l’écran le dit. Avec un modèle distant configuré, rien n’est envoyé sans clic sur « Rédiger avec
+le modèle ». Limite connue du contrôle : un nombre écrit en toutes lettres n’est pas vu.
+
+Le résumé du matin (`src/main/gmao/morningDigest.js`) est une notification de cet ordinateur, une
+fois par jour à partir de 7 h, pour une équipe dont le responsable l’a activé dans les réglages. Il
+est désactivé par défaut. Son texte est fixe : le nom de l’équipe, le nombre de décisions en attente
+et le nombre de points à surveiller, comptés comme dans le titre du point. Aucun client, site ou
+intitulé n’est transmis au système d’exploitation, et rien n’est envoyé ailleurs. Il ne part pas
+quand rien n’attend, ni quand la fenêtre de l’application est déjà au premier plan.
+
 ## Semaine proposée
 
 Le point du jour propose la semaine à venir (lundi à vendredi suivants) pour le travail ouvert sans

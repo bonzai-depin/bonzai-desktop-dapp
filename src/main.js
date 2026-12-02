@@ -29,6 +29,7 @@ import { parseJobPacket } from './services/smartAgentHandoff.js';
 import { createCompanyRuntime } from './main/companyRuntime.js';
 import { createBackgroundMode, BACKGROUND_SETTING_KEY } from './main/backgroundMode.js';
 import { createOwnerAttention, OWNER_ATTENTION_SETTING_KEY } from './main/ownerAttention.js';
+import { createMorningDigest } from './main/gmao/morningDigest.js';
 import { readStoredConnectorCredential } from './main/connectors/connectorCredential.js';
 import { interruptExecutor, recoverStoppedExecutors } from './main/db/repos/automation.js';
 import { recoverStale as recoverInterruptedCompanyTasks } from './main/db/repos/issues.js';
@@ -928,6 +929,14 @@ const backgroundMode = createBackgroundMode({ app, Tray, Menu, nativeImage,
 });
 const ownerAttention = createOwnerAttention({ store, Notification,
   enabled: () => store.get(OWNER_ATTENTION_SETTING_KEY, true) !== false,
+  focused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+  open: openMainWindow,
+});
+// The maintenance digest is off until a team's owner turns it on; its repositories load with the database.
+let morningDigestSources = null;
+const morningDigest = createMorningDigest({ store, Notification,
+  brief: companyId => morningDigestSources.brief(companyId),
+  teamName: companyId => morningDigestSources.teamName(companyId),
   focused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
   open: openMainWindow,
 });
@@ -5020,7 +5029,7 @@ app.on("ready", async () => {
     if (result.skipped.length) console.log(`[Startup] ${result.skipped.length} migrations already applied`);
     const { clearBusinessDemos } = await import("./main/workspace/cleanup.js");
     clearBusinessDemos();
-    dbIpc.registerDbIpc({ connectorRequest: performConnectorRequest, readConnectorCredential, ownerAttention: db => ownerAttention.evaluate(db) });
+    dbIpc.registerDbIpc({ connectorRequest: performConnectorRequest, readConnectorCredential, ownerAttention: db => ownerAttention.evaluate(db), morningDigest });
     for (const id of recoverStoppedExecutors()) recoverInterruptedCompanyTasks(id, Date.now()+1);
     // Contractual HVAC monitoring stays in the main process: it keeps
     // evaluating P0-P3 deadlines and generating due preventive work even
@@ -5028,7 +5037,13 @@ app.on("ready", async () => {
     const gmaoRepo = await import("./main/db/repos/gmao.js");
     const gmaoActions = await import("./main/db/repos/gmaoActions.js");
     const { workspaceLicense } = await import("./main/workspace/ipc.js");
+    const gmaoBriefRepo = await import("./main/db/repos/gmaoBrief.js");
+    morningDigestSources = {
+      brief: companyId => gmaoBriefRepo.brief(companyId),
+      teamName: companyId => dbConn.get().db.prepare("SELECT name FROM companies WHERE id = ? AND status = 'active'").get(companyId)?.name ?? null,
+    };
     const runGmaoMonitor = () => {
+      try { morningDigest.evaluate(); } catch (err) { console.warn("[GMAO] morning digest warning:", err?.message); }
       if (!workspaceLicense().status().unlocked) return;
       try {
         const { db } = dbConn.get();
