@@ -6,6 +6,7 @@ import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
 import * as actions from "./gmaoActions.js";
 import { parseQuestion, answers, periodField } from "../../../shared/maintenanceQuestions.js";
+import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
 
 const DAY = 86400000;
 const db = () => get().db;
@@ -145,15 +146,75 @@ export function saveReportDraft(companyId, { workOrderId, locale = "fr", savedBy
 }
 
 /**
- * Answers a question about the maintenance records. The wording only selects a fixed query; the
- * figure is the number of records that query returns, and those records come back with it. A
- * question that is not understood is said to be, with what can be asked.
+ * The records one kind of question runs over, each reduced to what the query schema names: its
+ * states (derived here by fixed rules), the records it belongs to, its dates and its amounts.
  */
-export function ask(companyId, { question, now = Date.now() } = {}) {
+function queryRecords(companyId, entity, sites, now) {
+  const clientOf = new Map(sites.map((s) => [s.id, s.client_id])), all = (sql) => db().prepare(sql).all(companyId), today = new Date(now).setHours(0, 0, 0, 0);
+  const viaOrder = "JOIN gmao_work_orders o ON o.id = x.work_order_id AND o.company_id = x.company_id";
+  const orderRefs = (r) => ({ client: clientOf.get(r.site_id) || null, site: r.site_id, equipment: r.asset_id || null });
+  const opens = (r) => ({ type: "work_order", id: r.work_order_id });
+  if (entity === "work_orders")
+    return all("SELECT id, site_id, asset_id, type, status, priority, title, work_order_number, client_oi_number, received_at, reported_at, scheduled_at, preventive_due_at, completed_at FROM gmao_work_orders WHERE company_id=? ORDER BY COALESCE(scheduled_at, preventive_due_at, received_at, reported_at) DESC").map((o) => {
+      const closed = ["completed", "cancelled"].includes(o.status), planned = o.scheduled_at || o.preventive_due_at;
+      const states = o.status === "completed" ? ["closed"] : o.status === "cancelled" ? [] : [planned && planned < today ? "overdue" : null, planned ? "planned" : null, o.scheduled_at ? null : "unplanned", "open"].filter(Boolean);
+      return { id: o.id, label: orderLabel(o), open: { type: "work_order", id: o.id }, states, enums: { nature: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority }, refs: orderRefs(o),
+        dates: { received: o.received_at || o.reported_at, planned: closed ? null : planned, closed: o.status === "completed" ? o.completed_at : null }, amounts: {} };
+    });
+  if (entity === "quotes")
+    return all(`SELECT x.*, o.site_id, o.asset_id, o.title, o.work_order_number, o.client_oi_number FROM gmao_quotes x ${viaOrder} WHERE x.company_id=? ORDER BY x.created_at DESC`).map((r) => ({
+      id: r.id, label: `${r.quote_number} · ${orderLabel(r)}`.slice(0, 160), open: opens(r), refs: orderRefs(r),
+      states: [r.status === "rejected" ? "rejected" : ["accepted", "purchase_order_received"].includes(r.status) ? "accepted" : r.status === "sent" ? "sent" : "draft"],
+      dates: { created: r.created_at, sent: r.sent_at, accepted: r.accepted_at }, amounts: { total: r.total_cents, parts: r.parts_cents, labor: r.labor_cents } }));
+  if (entity === "invoices")
+    return all(`SELECT x.*, o.site_id, o.asset_id, o.title, o.work_order_number, o.client_oi_number FROM gmao_invoices x ${viaOrder} WHERE x.company_id=? ORDER BY x.issued_at DESC`).map((r) => ({
+      id: r.id, label: `${r.invoice_number} · ${orderLabel(r)}`.slice(0, 160), open: opens(r), refs: orderRefs(r), states: [r.status === "sent" ? "sent" : "draft"],
+      dates: { issued: r.issued_at, sent: r.sent_at }, amounts: { total: r.total_cents, subtotal: r.subtotal_cents } }));
+  if (entity === "parts")
+    return all(`SELECT x.*, s.name AS supplier, o.site_id, o.asset_id, o.title, o.work_order_number, o.client_oi_number FROM gmao_procurements x ${viaOrder} LEFT JOIN gmao_suppliers s ON s.id = x.supplier_id WHERE x.company_id=? ORDER BY x.requested_at DESC`).map((r) => ({
+      id: r.id, label: `${String(r.description || "").replace(/\s+/g, " ").slice(0, 80)} · ${orderLabel(r)}`.slice(0, 160), open: opens(r), refs: orderRefs(r),
+      states: r.status === "received" ? ["received"] : r.status === "cancelled" ? ["cancelled"] : r.status === "ordered" ? ["ordered", "waiting"] : ["waiting"], texts: { supplier: r.supplier || r.supplier_name || "" },
+      dates: { requested: r.requested_at, ordered: r.ordered_at, received: r.received_at, due: r.due_at }, amounts: { amount: r.amount_cents || 0 } }));
+  if (entity === "contracts")
+    return all("SELECT id, client_id, name, reference, starts_at, ends_at FROM gmao_service_contracts WHERE company_id=? ORDER BY name").map((r) => ({
+      id: r.id, label: [r.name, r.reference].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: r.client_id },
+      states: [r.ends_at && r.ends_at < now ? "ended" : r.starts_at && r.starts_at > now ? "upcoming" : "active"], dates: { starts: r.starts_at, ends: r.ends_at }, amounts: {} }));
+  return all("SELECT id, site_id, asset_code, equipment_type, brand, operational, criticality, last_service_at, next_service_at FROM gmao_assets WHERE company_id=? ORDER BY asset_code").map((r) => ({
+    id: r.id, label: [r.asset_code, r.equipment_type].filter(Boolean).join(" · ").slice(0, 160), open: null, refs: { client: clientOf.get(r.site_id) || null, site: r.site_id },
+    states: [r.operational ? "in_service" : "out_of_service"], enums: { criticality: r.criticality }, texts: { type: r.equipment_type || "", brand: r.brand || "" },
+    dates: { last_service: r.last_service_at, next_service: r.next_service_at }, amounts: {} }));
+}
+
+/**
+ * Answers a question about the maintenance records. The wording, or a description a model made of
+ * it (`query`), only selects a query over a fixed schema; fixed code validates it against that
+ * schema and this company's names, then runs it. The figure is the count or the sum of the records
+ * returned with it. A question that is not understood, or that the schema cannot express, is said
+ * to be, with the reason.
+ */
+export function ask(companyId, { question, query, now = Date.now() } = {}) {
   if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
   const text = String(question || "").slice(0, 500);
   const clients = db().prepare("SELECT id, name FROM gmao_clients WHERE company_id=?").all(companyId);
   const sites = db().prepare("SELECT id, name, client_id FROM gmao_sites WHERE company_id=?").all(companyId);
+  const assets = db().prepare("SELECT id, asset_code AS code, site_id FROM gmao_assets WHERE company_id=?").all(companyId);
+  const lookups = { clients, sites, assets };
+  const described = query && typeof query === "object" ? { via: "model", input: query } : (() => { const input = wordQuery(text, lookups); return input ? { via: "words", input } : null; })();
+  if (described) {
+    const checked = validateQuery(described.input, lookups, now);
+    if (!checked.ok) return { understood: null, refused: checked.reason, via: described.via, count: null, recordIds: [], refs: [] };
+    const q = checked.query, names = { client: new Map(clients.map((c) => [c.id, c.name])), site: new Map(sites.map((s) => [s.id, s.name])), equipment: new Map(assets.map((a) => [a.id, a.code])) };
+    const result = runQuery(q, queryRecords(companyId, q.entity, sites, now), names);
+    return {
+      understood: { kind: "query", via: described.via, entity: q.entity, measure: q.measure, field: q.field, state: q.state, enums: q.enums, texts: q.texts, groupBy: q.groupBy,
+        refs: Object.fromEntries(Object.entries(q.refs).map(([k, v]) => [k, v.name])), period: q.period && { field: q.period.field, code: q.period.code, days: q.period.days, fromDay: q.period.fromDay || null, toDay: q.period.toDay || null } },
+      // The figures are the count and the sum of the records cited, nothing else.
+      count: result.count, sum: result.sum, unit: result.unit,
+      groups: result.groups?.slice(0, 60).map((g) => ({ key: g.key, label: g.label, count: g.count, sum: g.sum })) || null,
+      recordIds: result.records.map((r) => r.id),
+      refs: result.records.slice(0, 50).map((r) => ({ type: r.open?.type || q.entity, id: r.open?.id || r.id, key: r.id, label: r.label, value: r.value })),
+    };
+  }
   const spec = parseQuestion(text, { clients, sites, now });
   if (!spec) return { understood: null, count: null, recordIds: [], refs: [] };
   const clientOfSite = new Map(sites.map((s) => [s.id, s.client_id]));

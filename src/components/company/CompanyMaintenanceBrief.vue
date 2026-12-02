@@ -4,7 +4,8 @@ import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
 import * as gmao from "../../services/company/gmao.js";
-import { policySentence } from "../../services/company/maintenanceCopy.js";
+import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
+import { queryPrompt } from "../../shared/maintenanceQueries.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
@@ -209,16 +210,34 @@ async function reword(r) {
 const baseText = (r) => run(async () => { await gmao.actions(props.companyId, "setDraft", { id: r.id, drafter: "template" }); delete drafts.value[r.id]; }, ui("Texte de base rétabli."));
 const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
 const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: l.actionAutonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
-// Questions: the wording selects a fixed query; the figure is the number of records listed.
+// Questions: the wording selects a query over a fixed schema, by word patterns first. When those
+// do not read the question, a loaded model may describe it; its description is validated and run
+// in the main process like any other input, and no figure is ever taken from the model.
 const question = ref(""), answer = ref(null);
-async function ask() {
+async function ask(viaModel = false) {
   if (!question.value.trim() || busy.value) return;
   busy.value = true;
   error.value = "";
-  try { answer.value = await gmao.ask(props.companyId, question.value); }
-  catch (e) { error.value = operationError(e, i18n.state.locale); }
+  command.value = null;
+  const text = question.value;
+  try {
+    let a = viaModel === true ? null : await gmao.ask(props.companyId, text);
+    if (!a || (!a.understood && !a.refused)) {
+      try {
+        const { _completeJSON } = await import("../../services/company/dispatcher.js");
+        const { json } = await _completeJSON(queryPrompt(text), { temperature: 0, maxTokens: 400, enableThinking: false });
+        if (!json || typeof json !== "object") throw new Error("no description");
+        a = await gmao.ask(props.companyId, text, json);
+      } catch {
+        a = { understood: null, count: null, refs: [], noModel: true };
+      }
+    }
+    answer.value = { ...a, question: text };
+  } catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { busy.value = false; }
 }
+const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(Number(cents || 0) / 100);
+const readback = computed(() => (answer.value?.understood?.kind === "query" ? queryReadback(ui, answer.value.understood) : []));
 // Instructions: the owner's words become one task for one role of the team. The role is read from
 // the words by fixed patterns and shown before anything is handed over; the task then runs through
 // the team's own task loop, and this view only follows it.
@@ -317,7 +336,7 @@ async function decide(l, decision) {
         <span class="material-symbols-outlined" aria-hidden="true">refresh</span>{{ ui("Actualiser") }}
       </button>
     </header>
-    <form class="brief-ask" @submit.prevent="ask">
+    <form class="brief-ask" @submit.prevent="ask()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">search</span>
         <input v-model="question" type="text" maxlength="500" :placeholder="ui('Posez une question, ou dites à l’équipe quoi faire : « préventif en retard », « prépare les visites du site nord »…')" :aria-label="ui('Question ou consigne pour l’équipe')" /></label>
       <button class="bz-btn" :disabled="busy || !question.trim()">{{ ui("Demander") }}</button>
@@ -339,14 +358,37 @@ async function decide(l, decision) {
     </article>
     <article v-if="answer" class="brief-line open brief-answer">
       <div class="brief-line__body">
-        <template v-if="answer.understood">
+        <template v-if="answer.understood?.kind === 'query'">
+          <p class="brief-answer__figure">
+            <b class="bz-metric">{{ answer.sum != null ? money(answer.sum) : answer.count }}</b>
+            <span v-if="answer.sum != null">{{ ui("sur {count} enregistrement(s)", { count: answer.count }) }}</span>
+            <span v-for="chip in readback" :key="chip" class="brief-chip">{{ chip }}</span>
+          </p>
+          <p class="brief-sub">{{ answer.sum != null ? ui("Ce montant est la somme des enregistrements listés ci-dessous.") : ui("Ce chiffre est le nombre d’enregistrements listés ci-dessous.") }}</p>
+          <table v-if="answer.groups?.length" class="brief-groups">
+            <tbody><tr v-for="g in answer.groups" :key="g.key"><th scope="row">{{ queryGroupLabel(ui, answer.understood, g) }}</th><td>{{ g.count }}</td><td v-if="g.sum != null">{{ money(g.sum) }}</td></tr></tbody>
+          </table>
+          <ul><li v-for="r in answer.refs" :key="r.key">
+            <button v-if="r.type === 'work_order'" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button>
+            <p v-else class="brief-ref brief-ref--plain"><strong>{{ r.label }}</strong></p>
+          </li></ul>
+          <p v-if="answer.count > answer.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: answer.refs.length, count: answer.count }) }}</p>
+        </template>
+        <template v-else-if="answer.understood">
           <p class="brief-answer__figure"><b class="bz-metric">{{ answer.count }}</b> {{ ui("intervention(s)") }} <span v-for="chip in understood" :key="chip" class="brief-chip">{{ chip }}</span></p>
           <p class="brief-sub">{{ ui("Ce chiffre est le nombre de dossiers listés ci-dessous.") }}</p>
           <ul><li v-for="r in answer.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong></button></li></ul>
           <p v-if="answer.count > answer.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: answer.refs.length, count: answer.count }) }}</p>
         </template>
-        <p v-else>{{ ui("Question non comprise. Indiquez une nature (préventif, correctif), un état (ouvert, en retard, clôturé, sans créneau), une période (ce mois, 30 derniers jours) ou le nom d’un client ou d’un site.") }}</p>
-        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="answer = null">{{ ui("Fermer") }}</button></div>
+        <p v-else-if="answer.refused">{{ queryRefusal(ui, answer.refused) }} {{ ui("Aucun chiffre n’est donné.") }}</p>
+        <template v-else>
+          <p>{{ ui("Question non comprise. Nommez ce que vous cherchez (interventions, devis, factures, pièces, contrats, équipements), un état, une période (ce mois, 30 derniers jours), un client, un site ou un équipement.") }}</p>
+          <p v-if="answer.noModel" class="brief-sub">{{ ui("Une question libre demande un modèle de texte chargé. Sans lui, les mots ci-dessus suffisent.") }}</p>
+        </template>
+        <div class="brief-actions">
+          <button v-if="answer.understood && answer.understood.via !== 'model'" class="bz-btn" :disabled="busy" @click="ask(true)">{{ ui("Ce n’est pas ma question") }}</button>
+          <button class="bz-btn bz-btn--ghost" @click="answer = null">{{ ui("Fermer") }}</button>
+        </div>
       </div>
     </article>
     <p v-if="brief?.hidden && (brief.hidden.documents || brief.hidden.proposals)" class="brief-sub brief-hidden">
@@ -534,6 +576,11 @@ async function decide(l, decision) {
 .brief-stages small { flex-basis: 100%; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .brief-answer__figure { margin: 12px 0 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .brief-answer__figure b { font-size: 28px; }
+.brief-groups { border-collapse: collapse; font-size: 14px; max-width: 520px; width: 100%; }
+.brief-groups th, .brief-groups td { padding: 4px 8px 4px 0; text-align: left; border-bottom: 1px solid var(--bz-border); font-weight: 400; overflow-wrap: anywhere; }
+.brief-groups td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.brief-ref--plain { margin: 0; cursor: default; }
+.brief-ref span { color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
 .brief-chip { padding: 2px 8px; border: 1px solid var(--bz-border); border-radius: 8px; font-size: 13px; color: var(--bz-fg-mid); }
 .brief-hidden { display: flex; gap: 8px; align-items: flex-start; }
 .brief-item { display: grid; gap: 4px; }

@@ -56,7 +56,7 @@ export const reconcileBilling = (companyId, workOrderId) => requireApi().reconci
 export const runAutomation = (companyId, now = Date.now()) => requireApi().runAutomation(companyId, now);
 export const exportWeeklyRegister = (companyId, options = {}) => requireApi().exportWeeklyRegister(companyId, options);
 export const automation = (companyId, method, input = {}) => requireApi().automation(companyId, method, input);
-export const ask = (companyId, question) => requireApi().ask(companyId, { question });
+export const ask = (companyId, question, query) => requireApi().ask(companyId, query ? { question, query } : { question });
 export const draftReport = (companyId, input) => requireApi().draftReport(companyId, input);
 export const saveReportDraft = (companyId, input) => requireApi().saveReportDraft(companyId, input);
 export const actions = (companyId, method, input) => requireApi().actions(companyId, method, input);

@@ -104,6 +104,78 @@ assert.equal(check("visites en retard chez ZETA", []).understood.client, "ZETA")
 assert.equal(noticed.ask(id, { question: "Quel temps fera-t-il demain ?", now }).understood, null);
 assert.equal(noticed.ask(id, { question: "Quel temps fera-t-il demain ?", now }).count, null);
 
+// ── Costs, parts, contracts and equipment: a described query, run by fixed code ──
+const t = Date.now();
+const quote = (key, order, status, total, at) => db.prepare("INSERT INTO gmao_quotes(id,company_id,work_order_id,quote_number,status,parts_cents,labor_cents,total_cents,accepted_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+  .run(key, id, order.id, `DV-${key}`, status, total - 1000, 1000, total, status === "accepted" ? at : null, at, t);
+quote("q1", signed, "accepted", 125050, now - 3 * DAY);
+quote("q2", twinA, "accepted", 40000, now - 2 * DAY);
+quote("q3", twinB, "sent", 99900, now - 2 * DAY);
+quote("q4", visit, "accepted", 70000, now - 400 * DAY);
+const zetaOrder = make(south, "Remplacement vanne");
+quote("q5", zetaOrder, "accepted", 30000, now - DAY);
+const part = (key, order, status, amount, supplier) => db.prepare("INSERT INTO gmao_procurements(id,company_id,work_order_id,request_type,supplier_name,description,status,requested_at,amount_cents,created_at,updated_at) VALUES(?,?,?,'part',?,?,?,?,?,?,?)")
+  .run(key, id, order.id, supplier, `Pièce ${key}`, status, now - 4 * DAY, amount, t, t);
+part("p1", signed, "ordered", 20000, "FROID SERVICE");
+part("p2", twinA, "received", 5000, "FROID SERVICE");
+part("p3", zetaOrder, "requested", 7500, "THERMO PRO");
+db.prepare("INSERT INTO gmao_assets(id,company_id,site_id,asset_code,equipment_type,operational,created_at,updated_at) VALUES('as-1',?,?,'CTA-01','Centrale de traitement d’air',0,?,?)").run(id, north.id, t, t);
+db.prepare("INSERT INTO gmao_assets(id,company_id,site_id,asset_code,equipment_type,operational,created_at,updated_at) VALUES('as-2',?,?,'GF-02','Groupe froid',1,?,?)").run(id, south.id, t, t);
+set(signed, { asset_id: "as-1" });
+set(twinA, { asset_id: "as-1" });
+db.prepare("INSERT INTO gmao_service_contracts(id,company_id,client_id,name,ends_at,created_at,updated_at) VALUES('ct-1',?,?,'Maintenance CVC',?,?,?)").run(id, acme.id, now - DAY, t, t);
+db.prepare("INSERT INTO gmao_service_contracts(id,company_id,client_id,name,ends_at,created_at,updated_at) VALUES('ct-2',?,?,'Maintenance froid',?,?,?)").run(id, zeta.id, now + 90 * DAY, t, t);
+
+// Whatever is asked, the figure is recomputed here from the records the answer cites.
+const figure = (a) => {
+  assert.equal(a.count, a.recordIds.length);
+  assert.equal(a.count, a.refs.length);
+  if (a.sum != null) assert.equal(a.sum, a.refs.reduce((n, r) => n + r.value, 0));
+  if (a.groups) {
+    assert.equal(a.groups.reduce((n, g) => n + g.count, 0), a.count);
+    if (a.sum != null) assert.equal(a.groups.reduce((n, g) => n + g.sum, 0), a.sum);
+  }
+  return a;
+};
+const keys = (a) => a.refs.map((r) => r.key).sort();
+// Word patterns alone, with no model.
+let a = figure(noticed.ask(id, { question: "Montant des devis acceptés ce mois chez ACME", now }));
+assert.deepEqual([a.understood.via, a.understood.entity, a.understood.measure, a.understood.state, a.understood.refs.client, a.sum, a.unit, keys(a)], ["words", "quotes", "sum", "accepted", "ACME", 165050, "cents", ["q1", "q2"]]);
+a = figure(noticed.ask(id, { question: "Total des devis acceptés par client", now }));
+assert.deepEqual(a.groups.map((g) => [g.label, g.count, g.sum]), [["ACME", 3, 235050], ["ZETA", 1, 30000]]);
+a = figure(noticed.ask(id, { question: "Pièces en attente", now }));
+assert.deepEqual(keys(a), ["p1", "p3"]);
+a = figure(noticed.ask(id, { question: "Historique de la CTA-01", now }));
+assert.deepEqual([a.understood.entity, a.understood.refs.equipment, a.recordIds.slice().sort()], ["work_orders", "CTA-01", [signed.id, twinA.id].sort()]);
+assert.deepEqual(keys(figure(noticed.ask(id, { question: "Contrats terminés", now }))), ["ct-1"]);
+assert.deepEqual(keys(figure(noticed.ask(id, { question: "équipements hors service", now }))), ["as-1"]);
+// A record opens on the work order it belongs to; one that has none opens nothing it does not own.
+assert.deepEqual(figure(noticed.ask(id, { question: "devis envoyés", now })).refs.map((r) => [r.type, r.id]), [["work_order", twinB.id]]);
+
+// A description from a model is validated like any other input, then run by the same code.
+a = figure(noticed.ask(id, { question: "what did we spend at Froid Service?", now, query: { entity: "parts", measure: "sum", field: "amount", state: null, where: { supplier: "froid service" }, period: null, groupBy: null } }));
+assert.deepEqual([a.understood.via, a.sum, keys(a)], ["model", 25000, ["p1", "p2"]]);
+a = figure(noticed.ask(id, { question: "x", now, query: { entity: "quotes", measure: "sum", field: "total", state: "accepted", where: { client: "acme" }, period: { field: "accepted", from: "2026-11-18", to: "2026-11-18" } } }));
+assert.deepEqual([a.sum, keys(a), a.understood.period.fromDay], [40000, ["q2"], "2026-11-18"]);
+// Whatever a model adds beside the description is ignored: the figure never comes from it.
+a = figure(noticed.ask(id, { question: "x", now, query: { entity: "quotes", measure: "sum", field: "total", sum: 999999, count: 42, answer: "999 999 €" } }));
+assert.deepEqual([a.sum, a.count], [364950, 5]);
+// Outside the schema, or naming what this company does not have: refused with the reason, no figure.
+const refused = (query) => { const r = noticed.ask(id, { question: "x", now, query }); assert.deepEqual([r.understood, r.count, r.sum, r.recordIds], [null, null, undefined, []]); return [r.refused.code, r.refused.field]; };
+assert.deepEqual(refused({ entity: "employees" }), ["unknown_entity", "entity"]);
+assert.deepEqual(refused({ entity: "quotes", measure: "sum", field: "margin" }), ["no_such_amount", "field"]);
+assert.deepEqual(refused({ entity: "quotes", measure: "average", field: "total" }), ["unknown_measure", "measure"]);
+assert.deepEqual(refused({ entity: "quotes", where: { client: "OMEGA" } }), ["unknown_name", "client"]);
+assert.deepEqual(refused({ entity: "quotes", where: { "x; DROP TABLE gmao_quotes": 1 } }), ["unknown_filter", "x; DROP TABLE gmao_quotes"]);
+assert.deepEqual(refused({ entity: "quotes", state: "paid" }), ["unknown_state", "state"]);
+assert.deepEqual(refused({ entity: "quotes", period: { field: "accepted", from: "2026-13-40", to: "2026-11-18" } }), ["unknown_period", "period"]);
+assert.deepEqual(refused({ entity: "quotes", groupBy: "supplier" }), ["unknown_grouping", "groupBy"]);
+assert.deepEqual(refused({ cannot: "weather" }), ["outside_schema", null]);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_quotes WHERE company_id=?").get(id).n, 5);
+// Another company's names and records are not reachable.
+companies.save({ ...makeCharter({ name: "other", mission: "Maintain other sites" }), id: "other-team", name: "other", status: "active", roles: { CEO: { companion: "a" } } });
+assert.deepEqual([noticed.ask("other-team", { question: "Montant des devis acceptés", now }).sum, noticed.ask("other-team", { question: "x", now, query: { entity: "quotes", where: { client: "ACME" } } }).refused.code], [0, "unknown_name"]);
+
 // ── A client may submit a request only through a link allowed to ─────────────
 const portal = createClientPortal({ log: {} });
 const call = async (url, { method = "GET", body = "", type = "application/x-www-form-urlencoded", at = now } = {}) => {

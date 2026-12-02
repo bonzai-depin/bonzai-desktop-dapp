@@ -85,7 +85,27 @@ Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans u
 
 ## Questions
 
-La zone de question du point (`ask`, `src/shared/maintenanceQuestions.js`) reconnaît une nature, un état, une période et le nom d’un client ou d’un site. La formulation **ne fait que choisir une requête fixe** : le chiffre affiché est le nombre de dossiers renvoyés, listés dessous, et l’écran rappelle ce qui a été compris. Une question non comprise est dite non comprise. Aucun modèle n’y participe.
+Une question devient la description d’une requête sur un schéma fixe
+(`src/shared/maintenanceQueries.js`) : un type d’enregistrement (interventions, devis, factures,
+pièces et commandes, contrats, équipements), un état, des filtres (client, site, équipement,
+fournisseur…), une période, un regroupement, et un compte ou la somme d’un montant enregistré.
+
+- La description vient de motifs de mots (sans modèle) ou, si ces motifs ne lisent pas la question,
+  d’un modèle de texte chargé. Le modèle reçoit le schéma, la date du jour et la question : aucun
+  enregistrement, aucun nom, aucun chiffre de l’entreprise.
+- Dans tous les cas la description est validée par du code fixe contre le schéma et contre les noms
+  de l’entreprise, puis exécutée par du code fixe. Le modèle n’écrit jamais de SQL et ne donne jamais
+  de nombre : tout champ ajouté à côté de la description est ignoré.
+- Le chiffre affiché est le compte ou la somme des enregistrements cités avec lui ; un regroupement
+  additionne aux mêmes totaux. L’écran relit ce qui a été compris à partir de la requête validée.
+- Une question hors schéma, un nom inconnu ou ambigu sont refusés avec leur raison, sans chiffre.
+  « Ce n’est pas ma question » redemande la lecture au modèle chargé.
+- Les questions simples sur les interventions (nature, état, période, client, site) restent lues par
+  `src/shared/maintenanceQuestions.js`.
+
+Limites : les montants sont affichés en euros comme dans le reste de l’écran ; les heures passées
+ne sont pas un montant enregistré et ne peuvent pas être additionnées ; la traduction par un modèle
+réel n’a pas été rejouée dans l’application, seule sa validation l’est par les tests.
 
 ## Mises en page apprises
 
