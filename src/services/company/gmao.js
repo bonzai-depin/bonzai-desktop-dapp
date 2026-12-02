@@ -55,9 +55,18 @@ export const saveBillingLine = (companyId, input) => requireApi().saveBillingLin
 export const reconcileBilling = (companyId, workOrderId) => requireApi().reconcileBilling(companyId, workOrderId);
 export const runAutomation = (companyId, now = Date.now()) => requireApi().runAutomation(companyId, now);
 export const exportWeeklyRegister = (companyId, options = {}) => requireApi().exportWeeklyRegister(companyId, options);
+export const automation = (companyId, method, input = {}) => requireApi().automation(companyId, method, input);
+export const ask = (companyId, question) => requireApi().ask(companyId, { question });
+export const draftReport = (companyId, input) => requireApi().draftReport(companyId, input);
+export const prepareFollowup = (companyId, input) => requireApi().prepareFollowup(companyId, input);
+export const briefSeen = (companyId) => requireApi().briefSeen(companyId);
+export const brief = (companyId, options = {}) => requireApi().brief(companyId, options);
 export const clientView = (companyId, clientId, options = {}) => requireApi().clientView(companyId, clientId, options);
 export const clientLinks = (companyId, clientId) => requireApi().clientLinks(companyId, clientId);
 export const createClientLink = (companyId, clientId, input) => requireApi().createClientLink(companyId, clientId, input);
+export const setClientLinkRequests = (companyId, linkId, input) => requireApi().setClientLinkRequests(companyId, linkId, input);
+export const clientRequests = (companyId, input = {}) => requireApi().clientRequests(companyId, input);
+export const decideClientRequest = (companyId, input) => requireApi().decideClientRequest(companyId, input);
 export const revokeClientLink = (companyId, linkId, input) => requireApi().revokeClientLink(companyId, linkId, input);
 export const saveClientPortal = (settings) => requireApi().saveClientPortal(settings);
 /** Writes the client view as a workbook: one sheet for the preventive planning, one for the work orders. */

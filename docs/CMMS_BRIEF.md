@@ -1,0 +1,104 @@
+# GMAO : point du jour et revue par exception
+
+Référence d’ingénierie. La page d’accueil de l’équipe maintenance n’est plus une liste à parcourir : c’est un point de situation. Les listes, le planning et les dossiers restent à un clic, comme preuves de ce que le point affirme.
+
+## Principe
+
+- Chaque ligne du point est un **compte produit par une requête fixe** (`src/main/db/repos/gmaoBrief.js`), accompagné des enregistrements comptés. Aucun modèle n’écrit ni ne calcule un chiffre ; l’écran (`CompanyMaintenanceBrief.vue`) ne fait que formuler la ligne dans la langue de l’utilisateur.
+- Une ligne s’ouvre sur ses dossiers. Une décision qui revient au propriétaire se prend sur place.
+- Le point se met à jour seul quand un import ou une revue a lieu ailleurs dans l’application.
+
+## Sections
+
+| Section | Lignes |
+| --- | --- |
+| À décider | propositions prêtes à confirmer (par groupe), classement automatique proposé, demandes soumises par un client, messages client en attente d’accord, interventions prêtes à facturer, demandes de pièces à arbitrer |
+| À surveiller | écarts aux consignes permanentes, constats (voir plus bas), préventif en retard, demandes correctives sans créneau depuis plus de deux jours, interventions du jour, préventif des 30 prochains jours |
+| Non classé | propositions que l’application n’a pas pu rattacher (avec la raison), documents illisibles |
+| Arrivé | documents reçus, documents qui attendent l’analyse de l’équipe |
+| Fait par l’équipe | interventions correctives et visites préventives classées depuis les documents, enregistrements classés automatiquement (annulables), clôtures, messages préparés |
+
+**Période.** « Arrivé » et « Fait » couvrent la période depuis le dernier passage du propriétaire sur le point (`gmao_brief_views`), bornée entre 24 heures et 30 jours ; l’en-tête dit laquelle. Quitter le point enregistre le passage (`briefSeen`).
+
+**Filtre client.** Filtré sur un client, le point ne compte que les interventions de ses sites. Les documents et propositions qui n’appartiennent à aucun client ne sont pas comptés, et l’écran le dit avec leur nombre (`hidden`).
+
+## Revue par exception
+
+`companyIntake.reviewGroups` regroupe les propositions en attente, tous imports confondus, par nature d’enregistrement, origine (lecteur ou modèle) et raison de blocage. `decideGroup` applique une seule décision à un groupe :
+
+- la décision est explicite (`confirmed`) et porte sur le nombre que le propriétaire a vu (`expected`) : un groupe qui a changé entre-temps est refusé ;
+- l’écran montre un échantillon de cinq propositions avec leur preuve, et n’active la confirmation qu’une fois l’échantillon déclaré vérifié ;
+- les lignes bloquées ne se confirment jamais en groupe : elles se corrigent une par une, ou s’écartent ensemble ;
+- chaque décision de groupe est tracée dans le journal d’audit (`intake.group`).
+
+## Classement automatique, sur autorisation, annulable
+
+La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui attend une revue n’est appliqué avant la décision du propriétaire.
+
+- Chaque décision est enregistrée sur la proposition (`decision` : confirmée telle quelle, corrigée, écartée, automatique, annulée).
+- Pour les fiches **clients, sites et équipements uniquement**, après 20 confirmations de suite sans correction ni rejet, le point propose le classement automatique de cette catégorie. Le propriétaire se nomme et confirme (`setAutonomy`, table `gmao_autonomy`, journal `intake.autonomy`). Les interventions, messages, achats et factures ne sont jamais concernés.
+- Activé, une proposition de cette catégorie est appliquée sans revue si elle n’est ni bloquée, ni issue d’un import historique, ni sous le seuil de confiance. Elle apparaît dans « Fait par l’équipe ».
+- `undoAction` annule un classement automatique : les enregistrements qu’il a créés sont supprimés, la proposition revient en revue, et **le classement automatique de la catégorie est désactivé**. C’est tout ou rien : si un enregistrement est déjà utilisé, l’annulation est refusée et il se corrige là où il se trouve.
+
+## Consignes permanentes
+
+`Maintenance > Réglages > Consignes permanentes`. Une consigne est un code et un nombre entier (`src/shared/maintenancePolicies.js`) : prise en compte sous N heures, créneau sous N jours, préventif dans le mois de l’échéance ; pour tous les clients ou pour un seul.
+
+- Le propriétaire peut l’écrire en une phrase (français ou anglais). `parsePolicy` la lit par motifs fixes et **ne devine pas** : non reconnue, la règle se choisit dans la liste.
+- La règle est relue à l’écran sous la forme de sa propre phrase, construite à partir du code et du nombre ; elle n’est enregistrée qu’après confirmation nommée (`gmao.policy` au journal).
+- Une consigne **signale** les interventions qui s’en écartent (`policy_breach`, avec les dossiers). Elle n’envoie rien et ne modifie aucun dossier. Aucun modèle ne l’interprète.
+
+## Tri du courrier
+
+`Réglages > Tri du courrier`, table `company_mail_routes`, `src/shared/mailRouting.js`. Les règles sont essayées dans l’ordre et la première qui correspond décide : expéditeur, domaine, destinataire, objet contenant, dossier. Comparaison de texte exacte sur l’enveloppe, jamais sur le contenu. Issue : importer (type de document, travail en cours ou historique) ou ne pas importer.
+
+- « Ne pas importer » exige une confirmation : le message n’est ni stocké ni lu, seul le nombre de messages écartés est inscrit au journal.
+- Sans règle, tout message est importé comme avant. Le relevé de la boîte reste en lecture seule.
+
+## Constats
+
+`src/main/db/repos/gmaoNotices.js` compare les enregistrements entre eux, par requêtes fixes, et nomme les dossiers concernés :
+
+| Constat | Ce qui est comparé |
+| --- | --- |
+| Dossier ouvert alors que le bon signé est classé | signature présente d’une personne autre que le technicien, sur un dossier non clôturé |
+| Constat sans suite | équipement laissé dégradé ou hors service sur un dossier clôturé, sans intervention de suite |
+| Demandes probablement en double | même numéro de demande client, ou même site, même nature et même intitulé, sur des dossiers ouverts |
+| Contrat échu ou à échéance sous 60 jours | date de fin du contrat |
+| Client sans coordonnées, site sans client | fiches incomplètes avec du travail ouvert |
+
+« Préparer la suite » crée une intervention corrective en attente (`backlog`, aucune horloge contractuelle), une seule fois par constat ; le client n’est pas informé.
+
+## Brouillon de compte-rendu
+
+Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé ; le texte se copie et s’émet par le circuit habituel des documents.
+
+## Questions
+
+La zone de question du point (`ask`, `src/shared/maintenanceQuestions.js`) reconnaît une nature, un état, une période et le nom d’un client ou d’un site. La formulation **ne fait que choisir une requête fixe** : le chiffre affiché est le nombre de dossiers renvoyés, listés dessous, et l’écran rappelle ce qui a été compris. Une question non comprise est dite non comprise. Aucun modèle n’y participe.
+
+## Mises en page apprises
+
+Un onglet de registre que rien ne reconnaît est présenté dans l’import : le propriétaire indique le rôle de l’onglet et la colonne de chaque information (au moins le lieu, et la demande, le travail ou l’état). La mise en page est retenue par sa ligne d’en-têtes (`gmao_sheet_layouts`) ; le fichier est relu aussitôt, et les classeurs suivants du même modèle sont lus sans question. `Réglages > Mises en page apprises` permet de l’oublier.
+
+## Point du client
+
+La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son propre point : en attente de sa part, en retard, prévu sous 30 jours, en cours, terminé depuis 30 jours, avec le détail correctif / préventif. `clientBrief` le calcule **à partir de la vue à liste fermée et de rien d’autre** : aucune phrase lue par un client ne peut donc porter un prix, un nom d’intervenant, une note interne ou le travail d’un autre client. Règles fixes, aucun modèle, aucun calcul par requête distante au-delà de la vue elle-même. Sur un lien où le responsable l’a ouvert, le client peut aussi soumettre une demande, qui attend la décision du propriétaire.
+
+## Limites actuelles
+
+- Le classement automatique ne couvre que les fiches clients, sites et équipements.
+- Les consignes sont trois règles fixes ; elles signalent, elles n’agissent pas.
+- Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
+- Le brouillon de compte-rendu est un texte à copier ; il n’est pas déposé de lui-même parmi les documents du dossier.
+- L’ordre des règles de courrier se change en les montant une à une.
+- La page du client existe en français et en anglais seulement.
+
+## Implémentation et tests
+
+- Migration `0032_gmao_ai_native.sql`.
+- `src/main/db/repos/gmaoBrief.js` (`brief`, `markSeen`), `gmaoAutomation.js` (consignes, règles de courrier, mises en page), `gmaoNotices.js` (constats, suite, brouillon, questions), `companyIntake.js` (`reviewGroups`, `decideGroup`, `autonomy`, `setAutonomy`, `undoAction`). Ces écritures appartiennent au propriétaire : aucune n’est une action d’agent (`src/shared/companyOperations.js`).
+- Écrans : `CompanyMaintenanceBrief.vue`, `CompanyMaintenanceAutomation.vue`, `CompanyRegisterLayout.vue`.
+- `test/fixtures/company/maintenance-brief.js` : les chiffres viennent des enregistrements et les portent ; un client ne voit que son travail, y compris dans le texte généré ; rien n’est écrit avant la décision ; une décision de groupe exige la confirmation et le compte affiché.
+- `test/fixtures/company/maintenance-automation.js` : rien n’est classé seul avant l’autorisation ; un classement automatique s’annule et l’annulation retire l’autorisation ; une consigne signale exactement ce que dit sa phrase ; une règle de courrier écarte ou oriente selon l’enveloppe ; une mise en page apprise relit le classeur suivant.
+- `test/fixtures/company/maintenance-notices.js` : les constats nomment leurs dossiers ; le brouillon cite les enregistrements ; les réponses citent les dossiers comptés ; une demande client attend le propriétaire.

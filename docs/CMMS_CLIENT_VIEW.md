@@ -16,6 +16,8 @@ Référence d’ingénierie. Le client d’une entreprise de maintenance suit se
 
 L’état est celui du tableau de l’équipe (`interventionProgress`), avec les mêmes couleurs et un libellé destiné au client (`CLIENT_STATES`). Le planning est la liste des interventions préventives datées et non annulées, de la plus proche à la plus lointaine. Une intervention corrective peut ne pas avoir de date.
 
+La page s’ouvre sur le point du client (en attente de sa part, en retard, prévu, en cours, terminé), calculé à partir de cette même vue : voir [point du jour](CMMS_BRIEF.md#point-du-client).
+
 ## Aperçu et export dans l’application
 
 `Maintenance > Clients > Vue client` affiche la page telle que le client la verrait (`clientPortalHtml` : une page autonome, sans script ni ressource externe, affichée dans un cadre isolé) et propose trois fichiers :
@@ -51,7 +53,7 @@ Le client consulte sa vue depuis l’extérieur par un lien. Rien n’est héber
 - `…/c/<secret>/` où le secret fait 256 bits aléatoires. Seule son empreinte SHA-256 est conservée (`gmao_client_links.token_hash`) : le lien est affiché une fois, à la création, et ne peut pas être relu. Perdu, il se remplace : révoquer, puis créer.
 - Chaque lien appartient à un client. Le serveur reconstruit la vue à chaque demande avec `clientView`, donc avec la même liste fermée de champs que l’aperçu : un lien ne peut rien montrer d’un autre client.
 - Révocation immédiate, lien par lien. Un lien inconnu, expiré ou révoqué reçoit la même réponse `404`.
-- Lecture seule : `GET` et `HEAD` uniquement. Quatre adresses existent par lien : la page, `planning.csv`, `interventions.csv`, `suivi.xlsx`.
+- Lecture seule par défaut : `GET` et `HEAD` uniquement. Quatre adresses existent par lien : la page, `planning.csv`, `interventions.csv`, `suivi.xlsx`. La seule écriture possible est la demande décrite ci-dessous, et seulement sur un lien où le responsable l’a ouverte.
 - La page ne charge aucun script ni ressource externe ; les réponses portent `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, une politique de contenu `default-src 'none'` et `X-Robots-Tag: noindex`.
 - Après 30 adresses refusées en une minute, le serveur répond `429` pendant une minute.
 - Chaque consultation est comptée sur le lien (nombre, dernière date). Le journal d’audit reçoit l’ouverture, la révocation, la première consultation de chaque jour et chaque fichier téléchargé.
@@ -87,6 +89,16 @@ Règles à respecter quel que soit l’outil :
 - Désactiver la journalisation des adresses complètes sur le mandataire, ou en restreindre l’accès : l’adresse contient le secret.
 - Le fournisseur du tunnel voit passer les pages servies. Choisir un outil et un compte que l’entreprise maîtrise.
 
+### Demande soumise par le client (facultatif, lien par lien)
+
+Fermé par défaut. Dans la liste des liens, « Autoriser les demandes » exige le nom du responsable et une confirmation ; l’ouverture et le retrait sont inscrits au journal.
+
+- Sur un lien ouvert, la page affiche un formulaire (objet, précisions). Il est envoyé par `POST …/request` en `application/x-www-form-urlencoded`, 8 192 octets au plus ; la politique de contenu n’autorise `form-action 'self'` que sur ces liens.
+- Une demande **n’est pas une intervention**. Elle est rangée dans `gmao_client_requests` et attend dans le point du jour, marquée « texte saisi par le client, non vérifié ». Le responsable l’accepte (il choisit le site, parmi ceux de ce client, et l’intervention corrective est créée) ou la rejette ; il se nomme dans les deux cas.
+- Aucun modèle ne lit la demande et rien n’est envoyé au client en retour : la page confirme seulement la réception.
+- Limites : 5 demandes par heure et 20 demandes en attente par lien ; au-delà, la demande est refusée sans rien révéler.
+- Le formulaire existe en français et en anglais, comme le reste de la page.
+
 ### Ce qui quitte l’appareil
 
 Uniquement les réponses demandées avec un lien valide : la vue d’un client et ses trois fichiers. Aucune copie n’est déposée ailleurs, et la révocation coupe l’accès sans rien avoir à effacer chez un tiers.
@@ -99,6 +111,7 @@ Uniquement les réponses demandées avec un lien valide : la vue d’un client e
 - `src/main/db/migrations/0031_gmao_client_links.sql`, `src/main/db/repos/gmaoClientLinks.js` : liens, empreintes, expiration, révocation, journal.
 - `src/main/gmao/clientPortalServer.js` : écoute locale, démarrée et arrêtée selon les liens utilisables.
 - `src/components/company/CompanyGmao.vue` : bouton et dialogue « Vue client ».
+- Demandes : `gmao_client_links.can_request`, `gmao_client_requests` (migration `0032_gmao_ai_native.sql`) ; `setLinkRequests`, `submitRequest`, `decideRequest` ; `test/fixtures/company/maintenance-notices.js` vérifie qu’une demande ne crée rien avant la décision et qu’un site d’un autre client est refusé.
 
 ```sh
 node --test --test-name-pattern="a client" test/maintenance-register.test.mjs

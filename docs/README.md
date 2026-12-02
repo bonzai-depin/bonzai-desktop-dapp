@@ -17,7 +17,8 @@ This directory contains concise references for implemented BonzAI systems. Publi
 | [Chorus Pro invoicing and public tenders](PUBLIC_MARKETS.md) | What Chorus Pro and BOAMP allow, credentials, invoice status, tender search, response approval and deposit receipts |
 | [CMMS casework and archive acceptance](CMMS_CASEWORK.md) | Historical imports, field evidence, equipment outcomes, parts, refrigerants and versioned contract pricing |
 | [CMMS register and report import](CMMS_REGISTER_IMPORT.md) | Tracking registers, intervention slips and client asset registers read locally from `.xls`/`.xlsx`, with the outcome of every row |
-| [CMMS client view and export](CMMS_CLIENT_VIEW.md) | What a client may see of its preventive planning and work orders, the CSV/XLSX export for a third-party CMMS, and remote access through revocable links served on loopback behind the owner's tunnel |
+| [CMMS brief and review by exception](CMMS_BRIEF.md) | The maintenance landing view as a brief counted from records, proposals decided by group, opt-in automatic filing with undo, standing instructions, mail routes, findings, report drafts, questions answered with cited records, learned register layouts, and the per-client brief |
+| [CMMS client view and export](CMMS_CLIENT_VIEW.md) | What a client may see of its preventive planning and work orders, the CSV/XLSX export for a third-party CMMS, and remote access through revocable links served on loopback behind the owner's tunnel, and the optional per-link client request that waits for the owner |
 | [Maintenance, billing and sales handoffs](TEAM_DOSSIERS.md) | Work orders shared for a quote or an invoice, what the receiving team sees, and outcomes returned to the work order |
 | [Workflow acceptance](WORKFLOW_ACCEPTANCE.md) | User acceptance cases, outcome evidence, failure recovery and release sign-off |
 | [BonzAI Company](BONZAI_BACK_OFFICE.md) | Company rooms, work records, artifacts, connectors, and local persistence |

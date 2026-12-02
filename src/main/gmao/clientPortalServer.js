@@ -17,7 +17,7 @@ const HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
 const FILES = { "planning.csv": "planningCsv", "interventions.csv": "workOrdersCsv", "suivi.xlsx": "workbook" };
-const MAX_MISSES = 30, WINDOW = 60000;
+const MAX_MISSES = 30, WINDOW = 60000, MAX_BODY = 8192;
 
 async function workbookBytes(file) {
   const XLSX = await import("xlsx"), book = XLSX.utils.book_new();
@@ -37,9 +37,10 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   /** Answers one request. Returns the status, for tests. */
   async function handle(req, res, now = Date.now()) {
     try {
-      if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
       misses = misses.filter((t) => now - t < WINDOW);
       if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
+      if (req.method === "POST") return await submit(req, res, now);
+      if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
       const match = /^\/c\/([A-Za-z0-9_-]{43})(?:\/([a-z.]*))?$/.exec(String(req.url || "").split("?")[0]),
         link = match ? links.resolve(match[1], now) : null;
       if (!link || (match[2] && !FILES[match[2]])) { misses.push(now); return refuse(res), 404; }
@@ -48,9 +49,10 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       const locale = /^\s*en\b/i.test(String(req.headers?.["accept-language"] || "")) ? "en" : "fr",
         out = exportClientView(link.companyId, link.clientId, { locale });
       if (!match[2]) {
-        const body = clientPortalHtml(out.view, locale, { downloads: true });
+        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: /[?&]sent=1(&|$)/.test(String(req.url || "")) });
         if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
-        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body), 200;
+        // Only a link allowed to submit may post, and only back to itself.
+        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body, link.canRequest ? { "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'") } : {}), 200;
       }
       const file = out.files[FILES[match[2]]],
         body = file.sheets ? await workbookBytes(file) : Buffer.from(file.csv, "utf8"),
@@ -62,6 +64,27 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       if (!res.headersSent) refuse(res);
       return 404;
     }
+  }
+  /**
+   * A request typed by a client on a link the owner allowed to submit. Untrusted input: a small
+   * form body, nothing else; it is stored for the owner and changes nothing by itself. Every
+   * refusal looks the same from outside.
+   */
+  async function submit(req, res, now) {
+    const match = /^\/c\/([A-Za-z0-9_-]{43})\/request$/.exec(String(req.url || "").split("?")[0]),
+      link = match ? links.resolve(match[1], now) : null;
+    if (!link || !link.canRequest || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
+    let size = 0; const parts = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY) { misses.push(now); return refuse(res), 404; }
+      parts.push(Buffer.from(chunk));
+    }
+    const form = new URLSearchParams(Buffer.concat(parts).toString("utf8"));
+    const saved = links.submitRequest(link, { subject: form.get("subject"), details: form.get("details"), site: form.get("site") }, now);
+    if (!saved) { misses.push(now); return refuse(res), 404; }
+    onAccess(link);
+    return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?sent=1` }), 303;
   }
   const stop = () => new Promise((done) => {
     if (!server) return done();

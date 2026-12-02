@@ -370,3 +370,9 @@ test("a new installation and a new maintenance team hold no built-in data", () =
   runFixture("test/fixtures/company/first-run.js", /First run passed/));
 test("a workbook is read at import, tab by tab, and an import can be deleted", () =>
   runFixture("test/fixtures/company/import-control.js", /Import control passed/));
+test("the brief counts from records, clients see only their own, proposals are decided by group", () =>
+  runFixture("test/fixtures/company/maintenance-brief.js", /Maintenance brief passed/));
+test("policies fire as they read, mail follows the owner's routes, a layout is mapped once", () =>
+  runFixture("test/fixtures/company/maintenance-automation.js", /Maintenance automation passed/));
+test("notices name their records, drafts quote the records, answers cite them, client requests wait for the owner", () =>
+  runFixture("test/fixtures/company/maintenance-notices.js", /Maintenance notices passed/));

@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as intake from "../../../src/main/db/repos/companyIntake.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import { brief, markSeen } from "../../../src/main/db/repos/gmaoBrief.js";
+import { exportClientView } from "../../../src/main/db/repos/gmaoClientPortal.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "brief";
+companies.save({ ...makeCharter({ name: id, mission: "Maintain client sites" }), id, name: id, status: "active", roles: { CEO: { companion: "a" } } });
+const DAY = 86400000, now = Date.now();
+const count = (table) => db.prepare(`SELECT count(*) n FROM ${table} WHERE company_id=?`).get(id).n;
+const codes = (b, section) => Object.fromEntries(b.sections[section].map((l) => [l.code, l.count]));
+
+// A team that has nothing yet has nothing to be told.
+assert.equal(brief(id).empty, true);
+
+// ── Two clients; each only ever sees its own work ────────────────────────────
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const zeta = ops.saveClient(id, { name: "ZETA", email: "contact@zeta.example" });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
+const south = gmao.saveSite(id, { name: "SITE SUD", trigram: "SUD", clientId: zeta.id });
+const late = gmao.createWorkOrder(id, { siteId: north.id, title: "Visite trimestrielle", type: "preventive", preventiveDueAt: now - 10 * DAY });
+const soon = gmao.createWorkOrder(id, { siteId: north.id, title: "Visite annuelle", type: "preventive", preventiveDueAt: now + 5 * DAY });
+const leak = gmao.createWorkOrder(id, { siteId: north.id, title: "Fuite groupe froid", clientOiNumber: "OI_000100001", assigneeHuman: "TECHNICIEN-SECRET", description: "NOTE-INTERNE-SECRETE" });
+gmao.createWorkOrder(id, { siteId: south.id, title: "PANNE-AUTRE-CLIENT", clientOiNumber: "OI_000200002" });
+// The corrective request has been waiting for a slot for three days.
+db.prepare("UPDATE gmao_work_orders SET reported_at=?, received_at=? WHERE id=?").run(now - 3 * DAY, now - 3 * DAY, leak.id);
+
+const all = brief(id, { now });
+assert.deepEqual(codes(all, "watch"), { preventive_overdue: 1, corrective_unplanned: 1, preventive_next_30_days: 1 });
+// Every figure can be opened: the line carries the records it counted.
+assert.deepEqual(all.sections.watch[0].refs.map((r) => r.id), [late.id]);
+assert.equal(all.sections.watch.find((l) => l.code === "preventive_next_30_days").refs[0].id, soon.id);
+// Filtered on a client, the brief counts that client's work only: the other client sees nothing of it.
+assert.deepEqual(codes(brief(id, { now, clientId: acme.id }), "watch"), { preventive_overdue: 1, corrective_unplanned: 1, preventive_next_30_days: 1 });
+assert.deepEqual(codes(brief(id, { now, clientId: zeta.id }), "watch"), {});
+assert.throws(() => brief("other-team", { clientId: acme.id }));
+
+// The client's own page: its brief is made of its allow-listed work and nothing else.
+const page = exportClientView(id, acme.id);
+assert.deepEqual(Object.fromEntries(page.brief.lines.map((l) => [l.code, l.count])), { waiting: 0, overdue: 1, planned: 1, ongoing: 0, done: 0 });
+assert.deepEqual([page.brief.open.total, page.brief.open.preventive, page.brief.open.corrective], [3, 2, 1]);
+assert.match(page.brief.sentence, /3 intervention\(s\) en cours : 1 corrective\(s\), 2 préventive\(s\) ; 1 en retard ; 1 prévue/);
+assert.match(page.html, /Visite trimestrielle/);
+const everything = JSON.stringify(page);
+for (const secret of ["TECHNICIEN-SECRET", "NOTE-INTERNE-SECRETE", "PANNE-AUTRE-CLIENT", "ZETA", "SITE SUD", "OI_000200002", "contact@acme.example"])
+  assert.ok(!everything.includes(secret), `the client page must not carry ${secret}`);
+
+// ── Proposals are decided by exception, never before the owner says so ───────
+function propose(text, actions) {
+  const body = text + "\n" + actions.map((a) => JSON.stringify(a.data)).join("\n");
+  const s = intake.ingest(id, { name: text, chunks: [body] }), job = intake.claim(id);
+  return intake.finish(id, { id: s.id, lease: job.lease, actions: actions.map((a) => ({ confidence: 0.6, ...a, evidence: body })) });
+}
+const clients = count("gmao_clients");
+propose("Liste de clients", ["ALPHA", "BRAVO", "CHARLIE"].map((name) => ({ type: "client", data: { name, email: `info@${name.toLowerCase()}.example`, address: "1 rue Exemple" } })));
+propose("Autre client", [{ type: "client", data: { name: "DELTA", email: "info@delta.example", address: "2 rue Exemple" } }]);
+// Uncertain proposals wait: nothing was written.
+assert.equal(count("gmao_clients"), clients);
+const groups = intake.reviewGroups(id);
+assert.deepEqual(groups.map((g) => [g.type, g.count, g.held, g.sources.length]), [["client", 4, false, 2]]);
+assert.ok(groups[0].samples.length === 4 && groups[0].samples[0].evidence.includes("ALPHA"));
+const told = brief(id, { now: Date.now() });
+assert.deepEqual(codes(told, "decide"), { proposals_ready: 4 });
+assert.equal(codes(told, "arrived").documents_received, 2);
+assert.deepEqual(told.sections.decide[0].group.expected, 4);
+// One decision for the group — explicit, and only for what the owner was shown.
+const key = groups[0].key;
+assert.throws(() => intake.decideGroup(id, { key, decision: "apply", expected: 4 }), /Confirm/);
+assert.throws(() => intake.decideGroup(id, { key, decision: "apply", confirmed: true, expected: 3 }), /changed since/);
+assert.equal(count("gmao_clients"), clients);
+const decided = intake.decideGroup(id, { key, decision: "apply", confirmed: true, expected: 4 });
+assert.deepEqual([decided.applied, decided.left, decided.groups.length], [4, 0, 0]);
+assert.equal(count("gmao_clients"), clients + 4);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='intake.group'").get(id).n, 1);
+assert.equal(codes(brief(id, { now: Date.now() }), "decide").proposals_ready, undefined);
+assert.throws(() => intake.decideGroup(id, { key, decision: "apply", confirmed: true, expected: 4 }), /Nothing is waiting/);
+
+// What cannot be placed is listed apart with its reason, and is never confirmed in bulk.
+propose("Homonyme", [{ type: "client", confidence: 0.99, data: { name: "ECHO" } }]);
+const held = intake.reviewGroups(id);
+assert.deepEqual(held.map((g) => [g.held, g.count]), [[true, 1]]);
+assert.equal(brief(id, { now: Date.now() }).sections.unplaced[0].code, "proposals_held");
+assert.throws(() => intake.decideGroup(id, { key: held[0].key, decision: "apply", confirmed: true, expected: 1 }), /one by one/);
+assert.equal(intake.decideGroup(id, { key: held[0].key, decision: "dismiss", confirmed: true, expected: 1 }).dismissed, 1);
+
+// ── Automatic filing is earned, chosen by the owner, and can be undone ───────
+const kindOf = (kind) => intake.autonomy(id).find((k) => k.kind === kind);
+// The dismissal above broke the streak: nothing is offered, and it cannot be forced.
+assert.deepEqual([kindOf("client").streak, kindOf("client").offered, kindOf("client").enabled], [0, false, false]);
+assert.throws(() => intake.setAutonomy(id, { kind: "client", enabled: true, confirmed: true, approvedBy: "Owner" }), /20 confirmations/);
+// Work orders, invoices and anything sent out never qualify.
+assert.throws(() => intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
+const twenty = Array.from({ length: 20 }, (_, i) => ({ type: "client", data: { name: `CLIENT ${i + 1}`, email: `c${i + 1}@clients.example`, address: `${i + 1} rue Exemple` } }));
+propose("Vingt clients", twenty);
+const batch = intake.reviewGroups(id)[0];
+intake.decideGroup(id, { key: batch.key, decision: "apply", confirmed: true, expected: 20 });
+assert.deepEqual([kindOf("client").streak, kindOf("client").offered], [20, true]);
+assert.equal(brief(id, { now: Date.now() }).sections.decide.find((l) => l.code === "autonomy_offered").autonomy.kind, "client");
+// Offered is not enabled: the next uncertain proposal still waits.
+let waiting = propose("Encore un", [{ type: "client", data: { name: "FOXTROT", email: "info@foxtrot.example", address: "3 rue Exemple" } }]);
+assert.equal(waiting.actions[0].status, "review");
+intake.decideGroup(id, { key: intake.reviewGroups(id)[0].key, decision: "apply", confirmed: true, expected: 1 });
+assert.throws(() => intake.setAutonomy(id, { kind: "client", enabled: true }), /Name who approves/);
+intake.setAutonomy(id, { kind: "client", enabled: true, confirmed: true, approvedBy: "Owner" });
+assert.equal(kindOf("client").enabled, true);
+// From now on that kind is filed at once; a row that cannot be placed still waits.
+const golf = propose("Client suivant", [{ type: "client", data: { name: "GOLF", email: "info@golf.example", address: "4 rue Exemple" } }]);
+assert.deepEqual([golf.actions[0].status, golf.actions[0].decision], ["applied", "auto"]);
+assert.equal(propose("Sans coordonnées", [{ type: "client", confidence: 0.99, data: { name: "HOTEL" } }]).actions[0].status, "review");
+intake.decideGroup(id, { key: intake.reviewGroups(id)[0].key, decision: "dismiss", confirmed: true, expected: 1 });
+// A site of an autonomous kind is not concerned: only the kind that was turned on.
+const filedLine = brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "auto_filed");
+assert.deepEqual([filedLine.count, filedLine.refs[0].label], [1, "GOLF"]);
+const golfId = golf.actions[0].result[0].id;
+// Once the record is in use, it is corrected where it lives, not undone.
+const used = gmao.saveSite(id, { name: "SITE GOLF", trigram: "GLF", clientId: golfId });
+assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true }), /already in use/);
+assert.ok(db.prepare("SELECT 1 FROM gmao_clients WHERE id=?").get(golfId));
+db.prepare("DELETE FROM gmao_sites WHERE id=?").run(used.id);
+assert.throws(() => intake.undoAction(id, { actionId: golf.actions[0].id }), /Confirm/);
+const undone = intake.undoAction(id, { actionId: golf.actions[0].id, confirmed: true });
+assert.equal(db.prepare("SELECT 1 FROM gmao_clients WHERE id=?").get(golfId), undefined);
+// The proposal is back with the owner, and automatic filing is off for that kind until earned again.
+assert.equal(intake.readSource(id, { id: golf.id }).actions[0].status, "review");
+assert.deepEqual([undone.autonomy.find((k) => k.kind === "client").enabled, kindOf("client").streak], [false, 0]);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action IN ('intake.autonomy','intake.undo')").get(id).n, 2);
+// A confirmed record is not an automatic filing: it cannot be undone from here.
+assert.throws(() => intake.undoAction(id, { actionId: waiting.actions[0].id, confirmed: true }), /Only an automatic filing/);
+
+// ── "Since you last looked", and nothing hidden silently ─────────────────────
+const t0 = Date.now();
+// Never looked, or looked a moment ago: the window is the last 24 hours.
+assert.equal(brief(id, { now: t0 }).since, t0 - DAY);
+markSeen(id, t0 - 3 * DAY);
+// Back after a long weekend: the brief reaches to the last look, not only to yesterday.
+assert.equal(brief(id, { now: t0 }).since, t0 - 3 * DAY);
+markSeen(id, t0 - 90 * DAY);
+assert.equal(brief(id, { now: t0 }).since, t0 - 30 * DAY);
+const filtered = brief(id, { now: t0, clientId: acme.id });
+assert.equal(filtered.sections.arrived.length, 0);
+assert.ok(filtered.hidden.documents > 0 && filtered.hidden.proposals > 0, JSON.stringify(filtered.hidden));
+assert.equal(brief(id, { now: t0 }).hidden, null);
+console.log("Maintenance brief passed");

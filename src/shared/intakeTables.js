@@ -1,5 +1,5 @@
 /** Conservative header mapping for recurring imports. Unknown layouts use the model. */
-import { maintenanceWorkbookActions, workbookLayout, roleOfLayout, SHEET_ROLES } from "./maintenanceRegister.js";
+import { maintenanceWorkbookActions, workbookLayout, roleOfLayout, SHEET_ROLES, applyLearnedLayout } from "./maintenanceRegister.js";
 const key = (value) =>
   String(value ?? "")
     .normalize("NFD")
@@ -164,6 +164,28 @@ export function sheetSummary(chunks = []) {
     sheets.set(table.table, seen);
   }
   return [...sheets.values()];
+}
+/** Applies the layouts the owner mapped before: a sheet with known headers is read like a known register. */
+export function applyLayouts(chunks = [], layouts = []) {
+  if (!layouts.length) return chunks;
+  return chunks.map((chunk) => {
+    const table = parse(chunk), next = table && applyLearnedLayout(table, layouts);
+    if (!next || next === table) return chunk;
+    const text = JSON.stringify(next);
+    return text.length > 18000 ? chunk : text;
+  });
+}
+/** Header rows of the tabs nothing recognised: what the owner may map once. */
+export function unmappedSheets(chunks = []) {
+  const seen = new Map();
+  for (const chunk of chunks) {
+    const table = parse(chunk);
+    if (!table || table.layout || !Array.isArray(table.headers) || table.role || workbookLayout(table) || seen.has(table.table)) continue;
+    const named = table.headers.map((h, i) => [h, i]).filter(([h]) => String(h ?? "").trim()), rows = (table.rows || []).slice(0, 3).map((r) => r.cells);
+    // `samples` lines up with `headers`: the first filled cell under each named column.
+    seen.set(table.table, { name: table.table, headers: named.map(([h]) => h), samples: named.map(([, i]) => String(rows.map((cells) => String(cells?.[i] ?? "").trim()).find(Boolean) || "").slice(0, 120)), rows });
+  }
+  return [...seen.values()];
 }
 /** Writes the owner's meaning of each tab into its chunks, so every later reading agrees. */
 export function stampSheetRoles(chunks = [], roles = {}) {

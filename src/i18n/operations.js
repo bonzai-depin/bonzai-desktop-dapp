@@ -1,5 +1,6 @@
 import copy from "./operations-copy.json" with { type: "json" };
 import generated from "./generated-ui.json" with { type: "json" };
+import locales from "./operations-locales.json" with { type: "json" };
 import { reviewedCatalogOverrides } from "./reviewed-catalog.js";
 // Electron prefixes rejected IPC calls with implementation details. Localize
 // known validation copy while leaving unrecognized provider evidence intact.
@@ -16,7 +17,8 @@ export function operationText(source, locale = "en", params = {}) {
       ? (copy.fr[key] ?? reviewedCatalogOverrides.fr?.[en] ?? generated.fr?.[en] ?? source)
       : locale === "en"
         ? (en ?? source)
-        : reviewedCatalogOverrides[locale]?.[en] ||
+        : locales[locale]?.[key] ||
+          reviewedCatalogOverrides[locale]?.[en] ||
           generated[locale]?.[en] ||
           en ||
           source;

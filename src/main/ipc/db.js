@@ -1,3 +1,6 @@
+import * as gmaoNotices from "../db/repos/gmaoNotices.js";
+import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
+import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
@@ -540,6 +543,18 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:runAutomation", gmaoMutation(gmaoRepo.runAutomation));
   ipcMain.handle("db:gmao:exportWeeklyRegister", (_e, companyId, options) => gmaoRepo.exportWeeklyRegister(companyId, options));
   ipcMain.handle("db:gmao:exportInventory", (_e, companyId) => gmaoRepo.exportInventory(companyId));
+  // Owner-only settings of the maintenance team: standing policies, mail routes, learned layouts.
+  const AUTOMATION = ["policies", "savePolicy", "removePolicy", "findings", "mailRoutes", "saveMailRoute", "removeMailRoute", "noteIgnoredMail", "layouts", "saveLayout", "removeLayout"];
+  ipcMain.handle("db:gmao:automation", (_e, companyId, method, input) => {
+    if (!AUTOMATION.includes(method)) throw new Error("Unknown maintenance setting.");
+    try { return gmaoAutomation[method](companyId, input || {}); }
+    finally { if (!["policies", "findings", "mailRoutes", "layouts"].includes(method)) broadcast("db:gmao:changed", { companyId }); }
+  });
+  ipcMain.handle("db:gmao:ask", (_e, companyId, input) => gmaoNotices.ask(companyId, { question: input?.question }));
+  ipcMain.handle("db:gmao:draftReport", (_e, companyId, input) => gmaoNotices.draftReport(companyId, input || {}));
+  ipcMain.handle("db:gmao:prepareFollowup", (_e, companyId, input) => { try { return gmaoNotices.prepareFollowup(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
+  ipcMain.handle("db:gmao:briefSeen", (_e, companyId) => gmaoBrief.markSeen(companyId));
+  ipcMain.handle("db:gmao:brief", (_e, companyId, options) => gmaoBrief.brief(companyId, { clientId: options?.clientId || null }));
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
   // Remote client access: a loopback listener that only runs while a link is usable.
   const clientPortal = createClientPortal({ onAccess: (link) => { broadcast("db:audit:changed", { companyId: link.companyId }); } });
@@ -551,6 +566,9 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   };
   ipcMain.handle("db:gmao:clientLinks", (_e, companyId, clientId) => ({ links: gmaoClientLinks.listLinks(companyId, clientId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createClientLink", portalChange((companyId, clientId, input) => gmaoClientLinks.createLink(companyId, clientId, input)));
+  ipcMain.handle("db:gmao:setClientLinkRequests", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.setLinkRequests(companyId, linkId, input) })));
+  ipcMain.handle("db:gmao:clientRequests", (_e, companyId, input) => gmaoClientLinks.clientRequests(companyId, input || {}));
+  ipcMain.handle("db:gmao:decideClientRequest", (_e, companyId, input) => { try { return gmaoClientLinks.decideRequest(companyId, input || {}, gmaoRepo.createWorkOrder); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:revokeClientLink", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.revokeLink(companyId, linkId, input) })));
   ipcMain.handle("db:gmao:saveClientPortal", async (_e, settings) => { gmaoClientLinks.savePortalSettings(settings); return clientPortal.sync(); });
 

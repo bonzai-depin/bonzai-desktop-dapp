@@ -228,6 +228,22 @@ export const SHEET_ROLES = Object.freeze({
 });
 const ROLE_OF_LAYOUT = Object.fromEntries(Object.entries(SHEET_ROLES).filter(([, layout]) => layout).map(([role, layout]) => [layout, role]));
 export const roleOfLayout = (layout) => ROLE_OF_LAYOUT[layout] || null;
+/** The facts a register column can carry, for a layout the owner maps by hand. */
+export const REGISTER_FIELDS = Object.freeze(Object.keys(REGISTER_COLUMNS));
+/** Identifies a sheet layout by its headers, whatever their case, accents, spacing or order of rows. */
+export const headerSignature = (headers = []) => headers.map(key).filter(Boolean).join("|");
+/**
+ * A layout the owner mapped once is applied to every later sheet with the same headers: each mapped
+ * column takes the name the reader knows, and the tab takes its stated meaning. Unmapped columns and
+ * the cells themselves are untouched, so the evidence still quotes the file as written.
+ */
+export function applyLearnedLayout(table, layouts = []) {
+  if (!table || table.layout || !Array.isArray(table.headers) || table.role) return table;
+  const layout = layouts.find((l) => l.signature === headerSignature(table.headers));
+  if (!layout) return table;
+  const names = Object.fromEntries(Object.entries(layout.columns || {}).filter(([field]) => REGISTER_COLUMNS[field]).map(([field, header]) => [key(header), REGISTER_COLUMNS[field][0]]));
+  return { ...table, headers: table.headers.map((h) => names[key(h)] || h), role: layout.role, learned: layout.id };
+}
 export function workbookLayout(table) {
   if (table?.layout === "form") {
     const labels = (table.rows || []).flatMap((r) => (r.cells || []).map(key));

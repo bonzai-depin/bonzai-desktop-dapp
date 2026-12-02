@@ -15,6 +15,7 @@ import {
 import { sheetSummary } from "../../shared/intakeTables.js";
 import * as connectors from "../../services/company/connectors.js";
 import CompanyProviderConnect from './CompanyProviderConnect.vue';
+import CompanyRegisterLayout from "./CompanyRegisterLayout.vue";
 const props = defineProps({ companyId: { type: String, required: true } });
 defineEmits(["open-tools"]);
 const api = () => window.electronAPI?.db?.companyIntake;
@@ -230,6 +231,13 @@ async function reread() {
   await perform(async () => {
     source.value = await api().rereadTables(props.companyId, { id: source.value.id, sheets: { ...sheetDraft.value } });
     sheetDraft.value = {};
+  });
+}
+// A layout the owner just mapped applies at once: the file is read again with it.
+async function layoutSaved() {
+  await perform(async () => {
+    source.value = await api().rereadTables(props.companyId, { id: source.value.id, sheets: {} });
+    notice.value = t("Layout remembered. The file was read again with it.", "Mise en page retenue. Le fichier a été relu avec elle.");
   });
 }
 // Deleting is two steps: the count of what would go is shown before anything is removed.
@@ -627,6 +635,9 @@ onUnmounted(() => {
           </label>
           <button v-if="canReread" class="bz-btn" :disabled="busy || !Object.keys(sheetDraft).length" @click="reread">{{ t("Read again with these tabs", "Relire avec ces onglets") }}</button>
           <p v-else><small>{{ t("This import created records. To read it differently, delete it with its records and import the file again.", "Cet import a créé des dossiers. Pour le lire autrement, supprimez-le avec ses dossiers puis réimportez le fichier.") }}</small></p>
+        </section>
+        <section v-if="source.unmapped?.length && !source.actions?.some((x) => x.status === 'applied')" class="intake-sheets">
+          <CompanyRegisterLayout v-for="sheet in source.unmapped" :key="sheet.name" :company-id="companyId" :sheet="sheet" @saved="layoutSaved" />
         </section>
         <section class="intake-sheets">
           <button v-if="!removal" class="bz-btn bz-btn--ghost" :disabled="busy || source.status === 'processing'" @click="askRemoval">

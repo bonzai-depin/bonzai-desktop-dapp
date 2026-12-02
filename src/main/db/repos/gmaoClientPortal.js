@@ -3,7 +3,7 @@ import { owned } from "./gmaoIntegrity.js";
 import { camel } from "./gmaoOperations.js";
 import * as casework from "./gmaoCasework.js";
 import { interventionProgress } from "../../../services/company/gmaoProcess.js";
-import { clientCsv, clientWorkbookSheets, clientPortalHtml } from "../../../shared/clientPortal.js";
+import { clientCsv, clientWorkbookSheets, clientPortalHtml, clientBrief, clientBriefSentence } from "../../../shared/clientPortal.js";
 
 const isoDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : null);
 
@@ -69,6 +69,7 @@ export function exportClientView(companyId, clientId, options = {}) {
     stem = `suivi-${view.client.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client"}-${view.generatedOn}`;
   return {
     view,
+    brief: { ...clientBrief(view), sentence: clientBriefSentence(clientBrief(view), locale) },
     html: clientPortalHtml(view, locale),
     files: {
       planningCsv: { filename: `${stem}-planning.csv`, mimeType: "text/csv;charset=utf-8", csv: clientCsv(view.planning, locale) },

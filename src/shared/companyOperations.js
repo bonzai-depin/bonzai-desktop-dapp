@@ -2,7 +2,7 @@
 export const COMPANY_OPERATIONS = Object.freeze({
   gmaoCasework: { reads: ['snapshot','history','assetHistory','stockMovements','partCostSummary','findMatches','previewQuote'], writes: ['saveRecord','resolveBlocker','resolveFluidFollowup','saveSiteAlias','savePricingVersion'] },
   companyWorkspace: {reads:["overview","deliverables","readDeliverable"],writes:[]},
-  companyIntake: { reads:['snapshot','readSource','readRecord','removalPreview'], writes:['importBatch','ingest','readTables','rereadTables','removeSource','claim','renew','checkpoint','extracted','finish','fail','retry','prepareArchive','review','reviewBatch','reapply','saveMailbox','mailboxCheckpoint'] },
+  companyIntake: { reads:['snapshot','readSource','readRecord','removalPreview','reviewGroups','autonomy'], writes:['importBatch','ingest','readTables','rereadTables','removeSource','decideGroup','setAutonomy','undoAction','claim','renew','checkpoint','extracted','finish','fail','retry','prepareArchive','review','reviewBatch','reapply','saveMailbox','mailboxCheckpoint'] },
   companySales: {reads:["snapshot"],writes:["saveRecord","handoff","acceptHandoff","runReview"]},
   companyGrants: { reads: ['snapshot', 'readDocument', 'portalPackage'], writes: ['saveDossier', 'advanceDossier', 'attachDocument', 'draftDocument', 'linkDocument', 'prepareBatch', 'importInstallations', 'reconcilePayment', 'recordCorrection'] },
   // approveResponse, recordDeposit, recordOutcome, reviewDocument and exportPackage are owner-only: never agent actions.

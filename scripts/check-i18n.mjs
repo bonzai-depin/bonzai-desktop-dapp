@@ -76,6 +76,18 @@ for (const [source, key] of Object.entries(operations.keys)) {
   }
 }
 
+// Maintenance copy translated beyond EN/FR: a key present in one locale must be in all five, with the same placeholders.
+const operationLocales = JSON.parse(fs.readFileSync(path.join(root, 'src/i18n/operations-locales.json'), 'utf8'))
+const translatedKeys = new Set(Object.values(operationLocales).flatMap(Object.keys))
+for (const locale of ['zh', 'ko', 'ja', 'es', 'ru']) {
+  for (const key of translatedKeys) {
+    const value = operationLocales[locale]?.[key]
+    if (!operations.en[key]) failures.push(`${locale}: operations locale key without source: ${key}`)
+    else if (!value) failures.push(`${locale}: missing operations translation: ${operations.en[key]}`)
+    else if (interpolationKeys(value).join('|') !== interpolationKeys(operations.en[key]).join('|')) failures.push(`${locale}: operations interpolation mismatch: ${operations.en[key]}`)
+  }
+}
+
 const generatedPath = path.join(root, 'src/i18n/generated-ui.json')
 if (!fs.existsSync(generatedPath)) {
   failures.push('generated UI catalog is missing; run npm run i18n:generate')

@@ -1,0 +1,107 @@
+import { get } from "../connection.js";
+import { owned } from "./gmaoIntegrity.js";
+import * as intake from "./companyIntake.js";
+import * as automation from "./gmaoAutomation.js";
+import * as noticed from "./gmaoNotices.js";
+
+const DAY = 86400000;
+const OPEN = "status NOT IN ('completed','cancelled')";
+
+/**
+ * The owner's brief: what came in, what the team did, what needs a decision, what could not be
+ * placed, and what is drifting. Every line is a count produced by a fixed query and carries the
+ * records behind it, so it can be opened and checked. No model writes or computes anything here.
+ *
+ * A line is `{ code, count, params, refs }`; the screen owns the wording in every language.
+ */
+export function brief(companyId, { clientId = null, now = Date.now(), since = null } = {}) {
+  const { db } = get();
+  // "Since yesterday" misses a weekend: the window reaches back to the owner's last look, 30 days at most.
+  const seenAt = db.prepare("SELECT seen_at FROM gmao_brief_views WHERE company_id=?").get(companyId)?.seen_at || null;
+  since ??= Math.max(now - 30 * DAY, Math.min(now - DAY, seenAt || now));
+  if (clientId) owned("gmao_clients", companyId, clientId);
+  const siteIds = clientId ? db.prepare("SELECT id FROM gmao_sites WHERE company_id=? AND client_id=?").all(companyId, clientId).map((r) => r.id) : null;
+  const scope = siteIds ? ` AND site_id IN (${siteIds.map(() => "?").join(",") || "NULL"})` : "";
+  const orders = (where, ...args) =>
+    db.prepare(`SELECT id, work_order_number, client_oi_number, title, type, status, scheduled_at, preventive_due_at FROM gmao_work_orders WHERE company_id=?${scope} AND ${where} ORDER BY COALESCE(scheduled_at, preventive_due_at, reported_at) LIMIT 500`)
+      .all(companyId, ...(siteIds || []), ...args);
+  const orderRef = (w) => ({ type: "work_order", id: w.id, label: `${w.client_oi_number || w.work_order_number} · ${w.title}`.slice(0, 160) });
+  const line = (code, rows, params = {}, ref = orderRef) => (rows.length ? [{ code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
+  const sections = { arrived: [], done: [], decide: [], unplaced: [], watch: [] };
+
+  // ── What came in ───────────────────────────────────────────────────────────
+  // Imports are the team's, not one client's: a client filter leaves them out rather than guess.
+  if (!clientId) {
+    const sources = db.prepare("SELECT id, name, status FROM company_intake_sources WHERE company_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 200").all(companyId, since);
+    sections.arrived.push(...line("documents_received", sources, {}, (s) => ({ type: "source", id: s.id, label: s.name })));
+    const waiting = sources.filter((s) => s.status === "queued");
+    sections.arrived.push(...line("documents_waiting_team", waiting, {}, (s) => ({ type: "source", id: s.id, label: s.name })));
+  }
+  const filed = db.prepare("SELECT result FROM company_intake_actions WHERE company_id=? AND status='applied' AND created_at>=? AND result IS NOT NULL").all(companyId, since);
+  const filedOrders = new Set(filed.flatMap((r) => [].concat(JSON.parse(r.result) || [])).filter((x) => x?.type === "work_order").map((x) => x.id));
+
+  // ── What the team did ──────────────────────────────────────────────────────
+  if (filedOrders.size) {
+    const rows = orders(`id IN (${[...filedOrders].map(() => "?").join(",")})`, ...filedOrders);
+    sections.done.push(...line("filed_corrective", rows.filter((w) => w.type !== "preventive")), ...line("filed_preventive", rows.filter((w) => w.type === "preventive")));
+  }
+  // Filed without review, because the owner chose so for that kind: each can be undone from here.
+  if (!clientId) {
+    const auto = intake.autonomy(companyId).flatMap((k) => k.filed.filter((f) => f.decidedAt >= since).map((f) => ({ ...f, kind: k.kind })));
+    sections.done.push(...line("auto_filed", auto, {}, (f) => ({ type: "auto", id: f.actionId, sourceId: f.sourceId, kind: f.kind, label: f.title })));
+    for (const k of intake.autonomy(companyId).filter((x) => x.offered))
+      sections.decide.push({ code: "autonomy_offered", count: k.streak, params: { type: k.kind }, refs: [], autonomy: { kind: k.kind } });
+  }
+  sections.done.push(...line("closed", orders("status='completed' AND completed_at>=?", since)));
+  const outbox = (where, ...args) =>
+    db.prepare(`SELECT o.id, o.subject, o.work_order_id FROM gmao_outbox o JOIN gmao_work_orders w ON w.id=o.work_order_id WHERE o.company_id=?${scope.replace("site_id", "w.site_id")} AND ${where} LIMIT 200`).all(companyId, ...(siteIds || []), ...args);
+  const messageRef = (m) => ({ type: "message", id: m.id, workOrderId: m.work_order_id, label: m.subject });
+  sections.done.push(...line("messages_prepared", outbox("o.created_at>=?", since), {}, messageRef));
+
+  // ── What needs the owner ───────────────────────────────────────────────────
+  if (!clientId)
+    for (const g of intake.reviewGroups(companyId)) {
+      const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, nature: g.nature, reader: g.reader, reason: g.reason, lowestConfidence: g.lowestConfidence },
+        refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })), group: { key: g.key, expected: g.count, sources: g.sources } };
+      (g.held ? sections.unplaced : sections.decide).push(entry);
+    }
+  // What clients submitted through a link allowed to: nothing happens until the owner decides.
+  const asked = db.prepare("SELECT id, client_id, data FROM gmao_client_requests WHERE company_id=? AND status='received' AND (? IS NULL OR client_id=?) ORDER BY created_at LIMIT 200").all(companyId, clientId, clientId);
+  sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));
+  sections.decide.push(...line("messages_to_send", outbox("o.status='draft'"), {}, messageRef));
+  sections.decide.push(...line("ready_to_invoice", orders("billing_status='ready_to_invoice'")));
+  const purchases = db.prepare(`SELECT p.id, p.description, p.work_order_id FROM gmao_procurements p JOIN gmao_work_orders w ON w.id=p.work_order_id WHERE p.company_id=?${scope.replace("site_id", "w.site_id")} AND p.status='requested' LIMIT 200`).all(companyId, ...(siteIds || []));
+  sections.decide.push(...line("purchases_to_decide", purchases, {}, (p) => ({ type: "purchase", id: p.id, workOrderId: p.work_order_id, label: p.description })));
+
+  // ── What could not be placed ───────────────────────────────────────────────
+  if (!clientId) {
+    const unread = db.prepare("SELECT id, name, error FROM company_intake_sources WHERE company_id=? AND status='review' AND error IS NOT NULL LIMIT 100").all(companyId);
+    sections.unplaced.push(...line("documents_unread", unread, {}, (s) => ({ type: "source", id: s.id, label: s.name, error: s.error })));
+  }
+
+  // ── What is drifting, though nobody asked ──────────────────────────────────
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const start = today.getTime();
+  sections.watch.push(...line("preventive_overdue", orders(`${OPEN} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));
+  sections.watch.push(...line("corrective_unplanned", orders(`${OPEN} AND type<>'preventive' AND scheduled_at IS NULL AND COALESCE(received_at, reported_at) < ?`, now - 2 * DAY)));
+  // Standing instructions the owner wrote: each line is one rule and the work orders that break it now.
+  for (const f of automation.findings(companyId, { now, clientId }))
+    sections.watch.unshift({ code: "policy_breach", count: f.orders.length, params: { rule: f.policy.rule, ...f.policy.params, scoped: !!f.policy.clientId }, policy: { id: f.policy.id },
+      refs: f.orders.slice(0, 50).map((o) => ({ type: "work_order", id: o.id, label: `${o.number} · ${o.title}`.slice(0, 160) })) });
+  sections.watch.push(...noticed.notices(companyId, { now, clientId }));
+  sections.watch.push(...line("planned_today", orders(`${OPEN} AND scheduled_at >= ? AND scheduled_at < ?`, start, start + DAY)));
+  sections.watch.push(...line("preventive_next_30_days", orders(`${OPEN} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) >= ? AND COALESCE(scheduled_at, preventive_due_at) < ?`, start + DAY, start + 31 * DAY)));
+  // Imports and their proposals belong to the team, not to one client: under a client filter they
+  // are left out, and the brief says how many so nothing is hidden silently.
+  const hidden = clientId
+    ? { documents: db.prepare("SELECT count(*) n FROM company_intake_sources WHERE company_id=? AND created_at>=?").get(companyId, since).n, proposals: intake.reviewGroups(companyId).reduce((n, g) => n + g.count, 0) }
+    : null;
+  return { generatedAt: now, since, seenAt, hidden, clientId, sections, empty: Object.values(sections).every((x) => !x.length) };
+}
+
+/** The owner has looked: the next brief starts from here. */
+export function markSeen(companyId, now = Date.now()) {
+  const { db } = get();
+  db.prepare("INSERT INTO gmao_brief_views(company_id,seen_at,previous_seen_at) VALUES(?,?,NULL) ON CONFLICT(company_id) DO UPDATE SET previous_seen_at=gmao_brief_views.seen_at, seen_at=excluded.seen_at").run(companyId, now);
+  return { seenAt: now };
+}

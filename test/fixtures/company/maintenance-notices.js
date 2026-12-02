@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as casework from "../../../src/main/db/repos/gmaoCasework.js";
+import * as links from "../../../src/main/db/repos/gmaoClientLinks.js";
+import * as noticed from "../../../src/main/db/repos/gmaoNotices.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
+import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "notices";
+companies.save({ ...makeCharter({ name: id, mission: "Maintain client sites" }), id, name: id, status: "active", roles: { CEO: { companion: "a" } } });
+const DAY = 86400000, now = new Date(2026, 10, 20, 12).getTime();
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const zeta = ops.saveClient(id, { name: "ZETA" });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
+const south = gmao.saveSite(id, { name: "SITE SUD", trigram: "SUD", clientId: zeta.id });
+const set = (w, fields) => db.prepare(`UPDATE gmao_work_orders SET ${Object.keys(fields).map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...Object.values(fields), w.id);
+const make = (site, title, fields = {}, extra = {}) => { const w = gmao.createWorkOrder(id, { siteId: site.id, title, ...extra }); set(w, { reported_at: now - 10 * DAY, received_at: now - 10 * DAY, ...fields }); return w; };
+const codes = (list) => Object.fromEntries(list.map((n) => [n.code, n.count]));
+
+// ── It notices what nobody asked about ───────────────────────────────────────
+const signed = make(north, "Fuite groupe froid", {}, { clientOiNumber: "OI_000100001" });
+// A signed slip normally arrives with its scanned proof; the record alone is what the notice reads.
+db.prepare("INSERT INTO gmao_case_records(id,company_id,work_order_id,site_id,kind,data,source_id,revision,created_at,updated_at) VALUES('sig-1',?,?,?,'signature',?,NULL,1,?,?)")
+  .run(id, signed.id, north.id, JSON.stringify({ role: "site_representative", status: "present", name: "Mme Cliente", date: "2026-11-12" }), now, now);
+const done = make(north, "Entretien centrale", {});
+const finding = casework.saveRecord(id, { kind: "equipment", workOrderId: done.id, data: { label: "Centrale CTA-01", outcome: "degraded", nextAction: "Remplacer la courroie sous six mois" } });
+casework.saveRecord(id, { kind: "equipment", workOrderId: done.id, data: { label: "Split B", outcome: "operational" } });
+db.prepare("INSERT INTO gmao_case_records(id,company_id,work_order_id,site_id,kind,data,source_id,revision,created_at,updated_at) VALUES('visit-1',?,?,?,'visit',?,NULL,1,?,?)")
+  .run(id, done.id, north.id, JSON.stringify({ date: "2026-11-10", technicians: ["Technicien A"], diagnosis: "Courroie usée", workPerformed: "Tension reprise" }), now - 5 * DAY, now - 5 * DAY);
+set(done, { status: "completed", completed_at: now - 2 * DAY });
+const twinA = make(north, "Télécommande perdue"), twinB = make(north, "télécommande  PERDUE");
+make(south, "Bruit ventilation");
+ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", endsAt: now + 20 * DAY });
+ops.saveServiceContract(id, { clientId: zeta.id, name: "Contrat ZETA", endsAt: now + 300 * DAY });
+
+let seen = noticed.notices(id, { now });
+assert.deepEqual(codes(seen), { report_closes_dossier: 1, followup_needed: 1, duplicates_suspected: 2, contract_lapsing: 1, client_without_contact: 1 });
+assert.equal(seen.find((n) => n.code === "report_closes_dossier").refs[0].id, signed.id);
+assert.deepEqual(seen.find((n) => n.code === "duplicates_suspected").refs.map((r) => r.id).sort(), [twinA.id, twinB.id].sort());
+assert.equal(seen.find((n) => n.code === "client_without_contact").refs[0].label, "ZETA");
+// One client's notices never name another client's records.
+assert.deepEqual(codes(noticed.notices(id, { now, clientId: zeta.id })), { client_without_contact: 1 });
+// They reach the brief, which is where the owner reads them.
+assert.ok(brief(id, { now }).sections.watch.some((l) => l.code === "followup_needed"));
+// Noticing changes nothing.
+assert.equal(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(signed.id).status, "reported");
+
+// A finding becomes a drafted follow-up, once, when the owner asks — and the client is told nothing.
+assert.throws(() => noticed.prepareFollowup(id, { recordId: finding.id }), /Confirm/);
+const follow = noticed.prepareFollowup(id, { recordId: finding.id, confirmed: true });
+assert.match(follow.title, /Suite à donner : Centrale CTA-01/);
+assert.match(follow.description, /Remplacer la courroie sous six mois/);
+assert.equal(noticed.prepareFollowup(id, { recordId: finding.id, confirmed: true }).id, follow.id);
+assert.equal(codes(noticed.notices(id, { now })).followup_needed, undefined);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n + db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0);
+
+// ── It writes the report from what was recorded, word for word ───────────────
+const report = noticed.draftReport(id, { workOrderId: done.id });
+assert.equal(report.draft, true);
+assert.deepEqual(report.sections.map((s) => s.title), ["Passages", "Équipements"]);
+for (const fact of ["2026-11-10", "Technicien A", "Courroie usée", "Tension reprise", "Centrale CTA-01", "dégradé", "Remplacer la courroie sous six mois", "Split B", "en service"]) assert.ok(report.text.includes(fact), fact);
+// Nothing recorded, nothing written: a draft never invents a visit.
+assert.equal(noticed.draftReport(id, { workOrderId: twinA.id }).empty, true);
+assert.throws(() => noticed.draftReport("other", { workOrderId: done.id }));
+
+// ── It can be asked, and every figure is the records it cites ────────────────
+const check = (question, expected) => {
+  const a = noticed.ask(id, { question, now });
+  assert.equal(a.count, a.recordIds.length, question);
+  assert.deepEqual([...a.recordIds].sort(), [...expected].map((w) => w.id).sort(), question);
+  return a;
+};
+const visit = gmao.createWorkOrder(id, { siteId: north.id, title: "Visite trimestrielle", type: "preventive", preventiveDueAt: now - 5 * DAY });
+check("Combien d'interventions préventives sont en retard ?", [visit]);
+check("How many corrective work orders are open for ACME?", [signed, twinA, twinB, follow]);
+check("interventions clôturées ce mois", [done]);
+assert.equal(check("visites en retard chez ZETA", []).understood.client, "ZETA");
+assert.equal(noticed.ask(id, { question: "Quel temps fera-t-il demain ?", now }).understood, null);
+assert.equal(noticed.ask(id, { question: "Quel temps fera-t-il demain ?", now }).count, null);
+
+// ── A client may submit a request only through a link allowed to ─────────────
+const portal = createClientPortal({ log: {} });
+const call = async (url, { method = "GET", body = "", type = "application/x-www-form-urlencoded", at = now } = {}) => {
+  const res = { headers: null, status: 0, body: null, headersSent: false, writeHead(s, h) { this.status = s; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; } };
+  const req = Object.assign(Readable.from(body ? [Buffer.from(body)] : []), { method, url, headers: { "content-type": type } });
+  await portal.handle(req, res, at);
+  return res;
+};
+const form = (fields) => new URLSearchParams(fields).toString();
+const readOnly = links.createLink(id, acme.id, { confirmed: true, approvedBy: "Owner", days: 30 }, now);
+// By default a link reads: no form on the page, and a post is refused like any unknown address.
+assert.ok(!(await call(`/c/${readOnly.token}/`)).body.includes("<form"));
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Panne" }) })).status, 404);
+assert.throws(() => links.setLinkRequests(id, readOnly.link.id, { enabled: true }), /qui autorise/);
+links.setLinkRequests(id, readOnly.link.id, { enabled: true, confirmed: true, approvedBy: "Owner" });
+const page = await call(`/c/${readOnly.token}/`);
+assert.ok(page.body.includes('<form method="post" action="request"') && /form-action 'self'/.test(page.headers["Content-Security-Policy"]));
+const orders = () => db.prepare("SELECT count(*) n FROM gmao_work_orders WHERE company_id=?").get(id).n, before = orders();
+const sent = await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Climatisation en panne <script>", details: "Salle 3, depuis ce matin.", site: "SITE NORD" }) });
+assert.deepEqual([sent.status, sent.headers.Location], [303, `/c/${readOnly.token}/?sent=1`]);
+// Received is not accepted: no work order exists until the owner decides.
+assert.equal(orders(), before);
+const [waiting] = links.clientRequests(id);
+assert.deepEqual([waiting.subject, waiting.status, waiting.untrusted, waiting.clientId], ["Climatisation en panne <script>", "received", true, acme.id]);
+assert.equal(brief(id, { now }).sections.decide.find((l) => l.code === "client_requests").count, 1);
+// Untrusted input is bounded: wrong type, oversized or empty posts are refused, and so is a flood.
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: '{"subject":"Panne"}', type: "application/json" })).status, 404);
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "x".repeat(9000) }) })).status, 404);
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "ab" }) })).status, 404);
+for (let i = 0; i < 4; i++) assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: `Demande ${i}` }), at: now + 120000 + i })).status, 303);
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Une de trop" }), at: now + 180000 })).status, 404);
+assert.equal(links.clientRequests(id).length, 5);
+// The owner accepts onto one of that client's own sites, or rejects; both are named and audited.
+assert.throws(() => links.decideRequest(id, { id: waiting.id, decision: "accept", siteId: north.id }, gmao.createWorkOrder), /qui décide/);
+assert.throws(() => links.decideRequest(id, { id: waiting.id, decision: "accept", siteId: south.id, confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder), /n’appartient pas/);
+const accepted = links.decideRequest(id, { id: waiting.id, decision: "accept", siteId: north.id, confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder);
+assert.deepEqual([accepted.request.status, accepted.workOrder.title, orders()], ["accepted", "Climatisation en panne <script>", before + 1]);
+assert.throws(() => links.decideRequest(id, { id: waiting.id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder), /déjà été traitée/);
+const other = links.clientRequests(id)[0];
+assert.equal(links.decideRequest(id, { id: other.id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder).request.status, "rejected");
+assert.equal(orders(), before + 1);
+// The page escapes what a client typed; turning the capability off closes the door again.
+links.setLinkRequests(id, readOnly.link.id, { enabled: false });
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Encore" }), at: now + 2 * 3600000 })).status, 404);
+const after = await call(`/c/${readOnly.token}/`, { at: now + 2 * 3600000 });
+assert.ok(after.body.includes("Climatisation en panne &lt;script&gt;") && !after.body.includes("<script>") && !after.body.includes("<form"));
+console.log("Maintenance notices passed");

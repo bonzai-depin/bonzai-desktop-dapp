@@ -74,6 +74,19 @@
     </div>
     <template v-else-if="!reviewDialogsOnly">
       <template v-if="view === 'today'">
+        <CompanyMaintenanceBrief
+          :company-id="store.state.activeId"
+          :client-id="clientId"
+          :client-name="clientName"
+          :has-clients="!!data.clients?.length"
+          :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name, clientId: site.clientId }))"
+          @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
+          @open-source="view = 'documents'"
+          @go="(target, wanted) => { view = target; filter = wanted || 'all'; }"
+          @add-client="edit('client')"
+          @changed="store.refreshActive()"
+        />
+        <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics">
           <button
             v-for="m in metrics"
@@ -760,6 +773,7 @@
         <p v-if="!intake.length" class="ops-empty-text">{{ ui("Aucun document en attente.") }}</p>
       </template>
       <template v-else-if="view === 'settings'">
+      <CompanyMaintenanceAutomation :company-id="store.state.activeId" :clients="(data.clients || []).map((c) => ({ id: c.id, name: c.name }))" @changed="store.refreshActive()" />
       <CompanyTeamRouting :store="store" />
       <CompanyMaintenanceControls :company-id="store.state.activeId" @changed="store.refreshActive()" @open-work-order="id => open(data.workOrders.find(work => work.id === id))" @open-task="$emit('open-task', $event)" />
       <CompanyGmaoSettings
@@ -820,7 +834,16 @@
           </button>
         </div>
         <CompanyTeamDossiers :company-id="store.state.activeId" :work-order="selected" />
-        <div class="ops-dossier-actions"><button v-if="['assigned','acknowledged','en_route','waiting_parts'].includes(selected.status)" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('field', {...selected, returned:true})">{{ ui('Enregistrer le compte-rendu reçu du technicien') }}</button><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
+        <section v-if="reportDraft?.workOrderId === selected.id" class="ops-report-draft">
+          <small>{{ ui("BROUILLON DE COMPTE-RENDU") }}</small>
+          <p v-if="reportDraft.empty">{{ ui("Rien n’est encore consigné sur ce dossier : passages, équipements, pièces et signatures alimentent le compte-rendu.") }}</p>
+          <template v-else>
+            <p>{{ ui("Assemblé mot pour mot à partir des {count} enregistrement(s) du dossier. Rien n’est envoyé : relisez, copiez, puis émettez-le par le circuit habituel.", { count: reportDraft.recordIds.length }) }}</p>
+            <textarea readonly rows="12" :value="reportDraft.text" :aria-label="ui('Brouillon de compte-rendu')"></textarea>
+            <div class="ops-dossier-actions"><button class="bz-btn" :disabled="busy" @click="copyReportDraft">{{ ui("Copier le brouillon") }}</button><button class="bz-btn bz-btn--ghost" @click="reportDraft = null">{{ ui("Fermer") }}</button></div>
+          </template>
+        </section>
+        <div class="ops-dossier-actions"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="draftReport(selected)"><span class="material-symbols-outlined" aria-hidden="true">description</span>{{ ui("Rédiger le compte-rendu") }}</button><button v-if="['assigned','acknowledged','en_route','waiting_parts'].includes(selected.status)" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('field', {...selected, returned:true})">{{ ui('Enregistrer le compte-rendu reçu du technicien') }}</button><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
           <button
             class="bz-btn bz-btn--ghost"
             :disabled="closed(selected)"
@@ -1761,7 +1784,13 @@
               <strong>{{ linkState(l) === 'active' ? ui("Actif") : linkState(l) === 'revoked' ? ui("Révoqué") : ui("Expiré") }}</strong>
               <small>{{ ui("Ouvert par {name} le {date}, valable jusqu’au {until}", { name: l.createdBy, date: date(l.createdAt, false), until: date(l.expiresAt, false) }) }}</small>
               <small>{{ l.accessCount ? ui("{count} consultation(s), la dernière le {date}", { count: l.accessCount, date: date(l.lastAccessAt) }) : ui("Jamais consulté") }}</small>
+              <small v-if="l.canRequest && linkState(l) === 'active'">{{ ui("Ce lien permet au client de soumettre une demande. Chaque demande attend votre décision dans le point du jour.") }}</small>
             </div>
+            <template v-if="linkState(l) === 'active'">
+              <button v-if="l.canRequest" class="bz-btn bz-btn--ghost" :disabled="busy" @click="setLinkRequests(l, false)">{{ ui("Retirer les demandes") }}</button>
+              <button v-else-if="remote.asking !== l.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="remote.asking = l.id">{{ ui("Autoriser les demandes") }}</button>
+              <button v-else class="bz-btn bz-btn--primary" :disabled="busy || !remote.approvedBy" :title="remote.approvedBy ? '' : ui('Indiquez le responsable qui ouvre l’accès.')" @click="setLinkRequests(l, true)">{{ ui("Confirmer : ce client pourra soumettre des demandes") }}</button>
+            </template>
             <button v-if="linkState(l) === 'active'" class="bz-btn bz-btn--ghost" :disabled="busy" @click="revokeRemoteLink(l)">{{ ui("Révoquer") }}</button>
           </li>
         </ul>
@@ -1818,6 +1847,9 @@ import { operationText, operationError } from "../../i18n/operations.js";
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
+import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
+import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
+import * as gmaoApi from "../../services/company/gmao.js";
 import CompanyTeamDossiers from "./CompanyTeamDossiers.vue";
 import CompanyGmaoSettings from "./CompanyGmaoSettings.vue";
 import CompanyContractPricing from './CompanyContractPricing.vue';
@@ -2269,7 +2301,7 @@ function open(w) {
   if (w) selectedId.value = w.id;
 }
 const clientPortal = ref(null);
-const remote = reactive({ clientId: null, links: [], portal: null, publicUrl: "", port: 47831, approvedBy: "", days: 90, confirmed: false, created: "" });
+const remote = reactive({ clientId: null, links: [], portal: null, publicUrl: "", port: 47831, approvedBy: "", days: 90, confirmed: false, created: "", asking: "" });
 const linkState = (l) => (l.revokedAt ? "revoked" : l.expiresAt <= now.value ? "expired" : "active");
 function remoteLoaded(result) {
   if (result.links) remote.links = result.links;
@@ -2292,6 +2324,13 @@ const createRemoteLink = () =>
   }, ui("Lien créé."));
 const revokeRemoteLink = (l) =>
   act(async () => { remoteLoaded(await store.revokeGmaoClientLink(l.id, { revokedBy: remote.approvedBy || "Owner" })); remote.created = ""; }, ui("Lien révoqué."));
+const setLinkRequests = (l, enabled) =>
+  act(async () => { remoteLoaded(await gmaoApi.setClientLinkRequests(store.state.activeId, l.id, { enabled, confirmed: true, approvedBy: remote.approvedBy })); remote.asking = ""; }, enabled ? ui("Demandes autorisées sur ce lien.") : ui("Demandes retirées de ce lien."));
+// The report draft is assembled by the main process from the dossier's records; nothing is sent.
+const reportDraft = ref(null);
+const draftReport = (w) =>
+  act(async () => { reportDraft.value = await gmaoApi.draftReport(store.state.activeId, { workOrderId: w.id, locale: i18n.state.locale }); }, ui("Brouillon assemblé à partir du dossier."));
+const copyReportDraft = () => act(() => navigator.clipboard.writeText(reportDraft.value.text), ui("Brouillon copié."));
 const copyRemoteLink = () => act(() => navigator.clipboard.writeText(remote.created), ui("Lien copié."));
 const clientFile = (key) =>
   act(() => store.downloadGmaoClientFile(clientPortal.value.files[key]), ui("Fichier exporté."));
@@ -3860,6 +3899,12 @@ onBeforeUnmount(() => {
 .ops-remote-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ops-remote-links li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--bz-border); border-radius: var(--bz-r); }
 .ops-remote-links li.off { color: var(--bz-fg-mid); }
+.ops-remote-links li { flex-wrap: wrap; }
+.ops-remote-links li > div { flex: 1 1 240px; min-width: 0; }
+.ops-report-draft { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); }
+.ops-report-draft > small { color: var(--bz-fg-mid); font-size: 12px; letter-spacing: 0.06em; }
+.ops-report-draft p { margin: 0; color: var(--bz-fg-mid); font-size: 14px; }
+.ops-report-draft textarea { width: 100%; min-width: 0; font: inherit; font-size: 14px; line-height: 1.5; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 12px; resize: vertical; }
 .ops-remote-links small { display: block; color: var(--bz-fg-mid); }
 .ops-pdf {
   width: 100%;

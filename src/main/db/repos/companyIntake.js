@@ -6,9 +6,12 @@ import {
   modelIntakeAction,
   groundedIntakeAction,
 } from "../../../shared/companyIntake.js";
-import { tableIntakeActions, sheetSummary, stampSheetRoles } from "../../../shared/intakeTables.js";
+import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets } from "../../../shared/intakeTables.js";
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
 import * as issues from "./issues.js";
+import * as automation from "./gmaoAutomation.js";
+/** Known layouts first, then what the owner said of each tab. */
+const prepared = (id, chunks, roles) => stampSheetRoles(applyLayouts(chunks, automation.layouts(id)), roles);
 import {
   applyIntakeRecord,
   intakeContext,
@@ -101,6 +104,7 @@ export function readSource(id, { id: key }) {
     ext: r.data.ext,
     text: r.data.chunks.join("\n\n"),
     sheets: sheetSummary(r.data.chunks),
+    unmapped: unmappedSheets(r.data.chunks),
     actions: actions(id, key),
     untrusted: true,
   };
@@ -185,6 +189,7 @@ export const ingest = transaction((id, input = {}) => {
     messageId: String(input.messageId || "").slice(0, 300),
     connectorId: input.connectorId || null,
     sheets: sheetRoles(input.sheets),
+    route: input.route?.id ? { id: String(input.route.id).slice(0, 100), documentType: String(input.route.documentType || "other").slice(0, 40) } : null,
     parentId: input.parentId || null,
     attachmentNames: (Array.isArray(input.attachmentNames)
       ? input.attachmentNames
@@ -203,7 +208,7 @@ export const ingest = transaction((id, input = {}) => {
       fingerprint,
       name,
       JSON.stringify({
-        chunks: stampSheetRoles(chunks, metadata.sheets),
+        chunks: prepared(id, chunks, metadata.sheets),
         extracted: input.needsExtraction !== true,
         blobId: input.blobId || null,
         ext: input.ext || null,
@@ -293,7 +298,7 @@ export const extracted = transaction((id, input) => {
       "UPDATE company_intake_sources SET data=?,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?",
     )
     .run(
-      JSON.stringify({ ...s.data, chunks: stampSheetRoles(input.chunks, s.data.metadata?.sheets), extracted: true }),
+      JSON.stringify({ ...s.data, chunks: prepared(id, input.chunks, s.data.metadata?.sheets), extracted: true }),
       Date.now(),
       s.id,
     );
@@ -315,7 +320,21 @@ function remember(id, s, before) {
   }
   if (changed) db().prepare("UPDATE company_intake_sources SET data=? WHERE id=?").run(JSON.stringify({ ...data, created }), s.id);
 }
-function apply(id, a, s, reviewed = false) {
+/** The records one proposal brought into being, kept on the proposal so that exactly those can be undone. */
+function createdSince(id, before) {
+  const out = {};
+  for (const [type, table] of Object.entries(REMOVABLE)) {
+    const ids = db().prepare(`SELECT id FROM ${table} WHERE company_id=? AND rowid>?`).all(id, before[type]).map((r) => r.id);
+    if (ids.length) out[type] = ids;
+  }
+  return out;
+}
+/**
+ * `decision` says who decided: "reader" (a recognised sheet), "confident" (a grounded, certain
+ * proposal), "owner_unchanged" / "owner_edited" (a review), or "auto" (a kind the owner chose to
+ * have filed without review).
+ */
+function apply(id, a, s, reviewed = false, decision = reviewed ? "owner_unchanged" : fromReader(a.data) ? "reader" : "confident") {
   try {
     const before = top();
     const result = db().transaction(() =>
@@ -328,9 +347,9 @@ function apply(id, a, s, reviewed = false) {
     )();
     db()
       .prepare(
-        "UPDATE company_intake_actions SET status='applied',result=?,error=NULL,revision=revision+1 WHERE id=?",
+        "UPDATE company_intake_actions SET status='applied',result=?,error=NULL,revision=revision+1,decision=?,created_records=?,decided_at=?,undone_at=NULL WHERE id=?",
       )
-      .run(JSON.stringify(result), a.id);
+      .run(JSON.stringify(result), decision, JSON.stringify(createdSince(id, before)), Date.now(), a.id);
     remember(id, s, before);
     event(id, s.id, "applied", s.name, {
       intakeActionId: a.id,
@@ -406,6 +425,8 @@ function finishChunk(id, s, input) {
           Date.now(),
         );
       if (!error && data.confidence >= 0.9 && !waitsForReview(data) && (s.data.metadata?.mode !== 'historical' || (data.type === 'work_order' && pastOnly(data)))) apply(id, { id: key, data }, s, NEEDS_REVIEW.includes(data.type));
+      // A kind the owner chose to have filed without review. Never an archive, never a held row.
+      else if (!error && !mapped && s.data.metadata?.mode !== 'historical' && data.confidence >= AUTONOMY_FLOOR && autonomous(id, data.type)) apply(id, { id: key, data }, s, true, "auto");
     });
   db()
     .prepare(
@@ -445,7 +466,7 @@ export const saveWorkbook = transaction((id, { id: key, chunks }) => {
   assertChunks(chunks);
   db()
     .prepare("UPDATE company_intake_sources SET data=?,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?")
-    .run(JSON.stringify({ ...s.data, chunks: stampSheetRoles(chunks, s.data.metadata?.sheets), extracted: true }), Date.now(), key);
+    .run(JSON.stringify({ ...s.data, chunks: prepared(id, chunks, s.data.metadata?.sheets), extracted: true }), Date.now(), key);
   return readTables(id, { id: key });
 });
 /** Reads a workbook again with the meaning the owner gives each tab. Refused once it created records. */
@@ -459,7 +480,7 @@ export const rereadTables = transaction((id, { id: key, sheets }) => {
   db().prepare("DELETE FROM company_intake_actions WHERE company_id=? AND source_id=?").run(id, key);
   db()
     .prepare("UPDATE company_intake_sources SET data=?,cursor=0,status='queued',lease=NULL,lease_until=NULL,attempts=0,next_at=0,error=NULL,updated_at=? WHERE id=?")
-    .run(JSON.stringify({ ...s.data, chunks: stampSheetRoles(s.data.chunks, roles), metadata: { ...s.data.metadata, sheets: roles } }), Date.now(), key);
+    .run(JSON.stringify({ ...s.data, chunks: prepared(id, s.data.chunks, roles), metadata: { ...s.data.metadata, sheets: roles } }), Date.now(), key);
   return readTables(id, { id: key });
 });
 /** Records this import created and no other import touched. Matched, older records are never listed. */
@@ -628,7 +649,7 @@ export const reviewBatch = transaction((id, input = {}) => {
     if (a.status !== 'review' || !!a.error !== held) continue;
     if (types && !types.includes(a.data.type)) continue;
     if (input.decision === 'dismiss')
-      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1 WHERE id=?").run(a.id);
+      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(a.id);
     else {
       if (s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) continue;
       apply(id, a, s, true);
@@ -638,6 +659,144 @@ export const reviewBatch = transaction((id, input = {}) => {
   summarize(id, s);
   event(id, s.id, input.decision === 'dismiss' ? 'dismissed' : 'reviewed', s.name, { batch: true, count: changed });
   return { ...readSource(id, { id: s.id }), batch: { changed } };
+});
+/**
+ * Proposals waiting for the owner, grouped so they are decided by exception: one line per kind of
+ * record instead of one confirmation per row. Clean groups can be confirmed together after looking
+ * at a sample; rows the application could not place are listed apart with their reason.
+ */
+const groupOf = (a) => {
+  const d = a.data, nature = d.type === 'work_order' ? (d.data?.kind || d.data?.type || 'corrective') : '';
+  const reason = a.error ? String(a.error).replace(/[:：].*$/s, '').replace(/[0-9]+/g, '#').slice(0, 120) : '';
+  return { type: d.type, nature, reader: fromReader(d), held: !!a.error, reason, key: hash(JSON.stringify([d.type, nature, fromReader(d), reason])).slice(0, 16) };
+};
+function pendingRows(id) {
+  return db()
+    .prepare("SELECT a.*, s.name AS source_name FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id WHERE a.company_id=? AND a.status='review' AND NOT (s.status='processing' AND s.lease_until>?) ORDER BY a.created_at, a.ordinal")
+    .all(id, Date.now())
+    .map((r) => ({ ...actionRow(r), sourceName: r.source_name }));
+}
+export function reviewGroups(id) {
+  company(id);
+  const groups = new Map();
+  for (const a of pendingRows(id)) {
+    const g = groupOf(a), seen = groups.get(g.key) || { ...g, count: 0, lowestConfidence: 1, sources: [], samples: [] };
+    seen.count++;
+    seen.lowestConfidence = Math.min(seen.lowestConfidence, Number(a.data.confidence) || 0);
+    if (!seen.sources.some((x) => x.id === a.source_id) && seen.sources.length < 20) seen.sources.push({ id: a.source_id, name: a.sourceName });
+    // A sample is the evidence the owner checks before deciding for the whole group.
+    if (seen.samples.length < 5)
+      seen.samples.push({ actionId: a.id, sourceId: a.source_id, title: String(a.data.data?.title || a.data.data?.name || a.data.data?.reference || a.sourceName).slice(0, 200), evidence: String(a.data.evidence || '').slice(0, 300), error: a.error || null });
+    groups.set(g.key, seen);
+  }
+  // What can be decided at once comes first, the largest group at the top.
+  return [...groups.values()].sort((x, y) => Number(x.held) - Number(y.held) || y.count - x.count);
+}
+/** Decides a whole group. `expected` is the count the owner saw: a group that changed since is refused. */
+export const decideGroup = transaction((id, input = {}) => {
+  company(id);
+  if (!['apply', 'dismiss'].includes(input.decision)) throw new Error('Choose to confirm or dismiss.');
+  if (input.confirmed !== true) throw new Error('Confirm the decision for the whole group.');
+  const rows = pendingRows(id).filter((a) => groupOf(a).key === input.key);
+  if (!rows.length) throw new Error('Nothing is waiting in this group any more.');
+  if (rows.length !== Number(input.expected)) throw new Error('This group changed since it was shown. Look at it again.');
+  if (input.decision === 'apply' && rows.some((a) => a.error)) throw new Error('Held rows are confirmed one by one.');
+  const sources = new Map();
+  let applied = 0, dismissed = 0, left = 0;
+  const last = (a) => Number(a.data.type === 'plan_import');
+  for (const a of rows.sort((x, y) => last(x) - last(y))) {
+    const s = sources.get(a.source_id) || read(id, a.source_id);
+    sources.set(a.source_id, s);
+    if (input.decision === 'dismiss') {
+      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(a.id);
+      dismissed++;
+    } else if (s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) left++;
+    else {
+      apply(id, a, s, true);
+      db().prepare("SELECT status FROM company_intake_actions WHERE id=?").get(a.id).status === 'applied' ? applied++ : left++;
+    }
+  }
+  for (const s of sources.values()) summarize(id, s);
+  audit.append(id, { kind: 'intake', action: 'intake.group', status: input.decision === 'apply' ? 'reviewed' : 'dismissed', note: rows[0].data.type, group: input.key, applied, dismissed, left, sources: [...sources.keys()] });
+  return { applied, dismissed, left, groups: reviewGroups(id) };
+});
+/**
+ * Earned autonomy. Only reference records that are internal and reversible qualify; a work order,
+ * an invoice, a purchase or anything sent to a client always waits for the owner. A kind is offered
+ * once the owner confirmed it unchanged many times in a row, and nothing is filed automatically
+ * until the owner turns that kind on.
+ */
+export const AUTONOMY_KINDS = Object.freeze(["client", "site", "equipment"]);
+export const AUTONOMY_STREAK = 20;
+const AUTONOMY_FLOOR = 0.5;
+const autonomous = (id, kind) => AUTONOMY_KINDS.includes(kind) && !!db().prepare("SELECT 1 FROM gmao_autonomy WHERE company_id=? AND kind=?").get(id, kind);
+export function autonomy(id) {
+  company(id);
+  const enabled = new Map(db().prepare("SELECT * FROM gmao_autonomy WHERE company_id=?").all(id).map((r) => [r.kind, r]));
+  return AUTONOMY_KINDS.map((kind) => {
+    // The streak is the owner's most recent decisions on this kind, newest first, until one was not "confirmed unchanged".
+    const decisions = db()
+      .prepare("SELECT decision FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision IN ('owner_unchanged','owner_edited','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200")
+      .all(id, kind);
+    const stop = decisions.findIndex((d) => d.decision !== "owner_unchanged"),
+      streak = stop === -1 ? decisions.length : stop;
+    const row = enabled.get(kind);
+    const filed = db()
+      .prepare("SELECT id, source_id, data, decided_at FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision='auto' AND status='applied' ORDER BY decided_at DESC LIMIT 50")
+      .all(id, kind)
+      .map((r) => ({ actionId: r.id, sourceId: r.source_id, decidedAt: r.decided_at, title: String(JSON.parse(r.data).data?.name || JSON.parse(r.data).data?.title || JSON.parse(r.data).data?.assetCode || kind).slice(0, 200) }));
+    return { kind, enabled: !!row, enabledAt: row?.enabled_at || null, enabledBy: row?.enabled_by || null, streak, needed: AUTONOMY_STREAK, offered: !row && streak >= AUTONOMY_STREAK, filed };
+  });
+}
+export const setAutonomy = transaction((id, input = {}) => {
+  company(id);
+  if (!AUTONOMY_KINDS.includes(input.kind)) throw new Error("This kind of record always waits for your review.");
+  if (!input.enabled) {
+    db().prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind=?").run(id, input.kind);
+    audit.append(id, { kind: "intake", action: "intake.autonomy", status: "disabled", note: input.kind });
+    return autonomy(id);
+  }
+  const who = String(input.approvedBy || "").trim().slice(0, 120);
+  if (input.confirmed !== true || !who) throw new Error("Name who approves automatic filing and confirm it.");
+  if (autonomy(id).find((k) => k.kind === input.kind).streak < AUTONOMY_STREAK)
+    throw new Error("Automatic filing is offered after 20 confirmations in a row without a correction.");
+  db().prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES(?,?,?,?) ON CONFLICT(company_id,kind) DO UPDATE SET enabled_at=excluded.enabled_at,enabled_by=excluded.enabled_by").run(id, input.kind, Date.now(), who);
+  audit.append(id, { kind: "intake", action: "intake.autonomy", status: "enabled", note: input.kind, approvedBy: who });
+  return autonomy(id);
+});
+/**
+ * Undoes one automatic filing: the records it created are removed and the proposal returns to the
+ * owner's review. It is all or nothing — once such a record is in use, it is corrected where it
+ * lives. Undoing also turns automatic filing off for that kind: the trust it rested on was wrong.
+ */
+export const undoAction = transaction((id, input = {}) => {
+  company(id);
+  if (input.confirmed !== true) throw new Error("Confirm the undo.");
+  const row = db().prepare("SELECT * FROM company_intake_actions WHERE company_id=? AND id=?").get(id, input.actionId);
+  if (!row) throw new Error("Intake action not found.");
+  const a = actionRow(row);
+  if (a.status !== "applied" || a.decision !== "auto") throw new Error("Only an automatic filing can be undone here.");
+  const created = JSON.parse(row.created_records || "{}"), n = (sql, ...args) => db().prepare(sql).get(id, ...args).n;
+  const used = "This record is already in use. Correct it where it lives.";
+  for (const asset of created.equipment || []) {
+    if (n("SELECT count(*) n FROM gmao_work_orders WHERE company_id=? AND asset_id=?", asset)) throw new Error(used);
+    db().prepare("DELETE FROM gmao_assets WHERE company_id=? AND id=?").run(id, asset);
+  }
+  for (const site of created.site || []) {
+    if (n("SELECT count(*) n FROM gmao_work_orders WHERE company_id=? AND site_id=?", site) || n("SELECT count(*) n FROM gmao_assets WHERE company_id=? AND site_id=?", site)) throw new Error(used);
+    db().prepare("DELETE FROM gmao_sites WHERE company_id=? AND id=?").run(id, site);
+  }
+  for (const client of created.client || []) {
+    if (n("SELECT count(*) n FROM gmao_sites WHERE company_id=? AND client_id=?", client)) throw new Error(used);
+    try { db().prepare("DELETE FROM gmao_clients WHERE company_id=? AND id=?").run(id, client); } catch { throw new Error(used); }
+  }
+  for (const task of created.task || []) issues.remove(id, task);
+  db().prepare("UPDATE company_intake_actions SET status='review',result=NULL,created_records=NULL,decision='undone',decided_at=?,undone_at=?,revision=revision+1 WHERE id=?").run(Date.now(), Date.now(), a.id);
+  db().prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind=?").run(id, a.data.type);
+  const s = read(id, a.source_id);
+  db().prepare("UPDATE company_intake_sources SET status='review',updated_at=? WHERE id=?").run(Date.now(), s.id);
+  audit.append(id, { kind: "intake", action: "intake.undo", status: "undone", note: a.data.type, intakeActionId: a.id, sourceId: s.id, removed: created });
+  return { ok: true, autonomy: autonomy(id) };
 });
 /** Try again the rows that were certain but could not be written (site or client added since). */
 export const reapply = transaction((id, input = {}) => {
@@ -663,7 +822,7 @@ export const review = transaction((id, input) => {
   if (input.decision === "dismiss")
     db()
       .prepare(
-        "UPDATE company_intake_actions SET status='dismissed',revision=revision+1 WHERE id=?",
+        "UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?",
       )
       .run(a.id);
   else {
@@ -677,7 +836,7 @@ export const review = transaction((id, input) => {
     db()
       .prepare("UPDATE company_intake_actions SET data=? WHERE id=?")
       .run(JSON.stringify(data), a.id);
-    apply(id, { ...a, data }, s, true);
+    apply(id, { ...a, data }, s, true, JSON.stringify(data.data) === JSON.stringify(a.data.data) ? "owner_unchanged" : "owner_edited");
   }
   summarize(id, s);
   event(

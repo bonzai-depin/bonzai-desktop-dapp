@@ -1,3 +1,4 @@
+import { routeMessage } from "../../shared/mailRouting.js";
 import * as connectors from "./connectors.js";
 import { chunkText, importIntakeFile } from "./intakeFiles.js";
 import {
@@ -57,6 +58,9 @@ async function gmailMessage(conn, id, get) {
     id,
     subject: h("subject"),
     sender: h("from"),
+    // The envelope only: who it was written to and where the provider filed it.
+    recipients: [h("to"), h("cc"), h("delivered-to")].join(",").split(",").map((v) => v.trim()).filter(Boolean),
+    folders: m.labelIds || [],
     text: (texts.length ? texts : html).join("\n"),
     files,
     skipped,
@@ -96,6 +100,8 @@ async function outlookMessage(m, get) {
     id: m.id,
     subject: m.subject || "",
     sender: m.from?.emailAddress?.address || "",
+    recipients: [...(m.toRecipients || []), ...(m.ccRecipients || [])].map((r) => r.emailAddress?.address || "").filter(Boolean),
+    folders: [m.parentFolderId].filter(Boolean),
     text:
       m.body?.contentType?.toLowerCase() === "html"
         ? plainHtml(m.body.content)
@@ -141,6 +147,9 @@ export async function syncMailbox(
           : {},
     });
   };
+  // The owner's routing rules decide, on the envelope alone, whether a message is imported and as what.
+  const routes = dependencies.routes || (await globalThis.window?.electronAPI?.db?.gmao?.automation?.(companyId, "mailRoutes")) || [];
+  let ignored = 0;
   const scan = mailWindow(mailbox),
     page = await get(mailListUrl(mailbox, scan));
   for (const item of page.messages || page.value || []) {
@@ -155,7 +164,14 @@ export async function syncMailbox(
       message.sender.toLowerCase() !== mailbox.filter.trim().toLowerCase()
     )
       continue;
+    const route = routeMessage(routes, message);
+    if (route.action === "ignore") {
+      ignored++;
+      continue;
+    }
     const metadata = {
+      mode: route.mode,
+      route: route.routeId ? { id: route.routeId, documentType: route.documentType } : undefined,
       channel: "email",
       sender: message.sender,
       messageId: message.id,
@@ -182,6 +198,7 @@ export async function syncMailbox(
       });
     }
   }
+  if (ignored) await (dependencies.noteIgnored || ((n) => globalThis.window?.electronAPI?.db?.gmao?.automation?.(companyId, "noteIgnoredMail", { count: n })))(ignored);
   const next = page.nextPageToken || page["@odata.nextLink"];
   return api.mailboxCheckpoint(companyId, {
     connectorId: conn.id,

@@ -14,7 +14,7 @@ const hash = (token) => createHash("sha256").update(String(token)).digest("hex")
 const db = () => get().db;
 const view = (r) => ({
   id: r.id, clientId: r.client_id, label: r.label || "", createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at,
-  revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count,
+  revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, canRequest: !!r.can_request,
 });
 const trail = (companyId, action, note) => audit.append(companyId, { kind: "action", role: "Owner", action, status: "executed", note: String(note).slice(0, 500) });
 
@@ -50,8 +50,9 @@ export function createLink(companyId, clientId, input = {}, now = Date.now()) {
   if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw new Error("La durée d’un lien va de 1 à 366 jours.");
   const token = randomBytes(32).toString("base64url"),
     id = randomUUID();
-  db().prepare("INSERT INTO gmao_client_links (id, company_id, client_id, token_hash, label, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)")
-    .run(id, companyId, clientId, hash(token), String(input.label || "").trim().slice(0, 120) || null, by, now, now + days * DAY);
+  // Submitting requests is a separate, explicit choice for this link; a link reads only otherwise.
+  db().prepare("INSERT INTO gmao_client_links (id, company_id, client_id, token_hash, label, created_by, created_at, expires_at, can_request) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(id, companyId, clientId, hash(token), String(input.label || "").trim().slice(0, 120) || null, by, now, now + days * DAY, input.canRequest === true ? 1 : 0);
   trail(companyId, "gmao.clientLink.create", `Accès à distance ouvert pour ${client.name} par ${by}, ${days} jour(s).`);
   // The secret leaves this function once and is never readable again.
   return { link: view(db().prepare("SELECT * FROM gmao_client_links WHERE id=?").get(id)), token, url: linkUrl(token) };
@@ -78,7 +79,7 @@ export function resolve(token, now = Date.now()) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(String(token || ""))) return null;
   const row = db().prepare("SELECT * FROM gmao_client_links WHERE token_hash=?").get(hash(token));
   if (!row || row.revoked_at || row.expires_at <= now) return null;
-  return { id: row.id, companyId: row.company_id, clientId: row.client_id, lastAccessAt: row.last_access_at };
+  return { id: row.id, companyId: row.company_id, clientId: row.client_id, lastAccessAt: row.last_access_at, canRequest: !!row.can_request };
 }
 /** Every read is counted; the audit trail gets the first read of each day and every file taken. */
 export function recordAccess(link, what, now = Date.now()) {
@@ -88,4 +89,52 @@ export function recordAccess(link, what, now = Date.now()) {
     const client = db().prepare("SELECT name FROM gmao_clients WHERE id=?").get(link.clientId);
     trail(link.companyId, "gmao.clientLink.access", `${what === "page" ? "Vue client consultée à distance" : `Export « ${what} » téléchargé à distance`} (${client?.name || "client"}).`);
   }
+}
+
+/**
+ * A link reads only, unless the owner lets that one link submit requests. What a client submits is
+ * untrusted input from outside: bounded, rate limited, and without any effect until the owner
+ * accepts it.
+ */
+export const MAX_REQUESTS_PER_HOUR = 5;
+export const MAX_REQUESTS_WAITING = 20;
+export function setLinkRequests(companyId, linkId, input = {}) {
+  const row = owned("gmao_client_links", companyId, linkId), by = String(input.approvedBy || "").trim().slice(0, 120);
+  if (input.enabled && (input.confirmed !== true || !by)) throw new Error("Indiquez qui autorise ce client à soumettre des demandes, et confirmez.");
+  db().prepare("UPDATE gmao_client_links SET can_request=? WHERE id=?").run(input.enabled ? 1 : 0, linkId);
+  trail(companyId, "gmao.clientLink.requests", `Demandes par lien ${input.enabled ? `autorisées par ${by}` : "désactivées"} (${owned("gmao_clients", companyId, row.client_id).name}).`);
+  return view(db().prepare("SELECT * FROM gmao_client_links WHERE id=?").get(linkId));
+}
+const requestView = (r) => ({ id: r.id, clientId: r.client_id, linkId: r.link_id, ...JSON.parse(r.data), status: r.status, workOrderId: r.work_order_id, createdAt: r.created_at, decidedAt: r.decided_at, decidedBy: r.decided_by, untrusted: true });
+/** Stores what a client typed. Returns null when refused, without saying why to the outside. */
+export function submitRequest(link, input = {}, now = Date.now()) {
+  if (!link?.canRequest) return null;
+  const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
+  const subject = clean(input.subject, 200), details = clean(input.details, 2000), site = clean(input.site, 200);
+  if (subject.length < 3) return null;
+  const recent = db().prepare("SELECT count(*) n FROM gmao_client_requests WHERE link_id=? AND created_at>?").get(link.id, now - 3600000).n,
+    waiting = db().prepare("SELECT count(*) n FROM gmao_client_requests WHERE link_id=? AND status='received'").get(link.id).n;
+  if (recent >= MAX_REQUESTS_PER_HOUR || waiting >= MAX_REQUESTS_WAITING) return null;
+  const id = randomUUID();
+  db().prepare("INSERT INTO gmao_client_requests(id,company_id,client_id,link_id,data,status,created_at) VALUES(?,?,?,?,?,'received',?)").run(id, link.companyId, link.clientId, link.id, JSON.stringify({ subject, details, site }), now);
+  trail(link.companyId, "gmao.clientRequest.received", "Demande reçue par un lien client ; en attente de votre décision.");
+  return { id };
+}
+export function clientRequests(companyId, { status = "received" } = {}) {
+  return db().prepare("SELECT * FROM gmao_client_requests WHERE company_id=? AND (? IS NULL OR status=?) ORDER BY created_at DESC LIMIT 200").all(companyId, status || null, status || null).map(requestView);
+}
+/** The owner accepts a request (it becomes a corrective work order on one of that client's sites) or rejects it. */
+export function decideRequest(companyId, input = {}, createWorkOrder, now = Date.now()) {
+  const row = owned("gmao_client_requests", companyId, input.id), by = String(input.decidedBy || "").trim().slice(0, 120);
+  if (row.status !== "received") throw new Error("Cette demande a déjà été traitée.");
+  if (!["accept", "reject"].includes(input.decision) || input.confirmed !== true || !by) throw new Error("Indiquez qui décide, et confirmez.");
+  let order = null;
+  if (input.decision === "accept") {
+    const site = owned("gmao_sites", companyId, input.siteId), data = JSON.parse(row.data);
+    if (site.client_id !== row.client_id) throw new Error("Ce site n’appartient pas à ce client.");
+    order = createWorkOrder(companyId, { siteId: site.id, title: data.subject, description: [data.details, data.site && `Lieu indiqué par le client : ${data.site}`].filter(Boolean).join("\n\n"), type: "corrective", requestKey: `client-request:${row.id}` });
+  }
+  db().prepare("UPDATE gmao_client_requests SET status=?, work_order_id=?, decided_at=?, decided_by=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "rejected", order?.id || null, now, by, row.id);
+  trail(companyId, "gmao.clientRequest.decided", `Demande client ${input.decision === "accept" ? `acceptée (${order.workOrderNumber})` : "rejetée"} par ${by}.`);
+  return { request: requestView(db().prepare("SELECT * FROM gmao_client_requests WHERE id=?").get(row.id)), workOrder: order };
 }
