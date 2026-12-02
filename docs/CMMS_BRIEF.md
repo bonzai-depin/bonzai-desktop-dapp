@@ -107,6 +107,31 @@ Limites : les montants sont affichés en euros comme dans le reste de l’écran
 ne sont pas un montant enregistré et ne peuvent pas être additionnées ; la traduction par un modèle
 réel n’a pas été rejouée dans l’application, seule sa validation l’est par les tests.
 
+## Semaine proposée
+
+Le point du jour propose la semaine à venir (lundi à vendredi suivants) pour le travail ouvert sans
+créneau : demandes correctives, et visites préventives dont l’échéance tombe avant la fin de cette
+semaine. La mise en place est faite par des règles fixes (`src/shared/maintenanceWeek.js`) :
+
+- journée de 8 h à 17 h, pause de 12 h à 13 h, 30 minutes entre deux sites différents ;
+- un technicien est libre quand aucune de ses visites planifiées ne chevauche. Aucune absence
+  n’est enregistrée dans l’application : aucune n’est supposée, et l’écran le dit ;
+- le correctif passe d’abord, par priorité puis délai contractuel, au plus tôt ; le préventif est
+  réparti sur les jours les moins chargés ; un jour qui amène déjà le même technicien sur le même
+  site est préféré ; un travail déjà attribué reste à son technicien ;
+- ce qui ne tient pas est listé avec sa raison, jamais forcé.
+
+Le responsable accepte la semaine telle quelle, change un jour ou un technicien, retire une ligne,
+ou refuse. Ses changements sont replacés par les mêmes règles dans le processus principal ; si une
+ligne ne tient pas, rien n’est écrit et la raison revient. Accepter ne fait que fixer créneaux et
+techniciens dans le planning (`gmaoWeek.accept`, journalisé) : rien n’est envoyé. Prévenir un client
+d’une date reste l’affaire des consignes permanentes et de leurs accords
+([CMMS_ACTIONS.md](CMMS_ACTIONS.md)). Une semaine acceptée s’annule : les créneaux non modifiés
+depuis sont retirés, les autres restent. Une semaine refusée n’est plus proposée.
+
+Aucun modèle ne choisit un jour, une heure ou un technicien. L’explication des arbitrages par un
+modèle n’est pas faite : chaque ligne porte ses raisons, lues dans les règles.
+
 ## Mises en page apprises
 
 Un onglet de registre que rien ne reconnaît est présenté dans l’import : le propriétaire indique le rôle de l’onglet et la colonne de chaque information (au moins le lieu, et la demande, le travail ou l’état). La mise en page est retenue par sa ligne d’en-têtes (`gmao_sheet_layouts`) ; le fichier est relu aussitôt, et les classeurs suivants du même modèle sont lus sans question. `Réglages > Mises en page apprises` permet de l’oublier.

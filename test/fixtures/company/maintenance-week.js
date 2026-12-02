@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as week from "../../../src/main/db/repos/gmaoWeek.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
+import { comingWeek } from "../../../src/shared/maintenanceWeek.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "week";
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } }, humanRoster: [{ name: "Ana" }, { name: "Bo" }] });
+const DAY = 86400000, now = new Date(2026, 10, 18, 15).getTime(), w = comingWeek(now);
+const at = (day, h) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, h).getTime(); };
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
+const south = gmao.saveSite(id, { name: "SITE SUD", trigram: "SUD", clientId: acme.id });
+const row = (o) => db.prepare("SELECT scheduled_at, assignee_human, status FROM gmao_work_orders WHERE id=?").get(o.id);
+const make = (site, title, extra = {}, fields = {}) => {
+  const o = gmao.createWorkOrder(id, { siteId: site.id, title, ...extra });
+  const set = { reported_at: now - 2 * DAY, received_at: now - 2 * DAY, ...fields };
+  db.prepare(`UPDATE gmao_work_orders SET ${Object.keys(set).map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...Object.values(set), o.id);
+  return o;
+};
+const leak = make(north, "Fuite groupe froid", { priority: "P1" });
+const noise = make(south, "Bruit CTA", { priority: "P3" });
+const visit = make(north, "Visite trimestrielle", { type: "preventive", preventiveDueAt: at(w.days[2], 0) });
+const later = make(north, "Visite annuelle", { type: "preventive", preventiveDueAt: w.end + 20 * DAY });
+const fixed = make(south, "Contrôle déjà planifié", {}, { scheduled_at: at(w.days[1], 10), assignee_human: "Bo" });
+const closed = make(north, "Ancienne panne", {}, { status: "completed" });
+const outboxBefore = db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n;
+const noticesBefore = db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n;
+
+// ── The proposal covers open work with no slot, and only that ────────────────
+let p = week.propose(id, { now });
+assert.deepEqual(p.technicians, ["Ana", "Bo"]);
+assert.deepEqual(p.placed.map((x) => x.orderId).sort(), [leak.id, noise.id, visit.id].sort());
+assert.deepEqual(p.planned.map((x) => [x.orderId, x.technician]), [[fixed.id, "Bo"]]);
+const placed = (o) => p.placed.find((x) => x.orderId === o.id);
+assert.deepEqual([placed(leak).day, placed(leak).reasons, placed(leak).site], [w.days[0], ["priority"], "SITE NORD"]);
+// The visit on the same site joins the technician who already goes there.
+assert.deepEqual([placed(visit).day, placed(visit).technician, placed(visit).reasons], [placed(leak).day, placed(leak).technician, ["same_site", "due"]]);
+// Proposing writes nothing.
+assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at, db.prepare("SELECT count(*) n FROM gmao_actions WHERE company_id=? AND kind='week'").get(id).n], [null, null, 0]);
+// The brief carries it as one decision for the whole team, never inside one client's view.
+const line = (b, code) => Object.values(b.sections).flat().find((l) => l.code === code);
+assert.equal(line(brief(id, { now }), "week_proposed").count, 3);
+assert.equal(line(brief(id, { now, clientId: acme.id }), "week_proposed"), undefined);
+
+// ── What the owner changes is checked before anything is written ─────────────
+const picks = (change = {}) => p.placed.map((x) => ({ orderId: x.orderId, day: x.day, technician: x.technician, ...(change[x.orderId] || {}) }));
+assert.throws(() => week.accept(id, { picks: picks(), now }), /Confirmation/);
+let r = week.accept(id, { picks: picks({ [noise.id]: { day: "2026-11-29" } }), confirmed: true, now });
+assert.deepEqual([r.accepted, r.problems.map((x) => [x.orderId, x.code])], [false, [[noise.id, "not_a_working_day"]]]);
+r = week.accept(id, { picks: [...picks(), { orderId: closed.id, day: w.days[0], technician: "Ana" }, { orderId: later.id, day: w.days[0], technician: "Ana" }], confirmed: true, now });
+assert.deepEqual([r.accepted, r.problems.map((x) => x.code)], [false, ["not_plannable", "not_plannable"]]);
+// A refused week leaves every order as it was.
+assert.deepEqual([row(leak).scheduled_at, row(noise).scheduled_at, row(visit).scheduled_at], [null, null, null]);
+
+// ── Accepted with a change: slots are set, nothing is sent ───────────────────
+r = week.accept(id, { picks: picks({ [noise.id]: { day: w.days[4], technician: "Bo" } }), confirmed: true, decidedBy: "Owner", now });
+assert.deepEqual([r.accepted, r.count, r.unchanged], [true, 3, false]);
+assert.deepEqual([row(leak).scheduled_at, row(leak).assignee_human, row(noise).scheduled_at, row(noise).assignee_human], [placed(leak).at, placed(leak).technician, at(w.days[4], 8), "Bo"]);
+assert.deepEqual([db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n], [outboxBefore, noticesBefore]);
+const decision = db.prepare("SELECT status, decision, decided_by FROM gmao_actions WHERE company_id=? AND kind='week'").get(id);
+assert.deepEqual([decision.status, decision.decision, decision.decided_by], ["done", "owner_edited", "Owner"]);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.weekAccepted'").get(id).n, 1);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_work_order_events WHERE work_order_id=? AND event_type='scheduled'").get(leak.id).n, 1);
+// Nothing is left to propose; the accepted week shows as done and can be taken back.
+p = week.propose(id, { now });
+assert.deepEqual([p.placed.length, p.accepted.count, p.accepted.undoable], [0, 3, true]);
+assert.equal(line(brief(id, { now }), "week_proposed"), undefined);
+assert.equal(line(brief(id, { now }), "week_accepted").count, 3);
+
+// ── Taking it back leaves alone what was changed since ───────────────────────
+db.prepare("UPDATE gmao_work_orders SET scheduled_at=? WHERE id=?").run(at(w.days[3], 14), noise.id);
+assert.throws(() => week.undo(id, { now }), /Confirmation/);
+assert.deepEqual(week.undo(id, { confirmed: true, now }), { undone: 2, kept: 1 });
+assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at, row(noise).scheduled_at, row(fixed).scheduled_at], [null, null, at(w.days[3], 14), at(w.days[1], 10)]);
+assert.throws(() => week.undo(id, { confirmed: true, now }), /no accepted week/);
+
+// ── Declined: not proposed again, and nothing was planned ────────────────────
+p = week.propose(id, { now });
+assert.equal(p.placed.length, 2);
+assert.deepEqual(week.decline(id, { decidedBy: "Owner", now }), { declined: true });
+assert.equal(week.propose(id, { now }).declined, true);
+assert.equal(line(brief(id, { now }), "week_proposed"), undefined);
+assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at], [null, null]);
+// The week after is a new proposal.
+assert.equal(week.propose(id, { now: now + 7 * DAY }).declined, false);
+assert.throws(() => week.propose("nobody", { now }), /Team not found/);
+console.log("Maintenance week passed");

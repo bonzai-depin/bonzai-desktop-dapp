@@ -363,6 +363,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       exportInventory: (companyId) => ipcRenderer.invoke("db:gmao:exportInventory", companyId),
       automation: (companyId, method, input) => ipcRenderer.invoke("db:gmao:automation", companyId, method, input),
       actions: (companyId, method, input) => ipcRenderer.invoke("db:gmao:actions", companyId, method, input),
+      week: (companyId, method, input) => ipcRenderer.invoke("db:gmao:week", companyId, method, input),
       ask: (companyId, input) => ipcRenderer.invoke("db:gmao:ask", companyId, input),
       draftReport: (companyId, input) => ipcRenderer.invoke("db:gmao:draftReport", companyId, input),
       saveReportDraft: (companyId, input) => ipcRenderer.invoke("db:gmao:saveReportDraft", companyId, input),

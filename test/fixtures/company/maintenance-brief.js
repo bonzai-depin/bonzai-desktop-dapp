@@ -66,7 +66,8 @@ const groups = intake.reviewGroups(id);
 assert.deepEqual(groups.map((g) => [g.type, g.count, g.held, g.sources.length]), [["client", 4, false, 2]]);
 assert.ok(groups[0].samples.length === 4 && groups[0].samples[0].evidence.includes("ALPHA"));
 const told = brief(id, { now: Date.now() });
-assert.deepEqual(codes(told, "decide"), { proposals_ready: 4 });
+// The four open orders without a slot are also laid out as a proposed week: one more decision, counted from the same records.
+assert.deepEqual(codes(told, "decide"), { proposals_ready: 4, week_proposed: 4 });
 assert.equal(codes(told, "arrived").documents_received, 2);
 assert.deepEqual(told.sections.decide[0].group.expected, 4);
 // One decision for the group — explicit, and only for what the owner was shown.

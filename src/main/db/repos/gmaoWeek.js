@@ -1,0 +1,105 @@
+import { randomUUID } from "node:crypto";
+import { get } from "../connection.js";
+import * as gmao from "./gmao.js";
+import * as audit from "./audit.js";
+import * as companies from "./companies.js";
+import { comingWeek, proposeWeek, layOutWeek } from "../../../shared/maintenanceWeek.js";
+
+/**
+ * The coming week, proposed to the owner: open work with no slot, laid out by the fixed rules of
+ * `maintenanceWeek.js`. The owner accepts it whole, changes days or technicians, or declines it.
+ * Accepting only sets slots and technicians on the team's own planning. It sends nothing: telling
+ * a client a visit date stays with the standing instructions and their approvals.
+ */
+const db = () => get().db;
+const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
+const label = (o) => `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160);
+
+function context(companyId, now) {
+  if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
+  const week = comingWeek(now);
+  // Corrective work with no slot, and preventive visits due by the end of that week.
+  const rows = db().prepare("SELECT o.*, s.name AS site_name, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at IS NULL AND (o.type!='preventive' OR (o.preventive_due_at IS NOT NULL AND o.preventive_due_at<?))").all(companyId, week.end);
+  const planned = db().prepare(`SELECT o.id, o.site_id, o.scheduled_at, o.duration_minutes, o.assignee_human, o.title, o.work_order_number, o.client_oi_number, s.name AS site_name FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at>=? AND o.scheduled_at<?`).all(companyId, week.start, week.end);
+  const roster = (companies.getById(companyId)?.humanRoster || []).map((h) => h?.name || h?.displayName);
+  const technicians = [...new Set([...roster, ...db().prepare("SELECT DISTINCT assignee_human AS name FROM gmao_work_orders WHERE company_id=? AND assignee_human IS NOT NULL AND assignee_human!=''").all(companyId).map((r) => r.name)].map((n) => String(n || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const orders = rows.map((o) => ({ id: o.id, siteId: o.site_id, nature: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority, deadline: o.type === "preventive" ? null : o.intervention_due_at || null, dueAt: o.preventive_due_at || null, receivedAt: o.received_at || o.reported_at, durationMinutes: o.duration_minutes || 60, technician: String(o.assignee_human || "").trim() || null }));
+  const existing = planned.map((o) => ({ id: o.id, at: o.scheduled_at, durationMinutes: o.duration_minutes || 60, technician: String(o.assignee_human || "").trim(), siteId: o.site_id }));
+  return { week, rows, planned, technicians, orders, existing };
+}
+const decisionOf = (companyId, week) => db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND request_key=?").get(companyId, `week:${week.key}`) || null;
+const describe = (c) => (p) => {
+  const o = c.rows.find((r) => r.id === p.orderId);
+  return { ...p, label: label(o), siteId: o.site_id, site: o.site_name, clientId: o.client_id, nature: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority, durationMinutes: o.duration_minutes || 60, deadline: o.type === "preventive" ? null : o.intervention_due_at || null, dueAt: o.preventive_due_at || null };
+};
+
+/** The proposal for the coming week, with what is already planned that week and what does not fit. */
+export function propose(companyId, { now = Date.now() } = {}) {
+  const c = context(companyId, now), decided = decisionOf(companyId, c.week);
+  const plan = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians });
+  const applied = decided?.status === "done" ? parse(decided.result, {}).applied || [] : [];
+  return {
+    week: c.week,
+    technicians: c.technicians,
+    declined: decided?.status === "dismissed",
+    // An accepted week can be taken back while its visits are still where it put them.
+    accepted: decided?.status === "done" ? { count: applied.length, at: decided.decided_at, by: decided.decided_by, undoable: applied.some((a) => db().prepare("SELECT 1 FROM gmao_work_orders WHERE id=? AND company_id=? AND scheduled_at=? AND status NOT IN ('completed','cancelled')").get(a.orderId, companyId, a.at)) } : null,
+    placed: plan.placed.map(describe(c)),
+    left: plan.left.map((l) => ({ ...describe(c)({ orderId: l.orderId }), code: l.code })),
+    planned: c.planned.map((o) => ({ orderId: o.id, at: o.scheduled_at, technician: String(o.assignee_human || "").trim(), label: label(o), site: o.site_name, durationMinutes: o.duration_minutes || 60 })).sort((a, b) => a.at - b.at),
+  };
+}
+
+/**
+ * Accepts the week: `picks` are the days and technicians the owner kept or changed. They are laid
+ * out again by the fixed rules; if any does not fit, nothing is written and the reasons come back.
+ */
+export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now() } = {}) {
+  if (!confirmed) throw new Error("Confirmation is required.");
+  const c = context(companyId, now), proposal = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians });
+  const plan = layOutWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, picks });
+  if (!plan.ok) return { accepted: false, problems: plan.problems.map((p) => ({ ...p, label: c.rows.find((r) => r.id === p.orderId) ? label(c.rows.find((r) => r.id === p.orderId)) : "" })) };
+  const same = plan.placed.length === proposal.placed.length && plan.placed.every((p) => proposal.placed.some((q) => q.orderId === p.orderId && q.at === p.at && q.technician === p.technician));
+  const actor = String(decidedBy || "").trim().slice(0, 120) || null;
+  return db().transaction(() => {
+    const applied = plan.placed.map((p) => {
+      const o = c.rows.find((r) => r.id === p.orderId);
+      gmao.updateWorkOrder(companyId, p.orderId, { scheduledAt: p.at, ...(p.technician ? { assigneeHuman: p.technician } : {}), actorName: actor, note: "Semaine proposée, acceptée" });
+      return { orderId: p.orderId, at: p.at, technician: p.technician, previous: { assigneeHuman: o.assignee_human || null } };
+    });
+    const old = decisionOf(companyId, c.week), earlier = old?.status === "done" ? parse(old.result, {}).applied || [] : [];
+    const result = JSON.stringify({ applied: [...earlier, ...applied] }), payload = JSON.stringify({ week: c.week.key, proposed: proposal.placed.length });
+    if (old) db().prepare("UPDATE gmao_actions SET payload=?, status='done', decision=?, decided_by=?, decided_at=?, result=?, updated_at=? WHERE id=?").run(payload, same ? "owner_unchanged" : "owner_edited", actor, now, result, now, old.id);
+    else db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,'week',?,?,'done',?,?,?,?,?,?)").run(randomUUID(), companyId, `week:${c.week.key}`, payload, same ? "owner_unchanged" : "owner_edited", actor, now, result, now, now);
+    audit.append(companyId, { kind: "gmao", action: "gmao.weekAccepted", status: same ? "unchanged" : "edited", note: c.week.key, records: applied.length, actor });
+    return { accepted: true, count: applied.length, unchanged: same };
+  })();
+}
+
+/** Declines the week: it is not proposed again. Single requests keep being handled by the standing instructions. */
+export function decline(companyId, { decidedBy, now = Date.now() } = {}) {
+  const c = context(companyId, now), old = decisionOf(companyId, c.week), actor = String(decidedBy || "").trim().slice(0, 120) || null;
+  if (old?.status === "done") throw new Error("This week was already accepted.");
+  if (!old) db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,created_at,updated_at) VALUES(?,?,'week',?,?,'dismissed','owner_dismissed',?,?,?,?)").run(randomUUID(), companyId, `week:${c.week.key}`, JSON.stringify({ week: c.week.key }), actor, now, now, now);
+  audit.append(companyId, { kind: "gmao", action: "gmao.weekDeclined", status: "dismissed", note: c.week.key, actor });
+  return { declined: true };
+}
+
+/** Takes an accepted week back: each visit still where the week put it loses its slot again; the others are left alone and counted. */
+export function undo(companyId, { confirmed, decidedBy, now = Date.now() } = {}) {
+  if (!confirmed) throw new Error("Confirmation is required.");
+  const c = context(companyId, now), old = decisionOf(companyId, c.week), actor = String(decidedBy || "").trim().slice(0, 120) || null;
+  if (old?.status !== "done") throw new Error("There is no accepted week to take back.");
+  return db().transaction(() => {
+    let undone = 0, kept = 0;
+    for (const a of parse(old.result, {}).applied || []) {
+      const o = db().prepare("SELECT status, scheduled_at FROM gmao_work_orders WHERE id=? AND company_id=?").get(a.orderId, companyId);
+      if (!o || ["completed", "cancelled"].includes(o.status) || o.scheduled_at !== a.at) { kept++; continue; }
+      gmao.updateWorkOrder(companyId, a.orderId, { scheduledAt: null, assigneeHuman: a.previous?.assigneeHuman ?? null, actorName: actor, note: "Semaine acceptée, annulée" });
+      undone++;
+    }
+    db().prepare("DELETE FROM gmao_actions WHERE id=?").run(old.id);
+    audit.append(companyId, { kind: "gmao", action: "gmao.weekUndone", status: "undone", note: c.week.key, records: undone, actor });
+    return { undone, kept };
+  })();
+}

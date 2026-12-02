@@ -1,0 +1,118 @@
+<script setup>
+import { ref, computed, watch } from "vue";
+import { i18n } from "../../i18n/index.js";
+import { operationText } from "../../i18n/operations.js";
+
+/**
+ * The coming week as the main process laid it out by fixed rules. The owner keeps it, moves a visit
+ * to another day or technician, takes one out, or declines the week. Times are set by the same
+ * rules when the week is accepted: a visit moved here shows no time until then.
+ */
+const props = defineProps({ proposal: { type: Object, required: true }, busy: { type: Boolean, default: false }, problems: { type: Array, default: () => [] } });
+const emit = defineEmits(["accept", "decline", "open-order"]);
+const ui = (source, params) => operationText(source, i18n.state.locale, params);
+const picks = ref({});
+const reset = () => { picks.value = Object.fromEntries(props.proposal.placed.map((p) => [p.orderId, { day: p.day, technician: p.technician, kept: true }])); };
+watch(() => props.proposal, reset, { immediate: true });
+const dayName = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" }); };
+const time = (ms) => new Date(ms).toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
+const moved = (p) => picks.value[p.orderId]?.day !== p.day || picks.value[p.orderId]?.technician !== p.technician;
+const days = computed(() =>
+  props.proposal.week.days.map((day) => ({
+    day,
+    // One list per day in time order: what is already planned is fixed, a visit the owner moved comes last until its time is set.
+    rows: [
+      ...props.proposal.planned.filter((v) => { const d = new Date(v.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` === day; }).map((v) => ({ ...v, fixed: true })),
+      ...props.proposal.placed.filter((p) => picks.value[p.orderId]?.kept && picks.value[p.orderId].day === day),
+    ].sort((a, b) => (!a.fixed && moved(a)) - (!b.fixed && moved(b)) || a.at - b.at),
+  })),
+);
+const removed = computed(() => props.proposal.placed.filter((p) => !picks.value[p.orderId]?.kept));
+const kept = computed(() => props.proposal.placed.filter((p) => picks.value[p.orderId]?.kept));
+const changed = computed(() => props.proposal.placed.some((p) => !picks.value[p.orderId]?.kept || moved(p)));
+const reason = (code) => ({ same_site: ui("même site ce jour-là"), priority: ui("prioritaire"), deadline: ui("délai contractuel dans la semaine"), overdue: ui("visite en retard"), due: ui("échéance dans la semaine"), late: ui("après son délai") })[code];
+const problem = (code) => ({ no_capacity: ui("Cette journée est pleine pour ce technicien."), too_long: ui("Cette intervention dépasse une journée de travail."), not_plannable: ui("Cette intervention n’est plus à planifier."), unknown_technician: ui("Ce technicien n’est pas connu de l’équipe."), not_a_working_day: ui("Ce jour n’est pas un jour ouvré de la semaine."), duplicate: ui("Cette intervention figure deux fois.") })[code] || code;
+const problemOf = (id) => props.problems.find((p) => p.orderId === id);
+const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId, day: picks.value[p.orderId].day, technician: picks.value[p.orderId].technician })));
+</script>
+
+<template>
+  <div class="week">
+    <p class="week-sub">{{ ui("Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, 30 minutes entre deux sites. Les règles sont fixes ; aucune absence n’est enregistrée, donc aucune n’est supposée.") }}</p>
+    <section v-for="d in days" :key="d.day" class="week-day">
+      <h5>{{ dayName(d.day) }}</h5>
+      <p v-if="!d.rows.length" class="week-sub">{{ ui("Rien de prévu.") }}</p>
+      <ul>
+        <template v-for="p in d.rows" :key="p.orderId">
+        <li v-if="p.fixed" class="week-row is-fixed">
+          <span class="week-time">{{ time(p.at) }}</span>
+          <button class="week-label" @click="emit('open-order', p.orderId)"><strong>{{ p.label }}</strong><small>{{ p.site }}<template v-if="p.technician"> · {{ p.technician }}</template> · {{ ui("déjà planifiée") }}</small></button>
+        </li>
+        <li v-else class="week-row" :class="{ 'is-problem': problemOf(p.orderId) }">
+          <span class="week-time">{{ moved(p) ? "—" : time(p.at) }}</span>
+          <button class="week-label" @click="emit('open-order', p.orderId)">
+            <strong>{{ p.label }}</strong>
+            <small>{{ p.site }} · {{ p.nature === "preventive" ? ui("préventif") : ui("correctif") }} · {{ ui("{minutes} min", { minutes: p.durationMinutes }) }}<template v-for="r in p.reasons" :key="r"> · {{ reason(r) }}</template></small>
+            <small v-if="moved(p)">{{ ui("Heure fixée à l’acceptation.") }}</small>
+            <small v-if="problemOf(p.orderId)" class="week-problem" role="alert">{{ problem(problemOf(p.orderId).code) }}</small>
+          </button>
+          <div class="week-controls">
+            <label><span class="sr-only">{{ ui("Jour") }}</span><select v-model="picks[p.orderId].day" :disabled="busy"><option v-for="day in proposal.week.days" :key="day" :value="day">{{ dayName(day) }}</option></select></label>
+            <label v-if="proposal.technicians.length"><span class="sr-only">{{ ui("Technicien") }}</span><select v-model="picks[p.orderId].technician" :disabled="busy"><option v-for="t in proposal.technicians" :key="t" :value="t">{{ t }}</option></select></label>
+            <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="picks[p.orderId].kept = false">{{ ui("Retirer") }}</button>
+          </div>
+        </li>
+        </template>
+      </ul>
+    </section>
+    <section v-if="removed.length || proposal.left.length" class="week-day">
+      <h5>{{ ui("Hors de cette semaine") }}</h5>
+      <ul>
+        <li v-for="p in removed" :key="p.orderId" class="week-row is-fixed">
+          <span class="week-time">—</span>
+          <button class="week-label" @click="emit('open-order', p.orderId)"><strong>{{ p.label }}</strong><small>{{ p.site }} · {{ ui("retirée par vous") }}</small></button>
+          <div class="week-controls"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="picks[p.orderId].kept = true">{{ ui("Remettre") }}</button></div>
+        </li>
+        <li v-for="p in proposal.left" :key="p.orderId" class="week-row is-fixed">
+          <span class="week-time">—</span>
+          <button class="week-label" @click="emit('open-order', p.orderId)"><strong>{{ p.label }}</strong><small>{{ p.site }} · {{ p.code === "too_long" ? ui("dépasse une journée de travail") : ui("aucune place cette semaine") }}</small></button>
+        </li>
+      </ul>
+    </section>
+    <p class="week-sub">{{ ui("Accepter fixe les créneaux dans votre planning. Rien n’est envoyé : prévenir un client reste soumis à vos consignes et à votre accord.") }}</p>
+    <div class="week-actions">
+      <button class="bz-btn bz-btn--primary" :disabled="busy || !kept.length" @click="accept">{{ changed ? ui("Accepter avec mes changements ({count})", { count: kept.length }) : ui("Accepter la semaine ({count})", { count: kept.length }) }}</button>
+      <button v-if="changed" class="bz-btn bz-btn--ghost" :disabled="busy" @click="reset">{{ ui("Revenir à la proposition") }}</button>
+      <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="emit('decline')">{{ ui("Refuser la semaine") }}</button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.week { display: grid; gap: 12px; min-width: 0; }
+.week-sub { margin: 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
+.week-day { display: grid; gap: 4px; min-width: 0; }
+.week-day h5 { margin: 0; font-size: 14px; font-weight: 600; color: var(--bz-fg); }
+.week-day h5::first-letter { text-transform: uppercase; }
+.week-day ul { list-style: none; margin: 0; padding: 0; display: grid; max-height: none; overflow: visible; }
+.week-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--bz-border); }
+.week-row.is-fixed { color: var(--bz-fg-mid); }
+.week-row.is-problem { border-left: 3px solid var(--bz-accent); padding-left: 8px; }
+.week-time { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--bz-fg-mid); padding-top: 2px; }
+.week-label { display: grid; gap: 2px; min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.week-label strong { font-weight: 600; overflow-wrap: anywhere; }
+.week-label small { color: var(--bz-fg-mid); font-size: 13px; overflow-wrap: anywhere; }
+.week-label .week-problem { color: var(--bz-fg); }
+.week-label:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+.week-controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.week-controls select { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 4px 12px; min-height: 36px; max-width: 220px; box-sizing: border-box; }
+.week-controls .bz-btn, .week-actions .bz-btn { width: auto; flex: none; }
+.week-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 640px) {
+  .week-row { grid-template-columns: 48px minmax(0, 1fr); }
+  .week-controls { grid-column: 1 / -1; justify-content: flex-start; }
+  .week-controls select { max-width: none; flex: 1 1 140px; }
+  .week-actions .bz-btn { flex: 1 1 100%; }
+}
+</style>

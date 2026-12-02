@@ -372,6 +372,8 @@ test("a workbook is read at import, tab by tab, and an import can be deleted", (
   runFixture("test/fixtures/company/import-control.js", /Import control passed/));
 test("the brief counts from records, clients see only their own, proposals are decided by group", () =>
   runFixture("test/fixtures/company/maintenance-brief.js", /Maintenance brief passed/));
+test("a proposed week sets slots only once accepted, checks what the owner changed, and sends nothing", () =>
+  runFixture("test/fixtures/company/maintenance-week.js", /Maintenance week passed/));
 test("policies fire as they read, mail follows the owner's routes, a layout is mapped once", () =>
   runFixture("test/fixtures/company/maintenance-automation.js", /Maintenance automation passed/));
 test("instructions act as they read once told to, ungrounded text never leaves alone, autonomy is earned and revocable", () =>

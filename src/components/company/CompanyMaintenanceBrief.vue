@@ -12,6 +12,7 @@ import { taskProgress } from "../../services/company/workflowProgress.js";
 import { formatRoleTitle } from "../../services/company/presentation.js";
 import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
+import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -77,7 +78,7 @@ const SECTIONS = [
   ["done", "Fait par l’équipe", "task_alt"],
 ];
 const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
-const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (["autonomy_offered", "action_autonomy_offered"].includes(l.code) ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
+const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (["autonomy_offered", "action_autonomy_offered", "week_proposed"].includes(l.code) ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const nature = (l) => (l.params.nature === "preventive" ? ui("préventif") : l.params.nature ? ui("correctif") : "");
 const kind = (l) => [intakeLabel(l.params.type, i18n.state.locale), nature(l)].filter(Boolean).join(" · ");
 function sentence(l) {
@@ -112,6 +113,8 @@ function sentence(l) {
       site_without_client: ui("{count} site(s) sans client", p),
       actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
+      week_proposed: ui("{count} intervention(s) proposée(s) pour la semaine du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
+      week_accepted: ui("{count} intervention(s) planifiée(s) par la semaine acceptée du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
       actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
       action_autonomy_offered: ui("{count} approbations sans modification · peut se faire sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
     }[l.code] || `${l.count} · ${l.code}`
@@ -131,6 +134,25 @@ const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "n
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: day(brief.value.since) }) : ui("Sur les dernières 24 heures")));
 // The name the owner signs decisions with, typed once for this visit.
 const owner = ref(""), pending = ref(""), requestSite = ref({});
+// The coming week: accepted as proposed or with the owner's changes, checked again by the fixed rules in the main process.
+const weekDay = (dayKey) => { const [y, m, d] = dayKey.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }); };
+const weekProblems = ref([]);
+async function acceptWeek(picks) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  weekProblems.value = [];
+  try {
+    const r = await gmao.week(props.companyId, "accept", { picks, confirmed: true, decidedBy: owner.value });
+    if (!r.accepted) { weekProblems.value = r.problems; error.value = ui("La semaine n’a pas été enregistrée : {count} intervention(s) ne tiennent pas là où vous les avez placées.", { count: r.problems.length }); return; }
+    notice.value = ui("{count} intervention(s) planifiée(s). Rien n’a été envoyé aux clients.", { count: r.count });
+    emit("changed");
+    await load();
+  } catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { busy.value = false; }
+}
+const declineWeek = () => run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
+const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
 async function run(fn, done) {
   if (busy.value) return;
   busy.value = true;
@@ -438,6 +460,14 @@ async function decide(l, decision) {
             {{ l.code === "proposals_ready" ? ui("Échantillon de {shown} sur {count}. Vérifiez-le, puis décidez pour l’ensemble.", { shown: l.refs.length, count: l.count }) : ui("Ces lignes se corrigent une par une dans les documents entrants.") }}
             <template v-if="l.group.sources.length"> · {{ l.group.sources.map((x) => x.name).join(", ") }}</template>
           </p>
+          <CompanyMaintenanceWeek v-if="l.code === 'week_proposed' && l.week" :proposal="l.week" :busy="busy" :problems="weekProblems" @accept="acceptWeek" @decline="declineWeek" @open-order="(id) => emit('open-order', id)" />
+          <div v-else-if="l.code === 'week_accepted'" class="brief-decision">
+            <p class="brief-sub">{{ ui("Les créneaux sont dans votre planning. Annuler retire ceux qui n’ont pas été modifiés depuis.") }}</p>
+            <div class="brief-actions">
+              <button class="bz-btn" :disabled="busy" @click="undoWeek">{{ ui("Annuler la semaine acceptée") }}</button>
+              <button class="bz-btn bz-btn--ghost" @click="emit('go', 'planning')">{{ ui("Voir le planning") }}</button>
+            </div>
+          </div>
           <ul>
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
               <button class="brief-ref" @click="openRef(r)">
@@ -494,7 +524,7 @@ async function decide(l, decision) {
               </div>
             </li>
           </ul>
-          <p v-if="!l.group && l.count > l.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: l.count }) }}</p>
+          <p v-if="!l.group && l.refs.length && l.count > l.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: l.count }) }}</p>
           <div v-if="l.code === 'proposals_ready'" class="brief-decision">
             <label><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
               <span>{{ ui("J’ai vérifié l’échantillon ; les {count} propositions peuvent être enregistrées.", { count: l.count }) }}</span></label>

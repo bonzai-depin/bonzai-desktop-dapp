@@ -2,6 +2,7 @@ import * as gmaoNotices from "../db/repos/gmaoNotices.js";
 import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
 import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import * as gmaoActions from "../db/repos/gmaoActions.js";
+import * as gmaoWeek from "../db/repos/gmaoWeek.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
@@ -566,6 +567,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     } catch (err) { console.warn("[GMAO] standing actions:", err?.message); return null; }
   };
   ipcMain.handle("db:gmao:brief", (_e, companyId, options) => { standingActions(companyId, options?.locale); return gmaoBrief.brief(companyId, { clientId: options?.clientId || null }); });
+  // The proposed week only writes slots on the team's own planning; what a client is told stays with the standing instructions.
+  ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {
+    if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoWeek[method](companyId, input || {}); }
+    finally { if (method !== "propose") broadcast("db:gmao:changed", { companyId }); }
+  });
   const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"
   ipcMain.handle("db:gmao:actions", (_e, companyId, method, input) => {
     if (!ACTIONS.includes(method)) throw new Error("Unknown maintenance action.");

@@ -4,6 +4,7 @@ import * as intake from "./companyIntake.js";
 import * as automation from "./gmaoAutomation.js";
 import * as noticed from "./gmaoNotices.js";
 import * as actions from "./gmaoActions.js";
+import * as week from "./gmaoWeek.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -77,6 +78,12 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   if (!clientId)
     for (const k of actions.autonomy(companyId).filter((x) => x.offered))
       sections.decide.push({ code: "action_autonomy_offered", count: k.streak, params: { kind: k.kind }, refs: [], actionAutonomy: { kind: k.kind } });
+  // The coming week, laid out by fixed rules: one decision for the whole team, so it is not shown per client.
+  if (!clientId) {
+    const next = week.propose(companyId, { now });
+    if (next.placed.length && !next.declined) sections.decide.push({ code: "week_proposed", count: next.placed.length, params: {}, refs: [], week: next });
+    else if (next.accepted?.undoable) sections.done.push({ code: "week_accepted", count: next.accepted.count, params: {}, refs: [], week: { week: next.week, accepted: next.accepted } });
+  }
   // What clients submitted through a link allowed to: nothing happens until the owner decides.
   const asked = db.prepare("SELECT id, client_id, data FROM gmao_client_requests WHERE company_id=? AND status='received' AND (? IS NULL OR client_id=?) ORDER BY created_at LIMIT 200").all(companyId, clientId, clientId);
   sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));
