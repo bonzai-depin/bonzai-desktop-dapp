@@ -2693,7 +2693,27 @@
     "Indiquez le technicien à qui ce lien est destiné.": "cmms_2bc3cadb9",
     "Name the technician this link is for.": "cmms_2bc3cadb9",
     "Confirmez l’ouverture de l’accès terrain pour ce technicien.": "cmms_c5fba7cc9",
-    "Confirm opening field access for this technician.": "cmms_c5fba7cc9"
+    "Confirm opening field access for this technician.": "cmms_c5fba7cc9",
+    "{count} constat(s) de technicien à chiffrer": "cmms_a1264d0ba",
+    "{count} technician finding(s) to quote": "cmms_a1264d0ba",
+    "défaut constaté": "cmms_73c3b2112",
+    "fault found": "cmms_73c3b2112",
+    "laissé hors service": "cmms_2f4d7610d",
+    "left out of service": "cmms_2f4d7610d",
+    "laissé en fonctionnement dégradé": "cmms_92b6e39d8",
+    "left running degraded": "cmms_92b6e39d8",
+    "Constat écarté : aucun devis ne sera proposé pour lui.": "cmms_9063c1f97",
+    "Finding set aside: no quote will be proposed for it.": "cmms_9063c1f97",
+    "Mesures : {values}": "cmms_a649f32ab",
+    "Measurements: {values}": "cmms_a649f32ab",
+    "Constat du {date} par {name}, classé au dossier": "cmms_d8f7bed1e",
+    "Finding of {date} by {name}, filed on the dossier": "cmms_d8f7bed1e",
+    "Constat du {date}, classé au dossier": "cmms_3a2a41521",
+    "Finding of {date}, filed on the dossier": "cmms_3a2a41521",
+    "Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.": "cmms_0200c02b6",
+    "No amount is proposed: the quote is priced with this client's pricing rules, and stays a draft until you send it.": "cmms_0200c02b6",
+    "Pas de devis pour ce constat": "cmms_11f5143de",
+    "No quote for this finding": "cmms_11f5143de"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -4669,7 +4689,17 @@
     "cmms_a4107c95d": "{count} entry(ies) received, the last on {date}",
     "cmms_5dda7cab5": "{count} active link(s)",
     "cmms_2bc3cadb9": "Name the technician this link is for.",
-    "cmms_c5fba7cc9": "Confirm opening field access for this technician."
+    "cmms_c5fba7cc9": "Confirm opening field access for this technician.",
+    "cmms_a1264d0ba": "{count} technician finding(s) to quote",
+    "cmms_73c3b2112": "fault found",
+    "cmms_2f4d7610d": "left out of service",
+    "cmms_92b6e39d8": "left running degraded",
+    "cmms_9063c1f97": "Finding set aside: no quote will be proposed for it.",
+    "cmms_a649f32ab": "Measurements: {values}",
+    "cmms_d8f7bed1e": "Finding of {date} by {name}, filed on the dossier",
+    "cmms_3a2a41521": "Finding of {date}, filed on the dossier",
+    "cmms_0200c02b6": "No amount is proposed: the quote is priced with this client's pricing rules, and stays a draft until you send it.",
+    "cmms_11f5143de": "No quote for this finding"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -6645,6 +6675,16 @@
     "cmms_a4107c95d": "{count} envoi(s) reçu(s), le dernier le {date}",
     "cmms_5dda7cab5": "{count} lien(s) actif(s)",
     "cmms_2bc3cadb9": "Indiquez le technicien à qui ce lien est destiné.",
-    "cmms_c5fba7cc9": "Confirmez l’ouverture de l’accès terrain pour ce technicien."
+    "cmms_c5fba7cc9": "Confirmez l’ouverture de l’accès terrain pour ce technicien.",
+    "cmms_a1264d0ba": "{count} constat(s) de technicien à chiffrer",
+    "cmms_73c3b2112": "défaut constaté",
+    "cmms_2f4d7610d": "laissé hors service",
+    "cmms_92b6e39d8": "laissé en fonctionnement dégradé",
+    "cmms_9063c1f97": "Constat écarté : aucun devis ne sera proposé pour lui.",
+    "cmms_a649f32ab": "Mesures : {values}",
+    "cmms_d8f7bed1e": "Constat du {date} par {name}, classé au dossier",
+    "cmms_3a2a41521": "Constat du {date}, classé au dossier",
+    "cmms_0200c02b6": "Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.",
+    "cmms_11f5143de": "Pas de devis pour ce constat"
   }
 }

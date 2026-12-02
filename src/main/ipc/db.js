@@ -54,6 +54,7 @@ import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
 import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
+import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
 import * as approvalsRepo from "../db/repos/approvals.js";
 import * as distributionRepo from "../db/repos/distribution.js";
@@ -577,6 +578,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     return input && typeof input.enabled === "boolean" ? morningDigest.set(companyId, { enabled: input.enabled, locale: input.locale }) : morningDigest.get(companyId);
   });
   // A client report reaches its client only through that client's own page, once published.
+  ipcMain.handle("db:gmao:dismissQuoteFinding", (_e, companyId, input) => { try { return gmaoQuoteDrafts.dismiss(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:reports", (_e, companyId, method, input) => {
     if (!["list", "preview", "decide", "withdraw", "setStanding"].includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoClientReports[method](companyId, input || {}); }

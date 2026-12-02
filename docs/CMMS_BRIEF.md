@@ -237,3 +237,14 @@ La dictée vocale n’existe pas : aucun point d’accès local de transcription
 fourni par le service de médias. Code : `src/shared/fieldCapture.js`,
 `src/components/company/CompanyFieldCapture.vue` ; tests : `test/field-capture.test.mjs`,
 `test/fixtures/company/field-capture.js`.
+
+## From a finding to a quote
+
+A finding on file that calls for work (a fault found, or a machine left degraded or out of service,
+with what should follow written by the technician) on an open dossier that has no quote appears
+under "to decide" as a quote to prepare (`src/main/db/repos/gmaoQuoteDrafts.js`). The line quotes
+the finding and says where it comes from: its day, its technician, the filed record. It carries no
+amount, because none is on record: "Prepare the quote" opens the ordinary quote on that dossier,
+priced under that client's rules, and the quote stays a draft until the owner sends it. Setting a
+finding aside is a named decision; a newer finding on the same dossier asks again. Only filed
+records count: a technician's report still waiting in the review proposes nothing.

@@ -75,6 +75,7 @@
     <template v-else-if="!reviewDialogsOnly">
       <template v-if="view === 'today'">
         <CompanyMaintenanceBrief
+          @prepare-quote="(id) => edit('quote', { workOrderId: id })"
           :company-id="store.state.activeId"
           :client-id="clientId"
           :client-name="clientName"
