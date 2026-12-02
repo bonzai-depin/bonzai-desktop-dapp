@@ -1,3 +1,4 @@
+import { RECORDING_TYPES, heardText } from "../../../shared/callRecording.js";
 import { randomUUID, createHash } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
@@ -191,6 +192,9 @@ export const ingest = transaction((id, input = {}) => {
     !db().prepare("SELECT id FROM blobs WHERE id=?").get(input.blobId)
   )
     throw new Error("Source file must be saved first.");
+  // A recording is only ever the saved sound file itself, never text that claims to be one.
+  const recording = input.recording === true;
+  if (recording && (!input.blobId || !Object.hasOwn(RECORDING_TYPES, String(input.ext || "")) || capture)) throw new Error("A recording must be a saved sound file.");
   const key = randomUUID(),
     now = Date.now();
   const metadata = {
@@ -205,6 +209,7 @@ export const ingest = transaction((id, input = {}) => {
     route: input.route?.id ? { id: String(input.route.id).slice(0, 100), documentType: String(input.route.documentType || "other").slice(0, 40) } : null,
     parentId: input.parentId || null,
     ...(capture ? { capture } : {}),
+    ...(recording ? { recording: { state: "to_hear" } } : {}),
     attachmentNames: (Array.isArray(input.attachmentNames)
       ? input.attachmentNames
       : []
@@ -223,21 +228,48 @@ export const ingest = transaction((id, input = {}) => {
       name,
       JSON.stringify({
         chunks: prepared(id, chunks, metadata.sheets),
-        extracted: input.needsExtraction !== true,
+        extracted: input.needsExtraction !== true && !recording,
         blobId: input.blobId || null,
         ext: input.ext || null,
         metadata,
       }),
-      input.error ? "review" : "queued",
+      input.error || recording ? "review" : "queued",
       now,
       now,
       input.error || null,
     );
-  event(id, key, "queued", name);
+  event(id, key, recording ? "to_hear" : "queued", name);
   // A technician's report is typed field by field: its proposal is ready at once, with no reading
   // by the team and no model. It still waits for the owner.
   if (capture?.kind === "field_report" && input.needsExtraction !== true && !input.error) finishChunk(id, read(id, key), { actions: [] });
   return readSource(id, { id: key });
+});
+/**
+ * A person listened to a recording. Either they wrote down what it says, and that text is analysed
+ * like any message; or there is nothing to do with it, and it is closed with their name.
+ * Nothing is created here: what the text leads to still waits for the owner's review.
+ */
+export const hearRecording = transaction((id, input = {}) => {
+  const s = read(id, input.id), state = s.data.metadata?.recording;
+  if (!state) throw new Error("This source is not a recording.");
+  if (state.state !== "to_hear") throw new Error("This recording was already listened to.");
+  const now = Date.now(), by = String(input.heardBy || "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (input.nothing === true) {
+    if (!by) throw new Error("Say who listened to the recording.");
+    s.data.metadata.recording = { state: "nothing", heardBy: by, heardAt: now };
+    db().prepare("UPDATE company_intake_sources SET data=?,status='completed',cursor=1,error=NULL,updated_at=? WHERE id=?").run(JSON.stringify(s.data), now, s.id);
+    event(id, s.id, "heard_nothing", s.name, { actor: by });
+    return readSource(id, { id: s.id });
+  }
+  const text = heardText({ text: input.text, heardBy: by, sender: s.data.metadata.sender, name: s.name });
+  const chunks = [];
+  for (let i = 0; i < text.length; i += 12000) chunks.push(text.slice(i, i + 12000));
+  s.data.chunks = prepared(id, chunks, []);
+  s.data.extracted = true;
+  s.data.metadata.recording = { state: "written", heardBy: by, heardAt: now, method: "person" };
+  db().prepare("UPDATE company_intake_sources SET data=?,status='queued',cursor=0,attempts=0,error=NULL,next_at=0,lease=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(JSON.stringify(s.data), now, s.id);
+  event(id, s.id, "heard", s.name, { actor: by });
+  return readSource(id, { id: s.id });
 });
 export const claim = transaction((id) => {
   company(id, true);

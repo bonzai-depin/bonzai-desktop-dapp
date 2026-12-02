@@ -97,6 +97,7 @@ function sentence(l) {
       messages_to_send: ui("{count} message(s) client attendent votre accord avant envoi", p),
       ready_to_invoice: ui("{count} intervention(s) prête(s) à facturer", p),
       purchases_to_decide: ui("{count} demande(s) de pièces à arbitrer", p),
+      recordings_to_hear: ui("{count} message(s) vocal(aux) à écouter", p),
       documents_unread: ui("{count} document(s) illisible(s) ou en échec d’analyse", p),
       preventive_overdue: ui("{count} visite(s) préventive(s) en retard", p),
       corrective_unplanned: ui("{count} demande(s) corrective(s) sans créneau depuis plus de deux jours", p),
@@ -132,7 +133,7 @@ function sentence(l) {
 const DESTINATION = {
   messages_to_send: ["outbox"], messages_prepared: ["outbox"], ready_to_invoice: ["interventions", "open"], purchases_to_decide: ["purchasing"],
   preventive_overdue: ["planning"], preventive_next_30_days: ["planning"], planned_today: ["planning"], corrective_unplanned: ["interventions", "unplanned"],
-  documents_received: ["documents"], documents_waiting_team: ["documents"], documents_unread: ["documents"], proposals_held: ["documents"],
+  documents_received: ["documents"], documents_waiting_team: ["documents"], documents_unread: ["documents"], recordings_to_hear: ["documents"], proposals_held: ["documents"],
   filed_corrective: ["interventions"], filed_preventive: ["planning"], closed: ["interventions", "completed"],
   policy_breach: ["interventions", "open"], report_closes_dossier: ["interventions", "open"], duplicates_suspected: ["interventions", "open"],
   contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"], actions_carried_out: ["settings"],

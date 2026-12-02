@@ -104,9 +104,15 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const purchases = db.prepare(`SELECT p.id, p.description, p.work_order_id FROM gmao_procurements p JOIN gmao_work_orders w ON w.id=p.work_order_id WHERE p.company_id=?${scope.replace("site_id", "w.site_id")} AND p.status='requested' LIMIT 200`).all(companyId, ...(siteIds || []));
   sections.decide.push(...line("purchases_to_decide", purchases, {}, (p) => ({ type: "purchase", id: p.id, workOrderId: p.work_order_id, label: p.description })));
 
+  // A voicemail nobody has listened to may be a breakdown: it waits here, with the decisions.
+  if (!clientId) {
+    const unheard = db.prepare("SELECT id, name, created_at FROM company_intake_sources WHERE company_id=? AND status='review' AND json_extract(data,'$.metadata.recording.state')='to_hear' ORDER BY created_at LIMIT 100").all(companyId);
+    sections.decide.push(...line("recordings_to_hear", unheard, {}, (s) => ({ type: "source", id: s.id, label: s.name, at: s.created_at })));
+  }
+
   // ── What could not be placed ───────────────────────────────────────────────
   if (!clientId) {
-    const unread = db.prepare("SELECT id, name, error FROM company_intake_sources WHERE company_id=? AND status='review' AND error IS NOT NULL LIMIT 100").all(companyId);
+    const unread = db.prepare("SELECT id, name, error FROM company_intake_sources WHERE company_id=? AND status='review' AND error IS NOT NULL AND json_extract(data,'$.metadata.recording') IS NULL LIMIT 100").all(companyId);
     sections.unplaced.push(...line("documents_unread", unread, {}, (s) => ({ type: "source", id: s.id, label: s.name, error: s.error })));
   }
 

@@ -1,4 +1,5 @@
 import { extractLocalText } from "./gmao.js";
+import { isRecording } from "../../shared/callRecording.js";
 import { workbookChunks } from "../../shared/workbookChunks.js";
 export function chunkText(text, limit = 12000) {
   if (typeof text !== "string" || !text.trim())
@@ -82,7 +83,8 @@ export async function importIntakeFile(companyId, file, metadata = {}) {
     blobId: blob.id,
     ext,
     chunks: [""],
-    needsExtraction: true,
+    // A voicemail cannot be read like a document: it waits for a person to listen to it.
+    ...(isRecording(file.name) ? { recording: true } : { needsExtraction: true }),
     ...metadata,
   });
 }

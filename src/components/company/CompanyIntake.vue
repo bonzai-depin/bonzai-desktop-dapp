@@ -1,7 +1,8 @@
 <script setup>
 import "./company-design.css";
 import MaintenanceArchiveReview from './MaintenanceArchiveReview.vue';
-import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, onBeforeUnmount, watch } from "vue";
+import { recordingType } from "../../shared/callRecording.js";
 import {useCompanyDraft} from "../../services/company/viewDrafts.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
@@ -226,6 +227,23 @@ async function saveFiles(files, roles = new Map()) {
 }
 const sheetDraft = ref({});
 watch(() => source.value?.id, () => { sheetDraft.value = {}; removal.value = null; });
+// A voicemail: played from the saved file, then written down by whoever listened.
+const heard = ref({ by: "", text: "" }), recordingUrl = ref(""), unplayable = ref(false);
+const recording = computed(() => source.value?.metadata?.recording || null);
+const dropRecording = () => { if (recordingUrl.value) URL.revokeObjectURL(recordingUrl.value); recordingUrl.value = ""; unplayable.value = false; };
+watch(() => source.value?.id, () => { dropRecording(); heard.value = { by: heard.value.by, text: "" }; });
+onBeforeUnmount(dropRecording);
+async function listen() {
+  await perform(async () => {
+    const bytes = await window.electronAPI.db.blobs.read(source.value.blobId, source.value.ext);
+    dropRecording();
+    recordingUrl.value = URL.createObjectURL(new Blob([bytes], { type: recordingType(source.value.ext) }));
+  });
+}
+const hear = (nothing) => perform(async () => {
+  source.value = await api().hearRecording(props.companyId, { id: source.value.id, heardBy: heard.value.by, ...(nothing ? { nothing: true } : { text: heard.value.text }) });
+});
+const heardOn = (ms) => new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
 const canReread = computed(() => !!source.value?.sheets?.length && !source.value.actions?.some((a) => a.status === "applied"));
 async function reread() {
   await perform(async () => {
@@ -422,7 +440,7 @@ onUnmounted(() => {
           }}<input
             type="file"
             multiple
-            accept=".docx,.pdf,.txt,.md,.csv,.tsv,.xlsx,.xls,.xlsm,.png,.jpg,.jpeg"
+            accept=".docx,.pdf,.txt,.md,.csv,.tsv,.xlsx,.xls,.xlsm,.png,.jpg,.jpeg,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.amr,.wma"
             :disabled="busy"
             @change="importFiles"
             class="intake-file"
@@ -627,6 +645,24 @@ onUnmounted(() => {
         <p v-if="source.error" class="intake-error">
           {{ operationError(source.error, i18n.state.locale) }}
         </p>
+        <section v-if="recording" class="intake-sheets intake-recording">
+          <h4>{{ t("Voice message", "Message vocal") }}</h4>
+          <template v-if="recording.state === 'to_hear'">
+            <p>{{ t("Nothing on this computer turns speech into text. Listen to the recording, then write down what it says: your text is analysed like a message, and the recording stays as the original.", "Rien sur cet ordinateur ne transforme la parole en texte. Écoutez l’enregistrement, puis écrivez ce qu’il dit : votre texte est analysé comme un message, et l’enregistrement reste l’original.") }}</p>
+            <audio v-if="recordingUrl && !unplayable" controls preload="metadata" :src="recordingUrl" @error="unplayable = true"></audio>
+            <div v-else-if="!unplayable" class="intake-buttons"><button type="button" class="bz-btn" :disabled="busy" @click="listen"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span>{{ t("Listen", "Écouter") }}</button></div>
+            <p v-if="unplayable" class="intake-error" role="alert">{{ t("This sound format cannot be played here. Open the original file in another player.", "Ce format sonore ne peut pas être lu ici. Ouvrez le fichier original dans un autre lecteur.") }}</p>
+            <label class="intake-field">{{ t("Who listened", "Qui a écouté") }}<input v-model.trim="heard.by" type="text" maxlength="120" /></label>
+            <label class="intake-field">{{ t("What the recording says", "Ce que dit l’enregistrement") }}<textarea v-model="heard.text" rows="5" maxlength="20000"></textarea></label>
+            <div class="intake-buttons">
+              <button type="button" class="bz-btn bz-btn--primary" :disabled="busy || !heard.by || heard.text.trim().length < 10" @click="hear(false)">{{ t("Analyse this text", "Analyser ce texte") }}</button>
+              <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !heard.by" @click="hear(true)">{{ t("Nothing to do with it", "Rien à en faire") }}</button>
+            </div>
+          </template>
+          <p v-else>{{ recording.state === "nothing"
+            ? t("Listened to by {name} on {date}: nothing to do with it.", "Écouté par {name} le {date} : rien à en faire.").replace("{name}", recording.heardBy).replace("{date}", heardOn(recording.heardAt))
+            : t("Listened to and written down by {name} on {date}. The text below is theirs.", "Écouté et transcrit par {name} le {date}. Le texte ci-dessous est le sien.").replace("{name}", recording.heardBy).replace("{date}", heardOn(recording.heardAt)) }}</p>
+        </section>
         <section v-if="source.sheets?.length" class="intake-sheets">
           <h4>{{ t("Tabs", "Onglets") }}</h4>
           <label v-for="sheet in source.sheets" :key="sheet.name" class="intake-sheet">
@@ -660,14 +696,14 @@ onUnmounted(() => {
           </template>
         </section>
         <button
-          v-if="source.status === 'review' && source.cursor < source.chunkCount"
+          v-if="source.status === 'review' && source.cursor < source.chunkCount && !recording"
           class="bz-btn"
           :disabled="busy"
           @click="perform(() => api().retry(companyId, { id: source.id }))"
         >
           {{ t("Retry analysis", "Relancer l’analyse") }}
         </button>
-        <p v-if="!source.actions?.length">
+        <p v-if="!source.actions?.length && !(recording && recording.state !== 'written')">
           {{
             source.status === "completed"
               ? t(
@@ -1072,6 +1108,13 @@ onUnmounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.intake-field { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--bz-fg-mid); }
+.intake-field :is(input, textarea) { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
+.intake-field input { height: 40px; }
+.intake-field textarea { resize: vertical; min-height: 96px; }
+.intake-field :is(input, textarea):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+.intake-recording audio { width: 100%; max-width: 480px; }
+.intake-recording p { margin: 0; overflow-wrap: anywhere; }
 .intake-sheet--check {
   justify-content: flex-start;
 }
