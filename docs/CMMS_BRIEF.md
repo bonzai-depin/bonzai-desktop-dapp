@@ -73,7 +73,14 @@ La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui att
 
 ## Brouillon de compte-rendu
 
-Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé ; le texte se copie et s’émet par le circuit habituel des documents.
+Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé.
+
+« Enregistrer dans le dossier » (`saveReportDraft`) le range parmi les documents du dossier :
+
+- catégorie `report_draft`, état `draft`, fichier texte dans le stockage local, empreinte SHA-256 ;
+- `metadata.revision`, `metadata.supersedes` (la révision remplacée) et `metadata.sourceRecordIds` (les enregistrements dont le texte est tiré) ; chaque enregistrement est inscrit au journal (`gmao.reportDraft`) ;
+- un texte identique à la dernière révision n’en crée pas de nouvelle ;
+- un brouillon n’est **jamais** proposé comme preuve terrain, devis, commande ou pièce transmise aux achats, et n’est joint à aucun message : il est listé à part dans le dossier. L’émission d’un compte-rendu au client passe toujours par le circuit habituel des documents.
 
 ## Questions
 
@@ -92,7 +99,7 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
 - Les consignes sont trois règles fixes ; elles signalent, elles n’agissent pas.
 - Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
-- Le brouillon de compte-rendu est un texte à copier ; il n’est pas déposé de lui-même parmi les documents du dossier.
+- Le brouillon de compte-rendu enregistré est un texte brut ; le compte-rendu émis au client reste à produire par le circuit des documents.
 - L’ordre des règles de courrier se change en les montant une à une.
 
 ## Implémentation et tests

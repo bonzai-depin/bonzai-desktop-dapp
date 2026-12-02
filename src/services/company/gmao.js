@@ -58,6 +58,7 @@ export const exportWeeklyRegister = (companyId, options = {}) => requireApi().ex
 export const automation = (companyId, method, input = {}) => requireApi().automation(companyId, method, input);
 export const ask = (companyId, question) => requireApi().ask(companyId, { question });
 export const draftReport = (companyId, input) => requireApi().draftReport(companyId, input);
+export const saveReportDraft = (companyId, input) => requireApi().saveReportDraft(companyId, input);
 export const prepareFollowup = (companyId, input) => requireApi().prepareFollowup(companyId, input);
 export const briefSeen = (companyId) => requireApi().briefSeen(companyId);
 export const brief = (companyId, options = {}) => requireApi().brief(companyId, options);

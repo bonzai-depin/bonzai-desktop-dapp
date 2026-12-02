@@ -6,6 +6,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as casework from "../../../src/main/db/repos/gmaoCasework.js";
 import * as links from "../../../src/main/db/repos/gmaoClientLinks.js";
+import * as blobs from "../../../src/main/db/blobs.js";
 import * as noticed from "../../../src/main/db/repos/gmaoNotices.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
@@ -67,6 +68,25 @@ assert.deepEqual(report.sections.map((s) => s.title), ["Passages", "Équipements
 for (const fact of ["2026-11-10", "Technicien A", "Courroie usée", "Tension reprise", "Centrale CTA-01", "dégradé", "Remplacer la courroie sous six mois", "Split B", "en service"]) assert.ok(report.text.includes(fact), fact);
 // Nothing recorded, nothing written: a draft never invents a visit.
 assert.equal(noticed.draftReport(id, { workOrderId: twinA.id }).empty, true);
+// Kept in the dossier, the draft is a draft: its own category, the records it came from, and a
+// revision that names the one before. It sends nothing and is never offered as a purchasing piece.
+const outboxBefore = db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n;
+assert.throws(() => noticed.saveReportDraft(id, { workOrderId: twinA.id }), /Nothing is recorded/);
+assert.throws(() => noticed.saveReportDraft("other", { workOrderId: done.id }));
+const kept = noticed.saveReportDraft(id, { workOrderId: done.id, savedBy: "Owner" });
+const keptRow = () => db.prepare("SELECT * FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category='report_draft' ORDER BY rowid").all(id, done.id);
+assert.deepEqual([kept.revision, kept.unchanged, keptRow().length, keptRow()[0].status], [1, false, 1, "draft"]);
+assert.deepEqual(JSON.parse(keptRow()[0].metadata).sourceRecordIds, report.recordIds);
+assert.equal(blobs.read(keptRow()[0].blob_id, "txt").toString("utf8"), report.text);
+// The same text twice is the same revision; a dossier that changed makes the next one.
+assert.deepEqual([noticed.saveReportDraft(id, { workOrderId: done.id }).unchanged, keptRow().length], [true, 1]);
+db.prepare("INSERT INTO gmao_case_records(id,company_id,work_order_id,site_id,kind,data,source_id,revision,created_at,updated_at) VALUES('part-1',?,?,?,'part',?,NULL,1,?,?)")
+  .run(id, done.id, north.id, JSON.stringify({ name: "Courroie", reference: "CR-12", quantity: 1, unit: "u" }), Date.now(), Date.now());
+const next = noticed.saveReportDraft(id, { workOrderId: done.id });
+assert.deepEqual([next.revision, JSON.parse(keptRow()[1].metadata).supersedes, keptRow().length], [2, keptRow()[0].id, 2]);
+assert.match(blobs.read(keptRow()[1].blob_id, "txt").toString("utf8"), /Courroie/);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, outboxBefore);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.reportDraft'").get(id).n, 2);
 assert.throws(() => noticed.draftReport("other", { workOrderId: done.id }));
 
 // ── It can be asked, and every figure is the records it cites ────────────────

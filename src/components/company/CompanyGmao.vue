@@ -834,14 +834,23 @@
           </button>
         </div>
         <CompanyTeamDossiers :company-id="store.state.activeId" :work-order="selected" />
-        <section v-if="reportDraft?.workOrderId === selected.id" class="ops-report-draft">
+        <section v-if="reportDraft?.workOrderId === selected.id || reportDraftsFor(selected.id).length" class="ops-report-draft">
           <small>{{ ui("BROUILLON DE COMPTE-RENDU") }}</small>
+          <template v-if="reportDraft?.workOrderId === selected.id">
           <p v-if="reportDraft.empty">{{ ui("Rien n’est encore consigné sur ce dossier : passages, équipements, pièces et signatures alimentent le compte-rendu.") }}</p>
           <template v-else>
-            <p>{{ ui("Assemblé mot pour mot à partir des {count} enregistrement(s) du dossier. Rien n’est envoyé : relisez, copiez, puis émettez-le par le circuit habituel.", { count: reportDraft.recordIds.length }) }}</p>
+            <p>{{ ui("Assemblé mot pour mot à partir des {count} enregistrement(s) du dossier. Rien n’est envoyé : enregistré, il reste un brouillon parmi les documents du dossier, jamais une preuve ni une pièce jointe.", { count: reportDraft.recordIds.length }) }}</p>
             <textarea readonly rows="12" :value="reportDraft.text" :aria-label="ui('Brouillon de compte-rendu')"></textarea>
-            <div class="ops-dossier-actions"><button class="bz-btn" :disabled="busy" @click="copyReportDraft">{{ ui("Copier le brouillon") }}</button><button class="bz-btn bz-btn--ghost" @click="reportDraft = null">{{ ui("Fermer") }}</button></div>
+            <p v-if="reportDraft.saved" role="status">{{ reportDraft.saved.unchanged ? ui("Aucun changement depuis la révision {revision} : rien de nouveau n’a été enregistré.", reportDraft.saved) : ui("Révision {revision} enregistrée : {filename}", reportDraft.saved) }}</p>
+            <div class="ops-dossier-actions"><button class="bz-btn bz-btn--primary" :disabled="busy" @click="saveReportDraft(selected)">{{ ui("Enregistrer dans le dossier") }}</button><button class="bz-btn" :disabled="busy" @click="copyReportDraft">{{ ui("Copier le brouillon") }}</button><button class="bz-btn bz-btn--ghost" @click="reportDraft = null">{{ ui("Fermer") }}</button></div>
           </template>
+          </template>
+          <ul v-if="reportDraftsFor(selected.id).length" class="ops-report-drafts">
+            <li v-for="d in reportDraftsFor(selected.id)" :key="d.id">
+              <span><strong>{{ ui("Révision {revision}", { revision: d.metadata?.revision || 1 }) }}</strong><small>{{ date(d.createdAt) }} · {{ ui("{count} enregistrement(s) source", { count: d.metadata?.sourceRecordIds?.length || 0 }) }}</small></span>
+              <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="preview(d)">{{ ui("Ouvrir") }}</button>
+            </li>
+          </ul>
         </section>
         <div class="ops-dossier-actions"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="draftReport(selected)"><span class="material-symbols-outlined" aria-hidden="true">description</span>{{ ui("Rédiger le compte-rendu") }}</button><button v-if="['assigned','acknowledged','en_route','waiting_parts'].includes(selected.status)" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('field', {...selected, returned:true})">{{ ui('Enregistrer le compte-rendu reçu du technicien') }}</button><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
           <button
@@ -1999,8 +2008,11 @@ const clientFor = (w) =>
 const woFor = (r) => data.value.workOrders.find((w) => w.id === r?.workOrderId);
 const supplierName = (id) =>
   data.value.suppliers.find((s) => s.id === id)?.name;
+// A report draft is working text, never evidence: it is listed apart and kept out of every proof picker.
 const documentsFor = (id) =>
-  data.value.documents.filter((d) => d.workOrderId === id);
+  data.value.documents.filter((d) => d.workOrderId === id && d.category !== "report_draft");
+const reportDraftsFor = (id) =>
+  data.value.documents.filter((d) => d.workOrderId === id && d.category === "report_draft").sort((a, b) => (b.metadata?.revision || 0) - (a.metadata?.revision || 0));
 const related = (key) =>
   (data.value[key] || []).filter((r) => r.workOrderId === selectedId.value);
 const visibleClients = computed(() =>
@@ -2330,6 +2342,12 @@ const setLinkRequests = (l, enabled) =>
 const reportDraft = ref(null);
 const draftReport = (w) =>
   act(async () => { reportDraft.value = await gmaoApi.draftReport(store.state.activeId, { workOrderId: w.id, locale: i18n.state.locale }); }, ui("Brouillon assemblé à partir du dossier."));
+const saveReportDraft = (w) =>
+  act(async () => {
+    const saved = await gmaoApi.saveReportDraft(store.state.activeId, { workOrderId: w.id, locale: i18n.state.locale });
+    reportDraft.value = { ...reportDraft.value, saved };
+    await store.refreshActive();
+  }, ui("Brouillon enregistré dans les documents du dossier."));
 const copyReportDraft = () => act(() => navigator.clipboard.writeText(reportDraft.value.text), ui("Brouillon copié."));
 const copyRemoteLink = () => act(() => navigator.clipboard.writeText(remote.created), ui("Lien copié."));
 const clientFile = (key) =>
@@ -3904,6 +3922,9 @@ onBeforeUnmount(() => {
 .ops-report-draft { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); }
 .ops-report-draft > small { color: var(--bz-fg-mid); font-size: 12px; letter-spacing: 0.06em; }
 .ops-report-draft p { margin: 0; color: var(--bz-fg-mid); font-size: 14px; }
+.ops-report-drafts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ops-report-drafts li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--bz-border); }
+.ops-report-drafts small { display: block; color: var(--bz-fg-mid); font-size: 13px; }
 .ops-report-draft textarea { width: 100%; min-width: 0; font: inherit; font-size: 14px; line-height: 1.5; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 12px; resize: vertical; }
 .ops-remote-links small { display: block; color: var(--bz-fg-mid); }
 .ops-pdf {

@@ -2114,7 +2114,23 @@
     "Demandes d’intervention reçues par une règle de tri du courrier": "cmms_ae1ed35c4",
     "Work requests received through a mail sorting rule": "cmms_ae1ed35c4",
     "Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord.": "cmms_0d3577837",
-    "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval.": "cmms_0d3577837"
+    "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval.": "cmms_0d3577837",
+    "Brouillon enregistré dans les documents du dossier.": "cmms_3dde9d5ef",
+    "Draft saved among the dossier's documents.": "cmms_3dde9d5ef",
+    "Assemblé mot pour mot à partir des {count} enregistrement(s) du dossier. Rien n’est envoyé : enregistré, il reste un brouillon parmi les documents du dossier, jamais une preuve ni une pièce jointe.": "cmms_f73eea10b",
+    "Assembled word for word from the {count} record(s) of the dossier. Nothing is sent: once saved, it stays a draft among the dossier's documents, never evidence and never an attachment.": "cmms_f73eea10b",
+    "Aucun changement depuis la révision {revision} : rien de nouveau n’a été enregistré.": "cmms_5e7887741",
+    "Nothing changed since revision {revision}: nothing new was saved.": "cmms_5e7887741",
+    "Révision {revision} enregistrée : {filename}": "cmms_d0e9f6bb0",
+    "Revision {revision} saved: {filename}": "cmms_d0e9f6bb0",
+    "Enregistrer dans le dossier": "cmms_149c03579",
+    "Save to the dossier": "cmms_149c03579",
+    "Révision {revision}": "cmms_e4f4575f9",
+    "Revision {revision}": "cmms_e4f4575f9",
+    "{count} enregistrement(s) source": "cmms_862b595b9",
+    "{count} source record(s)": "cmms_862b595b9",
+    "Rien n’est encore consigné sur ce dossier.": "cmms_345bab676",
+    "Nothing is recorded on this dossier yet.": "cmms_345bab676"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -3798,7 +3814,15 @@
     "cmms_2ab074410": "This site does not belong to this client.",
     "cmms_3a7c775d9": "This record is already in use. Correct it where it lives.",
     "cmms_ae1ed35c4": "Work requests received through a mail sorting rule",
-    "cmms_0d3577837": "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval."
+    "cmms_0d3577837": "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval.",
+    "cmms_3dde9d5ef": "Draft saved among the dossier's documents.",
+    "cmms_f73eea10b": "Assembled word for word from the {count} record(s) of the dossier. Nothing is sent: once saved, it stays a draft among the dossier's documents, never evidence and never an attachment.",
+    "cmms_5e7887741": "Nothing changed since revision {revision}: nothing new was saved.",
+    "cmms_d0e9f6bb0": "Revision {revision} saved: {filename}",
+    "cmms_149c03579": "Save to the dossier",
+    "cmms_e4f4575f9": "Revision {revision}",
+    "cmms_862b595b9": "{count} source record(s)",
+    "cmms_345bab676": "Nothing is recorded on this dossier yet."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -5482,6 +5506,14 @@
     "cmms_2ab074410": "Ce site n’appartient pas à ce client.",
     "cmms_3a7c775d9": "Cette fiche est déjà utilisée. Corrigez-la là où elle se trouve.",
     "cmms_ae1ed35c4": "Demandes d’intervention reçues par une règle de tri du courrier",
-    "cmms_0d3577837": "Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord."
+    "cmms_0d3577837": "Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord.",
+    "cmms_3dde9d5ef": "Brouillon enregistré dans les documents du dossier.",
+    "cmms_f73eea10b": "Assemblé mot pour mot à partir des {count} enregistrement(s) du dossier. Rien n’est envoyé : enregistré, il reste un brouillon parmi les documents du dossier, jamais une preuve ni une pièce jointe.",
+    "cmms_5e7887741": "Aucun changement depuis la révision {revision} : rien de nouveau n’a été enregistré.",
+    "cmms_d0e9f6bb0": "Révision {revision} enregistrée : {filename}",
+    "cmms_149c03579": "Enregistrer dans le dossier",
+    "cmms_e4f4575f9": "Révision {revision}",
+    "cmms_862b595b9": "{count} enregistrement(s) source",
+    "cmms_345bab676": "Rien n’est encore consigné sur ce dossier."
   }
 }

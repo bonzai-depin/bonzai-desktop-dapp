@@ -552,6 +552,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   });
   ipcMain.handle("db:gmao:ask", (_e, companyId, input) => gmaoNotices.ask(companyId, { question: input?.question }));
   ipcMain.handle("db:gmao:draftReport", (_e, companyId, input) => gmaoNotices.draftReport(companyId, input || {}));
+  ipcMain.handle("db:gmao:saveReportDraft", (_e, companyId, input) => { try { return gmaoNotices.saveReportDraft(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:prepareFollowup", (_e, companyId, input) => { try { return gmaoNotices.prepareFollowup(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:briefSeen", (_e, companyId) => gmaoBrief.markSeen(companyId));
   ipcMain.handle("db:gmao:brief", (_e, companyId, options) => gmaoBrief.brief(companyId, { clientId: options?.clientId || null }));

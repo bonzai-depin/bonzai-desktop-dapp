@@ -485,7 +485,7 @@ export function receiveProcurement(
     : null;
   const documents = db()
     .prepare(
-      "SELECT id,filename,mime_type,blob_id,blob_ext,category FROM gmao_documents WHERE company_id=? AND work_order_id=?",
+      "SELECT id,filename,mime_type,blob_id,blob_ext,category FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category<>'report_draft'",
     )
     .all(sourceCompanyId, wo.id);
   const raw = JSON.parse(p.items || "[]");

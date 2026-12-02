@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import * as blobs from "../blobs.js";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as gmao from "./gmao.js";
@@ -105,6 +107,38 @@ export function draftReport(companyId, { workOrderId, locale = "fr" } = {}) {
   const head = [`${t("Intervention report", "Compte-rendu d’intervention")} — ${order.client_oi_number || order.work_order_number}`, line([site?.name, order.location_detail]), order.title];
   const text = [...head, "", ...sections.flatMap((s) => [s.title, ...s.lines.map((l) => `- ${l}`), ""])].join("\n").trim();
   return { workOrderId, draft: true, empty: !sections.length, sections, text, recordIds: records.map((r) => r.id) };
+}
+
+/**
+ * Keeps the report draft among the dossier's documents. It is stored as a draft and nothing else:
+ * its category is its own, so it is never offered as field evidence, a quote or an order, and it is
+ * never attached to a message. Each save of a changed text is a new revision that names the one it
+ * replaces and the records it was assembled from; saving the same text twice changes nothing.
+ */
+export function saveReportDraft(companyId, { workOrderId, locale = "fr", savedBy } = {}) {
+  const draft = draftReport(companyId, { workOrderId, locale });
+  if (draft.empty) throw new Error("Nothing is recorded on this dossier yet.");
+  const order = owned("gmao_work_orders", companyId, workOrderId);
+  const previous = db().prepare("SELECT * FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category='report_draft' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(companyId, workOrderId);
+  const sha256 = createHash("sha256").update(draft.text, "utf8").digest("hex"), before = previous ? JSON.parse(previous.metadata || "{}") : null;
+  const view = (row, unchanged) => ({ id: row.id, filename: row.filename, revision: JSON.parse(row.metadata || "{}").revision, unchanged, recordIds: draft.recordIds });
+  if (previous?.sha256 === sha256) return view(previous, true);
+  const revision = (before?.revision || 0) + 1, number = String(order.client_oi_number || order.work_order_number).replace(/[^A-Za-z0-9_-]+/g, "-");
+  const blob = blobs.write(Buffer.from(draft.text, "utf8"), "txt", { source: "gmao-report-draft", sourceId: workOrderId, mimeType: "text/plain" });
+  const doc = gmao.addDocument(companyId, {
+    workOrderId,
+    siteId: order.site_id,
+    category: "report_draft",
+    status: "draft",
+    filename: `${String(locale).startsWith("fr") ? "compte-rendu-brouillon" : "report-draft"}-${number}-r${revision}.txt`,
+    mimeType: "text/plain; charset=utf-8",
+    blobId: blob.id,
+    blobExt: "txt",
+    sha256,
+    metadata: { draft: true, revision, supersedes: previous?.id || null, sourceRecordIds: draft.recordIds, locale: String(locale).slice(0, 10), savedBy: String(savedBy || "").trim().slice(0, 120) || null },
+  });
+  audit.append(companyId, { kind: "gmao", action: "gmao.reportDraft", status: "saved", note: `r${revision}`, workOrderId, documentId: doc.id, supersedes: previous?.id || null, records: draft.recordIds.length });
+  return view(db().prepare("SELECT * FROM gmao_documents WHERE id=?").get(doc.id), false);
 }
 
 /**
