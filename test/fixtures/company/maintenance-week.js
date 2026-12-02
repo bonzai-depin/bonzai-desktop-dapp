@@ -90,4 +90,35 @@ assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at], [null, null]
 // The week after is a new proposal.
 assert.equal(week.propose(id, { now: now + 7 * DAY }).declined, false);
 assert.throws(() => week.propose("nobody", { now }), /Team not found/);
+
+// ── Where a site is stays on this device and shapes the week ─────────────────
+// Nothing was entered so far: both sites count the flat half hour, and the owner is told how many.
+const later2 = now + 7 * DAY, w2 = comingWeek(later2);
+const blind = week.propose(id, { now: later2 }).travel;
+assert.ok(blind.sites > 0 && blind.unlocated === blind.sites);
+// The owner types a postcode and a position; a position that is not one is refused, never guessed.
+assert.throws(() => gmao.saveSite(id, { id: north.id, name: "SITE NORD", coordinates: "12 rue des Lilas" }), /latitude, longitude/);
+gmao.saveSite(id, { id: north.id, name: "SITE NORD", trigram: "NRD", postcode: "75011", coordinates: "48.8566, 2.3522", metadata: { note: "kept" } });
+gmao.saveSite(id, { id: south.id, name: "SITE SUD", trigram: "SUD", postcode: "69003", coordinates: "45,7640 ; 4,8357" });
+const meta = (s) => JSON.parse(db.prepare("SELECT metadata FROM gmao_sites WHERE id=?").get(s.id).metadata);
+assert.deepEqual(meta(north), { note: "kept", location: { lat: 48.8566, lon: 2.3522, postcode: "75011" } });
+// Saving the site again without touching the position keeps it; clearing both fields removes it.
+gmao.saveSite(id, { id: north.id, name: "SITE NORD", trigram: "NRD" });
+assert.equal(meta(north).location.postcode, "75011");
+const near = gmao.saveSite(id, { name: "SITE VOISIN", trigram: "VOI", clientId: acme.id, postcode: "75011" });
+gmao.saveSite(id, { id: near.id, name: "SITE VOISIN", trigram: "VOI", postcode: "", coordinates: "" });
+assert.equal(db.prepare("SELECT metadata FROM gmao_sites WHERE id=?").get(near.id).metadata, null);
+gmao.saveSite(id, { id: near.id, name: "SITE VOISIN", trigram: "VOI", coordinates: "48.86, 2.36" });
+// Bo is in Lyon on Tuesday, Ana next door to the new site: the visit goes to Ana that day.
+db.prepare("UPDATE gmao_work_orders SET status='cancelled' WHERE company_id=? AND status NOT IN ('completed','cancelled')").run(id);
+make(south, "Contrôle Lyon", {}, { scheduled_at: at(w2.days[1], 9), assignee_human: "Bo" });
+make(north, "Contrôle Paris", {}, { scheduled_at: at(w2.days[1], 9), assignee_human: "Ana" });
+const neighbour = make(near, "Visite voisine", { type: "preventive", preventiveDueAt: at(w2.days[3], 0) });
+p = week.propose(id, { now: later2 });
+assert.deepEqual(p.travel, { sites: 3, unlocated: 0 });
+assert.deepEqual([placed(neighbour).day, placed(neighbour).technician, placed(neighbour).reasons, placed(neighbour).travelMinutes], [w2.days[1], "Ana", ["near", "due"], 10]);
+// What the owner accepts is laid out with the same travel: the slot follows Ana's visit by the estimate,
+// ten minutes, on the next quarter hour (a flat half hour would have made it 10:30).
+r = week.accept(id, { picks: picks(), confirmed: true, decidedBy: "Owner", now: later2 });
+assert.deepEqual([r.accepted, row(neighbour).scheduled_at], [true, at(w2.days[1], 10) + 15 * 60000]);
 console.log("Maintenance week passed");

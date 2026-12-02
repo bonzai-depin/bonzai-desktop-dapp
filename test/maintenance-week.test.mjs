@@ -69,3 +69,64 @@ test("what the owner changes is checked by the same rules before anything is wri
   assert.equal(lay([]).ok, false);
   assert.equal(lay("DROP").ok, false);
 });
+
+// ── Travel between sites ─────────────────────────────────────────────────────
+// A week that ignores distance sends a technician across the region and back the same day: the
+// hours on the road are hours no client is served. Travel is estimated on the device, from what
+// the owner entered, so that no client address has to leave it.
+import { travelEstimate, travelBetween, parseCoordinates, normalizeLocation, TRAVEL_RULES } from "../src/shared/siteTravel.js";
+
+test("travel is estimated from coordinates, else from postcodes, else it is the flat half hour", () => {
+  const paris = { lat: 48.8566, lon: 2.3522 }, versailles = { lat: 48.8049, lon: 2.1204 }, lyon = { lat: 45.764, lon: 4.8357 };
+  const near = travelEstimate(paris, versailles), far = travelEstimate(paris, lyon);
+  assert.equal(near.basis, "coordinates");
+  assert.ok(near.minutes >= 30 && near.minutes <= 45, `Paris to Versailles is about 18 km: ${near.minutes}`);
+  assert.ok(far.minutes > 600, "Paris to Lyon does not fit in a day's hop");
+  assert.equal(travelEstimate(paris, { lat: 48.857, lon: 2.353 }).minutes, TRAVEL_RULES.minimum);
+  assert.deepEqual(travelEstimate({ postcode: "75011" }, { postcode: "75011" }), { minutes: 15, basis: "postcode" });
+  assert.deepEqual(travelEstimate({ postcode: "75011" }, { postcode: "75020" }), { minutes: 30, basis: "postcode" });
+  assert.deepEqual(travelEstimate({ postcode: "75011" }, { postcode: "69003" }), { minutes: 60, basis: "postcode" });
+  // One site positioned, the other only by postcode: no distance can be computed between them.
+  assert.deepEqual(travelEstimate(paris, { postcode: "75011" }), { minutes: 30, basis: "default" });
+  assert.deepEqual(travelEstimate(null, undefined), { minutes: 30, basis: "default" });
+  assert.equal(travelBetween(new Map())("a", "a"), 0);
+});
+
+test("a position is read as the owner types it, and anything else is refused rather than guessed", () => {
+  assert.deepEqual(parseCoordinates("48.8566, 2.3522"), { lat: 48.8566, lon: 2.3522 });
+  assert.deepEqual(parseCoordinates("48,8566 ; 2,3522"), { lat: 48.8566, lon: 2.3522 });
+  assert.deepEqual(parseCoordinates("-33.86 151.21"), { lat: -33.86, lon: 151.21 });
+  for (const bad of ["", "12 rue des Lilas", "48.85", "91, 2", "48.85, 181", "48.85, 2.35, 3"]) assert.equal(parseCoordinates(bad), null, bad);
+  assert.deepEqual(normalizeLocation({ lat: "48.85661234", lon: 2.3522, postcode: " 75 011 " }), { lat: 48.856612, lon: 2.3522, postcode: "75011" });
+  assert.deepEqual(normalizeLocation({ lat: 48.85, postcode: "75011" }), { postcode: "75011" });
+  assert.equal(normalizeLocation({ lat: "x", lon: 2 }), null);
+});
+
+test("with positions, a visit joins the technician and the day that keep the road short", () => {
+  const where = new Map([["north-a", { lat: 48.90, lon: 2.35 }], ["north-b", { lat: 48.905, lon: 2.36 }], ["south", { lat: 48.30, lon: 2.40 }]]);
+  const travel = travelBetween(where);
+  const existing = [
+    { id: "x", at: at(week.days[1], 9), durationMinutes: 60, technician: "Ana", siteId: "north-a" },
+    { id: "y", at: at(week.days[1], 9), durationMinutes: 60, technician: "Bo", siteId: "south" },
+  ];
+  // A preventive visit next door to Ana's Tuesday goes to Ana on Tuesday, not to an empty Monday.
+  const plan = proposeWeek({ now, technicians: ["Ana", "Bo"], existing, travel, orders: [order("p", { nature: "preventive", dueAt: at(week.days[3], 0), siteId: "north-b" })] });
+  assert.deepEqual([plan.placed[0].day, plan.placed[0].technician, plan.placed[0].reasons, plan.placed[0].travelMinutes], [week.days[1], "Ana", ["near", "due"], 10]);
+  // Without positions the same visit is spread to the least loaded day, as before.
+  const blind = proposeWeek({ now, technicians: ["Ana", "Bo"], existing, orders: [order("p", { nature: "preventive", dueAt: at(week.days[3], 0), siteId: "north-b" })] });
+  assert.deepEqual([blind.placed[0].day, blind.placed[0].reasons], [week.days[0], ["due"]]);
+  // Urgent work still goes earliest: distance only chooses between technicians free that day.
+  const urgent = proposeWeek({ now, technicians: ["Ana", "Bo"], travel, existing: existing.map((e) => ({ ...e, at: at(week.days[0], 13) })), orders: [order("c", { priority: "P1", siteId: "north-b" })] });
+  assert.deepEqual([urgent.placed[0].day, hm(urgent.placed[0].at), urgent.placed[0].technician], [week.days[0], "8:00", "Ana"]);
+});
+
+test("the time kept between two visits is the estimated travel, so a far site cannot be squeezed in", () => {
+  const where = new Map([["a", { lat: 48.85, lon: 2.35 }], ["b", { lat: 48.30, lon: 2.40 }]]), travel = travelBetween(where), gap = travel("a", "b");
+  assert.ok(gap > 60, `about 61 km apart: ${gap}`);
+  const existing = [{ id: "x", at: at(week.days[0], 8), durationMinutes: 60, technician: "Ana", siteId: "a" }];
+  const plan = proposeWeek({ now, technicians: ["Ana"], existing, travel, orders: [order("c", { priority: "P1", siteId: "b" })] });
+  assert.equal(plan.placed[0].at, at(week.days[0], 9) + gap * 60000);
+  // The owner's own choice is laid out with the same travel.
+  const laid = layOutWeek({ now, technicians: ["Ana"], existing, travel, orders: [order("c", { siteId: "b" })], picks: [{ orderId: "c", day: week.days[0], technician: "Ana" }] });
+  assert.deepEqual([laid.ok, laid.placed[0].at], [true, at(week.days[0], 9) + gap * 60000]);
+});

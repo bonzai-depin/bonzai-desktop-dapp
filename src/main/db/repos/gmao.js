@@ -2,6 +2,7 @@
 
 
 import * as casework from './gmaoCasework.js';
+import { normalizeLocation, parseCoordinates } from '../../../shared/siteTravel.js';
 import { normalizeVisit } from '../../../shared/maintenanceEvidence.js';
 import { calculateGasContractQuote, gasProfileApplies, DECLARED_STAGES } from "../../../services/company/gmaoProcess.js";
 import { calculateContractQuote } from '../../../services/company/contractPricing.js';
@@ -419,11 +420,20 @@ export function saveSite(companyId, input = {}) {
   const { db } = get();
   const now = Date.now();
   const id = input.id || uuid();
+  // Where the site is, as the owner typed it: a postcode, and a position written "latitude, longitude".
+  // It stays on this device and only serves to estimate travel when a week is laid out.
+  let located;
+  if (input.postcode !== undefined || input.coordinates !== undefined) {
+    const position = parseCoordinates(input.coordinates);
+    if (String(input.coordinates ?? "").trim() && !position) throw new Error("Write the position as latitude, longitude.");
+    located = normalizeLocation({ ...(position || {}), postcode: input.postcode });
+  }
   if (input.id) {
     const old = owned("gmao_sites", companyId, id);
     input = {
       clientId: old.client_id,
       serviceContractId: old.service_contract_id,
+      metadata: parseJson(old.metadata, null),
       ...input,
     };
     scopeInput("gmao_sites", companyId, input);
@@ -454,7 +464,7 @@ export function saveSite(companyId, input = {}) {
     scope: input.scope ?? "ST1, ST2, ST3",
     exclusions: input.exclusions ?? null,
     active: input.active === false ? 0 : 1,
-    metadata: json(input.metadata),
+    metadata: json(located === undefined ? input.metadata : located ? { ...(input.metadata || {}), location: located } : (({ location, ...rest }) => (Object.keys(rest).length ? rest : null))(input.metadata || {})),
     createdAt: input.createdAt || now,
     updatedAt: now,
   };

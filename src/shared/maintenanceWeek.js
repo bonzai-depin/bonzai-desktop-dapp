@@ -7,6 +7,10 @@
  * end of the week are spread over the least loaded days. A day that already takes the same
  * technician to the same site is preferred. No model picks a day, a time or a technician; the same
  * rules check what the owner changed before anything is written.
+ *
+ * Travel between two sites is whatever the caller can estimate on this device (see siteTravel.js);
+ * with nothing known it is the flat half hour. A day that keeps a technician close to where they
+ * already are is preferred, after a day that takes them to the very same site.
  */
 export const WEEK_RULES = Object.freeze({ dayStart: 8 * 60, dayEnd: 17 * 60, breakStart: 12 * 60, breakEnd: 13 * 60, travel: 30 });
 const pad = (n) => String(n).padStart(2, "0");
@@ -25,7 +29,7 @@ export function comingWeek(now = Date.now()) {
 const dayMs = (day, minutes) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60).getTime(); };
 
 // The board of one week: what each technician already has each day, and where a visit still fits.
-function board(week, existing) {
+function board(week, existing, travel) {
   const busy = new Map(), slotsOf = (technician, day) => busy.get(`${technician}|${day}`) || [];
   const put = (technician, day, start, end, siteId) => {
     const key = `${technician}|${day}`;
@@ -44,22 +48,26 @@ function board(week, existing) {
       if (start >= R.breakStart && start < R.breakEnd) continue;
       if (start < R.breakStart && end > R.breakStart) { if (!long) continue; end += R.breakEnd - R.breakStart; }
       if (end > R.dayEnd) return null;
-      const gap = (o) => (o.siteId === siteId ? 0 : R.travel);
+      const gap = (o) => travel(o.siteId, siteId);
       if (taken.every((o) => end + gap(o) <= o.start || start >= o.end + gap(o))) return { start, end };
     }
     return null;
   };
   const sameSite = (technician, day, siteId) => slotsOf(technician, day).some((o) => o.siteId === siteId);
+  // How far the closest visit of that day is; a day with nothing planned is neither near nor far.
+  const nearest = (technician, day, siteId) => { const list = slotsOf(technician, day); return list.length ? Math.min(...list.map((o) => travel(o.siteId, siteId))) : null; };
   const load = (technician, day) => slotsOf(technician, day).reduce((n, o) => n + o.end - o.start, 0);
   const weekLoad = (technician) => week.days.reduce((n, day) => n + load(technician, day), 0);
-  return { fit, put, sameSite, load, weekLoad };
+  return { fit, put, sameSite, nearest, load, weekLoad };
 }
 const ordered = (orders) => [...orders].sort((a, b) =>
   (a.nature === "preventive") - (b.nature === "preventive") ||
   (a.nature === "preventive" ? (a.dueAt || 0) - (b.dueAt || 0) : rank(a.priority) - rank(b.priority) || (a.deadline || Infinity) - (b.deadline || Infinity) || (a.receivedAt || 0) - (b.receivedAt || 0)) ||
   String(a.id).localeCompare(String(b.id)));
-const why = (o, week, at, same) => [
+const flat = (a, b) => (a === b ? 0 : WEEK_RULES.travel);
+const why = (o, week, at, same, near) => [
   same && "same_site",
+  !same && near != null && near <= 15 && "near",
   o.nature !== "preventive" && rank(o.priority) <= 2 && "priority",
   o.nature !== "preventive" && o.deadline && o.deadline < week.end && "deadline",
   o.nature === "preventive" && o.dueAt && (o.dueAt < week.start ? "overdue" : "due"),
@@ -73,17 +81,19 @@ const why = (o, week, at, same) => [
  * @param technicians names the team plans with; with none, one unnamed crew is planned
  * @returns `{ week, placed: [{ orderId, day, at, technician, reasons }], left: [{ orderId, code }] }`
  */
-export function proposeWeek({ now = Date.now(), orders = [], existing = [], technicians = [] } = {}) {
-  const week = comingWeek(now), b = board(week, existing), crew = technicians.length ? technicians : [""];
+export function proposeWeek({ now = Date.now(), orders = [], existing = [], technicians = [], travel = flat } = {}) {
+  const week = comingWeek(now), b = board(week, existing, travel), crew = technicians.length ? technicians : [""];
   const placed = [], left = [];
   for (const o of ordered(orders)) {
     const duration = o.durationMinutes || 60, people = o.technician ? [o.technician] : crew;
-    const options = week.days.flatMap((day, index) => people.map((technician) => ({ day, index, technician, slot: b.fit(technician, day, duration, o.siteId), same: b.sameSite(technician, day, o.siteId), dayLoad: b.load(technician, day), weekLoad: b.weekLoad(technician) })).filter((x) => x.slot));
-    const best = options.sort((x, y) => (y.same - x.same) || (o.nature === "preventive" ? x.dayLoad - y.dayLoad || x.weekLoad - y.weekLoad || x.index - y.index : x.index - y.index || x.weekLoad - y.weekLoad) || x.technician.localeCompare(y.technician))[0];
+    const options = week.days.flatMap((day, index) => people.map((technician) => ({ day, index, technician, slot: b.fit(technician, day, duration, o.siteId), same: b.sameSite(technician, day, o.siteId), near: b.nearest(technician, day, o.siteId), dayLoad: b.load(technician, day), weekLoad: b.weekLoad(technician) })).filter((x) => x.slot));
+    // An empty day costs the flat half hour: it never beats a day close by, never loses to a day far away.
+    const far = (x) => x.near ?? WEEK_RULES.travel;
+    const best = options.sort((x, y) => (y.same - x.same) || (o.nature === "preventive" ? far(x) - far(y) || x.dayLoad - y.dayLoad || x.weekLoad - y.weekLoad || x.index - y.index : x.index - y.index || far(x) - far(y) || x.weekLoad - y.weekLoad) || x.technician.localeCompare(y.technician))[0];
     if (!best) { left.push({ orderId: o.id, code: duration > WEEK_RULES.dayEnd - WEEK_RULES.dayStart - 60 ? "too_long" : "no_capacity" }); continue; }
     b.put(best.technician, best.day, best.slot.start, best.slot.end, o.siteId);
     const at = dayMs(best.day, best.slot.start);
-    placed.push({ orderId: o.id, day: best.day, at, technician: best.technician, reasons: why(o, week, at, best.same) });
+    placed.push({ orderId: o.id, day: best.day, at, technician: best.technician, travelMinutes: best.near, reasons: why(o, week, at, best.same, best.near) });
   }
   return { week, placed, left };
 }
@@ -94,8 +104,8 @@ export function proposeWeek({ now = Date.now(), orders = [], existing = [], tech
  * @param picks `[{ orderId, day, technician }]`
  * @returns `{ ok, placed: [{ orderId, day, at, technician, reasons }], problems: [{ orderId, code }] }`
  */
-export function layOutWeek({ now = Date.now(), orders = [], existing = [], technicians = [], picks = [] } = {}) {
-  const week = comingWeek(now), b = board(week, existing), byId = new Map(orders.map((o) => [o.id, o])), seen = new Set();
+export function layOutWeek({ now = Date.now(), orders = [], existing = [], technicians = [], picks = [], travel = flat } = {}) {
+  const week = comingWeek(now), b = board(week, existing, travel), byId = new Map(orders.map((o) => [o.id, o])), seen = new Set();
   const placed = [], problems = [], choice = new Map();
   for (const p of Array.isArray(picks) ? picks : []) {
     const id = p?.orderId, o = byId.get(id), technician = String(p?.technician ?? "");
@@ -107,11 +117,11 @@ export function layOutWeek({ now = Date.now(), orders = [], existing = [], techn
     if (o) seen.add(id);
   }
   for (const o of ordered(orders.filter((x) => choice.has(x.id)))) {
-    const { day, technician } = choice.get(o.id), same = b.sameSite(technician, day, o.siteId), slot = b.fit(technician, day, o.durationMinutes || 60, o.siteId);
+    const { day, technician } = choice.get(o.id), same = b.sameSite(technician, day, o.siteId), near = b.nearest(technician, day, o.siteId), slot = b.fit(technician, day, o.durationMinutes || 60, o.siteId);
     if (!slot) { problems.push({ orderId: o.id, code: "no_capacity" }); continue; }
     b.put(technician, day, slot.start, slot.end, o.siteId);
     const at = dayMs(day, slot.start);
-    placed.push({ orderId: o.id, day, at, technician, reasons: why(o, week, at, same) });
+    placed.push({ orderId: o.id, day, at, technician, travelMinutes: near, reasons: why(o, week, at, same, near) });
   }
   return { ok: !problems.length && placed.length > 0, placed, problems };
 }

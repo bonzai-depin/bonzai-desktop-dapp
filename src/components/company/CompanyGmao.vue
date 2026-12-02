@@ -1140,6 +1140,9 @@
             >{{ ui("Code du site") }}<input v-model.trim="form.trigram" required /></label
           ><label>{{ ui("Commune") }}<input v-model.trim="form.commune" /></label
           ><label>{{ ui("Adresse") }}<input v-model.trim="form.address" /></label
+          ><label>{{ ui("Code postal") }}<input v-model.trim="form.postcode" maxlength="10" autocomplete="off" /></label
+          ><label>{{ ui("Position (latitude, longitude)") }}<input v-model.trim="form.coordinates" maxlength="40" inputmode="text" autocomplete="off" :placeholder="ui('Ex. 48.8566, 2.3522')" /></label
+          ><p class="full ops-subtitle">{{ ui("Facultatif. Sert à estimer les trajets de la semaine proposée, sur cet ordinateur : rien n’est envoyé. Sans position, le code postal donne une estimation plus grossière.") }}</p
         ></template>
         <template v-if="editor.type === 'workOrder'"
           ><label class="full">{{ ui('Call / request received at') }}<input v-model="form.receivedAt" type="datetime-local" required /></label><label class="full"
@@ -2449,6 +2452,11 @@ function edit(type, row = {}) {
     delete form.id;
   }
   if (type === "schedule") form.scheduledAt = localInput(row.scheduledAt);
+  if (type === "site") {
+    const at = row.metadata?.location || {};
+    form.postcode = at.postcode || "";
+    form.coordinates = Number.isFinite(at.lat) && Number.isFinite(at.lon) ? `${at.lat}, ${at.lon}` : "";
+  }
   if (type === "contract") {
     form.useGasProfile = !!form.settings?.gasFranchise;
     form.gasSection = form.settings?.gasFranchise?.technicalSection || '';

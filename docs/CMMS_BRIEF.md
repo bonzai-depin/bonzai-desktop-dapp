@@ -149,13 +149,33 @@ Le point du jour propose la semaine à venir (lundi à vendredi suivants) pour l
 créneau : demandes correctives, et visites préventives dont l’échéance tombe avant la fin de cette
 semaine. La mise en place est faite par des règles fixes (`src/shared/maintenanceWeek.js`) :
 
-- journée de 8 h à 17 h, pause de 12 h à 13 h, 30 minutes entre deux sites différents ;
+- journée de 8 h à 17 h, pause de 12 h à 13 h, et entre deux sites différents le trajet estimé
+  (voir « Trajets entre sites » ci-dessous) ;
 - un technicien est libre quand aucune de ses visites planifiées ne chevauche. Aucune absence
   n’est enregistrée dans l’application : aucune n’est supposée, et l’écran le dit ;
 - le correctif passe d’abord, par priorité puis délai contractuel, au plus tôt ; le préventif est
   réparti sur les jours les moins chargés ; un jour qui amène déjà le même technicien sur le même
-  site est préféré ; un travail déjà attribué reste à son technicien ;
+  site est préféré, puis un jour qui le laisse près d’une de ses visites ; un travail déjà attribué
+  reste à son technicien ;
 - ce qui ne tient pas est listé avec sa raison, jamais forcé.
+
+### Trajets entre sites
+
+Le trajet est estimé sur l’ordinateur (`src/shared/siteTravel.js`), à partir de ce que le
+responsable a saisi dans la fiche du site. Aucune adresse n’est envoyée à un service extérieur.
+
+| Ce qui est connu des deux sites | Estimation |
+| --- | --- |
+| Une position (latitude, longitude) | distance à vol d’oiseau × 1,3, à 40 km/h, arrondie aux 5 minutes, 10 minutes au moins |
+| Un code postal | même code : 15 min ; mêmes deux premiers caractères : 30 min ; sinon 60 min |
+| Rien, ou une position d’un côté et un code postal de l’autre | 30 minutes |
+
+C’est une estimation pour répartir une semaine, pas un itinéraire : elle ne connaît ni les routes
+ni la circulation. L’écran indique combien de sites de la semaine n’ont ni code postal ni
+position. Une visite placée à 15 minutes ou moins d’une autre porte la raison « proche d’une
+visite ce jour-là ». Le géocodage d’une adresse par un service extérieur n’existe pas dans
+l’application : il enverrait l’adresse d’un client hors de l’ordinateur, et reste une décision
+du responsable.
 
 Le responsable accepte la semaine telle quelle, change un jour ou un technicien, retire une ligne,
 ou refuse. Ses changements sont replacés par les mêmes règles dans le processus principal ; si une

@@ -2745,7 +2745,22 @@
     "Indiquez qui autorise ce client à donner son accord sur ses devis, et confirmez.": "cmms_143c97fd0",
     "Name who lets this client approve quotes on its page, and confirm.": "cmms_143c97fd0",
     "Ce devis a changé depuis l’accord du client. Renvoyez-le.": "cmms_0338b210b",
-    "This quote changed since the client agreed to it. Send it again.": "cmms_0338b210b"
+    "This quote changed since the client agreed to it. Send it again.": "cmms_0338b210b",
+    "Code postal": "cmms_747791094",
+    "Postcode": "cmms_747791094",
+    "Position (latitude, longitude)": "cmms_5cc079b63",
+    "Ex. 48.8566, 2.3522": "cmms_1fe3f63fa",
+    "E.g. 48.8566, 2.3522": "cmms_1fe3f63fa",
+    "Facultatif. Sert à estimer les trajets de la semaine proposée, sur cet ordinateur : rien n’est envoyé. Sans position, le code postal donne une estimation plus grossière.": "cmms_571f02aca",
+    "Optional. Used to estimate travel in the proposed week, on this computer: nothing is sent. Without a position, the postcode gives a rougher estimate.": "cmms_571f02aca",
+    "proche d’une visite ce jour-là": "cmms_a4fccb584",
+    "close to a visit that day": "cmms_a4fccb584",
+    "Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, trajet estimé entre deux sites. Les règles sont fixes ; aucune absence n’est enregistrée, donc aucune n’est supposée.": "cmms_91517fd19",
+    "Monday to Friday, 8 am to 5 pm, break from 12 to 1 pm, estimated travel between two sites. The rules are fixed; no absence is recorded, so none is assumed.": "cmms_91517fd19",
+    "{count} site(s) de cette semaine sans code postal ni position : 30 minutes de trajet sont comptées pour eux. Renseignez-les dans la fiche du site.": "cmms_be3808596",
+    "{count} site(s) this week with no postcode or position: 30 minutes of travel are counted for them. Enter them on the site record.": "cmms_be3808596",
+    "Écrivez la position sous la forme latitude, longitude.": "cmms_445b16eb1",
+    "Write the position as latitude, longitude.": "cmms_445b16eb1"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -4747,7 +4762,15 @@
     "cmms_7277eacdf": "Agreement not taken up: the quote stays waiting.",
     "cmms_0380012f8": "{count} client agreement(s) to a quote, to accept",
     "cmms_143c97fd0": "Name who lets this client approve quotes on its page, and confirm.",
-    "cmms_0338b210b": "This quote changed since the client agreed to it. Send it again."
+    "cmms_0338b210b": "This quote changed since the client agreed to it. Send it again.",
+    "cmms_747791094": "Postcode",
+    "cmms_5cc079b63": "Position (latitude, longitude)",
+    "cmms_1fe3f63fa": "E.g. 48.8566, 2.3522",
+    "cmms_571f02aca": "Optional. Used to estimate travel in the proposed week, on this computer: nothing is sent. Without a position, the postcode gives a rougher estimate.",
+    "cmms_a4fccb584": "close to a visit that day",
+    "cmms_91517fd19": "Monday to Friday, 8 am to 5 pm, break from 12 to 1 pm, estimated travel between two sites. The rules are fixed; no absence is recorded, so none is assumed.",
+    "cmms_be3808596": "{count} site(s) this week with no postcode or position: 30 minutes of travel are counted for them. Enter them on the site record.",
+    "cmms_445b16eb1": "Write the position as latitude, longitude."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -6749,6 +6772,14 @@
     "cmms_7277eacdf": "Accord non retenu : le devis reste en attente.",
     "cmms_0380012f8": "{count} accord(s) de client sur devis, à accepter",
     "cmms_143c97fd0": "Indiquez qui autorise ce client à donner son accord sur ses devis, et confirmez.",
-    "cmms_0338b210b": "Ce devis a changé depuis l’accord du client. Renvoyez-le."
+    "cmms_0338b210b": "Ce devis a changé depuis l’accord du client. Renvoyez-le.",
+    "cmms_747791094": "Code postal",
+    "cmms_5cc079b63": "Position (latitude, longitude)",
+    "cmms_1fe3f63fa": "Ex. 48.8566, 2.3522",
+    "cmms_571f02aca": "Facultatif. Sert à estimer les trajets de la semaine proposée, sur cet ordinateur : rien n’est envoyé. Sans position, le code postal donne une estimation plus grossière.",
+    "cmms_a4fccb584": "proche d’une visite ce jour-là",
+    "cmms_91517fd19": "Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, trajet estimé entre deux sites. Les règles sont fixes ; aucune absence n’est enregistrée, donc aucune n’est supposée.",
+    "cmms_be3808596": "{count} site(s) de cette semaine sans code postal ni position : 30 minutes de trajet sont comptées pour eux. Renseignez-les dans la fiche du site.",
+    "cmms_445b16eb1": "Écrivez la position sous la forme latitude, longitude."
   }
 }
