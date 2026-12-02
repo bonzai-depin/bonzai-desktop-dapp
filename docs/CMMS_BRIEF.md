@@ -36,9 +36,11 @@ Référence d’ingénierie. La page d’accueil de l’équipe maintenance n’
 La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui attend une revue n’est appliqué avant la décision du propriétaire.
 
 - Chaque décision est enregistrée sur la proposition (`decision` : confirmée telle quelle, corrigée, écartée, automatique, annulée).
-- Pour les fiches **clients, sites et équipements uniquement**, après 20 confirmations de suite sans correction ni rejet, le point propose le classement automatique de cette catégorie. Le propriétaire se nomme et confirme (`setAutonomy`, table `gmao_autonomy`, journal `intake.autonomy`). Les interventions, messages, achats et factures ne sont jamais concernés.
-- Activé, une proposition de cette catégorie est appliquée sans revue si elle n’est ni bloquée, ni issue d’un import historique, ni sous le seuil de confiance. Elle apparaît dans « Fait par l’équipe ».
+- Quatre catégories peuvent être classées seules : fiches **clients, sites, équipements**, et **demandes d’intervention**. Après 20 confirmations de suite sans correction ni rejet, le point propose le classement automatique de la catégorie. Le propriétaire se nomme et confirme (`setAutonomy`, table `gmao_autonomy`, journal `intake.autonomy`). Les messages, achats, factures et tout ce qui part vers un client ne sont jamais concernés.
+- Activé, une proposition de cette catégorie est appliquée sans revue si elle n’est ni bloquée, ni issue d’un import historique, ni sous le seuil de confiance (0,5). Elle apparaît dans « Fait par l’équipe ».
+- Une demande d’intervention n’est classée seule que si les trois conditions tiennent : son message est arrivé par une **règle de tri du courrier** encore active du propriétaire ; la lecture atteint 0,7 ; elle est classée à l’état « signalée ». Un état plus avancé préparerait un avis au client : il attend donc toujours la revue. Les lignes d’un registre reconnu ne passent pas par ce circuit : le lecteur déterministe les classe déjà directement.
 - `undoAction` annule un classement automatique : les enregistrements qu’il a créés sont supprimés, la proposition revient en revue, et **le classement automatique de la catégorie est désactivé**. C’est tout ou rien : si un enregistrement est déjà utilisé, l’annulation est refusée et il se corrige là où il se trouve.
+- Pour une demande d’intervention, « déjà utilisée » veut dire : état changé, événement, créneau, message, avis client, devis, achat, facture, document, bon ou preuve terrain ajoutés depuis, ou tâche de suivi déjà prise par l’équipe. Intacte, elle part entière : l’intervention, sa tâche de planification, ses échéances et ses exceptions.
 
 ## Consignes permanentes
 
@@ -87,7 +89,7 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 
 ## Limites actuelles
 
-- Le classement automatique ne couvre que les fiches clients, sites et équipements.
+- Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
 - Les consignes sont trois règles fixes ; elles signalent, elles n’agissent pas.
 - Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
 - Le brouillon de compte-rendu est un texte à copier ; il n’est pas déposé de lui-même parmi les documents du dossier.

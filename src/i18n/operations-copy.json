@@ -2110,7 +2110,11 @@
     "Ce site n’appartient pas à ce client.": "cmms_2ab074410",
     "This site does not belong to this client.": "cmms_2ab074410",
     "Cette fiche est déjà utilisée. Corrigez-la là où elle se trouve.": "cmms_3a7c775d9",
-    "This record is already in use. Correct it where it lives.": "cmms_3a7c775d9"
+    "This record is already in use. Correct it where it lives.": "cmms_3a7c775d9",
+    "Demandes d’intervention reçues par une règle de tri du courrier": "cmms_ae1ed35c4",
+    "Work requests received through a mail sorting rule": "cmms_ae1ed35c4",
+    "Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord.": "cmms_0d3577837",
+    "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval.": "cmms_0d3577837"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -3792,7 +3796,9 @@
     "cmms_d936eb781": "This request was already handled.",
     "cmms_018bc932d": "Name who decides, and confirm.",
     "cmms_2ab074410": "This site does not belong to this client.",
-    "cmms_3a7c775d9": "This record is already in use. Correct it where it lives."
+    "cmms_3a7c775d9": "This record is already in use. Correct it where it lives.",
+    "cmms_ae1ed35c4": "Work requests received through a mail sorting rule",
+    "cmms_0d3577837": "Offered after {needed} confirmations in a row without a correction: client, site and equipment records, and work requests that arrived through one of your mail sorting rules. A request filed on its own does not inform the client. Messages, purchases and invoices always wait for your approval."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -5474,6 +5480,8 @@
     "cmms_d936eb781": "Cette demande a déjà été traitée.",
     "cmms_018bc932d": "Indiquez qui décide, et confirmez.",
     "cmms_2ab074410": "Ce site n’appartient pas à ce client.",
-    "cmms_3a7c775d9": "Cette fiche est déjà utilisée. Corrigez-la là où elle se trouve."
+    "cmms_3a7c775d9": "Cette fiche est déjà utilisée. Corrigez-la là où elle se trouve.",
+    "cmms_ae1ed35c4": "Demandes d’intervention reçues par une règle de tri du courrier",
+    "cmms_0d3577837": "Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord."
   }
 }

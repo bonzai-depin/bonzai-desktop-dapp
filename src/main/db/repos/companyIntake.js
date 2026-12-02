@@ -426,7 +426,7 @@ function finishChunk(id, s, input) {
         );
       if (!error && data.confidence >= 0.9 && !waitsForReview(data) && (s.data.metadata?.mode !== 'historical' || (data.type === 'work_order' && pastOnly(data)))) apply(id, { id: key, data }, s, NEEDS_REVIEW.includes(data.type));
       // A kind the owner chose to have filed without review. Never an archive, never a held row.
-      else if (!error && !mapped && s.data.metadata?.mode !== 'historical' && data.confidence >= AUTONOMY_FLOOR && autonomous(id, data.type)) apply(id, { id: key, data }, s, true, "auto");
+      else if (!error && !mapped && s.data.metadata?.mode !== 'historical' && autonomous(id, data, s)) apply(id, { id: key, data }, s, true, "auto");
     });
   db()
     .prepare(
@@ -726,10 +726,33 @@ export const decideGroup = transaction((id, input = {}) => {
  * once the owner confirmed it unchanged many times in a row, and nothing is filed automatically
  * until the owner turns that kind on.
  */
-export const AUTONOMY_KINDS = Object.freeze(["client", "site", "equipment"]);
+export const AUTONOMY_KINDS = Object.freeze(["client", "site", "equipment", "work_order"]);
 export const AUTONOMY_STREAK = 20;
-const AUTONOMY_FLOOR = 0.5;
-const autonomous = (id, kind) => AUTONOMY_KINDS.includes(kind) && !!db().prepare("SELECT 1 FROM gmao_autonomy WHERE company_id=? AND kind=?").get(id, kind);
+const AUTONOMY_FLOOR = 0.5, WORK_ORDER_FLOOR = 0.7;
+/**
+ * Whether the owner allowed this proposal to be filed without review. A work order qualifies only
+ * when its message came in through one of the owner's mail routes, reads above a higher floor, and
+ * is filed as a plain request: a state beyond "reported" would prepare a notice to the client, and
+ * nothing client-facing is ever automatic.
+ */
+function autonomous(id, data, s) {
+  if (!AUTONOMY_KINDS.includes(data.type)) return false;
+  const routed = (routeId) => !!routeId && !!db().prepare("SELECT 1 FROM company_mail_routes WHERE company_id=? AND id=? AND enabled=1").get(id, routeId);
+  if (data.type === "work_order" && (!routed(s.data.metadata?.route?.id) || data.confidence < WORK_ORDER_FLOOR || (data.data?.status || "reported") !== "reported")) return false;
+  if (data.confidence < AUTONOMY_FLOOR) return false;
+  return !!db().prepare("SELECT 1 FROM gmao_autonomy WHERE company_id=? AND kind=?").get(id, data.type);
+}
+/** Refuses unless a work order filed automatically is exactly as the filing left it. */
+function untouchedOrder(id, order, sourceId, since, used) {
+  const n = (sql, ...args) => db().prepare(sql).get(id, order, ...args).n;
+  const row = db().prepare("SELECT status, updated_at FROM gmao_work_orders WHERE company_id=? AND id=?").get(id, order);
+  if (!row) return;
+  if (row.status !== "reported" || row.updated_at > since) throw new Error(used);
+  for (const table of ["gmao_outbox", "gmao_customer_notifications", "gmao_quotes", "gmao_procurements", "gmao_invoices", "gmao_billing_lines", "gmao_attachment_sheets", "gmao_documents", "gmao_penalties", "gmao_client_requests"])
+    if (n(`SELECT count(*) n FROM ${table} WHERE company_id=? AND work_order_id=?`)) throw new Error(used);
+  if (n("SELECT count(*) n FROM gmao_work_order_events WHERE company_id=? AND work_order_id=? AND happened_at>?", since)) throw new Error(used);
+  if (n("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND work_order_id=? AND NOT (source_id IS ? OR kind IN ('reference','register'))", sourceId)) throw new Error(used);
+}
 export function autonomy(id) {
   company(id);
   const enabled = new Map(db().prepare("SELECT * FROM gmao_autonomy WHERE company_id=?").all(id).map((r) => [r.kind, r]));
@@ -778,6 +801,20 @@ export const undoAction = transaction((id, input = {}) => {
   if (a.status !== "applied" || a.decision !== "auto") throw new Error("Only an automatic filing can be undone here.");
   const created = JSON.parse(row.created_records || "{}"), n = (sql, ...args) => db().prepare(sql).get(id, ...args).n;
   const used = "This record is already in use. Correct it where it lives.";
+  if (a.data.type === "work_order") {
+    // An order this filing only matched was not created by it: there is nothing of its own to take back.
+    if (!(created.work_order || []).length) throw new Error(used);
+    for (const task of created.task || []) {
+      const t = db().prepare("SELECT status, updated_at FROM issues WHERE company_id=? AND id=?").get(id, task);
+      if (t && (t.updated_at > row.decided_at || ["in_progress", "done", "completed"].includes(t.status))) throw new Error(used);
+    }
+    for (const order of created.work_order) {
+      untouchedOrder(id, order, a.source_id, row.decided_at, used);
+      // The request leaves with its index lines; its deadline clock and exceptions go with the row.
+      db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND work_order_id=?").run(id, order);
+      db().prepare("DELETE FROM gmao_work_orders WHERE company_id=? AND id=?").run(id, order);
+    }
+  }
   for (const asset of created.equipment || []) {
     if (n("SELECT count(*) n FROM gmao_work_orders WHERE company_id=? AND asset_id=?", asset)) throw new Error(used);
     db().prepare("DELETE FROM gmao_assets WHERE company_id=? AND id=?").run(id, asset);

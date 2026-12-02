@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { get } from "./connection.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
+import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as intake from "../../../src/main/db/repos/companyIntake.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
@@ -94,7 +95,8 @@ const kindOf = (kind) => intake.autonomy(id).find((k) => k.kind === kind);
 assert.deepEqual([kindOf("client").streak, kindOf("client").offered, kindOf("client").enabled], [0, false, false]);
 assert.throws(() => intake.setAutonomy(id, { kind: "client", enabled: true, confirmed: true, approvedBy: "Owner" }), /20 confirmations/);
 // Work orders, invoices and anything sent out never qualify.
-assert.throws(() => intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
+assert.throws(() => intake.setAutonomy(id, { kind: "invoice", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
+assert.throws(() => intake.setAutonomy(id, { kind: "task", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
 const twenty = Array.from({ length: 20 }, (_, i) => ({ type: "client", data: { name: `CLIENT ${i + 1}`, email: `c${i + 1}@clients.example`, address: `${i + 1} rue Exemple` } }));
 propose("Vingt clients", twenty);
 const batch = intake.reviewGroups(id)[0];
@@ -131,6 +133,60 @@ assert.deepEqual([undone.autonomy.find((k) => k.kind === "client").enabled, kind
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action IN ('intake.autonomy','intake.undo')").get(id).n, 2);
 // A confirmed record is not an automatic filing: it cannot be undone from here.
 assert.throws(() => intake.undoAction(id, { actionId: waiting.actions[0].id, confirmed: true }), /Only an automatic filing/);
+
+// ── Work orders: earned the same way, from routed mail only, and taken back whole ──
+const [route] = automation.saveMailRoute(id, { conditions: { senderDomain: "acme.example" }, outcome: { action: "import", documentType: "request" } });
+function request(title, { routed = true, confidence = 0.8, ...extra } = {}) {
+  const body = `${title}\nSITE NORD`;
+  const s = intake.ingest(id, { name: title, chunks: [body], channel: "email", ...(routed ? { route: { id: route.id, documentType: "request" } } : {}) }), job = intake.claim(id);
+  return intake.finish(id, { id: s.id, lease: job.lease, actions: [{ type: "work_order", confidence, evidence: body, data: { site: "SITE NORD", title, ...extra } }] });
+}
+const ordersNow = () => count("gmao_work_orders");
+assert.throws(() => intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" }), /20 confirmations/);
+for (let i = 1; i <= 20; i++) {
+  assert.equal(request(`Demande de dépannage numéro ${i}`).actions[0].status, "review");
+  const g = intake.reviewGroups(id).find((x) => x.type === "work_order");
+  intake.decideGroup(id, { key: g.key, decision: "apply", confirmed: true, expected: 1 });
+}
+assert.equal(kindOf("work_order").offered, true);
+intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" });
+const dismissWaiting = () => { const g = intake.reviewGroups(id).find((x) => x.type === "work_order"); intake.decideGroup(id, { key: g.key, decision: "dismiss", confirmed: true, expected: g.count }); };
+// Not through a route of the owner's, read with less assurance, or already past "reported" (which
+// would prepare a notice to the client): each still waits.
+const baseOrders = ordersNow();
+for (const [title, options] of [["Demande hors règle de tri", { routed: false }], ["Demande lue avec peu d’assurance", { confidence: 0.6 }], ["Demande déjà qualifiée", { status: "triaged" }]])
+  assert.equal(request(title, options).actions[0].status, "review", title);
+assert.equal(ordersNow(), baseOrders);
+intake.setAutonomy(id, { kind: "work_order", enabled: false });
+dismissWaiting();
+db.prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES(?,?,?,?)").run(id, "work_order", Date.now(), "Owner");
+// A route the owner removed or disabled no longer vouches for a message.
+const [, spare] = automation.saveMailRoute(id, { conditions: { senderDomain: "zeta.example" }, outcome: { action: "import", documentType: "request" } });
+automation.removeMailRoute(id, { id: spare.id });
+const orphan = intake.ingest(id, { name: "Demande d’une règle supprimée", chunks: ["Demande d’une règle supprimée\nSITE NORD"], channel: "email", route: { id: spare.id, documentType: "request" } });
+assert.equal(intake.finish(id, { id: orphan.id, lease: intake.claim(id).lease, actions: [{ type: "work_order", confidence: 0.8, evidence: "Demande d’une règle supprimée\nSITE NORD", data: { site: "SITE NORD", title: "Demande d’une règle supprimée" } }] }).actions[0].status, "review");
+db.prepare("DELETE FROM gmao_autonomy WHERE company_id=? AND kind='work_order'").run(id); dismissWaiting();
+db.prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES(?,?,?,?)").run(id, "work_order", Date.now(), "Owner");
+const beforeOrders = ordersNow(), beforeOutbox = count("gmao_outbox"), beforeNotices = count("gmao_customer_notifications");
+const filed = request("Climatisation en panne salle serveur");
+assert.deepEqual([filed.actions[0].status, filed.actions[0].decision, ordersNow()], ["applied", "auto", beforeOrders + 1]);
+// Filing a request tells the client nothing.
+assert.deepEqual([count("gmao_outbox"), count("gmao_customer_notifications")], [beforeOutbox, beforeNotices]);
+const filedOrder = filed.actions[0].result.find((r) => r.type === "work_order").id;
+// Once someone acted on it, it is corrected where it lives.
+const second = request("Fuite sur réseau eau glacée");
+const secondOrder = second.actions[0].result.find((r) => r.type === "work_order").id;
+gmao.transitionWorkOrder(id, secondOrder, "triaged", { notifyCustomer: false });
+assert.throws(() => intake.undoAction(id, { actionId: second.actions[0].id, confirmed: true }), /already in use/);
+assert.ok(db.prepare("SELECT 1 FROM gmao_work_orders WHERE id=?").get(secondOrder));
+// Untouched, it is taken back whole: no order, no planner task, no deadline exception, no notice.
+intake.undoAction(id, { actionId: filed.actions[0].id, confirmed: true });
+assert.equal(db.prepare("SELECT 1 FROM gmao_work_orders WHERE id=?").get(filedOrder), undefined);
+assert.deepEqual([ordersNow(), count("gmao_outbox"), count("gmao_customer_notifications")], [beforeOrders + 1, beforeOutbox, beforeNotices]);
+assert.equal(db.prepare("SELECT count(*) n FROM issues WHERE company_id=? AND EXISTS (SELECT 1 FROM json_each(issues.labels) WHERE value=?)").get(id, `intake-followup:work_order:${filedOrder}`).n, 0);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_exceptions WHERE work_order_id=?").get(filedOrder).n, 0);
+assert.deepEqual([intake.readSource(id, { id: filed.id }).actions[0].status, kindOf("work_order").enabled], ["review", false]);
+dismissWaiting();
 
 // ── "Since you last looked", and nothing hidden silently ─────────────────────
 const t0 = Date.now();

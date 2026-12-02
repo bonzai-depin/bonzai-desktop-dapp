@@ -58,7 +58,7 @@ async function run(fn, done) {
 const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long", year: "numeric" });
 
 // ── Automatic filing ─────────────────────────────────────────────────────────
-const kindLabel = (kind) => ({ client: ui("Clients"), site: ui("Sites"), equipment: ui("Équipements") })[kind] || kind;
+const kindLabel = (kind) => ({ client: ui("Clients"), site: ui("Sites"), equipment: ui("Équipements"), work_order: ui("Demandes d’intervention reçues par une règle de tri du courrier") })[kind] || kind;
 const allow = ref("");
 const enable = (k) => run(() => intake().setAutonomy(props.companyId, { kind: k.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Classement automatique activé. Chaque classement reste annulable depuis le point du jour."));
 const disable = (k) => run(() => intake().setAutonomy(props.companyId, { kind: k.kind, enabled: false }), ui("Classement automatique désactivé. Les propositions attendent de nouveau votre revue."));
@@ -141,7 +141,7 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
     <template v-else>
       <article class="auto-card">
         <h4>{{ ui("Classement automatique") }}</h4>
-        <p class="auto-sub">{{ ui("Proposé après {needed} confirmations de suite sans correction, pour les fiches clients, sites et équipements uniquement. Les interventions attendent toujours votre revue.", { needed: autonomy[0]?.needed || 20 }) }}</p>
+        <p class="auto-sub">{{ ui("Proposé après {needed} confirmations de suite sans correction : fiches clients, sites et équipements, et demandes d’intervention arrivées par une de vos règles de tri du courrier. Une demande classée seule n’informe pas le client. Les messages, les achats et les factures attendent toujours votre accord.", { needed: autonomy[0]?.needed || 20 }) }}</p>
         <ul class="auto-list">
           <li v-for="k in autonomy" :key="k.kind" class="auto-row">
             <div class="auto-row__main">
