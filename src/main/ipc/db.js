@@ -54,6 +54,7 @@ import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
 import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
+import * as gmaoManuals from "../db/repos/gmaoManuals.js";
 import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
 import * as gmaoQuoteApprovals from "../db/repos/gmaoQuoteApprovals.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
@@ -624,6 +625,11 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:decideQuoteApproval", (_e, companyId, input) => { try { return gmaoQuoteApprovals.decide(companyId, input || {}, gmaoRepo.updateQuote); } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:revokeClientLink", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.revokeLink(companyId, linkId, input) })));
   // Field access for a technician: same listener, its own links. Creating or revoking one moves the listener at once.
+  // Technical documents the owner imported: read on this device, searched by fixed rules, never fetched.
+  ipcMain.handle("db:gmao:manuals", (_e, companyId) => gmaoManuals.list(companyId));
+  ipcMain.handle("db:gmao:saveManual", (_e, companyId, input) => { try { return gmaoManuals.save(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
+  ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
+  ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.search(companyId, input || {}));
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));
   ipcMain.handle("db:gmao:revokeTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.revokeLink(companyId, linkId, input || {}) })));
