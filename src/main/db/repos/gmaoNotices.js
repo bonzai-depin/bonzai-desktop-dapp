@@ -7,6 +7,9 @@ import * as audit from "./audit.js";
 import * as actions from "./gmaoActions.js";
 import { parseQuestion, answers, periodField } from "../../../shared/maintenanceQuestions.js";
 import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
+import { repeatFailures, deadlineDrift, lateAcknowledgements, HISTORY_RULES } from "../../../shared/maintenanceHistory.js";
+import { proposeSlot } from "../../../shared/maintenanceSlots.js";
+import * as automation from "./gmaoAutomation.js";
 
 const DAY = 86400000;
 const db = () => get().db;
@@ -22,7 +25,7 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
   if (clientId) owned("gmao_clients", companyId, clientId);
   const sites = db().prepare("SELECT id, name, client_id FROM gmao_sites WHERE company_id=?").all(companyId).filter((s) => !clientId || s.client_id === clientId);
   const mine = new Set(sites.map((s) => s.id));
-  const orders = db().prepare("SELECT id, site_id, asset_id, title, status, type, work_order_number, client_oi_number, request_key FROM gmao_work_orders WHERE company_id=?").all(companyId).filter((o) => mine.has(o.site_id));
+  const orders = db().prepare("SELECT id, site_id, asset_id, title, status, type, work_order_number, client_oi_number, request_key, received_at, reported_at, acknowledged_at, intervention_due_at, scheduled_at FROM gmao_work_orders WHERE company_id=?").all(companyId).filter((o) => mine.has(o.site_id));
   const byId = new Map(orders.map((o) => [o.id, o])), open = (o) => !["completed", "cancelled"].includes(o.status);
   const records = db().prepare("SELECT id, kind, work_order_id, data, created_at FROM gmao_case_records WHERE company_id=? AND work_order_id IS NOT NULL AND kind IN ('signature','equipment')").all(companyId)
     .filter((r) => byId.has(r.work_order_id)).map((r) => ({ ...r, data: JSON.parse(r.data) }));
@@ -55,6 +58,27 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
   const busy = new Set(orders.filter(open).map((o) => sites.find((s) => s.id === o.site_id)?.client_id).filter(Boolean));
   const clients = db().prepare("SELECT id, name, email, phone FROM gmao_clients WHERE company_id=?").all(companyId).filter((c) => (!clientId || c.id === clientId) && busy.has(c.id));
   add("client_without_contact", clients.filter((c) => !String(c.email || "").trim() && !String(c.phone || "").trim()).map((c) => ({ type: "client", id: c.id, label: c.name })));
+  // What the history shows, by fixed rules: each finding names the records it was read from and carries what its next step needs.
+  const siteOf = new Map(sites.map((s) => [s.id, s])), shaped = orders.map((o) => ({ id: o.id, type: o.type, status: o.status, siteId: o.site_id, assetId: o.asset_id, clientId: siteOf.get(o.site_id)?.client_id || null, receivedAt: o.received_at, reportedAt: o.reported_at, acknowledgedAt: o.acknowledged_at, deadline: o.intervention_due_at, scheduledAt: o.scheduled_at }));
+  const cited = (ids) => ids.slice(0, 10).map((id) => ref(byId.get(id)));
+  const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type FROM gmao_assets WHERE company_id=?").all(companyId).map((a) => [a.id, a]));
+  add("repeat_failures", repeatFailures(shaped, now).map((g) => {
+    const a = g.assetId && assets.get(g.assetId), name = a ? [a.asset_code, a.equipment_type].filter(Boolean).join(" · ") : siteOf.get(g.siteId)?.name || "";
+    return { type: "repeat", id: g.assetId ? `a:${g.assetId}` : `s:${g.siteId}`, label: name.slice(0, 160), name: (a?.asset_code || name).slice(0, 80), onSite: !a, count: g.count, days: HISTORY_RULES.repeatDays, orders: cited(g.orderIds) };
+  }));
+  const visits = orders.filter((o) => open(o) && o.scheduled_at).map((o) => ({ at: o.scheduled_at, siteId: o.site_id }));
+  add("deadline_drift", deadlineDrift(shaped, now).map((d) => {
+    const o = byId.get(d.orderId), slot = proposeSlot({ now, deadline: d.deadline, visits, siteId: o.site_id, prefer: "earliest" });
+    // A slot is offered only when a working day is left before the deadline: a late slot is no remedy.
+    return { ...ref(o), type: "drift", workOrderId: o.id, deadline: d.deadline, hoursLeft: d.hoursLeft, planned: d.planned, slot: slot && !slot.late ? slot.at : null };
+  }));
+  const instructions = automation.policies(companyId).filter((p) => p.enabled !== false && p.rule === "acknowledge_within");
+  const instructionFor = (client) => instructions.find((p) => p.clientId === client) || instructions.find((p) => !p.clientId) || null;
+  const names = new Map(db().prepare("SELECT id, name FROM gmao_clients WHERE company_id=?").all(companyId).map((c) => [c.id, c.name]));
+  add("late_acknowledgements", lateAcknowledgements(shaped, (client) => instructionFor(client)?.params.hours || null, now).map((g) => {
+    const p = instructionFor(g.clientId);
+    return { type: "late_ack", id: g.clientId, clientId: g.clientId, label: String(names.get(g.clientId) || "").slice(0, 160), late: g.late, total: g.total, hours: g.hours, days: HISTORY_RULES.lateDays, acting: !!p.params.act, policy: { id: p.id, rule: p.rule, params: p.params, clientId: p.clientId || null }, orders: cited(g.orderIds) };
+  }));
   if (!clientId) add("site_without_client", db().prepare("SELECT id, name FROM gmao_sites WHERE company_id=? AND client_id IS NULL").all(companyId).map((s) => ({ type: "site", id: s.id, label: s.name })));
   return out;
 }

@@ -11,7 +11,7 @@ const ROUTES = [
   ["PurchasingManager", /(commande|achat|piece|fournisseur|purchase|supplier|spare part|order part)/],
   ["QHSEManager", /(conformit|securit|habilitation|fluide|reglement|compliance|safety|certif|attestation)/],
   ["DispatchCoordinator", /(affect|technicien|depech|astreinte|dispatch|assign|on call|technician)/],
-  ["MaintenancePlanner", /(planifi|programm|creneau|calendrier|preventi|visite|deplac|reschedul|schedule|slot|planning|plan )/],
+  ["MaintenancePlanner", /(planifi|programm|creneau|calendrier|preventi|visite|deplac|reschedul|schedule|slot|planning|plan |analys|diagnos|pannes? |failures?|breakdowns?)/],
   ["DocumentController", /(rapport|compte rendu|document|classer|archiv|report|filing|bon d)/],
   ["MaintenanceContractManager", /(contrat|penalit|delai contractuel|contract|renew|sla)/],
 ];

@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
+import * as noticed from "../../../src/main/db/repos/gmaoNotices.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "history";
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } } });
+const HOUR = 3600000, DAY = 24 * HOUR, now = new Date(2026, 10, 18, 10).getTime(); // a Wednesday morning
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const zeta = ops.saveClient(id, { name: "ZETA", email: "contact@zeta.example" });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
+const south = gmao.saveSite(id, { name: "SITE SUD", trigram: "SUD", clientId: zeta.id });
+const t = Date.now();
+db.prepare("INSERT INTO gmao_assets(id,company_id,site_id,asset_code,equipment_type,created_at,updated_at) VALUES('cta',?,?,'CTA-01','Centrale de traitement d’air',?,?)").run(id, north.id, t, t);
+const make = (site, title, fields = {}) => {
+  const o = gmao.createWorkOrder(id, { siteId: site.id, title });
+  const set = { reported_at: now - 10 * DAY, received_at: now - 10 * DAY, ...fields };
+  db.prepare(`UPDATE gmao_work_orders SET ${Object.keys(set).map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...Object.values(set), o.id);
+  return o;
+};
+const found = (clientId = null) => Object.fromEntries(noticed.notices(id, { now, clientId }).filter((n) => ["repeat_failures", "deadline_drift", "late_acknowledgements"].includes(n.code)).map((n) => [n.code, n]));
+// With no history there is nothing to find.
+assert.deepEqual(found(), {});
+
+// ── The same machine failed three times in six months ────────────────────────
+const closed = (days, ackHours) => ({ status: "completed", received_at: now - days * DAY, reported_at: now - days * DAY, acknowledged_at: now - days * DAY + ackHours * HOUR, completed_at: now - days * DAY + 2 * DAY, asset_id: "cta" });
+const f1 = make(north, "Courroie cassée", closed(20, 30)), f2 = make(north, "Fuite sur batterie", closed(60, 9)), f3 = make(north, "Moteur en défaut", closed(150, 26));
+make(north, "Ancienne panne", closed(300, 1));
+let n = found();
+assert.deepEqual(n.repeat_failures.refs.map((r) => [r.type, r.name, r.count, r.days, r.onSite, r.orders.map((o) => o.id)]), [["repeat", "CTA-01", 3, 180, false, [f1.id, f2.id, f3.id]]]);
+
+// ── Late against the owner's own instruction, and only then ──────────────────
+assert.equal(n.late_acknowledgements, undefined); // no instruction: nothing to be late against
+const [policy] = automation.savePolicy(id, { rule: "acknowledge_within", params: { hours: 4 }, clientId: acme.id, approvedBy: "Owner", confirmed: true });
+n = found();
+// Two of the three failures above were acknowledged within ninety days and late; one more makes a habit.
+assert.equal(n.late_acknowledgements, undefined);
+const f4 = make(north, "Bruit anormal", { ...closed(5, 12), asset_id: null });
+n = found();
+const late = n.late_acknowledgements.refs[0];
+assert.deepEqual([late.type, late.label, late.late, late.total, late.hours, late.days, late.acting, late.policy.id, late.orders.map((o) => o.id)], ["late_ack", "ACME", 3, 3, 4, 90, false, policy.id, [f4.id, f1.id, f2.id]]);
+// ZETA has the same lateness and no instruction: it is not reported.
+for (const d of [3, 6, 9]) make(south, `Panne ${d}`, { status: "completed", received_at: now - d * DAY, reported_at: now - d * DAY, acknowledged_at: now - d * DAY + 40 * HOUR });
+assert.deepEqual(found().late_acknowledgements.refs.map((r) => r.label), ["ACME"]);
+
+// ── A deadline tomorrow with no visit before it ──────────────────────────────
+const drift = make(north, "Groupe froid à l’arrêt", { received_at: now - 2 * HOUR, reported_at: now - 2 * HOUR, intervention_due_at: now + 30 * HOUR });
+const planned = make(north, "Vanne bloquée", { received_at: now - 2 * HOUR, reported_at: now - 2 * HOUR, intervention_due_at: now + 30 * HOUR, scheduled_at: now + 20 * HOUR });
+const tooLate = make(south, "Thermostat", { received_at: now - 2 * HOUR, reported_at: now - 2 * HOUR, intervention_due_at: now + 5 * HOUR });
+n = found();
+const tomorrowNine = new Date(2026, 10, 19, 9).getTime();
+assert.deepEqual(n.deadline_drift.refs.map((r) => [r.id, r.type, r.hoursLeft, r.planned, r.slot]), [[tooLate.id, "drift", 5, null, null], [drift.id, "drift", 30, null, tomorrowNine]]);
+assert.ok(!n.deadline_drift.refs.some((r) => r.id === planned.id));
+// Finding changes nothing: no slot was set, no notice prepared.
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, null);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0);
+
+// ── One client's view holds only that client's history ───────────────────────
+const zetaView = found(zeta.id);
+assert.deepEqual([Object.keys(zetaView), zetaView.deadline_drift.refs.map((r) => r.id)], [["deadline_drift"], [tooLate.id]]);
+// The brief carries them among the points to watch, counted from those records.
+const watch = Object.fromEntries(brief(id, { now }).sections.watch.map((l) => [l.code, l.count]));
+assert.deepEqual([watch.repeat_failures, watch.deadline_drift, watch.late_acknowledgements], [1, 2, 1]);
+// Once the instruction prepares the acknowledgements, the finding says so instead of offering it again.
+automation.savePolicy(id, { id: policy.id, rule: "acknowledge_within", params: { hours: 4, act: true }, clientId: acme.id, approvedBy: "Owner", confirmed: true });
+assert.equal(found().late_acknowledgements.refs[0].acting, true);
+console.log("Maintenance history passed");

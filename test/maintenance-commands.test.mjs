@@ -9,6 +9,8 @@ test("an instruction goes to a role the team has, by its own words", () => {
   assert.deepEqual(routeCommand("Prépare le devis pour la courroie de la CTA-01", team), { role: "BillingController", matched: true });
   assert.deepEqual(routeCommand("Reschedule next week's preventive visits on the north site", team), { role: "MaintenancePlanner", matched: true });
   assert.deepEqual(routeCommand("Affecte un technicien à la fuite du site nord", team), { role: "DispatchCoordinator", matched: true });
+  // The analysis a history finding prepares is read like any other instruction.
+  assert.deepEqual(routeCommand("Analyse les 3 pannes de CTA-01 sur 180 jours et propose une suite.", team), { role: "MaintenancePlanner", matched: true });
   // Nothing recognised: the planner takes it, and the screen says the role was not read from the words.
   assert.deepEqual(routeCommand("Fais le point avec moi", team), { role: "MaintenancePlanner", matched: false });
   // A role the team does not have is never chosen, whatever the words say.

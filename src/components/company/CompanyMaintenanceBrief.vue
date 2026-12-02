@@ -108,6 +108,9 @@ function sentence(l) {
       policy_breach: ui("{count} intervention(s) hors consigne", p) + " · " + policySentence(ui, { rule: l.params.rule, params: l.params }),
       report_closes_dossier: ui("{count} dossier(s) encore ouvert(s) alors que le bon signé est classé", p),
       followup_needed: ui("{count} constat(s) sans suite : équipement laissé dégradé ou hors service", p),
+      repeat_failures: ui("{count} équipement(s) ou site(s) en panne à répétition", p),
+      deadline_drift: ui("{count} demande(s) proche(s) de leur délai contractuel sans visite avant", p),
+      late_acknowledgements: ui("{count} client(s) dont les demandes sont régulièrement prises en compte en retard", p),
       duplicates_suspected: ui("{count} demande(s) probablement en double", p),
       contract_lapsing: ui("{count} contrat(s) échu(s) ou à échéance sous 60 jours", p),
       client_without_contact: ui("{count} client(s) avec des interventions ouvertes et sans coordonnées", p),
@@ -172,6 +175,21 @@ async function run(fn, done) {
 }
 const undo = (r) => run(() => window.electronAPI.db.companyIntake.undoAction(props.companyId, { actionId: r.id, confirmed: true }), ui("Classement annulé. La proposition attend de nouveau votre revue, et le classement automatique est désactivé pour cette catégorie."));
 const enableAutonomy = (l) => run(() => window.electronAPI.db.companyIntake.setAutonomy(props.companyId, { kind: l.autonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Classement automatique activé. Chaque classement reste annulable depuis le point du jour."));
+// What the history shows: each finding is read back from its own numbers, with one prepared next step.
+const historyNote = (r) =>
+  ({
+    repeat: () => (r.onSite ? ui("{count} pannes sur ce site en {days} jours, sans équipement désigné", r) : ui("{count} pannes en {days} jours", r)),
+    drift: () => [ui("Délai contractuel : {date} · {hours} h restantes", { date: when(r.deadline), hours: r.hoursLeft }), r.planned ? ui("visite prévue après, le {date}", { date: when(r.planned) }) : ui("aucune visite prévue"), !r.slot && ui("aucun jour ouvré avant l’échéance")].filter(Boolean).join(" · "),
+    late_ack: () => ui("{late} prise(s) en compte tardive(s) sur {total} demande(s) en {days} jours · votre consigne : {hours} h", r),
+  })[r.type]?.() || "";
+// The analysis of a repeating failure is handed to the team like any instruction: read back first, in the owner's hands.
+function analyse(r) {
+  question.value = ui("Analyse les {count} pannes de {name} sur {days} jours et propose une suite.", r);
+  prepareCommand();
+  window.scrollTo?.({ top: 0, behavior: "smooth" });
+}
+const fixSlot = (r) => run(() => gmao.updateWorkOrder(props.companyId, r.workOrderId, { scheduledAt: r.slot, note: "Créneau fixé depuis le point du jour" }), ui("Créneau fixé : {date}. Le client n’est pas informé.", { date: when(r.slot) }));
+const actOnPolicy = (r) => run(() => gmao.automation(props.companyId, "savePolicy", { id: r.policy.id, rule: r.policy.rule, params: { ...r.policy.params, act: true }, clientId: r.policy.clientId, approvedBy: owner.value, confirmed: true }), ui("La consigne prépare désormais les accusés de réception des nouvelles demandes ; chacun attend votre accord."));
 const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { recordId: r.id, confirmed: true, locale: i18n.state.locale }), (w) => ui("Suite préparée : {number}. Le client n’est pas informé.", { number: w.workOrderNumber }));
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
 const decideRequest = (r, decision) => run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
@@ -519,6 +537,7 @@ async function decide(l, decision) {
                 <small v-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
                 <small v-else-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
+                <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
               </button>
               <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
@@ -553,6 +572,22 @@ async function decide(l, decision) {
               <div v-else-if="r.type === 'auto'" class="brief-actions">
                 <button v-if="pending !== 'undo:' + r.id" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = 'undo:' + r.id">{{ ui("Annuler ce classement") }}</button>
                 <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undo(r)">{{ ui("Confirmer l’annulation") }}</button>
+              </div>
+              <div v-else-if="r.type === 'repeat'" class="brief-action">
+                <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>
+                <div class="brief-actions"><button v-if="roles.length" class="bz-btn bz-btn--sm" :disabled="busy" @click="analyse(r)">{{ ui("Confier l’analyse à l’équipe") }}</button></div>
+              </div>
+              <div v-else-if="r.type === 'drift'" class="brief-actions">
+                <button v-if="r.slot" class="bz-btn bz-btn--sm" :disabled="busy" @click="fixSlot(r)">{{ ui("Fixer le créneau proposé : {date}", { date: when(r.slot) }) }}</button>
+                <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-order', r.workOrderId)">{{ ui("Ouvrir le dossier") }}</button>
+              </div>
+              <div v-else-if="r.type === 'late_ack'" class="brief-action">
+                <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>
+                <small v-if="r.acting">{{ ui("Votre consigne prépare déjà ces accusés : ils attendent votre accord dans « À décider ».") }}</small>
+                <template v-else>
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                  <div class="brief-actions"><button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" @click="actOnPolicy(r)">{{ ui("Faire préparer les accusés par la consigne") }}</button></div>
+                </template>
               </div>
               <div v-else-if="r.type === 'finding'" class="brief-actions">
                 <button class="bz-btn bz-btn--sm" :disabled="busy" @click="followup(r)">{{ ui("Préparer la suite") }}</button>
@@ -609,6 +644,8 @@ async function decide(l, decision) {
 .brief-overline { margin: 0; font-size: 12px; letter-spacing: 0.08em; color: var(--bz-fg-mid); }
 .brief-sub { margin: 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
 .brief-written { display: grid; gap: 4px; }
+.brief-line__body ul.brief-cited { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 14px; max-height: none; overflow: visible; }
+.brief-cited .brief-link { color: var(--bz-fg-mid); text-align: left; overflow-wrap: anywhere; }
 .brief-written > p:first-child { margin: 0; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; max-width: 72ch; }
 .brief-link { padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-decoration: underline; cursor: pointer; }
 .brief-link:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }

@@ -72,6 +72,24 @@ La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui att
 
 « Préparer la suite » crée une intervention corrective en attente (`backlog`, aucune horloge contractuelle), une seule fois par constat ; le client n’est pas informé.
 
+### Ce que l’historique montre
+
+Trois constats lisent l’historique par des règles fixes (`src/shared/maintenanceHistory.js`), sans
+modèle et sans prédiction ; chacun cite ses dossiers et porte une étape suivante déjà préparée :
+
+- **Pannes à répétition** : trois demandes correctives sur le même équipement en 180 jours, ou cinq
+  sur un site sans équipement désigné. Étape : « Confier l’analyse à l’équipe », qui pré-remplit une
+  consigne relue avant envoi.
+- **Délai contractuel proche** : demande ouverte dont le délai tombe sous 48 h, sans visite prévue
+  avant. Étape : fixer le créneau proposé par les règles de créneau, s’il reste un jour ouvré avant
+  l’échéance ; sinon l’écran le dit. Le client n’est pas informé par ce geste.
+- **Prises en compte tardives** : un client pour lequel au moins trois demandes, et la moitié de ses
+  demandes sur 90 jours, ont été prises en compte après le délai de **la consigne du responsable**.
+  Sans consigne, il n’y a pas de retard à mesurer et rien n’est signalé. Étape : faire préparer les
+  accusés par cette consigne (chacun attend ensuite l’accord).
+
+Les seuils sont des constantes du module ; ils ne sont pas réglables à l’écran.
+
 ## Brouillon de compte-rendu
 
 Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé.
