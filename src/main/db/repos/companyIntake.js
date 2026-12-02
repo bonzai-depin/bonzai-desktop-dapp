@@ -8,6 +8,7 @@ import {
 } from "../../../shared/companyIntake.js";
 import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets } from "../../../shared/intakeTables.js";
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
+import { captureMetadata, captureActions } from "../../../shared/fieldCapture.js";
 import * as issues from "./issues.js";
 import * as automation from "./gmaoAutomation.js";
 /** Known layouts first, then what the owner said of each tab. */
@@ -145,6 +146,15 @@ function assertChunks(chunks) {
   )
     throw new Error("Extracted text exceeds intake limits. Split the file.");
 }
+function fieldCapture(id, input) {
+  const site = db().prepare("SELECT id,name FROM gmao_sites WHERE company_id=? AND id=?").get(id, String(input?.siteId || ""));
+  if (!site) throw new Error("Choose the site of this capture.");
+  const order = input.kind === "note" ? db().prepare("SELECT id,title FROM gmao_work_orders WHERE company_id=? AND id=? AND site_id=?").get(id, String(input.workOrderId || ""), site.id) : null;
+  // Names are read from the records, never from the form.
+  const capture = captureMetadata({ ...input, site: site.name, siteId: site.id, workOrder: order?.title || "" });
+  if (!capture || (capture.kind === "note" && !order)) throw new Error(input?.kind === "note" ? "Choose the work order and the day of this note." : "Say what kind of machine this nameplate belongs to.");
+  return capture;
+}
 export const ingest = transaction((id, input = {}) => {
   company(id);
   if (input.parentId) read(id, input.parentId); // Only the owning team's saved email can supply context.
@@ -164,7 +174,10 @@ export const ingest = transaction((id, input = {}) => {
     .slice(0, 250);
   if (!name) throw new Error("Source name is required.");
   // Byte hash when available; text hash deduplicates pasted/re-delivered messages.
-  const identity = input.blobId || JSON.stringify([input.connectorId || "", input.messageId || "", chunks]);
+  // A capture from the field names its own place: the site or work order must be this team's.
+  const capture = input.capture ? fieldCapture(id, input.capture) : null;
+  // The same note about two work orders is two captures.
+  const identity = capture ? JSON.stringify([input.blobId || chunks, capture]) : input.blobId || JSON.stringify([input.connectorId || "", input.messageId || "", chunks]);
   // An archive and a current request have different effects. Keep legacy current hashes.
   const fingerprint = hash(input.mode === 'historical' ? JSON.stringify(['historical', identity]) : identity);
   const old = db()
@@ -191,6 +204,7 @@ export const ingest = transaction((id, input = {}) => {
     sheets: sheetRoles(input.sheets),
     route: input.route?.id ? { id: String(input.route.id).slice(0, 100), documentType: String(input.route.documentType || "other").slice(0, 40) } : null,
     parentId: input.parentId || null,
+    ...(capture ? { capture } : {}),
     attachmentNames: (Array.isArray(input.attachmentNames)
       ? input.attachmentNames
       : []
@@ -383,7 +397,9 @@ function finishChunk(id, s, input) {
   const text = analysisText(id, s.data, s.cursor),
     base = s.cursor * 100;
   // Main process recomputes recognized tables: model output cannot omit rows or change facts.
-  const mapped = tableIntakeActions(s.data.chunks[s.cursor]);
+  // A capture is rebuilt here from the stored text: what a model added stands only if the text carries it.
+  const capture = captureMetadata(s.data.metadata?.capture);
+  const mapped = capture ? captureActions(capture, s.data.chunks[s.cursor], input.capture) : tableIntakeActions(s.data.chunks[s.cursor]);
   const order = [
     "client",
     "site",
@@ -409,7 +425,7 @@ function finishChunk(id, s, input) {
         ? 'Une archive ne peut pas déclencher une opération courante.' : !supported
         ? "Extracted evidence does not match the source."
         : mapped
-          ? data.reason || null
+          ? data.reason || (capture ? "A capture from the field waits for your reading." : null)
           : groundedIntakeAction(data, text);
       db()
         .prepare(
@@ -437,6 +453,9 @@ function finishChunk(id, s, input) {
   // machines, a line on its site) are tried again in dependency order.
   if (s.cursor + 1 >= (s.data.chunks?.length || 0)) retryCertain(id, s, true);
   summarize(id, s);
+  if (capture && !mapped.length)
+    db().prepare("UPDATE company_intake_sources SET status='review',error=?,updated_at=? WHERE id=?")
+      .run(capture.kind === "nameplate" ? "No serial number could be read on this photo. Enter the equipment by hand." : "This note could not be read.", Date.now(), s.id);
   return readSource(id, { id: s.id });
 }
 const busy = (s) => s.status === "processing" && s.lease_until > Date.now();

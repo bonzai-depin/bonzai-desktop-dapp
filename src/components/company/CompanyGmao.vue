@@ -92,6 +92,16 @@
           @add-client="edit('client')"
           @changed="store.refreshActive()"
         />
+        <CompanyFieldCapture
+          v-if="!clientId"
+          :company-id="store.state.activeId"
+          :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name }))"
+          :orders="(data.workOrders || []).map((w) => ({ id: w.id, title: w.title, siteId: w.siteId, status: w.status, technician: w.technician, updatedAt: w.updatedAt }))"
+          :assets="data.assets || []"
+          :team-paused="!!team && team.status !== 'active'"
+          @open-review="$emit('open-review')"
+          @changed="store.refreshActive()"
+        />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics">
           <button
@@ -1863,6 +1873,7 @@ const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
+import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
 import * as gmaoApi from "../../services/company/gmao.js";
 import CompanyTeamDossiers from "./CompanyTeamDossiers.vue";

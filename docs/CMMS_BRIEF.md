@@ -213,3 +213,27 @@ tâche en file et l’écran l’indique.
 
 Limite connue : le suivi est vérifié par tests unitaires et dans un navigateur avec des tâches
 simulées ; l’exécution d’une consigne par un modèle chargé n’a pas été rejouée dans l’application.
+
+## Depuis le terrain
+
+Sous le point du jour, la carte « Depuis le terrain » prend deux captures. Les deux passent par
+la file d’import ordinaire et finissent en une proposition à relire ; aucune ne se classe seule,
+même si le classement automatique des équipements est activé.
+
+- **Photo de plaque.** L’auteur choisit le site et le type d’équipement ; la photo est lue par le
+  modèle de vision local (`/vision/ocr`). Des règles fixes lisent les lignes étiquetées (marque,
+  modèle, numéro de série). Si aucune étiquette n’est lisible, un modèle de langage peut être
+  interrogé une fois ; une valeur absente du texte de la photo est écartée dans le processus
+  principal. Sans numéro de série, rien n’est proposé et la source le dit. La photo reste le
+  fichier original de la proposition. Si le modèle de vision n’est pas sur l’appareil, il est
+  listé comme téléchargement requis.
+- **Note de technicien.** L’auteur choisit l’intervention, le jour et le technicien ; ces trois
+  faits ne viennent jamais de la note ni d’un modèle. La note est gardée telle quelle comme
+  fichier original. Des règles fixes lisent un créneau écrit « 9h-11h30 » et les masses de fluide
+  écrites « 2 kg de R32 ». Un modèle peut ajouter les pièces et les blocages, uniquement s’ils
+  figurent mot pour mot dans la note avec leur quantité. Sans modèle, la lecture fixe suffit.
+
+La dictée vocale n’existe pas : aucun point d’accès local de transcription de la parole n’est
+fourni par le service de médias. Code : `src/shared/fieldCapture.js`,
+`src/components/company/CompanyFieldCapture.vue` ; tests : `test/field-capture.test.mjs`,
+`test/fixtures/company/field-capture.js`.

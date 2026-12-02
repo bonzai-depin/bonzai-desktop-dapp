@@ -4,6 +4,7 @@ import { intakePrompt } from "../../shared/companyIntake.js";
 import { syncIntakeMailboxes } from "./mailIntake.js";
 import { extractIntakeFile } from "./intakeFiles.js";
 import { tableIntakeActions } from "../../shared/intakeTables.js";
+import { captureActions, capturePrompt } from "../../shared/fieldCapture.js";
 /** Runs inside the existing supervised team lease, never in a view lifecycle. */
 export async function processIntake(
   charter,
@@ -25,6 +26,32 @@ export async function processIntake(
     if (!last.processed || !last.deterministic || last.status !== "queued") break;
   }
   return { ...last, processed: total };
+}
+const modelOptions = (charter) => ({
+  temperature: 0,
+  maxTokens: 7000,
+  timeoutMs: 30 * 60000,
+  enableThinking: false,
+  llmModel: agentModelOverride(charter, charter.roles?.DocumentController ? 'DocumentController' : 'CEO', smartAgentCatalog.agents),
+  executionMode: charter.execution,
+  streamContext: {
+    companyId: charter.id,
+    role: charter.roles?.DocumentController ? "DocumentController" : "CEO",
+    action: "intake.analyze",
+  },
+});
+/**
+ * A capture from the field is read by fixed rules. A model is asked once for what the rules cannot
+ * see (an unlabelled nameplate, the parts a note names); with no model the fixed reading stands.
+ */
+export async function readCapture(capture, text, complete, options = {}) {
+  const certain = captureActions(capture, text);
+  if (capture.kind === "nameplate" && certain.length) return { model: null, asked: false };
+  try {
+    return { model: (await complete(capturePrompt(capture, text), { ...options, maxTokens: 1200 })).json || null, asked: true };
+  } catch {
+    return { model: null, asked: true };
+  }
 }
 async function processIntakeStep(charter, run, complete, api) {
   const job = await api.claim(charter.id);
@@ -64,27 +91,11 @@ async function processIntakeStep(charter, run, complete, api) {
       await api.extracted(charter.id, { id: job.id, lease: job.lease, chunks });
       return { processed: 1, status: "queued", deterministic: true };
     }
-    const mapped = tableIntakeActions(job.tableChunk || job.chunk);
+    const capture = job.metadata?.capture, captured = capture ? await readCapture(capture, job.tableChunk || "", complete, modelOptions(charter)) : null;
+    const mapped = captured ? [] : tableIntakeActions(job.tableChunk || job.chunk);
     const json = mapped
       ? { actions: mapped }
-      : (
-          await complete(intakePrompt(job, job.context), {
-            temperature: 0,
-            maxTokens: 7000,
-            timeoutMs: 30 * 60000,
-            enableThinking: false,
-            llmModel:
-              agentModelOverride(charter, charter.roles?.DocumentController ? 'DocumentController' : 'CEO', smartAgentCatalog.agents),
-            executionMode: charter.execution,
-            streamContext: {
-              companyId: charter.id,
-              role: charter.roles?.DocumentController
-                ? "DocumentController"
-                : "CEO",
-              action: "intake.analyze",
-            },
-          })
-        ).json;
+      : (await complete(intakePrompt(job, job.context), modelOptions(charter))).json;
     if (interrupted) throw new Error(interrupted);
     const current = await run.check();
     if (!current.ok) throw new Error(current.reason);
@@ -92,8 +103,9 @@ async function processIntakeStep(charter, run, complete, api) {
       id: job.id,
       lease: job.lease,
       actions: json.actions,
+      ...(captured ? { capture: captured.model } : {}),
     });
-    return { processed: 1, status: result.status, deterministic: !!mapped };
+    return { processed: 1, status: result.status, deterministic: !!mapped && !captured?.asked };
   } catch (error) {
     try {
       await api.fail(charter.id, {

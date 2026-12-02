@@ -374,6 +374,8 @@ test("the brief counts from records, clients see only their own, proposals are d
   runFixture("test/fixtures/company/maintenance-brief.js", /Maintenance brief passed/));
 test("history findings name their records, measure lateness against the owner's instruction, and change nothing", () =>
   runFixture("test/fixtures/company/maintenance-history.js", /Maintenance history passed/));
+test("a capture from the field waits for the owner, on the place the form chose, with only what its text carries", () =>
+  runFixture("test/fixtures/company/field-capture.js", /Field capture passed/));
 test("a proposed week sets slots only once accepted, checks what the owner changed, and sends nothing", () =>
   runFixture("test/fixtures/company/maintenance-week.js", /Maintenance week passed/));
 test("policies fire as they read, mail follows the owner's routes, a layout is mapped once", () =>
