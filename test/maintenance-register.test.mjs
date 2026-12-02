@@ -387,6 +387,8 @@ test("a filed finding that calls for work is put to the owner as a quote to prep
   runFixture("test/fixtures/company/quote-findings.js", /Quote findings passed/));
 test("a client's agreement to a quote is recorded with who and when, and accepts nothing until the owner does", () =>
   runFixture("test/fixtures/company/quote-approvals.js", /Quote approvals passed/));
+test("a refrigerant sheet is prepared from one dossier's own records and declares nothing", () =>
+  runFixture("test/fixtures/company/fluid-forms.js", /Fluid forms passed/));
 test("an imported manual answers with its page, only for the equipment it covers, and only for its team", () =>
   runFixture("test/fixtures/company/equipment-manuals.js", /Equipment manuals passed/));
 test("a voicemail waits to be listened to, and only a person's own words about it are analysed", () =>

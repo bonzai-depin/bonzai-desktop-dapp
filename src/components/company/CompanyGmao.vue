@@ -105,6 +105,7 @@
         />
         <CompanyTechnicianLinks v-if="!clientId" :company-id="store.state.activeId" @open-review="$emit('open-review')" />
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
+        <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
         <div class="ops-metrics">
           <button
@@ -1888,6 +1889,7 @@ import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
 import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
+import CompanyFluidForms from "./CompanyFluidForms.vue";
 import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
 import * as gmaoApi from "../../services/company/gmao.js";
 import CompanyTeamDossiers from "./CompanyTeamDossiers.vue";
