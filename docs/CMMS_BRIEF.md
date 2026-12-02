@@ -111,3 +111,24 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 - `test/fixtures/company/maintenance-brief.js` : les chiffres viennent des enregistrements et les portent ; un client ne voit que son travail, y compris dans le texte généré ; rien n’est écrit avant la décision ; une décision de groupe exige la confirmation et le compte affiché.
 - `test/fixtures/company/maintenance-automation.js` : rien n’est classé seul avant l’autorisation ; un classement automatique s’annule et l’annulation retire l’autorisation ; une consigne signale exactement ce que dit sa phrase ; une règle de courrier écarte ou oriente selon l’enveloppe ; une mise en page apprise relit le classeur suivant.
 - `test/fixtures/company/maintenance-notices.js` : les constats nomment leurs dossiers ; le brouillon cite les enregistrements ; les réponses citent les dossiers comptés ; une demande client attend le propriétaire.
+
+## Confier une tâche à l’équipe
+
+La zone de saisie du point du jour accepte une question ou une consigne. « Confier à l’équipe »
+transforme la consigne en une tâche pour un rôle de l’équipe :
+
+- le texte de la tâche est celui du responsable, mot pour mot ; rien n’y est ajouté ;
+- le rôle est lu dans les mots par des motifs fixes (`src/shared/maintenanceCommands.js`), parmi les
+  rôles que l’équipe possède ; il est affiché avant l’envoi et peut être changé. Si aucun motif ne
+  correspond, l’écran le dit et propose la planification ;
+- la tâche est créée par le chemin existant (`createIssue`) avec l’étiquette `brief:command` et
+  exécutée par la boucle de tâches de l’équipe. Il n’existe pas de second chemin d’exécution : les
+  mêmes outils, les mêmes validations et le même journal s’appliquent.
+
+Le bloc « Confié à l’équipe » suit ces tâches jusqu’à leur règlement : étapes, question posée par
+l’équipe (réponse sur place), validation attendue (lien vers les validations), résumé de fin. Une
+tâche qui attend le responsable compte parmi les décisions du titre. Une équipe en pause garde la
+tâche en file et l’écran l’indique.
+
+Limite connue : le suivi est vérifié par tests unitaires et dans un navigateur avec des tâches
+simulées ; l’exécution d’une consigne par un modèle chargé n’a pas été rejouée dans l’application.

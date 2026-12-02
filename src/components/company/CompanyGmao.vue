@@ -80,6 +80,12 @@
           :client-name="clientName"
           :has-clients="!!data.clients?.length"
           :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name, clientId: site.clientId }))"
+          :tasks="store.state.issues || []"
+          :roles="Object.keys(team?.roles || {})"
+          :team-paused="!!team && team.status !== 'active'"
+          :create-task="store.createIssue"
+          @open-review="$emit('open-review')"
+          @open-task="$emit('open-task', $event)"
           @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
           @open-source="view = 'documents'"
           @go="(target, wanted) => { view = target; filter = wanted || 'all'; }"
@@ -2143,6 +2149,8 @@ const legend = computed(() => [
   {label:ui('Devis à transmettre'),code:'quote_ready'}, {label:ui('Accord client attendu'),code:'approval'}, {label:ui('Bon de commande à signer ou retourner'),code:'order'},
   {label:ui('Service fait demandé'),code:'service'}, {label:ui('À facturer'),code:'billing'}, {label:ui('Clôturée'),code:'closed'},
 ]);
+// The team as the store holds it, whether the store exposes a ref or its value.
+const team = computed(() => props.store.activeCompany?.value || (props.store.state.companies || []).find((c) => c.id === props.store.state.activeId) || null);
 const technicians = computed(() => [
   ...new Set(
     [

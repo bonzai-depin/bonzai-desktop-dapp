@@ -6,6 +6,11 @@ import { intakeLabel } from "../../shared/companyIntake.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
+import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
+import { taskProgress } from "../../services/company/workflowProgress.js";
+import { formatRoleTitle } from "../../services/company/presentation.js";
+import { visibleText } from "../../shared/visibleText.js";
+import CompanyQuestion from "./CompanyQuestion.vue";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -18,8 +23,13 @@ const props = defineProps({
   clientName: { type: String, default: "" },
   hasClients: { type: Boolean, default: false },
   sites: { type: Array, default: () => [] },
+  // The team's tasks, its role keys and the function that hands a task to its existing task loop.
+  tasks: { type: Array, default: () => [] },
+  roles: { type: Array, default: () => [] },
+  teamPaused: { type: Boolean, default: false },
+  createTask: { type: Function, default: null },
 });
-const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed"]);
+const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const brief = ref(null),
   loading = ref(false),
@@ -209,6 +219,47 @@ async function ask() {
   catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { busy.value = false; }
 }
+// Instructions: the owner's words become one task for one role of the team. The role is read from
+// the words by fixed patterns and shown before anything is handed over; the task then runs through
+// the team's own task loop, and this view only follows it.
+const command = ref(null);
+const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
+function prepareCommand() {
+  if (!question.value.trim() || busy.value) return;
+  error.value = "";
+  answer.value = null;
+  const routed = routeCommand(question.value, props.roles);
+  command.value = { text: question.value.replace(/\s+/g, " ").trim(), role: routed.role || "", matched: routed.matched };
+}
+async function handOver() {
+  if (busy.value || !command.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    if (!props.createTask) throw new Error("Restart BonzAI to hand work to the team.");
+    await props.createTask(commandTask(command.value.text, command.value.role));
+    notice.value = ui("Confié à {role}. Le suivi s’affiche ci-dessous.", { role: roleName(command.value.role) });
+    command.value = null;
+    question.value = "";
+  } catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { busy.value = false; }
+}
+const handed = computed(() =>
+  commandTasks(props.tasks, brief.value?.since || 0).map((issue) => {
+    const stages = taskProgress(issue), agent = issue.execution?.agent;
+    return {
+      issue,
+      stages,
+      asks: agent?.status === "waiting_owner" && !!agent.wait?.question,
+      approval: stages.some((s) => s.id === "approval" && s.status === "waiting"),
+      summary: issue.status === "done" ? agent?.completion?.summary || "" : "",
+      state: issue.status === "done" ? "done" : issue.status === "cancelled" ? "cancelled" : stages.some((s) => s.status === "blocked") ? "blocked" : stages.some((s) => s.status === "waiting") ? "waiting" : issue.status === "in_progress" ? "running" : "queued",
+    };
+  }),
+);
+// A handed-over task that stops for the owner is a decision like any other line of the brief.
+const waiting = computed(() => total("decide") + handed.value.filter((h) => h.state === "waiting").length);
+const stateLabel = (state) => ({ done: ui("Terminé"), cancelled: ui("Annulé"), blocked: ui("À revoir"), waiting: ui("Vous attend"), running: ui("En cours"), queued: ui("En file") })[state];
 const understood = computed(() => {
   const u = answer.value?.understood;
   if (!u) return [];
@@ -257,7 +308,7 @@ async function decide(l, decision) {
         <h3 v-if="!brief">{{ ui("Lecture de vos dossiers…") }}</h3>
         <h3 v-else-if="brief.empty">{{ ui("Rien à signaler.") }}</h3>
         <h3 v-else>
-          {{ total("decide") ? ui("{count} décision(s) vous attendent.", { count: total("decide") }) : ui("Aucune décision en attente.") }}
+          {{ waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
           <span v-if="total('watch')">{{ ui("{count} point(s) à surveiller.", { count: total("watch") }) }}</span>
         </h3>
         <p class="brief-sub">{{ clientName || ui("Tous vos clients") }} · {{ windowLabel }} · {{ ui("Chaque chiffre s’ouvre sur les dossiers qu’il compte.") }}</p>
@@ -268,9 +319,24 @@ async function decide(l, decision) {
     </header>
     <form class="brief-ask" @submit.prevent="ask">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">search</span>
-        <input v-model="question" type="text" maxlength="500" :placeholder="ui('Posez une question : « préventif en retard », « correctif ouvert ce mois »…')" :aria-label="ui('Question sur vos interventions')" /></label>
+        <input v-model="question" type="text" maxlength="500" :placeholder="ui('Posez une question, ou dites à l’équipe quoi faire : « préventif en retard », « prépare les visites du site nord »…')" :aria-label="ui('Question ou consigne pour l’équipe')" /></label>
       <button class="bz-btn" :disabled="busy || !question.trim()">{{ ui("Demander") }}</button>
+      <button v-if="roles.length" type="button" class="bz-btn bz-btn--primary" :disabled="busy || !question.trim()" @click="prepareCommand">{{ ui("Confier à l’équipe") }}</button>
     </form>
+    <article v-if="command" class="brief-line open brief-command">
+      <div class="brief-line__body">
+        <p class="brief-sub">{{ ui("L’équipe recevra cette tâche, mot pour mot :") }}</p>
+        <p class="brief-command__text">{{ command.text }}</p>
+        <label class="brief-command__role"><span>{{ ui("Rôle chargé de la tâche") }}</span>
+          <select v-model="command.role"><option v-for="key in roles" :key="key" :value="key">{{ roleName(key) }}</option></select></label>
+        <p v-if="!command.matched" class="brief-sub">{{ ui("Aucun rôle n’a été reconnu dans vos mots : vérifiez celui proposé.") }}</p>
+        <p class="brief-sub">{{ teamPaused ? ui("L’équipe est en pause : la tâche attendra sa reprise.") : ui("Tout envoi à un client et toute action extérieure attendront votre accord.") }}</p>
+        <div class="brief-actions">
+          <button class="bz-btn bz-btn--primary" :disabled="busy || !command.role" @click="handOver">{{ ui("Confier") }}</button>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="command = null">{{ ui("Annuler") }}</button>
+        </div>
+      </div>
+    </article>
     <article v-if="answer" class="brief-line open brief-answer">
       <div class="brief-line__body">
         <template v-if="answer.understood">
@@ -296,6 +362,27 @@ async function decide(l, decision) {
         <button v-if="!hasClients" class="bz-btn" @click="emit('add-client')">{{ ui("Ajouter un client") }}</button>
       </div>
     </div>
+    <section v-if="handed.length" class="brief-section brief-section--handed">
+      <h4><span class="material-symbols-outlined" aria-hidden="true">assignment_ind</span>{{ ui("Confié à l’équipe") }}</h4>
+      <article v-for="h in handed" :key="h.issue.id" class="brief-line open brief-handed" :class="'is-' + h.state">
+        <div class="brief-line__body">
+          <p class="brief-handed__head"><strong>{{ visibleText(h.issue.title) }}</strong><span class="brief-chip">{{ roleName(h.issue.assigneeRole) }}</span><span class="brief-chip brief-handed__state">{{ stateLabel(h.state) }}</span></p>
+          <ol class="brief-stages">
+            <li v-for="st in h.stages" :key="st.id" :class="'is-' + st.status">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ st.status === "done" ? "check_circle" : st.status === "active" ? "progress_activity" : st.status === "waiting" ? "pending" : ["blocked", "cancelled"].includes(st.status) ? "error" : "radio_button_unchecked" }}</span>{{ ui(st.label) }}
+              <small v-if="st.detail && !(h.asks && st.status === 'waiting')">{{ ui(visibleText(st.detail)) }}</small>
+            </li>
+          </ol>
+          <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" />
+          <p v-if="h.summary" class="brief-handed__summary">{{ visibleText(h.summary) }}</p>
+          <p v-if="h.state !== 'done' && h.state !== 'cancelled' && teamPaused" class="brief-sub">{{ ui("L’équipe est en pause : la tâche attendra sa reprise.") }}</p>
+          <div class="brief-actions">
+            <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-review')">{{ ui("Voir ce qui attend votre accord") }}</button>
+            <button class="bz-btn bz-btn--ghost" @click="emit('open-task', h.issue.id)">{{ ui("Ouvrir la tâche") }}</button>
+          </div>
+        </div>
+      </article>
+    </section>
     <section v-for="s in sections" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
       <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
       <article v-for="l in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }">
@@ -433,6 +520,18 @@ async function decide(l, decision) {
 .brief-ask__field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--bz-fg); font: inherit; min-height: 40px; }
 .brief-ask__field:focus-within { border-color: var(--bz-accent); }
 .brief-ask .bz-btn { width: auto; flex: none; }
+.brief-command__text, .brief-handed__summary { margin: 0; padding: 8px 12px; border-left: 3px solid var(--bz-accent); background: var(--bz-canvas); border-radius: var(--bz-r-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+.brief-command .brief-line__body, .brief-handed .brief-line__body { padding-top: 16px; }
+.brief-command__role { display: grid; gap: 4px; font-size: 14px; color: var(--bz-fg-mid); max-width: 360px; }
+.brief-handed__head { margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.brief-handed__head strong { overflow-wrap: anywhere; flex: 1 1 240px; }
+.brief-handed.is-waiting .brief-handed__state, .brief-handed.is-blocked .brief-handed__state { border-color: var(--bz-accent); color: var(--bz-fg); }
+.brief-stages { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 13px; color: var(--bz-fg-mid); }
+.brief-stages li { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.brief-stages .material-symbols-outlined { font-size: 16px; }
+.brief-stages .is-done, .brief-stages .is-active, .brief-stages .is-waiting { color: var(--bz-fg); }
+.brief-stages .is-waiting .material-symbols-outlined, .brief-stages .is-active .material-symbols-outlined { color: var(--bz-accent); }
+.brief-stages small { flex-basis: 100%; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .brief-answer__figure { margin: 12px 0 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .brief-answer__figure b { font-size: 28px; }
 .brief-chip { padding: 2px 8px; border: 1px solid var(--bz-border); border-radius: 8px; font-size: 13px; color: var(--bz-fg-mid); }
@@ -441,7 +540,7 @@ async function decide(l, decision) {
 .brief-item > .brief-actions { padding: 0 12px 8px; }
 .brief-request { display: grid; gap: 8px; padding: 0 12px 12px; }
 .brief-request label, .brief-field { display: grid; gap: 4px; font-size: 13px; color: var(--bz-fg-mid); }
-.brief-request select, .brief-request input, .brief-field input { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
+.brief-request select, .brief-command select, .brief-request input, .brief-field input { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
 .brief-request small { color: var(--bz-fg-mid); }
 .brief-action { display: grid; gap: 8px; padding: 0 12px 12px; min-width: 0; }
 .brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
@@ -452,7 +551,7 @@ async function decide(l, decision) {
 .brief-ready .material-symbols-outlined, .brief-warn .material-symbols-outlined { font-size: 18px; flex: none; }
 .brief-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 .brief-check input { accent-color: var(--bz-accent); width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
-.brief-request select, .brief-request input, .brief-field input { box-sizing: border-box; }
+.brief-request select, .brief-command select, .brief-request input, .brief-field input { box-sizing: border-box; }
 /* A request is decided in place: its form is never cut by the list's scroll area. */
 .brief-line__body ul:has(.brief-request), .brief-line__body ul:has(.brief-action) { max-height: none; overflow: visible; }
 .brief-actions .bz-btn { width: auto; flex: none; }
