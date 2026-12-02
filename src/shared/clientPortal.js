@@ -170,6 +170,13 @@ const COPY = Object.freeze({
   askSend: ["Ask", "Demander", "提问", "질문", "質問する", "Preguntar", "Спросить"],
   nextIs: ["Next planned visit: {d}.", "Prochain passage prévu : {d}.", "下次计划巡检：{d}。", "다음 예정 방문: {d}.", "次回の予定訪問：{d}。", "Próxima visita prevista: {d}.", "Следующий запланированный визит: {d}."],
   nextNone: ["No visit is planned.", "Aucun passage n’est planifié.", "暂无计划中的巡检。", "예정된 방문이 없습니다.", "予定された訪問はありません。", "No hay ninguna visita prevista.", "Визитов не запланировано."],
+  reports: ["Reports", "Rapports", "报告", "보고서", "レポート", "Informes", "Отчёты"],
+  reportTitle: ["Maintenance report", "Rapport de maintenance", "维护报告", "유지보수 보고서", "メンテナンスレポート", "Informe de mantenimiento", "Отчёт об обслуживании"],
+  reportLead: ["{r} requested, {f} finished over the period; {o} open at the end.", "{r} demandée(s), {f} terminée(s) sur la période ; {o} en cours à la fin.", "本期新增请求 {r} 项，完成 {f} 项；期末进行中 {o} 项。", "기간 중 요청 {r}건, 완료 {f}건; 기간 말 진행 중 {o}건.", "期間中の依頼 {r} 件、完了 {f} 件。期末時点で進行中 {o} 件。", "{r} solicitada(s), {f} terminada(s) en el periodo; {o} en curso al final.", "За период: заявлено {r}, завершено {f}; в работе на конец периода: {o}."],
+  repRequested: ["Requested during the period", "Demandé sur la période", "本期新增请求", "기간 중 요청", "期間中の依頼", "Solicitado en el periodo", "Заявлено за период"],
+  repFinished: ["Finished during the period", "Terminé sur la période", "本期完成", "기간 중 완료", "期間中に完了", "Terminado en el periodo", "Завершено за период"],
+  repOpen: ["Open at the end of the period", "En cours à la fin de la période", "期末进行中", "기간 말 진행 중", "期末時点で進行中", "En curso al final del periodo", "В работе на конец периода"],
+  repNext: ["Planned next", "Prévu ensuite", "后续计划", "다음 예정", "今後の予定", "Previsto a continuación", "Запланировано далее"],
   zero: ["None.", "Aucune.", "无。", "없습니다.", "ありません。", "Ninguna.", "Нет."],
   unknown: ["This page answers about the next visit, late work, work waiting on you, open work, finished work, or one reference.", "Cette page répond sur le prochain passage, les retards, ce qui attend votre accord, les interventions en cours, celles terminées, ou une référence.", "本页面可回答：下次巡检、逾期工单、等待您处理的工单、进行中的工单、已完成的工单，或某个编号。", "이 페이지는 다음 방문, 지연 작업, 고객 확인 대기, 진행 중인 작업, 완료된 작업 또는 특정 번호에 대해 답합니다.", "このページは、次回訪問、遅延、お客様の確認待ち、進行中の作業、完了した作業、または特定の番号についてお答えします。", "Esta página responde sobre la próxima visita, los retrasos, lo que espera su respuesta, las intervenciones en curso, las terminadas o una referencia.", "Эта страница отвечает о следующем визите, опозданиях, ожидании вашего ответа, открытых и завершённых заявках или об одном номере."],
 });
@@ -293,6 +300,55 @@ export function clientBriefSentence(brief, locale) {
   return parts.join(pick(COPY.join, locale)) + pick(COPY.stop, locale);
 }
 
+/** The calendar month before `now`, in local time: what a monthly report covers. */
+export function reportPeriod(now = Date.now()) {
+  const d = new Date(now), first = new Date(d.getFullYear(), d.getMonth() - 1, 1), last = new Date(d.getFullYear(), d.getMonth(), 0), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  return { key: iso(first).slice(0, 7), from: iso(first), to: iso(last) };
+}
+/**
+ * The facts of one client's report for a period, taken from the allow-listed view and nothing
+ * else: what was requested and finished in the period, what was still open at its end as far as
+ * the view can tell, and what is planned after it. Fixed rules; every count is the length of the
+ * list beside it.
+ */
+export function clientReport(view, period) {
+  const within = (d) => !!d && d >= period.from && d <= period.to, orders = view.workOrders || [];
+  const ended = (o) => o.closedOn || o.finishedOn || (o.state === "cancelled" ? (o.timeline || []).find((x) => x.step === "cancelled")?.on || period.from : null);
+  const lists = {
+    requested: orders.filter((o) => within(o.requestedOn)),
+    finished: orders.filter((o) => within(o.finishedOn || o.closedOn) && o.state !== "cancelled"),
+    // Open at the end: asked for (or planned) by then, and not ended by then.
+    open: orders.filter((o) => (o.requestedOn || o.plannedOn || "9999") <= period.to && !(ended(o) && ended(o) <= period.to)),
+    next: orders.filter((o) => o.plannedOn && o.plannedOn > period.to && !OVER.includes(o.state)).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn)).slice(0, 40),
+  };
+  return { period, counts: Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.length])), lists };
+}
+const month = (period, locale) => new Date(`${period.from}T12:00:00Z`).toLocaleDateString(DATE_LOCALES[clientLocale(locale)], { month: "long", year: "numeric", timeZone: "UTC" });
+/** The report as a self-contained, script-free page: saved as a document, shown to the client only once approved. */
+export function clientReportHtml(view, period, locale = "fr") {
+  const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang), report = clientReport(view, period);
+  const state = (o) => `<span class="state"><i style="background:${CLIENT_STATE_COLORS[o.state] || "#fff"}"></i>${esc(clientStateLabel(o.state, locale))}</span>`;
+  const rows = (list, date) => (list.length ? `<div class="wrap"><table><tbody>${list.map((o) => `<tr><td>${esc(o.clientReference || o.reference)}<small>${esc(kindLabel(o.type, locale))}</small></td><td>${esc(o.site)}${o.location ? `<small>${esc(o.location)}</small>` : ""}</td><td><strong>${esc(o.title)}</strong>${o.equipment ? `<small>${esc(o.equipment)}</small>` : ""}</td><td>${esc(day(date(o), locale))}</td><td>${state(o)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${esc(t("zero"))}</p>`);
+  const section = (key, list, date) => `<h2>${esc(t(key))} · ${list.length}</h2>${rows(list, date)}`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(view.client.name)} — ${esc(t("reportTitle"))} — ${esc(month(period, locale))}</title><style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#14171c;--mid:#4b5563;--line:#d7dbe2}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--fg:#f2f4f7;--mid:#aab2bf;--line:#2a2f38}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 48px}h1{font-size:24px;line-height:1.2;margin:0 0 4px}h2{font-size:17px;margin:32px 0 12px}.meta{color:var(--mid);margin:0 0 16px}.lead{font-size:17px;margin:16px 0}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}table{width:100%;border-collapse:collapse;min-width:640px}td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}
+small{display:block;color:var(--mid);font-size:13px}.state{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.state i{width:10px;height:10px;border-radius:50%;border:1px solid var(--mid);flex:0 0 auto}
+.empty{color:var(--mid);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
+</style></head><body><main>
+<h1>${esc(view.client.name)} — ${esc(month(period, locale))}</h1>
+<p class="meta">${esc(t("reportTitle"))} · ${esc(view.provider)} · ${esc(day(period.from, locale))} – ${esc(day(period.to, locale))} · ${esc(t("updated"))} ${esc(day(view.generatedOn, locale))}</p>
+<p class="lead">${esc(t("reportLead").replace(/\{(\w)\}/g, (_, k) => ({ r: report.counts.requested, f: report.counts.finished, o: report.counts.open })[k]))}</p>
+${section("repRequested", report.lists.requested, (o) => o.requestedOn)}
+${section("repFinished", report.lists.finished, (o) => o.finishedOn || o.closedOn)}
+${section("repOpen", report.lists.open, (o) => o.plannedOn || o.requestedOn)}
+${section("repNext", report.lists.next, (o) => o.plannedOn)}
+</main></body></html>`;
+}
+
 /** A self-contained, script-free page: it can be shown in the app, served or archived as is. */
 export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null } = {}) {
   const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang);
@@ -358,7 +414,7 @@ ${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${
       ? `<details class="ask"><summary>${esc(t("report"))}</summary><form method="post" action="request" accept-charset="utf-8">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("subject"))}<input name="subject" required minlength="3" maxlength="200"></label><label>${esc(t("site"))}<select name="site">${view.sites.map((s) => `<option>${esc(s.name)}</option>`).join("")}</select></label><label>${esc(t("details"))}<textarea name="details" maxlength="2000" rows="4"></textarea></label><button>${esc(t("send"))}</button></form></details>`
       : ""
   }
-${asked}${requests}
+${asked}${requests}${(view.reports || []).length ? `<p class="files">${esc(t("reports"))} : ${view.reports.map((r) => `<a href="report-${esc(r.key)}.html${keep}">${esc(month({ from: `${r.key}-01` }, locale))}</a>`).join(" · ")}</p>` : ""}
 <div class="legend">${legend}</div>${downloads ? `<p class="files">${esc(t("exportFor"))} <a href="planning.csv${keep}">${esc(t("fileplanning"))}</a> · <a href="interventions.csv${keep}">${esc(t("fileorders"))}</a> · <a href="suivi.xlsx${keep}">${esc(t("fileworkbook"))}</a> · <a href="planning.ics${keep}">${esc(t("filecalendar"))}</a></p>` : ""}
 <h2>${esc(t("planning"))}</h2>
 ${table(view.planning, [[t("plannedOn"), (o) => esc(day(o.plannedOn, locale))], [t("site"), place], [t("subject"), subject], [t("status"), state]], t("noPlanning"))}

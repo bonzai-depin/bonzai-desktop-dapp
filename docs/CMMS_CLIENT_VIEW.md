@@ -130,6 +130,24 @@ modèle.
   son chiffre est le nombre de lignes citées. La question n’est ni stockée ni journalisée, et
   n’est pas réaffichée ; vingt questions par minute et par lien au plus.
 
+### Rapport mensuel
+
+Au début de chaque mois, un rapport du mois écoulé est préparé pour chaque client qui a eu une
+demande, une intervention terminée ou une intervention en cours. Il est calculé sur l’appareil
+depuis la vue à liste blanche (`clientReport`) : demandé sur la période, terminé sur la période,
+en cours à la fin, prévu ensuite ; chaque chiffre est la longueur de la liste qu’il annonce.
+
+- Le rapport est une proposition du point du jour. Le responsable le lit, puis le publie (nom et
+  confirmation requis) ou l’écarte. Publier fige la page en document et l’ajoute à la page de ce
+  client, derrière son lien révocable (`report-AAAA-MM.html`). Ce qui est servi est exactement ce
+  qui a été approuvé.
+- Après une première approbation à la main, le responsable peut laisser partir les rapports
+  suivants de ce client sans être consulté. Retirer un rapport le fait disparaître aussitôt de la
+  page et met fin à cette autorisation.
+- Rien n’est envoyé par e-mail : la boîte d’envoi est liée à une intervention, pas à un client.
+
+Code : `src/main/db/repos/gmaoClientReports.js` ; tests : `test/fixtures/company/client-reports.js`.
+
 ### Ce qui quitte l’appareil
 
 Uniquement les réponses demandées avec un lien valide : la vue d’un client et ses trois fichiers. Aucune copie n’est déposée ailleurs, et la révocation coupe l’accès sans rien avoir à effacer chez un tiers.

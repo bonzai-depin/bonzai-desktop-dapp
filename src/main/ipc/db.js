@@ -3,6 +3,7 @@ import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
 import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import * as gmaoActions from "../db/repos/gmaoActions.js";
 import * as gmaoWeek from "../db/repos/gmaoWeek.js";
+import * as gmaoClientReports from "../db/repos/gmaoClientReports.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
@@ -561,6 +562,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   // let go without asking is carried out here, and its notice leaves where the contract allows it.
   const standingActions = (companyId, locale) => {
     try {
+      // The month's client reports are prepared alongside; one a client's standing approval covers is published.
+      try { gmaoClientReports.propose(companyId); } catch (err) { console.warn("[GMAO] client reports:", err?.message); }
       const r = gmaoActions.propose(companyId, { locale });
       if (r.applied) delivery.sendStatusMails(companyId).then(() => broadcast("db:gmao:changed", { companyId })).catch(() => {});
       return r;
@@ -571,6 +574,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:digest", (_e, companyId, input) => {
     if (!morningDigest || !get().db.prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
     return input && typeof input.enabled === "boolean" ? morningDigest.set(companyId, { enabled: input.enabled, locale: input.locale }) : morningDigest.get(companyId);
+  });
+  // A client report reaches its client only through that client's own page, once published.
+  ipcMain.handle("db:gmao:reports", (_e, companyId, method, input) => {
+    if (!["list", "preview", "decide", "withdraw", "setStanding"].includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoClientReports[method](companyId, input || {}); }
+    finally { if (!["list", "preview"].includes(method)) broadcast("db:gmao:changed", { companyId }); }
   });
   // The proposed week only writes slots on the team's own planning; what a client is told stays with the standing instructions.
   ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {

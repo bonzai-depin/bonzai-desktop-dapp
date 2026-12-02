@@ -17,7 +17,7 @@ export function clientView(companyId, clientId, now = Date.now()) {
   const client = owned("gmao_clients", companyId, clientId);
   const sites = db.prepare("SELECT * FROM gmao_sites WHERE company_id=? AND client_id=? ORDER BY name").all(companyId, clientId);
   const provider = db.prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
-  const empty = { client: { name: client.name }, provider, generatedOn: isoDay(now), sites: [], planning: [], workOrders: [], requests: [] };
+  const empty = { client: { name: client.name }, provider, generatedOn: isoDay(now), sites: [], planning: [], workOrders: [], requests: [], reports: [] };
   if (!sites.length) return empty;
   const marks = sites.map(() => "?").join(","),
     ids = sites.map((s) => s.id);
@@ -74,6 +74,8 @@ export function clientView(companyId, clientId, now = Date.now()) {
     planning: workOrders.filter((o) => o.type === "preventive" && o.plannedOn && o.state !== "cancelled").sort((a, b) => a.plannedOn.localeCompare(b.plannedOn)),
     workOrders,
     requests,
+    // Monthly reports the owner approved for this client, newest first: the month only.
+    reports: db.prepare("SELECT request_key FROM gmao_actions WHERE company_id=? AND kind='report' AND client_id=? AND status='done' ORDER BY request_key DESC LIMIT 24").all(companyId, clientId).map((r) => ({ key: r.request_key.slice(-7) })),
   };
 }
 

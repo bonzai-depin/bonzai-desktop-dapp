@@ -117,6 +117,8 @@ function sentence(l) {
       site_without_client: ui("{count} site(s) sans client", p),
       actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
+      reports_proposed: ui("{count} rapport(s) mensuel(s) prêt(s) pour vos clients", p),
+      reports_published: ui("{count} rapport(s) mensuel(s) publié(s) sur la page du client", p),
       week_proposed: ui("{count} intervention(s) proposée(s) pour la semaine du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
       week_accepted: ui("{count} intervention(s) planifiée(s) par la semaine acceptée du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
       actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
@@ -155,6 +157,19 @@ async function acceptWeek(picks) {
   } catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { busy.value = false; }
 }
+// A monthly client report: read it, then publish it on that client's page, or not. Nothing is e-mailed.
+const reportHtml = ref({});
+async function toggleReport(r) {
+  if (reportHtml.value[r.id]) { const { [r.id]: _closed, ...rest } = reportHtml.value; reportHtml.value = rest; return; }
+  error.value = "";
+  try { reportHtml.value = { ...reportHtml.value, [r.id]: (await gmao.reports(props.companyId, "preview", { id: r.id, locale: i18n.state.locale })).html }; }
+  catch (e) { error.value = operationError(e, i18n.state.locale); }
+}
+const decideReport = (r, decision) => run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
+  decision === "approve" ? ui("Rapport publié sur la page du client. Il n’a pas été envoyé par e-mail.") : ui("Rapport écarté. Il ne sera pas publié."));
+const withdrawReport = (r) => run(() => gmao.reports(props.companyId, "withdraw", { id: r.id, decidedBy: owner.value }), (x) => (x.standingEnded ? ui("Rapport retiré de la page du client. Les prochains vous seront de nouveau proposés.") : ui("Rapport retiré de la page du client.")));
+const standingReport = (r, enabled) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled, confirmed: true, enabledBy: owner.value }),
+  enabled ? ui("Les prochains rapports de ce client seront publiés sans vous consulter. Vous pouvez arrêter à tout moment.") : ui("Les prochains rapports de ce client vous seront proposés."));
 const declineWeek = () => run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
 const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
 async function run(fn, done) {
@@ -540,6 +555,25 @@ async function decide(l, decision) {
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
               </button>
+              <div v-if="r.type === 'report'" class="brief-action">
+                <small>{{ ui("{requested} demandée(s), {finished} terminée(s), {open} en cours à la fin du mois.", r.counts) }}</small>
+                <small v-if="r.published">{{ r.auto ? ui("Publié sans vous consulter · autorisé par {name}", { name: r.decidedBy }) : ui("Publié · autorisé par {name}", { name: r.decidedBy }) }}</small>
+                <small v-else>{{ ui("Le rapport n’est pas envoyé par e-mail : une fois publié, il apparaît sur la page de ce client, derrière son lien.") }}</small>
+                <iframe v-if="reportHtml[r.id]" class="brief-report" sandbox="" :srcdoc="reportHtml[r.id]" :title="r.label"></iframe>
+                <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                <div class="brief-actions">
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
+                  <template v-if="!r.published">
+                    <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideReport(r, 'approve')">{{ ui("Publier sur la page du client") }}</button>
+                    <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideReport(r, 'dismiss')">{{ ui("Ne pas publier") }}</button>
+                  </template>
+                  <template v-else>
+                    <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" @click="withdrawReport(r)">{{ ui("Retirer de la page du client") }}</button>
+                    <button v-if="!r.standing" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="standingReport(r, true)">{{ ui("Publier les prochains sans me consulter") }}</button>
+                    <button v-else class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="standingReport(r, false)">{{ ui("Me redemander pour ce client") }}</button>
+                  </template>
+                </div>
+              </div>
               <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
                 <small>{{ actionEvidence(r) }}</small>
                 <small v-if="r.refused" class="brief-warn">{{ operationError(r.refused, i18n.state.locale) }}</small>
@@ -638,6 +672,7 @@ async function decide(l, decision) {
 
 <style scoped>
 .brief { display: grid; gap: 24px; min-width: 0; }
+.brief-report { width: 100%; height: 420px; border: 1px solid var(--bz-border); border-radius: 8px; background: var(--bz-bg); }
 .brief-head { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
 .brief-head h3 { margin: 4px 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
 .brief-head h3 span { color: var(--bz-fg-mid); }

@@ -1,6 +1,7 @@
 import http from "node:http";
 import * as links from "../db/repos/gmaoClientLinks.js";
 import { exportClientView } from "../db/repos/gmaoClientPortal.js";
+import { publishedPage } from "../db/repos/gmaoClientReports.js";
 import { clientPortalHtml, chooseClientLocale, answerClientQuestion, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
 /**
@@ -42,9 +43,16 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
       if (req.method === "POST") return await submit(req, res, now);
       if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
-      const match = /^\/c\/([A-Za-z0-9_-]{43})(?:\/([a-z.]*))?$/.exec(String(req.url || "").split("?")[0]),
-        link = match ? links.resolve(match[1], now) : null;
-      if (!link || (match[2] && !FILES[match[2]])) { misses.push(now); return refuse(res), 404; }
+      const match = /^\/c\/([A-Za-z0-9_-]{43})(?:\/([a-z0-9.-]*))?$/.exec(String(req.url || "").split("?")[0]),
+        link = match ? links.resolve(match[1], now) : null,
+        // A monthly report is served only once the owner published it for this client, exactly as approved.
+        month = /^report-(\d{4}-\d{2})\.html$/.exec(match?.[2] || ""),
+        report = link && month ? publishedPage(link.companyId, link.clientId, month[1]) : null;
+      if (!link || (match[2] && !FILES[match[2]] && !report)) { misses.push(now); return refuse(res), 404; }
+      if (report) {
+        if (req.method === "GET") { links.recordAccess(link, match[2], now); onAccess(link); }
+        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : report), 200;
+      }
       // Relative download links need the trailing slash.
       if (match[2] === undefined) return send(res, 308, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/` }), 308;
       // The visitor's own choice on the page, then what their browser prefers.

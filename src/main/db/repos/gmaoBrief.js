@@ -5,6 +5,7 @@ import * as automation from "./gmaoAutomation.js";
 import * as noticed from "./gmaoNotices.js";
 import * as actions from "./gmaoActions.js";
 import * as week from "./gmaoWeek.js";
+import * as clientReports from "./gmaoClientReports.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -84,6 +85,11 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
     if (next.placed.length && !next.declined) sections.decide.push({ code: "week_proposed", count: next.placed.length, params: {}, refs: [], week: next });
     else if (next.accepted?.undoable) sections.done.push({ code: "week_accepted", count: next.accepted.count, params: {}, refs: [], week: { week: next.week, accepted: next.accepted } });
   }
+  // Monthly client reports: prepared from each client's own view, shown to the client only once published.
+  const reportRef = (r) => ({ type: "report", id: r.id, clientId: r.clientId, label: `${r.client} · ${r.period.key}`, period: r.period, counts: r.counts, published: r.published, standing: r.standing, auto: r.decision === "auto", decidedBy: r.decidedBy });
+  const reports = clientReports.list(companyId, { clientId });
+  sections.decide.push(...line("reports_proposed", reports.filter((r) => !r.published), {}, reportRef));
+  sections.done.push(...line("reports_published", reports.filter((r) => r.published && r.decidedAt >= since), {}, reportRef));
   // What clients submitted through a link allowed to: nothing happens until the owner decides.
   const asked = db.prepare("SELECT id, client_id, data FROM gmao_client_requests WHERE company_id=? AND status='received' AND (? IS NULL OR client_id=?) ORDER BY created_at LIMIT 200").all(companyId, clientId, clientId);
   sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));
