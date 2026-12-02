@@ -238,13 +238,19 @@ fourni par le service de médias. Code : `src/shared/fieldCapture.js`,
 `src/components/company/CompanyFieldCapture.vue` ; tests : `test/field-capture.test.mjs`,
 `test/fixtures/company/field-capture.js`.
 
-## From a finding to a quote
+## Du constat au devis
 
-A finding on file that calls for work (a fault found, or a machine left degraded or out of service,
-with what should follow written by the technician) on an open dossier that has no quote appears
-under "to decide" as a quote to prepare (`src/main/db/repos/gmaoQuoteDrafts.js`). The line quotes
-the finding and says where it comes from: its day, its technician, the filed record. It carries no
-amount, because none is on record: "Prepare the quote" opens the ordinary quote on that dossier,
-priced under that client's rules, and the quote stays a draft until the owner sends it. Setting a
-finding aside is a named decision; a newer finding on the same dossier asks again. Only filed
-records count: a technician's report still waiting in the review proposes nothing.
+Un constat classé qui appelle des travaux (défaut constaté, ou équipement laissé dégradé ou hors
+service, avec la suite à donner écrite par le technicien) sur un dossier ouvert et sans devis
+apparaît dans « À décider » comme devis à préparer (`src/main/db/repos/gmaoQuoteDrafts.js`). La
+ligne cite le constat et dit d’où il vient : son jour, son technicien, l’enregistrement classé.
+Elle ne porte aucun montant, car aucun n’est au dossier : « Préparer le devis » ouvre le devis
+ordinaire de ce dossier, chiffré selon les règles tarifaires de ce client, et le devis reste un
+brouillon jusqu’à son envoi par le propriétaire. Écarter un constat est une décision nommée ; un
+constat plus récent sur le même dossier repose la question. Seuls les enregistrements classés
+comptent : un compte rendu encore en relecture ne propose rien.
+
+Quand un client donne son accord sur un devis depuis sa page (voir
+[vue client](CMMS_CLIENT_VIEW.md#accord-du-client-sur-un-devis)), l’accord apparaît dans « À
+décider » avec le nom saisi, la date et le montant vu. Le devis n’est accepté que lorsque le
+propriétaire accepte cet accord.

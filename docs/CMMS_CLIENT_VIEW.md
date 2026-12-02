@@ -152,6 +152,28 @@ Code : `src/main/db/repos/gmaoClientReports.js` ; tests : `test/fixtures/company
 
 Uniquement les réponses demandées avec un lien valide : la vue d’un client et ses trois fichiers. Aucune copie n’est déposée ailleurs, et la révocation coupe l’accès sans rien avoir à effacer chez un tiers.
 
+## Accord du client sur un devis
+
+Écriture venue d’un client : désactivée sur tous les liens. Le propriétaire l’active lien par lien,
+par son nom et avec confirmation (`gmaoQuoteApprovals.setLinkApprovals`), et la retire de même.
+
+- Un lien autorisé montre les devis **envoyés** à ce client et encore valables : numéro, dossier,
+  site, totaux HT et TTC, date de validité. Ni brouillon, ni devis d’un autre client. Un lien non
+  autorisé ne montre aucun devis.
+- Le client saisit son nom et coche la case d’accord. L’accord est enregistré avec le nom, la date,
+  le lien et le total affiché (`gmao_client_quote_approvals`), puis tracé au journal. Il ne change
+  rien : le devis reste « envoyé », aucun bon de commande n’existe.
+- L’accord attend le propriétaire dans le point du jour. L’accepter marque le devis « accepté »,
+  avec l’accord pour preuve ; ce n’est jamais « bon de commande reçu », qui exige toujours une
+  référence de bon de commande. Ne pas le retenir laisse le devis tel quel.
+- Un accord vaut pour le total vu : si le devis a changé, l’acceptation est refusée et le devis doit
+  être renvoyé.
+- Le nom est saisi par le client et n’est pas vérifié : le lien est la seule preuve d’identité.
+  Limites : un accord en attente par devis, dix par heure et par lien ; tout refus répond comme un
+  lien inconnu.
+
+Tests : `test/fixtures/company/quote-approvals.js`.
+
 ## Implémentation et tests
 
 - `src/shared/clientPortal.js` : colonnes, CSV, feuilles du classeur, page autonome.

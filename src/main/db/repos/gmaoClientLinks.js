@@ -14,7 +14,7 @@ const hash = (token) => createHash("sha256").update(String(token)).digest("hex")
 const db = () => get().db;
 const view = (r) => ({
   id: r.id, clientId: r.client_id, label: r.label || "", createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at,
-  revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, canRequest: !!r.can_request,
+  revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, canRequest: !!r.can_request, canApprove: !!r.can_approve,
 });
 const trail = (companyId, action, note) => audit.append(companyId, { kind: "action", role: "Owner", action, status: "executed", note: String(note).slice(0, 500) });
 
@@ -79,7 +79,7 @@ export function resolve(token, now = Date.now()) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(String(token || ""))) return null;
   const row = db().prepare("SELECT * FROM gmao_client_links WHERE token_hash=?").get(hash(token));
   if (!row || row.revoked_at || row.expires_at <= now) return null;
-  return { id: row.id, companyId: row.company_id, clientId: row.client_id, lastAccessAt: row.last_access_at, canRequest: !!row.can_request };
+  return { id: row.id, companyId: row.company_id, clientId: row.client_id, lastAccessAt: row.last_access_at, canRequest: !!row.can_request, canApprove: !!row.can_approve };
 }
 /** Every read is counted; the audit trail gets the first read of each day and every file taken. */
 export function recordAccess(link, what, now = Date.now()) {

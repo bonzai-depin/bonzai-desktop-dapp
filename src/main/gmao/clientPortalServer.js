@@ -4,6 +4,7 @@ import * as technicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import { createTechnicianRoutes } from "./technicianPortal.js";
 import { exportClientView } from "../db/repos/gmaoClientPortal.js";
 import { publishedPage } from "../db/repos/gmaoClientReports.js";
+import * as approvals from "../db/repos/gmaoQuoteApprovals.js";
 import { clientPortalHtml, chooseClientLocale, answerClientQuestion, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
 /**
@@ -41,6 +42,8 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   // A technician's page has its own links, paths and content policy; only the listener and the guessing limit are shared.
   const technician = createTechnicianRoutes({ send, refuse, miss: (now) => { misses.push(now); }, onAccess, log });
 
+  // Sent quotes are shown only through a link the owner allowed to approve them.
+  const quotesFor = (link, now) => (link.canApprove ? approvals.openQuotes(link.companyId, link.clientId, now) : null);
   /** Answers one request. Returns the status, for tests. */
   async function handle(req, res, now = Date.now()) {
     try {
@@ -66,7 +69,7 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
         locale = chooseClientLocale(chosen, req.headers?.["accept-language"]),
         out = exportClientView(link.companyId, link.clientId, { locale });
       if (!match[2]) {
-        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen, ask: true });
+        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen, ask: true, quotes: quotesFor(link, now), approved: query.get("approved") === "1" });
         if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
         // Only a link allowed to submit may post, and only back to itself.
         return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body), 200;
@@ -88,9 +91,9 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
    * refusal looks the same from outside.
    */
   async function submit(req, res, now) {
-    const match = /^\/c\/([A-Za-z0-9_-]{43})\/(request|ask)$/.exec(String(req.url || "").split("?")[0]),
+    const match = /^\/c\/([A-Za-z0-9_-]{43})\/(request|ask|approve)$/.exec(String(req.url || "").split("?")[0]),
       link = match ? links.resolve(match[1], now) : null;
-    if (!link || (match[2] === "request" && !link.canRequest) || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
+    if (!link || (match[2] === "request" && !link.canRequest) || (match[2] === "approve" && !link.canApprove) || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
     let size = 0; const parts = [];
     for await (const chunk of req) {
       size += chunk.length;
@@ -109,7 +112,14 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
         out = exportClientView(link.companyId, link.clientId, { locale }),
         answer = answerClientQuestion(out.view, form.get("q"), locale);
       links.recordAccess(link, "question", now); onAccess(link);
-      return send(res, 200, "text/html; charset=utf-8", clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, languages: true, chosen, ask: true, answer })), 200;
+      return send(res, 200, "text/html; charset=utf-8", clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, languages: true, chosen, ask: true, answer, quotes: quotesFor(link, now) })), 200;
+    }
+    if (match[2] === "approve") {
+      // An agreement to a quote: a statement kept for the owner. It accepts nothing by itself.
+      const given = approvals.submitApproval(link, { quote: form.get("quote"), name: form.get("name"), agree: form.get("agree") === "1" }, now);
+      if (!given) { misses.push(now); return refuse(res), 404; }
+      onAccess(link);
+      return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?approved=1${CLIENT_LOCALES.includes(form.get("lang")) ? `&lang=${form.get("lang")}` : ""}` }), 303;
     }
     const saved = links.submitRequest(link, { subject: form.get("subject"), details: form.get("details"), site: form.get("site") }, now);
     if (!saved) { misses.push(now); return refuse(res), 404; }

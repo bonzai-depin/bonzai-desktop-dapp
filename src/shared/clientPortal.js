@@ -127,6 +127,16 @@ const BRIEF = Object.freeze({
 });
 /** The sentences of the page. `{n}`, `{c}` and `{p}` are counts taken from the brief, nothing else. */
 const COPY = Object.freeze({
+  quotes: ["Quotes waiting for your agreement", "Devis en attente de votre accord", "等待您同意的报价", "동의를 기다리는 견적", "ご承認待ちの見積", "Presupuestos a la espera de su conformidad", "Сметы, ожидающие вашего согласия"],
+  quoteTotal: ["Total incl. tax", "Total TTC", "含税总额", "세금 포함 총액", "税込合計", "Total con impuestos", "Итого с налогом"],
+  quoteNet: ["excl. tax", "HT", "不含税", "세금 제외", "税抜", "sin impuestos", "без налога"],
+  quoteValid: ["Valid until", "Valable jusqu’au", "有效期至", "유효 기한", "有効期限", "Válido hasta", "Действует до"],
+  approveName: ["Your full name", "Vos nom et prénom", "您的姓名", "성명", "お名前", "Su nombre y apellidos", "Ваши имя и фамилия"],
+  approveAgree: ["I agree to this quote on behalf of {client}.", "Je donne mon accord sur ce devis au nom de {client}.", "我代表 {client} 同意此报价。", "{client}을(를) 대표하여 이 견적에 동의합니다.", "{client} を代表してこの見積に同意します。", "Doy mi conformidad a este presupuesto en nombre de {client}.", "Я согласен с этой сметой от имени {client}."],
+  approveSend: ["Give my agreement", "Donner mon accord", "提交同意", "동의 제출", "同意を送信", "Dar mi conformidad", "Дать согласие"],
+  approveNote: ["Your agreement is passed on to {provider}, who confirms it to you. It is not a purchase order.", "Votre accord est transmis à {provider}, qui vous le confirme. Il ne vaut pas bon de commande.", "您的同意将转交给 {provider}，由其向您确认。它不构成采购订单。", "동의는 {provider}에 전달되며, {provider}이(가) 확인해 드립니다. 이는 발주서가 아닙니다.", "同意は {provider} に伝えられ、{provider} から確認のご連絡があります。発注書にはあたりません。", "Su conformidad se transmite a {provider}, que se la confirmará. No constituye una orden de compra.", "Ваше согласие передаётся {provider}, который его подтвердит. Это не заказ на покупку."],
+  approveGiven: ["Agreement given by {name} on {date}, waiting to be confirmed.", "Accord donné par {name} le {date}, en attente de confirmation.", "{name} 已于 {date} 同意，等待确认。", "{name} 님이 {date}에 동의함, 확인 대기 중.", "{name} が {date} に同意済み、確認待ちです。", "Conformidad dada por {name} el {date}, a la espera de confirmación.", "Согласие дано: {name}, {date}; ожидает подтверждения."],
+  approveSent: ["Your agreement was passed on.", "Votre accord a bien été transmis.", "您的同意已转交。", "동의가 전달되었습니다.", "同意を送信しました。", "Su conformidad ha sido transmitida.", "Ваше согласие передано."],
   planning: ["Preventive planning", "Planning préventif", "预防计划", "예방 점검 계획", "予防点検計画", "Planificación preventiva", "График профилактики"],
   orders: ["Work orders", "Interventions", "工单", "작업", "作業", "Intervenciones", "Заявки"],
   none: ["No work is open on your sites.", "Aucune intervention en cours sur vos sites.", "您的场所目前没有进行中的工单。", "현재 귀사 현장에 진행 중인 작업이 없습니다.", "現在、お客様の拠点で進行中の作業はありません。", "No hay intervenciones en curso en sus sitios.", "На ваших объектах нет открытых заявок."],
@@ -350,10 +360,20 @@ ${section("repNext", report.lists.next, (o) => o.plannedOn)}
 }
 
 /** A self-contained, script-free page: it can be shown in the app, served or archived as is. */
-export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null } = {}) {
+export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null, quotes = null, approved = false } = {}) {
   const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang);
   // A language the visitor picked on the page follows them to the files and back from the form.
   const keep = CLIENT_LOCALES.includes(chosen) ? `?lang=${chosen}` : "";
+  // Quotes this client was sent, shown only through a link the owner allowed to approve them.
+  const money = (cents, currency) => new Intl.NumberFormat(lang, { style: "currency", currency: /^[A-Z]{3}$/.test(currency || "") ? currency : "EUR" }).format((Number(cents) || 0) / 100);
+  const fill = (key, params) => t(key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? "");
+  const quoted = (quotes || []).length
+    ? `<h2>${esc(t("quotes"))}</h2><ul class="reqs quotes">${quotes.map((q) => `<li><strong>${esc(q.number)} · ${esc(q.title)}</strong><small>${esc(q.reference)} · ${esc(q.site)}${q.validUntil ? ` · ${esc(t("quoteValid"))} ${esc(day(q.validUntil, locale))}` : ""}</small><span class="total">${esc(t("quoteTotal"))} : <b>${esc(money(q.totalCents, q.currency))}</b> <small>(${esc(money(q.subtotalCents, q.currency))} ${esc(t("quoteNet"))})</small></span>${
+        q.approval
+          ? `<p class="given">${esc(fill("approveGiven", { name: q.approval.name, date: day(q.approval.on, locale) }))}</p>`
+          : `<form class="approve" method="post" action="approve" accept-charset="utf-8"><input type="hidden" name="quote" value="${esc(q.number)}">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("approveName"))}<input name="name" required minlength="2" maxlength="120" autocomplete="name"></label><label class="agree"><input type="checkbox" name="agree" value="1" required><span>${esc(fill("approveAgree", { client: view.client.name }))}</span></label><small>${esc(fill("approveNote", { provider: view.provider }))}</small><button>${esc(t("approveSend"))}</button></form>`
+      }</li>`).join("")}</ul>`
+    : "";
   const state = (o) =>
     `<span class="state"><i style="background:${CLIENT_STATE_COLORS[o.state] || "#fff"}"></i>${esc(clientStateLabel(o.state, locale))}</span>`;
   const kind = (o) => `<span class="kind kind-${esc(o.type)}">${esc(kindLabel(o.type, locale))}</span>`;
@@ -403,13 +423,14 @@ small{display:block;color:var(--mid);font-size:13px}.state{display:inline-flex;a
 .langs{display:flex;flex-wrap:wrap;gap:8px 16px;margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px}.langs a{color:var(--mid);padding:8px 0}.langs strong{padding:8px 0}
 .steps{margin-top:6px;font-size:13px;color:var(--mid)}.steps summary{cursor:pointer}.steps ol{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px}.steps time{font-variant-numeric:tabular-nums;color:var(--fg)}
 .answer{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}.answer p{margin:0 0 8px;font-weight:600}.answer ul,.reqs{list-style:none;margin:0;padding:0;display:grid;gap:12px}.reqs{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:0 0 16px}.reqs li+li,.answer li+li{border-top:1px solid var(--line);padding-top:12px}
+.quotes .total{display:block;margin-top:4px}.quotes .total b{font-size:17px;font-variant-numeric:tabular-nums}.given{margin:8px 0 0;font-weight:600}.approve{display:grid;gap:12px;margin-top:12px;max-width:560px}.approve label{display:grid;gap:4px;font-size:13px;color:var(--mid)}.approve input[name=name]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;width:100%}.approve .agree{display:flex;gap:12px;align-items:flex-start;color:var(--fg);font-size:15px}.approve .agree input{width:22px;height:22px;flex:0 0 auto;margin:0}.approve button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);justify-self:start;cursor:pointer}
 .files{margin:16px 0 0}.files a{color:inherit;font-weight:600}.empty{color:var(--mid);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
 </style></head><body><main>
 <h1>${esc(view.client.name)}</h1>
 <p class="meta">${esc(t("followupBy"))} ${esc(view.provider)} · ${esc(t("updated"))} ${esc(day(view.generatedOn, locale))} · ${view.sites.length} ${esc(t("sites"))}</p>
 <p class="lead">${esc(clientBriefSentence(brief, locale))}</p>
 <div class="briefs">${brief.lines.map(card).join("")}</div>
-${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${
+${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${approved ? `<p class="sent" role="status">${esc(t("approveSent"))}</p>` : ""}${quoted}${
     request
       ? `<details class="ask"><summary>${esc(t("report"))}</summary><form method="post" action="request" accept-charset="utf-8">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("subject"))}<input name="subject" required minlength="3" maxlength="200"></label><label>${esc(t("site"))}<select name="site">${view.sites.map((s) => `<option>${esc(s.name)}</option>`).join("")}</select></label><label>${esc(t("details"))}<textarea name="details" maxlength="2000" rows="4"></textarea></label><button>${esc(t("send"))}</button></form></details>`
       : ""

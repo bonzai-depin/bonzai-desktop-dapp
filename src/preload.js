@@ -379,6 +379,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       setClientLinkRequests: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:setClientLinkRequests", companyId, linkId, input),
       clientRequests: (companyId, input) => ipcRenderer.invoke("db:gmao:clientRequests", companyId, input),
       decideClientRequest: (companyId, input) => ipcRenderer.invoke("db:gmao:decideClientRequest", companyId, input),
+      setClientLinkApprovals: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:setClientLinkApprovals", companyId, linkId, input),
+      decideQuoteApproval: (companyId, input) => ipcRenderer.invoke("db:gmao:decideQuoteApproval", companyId, input),
       revokeClientLink: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:revokeClientLink", companyId, linkId, input),
       technicianLinks: (companyId) => ipcRenderer.invoke("db:gmao:technicianLinks", companyId),
       createTechnicianLink: (companyId, input) => ipcRenderer.invoke("db:gmao:createTechnicianLink", companyId, input),

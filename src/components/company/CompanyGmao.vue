@@ -1811,12 +1811,18 @@
               <strong>{{ linkState(l) === 'active' ? ui("Actif") : linkState(l) === 'revoked' ? ui("Révoqué") : ui("Expiré") }}</strong>
               <small>{{ ui("Ouvert par {name} le {date}, valable jusqu’au {until}", { name: l.createdBy, date: date(l.createdAt, false), until: date(l.expiresAt, false) }) }}</small>
               <small>{{ l.accessCount ? ui("{count} consultation(s), la dernière le {date}", { count: l.accessCount, date: date(l.lastAccessAt) }) : ui("Jamais consulté") }}</small>
+              <small v-if="l.canApprove && linkState(l) === 'active'">{{ ui("Ce lien montre au client ses devis envoyés et lui permet de donner son accord. Un accord n’est pas un bon de commande : le devis n’est accepté que lorsque vous l’acceptez dans le point du jour.") }}</small>
               <small v-if="l.canRequest && linkState(l) === 'active'">{{ ui("Ce lien permet au client de soumettre une demande. Chaque demande attend votre décision dans le point du jour.") }}</small>
             </div>
             <template v-if="linkState(l) === 'active'">
               <button v-if="l.canRequest" class="bz-btn bz-btn--ghost" :disabled="busy" @click="setLinkRequests(l, false)">{{ ui("Retirer les demandes") }}</button>
               <button v-else-if="remote.asking !== l.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="remote.asking = l.id">{{ ui("Autoriser les demandes") }}</button>
               <button v-else class="bz-btn bz-btn--primary" :disabled="busy || !remote.approvedBy" :title="remote.approvedBy ? '' : ui('Indiquez le responsable qui ouvre l’accès.')" @click="setLinkRequests(l, true)">{{ ui("Confirmer : ce client pourra soumettre des demandes") }}</button>
+            </template>
+            <template v-if="linkState(l) === 'active'">
+              <button v-if="l.canApprove" class="bz-btn bz-btn--ghost" :disabled="busy" @click="setLinkApprovals(l, false)">{{ ui("Retirer l’accord sur devis") }}</button>
+              <button v-else-if="remote.askingApprove !== l.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="remote.askingApprove = l.id">{{ ui("Autoriser l’accord sur devis") }}</button>
+              <button v-else class="bz-btn bz-btn--primary" :disabled="busy || !remote.approvedBy" :title="remote.approvedBy ? '' : ui('Indiquez le responsable qui ouvre l’accès.')" @click="setLinkApprovals(l, true)">{{ ui("Confirmer : ce client verra ses devis envoyés et pourra donner son accord") }}</button>
             </template>
             <button v-if="linkState(l) === 'active'" class="bz-btn bz-btn--ghost" :disabled="busy" @click="revokeRemoteLink(l)">{{ ui("Révoquer") }}</button>
           </li>
@@ -2335,7 +2341,7 @@ function open(w) {
   if (w) selectedId.value = w.id;
 }
 const clientPortal = ref(null);
-const remote = reactive({ clientId: null, links: [], portal: null, publicUrl: "", port: 47831, approvedBy: "", days: 90, confirmed: false, created: "", asking: "" });
+const remote = reactive({ clientId: null, links: [], portal: null, publicUrl: "", port: 47831, approvedBy: "", days: 90, confirmed: false, created: "", asking: "", askingApprove: "" });
 const linkState = (l) => (l.revokedAt ? "revoked" : l.expiresAt <= now.value ? "expired" : "active");
 function remoteLoaded(result) {
   if (result.links) remote.links = result.links;
@@ -2358,6 +2364,8 @@ const createRemoteLink = () =>
   }, ui("Lien créé."));
 const revokeRemoteLink = (l) =>
   act(async () => { remoteLoaded(await store.revokeGmaoClientLink(l.id, { revokedBy: remote.approvedBy || "Owner" })); remote.created = ""; }, ui("Lien révoqué."));
+const setLinkApprovals = (l, enabled) =>
+  act(async () => { const r = await gmaoApi.setClientLinkApprovals(store.state.activeId, l.id, { enabled, confirmed: true, approvedBy: remote.approvedBy }); remote.links = remote.links.map((x) => (x.id === l.id ? { ...x, canApprove: r.canApprove } : x)); remote.askingApprove = ""; }, enabled ? ui("Accord sur devis autorisé sur ce lien.") : ui("Accord sur devis retiré de ce lien."));
 const setLinkRequests = (l, enabled) =>
   act(async () => { remoteLoaded(await gmaoApi.setClientLinkRequests(store.state.activeId, l.id, { enabled, confirmed: true, approvedBy: remote.approvedBy })); remote.asking = ""; }, enabled ? ui("Demandes autorisées sur ce lien.") : ui("Demandes retirées de ce lien."));
 // The report draft is assembled by the main process from the dossier's records; nothing is sent.

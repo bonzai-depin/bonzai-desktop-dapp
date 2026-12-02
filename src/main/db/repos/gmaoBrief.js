@@ -7,6 +7,7 @@ import * as actions from "./gmaoActions.js";
 import * as week from "./gmaoWeek.js";
 import * as clientReports from "./gmaoClientReports.js";
 import * as quoteDrafts from "./gmaoQuoteDrafts.js";
+import * as quoteApprovals from "./gmaoQuoteApprovals.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -93,6 +94,8 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.done.push(...line("reports_published", reports.filter((r) => r.published && r.decidedAt >= since), {}, reportRef));
   // Findings on file that call for a quote on a dossier that has none: the owner starts it, or sets it aside.
   sections.decide.push(...line("quotes_to_prepare", quoteDrafts.waiting(companyId, { clientId }), {}, (q) => ({ type: "quote_needed", id: q.workOrderId, workOrderId: q.workOrderId, label: q.label, site: q.site, findings: q.findings })));
+  // A client agreed to a quote on its page: the quote is accepted only when the owner accepts that agreement.
+  sections.decide.push(...line("quote_approvals", quoteApprovals.waiting(companyId, { clientId }), {}, (a) => ({ type: "quote_approval", id: a.id, workOrderId: a.workOrderId, clientId: a.clientId, label: a.label, signer: a.signer, givenAt: a.givenAt, totalCents: a.totalCents, changed: a.changed, untrusted: true })));
   // What clients submitted through a link allowed to: nothing happens until the owner decides.
   const asked = db.prepare("SELECT id, client_id, data FROM gmao_client_requests WHERE company_id=? AND status='received' AND (? IS NULL OR client_id=?) ORDER BY created_at LIMIT 200").all(companyId, clientId, clientId);
   sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));

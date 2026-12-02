@@ -117,6 +117,7 @@ function sentence(l) {
       site_without_client: ui("{count} site(s) sans client", p),
       actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p),
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
+      quote_approvals: ui("{count} accord(s) de client sur devis, à accepter", p),
       quotes_to_prepare: ui("{count} constat(s) de technicien à chiffrer", p),
       reports_proposed: ui("{count} rapport(s) mensuel(s) prêt(s) pour vos clients", p),
       reports_published: ui("{count} rapport(s) mensuel(s) publié(s) sur la page du client", p),
@@ -211,6 +212,9 @@ const fixSlot = (r) => run(() => gmao.updateWorkOrder(props.companyId, r.workOrd
 const actOnPolicy = (r) => run(() => gmao.automation(props.companyId, "savePolicy", { id: r.policy.id, rule: r.policy.rule, params: { ...r.policy.params, act: true }, clientId: r.policy.clientId, approvedBy: owner.value, confirmed: true }), ui("La consigne prépare désormais les accusés de réception des nouvelles demandes ; chacun attend votre accord."));
 const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { recordId: r.id, confirmed: true, locale: i18n.state.locale }), (w) => ui("Suite préparée : {number}. Le client n’est pas informé.", { number: w.workOrderNumber }));
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
+// A client's agreement to a quote, given on its page: accepting it is the owner's act.
+const givenWhen = (ms) => new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
+const decideApproval = (r, decision) => run(() => gmao.decideQuoteApproval(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value }), decision === "accept" ? ui("Devis accepté sur accord du client.") : ui("Accord non retenu : le devis reste en attente."));
 const decideRequest = (r, decision) => run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
 const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
@@ -646,6 +650,16 @@ async function decide(l, decision) {
               <div v-else-if="r.type === 'finding'" class="brief-actions">
                 <button class="bz-btn bz-btn--sm" :disabled="busy" @click="followup(r)">{{ ui("Préparer la suite") }}</button>
               </div>
+              <div v-else-if="r.type === 'quote_approval'" class="brief-request">
+                <small>{{ ui("Accord donné sur la page du client par {name} le {date}, pour {amount} TTC. Nom saisi par le client, non vérifié.", { name: r.signer, date: givenWhen(r.givenAt), amount: money(r.totalCents) }) }}</small>
+                <small v-if="r.changed" class="brief-warn-text">{{ ui("Ce devis a changé depuis cet accord : il ne peut plus être accepté sur cette base.") }}</small>
+                <small>{{ ui("Accepter marque le devis comme accepté, avec cet accord pour preuve. Ce n’est pas un bon de commande.") }}</small>
+                <label>{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                <div class="brief-actions">
+                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim() || r.changed" @click="decideApproval(r, 'accept')">{{ ui("Accepter le devis") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideApproval(r, 'decline')">{{ ui("Ne pas retenir cet accord") }}</button>
+                </div>
+              </div>
               <div v-else-if="r.type === 'client_request'" class="brief-request">
                 <small>{{ ui("Texte saisi par le client, non vérifié.") }}</small>
                 <label>{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
@@ -692,6 +706,7 @@ async function decide(l, decision) {
 
 <style scoped>
 .brief { display: grid; gap: 24px; min-width: 0; }
+.brief-warn-text { color: var(--bz-fg); font-weight: 600; }
 .brief-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .brief-findings li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .brief-report { width: 100%; height: 420px; border: 1px solid var(--bz-border); border-radius: 8px; background: var(--bz-bg); }

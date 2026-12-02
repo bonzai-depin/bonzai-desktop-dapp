@@ -55,6 +55,7 @@ import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
+import * as gmaoQuoteApprovals from "../db/repos/gmaoQuoteApprovals.js";
 import * as treasuryRepo from "../db/repos/treasury.js";
 import * as approvalsRepo from "../db/repos/approvals.js";
 import * as distributionRepo from "../db/repos/distribution.js";
@@ -619,6 +620,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:setClientLinkRequests", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.setLinkRequests(companyId, linkId, input) })));
   ipcMain.handle("db:gmao:clientRequests", (_e, companyId, input) => gmaoClientLinks.clientRequests(companyId, input || {}));
   ipcMain.handle("db:gmao:decideClientRequest", (_e, companyId, input) => { try { return gmaoClientLinks.decideRequest(companyId, input || {}, gmaoRepo.createWorkOrder); } finally { broadcast("db:gmao:changed", { companyId }); } });
+  ipcMain.handle("db:gmao:setClientLinkApprovals", portalChange((companyId, linkId, input) => gmaoQuoteApprovals.setLinkApprovals(companyId, linkId, input || {})));
+  ipcMain.handle("db:gmao:decideQuoteApproval", (_e, companyId, input) => { try { return gmaoQuoteApprovals.decide(companyId, input || {}, gmaoRepo.updateQuote); } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:revokeClientLink", portalChange((companyId, linkId, input) => ({ link: gmaoClientLinks.revokeLink(companyId, linkId, input) })));
   // Field access for a technician: same listener, its own links. Creating or revoking one moves the listener at once.
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));

@@ -1,77 +1,86 @@
-# CMMS field access for technicians
+# GMAO : accès terrain des techniciens
 
-A technician gets one revocable link. On a phone it shows the open work orders assigned to them
-and takes back a visit report (time on site, work done, the plan's checks, equipment state and
-measurements, parts, refrigerant, photos, the site representative's signature) or a photo of a
-nameplate. Nothing a technician sends files itself.
+Référence d’ingénierie. Un technicien reçoit un lien révocable. Sur son téléphone, il y voit les
+interventions ouvertes qui lui sont attribuées et renvoie un compte rendu de visite (temps sur
+site, travaux, contrôles de la gamme, état et mesures des équipements, pièces, fluide, photos,
+signature du représentant du site) ou la photo d’une plaque signalétique. Rien de ce qu’un
+technicien envoie ne se classe tout seul.
 
-## What it is, and what it is not
+## Ce que c’est, et ce que ce n’est pas
 
-| | Client page (`/c/…`) | Technician page (`/t/…`) |
+| | Page client (`/c/…`) | Page technicien (`/t/…`) |
 | --- | --- | --- |
-| Direction | read, plus a typed request where the owner allowed it | read and write |
-| Scripts | none | one fixed script and one worker, same origin only |
-| Content policy | `default-src 'none'`, forms post to self | `script-src 'self'`, `connect-src 'self'`, no form post |
-| Links | `gmao_client_links` | `gmao_technician_links` |
-| Scope | one client's allow-listed view | open work orders whose technician is the link's technician |
+| Sens | lecture, plus une demande saisie si le propriétaire l’a permis | lecture et écriture |
+| Scripts | aucun | un script fixe et un worker, même origine uniquement |
+| Politique de contenu | `default-src 'none'`, formulaires vers soi | `script-src 'self'`, `connect-src 'self'`, aucun envoi de formulaire |
+| Liens | `gmao_client_links` | `gmao_technician_links` |
+| Périmètre | la vue fermée d’un client | les interventions ouvertes dont le technicien est celui du lien |
 
-Both are served by the same loopback listener (`src/main/gmao/clientPortalServer.js`), which runs
-only while a link of either kind is usable and is reachable from outside only through the tunnel
-or reverse proxy the owner sets up. The two kinds of secret are not interchangeable.
+Les deux sont servies par le même écouteur local (`src/main/gmao/clientPortalServer.js`), qui ne
+tourne que lorsqu’un lien de l’un ou l’autre type est utilisable et n’est joignable de l’extérieur
+que par le tunnel ou le reverse proxy du propriétaire. Les deux sortes de secret ne sont pas
+interchangeables.
 
-## Rules that hold
+## Règles tenues
 
-- **Opening access is the owner's decision**: a named technician, a named approver, an explicit
-  confirmation, 1 to 366 days. The secret is 256 bits, shown once; only its SHA-256 is stored.
-  Revoking is immediate, and unknown, expired and revoked links answer alike.
-- **Scope is checked on every request**, against the records: reassigning or closing a work order
-  closes it to the link at once. A job carries no price, contract or other technician's work.
-- **The place of an entry comes from the link and the records**, never from what the phone says:
-  technician, work order and site are set by the device.
-- **Every entry is untrusted input**: JSON only, 12 MB at most, each field bounded and typed
-  (`src/shared/fieldReport.js`), at most six photos, JPEG or PNG checked on their first bytes,
-  2.5 MB each, 40 entries an hour and 30 posts a minute per link.
-- **An entry becomes an original and one proposal**: the report is kept as a text file, its photos
-  as blobs, and one `maintenance_document` proposal waits in the review like any import. Filing it
-  is the owner's act; only then do the visit, parts, refrigerant and signatures join the dossier
-  under the casework revision model, and the photos become documents of the work order. A nameplate
-  photo is queued for reading and proposes an equipment on the work order's site.
-- **Nothing sent by a technician reaches a client or touches money**: no status change, no message,
-  no quote, no invoice. Receipt is written to the audit trail.
+- **Ouvrir un accès est une décision du propriétaire** : un technicien nommé, un responsable nommé,
+  une confirmation explicite, de 1 à 366 jours. Le secret fait 256 bits et n’est affiché qu’une
+  fois ; seul son SHA-256 est conservé. La révocation est immédiate ; un lien inconnu, expiré ou
+  révoqué répond de la même façon.
+- **Le périmètre est vérifié à chaque requête**, sur les enregistrements : réattribuer ou clôturer
+  une intervention la ferme aussitôt au lien. Une intervention ne porte ni prix, ni contrat, ni
+  travail d’un autre technicien.
+- **Le lieu d’un envoi vient du lien et des enregistrements**, jamais de ce que dit le téléphone :
+  technicien, intervention et site sont fixés par l’appareil.
+- **Tout envoi est une entrée non fiable** : JSON seulement, 12 Mo au plus, chaque champ borné et
+  typé (`src/shared/fieldReport.js`), six photos au plus, JPEG ou PNG vérifiés sur leurs premiers
+  octets, 2,5 Mo chacune, 40 envois par heure et 30 requêtes par minute et par lien.
+- **Un envoi devient un original et une proposition** : le compte rendu est conservé en fichier
+  texte, ses photos en blobs, et une proposition `maintenance_document` attend en relecture comme
+  tout import. La classer est l’acte du propriétaire ; alors seulement la visite, les pièces, le
+  fluide et les signatures rejoignent le dossier sous le modèle de révision du casework, et les
+  photos deviennent des documents de l’intervention. Une photo de plaque est mise en file de
+  lecture et propose un équipement sur le site de l’intervention.
+- **Rien de ce qu’un technicien envoie n’atteint un client ni ne touche à l’argent** : ni
+  changement d’état, ni message, ni devis, ni facture. La réception est tracée au journal.
 
-## Without signal
+## Sans réseau
 
-The page keeps itself on the phone (a service worker caches the shell and the script, nothing
-else), the list of work orders in the browser's storage, and each entry in the browser's database
-until the device has answered for it. A half-typed report is saved as a draft as it is typed.
+La page se garde elle-même sur le téléphone (un service worker met en cache la coquille et le
+script, rien d’autre), la liste des interventions dans le stockage du navigateur, et chaque envoi
+dans la base du navigateur jusqu’à ce que l’appareil ait répondu. Un compte rendu en cours de
+saisie est conservé en brouillon au fil de la frappe.
 
-Reconciliation:
+Réconciliation :
 
-1. Each entry gets a random key on the phone when it is saved.
-2. The device keeps one entry per link and key: an entry sent twice is answered `duplicate` and
-   counted once (the answer to the first copy may have been lost on the way).
-3. A refusal with a reason (`not_assigned`, `invalid`, `photo`, `too_large`) is final: the entry
-   stays on the phone marked refused, with the reason, and is not sent again.
-4. No answer, a busy device (`429`) or a fault of the device (`5xx`) leaves the entry waiting; the
-   phone tries again when the signal returns, when the page is shown, and every 30 seconds, in the
-   order typed.
-5. An ended link stops everything: entries not yet sent stay on the phone and the page says so.
+1. Chaque envoi reçoit sur le téléphone une clé aléatoire à son enregistrement.
+2. L’appareil garde un envoi par lien et par clé : un envoi parti deux fois reçoit `duplicate` et
+   compte une fois (la réponse au premier a pu se perdre en route).
+3. Un refus motivé (`not_assigned`, `invalid`, `photo`, `too_large`) est définitif : l’envoi reste
+   sur le téléphone, marqué refusé avec son motif, et ne repart pas.
+4. Sans réponse, appareil occupé (`429`) ou défaut de l’appareil (`5xx`) : l’envoi reste en attente ;
+   le téléphone réessaie au retour du réseau, à l’affichage de la page et toutes les 30 secondes,
+   dans l’ordre de saisie.
+5. Un lien terminé arrête tout : les envois non partis restent sur le téléphone, et la page le dit.
 
-There is no merge: an entry is a statement by a technician at a time, never an edit of a record.
-Two reports for the same work order are two proposals, and the owner files what is right.
+Il n’y a pas de fusion : un envoi est la déclaration d’un technicien à un instant, jamais la
+modification d’un enregistrement. Deux comptes rendus pour la même intervention sont deux
+propositions, et le propriétaire classe ce qui est juste.
 
-## Limits to know
+## Limites à connaître
 
-- The link is the only credential. Whoever holds it can send reports in that technician's name
-  until it expires or is revoked.
-- Work orders already delivered to a phone remain readable on that phone after revocation, until
-  the page next reaches the device.
-- A waiting report's photos are attached when it is filed; the review shows the report, not the
-  pictures.
+- Le lien est la seule preuve d’identité. Qui le détient peut envoyer des comptes rendus au nom de
+  ce technicien jusqu’à son expiration ou sa révocation.
+- Les interventions déjà livrées à un téléphone y restent lisibles après révocation, jusqu’à ce que
+  la page rejoigne de nouveau l’appareil.
+- Les photos d’un compte rendu en attente sont jointes à son classement ; la relecture montre le
+  compte rendu, pas les images.
+- Non exercé sur un vrai téléphone ni dans l’application Electron : les tests passent par le
+  gestionnaire HTTP et par un navigateur de bureau à largeur de téléphone.
 
 ## Tests
 
-`test/field-report.test.mjs` (bounds, proposal, page and script), the `technician-page.js` fixture
-in `test/maintenance-register.test.mjs` (scope, duplicates, refusals, limits, revocation, no
-client-facing effect) and `test/technician-page.browser.test.mjs` (a real browser: no signal,
-reload, resend, lost answer, refusal, ended link).
+`test/field-report.test.mjs` (bornes, proposition, page et script), le jeu `technician-page.js` de
+`test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites, révocation, aucun effet
+côté client) et `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau,
+rechargement, renvoi, réponse perdue, refus, lien terminé).
