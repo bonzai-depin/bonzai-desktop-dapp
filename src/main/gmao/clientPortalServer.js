@@ -1,7 +1,7 @@
 import http from "node:http";
 import * as links from "../db/repos/gmaoClientLinks.js";
 import { exportClientView } from "../db/repos/gmaoClientPortal.js";
-import { clientPortalHtml, chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
+import { clientPortalHtml, chooseClientLocale, answerClientQuestion, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
 /**
  * Serves a client its own view through a revocable link. The listener binds to
@@ -10,14 +10,15 @@ import { clientPortalHtml, chooseClientLocale, CLIENT_LOCALES } from "../../shar
  */
 const HEADERS = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  // The page posts only back to itself: a question about the client's own work, or a request where the owner allowed one.
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
-const FILES = { "planning.csv": "planningCsv", "interventions.csv": "workOrdersCsv", "suivi.xlsx": "workbook" };
-const MAX_MISSES = 30, WINDOW = 60000, MAX_BODY = 8192;
+const FILES = { "planning.csv": "planningCsv", "interventions.csv": "workOrdersCsv", "suivi.xlsx": "workbook", "planning.ics": "calendar" };
+const MAX_MISSES = 30, WINDOW = 60000, MAX_BODY = 8192, MAX_ASKS = 20;
 
 async function workbookBytes(file) {
   const XLSX = await import("xlsx"), book = XLSX.utils.book_new();
@@ -26,7 +27,7 @@ async function workbookBytes(file) {
 }
 
 export function createClientPortal({ onAccess = () => {}, log = console } = {}) {
-  let server = null, port = null, timer = null, misses = [];
+  let server = null, port = null, timer = null, misses = [], asks = [];
   const send = (res, status, type, body, extra = {}) => {
     res.writeHead(status, { ...HEADERS, "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...extra });
     res.end(body);
@@ -51,14 +52,14 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
         locale = chooseClientLocale(chosen, req.headers?.["accept-language"]),
         out = exportClientView(link.companyId, link.clientId, { locale });
       if (!match[2]) {
-        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen });
+        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen, ask: true });
         if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
         // Only a link allowed to submit may post, and only back to itself.
-        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body, link.canRequest ? { "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'") } : {}), 200;
+        return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body), 200;
       }
       const file = out.files[FILES[match[2]]],
-        body = file.sheets ? await workbookBytes(file) : Buffer.from(file.csv, "utf8"),
-        type = file.sheets ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
+        body = file.sheets ? await workbookBytes(file) : Buffer.from(file.ics ?? file.csv, "utf8"),
+        type = file.sheets ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : file.ics ? "text/calendar; charset=utf-8" : "text/csv; charset=utf-8";
       if (req.method === "GET") { links.recordAccess(link, match[2], now); onAccess(link); }
       return send(res, 200, type, req.method === "HEAD" ? "" : body, { "Content-Disposition": `attachment; filename="${match[2]}"` }), 200;
     } catch (error) {
@@ -73,9 +74,9 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
    * refusal looks the same from outside.
    */
   async function submit(req, res, now) {
-    const match = /^\/c\/([A-Za-z0-9_-]{43})\/request$/.exec(String(req.url || "").split("?")[0]),
+    const match = /^\/c\/([A-Za-z0-9_-]{43})\/(request|ask)$/.exec(String(req.url || "").split("?")[0]),
       link = match ? links.resolve(match[1], now) : null;
-    if (!link || !link.canRequest || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
+    if (!link || (match[2] === "request" && !link.canRequest) || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
     let size = 0; const parts = [];
     for await (const chunk of req) {
       size += chunk.length;
@@ -83,6 +84,19 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       parts.push(Buffer.from(chunk));
     }
     const form = new URLSearchParams(Buffer.concat(parts).toString("utf8"));
+    if (match[2] === "ask") {
+      asks = asks.filter((x) => now - x.at < WINDOW);
+      if (asks.filter((x) => x.link === link.id).length >= MAX_ASKS) return refuse(res, 429), 429;
+      asks.push({ link: link.id, at: now });
+      // A question is answered from the client's own view by fixed patterns. It is not stored,
+      // not logged and never read by a model; only the fact that one was asked is recorded.
+      const asked = String(form.get("lang") || "").toLowerCase(), chosen = CLIENT_LOCALES.includes(asked) ? asked : "",
+        locale = chooseClientLocale(chosen, req.headers?.["accept-language"]),
+        out = exportClientView(link.companyId, link.clientId, { locale }),
+        answer = answerClientQuestion(out.view, form.get("q"), locale);
+      links.recordAccess(link, "question", now); onAccess(link);
+      return send(res, 200, "text/html; charset=utf-8", clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, languages: true, chosen, ask: true, answer })), 200;
+    }
     const saved = links.submitRequest(link, { subject: form.get("subject"), details: form.get("details"), site: form.get("site") }, now);
     if (!saved) { misses.push(now); return refuse(res), 404; }
     onAccess(link);

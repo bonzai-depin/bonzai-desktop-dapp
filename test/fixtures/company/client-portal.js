@@ -43,7 +43,7 @@ assert.equal(row(undated).state, "approval", "a stage taken over from the regist
 assert.equal(row(visit).location, "BAT 0070 - LOCAL 2");
 
 // Only the listed fields leave: no internal note, requester, price or identifier.
-assert.deepEqual(Object.keys(row(leak)).sort(), ["clientReference", "closedOn", "equipment", "finishedOn", "location", "plannedOn", "reference", "requestedOn", "site", "siteCode", "state", "title", "type"]);
+assert.deepEqual(Object.keys(row(leak)).sort(), ["clientReference", "closedOn", "equipment", "finishedOn", "location", "plannedOn", "reference", "requestedOn", "site", "siteCode", "state", "timeline", "title", "type"]);
 const out = exportClientView(id, acme.id, { locale: "fr" });
 const everything = JSON.stringify(out);
 for (const secret of ["NOTE INTERNE", "Mme Interne", "123456", leak.id, north.id, acme.id, "contact@acme.example"])

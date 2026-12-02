@@ -365,6 +365,8 @@ test("a client sees only its own preventive planning and work orders, and can ex
 
 test("a client link opens one client's view on this computer only, expires, and is revoked at once", () =>
   runFixture("test/fixtures/company/client-links.js", /Client links passed/));
+test("a client reads its own history, calendar, requests and answers, and nothing outside the allow-list", () =>
+  runFixture("test/fixtures/company/client-side.js", /Client side passed/));
 
 test("a new installation and a new maintenance team hold no built-in data", () =>
   runFixture("test/fixtures/company/first-run.js", /First run passed/));

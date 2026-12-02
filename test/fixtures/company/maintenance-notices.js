@@ -187,7 +187,7 @@ const call = async (url, { method = "GET", body = "", type = "application/x-www-
 const form = (fields) => new URLSearchParams(fields).toString();
 const readOnly = links.createLink(id, acme.id, { confirmed: true, approvedBy: "Owner", days: 30 }, now);
 // By default a link reads: no form on the page, and a post is refused like any unknown address.
-assert.ok(!(await call(`/c/${readOnly.token}/`)).body.includes("<form"));
+assert.ok(!(await call(`/c/${readOnly.token}/`)).body.includes('action="request"'));
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Panne" }) })).status, 404);
 assert.throws(() => links.setLinkRequests(id, readOnly.link.id, { enabled: true }), /qui autorise/);
 links.setLinkRequests(id, readOnly.link.id, { enabled: true, confirmed: true, approvedBy: "Owner" });
@@ -221,5 +221,5 @@ assert.equal(orders(), before + 1);
 links.setLinkRequests(id, readOnly.link.id, { enabled: false });
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Encore" }), at: now + 2 * 3600000 })).status, 404);
 const after = await call(`/c/${readOnly.token}/`, { at: now + 2 * 3600000 });
-assert.ok(after.body.includes("Climatisation en panne &lt;script&gt;") && !after.body.includes("<script>") && !after.body.includes("<form"));
+assert.ok(after.body.includes("Climatisation en panne &lt;script&gt;") && !after.body.includes("<script>") && !after.body.includes('action="request"'));
 console.log("Maintenance notices passed");

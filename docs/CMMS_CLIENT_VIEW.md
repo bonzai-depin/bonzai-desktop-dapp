@@ -111,6 +111,25 @@ Fermé par défaut. Dans la liste des liens, « Autoriser les demandes » exige 
 - Limites : 5 demandes par heure et 20 demandes en attente par lien ; au-delà, la demande est refusée sans rien révéler.
 - Le formulaire existe dans les sept langues de la page.
 
+### Historique, agenda, demandes et questions
+
+Tout ce qui suit est calculé depuis la même vue à liste blanche, par des règles fixes, sans
+modèle.
+
+- **Historique d’une intervention.** Chaque ligne peut déplier le jour où chaque état a été
+  atteint, dans un vocabulaire fixe (`CLIENT_STEPS`). Ni auteur, ni note, ni heure ; un état
+  interne inconnu du vocabulaire n’apparaît pas.
+- **Agenda.** `planning.ics` contient les passages préventifs planifiés, en journées entières,
+  sans organisateur ni participant.
+- **Vos demandes.** Une demande envoyée par le lien apparaît avec son jour : « reçue, en cours
+  d’examen », puis, une fois acceptée, la référence et l’état de l’intervention créée. Une
+  demande non retenue n’est pas listée ; le détail saisi n’est jamais réaffiché.
+- **Questions.** Le formulaire « Poser une question » reconnaît des mots fixes dans les sept
+  langues (prochain passage, retards, attente de votre accord, en cours, terminé), une référence
+  ou un site du client. La réponse est faite de comptes, de jours et de lignes déjà visibles ;
+  son chiffre est le nombre de lignes citées. La question n’est ni stockée ni journalisée, et
+  n’est pas réaffichée ; vingt questions par minute et par lien au plus.
+
 ### Ce qui quitte l’appareil
 
 Uniquement les réponses demandées avec un lien valide : la vue d’un client et ses trois fichiers. Aucune copie n’est déposée ailleurs, et la révocation coupe l’accès sans rien avoir à effacer chez un tiers.

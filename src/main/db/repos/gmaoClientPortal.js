@@ -3,7 +3,7 @@ import { owned } from "./gmaoIntegrity.js";
 import { camel } from "./gmaoOperations.js";
 import * as casework from "./gmaoCasework.js";
 import { interventionProgress } from "../../../services/company/gmaoProcess.js";
-import { clientCsv, clientWorkbookSheets, clientPortalHtml, clientBrief, clientBriefSentence } from "../../../shared/clientPortal.js";
+import { clientCsv, clientWorkbookSheets, clientPortalHtml, clientBrief, clientBriefSentence, clientTimeline, clientCalendar } from "../../../shared/clientPortal.js";
 
 const isoDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : null);
 
@@ -17,7 +17,7 @@ export function clientView(companyId, clientId, now = Date.now()) {
   const client = owned("gmao_clients", companyId, clientId);
   const sites = db.prepare("SELECT * FROM gmao_sites WHERE company_id=? AND client_id=? ORDER BY name").all(companyId, clientId);
   const provider = db.prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
-  const empty = { client: { name: client.name }, provider, generatedOn: isoDay(now), sites: [], planning: [], workOrders: [] };
+  const empty = { client: { name: client.name }, provider, generatedOn: isoDay(now), sites: [], planning: [], workOrders: [], requests: [] };
   if (!sites.length) return empty;
   const marks = sites.map(() => "?").join(","),
     ids = sites.map((s) => s.id);
@@ -33,11 +33,15 @@ export function clientView(companyId, clientId, now = Date.now()) {
   };
   const assets = new Map(db.prepare("SELECT id, asset_code, equipment_type FROM gmao_assets WHERE company_id=?").all(companyId).map((a) => [a.id, a]));
   const site = new Map(sites.map((s) => [s.id, s]));
+  // The history a client reads: the day each state was reached. Actors, notes and hours stay here.
+  const changes = new Map();
+  for (const e of data.events) if (e.toStatus && e.toStatus !== e.fromStatus) changes.set(e.workOrderId, [...(changes.get(e.workOrderId) || []), { status: e.toStatus, on: isoDay(e.happenedAt) }]);
+  const shown = new Map();
   const workOrders = rows.map((row) => {
     const wo = camel(row),
       progress = interventionProgress(wo, data),
       asset = assets.get(row.asset_id);
-    return {
+    const order = {
       reference: row.work_order_number,
       clientReference: row.client_oi_number || "",
       type: row.type === "preventive" ? "preventive" : "corrective",
@@ -51,7 +55,17 @@ export function clientView(companyId, clientId, now = Date.now()) {
       plannedOn: isoDay(row.scheduled_at || row.preventive_due_at),
       finishedOn: isoDay(row.restored_at),
       closedOn: isoDay(row.completed_at),
+      timeline: clientTimeline(isoDay(row.received_at || row.reported_at), changes.get(row.id) || []),
     };
+    shown.set(row.id, order);
+    return order;
+  });
+  // What this client asked through its link: its own words, the day, and the state of the work
+  // order the request became. A request the team did not take up is not listed.
+  const requests = db.prepare("SELECT * FROM gmao_client_requests WHERE company_id=? AND client_id=? AND status IN ('received','accepted') ORDER BY created_at DESC LIMIT 20").all(companyId, clientId).flatMap((r) => {
+    const order = r.work_order_id ? shown.get(r.work_order_id) : null, subject = String(JSON.parse(r.data || "{}").subject || "");
+    if (r.status === "accepted" && !order) return [];
+    return [{ subject, receivedOn: isoDay(r.created_at), status: r.status, reference: order ? order.clientReference || order.reference : "", state: order ? order.state : "" }];
   });
   return {
     ...empty,
@@ -59,6 +73,7 @@ export function clientView(companyId, clientId, now = Date.now()) {
     // The planning is the preventive work, soonest first; cancelled visits are not planned.
     planning: workOrders.filter((o) => o.type === "preventive" && o.plannedOn && o.state !== "cancelled").sort((a, b) => a.plannedOn.localeCompare(b.plannedOn)),
     workOrders,
+    requests,
   };
 }
 
@@ -75,6 +90,7 @@ export function exportClientView(companyId, clientId, options = {}) {
       planningCsv: { filename: `${stem}-planning.csv`, mimeType: "text/csv;charset=utf-8", csv: clientCsv(view.planning, locale) },
       workOrdersCsv: { filename: `${stem}-interventions.csv`, mimeType: "text/csv;charset=utf-8", csv: clientCsv(view.workOrders, locale) },
       workbook: { filename: `${stem}.xlsx`, sheets: clientWorkbookSheets(view, locale) },
+      calendar: { filename: `${stem}-planning.ics`, mimeType: "text/calendar;charset=utf-8", ics: clientCalendar(view, locale) },
     },
   };
 }

@@ -85,9 +85,10 @@ export function resolve(token, now = Date.now()) {
 export function recordAccess(link, what, now = Date.now()) {
   db().prepare("UPDATE gmao_client_links SET last_access_at=?, access_count=access_count+1 WHERE id=?").run(now, link.id);
   const firstToday = !link.lastAccessAt || Math.floor(link.lastAccessAt / DAY) !== Math.floor(now / DAY);
-  if (what !== "page" || firstToday) {
+  // A page read or a question is trailed once a day; every file taken is trailed.
+  if (!["page", "question"].includes(what) || firstToday) {
     const client = db().prepare("SELECT name FROM gmao_clients WHERE id=?").get(link.clientId);
-    trail(link.companyId, "gmao.clientLink.access", `${what === "page" ? "Vue client consultée à distance" : `Export « ${what} » téléchargé à distance`} (${client?.name || "client"}).`);
+    trail(link.companyId, "gmao.clientLink.access", `${["page", "question"].includes(what) ? "Vue client consultée à distance" : `Export « ${what} » téléchargé à distance`} (${client?.name || "client"}).`);
   }
 }
 

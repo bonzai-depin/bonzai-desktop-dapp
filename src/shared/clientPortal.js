@@ -161,7 +161,102 @@ const COPY = Object.freeze({
   requestedPlanned: ["Requested / planned", "Demandé / prévu", "请求 / 计划", "요청 / 예정", "依頼 / 予定", "Solicitado / previsto", "Заявлено / запланировано"],
   noOrders: ["No work order yet.", "Aucune intervention pour le moment.", "暂无工单。", "아직 작업이 없습니다.", "作業はまだありません。", "Aún no hay intervenciones.", "Заявок пока нет."],
   language: ["Language", "Langue", "语言", "언어", "言語", "Idioma", "Язык"],
+  filecalendar: ["preventive planning (calendar)", "planning préventif (agenda)", "预防计划 (日历)", "예방 점검 계획 (캘린더)", "予防点検計画 (カレンダー)", "planificación preventiva (calendario)", "график профилактики (календарь)"],
+  history: ["History", "Historique", "历史记录", "이력", "履歴", "Historial", "История"],
+  requests: ["Your requests", "Vos demandes", "您的请求", "요청 내역", "ご依頼", "Sus solicitudes", "Ваши обращения"],
+  reviewing: ["Received, being reviewed", "Reçue, en cours d’examen", "已收到，审核中", "접수됨, 검토 중", "受領済み、確認中", "Recibida, en revisión", "Получено, рассматривается"],
+  ask: ["Ask about your work", "Poser une question sur vos interventions", "询问您的工单", "작업에 대해 질문하기", "作業について質問する", "Preguntar por sus intervenciones", "Спросить о ваших заявках"],
+  askHint: ["Next visit, late work, work waiting on you, or a reference", "Prochain passage, retards, attente de votre part, ou une référence", "下次巡检、逾期、等待您处理的工单，或某个编号", "다음 방문, 지연, 고객 확인 대기, 또는 번호", "次回訪問、遅延、お客様の確認待ち、または番号", "Próxima visita, retrasos, a la espera de su respuesta, o una referencia", "Следующий визит, опоздания, ожидание вашего ответа или номер"],
+  askSend: ["Ask", "Demander", "提问", "질문", "質問する", "Preguntar", "Спросить"],
+  nextIs: ["Next planned visit: {d}.", "Prochain passage prévu : {d}.", "下次计划巡检：{d}。", "다음 예정 방문: {d}.", "次回の予定訪問：{d}。", "Próxima visita prevista: {d}.", "Следующий запланированный визит: {d}."],
+  nextNone: ["No visit is planned.", "Aucun passage n’est planifié.", "暂无计划中的巡检。", "예정된 방문이 없습니다.", "予定された訪問はありません。", "No hay ninguna visita prevista.", "Визитов не запланировано."],
+  zero: ["None.", "Aucune.", "无。", "없습니다.", "ありません。", "Ninguna.", "Нет."],
+  unknown: ["This page answers about the next visit, late work, work waiting on you, open work, finished work, or one reference.", "Cette page répond sur le prochain passage, les retards, ce qui attend votre accord, les interventions en cours, celles terminées, ou une référence.", "本页面可回答：下次巡检、逾期工单、等待您处理的工单、进行中的工单、已完成的工单，或某个编号。", "이 페이지는 다음 방문, 지연 작업, 고객 확인 대기, 진행 중인 작업, 완료된 작업 또는 특정 번호에 대해 답합니다.", "このページは、次回訪問、遅延、お客様の確認待ち、進行中の作業、完了した作業、または特定の番号についてお答えします。", "Esta página responde sobre la próxima visita, los retrasos, lo que espera su respuesta, las intervenciones en curso, las terminadas o una referencia.", "Эта страница отвечает о следующем визите, опозданиях, ожидании вашего ответа, открытых и завершённых заявках или об одном номере."],
 });
+/** The steps of a work order's history a client may read: a day and one of these words, nothing else. */
+export const CLIENT_STEPS = Object.freeze({
+  requested: ["Request recorded", "Demande enregistrée", "请求已登记", "요청 등록", "依頼を登録", "Solicitud registrada", "Заявка зарегистрирована"],
+  acknowledged: ["Acknowledged", "Prise en compte", "已受理", "접수됨", "受付済み", "Recibida", "Принята"],
+  planned: ["Planned", "Planifiée", "已排期", "일정 확정", "予定確定", "Planificada", "Запланирована"],
+  confirmed: ["Visit confirmed", "Passage confirmé", "巡检已确认", "방문 확정", "訪問確定", "Visita confirmada", "Визит подтверждён"],
+  on_the_way: ["Technician on the way", "Technicien en route", "技术员在途", "기술자 이동 중", "技術者が移動中", "Técnico en camino", "Техник в пути"],
+  on_site: ["Technician on site", "Technicien sur site", "技术员已到场", "기술자 현장 도착", "技術者が現場到着", "Técnico en el sitio", "Техник на объекте"],
+  paused: ["Work on hold", "Travaux en attente", "施工暂停", "작업 대기", "作業保留", "Trabajos en espera", "Работы приостановлены"],
+  finished: ["Work finished", "Travaux terminés", "施工完成", "작업 완료", "作業完了", "Trabajos terminados", "Работы завершены"],
+  closed: ["Closed", "Clôturée", "已关闭", "종료", "クローズ", "Cerrada", "Закрыта"],
+  cancelled: ["Cancelled", "Annulée", "已取消", "취소됨", "キャンセル", "Cancelada", "Отменена"],
+});
+const STEP_OF = Object.freeze({ reported: "requested", triaged: "acknowledged", assigned: "planned", acknowledged: "confirmed", en_route: "on_the_way", on_site: "on_site", waiting_parts: "paused", restored: "finished", completed: "closed", cancelled: "cancelled" });
+export const clientStepLabel = (code, locale) => pick(CLIENT_STEPS[code] || CLIENT_STEPS.requested, locale);
+/**
+ * The history of one work order as a client may read it: the day each state was reached, in the
+ * fixed vocabulary above. Who did it, what was noted and at what hour are left out; a state the
+ * vocabulary does not know is left out too. The request has one day, the one the list shows: the
+ * day a record of it was created here (an import, say) is not a second request.
+ * @param changes `[{ status, on }]` with `on` an ISO day, in any order
+ */
+export function clientTimeline(requestedOn, changes = []) {
+  const steps = [...(requestedOn ? [{ on: requestedOn, step: "requested" }] : []), ...changes.filter((c) => STEP_OF[c.status] && STEP_OF[c.status] !== "requested" && /^\d{4}-\d{2}-\d{2}$/.test(c.on || "")).map((c) => ({ on: c.on, step: STEP_OF[c.status] })).sort((a, b) => a.on.localeCompare(b.on))];
+  return steps.filter((x, i) => i === 0 || x.step !== steps[i - 1].step).slice(-30);
+}
+
+/** The planned preventive visits as an iCalendar file: one all-day entry per visit, built from the view alone. */
+export function clientCalendar(view, locale = "fr") {
+  const text = (v) => String(v ?? "").replace(/\\/g, "\\\\").replace(/[\r\n]+/g, " ").replace(/([,;])/g, "\\$1");
+  // Lines are folded at 75 octets, as calendars expect.
+  const encoder = new TextEncoder(), bytes = (v) => encoder.encode(v).length;
+  const fold = (line) => { const out = []; let cur = ""; for (const ch of line) { if (bytes(cur + ch) > 73) { out.push(cur); cur = " "; } cur += ch; } out.push(cur); return out.join("\r\n"); };
+  const compact = (iso) => iso.replace(/-/g, ""), next = (iso) => compact(shift(iso, 1)), stamp = `${compact(view.generatedOn)}T000000Z`;
+  const events = (view.planning || []).map((o) => [
+    "BEGIN:VEVENT",
+    `UID:${String(o.reference).replace(/[^A-Za-z0-9._-]/g, "-")}-${compact(o.plannedOn)}@maintenance.invalid`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${compact(o.plannedOn)}`,
+    `DTEND;VALUE=DATE:${next(o.plannedOn)}`,
+    `SUMMARY:${text(`${kindLabel("preventive", locale)} · ${o.title}`)}`,
+    `LOCATION:${text([o.site, o.location].filter(Boolean).join(" · "))}`,
+    `DESCRIPTION:${text([o.clientReference || o.reference, o.equipment, clientStateLabel(o.state, locale)].filter(Boolean).join(" · "))}`,
+    "TRANSP:TRANSPARENT",
+    "END:VEVENT",
+  ]);
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//maintenance//client planning//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${text(`${pick(COPY.planning, locale)} · ${view.client.name}`)}`, ...events.flat(), "END:VCALENDAR"].map(fold).join("\r\n") + "\r\n";
+}
+
+const plain = (v) => String(v ?? "").normalize("NFKC").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+// What a question may be about, by words of the seven languages. Matching is by fixed patterns only.
+const TOPICS = Object.freeze({
+  waiting: ["waiting", "approv", "attente", "accord", "espera", "aprob", "ждут", "жд", "соглас", "等待", "批准", "대기", "승인", "待ち", "承認"],
+  overdue: ["late", "overdue", "behind", "delay", "retard", "atras", "retras", "опозд", "просроч", "逾期", "延误", "延迟", "지연", "遅"],
+  next: ["next", "when", "upcoming", "prochain", "quand", "proxim", "cuando", "когда", "следующ", "下次", "下一", "何时", "다음", "언제", "次回", "次の", "いつ"],
+  done: ["finished", "done", "completed", "termin", "fini", "acab", "заверш", "законч", "完成", "완료", "完了"],
+  open: ["how many", "open", "ongoing", "in progress", "combien", "en cours", "cuant", "abiert", "en curso", "сколько", "открыт", "в работе", "多少", "几", "进行中", "몇", "진행", "いくつ", "何件", "進行中"],
+});
+/**
+ * Answers a client's question about their own work. No model reads the question: it is matched
+ * against fixed words and against the references and sites of the view, and the answer is made
+ * only of counts, days and rows the page already shows.
+ * @returns `{ code, sentence, orders }` where `code` is a topic, "reference" or "unknown"
+ */
+export function answerClientQuestion(view, question, locale = "fr") {
+  const q = plain(String(question ?? "").slice(0, 300)), say = (key, values = {}) => pick(COPY[key], locale).replace(/\{(\w)\}/g, (_, k) => values[k]);
+  if (!q.trim()) return null;
+  const words = new Set(q.split(/[^\p{L}\p{N}_./-]+/u).filter(Boolean));
+  const named = (view.workOrders || []).filter((o) => [o.reference, o.clientReference].some((r) => r && words.has(plain(r))));
+  if (named.length) return { code: "reference", sentence: "", orders: named.slice(0, 10) };
+  // A site named in the question narrows the answer to that site.
+  const sites = (view.sites || []).filter((s) => (s.name && q.includes(plain(s.name))) || (s.code && words.has(plain(s.code)))).map((s) => s.name);
+  const scoped = sites.length ? { ...view, workOrders: view.workOrders.filter((o) => sites.includes(o.site)) } : view;
+  const code = Object.keys(TOPICS).find((topic) => TOPICS[topic].some((w) => q.includes(plain(w))));
+  if (!code) return { code: "unknown", sentence: say("unknown"), orders: [] };
+  const brief = clientBrief(scoped), line = (c) => brief.lines.find((l) => l.code === c);
+  if (code === "next") {
+    const first = [...scoped.workOrders].filter((o) => o.plannedOn && o.plannedOn >= view.generatedOn && !OVER.includes(o.state)).sort((a, b) => a.plannedOn.localeCompare(b.plannedOn))[0];
+    return { code, sentence: first ? say("nextIs", { d: day(first.plannedOn, locale) }) : say("nextNone"), orders: first ? [first] : [] };
+  }
+  if (code === "open") return { code, sentence: brief.open.total ? say("open", { n: brief.open.total, c: brief.open.corrective, p: brief.open.preventive }) + pick(COPY.stop, locale) : say("none"), orders: scoped.workOrders.filter((o) => !OVER.includes(o.state)).slice(0, 10) };
+  const found = line(code);
+  return { code, sentence: found.count ? say(code, { n: found.count }) + pick(COPY.stop, locale) : `${clientBriefLabel(code, locale)}${pick([": ", " : ", "：", ": ", "：", ": ", ": "], locale)}${say("zero")}`, orders: found.orders.slice(0, 10) };
+}
 const WAITING = ["approval", "service"], OVER = ["finished", "billing", "closed", "cancelled"];
 const shift = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 /**
@@ -199,7 +294,7 @@ export function clientBriefSentence(brief, locale) {
 }
 
 /** A self-contained, script-free page: it can be shown in the app, served or archived as is. */
-export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "" } = {}) {
+export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null } = {}) {
   const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang);
   // A language the visitor picked on the page follows them to the files and back from the form.
   const keep = CLIENT_LOCALES.includes(chosen) ? `?lang=${chosen}` : "";
@@ -219,6 +314,16 @@ export function clientPortalHtml(view, locale = "fr", { downloads = false, reque
     .map((code) => `<span class="state"><i style="background:${CLIENT_STATE_COLORS[code]}"></i>${esc(clientStateLabel(code, locale))}</span>`)
     .join("");
   const brief = clientBrief(view);
+  const steps = (o) => ((o.timeline || []).length > 1 ? `<details class="steps"><summary>${esc(t("history"))}</summary><ol>${o.timeline.map((x) => `<li><time>${esc(day(x.on, locale))}</time> ${esc(clientStepLabel(x.step, locale))}</li>`).join("")}</ol></details>` : "");
+  const line = (o) => `<li>${subject(o)}<small>${esc(o.clientReference || o.reference)} · ${esc(o.site)}${o.plannedOn ? ` · ${esc(day(o.plannedOn, locale))}` : ""}</small>${state(o)}${steps(o)}</li>`;
+  const asked = ask
+    ? `<details class="ask"${answer ? " open" : ""}><summary>${esc(t("ask"))}</summary><form method="post" action="ask" accept-charset="utf-8">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("askHint"))}<input name="q" required maxlength="200"></label><button>${esc(t("askSend"))}</button></form>${
+        answer ? `<div class="answer" role="status">${answer.sentence ? `<p>${esc(answer.sentence)}</p>` : ""}${answer.orders.length ? `<ul>${answer.orders.map(line).join("")}</ul>` : ""}</div>` : ""
+      }</details>`
+    : "";
+  const requests = (view.requests || []).length
+    ? `<h2>${esc(t("requests"))}</h2><ul class="reqs">${view.requests.map((r) => `<li><strong>${esc(r.subject)}</strong><small>${esc(day(r.receivedOn, locale))}${r.reference ? ` · ${esc(r.reference)}` : ""}</small>${r.state ? `<span class="state"><i style="background:${CLIENT_STATE_COLORS[r.state] || "#fff"}"></i>${esc(clientStateLabel(r.state, locale))}</span>` : `<span class="state">${esc(t("reviewing"))}</span>`}</li>`).join("")}</ul>`
+    : "";
   const card = (l) => `<details class="brief brief-${l.code}"${l.count && ["waiting", "overdue"].includes(l.code) ? " open" : ""}><summary><b>${l.count}</b><span>${esc(clientBriefLabel(l.code, locale))}</span><small>${l.corrective} ${esc(t("corrective"))} · ${l.preventive} ${esc(t("preventive"))}</small></summary>${
     l.count
       ? `<ul>${l.orders.slice(0, 40).map((o) => `<li>${subject(o)}<small>${esc(o.clientReference || o.reference)} · ${esc(o.site)}${o.plannedOn ? ` · ${esc(day(o.plannedOn, locale))}` : ""}</small>${state(o)}</li>`).join("")}</ul>`
@@ -240,6 +345,8 @@ small{display:block;color:var(--mid);font-size:13px}.state{display:inline-flex;a
 .sent{background:var(--card);border:1px solid var(--fg);border-radius:10px;padding:12px 16px}.ask{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:0 0 16px}.ask summary{cursor:pointer;font-weight:600}
 .ask form{display:grid;gap:12px;margin-top:12px;max-width:560px}.ask label{display:grid;gap:4px;font-size:13px;color:var(--mid)}.ask input,.ask select,.ask textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;width:100%}.ask button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);justify-self:start;cursor:pointer}
 .langs{display:flex;flex-wrap:wrap;gap:8px 16px;margin:32px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px}.langs a{color:var(--mid);padding:8px 0}.langs strong{padding:8px 0}
+.steps{margin-top:6px;font-size:13px;color:var(--mid)}.steps summary{cursor:pointer}.steps ol{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px}.steps time{font-variant-numeric:tabular-nums;color:var(--fg)}
+.answer{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}.answer p{margin:0 0 8px;font-weight:600}.answer ul,.reqs{list-style:none;margin:0;padding:0;display:grid;gap:12px}.reqs{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:0 0 16px}.reqs li+li,.answer li+li{border-top:1px solid var(--line);padding-top:12px}
 .files{margin:16px 0 0}.files a{color:inherit;font-weight:600}.empty{color:var(--mid);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
 </style></head><body><main>
 <h1>${esc(view.client.name)}</h1>
@@ -251,11 +358,12 @@ ${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${
       ? `<details class="ask"><summary>${esc(t("report"))}</summary><form method="post" action="request" accept-charset="utf-8">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("subject"))}<input name="subject" required minlength="3" maxlength="200"></label><label>${esc(t("site"))}<select name="site">${view.sites.map((s) => `<option>${esc(s.name)}</option>`).join("")}</select></label><label>${esc(t("details"))}<textarea name="details" maxlength="2000" rows="4"></textarea></label><button>${esc(t("send"))}</button></form></details>`
       : ""
   }
-<div class="legend">${legend}</div>${downloads ? `<p class="files">${esc(t("exportFor"))} <a href="planning.csv${keep}">${esc(t("fileplanning"))}</a> · <a href="interventions.csv${keep}">${esc(t("fileorders"))}</a> · <a href="suivi.xlsx${keep}">${esc(t("fileworkbook"))}</a></p>` : ""}
+${asked}${requests}
+<div class="legend">${legend}</div>${downloads ? `<p class="files">${esc(t("exportFor"))} <a href="planning.csv${keep}">${esc(t("fileplanning"))}</a> · <a href="interventions.csv${keep}">${esc(t("fileorders"))}</a> · <a href="suivi.xlsx${keep}">${esc(t("fileworkbook"))}</a> · <a href="planning.ics${keep}">${esc(t("filecalendar"))}</a></p>` : ""}
 <h2>${esc(t("planning"))}</h2>
 ${table(view.planning, [[t("plannedOn"), (o) => esc(day(o.plannedOn, locale))], [t("site"), place], [t("subject"), subject], [t("status"), state]], t("noPlanning"))}
 <h2>${esc(t("orders"))}</h2>
-${table(view.workOrders, [[t("reference"), (o) => `${esc(o.clientReference || o.reference)}<small>${kind(o)}</small>`], [t("site"), place], [t("subject"), subject], [t("requestedPlanned"), (o) => `${esc(day(o.requestedOn, locale))}<small>${esc(day(o.plannedOn, locale))}</small>`], [t("status"), state]], t("noOrders"))}
+${table(view.workOrders, [[t("reference"), (o) => `${esc(o.clientReference || o.reference)}<small>${kind(o)}</small>`], [t("site"), place], [t("subject"), subject], [t("requestedPlanned"), (o) => `${esc(day(o.requestedOn, locale))}<small>${esc(day(o.plannedOn, locale))}</small>`], [t("status"), (o) => state(o) + steps(o)]], t("noOrders"))}
 ${languages ? `<nav class="langs" aria-label="${esc(t("language"))}">${CLIENT_LOCALES.map((code) => (code === lang ? `<strong lang="${code}">${CLIENT_LOCALE_NAMES[code]}</strong>` : `<a href="?lang=${code}" lang="${code}" hreflang="${code}">${CLIENT_LOCALE_NAMES[code]}</a>`)).join("")}</nav>` : ""}
 </main></body></html>`;
 }
