@@ -3,6 +3,7 @@ import { owned } from "./gmaoIntegrity.js";
 import * as intake from "./companyIntake.js";
 import * as automation from "./gmaoAutomation.js";
 import * as noticed from "./gmaoNotices.js";
+import * as actions from "./gmaoActions.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -52,6 +53,11 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
     for (const k of intake.autonomy(companyId).filter((x) => x.offered))
       sections.decide.push({ code: "autonomy_offered", count: k.streak, params: { type: k.kind }, refs: [], autonomy: { kind: k.kind } });
   }
+  // What a standing instruction did because the owner let that kind go without asking.
+  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
+    subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy });
+  const carried = actions.carriedOut(companyId, { clientId, since });
+  for (const kind of actions.ACTION_KINDS) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), { kind }, actionRef));
   sections.done.push(...line("closed", orders("status='completed' AND completed_at>=?", since)));
   const outbox = (where, ...args) =>
     db.prepare(`SELECT o.id, o.subject, o.work_order_id FROM gmao_outbox o JOIN gmao_work_orders w ON w.id=o.work_order_id WHERE o.company_id=?${scope.replace("site_id", "w.site_id")} AND ${where} LIMIT 200`).all(companyId, ...(siteIds || []), ...args);
@@ -65,6 +71,12 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
         refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })), group: { key: g.key, expected: g.count, sources: g.sources } };
       (g.held ? sections.unplaced : sections.decide).push(entry);
     }
+  // What standing instructions prepared: each proposal carries its evidence and waits for one decision.
+  const proposed = actions.waiting(companyId, { clientId });
+  for (const kind of actions.ACTION_KINDS) sections.decide.push(...line("actions_proposed", proposed.filter((a) => a.kind === kind), { kind }, actionRef));
+  if (!clientId)
+    for (const k of actions.autonomy(companyId).filter((x) => x.offered))
+      sections.decide.push({ code: "action_autonomy_offered", count: k.streak, params: { kind: k.kind }, refs: [], actionAutonomy: { kind: k.kind } });
   // What clients submitted through a link allowed to: nothing happens until the owner decides.
   const asked = db.prepare("SELECT id, client_id, data FROM gmao_client_requests WHERE company_id=? AND status='received' AND (? IS NULL OR client_id=?) ORDER BY created_at LIMIT 200").all(companyId, clientId, clientId);
   sections.decide.push(...line("client_requests", asked, {}, (r) => ({ type: "client_request", id: r.id, clientId: r.client_id, label: String(JSON.parse(r.data).subject).slice(0, 200), details: String(JSON.parse(r.data).details || "").slice(0, 600), untrusted: true })));

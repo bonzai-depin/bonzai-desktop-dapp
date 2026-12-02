@@ -22,6 +22,11 @@ export function normalizePolicy(input = {}) {
     if (!Number.isInteger(n) || n < spec.min || n > spec.max) throw new Error(`Give a whole number of ${spec.unit} between ${spec.min} and ${spec.max}.`);
     params[spec.unit] = n;
   }
+  // An instruction only watches until the owner tells it to act; acting starts when it is told to.
+  if (input.params?.act === true) {
+    params.act = true;
+    if (Number(input.params.actAt) > 0) params.actAt = Number(input.params.actAt);
+  }
   return { rule: input.rule, params };
 }
 
@@ -83,3 +88,35 @@ export function policyFindings(policies, orders, clientOfSite, now) {
     .map((p) => ({ policy: p, orders: orders.filter((o) => (!p.clientId || clientOfSite.get(o.siteId) === p.clientId) && breaks(p, o, now)) }))
     .filter((f) => f.orders.length);
 }
+
+/** What an acting instruction prepares, by rule. */
+export const POLICY_ACTIONS = Object.freeze({ acknowledge_within: "acknowledge", schedule_within: "slot", preventive_within_month: "visit" });
+/**
+ * The action one instruction calls for on one work order at `now`, or null. An instruction acts
+ * only when the owner told it to (`params.act`), and only on work that came in since then: turning
+ * it on never reaches back into a register taken over from the past.
+ */
+export function actionFor(policy, order, now) {
+  if (policy.enabled === false || policy.params?.act !== true || !open(order)) return null;
+  const since = Number(policy.params.actAt) || 0, received = Number(order.receivedAt || order.reportedAt) || 0;
+  switch (policy.rule) {
+    case "acknowledge_within":
+      // A follow-up the team opened itself has no requester to acknowledge.
+      if (order.type === "preventive" || order.status !== "reported" || order.internal || !received || received < since) return null;
+      return { kind: "acknowledge", deadline: received + policy.params.hours * HOUR };
+    case "schedule_within":
+      if (order.type === "preventive" || order.scheduledAt || !received || received < since) return null;
+      return { kind: "slot", deadline: received + policy.params.days * DAY };
+    case "preventive_within_month": {
+      if (order.type !== "preventive" || !order.preventiveDueAt || order.scheduledAt) return null;
+      const due = month(order.preventiveDueAt);
+      // Proposed from the month before it is due, and for as long as it stays unplanned.
+      if (due < month(since) || due > month(now) + 1) return null;
+      return { kind: "visit", notBefore: Date.UTC(Math.floor(due / 12), due % 12, 1), deadline: Date.UTC(Math.floor(due / 12), (due % 12) + 1, 1) - 1 };
+    }
+    default:
+      return null;
+  }
+}
+/** Whether a moment falls in the calendar month a preventive visit is due, as the rule counts months. */
+export const inDueMonth = (order, ms) => month(ms) === month(order.preventiveDueAt);

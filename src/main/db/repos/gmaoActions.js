@@ -1,0 +1,285 @@
+import { randomUUID } from "node:crypto";
+import { get } from "../connection.js";
+import { owned } from "./gmaoIntegrity.js";
+import * as gmao from "./gmao.js";
+import * as audit from "./audit.js";
+import * as automation from "./gmaoAutomation.js";
+import { actionFor, inDueMonth } from "../../../shared/maintenancePolicies.js";
+import { proposeSlot } from "../../../shared/maintenanceSlots.js";
+import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
+
+/**
+ * What a standing instruction prepares once the owner told it to act: an acknowledgement for a
+ * request, a slot for it, a date for a preventive visit. Each is a proposal with its evidence and
+ * one decision. A kind the owner approved unchanged often enough can be allowed to go without
+ * asking, for every client or for one; text that states something the records do not carry never
+ * goes that way.
+ */
+export const ACTION_KINDS = Object.freeze(["acknowledge", "slot", "visit"]);
+export const ACTION_STREAK = 10;
+// Kinds that only move the team's own calendar can be taken back; a notice prepared for a client cannot.
+const REVERSIBLE = new Set(["slot", "visit"]);
+const db = () => get().db;
+const team = (id) => { if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(id)) throw new Error("Team not found."); };
+const who = (value) => { const name = String(value || "").trim().slice(0, 120); if (!name) throw new Error("Name who approves this."); return name; };
+const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
+const view = (r) => {
+  const p = parse(r.payload, {});
+  return {
+    id: r.id, kind: r.kind, workOrderId: r.work_order_id, clientId: r.client_id, policyId: r.policy_id, status: r.status,
+    label: p.label, subject: p.subject || null, recipient: p.recipient || null, locale: p.locale || null,
+    scheduledAt: p.scheduledAt || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, policy: p.policy || null,
+    draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
+    decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null), reversible: REVERSIBLE.has(r.kind), createdAt: r.created_at,
+  };
+};
+const row = (companyId, id) => {
+  const r = db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND id=?").get(companyId, id);
+  if (!r) throw new Error("Proposed action not found.");
+  return r;
+};
+
+/** Everything a draft about this work order may state, read from its own records. */
+function factsFor(companyId, order, extra = {}) {
+  const site = db().prepare("SELECT name, client_id FROM gmao_sites WHERE id=?").get(order.site_id);
+  const client = site?.client_id ? db().prepare("SELECT name FROM gmao_clients WHERE id=?").get(site.client_id) : null;
+  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId);
+  const asset = order.asset_id ? db().prepare("SELECT asset_code, equipment_type, brand, model_reference FROM gmao_assets WHERE id=?").get(order.asset_id) : null;
+  const names = (sql) => db().prepare(sql).all(companyId).map((r) => r.name).filter(Boolean);
+  return groundingFacts({
+    dates: [order.received_at || order.reported_at, order.scheduled_at, order.preventive_due_at, ...(extra.dates || [])],
+    texts: [order.work_order_number, order.client_oi_number, order.title, order.location_detail, order.requester_name, order.assignee_human, site?.name, client?.name, company?.name, asset?.asset_code, asset?.equipment_type, asset?.brand, asset?.model_reference],
+    amounts: extra.amounts || [],
+    // Every other client, site, machine and person the team knows: naming one of them here is a fabrication.
+    vocabulary: [
+      ...names("SELECT name FROM gmao_clients WHERE company_id=?"), ...names("SELECT name FROM gmao_sites WHERE company_id=?"), ...names("SELECT asset_code AS name FROM gmao_assets WHERE company_id=? LIMIT 5000"),
+      ...names("SELECT DISTINCT assignee_human AS name FROM gmao_work_orders WHERE company_id=? AND assignee_human IS NOT NULL"),
+      ...names("SELECT DISTINCT requester_name AS name FROM gmao_work_orders WHERE company_id=? AND requester_name IS NOT NULL"),
+    ],
+  });
+}
+const pad = (n) => String(n).padStart(2, "0");
+/** The acknowledgement as fixed wording over the record: what is offered when no model drafted one. */
+function acknowledgement(companyId, order, locale) {
+  const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
+  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const d = new Date(order.received_at || order.reported_at), reference = order.client_oi_number || order.work_order_number;
+  const date = fr ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return fr
+    ? { subject: `Prise en compte de votre demande ${reference}`, text: `Bonjour,\n\nNous confirmons la réception de votre demande ${reference} (${order.title}) pour le site ${site}, reçue le ${date}. Nous revenons vers vous pour vous communiquer la date d’intervention.\n\nCordialement,\n${company}` }
+    : { subject: `Your request ${reference} has been received`, text: `Hello,\n\nWe confirm that your request ${reference} (${order.title}) for the site ${site}, received on ${date}, has been taken in hand. We will come back to you with the date of the visit.\n\nRegards,\n${company}` };
+}
+/**
+ * Whether a freshly prepared action may be carried out without asking: the owner let this kind go
+ * for this client, the proposal is newer than that permission, and every fact in its text stands.
+ */
+export const goesWithoutAsking = (action, standing) => !!standing && action.grounded === true && !(action.createdAt < standing.enabledAt);
+const autonomyRow = (companyId, kind, clientId) =>
+  db().prepare("SELECT * FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id IN ('', ?) ORDER BY client_id DESC LIMIT 1").get(companyId, kind, clientId || "");
+
+/** Carries an approved action out through the same functions a person's click uses. */
+function perform(companyId, action, by) {
+  const p = parse(action.payload, {});
+  if (action.kind === "acknowledge") {
+    gmao.transitionWorkOrder(companyId, action.work_order_id, "triaged", { actorRole: "Owner", actorName: by, note: "Consigne permanente : demande prise en compte", notifyCustomer: false });
+    // The notice waits in the outbox; it leaves by itself only where the contract lets status messages go.
+    const notice = gmao.saveNotification(companyId, { workOrderId: action.work_order_id, notificationType: `triaged-${action.id}`, subject: p.subject, message: action.draft, metadata: { actionId: action.id, drafter: action.drafter, grounded: !!action.grounded } });
+    return { notificationId: notice.id, recipient: notice.recipient || null };
+  }
+  gmao.updateWorkOrder(companyId, action.work_order_id, { scheduledAt: p.scheduledAt, actorName: by, note: "Consigne permanente : créneau proposé retenu" });
+  return { scheduledAt: p.scheduledAt };
+}
+const settle = (companyId, action, fields) => {
+  const now = Date.now();
+  db().prepare("UPDATE gmao_actions SET status=?, decision=?, decided_by=?, decided_at=?, result=?, updated_at=? WHERE company_id=? AND id=?")
+    .run(fields.status, fields.decision, fields.by || null, now, JSON.stringify(fields.result ?? null), now, companyId, action.id);
+  audit.append(companyId, { kind: "gmao", action: "gmao.action", status: fields.decision, note: action.kind, actionId: action.id, workOrderId: action.work_order_id, approvedBy: fields.by || null, grounded: !!action.grounded, result: fields.result ?? null });
+};
+
+/**
+ * Reads the acting instructions against the open work and keeps the proposals in step: new ones
+ * are prepared, those whose reason is gone are withdrawn, and a kind the owner let go is carried
+ * out at once. Deterministic; safe to run as often as the brief is opened.
+ */
+export function propose(companyId, { now = Date.now(), locale = null } = {}) {
+  team(companyId);
+  const acting = automation.policies(companyId).filter((p) => p.enabled && p.params.act === true);
+  const known = new Map(db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND kind IN ('acknowledge','slot','visit')").all(companyId).map((r) => [r.request_key, r]));
+  const out = { proposed: 0, applied: 0, withdrawn: 0 };
+  if (!acting.length && ![...known.values()].some((r) => r.status === "proposed")) return out;
+  const clientOfSite = new Map(db().prepare("SELECT id, client_id FROM gmao_sites WHERE company_id=?").all(companyId).map((s) => [s.id, s.client_id]));
+  const orders = db().prepare("SELECT * FROM gmao_work_orders WHERE company_id=? AND status NOT IN ('completed','cancelled')").all(companyId);
+  const wanted = new Map();
+  for (const policy of acting)
+    for (const o of orders) {
+      const clientId = clientOfSite.get(o.site_id) || null;
+      if (policy.clientId && policy.clientId !== clientId) continue;
+      const a = actionFor(policy, { type: o.type, status: o.status, receivedAt: o.received_at, reportedAt: o.reported_at, scheduledAt: o.scheduled_at, preventiveDueAt: o.preventive_due_at, internal: String(o.request_key || "").startsWith("followup:") }, now);
+      if (!a) continue;
+      const key = `${a.kind}:${o.id}`, prior = wanted.get(key);
+      // Two instructions on one work order: the client's own wins, then the tighter deadline.
+      if (!prior || (policy.clientId && !prior.policy.clientId) || (!!policy.clientId === !!prior.policy.clientId && a.deadline < prior.deadline)) wanted.set(key, { ...a, order: o, policy, clientId });
+    }
+  const tx = db().transaction(() => {
+    for (const r of known.values())
+      if (r.status === "proposed" && !wanted.has(r.request_key)) {
+        db().prepare("UPDATE gmao_actions SET status='withdrawn', updated_at=? WHERE id=?").run(now, r.id);
+        out.withdrawn++;
+      }
+    // What is planned already, and what this run proposes, so two proposals do not pile on one day.
+    const visits = orders.filter((o) => o.scheduled_at).map((o) => ({ at: o.scheduled_at, siteId: o.site_id }));
+    for (const r of known.values()) if (r.status === "proposed" && wanted.has(r.request_key) && parse(r.payload, {}).scheduledAt > now) visits.push({ at: parse(r.payload, {}).scheduledAt, siteId: wanted.get(r.request_key).order.site_id });
+    const language = locale ? (String(locale).startsWith("fr") ? "fr" : "en") : parse(db().prepare("SELECT payload FROM gmao_actions WHERE company_id=? AND kind='acknowledge' ORDER BY created_at DESC LIMIT 1").get(companyId)?.payload, {}).locale || "fr";
+    for (const [key, w] of wanted) {
+      const old = known.get(key), o = w.order;
+      // Decided once, by the owner or under a standing approval: it is not proposed again.
+      if (old && !["proposed", "withdrawn"].includes(old.status)) continue;
+      const before = old ? parse(old.payload, {}) : null;
+      if (old?.status === "proposed" && (w.kind === "acknowledge" || before.scheduledAt > now)) continue;
+      const payload = { label: `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160), deadline: w.deadline, late: now > w.deadline, policy: { rule: w.policy.rule, ...w.policy.params, scoped: !!w.policy.clientId } };
+      let draft = null, check = { grounded: true, issues: [] };
+      if (w.kind === "acknowledge") {
+        const text = acknowledgement(companyId, o, language);
+        Object.assign(payload, { subject: text.subject, locale: language, recipient: db().prepare("SELECT email FROM gmao_clients WHERE id=?").get(w.clientId)?.email || null });
+        draft = text.text;
+        check = checkGrounding(`${text.subject}\n${draft}`, factsFor(companyId, o));
+      } else {
+        const slot = proposeSlot({ now, notBefore: w.notBefore || 0, deadline: w.deadline, visits, siteId: o.site_id, prefer: w.kind === "visit" ? "even" : "earliest", fits: w.kind === "visit" ? (ms) => inDueMonth({ preventiveDueAt: o.preventive_due_at }, ms) : undefined });
+        if (!slot) continue;
+        Object.assign(payload, { scheduledAt: slot.at, late: slot.late, load: slot.load, sameSite: slot.sameSite });
+        visits.push({ at: slot.at, siteId: o.site_id });
+      }
+      const id = old?.id || randomUUID();
+      db().prepare(`INSERT INTO gmao_actions(id,company_id,kind,request_key,work_order_id,client_id,policy_id,payload,draft,drafter,grounded,issues,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?)
+        ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, draft=excluded.draft, drafter=excluded.drafter, grounded=excluded.grounded, issues=excluded.issues, policy_id=excluded.policy_id, status='proposed', updated_at=excluded.updated_at`)
+        .run(id, companyId, w.kind, key, o.id, w.clientId, w.policy.id, JSON.stringify(payload), draft, draft ? "template" : null, check.grounded ? 1 : 0, JSON.stringify(check.issues), now, now);
+      out.proposed++;
+      // Let go without asking only when the owner said so for this kind and client, since then, and only if every fact stands.
+      const standing = autonomyRow(companyId, w.kind, w.clientId);
+      if (!goesWithoutAsking({ grounded: check.grounded, createdAt: old?.created_at ?? now }, standing && { enabledAt: standing.enabled_at })) continue;
+      const action = row(companyId, id);
+      try {
+        const result = perform(companyId, action, standing.enabled_by);
+        settle(companyId, action, { status: "done", decision: "auto", by: standing.enabled_by, result });
+        out.applied++;
+        out.proposed--;
+      } catch (e) {
+        // What a rule of the work order refuses stays a proposal, with the reason, for a person.
+        db().prepare("UPDATE gmao_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...payload, refused: String(e?.message || e).slice(0, 300) }), id);
+      }
+    }
+  });
+  tx();
+  return out;
+}
+
+/** The proposals waiting for the owner, and what went without asking since `since`. */
+export function waiting(companyId, { clientId = null } = {}) {
+  return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='proposed' AND (? IS NULL OR client_id=?) ORDER BY json_extract(payload,'$.deadline'), created_at LIMIT 500").all(companyId, clientId, clientId)
+    .map((r) => ({ ...view(r), refused: parse(r.payload, {}).refused || null }));
+}
+export function carriedOut(companyId, { clientId = null, since = 0 } = {}) {
+  return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='done' AND decision='auto' AND decided_at>=? AND (? IS NULL OR client_id=?) ORDER BY decided_at DESC LIMIT 200").all(companyId, since, clientId, clientId).map(view);
+}
+
+/**
+ * Replaces the text of a proposed notice, by the owner or by a model, and checks it again against
+ * the records. A text that fails stays a proposal the owner must read; it is never marked ready.
+ */
+export function setDraft(companyId, input = {}) {
+  const r = row(companyId, input.id);
+  if (r.status !== "proposed" || r.draft == null) throw new Error("This proposal carries no text to rewrite.");
+  if (!["owner", "model"].includes(input.drafter)) throw new Error("Say who wrote this text.");
+  const text = String(input.text || "").trim().slice(0, 4000);
+  if (!text) throw new Error("The message is empty.");
+  const order = owned("gmao_work_orders", companyId, r.work_order_id), p = parse(r.payload, {});
+  const check = checkGrounding(`${p.subject}\n${text}`, factsFor(companyId, order));
+  db().prepare("UPDATE gmao_actions SET draft=?, drafter=?, grounded=?, issues=?, updated_at=? WHERE id=?").run(text, input.drafter, check.grounded ? 1 : 0, JSON.stringify(check.issues), Date.now(), r.id);
+  return view(row(companyId, r.id));
+}
+
+/** The owner's decision on one proposal: approve it as it stands, approve it changed, or dismiss it. */
+export function decide(companyId, input = {}) {
+  const r = row(companyId, input.id);
+  if (r.status !== "proposed") throw new Error("This proposal was already decided.");
+  if (input.confirmed !== true) throw new Error("Confirm the decision.");
+  if (input.decision === "dismiss") {
+    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy });
+    return view(row(companyId, r.id));
+  }
+  if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");
+  return db().transaction(() => {
+    let action = r, edited = r.drafter === "owner", typed = false;
+    if (r.draft != null && input.draft != null && String(input.draft).trim() !== r.draft) {
+      setDraft(companyId, { id: r.id, text: input.draft, drafter: "owner" });
+      action = row(companyId, r.id);
+      edited = typed = true;
+    }
+    if (r.draft == null && input.scheduledAt != null && input.scheduledAt !== parse(r.payload, {}).scheduledAt) {
+      if (!Number.isFinite(input.scheduledAt) || input.scheduledAt <= Date.now()) throw new Error("Choose a slot in the future.");
+      db().prepare("UPDATE gmao_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), scheduledAt: input.scheduledAt, late: !!parse(r.payload, {}).deadline && input.scheduledAt > parse(r.payload, {}).deadline }), r.id);
+      action = row(companyId, r.id);
+      edited = true;
+    }
+    // A text that states what the records do not carry goes out only after a person said they read
+    // it, or typed it themselves just now. Either way it stays marked, and never leaves by itself.
+    if (!action.grounded && input.read !== true && !typed) throw new Error("Read this message before approving it: it states something the records do not carry.");
+    const result = perform(companyId, action, String(input.decidedBy || "").trim().slice(0, 120) || undefined);
+    settle(companyId, action, { status: "done", decision: edited ? "owner_edited" : !action.grounded ? "owner_read" : "owner_unchanged", by: input.decidedBy, result: { ...result, grounded: !!action.grounded } });
+    return view(row(companyId, r.id));
+  })();
+}
+
+/**
+ * Takes back a slot the team's calendar received from a proposal, as long as nobody moved it since.
+ * Undoing one that went without asking also stops that kind from going without asking: the trust
+ * it rested on was wrong.
+ */
+export function undo(companyId, input = {}) {
+  const r = row(companyId, input.id);
+  if (input.confirmed !== true) throw new Error("Confirm the undo.");
+  if (r.status !== "done" || !REVERSIBLE.has(r.kind)) throw new Error("This action cannot be undone here: correct it where it lives.");
+  const order = owned("gmao_work_orders", companyId, r.work_order_id), at = parse(r.result, {})?.scheduledAt;
+  if (["completed", "cancelled"].includes(order.status) || order.scheduled_at !== at) throw new Error("This slot was changed since: correct it in the planning.");
+  return db().transaction(() => {
+    gmao.updateWorkOrder(companyId, r.work_order_id, { scheduledAt: null, note: "Créneau proposé annulé" });
+    if (r.decision === "auto") {
+      db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id IN ('', ?)").run(companyId, r.kind, r.client_id || "");
+      audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: r.kind, reason: "undo" });
+    }
+    settle(companyId, r, { status: "undone", decision: "undone", by: input.decidedBy, result: parse(r.result, null) });
+    return view(row(companyId, r.id));
+  })();
+}
+
+/** The owner's most recent decisions on a kind, newest first, until one was not "approved unchanged". */
+function streak(companyId, kind, clientId) {
+  const decisions = db().prepare("SELECT decision FROM gmao_actions WHERE company_id=? AND kind=? AND (?='' OR client_id=?) AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind, clientId, clientId);
+  const stop = decisions.findIndex((d) => d.decision !== "owner_unchanged");
+  return stop === -1 ? decisions.length : stop;
+}
+export function autonomy(companyId) {
+  team(companyId);
+  const rows = db().prepare("SELECT a.*, c.name AS client_name FROM gmao_action_autonomy a LEFT JOIN gmao_clients c ON c.id=a.client_id WHERE a.company_id=?").all(companyId);
+  return ACTION_KINDS.map((kind) => {
+    const scopes = rows.filter((r) => r.kind === kind).map((r) => ({ clientId: r.client_id || null, clientName: r.client_name || null, enabledAt: r.enabled_at, enabledBy: r.enabled_by }));
+    const run = streak(companyId, kind, "");
+    return { kind, streak: run, needed: ACTION_STREAK, scopes, offered: !scopes.some((s) => !s.clientId) && run >= ACTION_STREAK };
+  });
+}
+export function setAutonomy(companyId, input = {}) {
+  team(companyId);
+  if (!ACTION_KINDS.includes(input.kind)) throw new Error("This kind of action always waits for your decision.");
+  const clientId = input.clientId ? owned("gmao_clients", companyId, input.clientId).id : "";
+  if (!input.enabled) {
+    db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id=?").run(companyId, input.kind, clientId);
+    audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "disabled", note: input.kind, clientId: clientId || null });
+    return autonomy(companyId);
+  }
+  if (input.confirmed !== true) throw new Error("Name who lets this kind of action go without asking and confirm it.");
+  const by = who(input.approvedBy);
+  if (streak(companyId, input.kind, clientId) < ACTION_STREAK) throw new Error("An action can go without asking after 10 approvals in a row without a change.");
+  db().prepare("INSERT INTO gmao_action_autonomy(company_id,kind,client_id,enabled_at,enabled_by) VALUES(?,?,?,?,?) ON CONFLICT(company_id,kind,client_id) DO UPDATE SET enabled_at=excluded.enabled_at, enabled_by=excluded.enabled_by").run(companyId, input.kind, clientId, Date.now(), by);
+  audit.append(companyId, { kind: "gmao", action: "gmao.actionAutonomy", status: "enabled", note: input.kind, clientId: clientId || null, approvedBy: by });
+  return autonomy(companyId);
+}

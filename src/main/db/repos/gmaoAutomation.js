@@ -21,7 +21,9 @@ export function savePolicy(companyId, input = {}) {
   const { rule, params } = normalizePolicy(input), now = Date.now(), approvedBy = who(input.approvedBy);
   if (input.confirmed !== true) throw new Error("Read the rule back and confirm it.");
   if (input.clientId) owned("gmao_clients", companyId, input.clientId);
-  const id = input.id ? owned("gmao_policies", companyId, input.id).id : randomUUID();
+  const previous = input.id ? owned("gmao_policies", companyId, input.id) : null, id = previous?.id || randomUUID();
+  // Acting starts the moment the owner turns it on, and keeps that start while it stays on.
+  if (params.act) params.actAt = (previous && JSON.parse(previous.params).act && JSON.parse(previous.params).actAt) || now;
   db().prepare("INSERT INTO gmao_policies(id,company_id,client_id,rule,params,enabled,approved_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET client_id=excluded.client_id,rule=excluded.rule,params=excluded.params,enabled=excluded.enabled,approved_by=excluded.approved_by,updated_at=excluded.updated_at")
     .run(id, companyId, input.clientId || null, rule, JSON.stringify(params), input.enabled === false ? 0 : 1, approvedBy, now, now);
   audit.append(companyId, { kind: "gmao", action: "gmao.policy", status: "saved", note: rule, policyId: id, params, clientId: input.clientId || null, approvedBy });

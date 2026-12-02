@@ -1,6 +1,7 @@
 import * as gmaoNotices from "../db/repos/gmaoNotices.js";
 import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
 import * as gmaoBrief from "../db/repos/gmaoBrief.js";
+import * as gmaoActions from "../db/repos/gmaoActions.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
@@ -555,7 +556,27 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:saveReportDraft", (_e, companyId, input) => { try { return gmaoNotices.saveReportDraft(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:prepareFollowup", (_e, companyId, input) => { try { return gmaoNotices.prepareFollowup(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:briefSeen", (_e, companyId) => gmaoBrief.markSeen(companyId));
-  ipcMain.handle("db:gmao:brief", (_e, companyId, options) => gmaoBrief.brief(companyId, { clientId: options?.clientId || null }));
+  // Opening the brief brings the proposals of acting instructions up to date first. What the owner
+  // let go without asking is carried out here, and its notice leaves where the contract allows it.
+  const standingActions = (companyId, locale) => {
+    try {
+      const r = gmaoActions.propose(companyId, { locale });
+      if (r.applied) delivery.sendStatusMails(companyId).then(() => broadcast("db:gmao:changed", { companyId })).catch(() => {});
+      return r;
+    } catch (err) { console.warn("[GMAO] standing actions:", err?.message); return null; }
+  };
+  ipcMain.handle("db:gmao:brief", (_e, companyId, options) => { standingActions(companyId, options?.locale); return gmaoBrief.brief(companyId, { clientId: options?.clientId || null }); });
+  const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"];
+  ipcMain.handle("db:gmao:actions", (_e, companyId, method, input) => {
+    if (!ACTIONS.includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoActions[method](companyId, input || {}); }
+    finally {
+      if (method !== "autonomy") {
+        broadcast("db:gmao:changed", { companyId });
+        delivery.sendStatusMails(companyId).then((r) => { if (r.sent || r.held) broadcast("db:gmao:changed", { companyId }); }).catch(() => {});
+      }
+    }
+  });
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
   // Remote client access: a loopback listener that only runs while a link is usable.
   const clientPortal = createClientPortal({ onAccess: (link) => { broadcast("db:audit:changed", { companyId: link.companyId }); } });

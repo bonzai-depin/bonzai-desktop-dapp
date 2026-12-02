@@ -1,0 +1,202 @@
+import assert from "node:assert/strict";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as gmao from "../../../src/main/db/repos/gmao.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
+import * as actions from "../../../src/main/db/repos/gmaoActions.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
+import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
+import { actionFor } from "../../../src/shared/maintenancePolicies.js";
+import { proposeSlot } from "../../../src/shared/maintenanceSlots.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const id = "actions";
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "paused", roles: { CEO: { companion: "a" } } });
+const HOUR = 3600000, DAY = 24 * HOUR;
+// A preventive visit due in the middle of next month, as the programme generates them: no slot yet.
+const today = new Date(), due = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 15);
+const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
+const zeta = ops.saveClient(id, { name: "ZETA", email: "contact@zeta.example" });
+const contract = ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", vatRate: 20 });
+const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id, serviceContractId: contract.id });
+const south = gmao.saveSite(id, { name: "SITE SUD", trigram: "SUD", clientId: zeta.id });
+const order = (site, title, at, extra = {}) => {
+  const w = gmao.createWorkOrder(id, { siteId: site.id, title, ...extra });
+  db.prepare("UPDATE gmao_work_orders SET reported_at=?, received_at=? WHERE id=?").run(at, at, w.id);
+  return w;
+};
+const pending = (kind) => actions.waiting(id).filter((a) => !kind || a.kind === kind);
+
+// ── An instruction acts exactly as it reads, and never before it is told to ───
+const t0 = Date.now();
+const old = order(north, "Demande ancienne", t0 - 3 * HOUR);
+const [watching] = automation.savePolicy(id, { rule: "acknowledge_within", params: { hours: 4 }, approvedBy: "Owner", confirmed: true });
+// A watching instruction reports; it prepares nothing.
+assert.deepEqual(actions.propose(id, { now: t0 + 1 }), { proposed: 0, applied: 0, withdrawn: 0 });
+assert.equal(actionFor(watching, { type: "corrective", status: "reported", receivedAt: t0 }, t0), null);
+const [acting] = automation.savePolicy(id, { id: watching.id, rule: "acknowledge_within", params: { hours: 4, act: true }, approvedBy: "Owner", confirmed: true });
+assert.ok(acting.params.act && acting.params.actAt >= t0);
+const since = acting.params.actAt;
+// Told to act, it reaches work received from then on: not the register taken over before.
+const leak = order(north, "Fuite groupe froid", since + 10, { clientOiNumber: "OI-2026-014" });
+const noise = order(south, "Bruit ventilation", since + 10);
+const planned = order(north, "Visite annuelle", since + 10, { type: "preventive", preventiveDueAt: due });
+let now = since + HOUR;
+assert.deepEqual(actions.propose(id, { now, locale: "fr" }), { proposed: 2, applied: 0, withdrawn: 0 });
+assert.deepEqual(pending().map((a) => [a.kind, a.workOrderId]).sort(), [["acknowledge", leak.id], ["acknowledge", noise.id]].sort());
+assert.ok(!pending().some((a) => [old.id, planned.id].includes(a.workOrderId)));
+const ack = pending().find((a) => a.workOrderId === leak.id);
+// Four hours means four hours from reception; the evidence says so.
+assert.deepEqual([ack.deadline, ack.late, ack.policy.hours, ack.recipient], [since + 10 + 4 * HOUR, false, 4, "contact@acme.example"]);
+// The text offered restates the record and nothing else, so it is ready.
+assert.ok(ack.grounded && ack.drafter === "template" && ack.draft.includes("OI-2026-014") && ack.draft.includes("SITE NORD") && ack.draft.includes("Atelier Froid"), ack.draft);
+// Preparing a proposal changed nothing and told nobody.
+assert.equal(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(leak.id).status, "reported");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0);
+// Running again prepares nothing twice.
+assert.deepEqual(actions.propose(id, { now: now + 1 }), { proposed: 0, applied: 0, withdrawn: 0 });
+// The brief asks for one decision per proposal, with its evidence.
+const line = brief(id, { now }).sections.decide.find((l) => l.code === "actions_proposed" && l.params.kind === "acknowledge");
+assert.deepEqual([line.count, line.refs.find((r) => r.id === ack.id).draft], [2, ack.draft]);
+// Under one client's filter, only that client's proposals show.
+assert.equal(brief(id, { now, clientId: zeta.id }).sections.decide.find((l) => l.code === "actions_proposed").count, 1);
+
+// ── A drafted text is offered as ready only when every fact in it is on record ─
+const invented = actions.setDraft(id, { id: ack.id, drafter: "model", text: "Bonjour,\nVotre demande OI-2026-014 est prise en compte. Notre technicien Paul passera le 03/01/2031 sur le site SITE SUD.\nAtelier Froid" });
+assert.equal(invented.grounded, false);
+assert.deepEqual(invented.issues.map((i) => i.kind).sort(), ["date", "name", "name", "name"]);
+assert.throws(() => actions.decide(id, { id: ack.id, decision: "approve", confirmed: true }), /Read this message/);
+assert.throws(() => actions.decide(id, { id: ack.id, decision: "approve" }), /Confirm/);
+// A model that only rewords the record is ready.
+const reworded = actions.setDraft(id, { id: ack.id, drafter: "model", text: "Bonjour,\nNous avons bien reçu votre demande OI-2026-014 concernant le site SITE NORD. Nous vous communiquerons la date de passage.\nAtelier Froid" });
+assert.deepEqual([reworded.grounded, reworded.issues], [true, []]);
+actions.setDraft(id, { id: ack.id, drafter: "model", text: invented.draft });
+// The owner may still send it after reading it; it is recorded as read, never as approved unchanged.
+const read = actions.decide(id, { id: ack.id, decision: "approve", confirmed: true, read: true, decidedBy: "Owner" });
+assert.deepEqual([read.status, read.decision], ["done", "owner_read"]);
+assert.equal(db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(leak.id).status, "triaged");
+const notice = db.prepare("SELECT * FROM gmao_customer_notifications WHERE work_order_id=?").get(leak.id);
+assert.deepEqual([notice.message, notice.recipient, JSON.parse(notice.metadata).grounded, notice.delivery_status], [invented.draft, "contact@acme.example", false, "ready"]);
+// Even where the contract lets status messages go, a text that failed the check never leaves by itself.
+const requests = [];
+const delivery = createDeliveryService({ request: async (spec) => { requests.push(spec); return { status: 202, headers: { "x-message-id": "m" + requests.length }, data: {} }; }, printPdf: async () => Buffer.from("") });
+db.prepare("INSERT INTO connectors(id,company_id,kind,auth_type,status,created_at,updated_at) VALUES('sg-actions',?,'sendgrid','api_key','active',1,1)").run(id);
+db.prepare("UPDATE gmao_service_contracts SET settings=? WHERE id=?").run(JSON.stringify({ statusMail: { auto: true, channels: ["email"], events: ["received"], sender: "sav@example.test", approvedBy: "R. Martin", approvedAt: 1 } }), contract.id);
+assert.deepEqual(await delivery.sendStatusMails(id), { sent: 0, held: 0 });
+assert.equal(requests.length, 0);
+// The same contract sends a grounded acknowledgement the owner approved.
+const second = order(north, "Panne ventilo-convecteur", since + 20, { clientOiNumber: "OI-2026-015" });
+actions.propose(id, { now, locale: "fr" });
+const ready = pending("acknowledge").find((a) => a.workOrderId === second.id);
+assert.equal(actions.decide(id, { id: ready.id, decision: "approve", confirmed: true }).decision, "owner_unchanged");
+assert.deepEqual(await delivery.sendStatusMails(id), { sent: 1, held: 0 });
+assert.equal(JSON.parse(requests[0].body).content[0].value, ready.draft);
+// A decided proposal is not prepared again; one the owner dismissed stays dismissed.
+const other = pending("acknowledge").find((a) => a.workOrderId === noise.id);
+assert.equal(actions.decide(id, { id: other.id, decision: "dismiss", confirmed: true }).decision, "owner_dismissed");
+assert.deepEqual(actions.propose(id, { now: now + 2 }), { proposed: 0, applied: 0, withdrawn: 0 });
+assert.throws(() => actions.decide(id, { id: other.id, decision: "approve", confirmed: true }), /already decided/);
+// Handled by hand before the owner decided: the proposal is withdrawn, not left dangling.
+const byHand = order(north, "Thermostat bloqué", since + 30);
+actions.propose(id, { now });
+gmao.transitionWorkOrder(id, byHand.id, "triaged", { notifyCustomer: false });
+assert.equal(actions.propose(id, { now }).withdrawn, 1);
+assert.ok(!pending().some((a) => a.workOrderId === byHand.id));
+
+// ── A slot is found by rule, inside the deadline when one is left ─────────────
+const friday = new Date(2026, 10, 20, 12).getTime();
+const monday = new Date(2026, 10, 23, 9).getTime(), tuesday = new Date(2026, 10, 24, 9).getTime();
+// Never today, never a weekend: Friday noon gives Monday morning.
+assert.deepEqual(proposeSlot({ now: friday, deadline: friday + 5 * DAY }), { at: monday, load: 0, sameSite: 0, late: false });
+// A day that already takes the team to that site wins over an earlier empty one.
+assert.deepEqual(proposeSlot({ now: friday, deadline: friday + 5 * DAY, siteId: "s", visits: [{ at: tuesday + HOUR, siteId: "s" }] }), { at: tuesday, load: 1, sameSite: 1, late: false });
+// Planned work is spread: the least loaded day inside the window.
+assert.equal(proposeSlot({ now: friday, deadline: friday + 5 * DAY, prefer: "even", visits: [{ at: monday, siteId: "x" }] }).at, tuesday);
+// No working day left before the deadline: the first one, said to be late.
+assert.deepEqual(proposeSlot({ now: friday, deadline: friday + DAY }), { at: monday, load: 0, sameSite: 0, late: true });
+
+automation.savePolicy(id, { rule: "schedule_within", params: { days: 5, act: true }, clientId: zeta.id, approvedBy: "Owner", confirmed: true });
+automation.savePolicy(id, { rule: "preventive_within_month", params: { act: true }, approvedBy: "Owner", confirmed: true });
+order(north, "Visite lointaine", since + 10, { type: "preventive", preventiveDueAt: due + 120 * DAY });
+now = Date.now() + HOUR;
+const zetaJob = order(south, "Fuite condensats", Date.now() + 10);
+actions.propose(id, { now });
+// Written for one client, the slot rule prepares slots for that client only.
+assert.deepEqual(pending("slot").map((a) => a.workOrderId), [zetaJob.id]);
+const slot = pending("slot")[0];
+assert.ok(slot.scheduledAt > now && slot.scheduledAt <= slot.deadline && !slot.late && ![0, 6].includes(new Date(slot.scheduledAt).getDay()) && slot.draft === null);
+// The visit date falls in the month the visit is due; a visit due months away is not proposed yet.
+const visit = pending("visit");
+assert.deepEqual(visit.map((a) => a.workOrderId), [planned.id]);
+assert.equal(new Date(visit[0].scheduledAt).getUTCMonth(), new Date(due).getUTCMonth());
+// Approving is the calendar change a person would have made; nothing is sent.
+const before = db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n;
+const moved = actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: slot.scheduledAt + HOUR });
+assert.equal(moved.decision, "owner_edited");
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(zetaJob.id).scheduled_at, slot.scheduledAt + HOUR);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, before);
+
+// ── Letting a kind go without asking is earned, named, scoped and revocable ───
+assert.throws(() => actions.setAutonomy(id, { kind: "slot", enabled: true, confirmed: true, approvedBy: "Owner" }), /10 approvals/);
+assert.throws(() => actions.setAutonomy(id, { kind: "quote", enabled: true, confirmed: true, approvedBy: "Owner" }), /always waits/);
+let stamp = Date.now() + 100;
+const approveSlots = (count) => {
+  for (let i = 0; i < count; i++) {
+    const w = order(south, `Demande ${i}`, stamp++);
+    actions.propose(id, { now: stamp + HOUR });
+    actions.decide(id, { id: pending("slot").find((a) => a.workOrderId === w.id).id, decision: "approve", confirmed: true });
+  }
+};
+// A changed approval does not count: ten unchanged in a row are needed after it.
+approveSlots(9);
+assert.equal(actions.autonomy(id).find((k) => k.kind === "slot").streak, 9);
+assert.equal(actions.autonomy(id).find((k) => k.kind === "slot").offered, false);
+approveSlots(1);
+const offer = actions.autonomy(id).find((k) => k.kind === "slot");
+assert.deepEqual([offer.streak, offer.offered], [10, true]);
+assert.ok(brief(id, { now: stamp + HOUR }).sections.decide.some((l) => l.code === "action_autonomy_offered" && l.params.kind === "slot"));
+assert.throws(() => actions.setAutonomy(id, { kind: "slot", enabled: true, approvedBy: "Owner" }), /confirm/i);
+assert.throws(() => actions.setAutonomy(id, { kind: "slot", enabled: true, confirmed: true }), /Name who approves/);
+// Trust earned on slots says nothing about acknowledgements, and one client's run is counted apart.
+assert.throws(() => actions.setAutonomy(id, { kind: "acknowledge", enabled: true, confirmed: true, approvedBy: "Owner" }), /10 approvals/);
+assert.throws(() => actions.setAutonomy(id, { kind: "slot", clientId: acme.id, enabled: true, confirmed: true, approvedBy: "Owner" }), /10 approvals/);
+// A proposal that was already waiting stays the owner's to decide.
+const waitingJob = order(south, "Déjà en attente", stamp++);
+actions.propose(id, { now: stamp + HOUR });
+await new Promise((r) => setTimeout(r, 5));
+actions.setAutonomy(id, { kind: "slot", clientId: zeta.id, enabled: true, confirmed: true, approvedBy: "R. Martin" });
+assert.deepEqual(actions.propose(id, { now: stamp + HOUR }), { proposed: 0, applied: 0, withdrawn: 0 });
+assert.ok(pending("slot").some((a) => a.workOrderId === waitingJob.id));
+// From then on, that kind goes without asking for that client: carried out, named, shown as done.
+const auto = order(south, "Demande suivante", stamp++);
+// (Its acknowledgement, a kind the owner did not let go, is prepared and waits as before.)
+assert.deepEqual(actions.propose(id, { now: stamp + HOUR }), { proposed: 1, applied: 1, withdrawn: 0 });
+assert.ok(pending("acknowledge").some((a) => a.workOrderId === auto.id));
+const carried = actions.carriedOut(id).find((a) => a.workOrderId === auto.id);
+assert.deepEqual([carried.decision, carried.decidedBy], ["auto", "R. Martin"]);
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(auto.id).scheduled_at, carried.scheduledAt);
+assert.ok(brief(id, { now: stamp + HOUR }).sections.done.some((l) => l.code === "actions_carried_out" && l.refs.some((r) => r.id === carried.id && r.reversible)));
+const logged = db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action='gmao.action' AND status='auto'").get(id);
+assert.equal(JSON.parse(logged.extra).approvedBy, "R. Martin");
+// A text that failed the check never qualifies, whatever the owner allowed.
+assert.equal(actions.goesWithoutAsking({ grounded: false, createdAt: 2 }, { enabledAt: 1 }), false);
+assert.equal(actions.goesWithoutAsking({ grounded: true, createdAt: 2 }, { enabledAt: 1 }), true);
+assert.equal(actions.goesWithoutAsking({ grounded: true, createdAt: 2 }, null), false);
+// Undoing takes the slot back and ends the permission: the trust it rested on was wrong.
+assert.throws(() => actions.undo(id, { id: carried.id }), /Confirm/);
+actions.undo(id, { id: carried.id, confirmed: true });
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(auto.id).scheduled_at, null);
+assert.deepEqual(actions.autonomy(id).find((k) => k.kind === "slot").scopes, []);
+const after = order(south, "Après annulation", stamp++);
+assert.equal(actions.propose(id, { now: stamp + HOUR }).applied, 0);
+assert.ok(pending("slot").some((a) => a.workOrderId === after.id));
+// A notice prepared for a client is not taken back from here.
+assert.throws(() => actions.undo(id, { id: read.id, confirmed: true }), /cannot be undone here/);
+// Turning the instruction's action off withdraws what it had prepared.
+automation.savePolicy(id, { id: acting.id, rule: "acknowledge_within", params: { hours: 4 }, approvedBy: "Owner", confirmed: true });
+const quiet = order(north, "Sans action", Date.now() + 50);
+actions.propose(id, { now: Date.now() + HOUR });
+assert.ok(!pending("acknowledge").some((a) => a.workOrderId === quiet.id));
+console.log("Maintenance actions passed");

@@ -19,16 +19,18 @@ const props = defineProps({
 const emit = defineEmits(["changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const intake = () => window.electronAPI.db.companyIntake;
-const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]);
+const autonomy = ref([]), policies = ref([]), routes = ref([]), layouts = ref([]), actionAutonomy = ref([]);
 const loading = ref(true), busy = ref(false), error = ref(""), notice = ref(""), owner = ref(""), pending = ref("");
 
 async function load() {
   try {
-    [autonomy.value, policies.value, routes.value, layouts.value] = await Promise.all([
+    [autonomy.value, policies.value, routes.value, layouts.value, actionAutonomy.value] = await Promise.all([
       intake().autonomy(props.companyId),
       gmao.automation(props.companyId, "policies"),
       gmao.automation(props.companyId, "mailRoutes"),
       gmao.automation(props.companyId, "layouts"),
+      // A window opened before this build has no such call yet: the rest of the settings still load.
+      typeof window.electronAPI.db.gmao.actions === "function" ? gmao.actions(props.companyId, "autonomy") : [],
     ]);
   } catch (e) {
     error.value = operationError(e, i18n.state.locale);
@@ -66,10 +68,13 @@ const undo = (f) => run(() => intake().undoAction(props.companyId, { actionId: f
 
 // ── Standing policies ────────────────────────────────────────────────────────
 const sentence = ref(""), unread = ref(false);
-const policy = reactive({ rule: "acknowledge_within", hours: 4, days: 2, clientId: "", confirmed: false });
+const policy = reactive({ rule: "acknowledge_within", hours: 4, days: 2, clientId: "", confirmed: false, act: false });
 const RULES = Object.keys(POLICY_RULES);
 const ruleLabel = (rule) => ({ acknowledge_within: ui("Délai de prise en compte"), schedule_within: ui("Délai de planification"), preventive_within_month: ui("Préventif dans le mois") })[rule];
-const policyParams = computed(() => { const unit = POLICY_RULES[policy.rule].unit; return unit ? { [unit]: Number(policy[unit]) } : {}; });
+const policyParams = computed(() => { const unit = POLICY_RULES[policy.rule].unit; return { ...(unit ? { [unit]: Number(policy[unit]) } : {}), ...(policy.act ? { act: true } : {}) }; });
+// What an instruction prepares when it is told to act, in the owner's words.
+const actSentence = (rule) => ({ acknowledge_within: ui("L’équipe prépare l’accusé de réception ; vous l’approuvez dans le point du jour."), schedule_within: ui("L’équipe propose un créneau ; vous le retenez dans le point du jour."), preventive_within_month: ui("L’équipe propose une date de visite dans le mois ; vous la retenez dans le point du jour.") })[rule];
+const setActing = (p, act) => run(() => gmao.automation(props.companyId, "savePolicy", { id: p.id, rule: p.rule, params: { ...p.params, act }, clientId: p.clientId || null, approvedBy: owner.value, confirmed: true }), act ? ui("La consigne prépare désormais l’action pour les demandes reçues à partir de maintenant.") : ui("La consigne signale seulement. Les propositions en attente sont retirées."));
 const policyValid = computed(() => { const spec = POLICY_RULES[policy.rule], n = Number(policy[spec.unit]); return !spec.unit || (Number.isInteger(n) && n >= spec.min && n <= spec.max); });
 const clientName = (id) => props.clients.find((c) => c.id === id)?.name || ui("Client supprimé");
 const scope = (id) => (id ? ui("Pour {client}", { client: clientName(id) }) : ui("Pour tous les clients"));
@@ -85,8 +90,18 @@ const savePolicy = () =>
   run(async () => {
     await gmao.automation(props.companyId, "savePolicy", { rule: policy.rule, params: policyParams.value, clientId: policy.clientId || null, approvedBy: owner.value, confirmed: policy.confirmed });
     sentence.value = "";
-    policy.confirmed = false;
+    policy.confirmed = policy.act = false;
   }, ui("Consigne enregistrée. Les écarts apparaissent dans le point du jour."));
+
+// ── Actions that go without asking ───────────────────────────────────────────
+const ACTION_LABEL = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives") })[kind] || kind;
+const standing = reactive({ kind: "slot", clientId: "", confirmed: false });
+const enableStanding = () =>
+  run(async () => {
+    await gmao.actions(props.companyId, "setAutonomy", { kind: standing.kind, clientId: standing.clientId || null, enabled: true, confirmed: standing.confirmed, approvedBy: owner.value });
+    standing.confirmed = false;
+  }, ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
+const stopStanding = (k, s) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: k.kind, clientId: s.clientId || null, enabled: false }), ui("Arrêté. Ce type d’action attend de nouveau votre accord."));
 const removePolicy = (p) => run(() => gmao.automation(props.companyId, "removePolicy", { id: p.id, confirmed: true }), ui("Consigne supprimée."));
 
 // ── Mail routes ──────────────────────────────────────────────────────────────
@@ -167,10 +182,11 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
 
       <article class="auto-card">
         <h4>{{ ui("Consignes permanentes") }}</h4>
-        <p class="auto-sub">{{ ui("Une consigne est une règle fixe et un nombre. Elle signale les interventions qui s’en écartent ; elle n’envoie rien et ne modifie aucun dossier.") }}</p>
+        <p class="auto-sub">{{ ui("Une consigne est une règle fixe et un nombre. Elle signale les interventions qui s’en écartent. Si vous le demandez, elle prépare aussi l’action — l’accusé de réception, le créneau, la date de visite — que vous décidez dans le point du jour.") }}</p>
         <ul v-if="policies.length" class="auto-list">
           <li v-for="p in policies" :key="p.id" class="auto-row">
-            <div class="auto-row__main"><strong>{{ policySentence(ui, p) }}</strong><small>{{ scope(p.clientId) }} · {{ ui("Approuvée par {name}", { name: p.approvedBy }) }}</small></div>
+            <div class="auto-row__main"><strong>{{ policySentence(ui, p) }}</strong><small>{{ scope(p.clientId) }} · {{ ui("Approuvée par {name}", { name: p.approvedBy }) }}</small><small>{{ p.params.act ? actSentence(p.rule) : ui("Signale seulement.") }}</small></div>
+            <button class="bz-btn bz-btn--ghost" :disabled="busy || !owner.trim()" @click="setActing(p, !p.params.act)">{{ p.params.act ? ui("Seulement signaler") : ui("Préparer l’action") }}</button>
             <button v-if="pending !== p.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="pending = p.id">{{ ui("Supprimer") }}</button>
             <button v-else class="bz-btn bz-btn--destructive" :disabled="busy" @click="removePolicy(p)">{{ ui("Confirmer la suppression") }}</button>
           </li>
@@ -187,10 +203,33 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           <label class="auto-field">{{ ui("Client") }}<select v-model="policy.clientId" @change="policy.confirmed = false"><option value="">{{ ui("Tous les clients") }}</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <div class="auto-readback">
             <small>{{ ui("LA RÈGLE QUI SERA APPLIQUÉE") }}</small>
-            <p>{{ policySentence(ui, { rule: policy.rule, params: policyParams }) }} {{ scope(policy.clientId) }}.</p>
+            <p>{{ policySentence(ui, { rule: policy.rule, params: policyParams }) }} {{ scope(policy.clientId) }}. <template v-if="policy.act">{{ actSentence(policy.rule) }}</template></p>
+            <label class="auto-check"><input v-model="policy.act" type="checkbox" @change="policy.confirmed = false" /><span>{{ ui("Préparer aussi l’action, pour les demandes reçues à partir de maintenant.") }}</span></label>
             <label class="auto-check"><input v-model="policy.confirmed" type="checkbox" /><span>{{ ui("C’est bien la consigne que je donne.") }}</span></label>
           </div>
           <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || !policy.confirmed || !policyValid">{{ ui("Enregistrer la consigne") }}</button>
+        </form>
+      </article>
+
+      <article class="auto-card">
+        <h4>{{ ui("Actions sans vous consulter") }}</h4>
+        <p class="auto-sub">{{ ui("Un type d’action préparé par vos consignes peut se faire sans vous consulter après {needed} approbations de suite sans modification, pour tous vos clients ou pour un seul. Un accusé de réception ne part seul que si le contrat du client autorise les messages d’état ; un texte qui cite ce que le dossier ne contient pas attend toujours votre lecture.", { needed: actionAutonomy[0]?.needed || 10 }) }}</p>
+        <ul class="auto-list">
+          <li v-for="k in actionAutonomy" :key="k.kind" class="auto-row">
+            <div class="auto-row__main"><strong>{{ ACTION_LABEL(k.kind) }}</strong><small>{{ ui("{streak} approbation(s) de suite sur {needed}", k) }}</small></div>
+            <ul v-if="k.scopes.length" class="auto-filed">
+              <li v-for="s in k.scopes" :key="s.clientId || 'all'">
+                <span>{{ s.clientId ? ui("Pour {client}", { client: s.clientName || clientName(s.clientId) }) : ui("Pour tous les clients") }} <small>· {{ ui("Activé le {date} par {name}", { date: day(s.enabledAt), name: s.enabledBy }) }}</small></span>
+                <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="stopStanding(k, s)">{{ ui("Arrêter") }}</button>
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <form class="auto-form" @submit.prevent="enableStanding">
+          <label class="auto-field">{{ ui("Type d’action") }}<select v-model="standing.kind" @change="standing.confirmed = false"><option v-for="k in actionAutonomy" :key="k.kind" :value="k.kind">{{ ACTION_LABEL(k.kind) }}</option></select></label>
+          <label class="auto-field">{{ ui("Client") }}<select v-model="standing.clientId" @change="standing.confirmed = false"><option value="">{{ ui("Tous les clients") }}</option><option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+          <label class="auto-check auto-field--wide"><input v-model="standing.confirmed" type="checkbox" /><span>{{ ui("J’autorise ce type d’action sans me consulter.") }}</span></label>
+          <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || !standing.confirmed">{{ ui("Activer") }}</button>
         </form>
       </article>
 

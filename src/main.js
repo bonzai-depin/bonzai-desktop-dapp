@@ -5026,6 +5026,7 @@ app.on("ready", async () => {
     // evaluating P0-P3 deadlines and generating due preventive work even
     // when the renderer window is closed (while the desktop app is running).
     const gmaoRepo = await import("./main/db/repos/gmao.js");
+    const gmaoActions = await import("./main/db/repos/gmaoActions.js");
     const { workspaceLicense } = await import("./main/workspace/ipc.js");
     const runGmaoMonitor = () => {
       if (!workspaceLicense().status().unlocked) return;
@@ -5035,7 +5036,9 @@ app.on("ready", async () => {
         for (const { companyId } of companies) {
           const preventive = gmaoRepo.generatePreventive(companyId, Date.now());
           const automation = gmaoRepo.runAutomation(companyId, Date.now());
-          if (preventive.generated || automation.actions?.length) {
+          // Acting instructions keep preparing their proposals while the window is closed.
+          const standing = gmaoActions.propose(companyId);
+          if (preventive.generated || automation.actions?.length || standing.proposed || standing.applied) {
             for (const win of BrowserWindow.getAllWindows()) {
               if (!win.isDestroyed()) win.webContents.send("db:gmao:changed", { companyId });
             }

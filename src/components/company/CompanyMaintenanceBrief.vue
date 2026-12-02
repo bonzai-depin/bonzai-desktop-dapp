@@ -63,7 +63,7 @@ const SECTIONS = [
   ["done", "Fait par l’équipe", "task_alt"],
 ];
 const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
-const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
+const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (["autonomy_offered", "action_autonomy_offered"].includes(l.code) ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const nature = (l) => (l.params.nature === "preventive" ? ui("préventif") : l.params.nature ? ui("correctif") : "");
 const kind = (l) => [intakeLabel(l.params.type, i18n.state.locale), nature(l)].filter(Boolean).join(" · ");
 function sentence(l) {
@@ -96,6 +96,9 @@ function sentence(l) {
       contract_lapsing: ui("{count} contrat(s) échu(s) ou à échéance sous 60 jours", p),
       client_without_contact: ui("{count} client(s) avec des interventions ouvertes et sans coordonnées", p),
       site_without_client: ui("{count} site(s) sans client", p),
+      actions_proposed: { acknowledge: ui("{count} accusé(s) de réception préparé(s) par vos consignes", p), slot: ui("{count} créneau(x) proposé(s) par vos consignes", p), visit: ui("{count} date(s) de visite préventive proposée(s) par vos consignes", p) }[l.params.kind],
+      actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
+      action_autonomy_offered: ui("{count} approbations sans modification · peut se faire sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
     }[l.code] || `${l.count} · ${l.code}`
   );
 }
@@ -106,9 +109,9 @@ const DESTINATION = {
   documents_received: ["documents"], documents_waiting_team: ["documents"], documents_unread: ["documents"], proposals_held: ["documents"],
   filed_corrective: ["interventions"], filed_preventive: ["planning"], closed: ["interventions", "completed"],
   policy_breach: ["interventions", "open"], report_closes_dossier: ["interventions", "open"], duplicates_suspected: ["interventions", "open"],
-  contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"],
+  contract_lapsing: ["clients"], client_without_contact: ["clients"], site_without_client: ["clients"], autonomy_offered: ["settings"], actions_carried_out: ["settings"],
 };
-const lineKey = (section, l) => `${section}:${l.code}:${l.group?.key || l.policy?.id || l.autonomy?.kind || ""}`;
+const lineKey = (section, l) => `${section}:${l.code}:${l.group?.key || l.policy?.id || l.autonomy?.kind || l.params?.kind || ""}`;
 const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" });
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: day(brief.value.since) }) : ui("Sur les dernières 24 heures")));
 // The name the owner signs decisions with, typed once for this visit.
@@ -134,6 +137,37 @@ const enableAutonomy = (l) => run(() => window.electronAPI.db.companyIntake.setA
 const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { recordId: r.id, confirmed: true, locale: i18n.state.locale }), (w) => ui("Suite préparée : {number}. Le client n’est pas informé.", { number: w.workOrderNumber }));
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
 const decideRequest = (r, decision) => run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
+// What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
+const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives") })[kind] || kind;
+const when = (ms) => new Date(ms).toLocaleString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const two = (n) => String(n).padStart(2, "0");
+const localInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`; };
+const drafts = ref({}), slots = ref({}), readOk = ref({});
+const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
+function actionEvidence(r) {
+  if (r.draft != null) return r.late ? ui("Délai de prise en compte dépassé depuis le {date}.", { date: when(r.deadline) }) : ui("À prendre en compte avant le {date}.", { date: when(r.deadline) });
+  return [
+    ui("Proposé : {date}", { date: when(r.scheduledAt) }),
+    r.late ? ui("Aucun jour ouvré avant l’échéance du {date} : premier jour possible.", { date: day(r.deadline) }) : ui("Échéance : {date}", { date: day(r.deadline) }),
+    r.sameSite ? ui("{count} intervention(s) déjà prévue(s) sur ce site ce jour-là", { count: r.sameSite }) : ui("{count} intervention(s) déjà prévue(s) ce jour-là", { count: r.load || 0 }),
+  ].join(" · ");
+}
+const decideAction = (r, decision) =>
+  run(
+    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : undefined }),
+    (a) =>
+      decision === "dismiss"
+        ? ui("Proposition écartée.")
+        : a.result?.scheduledAt
+          ? ui("Créneau retenu : {date}.", { date: when(a.result.scheduledAt) })
+          : !a.result?.recipient
+            ? ui("Demande prise en compte. Aucune adresse client : le message attend dans la boîte d’envoi.")
+            : a.result.grounded
+              ? ui("Demande prise en compte. Le message pour {recipient} part seul si le contrat l’autorise ; sinon il attend dans la boîte d’envoi.", a.result)
+              : ui("Demande prise en compte. Le message pour {recipient} attend dans la boîte d’envoi : il ne part jamais seul.", a.result),
+  );
+const undoAction = (r) => run(() => gmao.actions(props.companyId, "undo", { id: r.id, confirmed: true }), ui("Créneau annulé. Ce type d’action attend de nouveau votre accord."));
+const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "setAutonomy", { kind: l.actionAutonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("Activé. Ce type d’action se fait désormais sans vous consulter ; vous pouvez l’arrêter dans les réglages."));
 // Questions: the wording selects a fixed query; the figure is the number of records listed.
 const question = ref(""), answer = ref(null);
 async function ask() {
@@ -253,7 +287,33 @@ async function decide(l, decision) {
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
               </button>
-              <div v-if="r.type === 'auto'" class="brief-actions">
+              <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
+                <small>{{ actionEvidence(r) }}</small>
+                <small v-if="r.refused" class="brief-warn">{{ operationError(r.refused, i18n.state.locale) }}</small>
+                <template v-if="r.draft != null">
+                  <small>{{ r.recipient ? ui("Destinataire : {recipient}", r) : ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
+                  <label class="brief-field">{{ r.subject }}<textarea :value="drafts[r.id] ?? r.draft" rows="7" maxlength="4000" @input="drafts[r.id] = $event.target.value"></textarea></label>
+                  <p v-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
+                  <p v-else-if="r.grounded" class="brief-sub brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ ui("Chaque date, référence et nom de ce texte figure dans le dossier.") }}</p>
+                  <template v-else>
+                    <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: r.issues.map((i) => i.value).filter(Boolean).join(", ") }) }}</p>
+                    <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai relu ce message.") }}</span></label>
+                  </template>
+                </template>
+                <label v-else class="brief-field">{{ ui("Créneau proposé") }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r.scheduledAt)" @input="slots[r.id] = $event.target.value" /></label>
+                <div class="brief-actions">
+                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft != null ? ui("Approuver : prendre en compte") : ui("Retenir ce créneau") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="decideAction(r, 'dismiss')">{{ ui("Écarter") }}</button>
+                </div>
+              </div>
+              <div v-else-if="r.type === 'action'" class="brief-action">
+                <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>
+                <div v-if="r.reversible" class="brief-actions">
+                  <button v-if="pending !== 'undo:' + r.id" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = 'undo:' + r.id">{{ ui("Annuler ce créneau") }}</button>
+                  <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undoAction(r)">{{ ui("Confirmer l’annulation") }}</button>
+                </div>
+              </div>
+              <div v-else-if="r.type === 'auto'" class="brief-actions">
                 <button v-if="pending !== 'undo:' + r.id" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = 'undo:' + r.id">{{ ui("Annuler ce classement") }}</button>
                 <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undo(r)">{{ ui("Confirmer l’annulation") }}</button>
               </div>
@@ -287,6 +347,13 @@ async function decide(l, decision) {
             <label><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
               <span>{{ ui("J’autorise le classement automatique de cette catégorie.") }}</span></label>
             <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || checked !== lineKey(s.id, l)" @click="enableAutonomy(l)">{{ ui("Activer") }}</button></div>
+          </div>
+          <div v-else-if="l.code === 'action_autonomy_offered'" class="brief-decision">
+            <p class="brief-sub">{{ ui("Vous avez approuvé ce type d’action {count} fois de suite sans rien changer. Activé, il se fait sans vous consulter, pour tous vos clients. Un texte qui cite ce que le dossier ne contient pas attend toujours votre lecture, et vous pouvez arrêter à tout moment dans les réglages.", { count: l.count }) }}</p>
+            <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            <label><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
+              <span>{{ ui("J’autorise ce type d’action sans me consulter.") }}</span></label>
+            <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || checked !== lineKey(s.id, l)" @click="enableActionAutonomy(l)">{{ ui("Activer") }}</button></div>
           </div>
           <div v-else-if="DESTINATION[l.code]" class="brief-actions">
             <button class="bz-btn" @click="emit('go', ...DESTINATION[l.code])">{{ ui("Ouvrir la liste complète") }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
@@ -342,9 +409,18 @@ async function decide(l, decision) {
 .brief-request label, .brief-field { display: grid; gap: 4px; font-size: 13px; color: var(--bz-fg-mid); }
 .brief-request select, .brief-request input, .brief-field input { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
 .brief-request small { color: var(--bz-fg-mid); }
+.brief-action { display: grid; gap: 8px; padding: 0 12px 12px; min-width: 0; }
+.brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.brief-action textarea { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; width: 100%; max-width: 640px; box-sizing: border-box; resize: vertical; }
+.brief-action textarea:focus-visible, .brief-field input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.brief-ready, .brief-warn { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.brief-warn { color: var(--bz-warning); }
+.brief-ready .material-symbols-outlined, .brief-warn .material-symbols-outlined { font-size: 18px; flex: none; }
+.brief-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.brief-check input { accent-color: var(--bz-accent); width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
 .brief-request select, .brief-request input, .brief-field input { box-sizing: border-box; }
 /* A request is decided in place: its form is never cut by the list's scroll area. */
-.brief-line__body ul:has(.brief-request) { max-height: none; overflow: visible; }
+.brief-line__body ul:has(.brief-request), .brief-line__body ul:has(.brief-action) { max-height: none; overflow: visible; }
 .brief-actions .bz-btn { width: auto; flex: none; }
 @media (max-width: 640px) {
   .brief-head h3 { font-size: 20px; }

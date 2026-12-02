@@ -12,11 +12,11 @@ Référence d’ingénierie. La page d’accueil de l’équipe maintenance n’
 
 | Section | Lignes |
 | --- | --- |
-| À décider | propositions prêtes à confirmer (par groupe), classement automatique proposé, demandes soumises par un client, messages client en attente d’accord, interventions prêtes à facturer, demandes de pièces à arbitrer |
+| À décider | propositions prêtes à confirmer (par groupe), actions préparées par les consignes (accusé de réception, créneau, date de visite), classement automatique proposé, demandes soumises par un client, messages client en attente d’accord, interventions prêtes à facturer, demandes de pièces à arbitrer |
 | À surveiller | écarts aux consignes permanentes, constats (voir plus bas), préventif en retard, demandes correctives sans créneau depuis plus de deux jours, interventions du jour, préventif des 30 prochains jours |
 | Non classé | propositions que l’application n’a pas pu rattacher (avec la raison), documents illisibles |
 | Arrivé | documents reçus, documents qui attendent l’analyse de l’équipe |
-| Fait par l’équipe | interventions correctives et visites préventives classées depuis les documents, enregistrements classés automatiquement (annulables), clôtures, messages préparés |
+| Fait par l’équipe | interventions correctives et visites préventives classées depuis les documents, enregistrements classés automatiquement (annulables), actions menées sans consultation, clôtures, messages préparés |
 
 **Période.** « Arrivé » et « Fait » couvrent la période depuis le dernier passage du propriétaire sur le point (`gmao_brief_views`), bornée entre 24 heures et 30 jours ; l’en-tête dit laquelle. Quitter le point enregistre le passage (`briefSeen`).
 
@@ -48,7 +48,8 @@ La règle de `CMMS_CASEWORK.md` reste la règle par défaut : rien de ce qui att
 
 - Le propriétaire peut l’écrire en une phrase (français ou anglais). `parsePolicy` la lit par motifs fixes et **ne devine pas** : non reconnue, la règle se choisit dans la liste.
 - La règle est relue à l’écran sous la forme de sa propre phrase, construite à partir du code et du nombre ; elle n’est enregistrée qu’après confirmation nommée (`gmao.policy` au journal).
-- Une consigne **signale** les interventions qui s’en écartent (`policy_breach`, avec les dossiers). Elle n’envoie rien et ne modifie aucun dossier. Aucun modèle ne l’interprète.
+- Une consigne **signale** les interventions qui s’en écartent (`policy_breach`, avec les dossiers). Aucun modèle ne l’interprète.
+- Si le propriétaire le lui demande, elle **prépare aussi l’action** à décider dans le point : voir [Consignes qui agissent](CMMS_ACTIONS.md).
 
 ## Tri du courrier
 
@@ -97,7 +98,7 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 ## Limites actuelles
 
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
-- Les consignes sont trois règles fixes ; elles signalent, elles n’agissent pas.
+- Les consignes sont trois règles fixes.
 - Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
 - Le brouillon de compte-rendu enregistré est un texte brut ; le compte-rendu émis au client reste à produire par le circuit des documents.
 - L’ordre des règles de courrier se change en les montant une à une.
