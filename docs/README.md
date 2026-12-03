@@ -24,6 +24,7 @@ This directory contains concise references for implemented BonzAI systems. Publi
 | [CMMS voicemail and call recordings](CMMS_CALL_RECORDINGS.md) | How a sound file from the mailbox or an import waits to be listened to, why nothing is transcribed automatically, and how the listener's own words go through the ordinary intake |
 | [CMMS equipment documentation](CMMS_EQUIPMENT_MANUALS.md) | Manuals, diagrams and procedures the owner imports, how they are read and tied to equipment models, and the fixed-rule search that answers with the document's own passage and its page |
 | [CMMS refrigerant intervention sheet (France)](CMMS_REFRIGERANT_FORMS.md) | What was verified against official sources and when, how the official Cerfa 15497*04 the owner imports is pre-filled from a dossier, what is never written, and why nothing is submitted to Trackdéchets |
+| [CMMS sales entries for Sage and EBP](CMMS_ACCOUNTING_EXPORT.md) | The text file of sales entries those packages import, the official sources read and when, the rules that keep an invoice from being booked twice or approximately, and what was not verified. |
 | [Maintenance, billing and sales handoffs](TEAM_DOSSIERS.md) | Work orders shared for a quote or an invoice, what the receiving team sees, and outcomes returned to the work order |
 | [Workflow acceptance](WORKFLOW_ACCEPTANCE.md) | User acceptance cases, outcome evidence, failure recovery and release sign-off |
 | [BonzAI Company](BONZAI_BACK_OFFICE.md) | Company rooms, work records, artifacts, connectors, and local persistence |

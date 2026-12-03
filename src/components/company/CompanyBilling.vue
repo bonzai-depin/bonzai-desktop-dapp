@@ -39,6 +39,7 @@
     </div>
     <template v-else>
       <CompanyMetricStrip v-if="mode === 'invoices'" :items="billingMetrics" @select="item => filter = filter === item.id ? '' : item.id" />
+      <CompanyAccountingExport v-if="mode === 'invoices'" :company-id="companyId" :refresh-key="(data.invoices || []).map((i) => i.status + i.revision).join()" />
       <div class="billing-layout">
         <aside class="billing-list">
           <label class="billing-search"
@@ -1423,6 +1424,7 @@
 <script setup>
 import "./company-design.css";
 import CompanyMetricStrip from "./CompanyMetricStrip.vue";
+import CompanyAccountingExport from "./CompanyAccountingExport.vue";
 import { useCompanyDraft } from "../../services/company/viewDrafts.js";
 import CompanyRecordFlow from "./CompanyRecordFlow.vue";
 import { computed, ref, watch } from "vue";
