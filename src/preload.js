@@ -310,6 +310,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       execute: (id,type,input,context) => ipcRenderer.invoke('db:teams:execute',id,type,input,context),
       onChanged: cb => {const h=(_e,data)=>cb(data);ipcRenderer.on('db:teams:changed',h);return ()=>ipcRenderer.removeListener('db:teams:changed',h);},
     },
+    companyAccounting: {
+      state: (companyId) => ipcRenderer.invoke("db:companyAccounting:state", companyId),
+      saveSettings: (companyId, input) => ipcRenderer.invoke("db:companyAccounting:saveSettings", companyId, input),
+      exportEntries: (companyId, input) => ipcRenderer.invoke("db:companyAccounting:exportEntries", companyId, input),
+    },
     gmao: {
       saveClient: (companyId, ...args) => ipcRenderer.invoke("db:gmao:saveClient", companyId, ...args),
       saveServiceContract: (companyId, ...args) => ipcRenderer.invoke("db:gmao:saveServiceContract", companyId, ...args),

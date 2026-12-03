@@ -389,6 +389,8 @@ test("a client's agreement to a quote is recorded with who and when, and accepts
   runFixture("test/fixtures/company/quote-approvals.js", /Quote approvals passed/));
 test("a client's export layout adds files in their format and shows them nothing more", () =>
   runFixture("test/fixtures/company/export-mappings.js", /Export mappings passed/));
+test("sales entries reach the accounting file once, only after the invoice is sent, and only for their team", () =>
+  runFixture("test/fixtures/company/accounting-export.js", /Accounting export passed/));
 test("a refrigerant sheet is prepared from one dossier's own records and declares nothing", () =>
   runFixture("test/fixtures/company/fluid-forms.js", /Fluid forms passed/));
 test("an imported manual answers with its page, only for the equipment it covers, and only for its team", () =>

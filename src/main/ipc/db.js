@@ -51,6 +51,7 @@ import { printLocalPdf } from "../gmao/pdf.js";
 import { createDeliveryService } from "../gmao/delivery.js";
 import * as gmaoRepo from "../db/repos/gmao.js";
 import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
+import * as companyAccounting from "../db/repos/companyAccounting.js";
 import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
@@ -604,6 +605,10 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
       }
     }
   });
+  // Sales entries for the accounting package: owner's screen only, never an agent action.
+  ipcMain.handle("db:companyAccounting:state", (_e, companyId) => companyAccounting.state(companyId));
+  ipcMain.handle("db:companyAccounting:saveSettings", (_e, companyId, input) => { try { return companyAccounting.saveSettings(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
+  ipcMain.handle("db:companyAccounting:exportEntries", (_e, companyId, input) => { try { return companyAccounting.exportEntries(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:saveExportMapping", (_e, companyId, clientId, input) => { try { return gmaoClientPortal.saveExportMapping(companyId, clientId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:removeExportMapping", (_e, companyId, clientId, input) => { try { return gmaoClientPortal.removeExportMapping(companyId, clientId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
