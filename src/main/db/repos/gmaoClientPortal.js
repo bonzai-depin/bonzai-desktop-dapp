@@ -3,6 +3,8 @@ import { owned } from "./gmaoIntegrity.js";
 import { camel } from "./gmaoOperations.js";
 import * as casework from "./gmaoCasework.js";
 import { interventionProgress } from "../../../services/company/gmaoProcess.js";
+import * as audit from "./audit.js";
+import { normalizeMapping, mappedRows, mappedCsv } from "../../../shared/exportMapping.js";
 import { clientCsv, clientWorkbookSheets, clientPortalHtml, clientBrief, clientBriefSentence, clientTimeline, clientCalendar } from "../../../shared/clientPortal.js";
 
 const isoDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : null);
@@ -79,19 +81,54 @@ export function clientView(companyId, clientId, now = Date.now()) {
   };
 }
 
+const mappingRow = (companyId, clientId) => get().db.prepare("SELECT * FROM gmao_export_mappings WHERE client_id=? AND company_id=?").get(clientId, companyId);
+/** The layout this client's files are also exported in, or null. */
+export function exportMapping(companyId, clientId) {
+  const r = mappingRow(companyId, clientId);
+  if (!r) return null;
+  try { return { ...normalizeMapping(JSON.parse(r.data)), updatedBy: r.updated_by || "", updatedAt: r.updated_at }; } catch { return null; }
+}
+/** Saves a client's layout. It changes how files are laid out for that client, and nothing else. */
+export function saveExportMapping(companyId, clientId, input = {}) {
+  const { db } = get();
+  const client = db.prepare("SELECT name FROM gmao_clients WHERE id=? AND company_id=?").get(clientId, companyId);
+  if (!client) throw new Error("Client not found in this team.");
+  const mapping = normalizeMapping(input), by = String(input.savedBy || "").trim().slice(0, 120) || null, now = Date.now();
+  db.prepare("INSERT INTO gmao_export_mappings(client_id,company_id,data,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET data=excluded.data, updated_by=excluded.updated_by, updated_at=excluded.updated_at").run(clientId, companyId, JSON.stringify(mapping), by, now);
+  audit.append(companyId, { kind: "gmao", action: "gmao.exportMappingSaved", status: "saved", note: client.name, records: mapping.columns.length, actor: by });
+  return exportMapping(companyId, clientId);
+}
+export function removeExportMapping(companyId, clientId, input = {}) {
+  const { db } = get();
+  const client = db.prepare("SELECT name FROM gmao_clients WHERE id=? AND company_id=?").get(clientId, companyId);
+  if (!client) throw new Error("Client not found in this team.");
+  if (db.prepare("DELETE FROM gmao_export_mappings WHERE client_id=? AND company_id=?").run(clientId, companyId).changes)
+    audit.append(companyId, { kind: "gmao", action: "gmao.exportMappingRemoved", status: "removed", note: client.name, actor: String(input.removedBy || "").trim().slice(0, 120) || null });
+  return { removed: true };
+}
+
 /** The same view as a page and as files a third-party CMMS can import. */
 export function exportClientView(companyId, clientId, options = {}) {
   const view = clientView(companyId, clientId),
     locale = options.locale || "fr",
+    mapping = exportMapping(companyId, clientId),
     stem = `suivi-${view.client.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client"}-${view.generatedOn}`;
   return {
     view,
     brief: { ...clientBrief(view), sentence: clientBriefSentence(clientBrief(view), locale) },
     html: clientPortalHtml(view, locale),
+    // For the owner's screen only: it is not part of what the client is shown.
+    mapping,
     files: {
       planningCsv: { filename: `${stem}-planning.csv`, mimeType: "text/csv;charset=utf-8", csv: clientCsv(view.planning, locale) },
       workOrdersCsv: { filename: `${stem}-interventions.csv`, mimeType: "text/csv;charset=utf-8", csv: clientCsv(view.workOrders, locale) },
       workbook: { filename: `${stem}.xlsx`, sheets: clientWorkbookSheets(view, locale) },
+      // The same rows in the layout the owner saved for this client, when there is one.
+      ...(mapping ? {
+        mappedPlanningCsv: { filename: `${stem}-planning-client.csv`, mimeType: "text/csv;charset=utf-8", csv: mappedCsv(view.planning, mapping, locale) },
+        mappedWorkOrdersCsv: { filename: `${stem}-interventions-client.csv`, mimeType: "text/csv;charset=utf-8", csv: mappedCsv(view.workOrders, mapping, locale) },
+        mappedWorkbook: { filename: `${stem}-client.xlsx`, sheets: [{ name: "Planning", rows: mappedRows(view.planning, mapping, locale) }, { name: "Interventions", rows: mappedRows(view.workOrders, mapping, locale) }] },
+      } : {}),
       calendar: { filename: `${stem}-planning.ics`, mimeType: "text/calendar;charset=utf-8", ics: clientCalendar(view, locale) },
     },
   };

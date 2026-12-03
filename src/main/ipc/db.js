@@ -604,6 +604,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
       }
     }
   });
+  ipcMain.handle("db:gmao:saveExportMapping", (_e, companyId, clientId, input) => { try { return gmaoClientPortal.saveExportMapping(companyId, clientId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
+  ipcMain.handle("db:gmao:removeExportMapping", (_e, companyId, clientId, input) => { try { return gmaoClientPortal.removeExportMapping(companyId, clientId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
   // Remote client access: a loopback listener that only runs while a link is usable.
   const clientPortal = createClientPortal({ onAccess: (link) => {

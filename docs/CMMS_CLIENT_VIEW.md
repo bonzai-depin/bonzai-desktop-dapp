@@ -187,3 +187,27 @@ Tests : `test/fixtures/company/quote-approvals.js`.
 ```sh
 node --test --test-name-pattern="a client" test/maintenance-register.test.mjs
 ```
+
+## Format d’export propre à un client
+
+Le responsable peut décrire, une fois par client, la mise en forme que ce client attend
+(`src/shared/exportMapping.js`, table `gmao_export_mappings`, migration 0037) :
+
+- des colonnes, dans son ordre et sous ses noms : chacune est une donnée de l’export standard,
+  ou un texte fixe répété sur chaque ligne (un code prestataire, par exemple) ; 30 au plus ;
+- le format des dates (`2026-11-18`, `18/11/2026` ou `11/18/2026`) et le séparateur du CSV ;
+- ses mots pour les natures et les états ; un code sans équivalent garde le code standard.
+
+L’export produit alors, en plus des fichiers standard inchangés, le planning et les
+interventions dans ce format (CSV et XLSX).
+
+Règles tenues : un format ne fait que réordonner et renommer ce que la vue de ce client montre
+déjà (ni prix, ni technicien, ni note interne ne peuvent y être ajoutés) ; il n’apparaît pas dans
+la page servie au client ; il appartient à un client d’une équipe ; chaque enregistrement et
+chaque suppression sont tracés (`gmao.exportMappingSaved`, `gmao.exportMappingRemoved`).
+
+Aucun format d’import d’un logiciel tiers n’est supposé ni nommé : une cible nommée ne sera
+ajoutée qu’après lecture de sa documentation officielle. Les fichiers au format client sont
+téléchargés par le responsable ; le lien distant du client sert toujours les fichiers standard.
+
+Tests : `test/export-mapping.test.mjs`, `test/fixtures/company/export-mappings.js`.

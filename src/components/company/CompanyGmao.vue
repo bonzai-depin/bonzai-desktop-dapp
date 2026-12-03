@@ -1787,6 +1787,7 @@
         <button class="bz-btn bz-btn--ghost" @click="clientFile('workOrdersCsv')">{{ ui("Interventions (CSV)") }}</button>
         <button class="bz-btn bz-btn--primary" @click="clientFile('workbook')">{{ ui("Classeur complet (XLSX)") }}</button>
       </div>
+      <CompanyExportMapping :company-id="store.state.activeId" :client-id="remote.clientId" :mapping="clientPortal.mapping" :files="clientPortal.files" @download="clientFile" @saved="refreshClientPortal" />
       <section class="ops-remote">
         <h3>{{ ui("Accès à distance") }}</h3>
         <p class="ops-portal-note">{{ ui("Un lien donne à ce client la vue ci-dessus et ses exports, en lecture seule. Il est servi par cet ordinateur : l’application doit rester ouverte, et le lien n’est joignable de l’extérieur que par le tunnel ou le serveur mandataire que vous installez.") }}</p>
@@ -1890,6 +1891,7 @@ import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
+import CompanyExportMapping from "./CompanyExportMapping.vue";
 import CompanyMaintenanceAutomation from "./CompanyMaintenanceAutomation.vue";
 import * as gmaoApi from "../../services/company/gmao.js";
 import CompanyTeamDossiers from "./CompanyTeamDossiers.vue";
@@ -2387,6 +2389,8 @@ const saveReportDraft = (w) =>
   }, ui("Brouillon enregistré dans les documents du dossier."));
 const copyReportDraft = () => act(() => navigator.clipboard.writeText(reportDraft.value.text), ui("Brouillon copié."));
 const copyRemoteLink = () => act(() => navigator.clipboard.writeText(remote.created), ui("Lien copié."));
+// After a layout is saved or removed, the view is read again so its files follow it.
+const refreshClientPortal = async () => { const id = clientPortal.value && remote.clientId; if (id) clientPortal.value = await store.gmaoClientView(id, { locale: i18n.state.locale }); };
 const clientFile = (key) =>
   act(() => store.downloadGmaoClientFile(clientPortal.value.files[key]), ui("Fichier exporté."));
 async function act(fn, success) {

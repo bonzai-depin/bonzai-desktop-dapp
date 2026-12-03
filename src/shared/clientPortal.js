@@ -49,6 +49,8 @@ export const CLIENT_STATE_COLORS = Object.freeze({
   service: "#a855f7", billing: "#a16207", cancelled: "#94a3b8",
 });
 const pick = (row, locale) => row[CLIENT_LOCALES.indexOf(clientLocale(locale))] ?? row[0];
+/** The label of a column or a state in a locale, for screens that describe the export. */
+export const pickClientLabel = (row, locale) => (Array.isArray(row) ? pick(row, locale) : "");
 export const clientStateLabel = (code, locale) => pick(CLIENT_STATES[code] || CLIENT_STATES.received, locale);
 export const kindLabel = (type, locale) =>
   pick(type === "preventive" ? ["Preventive", "Préventif", "预防", "예방", "予防", "Preventivo", "Профилактика"] : ["Corrective", "Correctif", "纠正", "수리", "修理", "Correctivo", "Ремонт"], locale);

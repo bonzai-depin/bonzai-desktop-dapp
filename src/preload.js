@@ -374,6 +374,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       briefSeen: (companyId) => ipcRenderer.invoke("db:gmao:briefSeen", companyId),
       brief: (companyId, options) => ipcRenderer.invoke("db:gmao:brief", companyId, options),
       clientView: (companyId, clientId, options) => ipcRenderer.invoke("db:gmao:clientView", companyId, clientId, options),
+      saveExportMapping: (companyId, clientId, input) => ipcRenderer.invoke("db:gmao:saveExportMapping", companyId, clientId, input),
+      removeExportMapping: (companyId, clientId, input) => ipcRenderer.invoke("db:gmao:removeExportMapping", companyId, clientId, input),
       clientLinks: (companyId, clientId) => ipcRenderer.invoke("db:gmao:clientLinks", companyId, clientId),
       createClientLink: (companyId, clientId, input) => ipcRenderer.invoke("db:gmao:createClientLink", companyId, clientId, input),
       setClientLinkRequests: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:setClientLinkRequests", companyId, linkId, input),

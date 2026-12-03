@@ -95,6 +95,8 @@ export async function downloadClientWorkbook(workbook) {
   XLSX.writeFile(book, workbook.filename, { compression: true });
 }
 export const exportInventory = (companyId) => requireApi().exportInventory(companyId);
+export const saveExportMapping = (companyId, clientId, input) => requireApi().saveExportMapping(companyId, clientId, input);
+export const removeExportMapping = (companyId, clientId, input) => requireApi().removeExportMapping(companyId, clientId, input);
 
 export function onChanged(callback) {
   return api()?.onChanged?.(callback) || (() => {});
