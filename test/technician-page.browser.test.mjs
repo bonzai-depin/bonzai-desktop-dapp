@@ -161,10 +161,18 @@ test("the link gives its work only to the phone that returns its secret, and a q
   const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    // A phone on a weak connection must not keep a request open for nothing: the answer that only
+    // hands over the secret is finished before the page asks again.
+    const open = new Set();
+    page.on("request", (r) => open.add(r));
+    page.on("requestfinished", (r) => open.delete(r));
+    page.on("requestfailed", (r) => open.delete(r));
     await page.goto(dev.url);
     // First opening: handed its secret, the page repeats the request once and is served.
     await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
     assert.deepEqual([dev.state.handshakes, dev.state.served], [1, 1]);
+    await page.waitForLoadState("networkidle", { timeout: 5000 });
+    assert.deepEqual([...open].map((r) => `${r.method()} ${new URL(r.url()).pathname}`), [], "no request stays open after the handshake");
 
     // A report typed with no signal. Meanwhile the phone loses its cookie (site data cleared, or
     // the office released the link). Back online, the first send is answered "send your secret
@@ -205,6 +213,7 @@ test("a browser that refuses the cookie is told so, gets no work and is not aske
     assert.equal(asked, 2, "asked once, repeated once");
     await page.waitForTimeout(1500);
     assert.equal(dev.state.handshakes, asked, "and then it stops");
+    await page.waitForLoadState("networkidle", { timeout: 5000 });
     // Nothing overflows a phone's width with the sentence shown.
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   } finally {

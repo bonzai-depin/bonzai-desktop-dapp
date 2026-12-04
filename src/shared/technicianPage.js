@@ -234,7 +234,12 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     var go = function () {
       return fetch(path, init).then(function (r) {
         if (r.status !== 428) { state.noCookie = false; return r; }
-        return fetch(path, init).then(function (again) { state.noCookie = again.status === 428; return again; });
+        // An answer whose body is never read stays open in the browser: finish it before asking again.
+        var done = function (x) { return x.text().then(function () {}, function () {}); };
+        return done(r).then(function () { return fetch(path, init); }).then(function (again) {
+          state.noCookie = again.status === 428;
+          return state.noCookie ? done(again).then(function () { return again; }) : again;
+        });
       });
     };
     var mine = line.then(go, go);
