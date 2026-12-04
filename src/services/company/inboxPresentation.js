@@ -1,3 +1,4 @@
+import { pendingNotifications } from "./notificationPresentation.js";
 import { approvalSummary } from "./approvalPresentation.js";
 import { needsMessageReview } from "./workspaceNavigation.js";
 import { statusLabel } from "./gmaoPresentation.js";
@@ -52,8 +53,9 @@ export function inboxItems(state = {}, locale = "en", includeHistory = false) {
         pending: needsMessageReview(record),
       });
     }
-  for (const record of gmao.notifications || [])
-    if (record.deliveryStatus === "ready") {
+  // The same thing to tell the same client is one line, however many times it was queued.
+  for (const record of pendingNotifications(gmao.notifications))
+    {
       items.push({
         kind: "notification",
         record,

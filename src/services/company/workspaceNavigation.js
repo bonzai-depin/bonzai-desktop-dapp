@@ -1,3 +1,4 @@
+import { pendingNotifications } from "./notificationPresentation.js";
 import { workflowReviewApprovals, workflowReviewTasks } from './workflowReview.js';
 
 // Navigation follows the outcome: creative workflows review generated results;
@@ -112,7 +113,7 @@ export function reviewCount(state = {}) {
     + (state.intakeReviewCount || 0)
     + (gmao.documentIntake || []).filter(document => document.status === 'to_review').length
     + (gmao.outbox || []).filter(needsMessageReview).length
-    + (gmao.notifications || []).filter(notification => notification.deliveryStatus === 'ready').length;
+    + pendingNotifications(gmao.notifications).length;
 }
 
 export function workspaceNavigation(channels, state = {}, charter = {}) {

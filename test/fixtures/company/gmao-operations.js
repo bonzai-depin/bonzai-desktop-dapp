@@ -713,6 +713,37 @@ assert.equal(
     .notifications.find((n) => n.workOrderId === contractual.id).recipient,
   c.email,
 );
+// One state of one job is told to its client once. A job that comes back to a state while the
+// first notice of it still waits must not queue a second: in "À traiter" the owner saw the same
+// line seven times, and under a standing approval each row would have left as its own mail.
+{
+  const job = gmao.createWorkOrder(company, { siteId: contractual.siteId, title: "Fuite reprise", clientOiNumber: "OI-001" });
+  const rows = () => db.prepare("SELECT * FROM gmao_customer_notifications WHERE company_id=? AND work_order_id=? ORDER BY created_at").all(company, job.id);
+  const waitingFor = (state) => rows().filter((n) => n.delivery_status === "ready" && JSON.parse(n.metadata).status === state);
+  const slot = () => ({ assigneeHuman: "A. Martin", scheduledAt: Date.now() + 5 * 86400000 + Math.floor(Math.random() * 3600000) });
+  gmao.transitionWorkOrder(company, job.id, "assigned", slot());
+  gmao.transitionWorkOrder(company, job.id, "assigned", slot());
+  gmao.transitionWorkOrder(company, job.id, "acknowledged");
+  gmao.transitionWorkOrder(company, job.id, "waiting_parts");
+  gmao.transitionWorkOrder(company, job.id, "assigned", slot());
+  assert.equal(waitingFor("assigned").length, 1, "planned, set back and planned again is still one thing to tell");
+  assert.equal(waitingFor("acknowledged").length, 1, "another state is another notice");
+  // The reference says what it is once: not "OI OI-001".
+  assert.equal(waitingFor("assigned")[0].subject, "OI-001 : état validé");
+
+  // Rows queued twice before this rule (an existing team has seven) are kept: preparing the
+  // notice settles its twins with it, so none is left to be prepared or sent again.
+  const first = waitingFor("assigned")[0];
+  for (const n of [1, 2]) db.prepare("INSERT INTO gmao_customer_notifications (id, company_id, work_order_id, notification_type, channel, recipient, subject, message, delivery_status, prepared_at, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(`twin-${n}`, company, job.id, `assigned-twin-${n}`, first.channel, first.recipient, first.subject, first.message, "ready", first.prepared_at, first.metadata, first.created_at, first.updated_at);
+  const before = rows().length;
+  assert.equal(waitingFor("assigned").length, 3);
+  const message = ops.saveOutbox(company, { workOrderId: job.id, notificationId: first.id, channel: "email", recipient: c.email, sender: "atelier@example.invalid", subject: first.subject, message: first.message });
+  assert.equal(waitingFor("assigned").length, 0);
+  assert.equal(rows().length, before, "no row is deleted");
+  assert.deepEqual(rows().filter((n) => n.id.startsWith("twin-")).map((n) => [n.delivery_status, JSON.parse(n.metadata).outboxId, JSON.parse(n.metadata).duplicateOf]), [["prepared", message.id, first.id], ["prepared", message.id, first.id]]);
+  assert.equal(waitingFor("acknowledged").length, 1, "a notice about another state is not touched");
+}
 // Aggregation must not silently stop at the old 500-record limit.
 db.transaction(() => {
   for (let i = 0; i < 505; i++)

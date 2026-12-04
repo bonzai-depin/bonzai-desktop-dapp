@@ -749,14 +749,12 @@
           </button>
         </article>
         <div
-          v-if="reviewData.notifications.some((n) => n.deliveryStatus === 'ready')"
+          v-if="notificationsToPrepare.length"
           class="ops-divider"
         >
           <h3>{{ ui("Notifications à préparer") }}</h3>
           <button
-            v-for="n in reviewData.notifications.filter(
-              (n) => n.deliveryStatus === 'ready',
-            )"
+            v-for="n in notificationsToPrepare"
             :key="n.id"
             class="ops-summary"
             @click="edit('message', { ...n, notificationId:n.id, channel: 'email' })"
@@ -1907,6 +1905,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import { useTransientNotice } from "../../services/company/transientNotice.js";
+import { pendingNotifications } from "../../services/company/notificationPresentation.js";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
 import { stillToDo } from "../../shared/maintenanceWeek.js";
@@ -2047,6 +2046,8 @@ const scoped = computed(() => scopedOperations(data.value, clientId.value)),
 // Inbox spans the team, including drafts whose work-order reference needs
 // repair. Hiding these would leave an actionable badge with no visible item.
 const reviewData = computed(() => props.reviewQueue ? data.value : scoped.value);
+// The same thing to tell the same client is one line, however many times it was queued.
+const notificationsToPrepare = computed(() => pendingNotifications(reviewData.value.notifications));
 const reviewMessages = computed(() => props.reviewQueue && !showMessageHistory.value
   ? reviewData.value.outbox.filter(needsMessageReview) : reviewData.value.outbox);
 const clientName = computed(

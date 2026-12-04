@@ -1,6 +1,7 @@
 /** Local-first HVAC GMAO repository. Main process only. */
 
 
+import { orderName } from "../../../services/company/notificationPresentation.js";
 import * as casework from './gmaoCasework.js';
 import { normalizeLocation, parseCoordinates } from '../../../shared/siteTravel.js';
 import { normalizeVisit } from '../../../shared/maintenanceEvidence.js';
@@ -1104,7 +1105,7 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
   const updated = getWorkOrder(companyId, id);
   // A state taken over from an imported register is not a validation made today.
   if (input.notifyCustomer !== false) queueCustomerNotification(companyId, updated, `${toStatus}-${uuid()}`, {
-    subject: `OI ${updated.clientOiNumber || updated.workOrderNumber} : état validé`,
+    subject: `${orderName(updated.clientOiNumber || updated.workOrderNumber)} : état validé`,
     message: `L’état de votre intervention a été validé : ${{triaged:'prise en compte',assigned:'planifiée',acknowledged:'confirmée',en_route:'technicien en route',on_site:'technicien sur site',waiting_parts:'travaux en attente',restored:'travaux terminés par le technicien',completed:'clôturée après votre accord',cancelled:'annulée'}[toStatus] || toStatus}.`,
   });
   if (
@@ -1613,27 +1614,27 @@ function queueCustomerNotification(
 ) {
   const templates = {
     receipt_confirmed: {
-      subject: `Prise en charge de l'OI ${workOrder.clientOiNumber || workOrder.workOrderNumber}`,
+      subject: `Prise en charge de l'${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)}`,
       message: `Nous confirmons la réception et la prise en charge de l'ordre d'intervention ${workOrder.clientOiNumber || workOrder.workOrderNumber}. La programmation de l'intervention va être communiquée.`,
     },
     intervention_completed: {
-      subject: `Intervention terminée pour l'OI ${workOrder.clientOiNumber || workOrder.workOrderNumber}`,
+      subject: `Intervention terminée pour l'${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)}`,
       message: `L'intervention liée à l'ordre ${workOrder.clientOiNumber || workOrder.workOrderNumber} est terminée. Merci de nous transmettre le service fait.`,
     },
     quote_sent: {
-      subject: `Devis transmis pour l'OI ${workOrder.clientOiNumber || workOrder.workOrderNumber}`,
+      subject: `Devis transmis pour l'${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)}`,
       message: `Le devis relatif à l'ordre ${workOrder.clientOiNumber || workOrder.workOrderNumber} vous a été transmis et reste en attente de votre approbation.`,
     },
     invoice_sent: {
-      subject: `Facture transmise pour l'OI ${workOrder.clientOiNumber || workOrder.workOrderNumber}`,
+      subject: `Facture transmise pour l'${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)}`,
       message: `La facture relative à l'ordre ${workOrder.clientOiNumber || workOrder.workOrderNumber} vous a été transmise.`,
     },
   };
   const template = templates[notificationType] || {
-    subject: `Mise à jour de l'OI ${workOrder.clientOiNumber || workOrder.workOrderNumber}`,
+    subject: `Mise à jour de l'${orderName(workOrder.clientOiNumber || workOrder.workOrderNumber)}`,
     message: `Une mise à jour de l'ordre ${workOrder.clientOiNumber || workOrder.workOrderNumber} est disponible.`,
   };
-  return saveNotification(companyId, {
+  const entry = {
     workOrderId: workOrder.id,
     notificationType,
     ...template,
@@ -1643,7 +1644,16 @@ function queueCustomerNotification(
       status: workOrder.status,
       ...(overrides.metadata || {}),
     },
-  });
+  };
+  // One state of one job is told to a client once. A job that comes back to a state while the
+  // first notice of it still waits (planned, moved back, planned again) does not queue a second:
+  // under a standing approval each queued row would leave as its own mail.
+  const waiting = get().db
+    .prepare("SELECT * FROM gmao_customer_notifications WHERE company_id=? AND work_order_id=? AND delivery_status='ready'")
+    .all(companyId, workOrder.id)
+    .find((row) => row.subject === entry.subject && (row.channel || "email") === (entry.channel || "email") && parseJson(row.metadata, {})?.status === entry.metadata.status);
+  if (waiting) return notificationRow(waiting);
+  return saveNotification(companyId, entry);
 }
 
 export function addDocument(companyId, input = {}) {

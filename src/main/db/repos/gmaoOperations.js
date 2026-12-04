@@ -318,6 +318,17 @@ export function saveOutbox(companyId, input = {}) {
     now,
   );
   if (notification) db.prepare("UPDATE gmao_customer_notifications SET delivery_status='prepared', metadata=?,updated_at=? WHERE id=?").run(JSON.stringify({...JSON.parse(notification.metadata || '{}'),outboxId:id}),now,notification.id);
+  // Rows queued twice for the same state of the same job are one thing to tell the client: once it
+  // is prepared, its twins are settled with it (kept, and pointed at the same message), so none is
+  // left to be prepared or sent again.
+  if (notification) {
+    const state = JSON.parse(notification.metadata || '{}').status;
+    for (const twin of db.prepare("SELECT id, metadata FROM gmao_customer_notifications WHERE company_id=? AND work_order_id=? AND delivery_status='ready' AND id<>? AND channel=? AND subject=? AND COALESCE(recipient,'')=COALESCE(?, '')").all(companyId, notification.work_order_id, notification.id, notification.channel, notification.subject, notification.recipient)) {
+      const meta = JSON.parse(twin.metadata || '{}');
+      if (meta.status !== state) continue;
+      db.prepare("UPDATE gmao_customer_notifications SET delivery_status='prepared', metadata=?, updated_at=? WHERE id=?").run(JSON.stringify({ ...meta, outboxId: id, duplicateOf: notification.id }), now, twin.id);
+    }
+  }
   return camel(owned("gmao_outbox", companyId, id));
 }
 export function recoverOutbox() {
