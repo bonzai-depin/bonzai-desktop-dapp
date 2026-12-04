@@ -72,8 +72,17 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.done.push(...line("messages_prepared", outbox("o.created_at>=?", since), {}, messageRef));
 
   // ── What needs the owner ───────────────────────────────────────────────────
+  // A technician's report from the field is the first thing to read: it is named, and opens on its own review.
+  const reports_ = intake.fieldReportsWaiting(companyId).filter((f) => !siteIds || siteIds.includes(f.siteId));
+  if (reports_.length) {
+    const known = new Map(db.prepare("SELECT id, work_order_number, client_oi_number, title FROM gmao_work_orders WHERE company_id=?").all(companyId).map((w) => [w.id, w]));
+    sections.decide.push(...line("field_reports_to_read", reports_, {}, (f) => {
+      const w = known.get(f.workOrderId);
+      return { type: "field_report", id: f.actionId, sourceId: f.sourceId, workOrderId: f.workOrderId, label: (w ? `${w.client_oi_number || w.work_order_number} · ${w.title}` : f.workOrder || f.site).slice(0, 160), site: f.site, technician: f.technician, day: f.day, photos: f.photos, signed: f.signed };
+    }));
+  }
   if (!clientId)
-    for (const g of intake.reviewGroups(companyId)) {
+    for (const g of intake.reviewGroups(companyId, { withoutFieldReports: true })) {
       const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, nature: g.nature, reader: g.reader, reason: g.reason, lowestConfidence: g.lowestConfidence },
         refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })), group: { key: g.key, expected: g.count, sources: g.sources } };
       (g.held ? sections.unplaced : sections.decide).push(entry);

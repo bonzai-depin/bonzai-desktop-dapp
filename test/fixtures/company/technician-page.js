@@ -12,6 +12,7 @@ import * as audit from "../../../src/main/db/repos/audit.js";
 import * as clientLinks from "../../../src/main/db/repos/gmaoClientLinks.js";
 import * as technicians from "../../../src/main/db/repos/gmaoTechnicianLinks.js";
 import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
+import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
@@ -106,6 +107,15 @@ const shown = intake.fieldPhotos(id, { id: sources()[0].id });
 assert.deepEqual(shown.map((p) => [p.role, p.mimeType]), [["photo", "image/jpeg"], ["signature", "image/png"]]);
 assert.equal(shown[0].url, `data:image/jpeg;base64,${JPG}`);
 assert.throws(() => intake.fieldPhotos("other", { id: sources()[0].id }));
+// It is the first thing to read that morning: named by its work order and its technician among
+// the decisions, never an anonymous "could not be filed" row to hunt for in the incoming documents.
+{
+  const b = brief(id, { now }), named = b.sections.decide.find((l) => l.code === "field_reports_to_read");
+  assert.deepEqual([named.count, named.refs[0].type, named.refs[0].sourceId, named.refs[0].workOrderId, named.refs[0].technician, named.refs[0].photos, named.refs[0].signed], [1, "field_report", sources()[0].id, mine.id, "a. martin", 1, true]);
+  assert.ok(named.refs[0].label.includes(mine.title), named.refs[0].label);
+  assert.deepEqual(b.sections.unplaced.filter((l) => l.params?.type === "maintenance_document"), []);
+  assert.ok(brief(id, { now, clientId: db.prepare("SELECT client_id FROM gmao_sites WHERE id=?").get(north.id).client_id }).sections.decide.some((l) => l.code === "field_reports_to_read"), "it shows under its client too");
+}
 const proposals = db.prepare("SELECT * FROM company_intake_actions WHERE company_id=?").all(id);
 assert.equal(proposals.length, 1);
 assert.equal(proposals[0].status, "review");

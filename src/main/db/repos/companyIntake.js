@@ -744,10 +744,25 @@ function pendingRows(id) {
     .all(id, Date.now())
     .map((r) => ({ ...actionRow(r), sourceName: r.source_name }));
 }
-export function reviewGroups(id) {
+/**
+ * Reports technicians sent from the field that wait to be read. They are named by their work
+ * order and their author: the owner reads each one, so they are never a row of an anonymous group.
+ */
+export function fieldReportsWaiting(id) {
   company(id);
-  const groups = new Map();
+  return db()
+    .prepare("SELECT a.id, a.source_id, a.created_at, s.data FROM company_intake_actions a JOIN company_intake_sources s ON s.id=a.source_id WHERE a.company_id=? AND a.status='review' AND json_extract(s.data,'$.metadata.capture.kind')='field_report' ORDER BY a.created_at")
+    .all(id)
+    .flatMap((r) => {
+      const c = captureMetadata(JSON.parse(r.data).metadata?.capture);
+      return c ? [{ actionId: r.id, sourceId: r.source_id, receivedAt: r.created_at, workOrderId: c.workOrderId, workOrder: c.workOrder, siteId: c.siteId, site: c.site, technician: c.technician, day: c.report.day, photos: c.photos.filter((p) => p.role === "photo").length, signed: !!c.report.signature?.signed }] : [];
+    });
+}
+export function reviewGroups(id, { withoutFieldReports = false } = {}) {
+  company(id);
+  const groups = new Map(), apart = withoutFieldReports ? new Set(fieldReportsWaiting(id).map((f) => f.actionId)) : null;
   for (const a of pendingRows(id)) {
+    if (apart?.has(a.id)) continue;
     const g = groupOf(a), seen = groups.get(g.key) || { ...g, count: 0, lowestConfidence: 1, sources: [], samples: [] };
     seen.count++;
     seen.lowestConfidence = Math.min(seen.lowestConfidence, Number(a.data.confidence) || 0);

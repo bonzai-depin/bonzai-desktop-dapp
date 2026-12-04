@@ -17,7 +17,7 @@ import { sheetSummary } from "../../shared/intakeTables.js";
 import * as connectors from "../../services/company/connectors.js";
 import CompanyProviderConnect from './CompanyProviderConnect.vue';
 import CompanyRegisterLayout from "./CompanyRegisterLayout.vue";
-const props = defineProps({ companyId: { type: String, required: true } });
+const props = defineProps({ companyId: { type: String, required: true }, openSourceId: { type: String, default: "" } });
 defineEmits(["open-tools"]);
 const api = () => window.electronAPI?.db?.companyIntake;
 const t = (en, fr) =>
@@ -169,6 +169,8 @@ async function perform(fn) {
     busy.value = false;
   }
 }
+// Asked to open on one source (a report to read): it is selected as soon as it can be.
+watch(() => props.openSourceId, (id) => { if (id && source.value?.id !== id) select({ id }); });
 // The photos a technician sent with a report, shown beside the report they belong to.
 const fieldPhotos = ref({ sourceId: "", photos: [], large: -1 });
 watch(
@@ -412,6 +414,7 @@ watch(
 );
 onMounted(async () => {
   await perform(load);
+  if (props.openSourceId) await select({ id: props.openSourceId });
   unsubscribe = api()?.onChanged?.((e) => {
     if (e.companyId === props.companyId && (!busy.value||importingBatch.value))
       load().catch((e) => (error.value = e.message));

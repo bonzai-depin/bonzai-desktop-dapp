@@ -35,7 +35,7 @@ const props = defineProps({
   teamPaused: { type: Boolean, default: false },
   createTask: { type: Function, default: null },
 });
-const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task", "prepare-quote"]);
+const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task", "prepare-quote", "open-report"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const brief = ref(null),
   loading = ref(false),
@@ -98,6 +98,7 @@ function sentence(l) {
       proposals_ready: ui("{count} proposition(s) prête(s) à confirmer · {kind}", p),
       proposals_held: ui("{count} proposition(s) impossible(s) à classer · {kind}", p),
       messages_to_send: ui("{count} message(s) client attendent votre accord avant envoi", p),
+      field_reports_to_read: ui("{count} compte(s) rendu(s) de terrain à lire", p),
       ready_to_invoice: ui("{count} intervention(s) prête(s) à facturer", p),
       purchases_to_decide: ui("{count} demande(s) de pièces à arbitrer", p),
       recordings_to_hear: ui("{count} message(s) vocal(aux) à écouter", p),
@@ -394,7 +395,8 @@ function toggle(key) {
   checked.value = "";
 }
 function openRef(r) {
-  if (r.type === "work_order") emit("open-order", r.id);
+  if (r.type === "field_report") emit("open-report", r.sourceId);
+  else if (r.type === "work_order") emit("open-order", r.id);
   else if (r.workOrderId) emit("open-order", r.workOrderId);
   else if (r.type === "source") emit("open-source", r.id);
   else if (r.sourceId) emit("open-source", r.sourceId);
@@ -562,12 +564,17 @@ async function decide(l, decision) {
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
               <button class="brief-ref" @click="openRef(r)">
                 <strong>{{ r.label }}</strong>
-                <small v-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
+                <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
+                <small v-else-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
                 <small v-else-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
                 <small v-else-if="historyNote(r)">{{ historyNote(r) }}</small>
                 <small v-else-if="r.endsOn">{{ r.endsOn }}</small>
               </button>
+              <div v-if="r.type === 'field_report'" class="brief-action">
+                <small>{{ ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
+                <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
+              </div>
               <div v-if="r.type === 'quote_needed'" class="brief-action">
                 <ul class="brief-findings">
                   <li v-for="(f, i) in r.findings" :key="i">

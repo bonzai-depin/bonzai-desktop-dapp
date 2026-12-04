@@ -1280,10 +1280,10 @@ export default {
     const activeChannel = ref("command");
     const inboxReview = ref(null);
     const inboxWorkspace = ref(null);
-    async function openCompanyIntake() {
+    async function openCompanyIntake(sourceId) {
       active.value = 'approvals';
       await nextTick();
-      inboxWorkspace.value?.openIntake();
+      inboxWorkspace.value?.openIntake(typeof sourceId === 'string' ? sourceId : '');
     }
     const operationalWorkspace = ref(null);
     const billingWorkspace = ref(null), purchasingWorkspace = ref(null);

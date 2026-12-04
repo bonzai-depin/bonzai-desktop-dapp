@@ -100,6 +100,7 @@
           @open-task="$emit('open-task', $event)"
           @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
           @open-source="view = 'documents'"
+          @open-report="(sourceId) => $emit('open-intake', sourceId)"
           @go="(target, wanted) => { view = target; filter = wanted || 'all'; }"
           @add-client="edit('client')"
           @changed="store.refreshActive()"

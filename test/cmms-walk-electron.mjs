@@ -243,6 +243,9 @@ app.whenReady().then(async () => {
     const proposal = db.prepare("SELECT a.* FROM company_intake_actions a JOIN gmao_field_entries e ON e.source_id=a.source_id WHERE a.company_id='walk'").get();
     assert.equal(proposal.status, 'review');
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n, 0, 'nothing is filed before the review');
+    // In the brief it is a named report to read, among the decisions.
+    const toRead = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'field_reports_to_read');
+    assert.deepEqual([toRead?.count, toRead?.refs[0].technician, toRead?.refs[0].sourceId], [1, 'A. Martin', proposal.source_id]);
     // The owner sees the photo beside the report before deciding.
     const seen = await page(`return window.electronAPI.db.gmao.fieldPhotos('walk', { id: ${JSON.stringify(proposal.source_id)} })`);
     assert.ok(seen.length >= 1 && seen[0].url.startsWith('data:image/'), 'the photo sent with the report is shown at review');

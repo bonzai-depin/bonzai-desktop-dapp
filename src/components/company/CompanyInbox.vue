@@ -2,7 +2,7 @@
   <section class="inbox-workspace company-screen" data-i18n-skip>
     <nav v-if="!workflowMode" class="intake-tabs"><button class="bz-btn" :aria-pressed="!intakeOpen" @click="intakeOpen=false">{{ ui('Review queue') }}</button><button class="bz-btn" :aria-pressed="intakeOpen" @click="intakeOpen=true">{{ i18n.state.locale==='fr'?'Fichiers et emails':ui('Files & email') }}<span v-if="intakeReviewCount" class="bz-metric intake-count">{{ intakeReviewCount }}</span></button></nav>
     <p v-if="intakeError" class="inbox-error" role="alert">{{ ui(intakeError) }}</p>
-    <CompanyIntake v-if="intakeOpen" :key="charter.id" :company-id="charter.id" @open-tools="$emit('open-tools')" />
+    <CompanyIntake v-if="intakeOpen" :key="charter.id" :company-id="charter.id" :open-source-id="intakeSource" @open-tools="$emit('open-tools')" />
     <template v-else>
     <header class="inbox-toolbar">
       <span class="inbox-toolbar__count"
@@ -317,7 +317,9 @@ import "./company-design.css";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import CompanyIntake from "./CompanyIntake.vue";
 const intakeOpen=ref(false);
-defineExpose({ openIntake: () => { if (!workflowMode.value) intakeOpen.value = true; } });
+// Opened on one imported source when the caller names it (a technician's report to read).
+const intakeSource = ref("");
+defineExpose({ openIntake: (sourceId) => { if (workflowMode.value) return; intakeSource.value = typeof sourceId === "string" ? sourceId : ""; intakeOpen.value = true; } });
 import CompanyMarkdown from "./CompanyMarkdown.vue";
 import CompanyArtifactPreview from "./CompanyArtifactPreview.vue";
 import {

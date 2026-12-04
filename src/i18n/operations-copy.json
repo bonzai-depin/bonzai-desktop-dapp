@@ -3281,7 +3281,18 @@
     "Passer": "cmms_5dc188e52",
     "Skip": "cmms_5dc188e52",
     "Étape inconnue.": "cmms_bfd812381",
-    "Unknown first step.": "cmms_bfd812381"
+    "Unknown first step.": "cmms_bfd812381",
+    "{count} compte(s) rendu(s) de terrain à lire": "cmms_727f41ef1",
+    "{count} field report(s) to read": "cmms_727f41ef1",
+    "Envoyé par {name} pour le {date}": "cmms_e48a807c5",
+    "Sent by {name} for {date}": "cmms_e48a807c5",
+    "{count} photo(s)": "cmms_47cb709d8",
+    "signé sur place": "cmms_e0b5f9d05",
+    "signed on site": "cmms_e0b5f9d05",
+    "Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.": "cmms_0833a3c5d",
+    "Nothing is filed before you read it: the visit, the parts and the photos join the dossier when you confirm it.": "cmms_0833a3c5d",
+    "Lire ce compte rendu": "cmms_eb4f58ea0",
+    "Read this report": "cmms_eb4f58ea0"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5553,7 +5564,13 @@
     "cmms_262bf4eae": "To do",
     "cmms_1c56710b7": "Resume",
     "cmms_5dc188e52": "Skip",
-    "cmms_bfd812381": "Unknown first step."
+    "cmms_bfd812381": "Unknown first step.",
+    "cmms_727f41ef1": "{count} field report(s) to read",
+    "cmms_e48a807c5": "Sent by {name} for {date}",
+    "cmms_47cb709d8": "{count} photo(s)",
+    "cmms_e0b5f9d05": "signed on site",
+    "cmms_0833a3c5d": "Nothing is filed before you read it: the visit, the parts and the photos join the dossier when you confirm it.",
+    "cmms_eb4f58ea0": "Read this report"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7825,6 +7842,12 @@
     "cmms_262bf4eae": "À faire",
     "cmms_1c56710b7": "Reprendre",
     "cmms_5dc188e52": "Passer",
-    "cmms_bfd812381": "Étape inconnue."
+    "cmms_bfd812381": "Étape inconnue.",
+    "cmms_727f41ef1": "{count} compte(s) rendu(s) de terrain à lire",
+    "cmms_e48a807c5": "Envoyé par {name} pour le {date}",
+    "cmms_47cb709d8": "{count} photo(s)",
+    "cmms_e0b5f9d05": "signé sur place",
+    "cmms_0833a3c5d": "Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.",
+    "cmms_eb4f58ea0": "Lire ce compte rendu"
   }
 }
