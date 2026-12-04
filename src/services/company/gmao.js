@@ -80,6 +80,7 @@ export const removeManual = (companyId, manualId, input) => requireApi().removeM
 export const searchManuals = (companyId, input) => requireApi().searchManuals(companyId, input);
 export const createTechnicianLink = (companyId, input) => requireApi().createTechnicianLink(companyId, input);
 export const revokeTechnicianLink = (companyId, linkId, input) => requireApi().revokeTechnicianLink(companyId, linkId, input);
+export const releaseTechnicianLink = (companyId, linkId, input) => requireApi().releaseTechnicianLink(companyId, linkId, input);
 export const clientLinks = (companyId, clientId) => requireApi().clientLinks(companyId, clientId);
 export const createClientLink = (companyId, clientId, input) => requireApi().createClientLink(companyId, clientId, input);
 export const setClientLinkRequests = (companyId, linkId, input) => requireApi().setClientLinkRequests(companyId, linkId, input);

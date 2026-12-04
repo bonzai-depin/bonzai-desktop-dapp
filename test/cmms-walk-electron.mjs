@@ -181,12 +181,34 @@ app.whenReady().then(async () => {
     const tech = await page(`return window.electronAPI.db.gmao.createTechnicianLink('walk', { technician: 'A. Martin', approvedBy: 'Owner', confirmed: true, days: 7 })`);
     const base = `http://127.0.0.1:${port}/t/${tech.token}/`;
     assert.equal((await fetch(base)).status, 200);
-    const jobs = await (await fetch(`${base}jobs`)).json();
+    // The first phone to use the link takes it; this script keeps its cookie as that phone would.
+    const first = await fetch(`${base}jobs`), phone = { cookie: first.headers.get('set-cookie').split(';')[0] };
+    const jobs = await first.json();
+    // The same address on a second device opens nothing, exactly as an unknown link.
+    const stranger = await fetch(`${base}jobs`), nowhere = await fetch(`http://127.0.0.1:${port}/t/${'X'.repeat(43)}/jobs`);
+    assert.deepEqual([stranger.status, await stranger.text()], [nowhere.status, await nowhere.text()]);
+    assert.equal(stranger.status, 404);
+    // One named click restores a technician who lost their phone: the next phone takes the link.
+    const before2 = await page(`return window.electronAPI.db.gmao.technicianLinks('walk')`);
+    assert.ok(before2.links[0].boundAt && before2.links[0].otherDeviceCount === 1, JSON.stringify(before2.links[0]));
+    // Through the panel itself: its "Manage access" button, the owner's name, then "Release this link".
+    await page(`
+      const root = document.querySelector('.tech'); root.querySelector('.tech-head button').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const name = root.querySelectorAll('.tech-form input[type=text]')[1]; name.value = 'Owner'; name.dispatchEvent(new Event('input'));
+      await new Promise((r) => setTimeout(r, 300));
+      const text = root.innerText; if (!text.includes('1 attempt(s) from a device other than their phone')) throw new Error('the panel does not show the other device: ' + JSON.stringify({ text: text.slice(0, 900), buttons: [...root.querySelectorAll('button')].map((b) => b.textContent.trim()), errors: window.pageErrors }));
+      [...root.querySelectorAll('.tech-links button')].find((b) => /Release this link/.test(b.textContent)).click();`);
+    await waitFor(`/No phone yet/.test(document.querySelector('.tech').innerText)`, 'the released link in the panel');
+    const second = await fetch(`${base}jobs`);
+    assert.equal(second.status, 200);
+    phone.cookie = second.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(`${base}jobs`, { headers: { cookie: first.headers.get('set-cookie').split(';')[0] } })).status, 404, 'the lost phone no longer opens it');
     assert.deepEqual(jobs.jobs.map((j) => j.title), ['Fuite groupe froid']);
     const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]).toString('base64');
     const entry = { entryKey: 'k'.repeat(24), job: jobs.jobs[0].key, kind: 'field_report', timezone: 'Europe/Paris', recordedAt: Date.now() - 60000, photos: [{ data: `data:image/jpeg;base64,${JPG}` }],
       report: { day: new Date().toISOString().slice(0, 10), start: '09:00', end: '11:30', breakMinutes: 15, workPerformed: 'Recherche de fuite, brasure reprise.', checklist: [], equipment: [{ label: 'Groupe froid GF-1', outcome: 'degraded', finding: 'fault', measurements: [], nextAction: 'Remplacer le compresseur', estimate: { hours: '8', parts: [{ name: 'Compresseur scroll', quantity: '1', reference: 'ZR-61' }] } }], parts: [{ name: 'Filtre déshydrateur', quantity: '1', reference: 'FD-164' }], fluids: [], signature: { name: 'C. Petit', signed: false }, remarks: '' } };
-    const send = () => fetch(`${base}entry`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry) });
+    const send = () => fetch(`${base}entry`, { method: 'POST', headers: { 'content-type': 'application/json', ...phone }, body: JSON.stringify(entry) });
     const sent = await send();
     assert.deepEqual([sent.status, await sent.json()], [200, { status: 'received' }]);
     assert.deepEqual(await (await send()).json(), { status: 'duplicate' });
@@ -200,13 +222,13 @@ app.whenReady().then(async () => {
     const quote = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'quotes_to_prepare');
     assert.deepEqual(quote.refs[0].findings[0].estimate, { hours: 8, parts: [{ name: 'Compresseur scroll', quantity: 1, reference: 'ZR-61' }] });
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_quotes WHERE company_id='walk'").get().n, 0);
-    pass('technician link: jobs read over HTTP, a report with a photo received once, filed only after the review; its finding asks for a quote with the hours and parts the technician gave');
+    pass('technician link: taken by the first phone, closed to a second device, restored by a named release; jobs read over HTTP, a report with a photo received once, filed only after the review; its finding asks for a quote with the hours and parts the technician gave');
 
     // ── 9. Revocation closes both doors at once, and the listener stops with the last link ────
     await page(`
       const api = window.electronAPI.db.gmao, t = await api.technicianLinks('walk');
       await api.revokeTechnicianLink('walk', t.links[0].id, { revokedBy: 'Owner', confirmed: true });`);
-    const mid = (await fetch(`${base}jobs`)).status, still = (await fetch(`http://127.0.0.1:${port}/c/${client.token}/`)).status;
+    const mid = (await fetch(`${base}jobs`, { headers: phone })).status, still = (await fetch(`http://127.0.0.1:${port}/c/${client.token}/`)).status;
     const closed = await page(`
       const api = window.electronAPI.db.gmao, c = await api.clientLinks('walk', ${JSON.stringify(made.client.id)});
       return api.revokeClientLink('walk', c.links[0].id, { revokedBy: 'Owner', confirmed: true });`);
@@ -222,7 +244,7 @@ app.whenReady().then(async () => {
 
     // ── 10. The record of it all, and a quiet page ────────────────────────────────────────────
     const audit = db.prepare("SELECT action FROM audit_entries WHERE company_id='walk'").all().map((r) => r.action);
-    for (const action of ['gmao.fieldEntry.received']) assert.ok(audit.includes(action), `audit holds ${action}: ${[...new Set(audit)].join(', ')}`);
+    for (const action of ['gmao.fieldEntry.received', 'gmao.technicianLink.bind', 'gmao.technicianLink.otherDevice', 'gmao.technicianLink.release']) assert.ok(audit.includes(action), `audit holds ${action}: ${[...new Set(audit)].join(', ')}`);
     const errors = [...(await page(`return window.pageErrors || []`)), ...consoleErrors];
     assert.deepEqual(errors, []);
     pass(`audit trail holds ${new Set(audit).size} kinds of entry; no page error`);

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as gmaoApi from "../../services/company/gmao.js";
@@ -35,6 +35,11 @@ async function load() {
   finally { loading.value = false; }
 }
 watch(() => props.companyId, () => { created.value = ""; links.value = []; load(); }, { immediate: true });
+// What a phone does (a report sent, another device turned away) reaches this panel without a reload.
+let off = null;
+onMounted(() => { off = window.electronAPI?.db?.companyIntake?.onChanged?.((e) => (!e?.companyId || e.companyId === props.companyId) && load()); });
+onBeforeUnmount(() => off?.());
+watch(open, (shown) => shown && load());
 
 async function create() {
   if (busy.value || !ready.value) return;
@@ -54,6 +59,16 @@ async function revoke(link) {
   catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { busy.value = false; }
 }
+// One click gives the link back to the technician's next phone; the name above is who decided it.
+async function release(link) {
+  if (busy.value) return;
+  busy.value = true; error.value = "";
+  try { await gmaoApi.releaseTechnicianLink(props.companyId, link.id, { releasedBy: form.value.approvedBy.trim() }); await load(); }
+  catch (e) { error.value = operationError(e, i18n.state.locale); }
+  finally { busy.value = false; }
+}
+const otherDevice = computed(() => links.value.find((l) => stateOf(l) === "active" && l.otherDeviceAt && Date.now() - l.otherDeviceAt < 86400000));
+const otherText = (l) => ui("{count} tentative(s) depuis un autre appareil que son téléphone, la dernière le {date}. Rien n’a été ouvert. S’il a changé de téléphone, libérez le lien ; sinon, révoquez-le.", { count: l.otherDeviceCount, date: day(l.otherDeviceAt, true) });
 async function copy() {
   try { await navigator.clipboard.writeText(created.value); copied.value = true; }
   catch (e) { error.value = operationError(e, i18n.state.locale); }
@@ -76,6 +91,8 @@ async function copy() {
     </header>
 
     <p v-if="recentRefusal && !open" class="tech-error" role="alert">{{ recentRefusal.technician }} · {{ refusedText(recentRefusal) }}</p>
+
+    <p v-if="otherDevice && !open" class="tech-error" role="alert">{{ otherDevice.technician }} · {{ otherText(otherDevice) }}</p>
 
     <div v-if="open" class="tech-body">
       <p v-if="loading && !links.length" class="tech-note">{{ ui("Chargement…") }}</p>
@@ -100,7 +117,7 @@ async function copy() {
         <div class="tech-actions">
           <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="copy">{{ copied ? ui("Lien copié.") : ui("Copier le lien") }}</button>
         </div>
-        <small>{{ ui("Quiconque détient ce lien peut envoyer des comptes rendus au nom de ce technicien. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.") }}</small>
+        <small>{{ ui("Le premier téléphone qui utilise ce lien le prend, et il ne s’ouvre plus ailleurs. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.") }}</small>
         <small v-if="!portal?.publicUrl">{{ ui("Sans adresse publique, ce lien ne fonctionne que sur cet ordinateur.") }}</small>
       </div>
 
@@ -113,9 +130,12 @@ async function copy() {
             <small v-if="l.entries">{{ ui("{count} envoi(s) reçu(s), le dernier le {date}", { count: l.entries, date: day(l.lastEntryAt, true) }) }}</small>
             <small v-if="l.pending">{{ ui("{count} envoi(s) en attente de relecture", { count: l.pending }) }}</small>
             <small v-if="l.refusedAt" class="tech-refused">{{ refusedText(l) }}</small>
+            <small v-if="stateOf(l) === 'active'">{{ l.boundAt ? ui("Lié à un téléphone depuis le {date} : il ne s’ouvre sur aucun autre.", { date: day(l.boundAt) }) : ui("Pas encore de téléphone : le premier qui l’utilise le prend.") }}</small>
+            <small v-if="stateOf(l) === 'active' && l.otherDeviceAt" class="tech-refused">{{ otherText(l) }}</small>
           </div>
           <div class="tech-actions">
             <button v-if="l.entries" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-review')">{{ ui("Ouvrir la relecture") }}</button>
+            <button v-if="stateOf(l) === 'active' && l.boundAt" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="release(l)">{{ ui("Libérer ce lien") }}</button>
             <button v-if="stateOf(l) === 'active'" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="revoke(l)">{{ ui("Révoquer") }}</button>
           </div>
         </li>

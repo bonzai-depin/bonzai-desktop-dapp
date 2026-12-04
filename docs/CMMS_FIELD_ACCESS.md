@@ -44,6 +44,27 @@ interchangeables.
 - **Rien de ce qu’un technicien envoie n’atteint un client ni ne touche à l’argent** : ni
   changement d’état, ni message, ni devis, ni facture. La réception est tracée au journal.
 
+## Un lien, un téléphone
+
+Un lien appartient au premier téléphone qui s’en sert.
+
+- Le secret du téléphone est tiré par l’appareil au premier échange (liste des interventions ou
+  envoi) et remis dans un cookie `HttpOnly`, `SameSite=Strict`, limité au chemin du lien, `Secure`
+  derrière un tunnel HTTPS. Seul son SHA-256 est conservé (`device_hash`, migration 0040).
+- Afficher la page ne prend pas le lien : l’aperçu d’une messagerie ne doit pas le prendre.
+- Une fois le lien pris, tout autre appareil reçoit la réponse d’un lien inconnu, octet pour octet.
+  Les tentatives sont comptées sur le lien, signalées en tête du panneau pendant un jour et notées
+  au journal une fois par jour (`gmao.technicianLink.otherDevice`).
+- « Libérer ce lien » est l’acte nommé du responsable, tracé (`gmao.technicianLink.release`) : le
+  prochain téléphone prend le lien. Un téléphone qui avait déjà son secret le garde : s’il revient
+  le premier, ses envois en attente partent. Si un autre téléphone passe avant lui, ses envois
+  restent sur lui et ne partent plus.
+- Un lien ouvert avant ce changement n’a pas de téléphone : il prend le prochain qui s’en sert.
+
+Ce que cela coûte : navigation privée, données du site effacées, changement de navigateur ou de
+téléphone ferment le lien jusqu’à sa libération. Ce que cela n’empêche pas : la copie du cookie
+avec le lien, ou une messagerie dont l’aperçu exécute les scripts de la page.
+
 ## Du constat au devis
 
 À côté de « Suite à donner », le technicien peut dire ce que la suite demande : des heures et des
@@ -108,8 +129,8 @@ n’arrivera que depuis une meilleure connexion.
 
 ## Limites à connaître
 
-- Le lien est la seule preuve d’identité. Qui le détient peut envoyer des comptes rendus au nom de
-  ce technicien jusqu’à son expiration ou sa révocation.
+- Le lien et le téléphone qui l’a pris sont la seule preuve d’identité : qui tient ce téléphone
+  déverrouillé peut envoyer des comptes rendus au nom de ce technicien.
 - Les interventions déjà livrées à un téléphone y restent lisibles après révocation, jusqu’à ce que
   la page rejoigne de nouveau l’appareil.
 - Les photos d’un compte rendu en attente sont jointes à son classement ; la relecture montre le

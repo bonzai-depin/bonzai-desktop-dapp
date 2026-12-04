@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as audit from "./audit.js";
@@ -16,7 +16,9 @@ import { normalizeFieldReport, fieldReportText, FIELD_LIMITS } from "../../../sh
  *    the ordinary review; nothing a technician sends files itself, reaches a client or touches money;
  *  - each entry carries a key chosen by the phone, so one queued without signal and sent twice is
  *    kept once;
- *  - the link is a 256-bit secret of which only the SHA-256 is stored, and revoking it is immediate.
+ *  - the link is a 256-bit secret of which only the SHA-256 is stored, and revoking it is immediate;
+ *  - the link belongs to the first phone that uses it: a forwarded link opens nothing elsewhere
+ *    until the owner, by name, releases it.
  */
 const DAY = 86400000;
 export const MAX_ENTRIES_PER_HOUR = 40;
@@ -27,7 +29,7 @@ export const MIN_FREE_BYTES = 300 * 1024 * 1024;
 const hash = (token) => createHash("sha256").update(String(token)).digest("hex");
 const db = () => get().db;
 const same = (a, b) => String(a ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() === String(b ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-const view = (r) => ({ id: r.id, technician: r.technician, createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, refusedCount: r.refused_count || 0, refusedAt: r.refused_at || null, refusedReason: r.refused_reason || null });
+const view = (r) => ({ id: r.id, technician: r.technician, createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, refusedCount: r.refused_count || 0, refusedAt: r.refused_at || null, boundAt: r.bound_at || null, otherDeviceCount: r.other_device_count || 0, otherDeviceAt: r.other_device_at || null, refusedReason: r.refused_reason || null });
 // A refusal the phone can act on carries a code; anything else is a fault of this device and is retried.
 const bad = (code, message) => Object.assign(new Error(message), { code });
 const trail = (companyId, action, note, extra = {}) => audit.append(companyId, { kind: "action", role: "Owner", action, status: "executed", note: String(note).slice(0, 500), ...extra });
@@ -84,7 +86,46 @@ export function resolve(token, now = Date.now()) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(String(token || ""))) return null;
   const row = db().prepare("SELECT * FROM gmao_technician_links WHERE token_hash=?").get(hash(token));
   if (!row || row.revoked_at || row.expires_at <= now) return null;
-  return { id: row.id, companyId: row.company_id, technician: row.technician, lastAccessAt: row.last_access_at };
+  return { id: row.id, companyId: row.company_id, technician: row.technician, lastAccessAt: row.last_access_at, bound: !!row.device_hash };
+}
+
+const DEVICE = /^[A-Za-z0-9_-]{43}$/;
+/** Whether the secret a request carries is the one of the phone this link belongs to. */
+export function sameDevice(link, presented) {
+  const row = db().prepare("SELECT device_hash FROM gmao_technician_links WHERE id=?").get(link.id);
+  if (!row?.device_hash || !DEVICE.test(String(presented || ""))) return false;
+  return timingSafeEqual(Buffer.from(hash(presented), "hex"), Buffer.from(row.device_hash, "hex"));
+}
+/**
+ * Gives a link with no phone to the phone asking now. A phone that already holds a secret for this
+ * link (it was bound before a release) keeps it, so what it queued still sends. Returns the secret
+ * to hand to the phone when a new one was made, "" when the phone's own was kept, null if another
+ * request took the link first.
+ */
+export function bindDevice(link, presented, now = Date.now()) {
+  const kept = DEVICE.test(String(presented || "")) ? presented : "", secret = kept || randomBytes(32).toString("base64url");
+  const done = db().prepare("UPDATE gmao_technician_links SET device_hash=?, bound_at=? WHERE id=? AND device_hash IS NULL").run(hash(secret), now, link.id);
+  if (!done.changes) return sameDevice(link, secret) ? "" : null;
+  trail(link.companyId, "gmao.technicianLink.bind", `Lien terrain de ${link.technician} lié au téléphone qui vient de l’utiliser.`);
+  return kept ? "" : secret;
+}
+/** Another device tried a link that has its phone: counted for the owner, noted once a day. */
+export function noteOtherDevice(link, now = Date.now()) {
+  const row = db().prepare("SELECT other_device_at FROM gmao_technician_links WHERE id=?").get(link.id);
+  db().prepare("UPDATE gmao_technician_links SET other_device_count=other_device_count+1, other_device_at=? WHERE id=?").run(now, link.id);
+  if (!row?.other_device_at || Math.floor(row.other_device_at / DAY) !== Math.floor(now / DAY))
+    audit.append(link.companyId, { kind: "action", role: "Owner", action: "gmao.technicianLink.otherDevice", status: "refused", note: `Lien terrain de ${link.technician} essayé depuis un autre appareil que son téléphone : rien n’a été ouvert.` });
+}
+/** The owner, by name, lets a link take a new phone: the technician lost theirs, or cleared it. */
+export function releaseLink(companyId, linkId, input = {}, now = Date.now()) {
+  const row = owned("gmao_technician_links", companyId, linkId), by = String(input.releasedBy || "").trim().slice(0, 120);
+  if (!by) throw new Error("Name who approves this.");
+  if (row.revoked_at || row.expires_at <= now) throw new Error("This link is no longer active.");
+  if (row.device_hash) {
+    db().prepare("UPDATE gmao_technician_links SET device_hash=NULL, bound_at=NULL, other_device_count=0, other_device_at=NULL WHERE id=?").run(linkId);
+    trail(companyId, "gmao.technicianLink.release", `Lien terrain de ${row.technician} libéré de son téléphone par ${by} : le prochain téléphone qui l’utilise le prend.`);
+  }
+  return view(db().prepare("SELECT * FROM gmao_technician_links WHERE id=?").get(linkId));
 }
 export function recordAccess(link, now = Date.now()) {
   db().prepare("UPDATE gmao_technician_links SET last_access_at=?, access_count=access_count+1 WHERE id=?").run(now, link.id);

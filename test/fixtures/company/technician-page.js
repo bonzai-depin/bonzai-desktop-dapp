@@ -41,10 +41,15 @@ assert.equal(JSON.stringify(db.prepare("SELECT * FROM gmao_technician_links").al
 assert.deepEqual(technicians.technicians(id), ["A. Martin", "B. Durand"]);
 
 const portal = createClientPortal({ log: {} });
-const call = async (url, { method = "GET", body = null, type = "application/json", at = now, headers = {} } = {}) => {
+// The fixture's phone keeps what a browser keeps: the cookie each link gave it, sent back on that link's path only.
+// `device: false` is any other device holding the same address.
+const jar = new Map(), linkOf = (url) => /^\/t\/([^/]+)/.exec(url)?.[1] || "";
+const call = async (url, { method = "GET", body = null, type = "application/json", at = now, headers = {}, device = true } = {}) => {
+  if (device && jar.has(linkOf(url))) headers = { cookie: jar.get(linkOf(url)), ...headers };
   const res = { headers: null, status: 0, body: null, headersSent: false, writeHead(s, h) { this.status = s; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; } };
   const raw = body == null ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))];
   await portal.handle(Object.assign(Readable.from(raw), { method, url, headers: { "content-type": type, ...headers } }), res, at);
+  if (device && res.headers?.["Set-Cookie"]) jar.set(linkOf(url), res.headers["Set-Cookie"].split(";")[0]);
   return res;
 };
 const base = `/t/${made.token}/`;
@@ -180,7 +185,7 @@ assert.equal(technicians.listLinks("other").length, 0);
   const tight = createClientPortal({ log: {}, freeBytes: () => free });
   const send = async (key, at) => {
     const res = { status: 0, body: null, headersSent: false, writeHead(s) { this.status = s; this.headersSent = true; }, end(b) { this.body = b; } };
-    await tight.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify(entry({ entryKey: key })))]), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json" } }), res, at);
+    await tight.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify(entry({ entryKey: key })))]), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json", cookie: jar.get(made.token) } }), res, at);
     return res;
   };
   const at = now + 4 * 3700000, before = db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n;
@@ -216,7 +221,7 @@ assert.equal(technicians.listLinks("other").length, 0);
   const live = createClientPortal({ log: {}, timeouts: { request: 300, upload: 6000, idle: 1200 } });
   assert.equal((await live.sync()).listening, true);
   const post = (body, { pieces, every, stopAfter = Infinity }) => new Promise((done) => {
-    const req = http.request({ host: "127.0.0.1", port: free, method: "POST", path: `${base}entry`, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => { let text = ""; res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, body: text })); });
+    const req = http.request({ host: "127.0.0.1", port: free, method: "POST", path: `${base}entry`, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), cookie: jar.get(made.token) } }, (res) => { let text = ""; res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, body: text })); });
     req.on("error", () => done({ status: 0 }));
     const size = Math.ceil(body.length / pieces); let i = 0;
     const tick = () => { if (i >= stopAfter) return; req.write(body.slice(i * size, (i + 1) * size)); if (++i < pieces) setTimeout(tick, every); else req.end(); };
@@ -231,6 +236,52 @@ assert.equal(technicians.listLinks("other").length, 0);
 }
 
 // Junk traffic never stops a technician: a stranger flooding unknown links cannot hold back a
+// ── The link belongs to the first phone that uses it ─────────────────────────
+// A forwarded link opens nothing on a second phone, and answers there exactly as an unknown link does.
+const view = () => technicians.listLinks(id).find((l) => l.id === made.link.id);
+assert.ok(view().boundAt, "the first phone took the link");
+const stored = db.prepare("SELECT device_hash FROM gmao_technician_links WHERE id=?").get(made.link.id).device_hash;
+assert.match(stored, /^[0-9a-f]{64}$/);
+assert.equal(jar.get(made.token).includes(stored), false, "only the hash of the phone's secret is kept");
+const unknown = await call(`/t/${"Q".repeat(43)}/jobs`, { device: false });
+for (const path of ["", "jobs", "app.js", "sw.js"]) {
+  const other = await call(`${base}${path}`, { device: false });
+  assert.deepEqual([other.status, other.body, JSON.stringify(other.headers)], [unknown.status, unknown.body, JSON.stringify(unknown.headers)], path);
+}
+assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "o".repeat(24) }), device: false })).status, 404);
+assert.equal((await call(`${base}jobs`, { device: false, headers: { cookie: `bzd=${"W".repeat(43)}` } })).status, 404);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_field_entries WHERE entry_key=?").get("o".repeat(24)).n, 0);
+// The owner sees it on the link, and in the journal once a day.
+assert.equal(view().otherDeviceCount, 6);
+assert.equal(audit.all(id).filter((a) => a.action === "gmao.technicianLink.otherDevice").length, 1);
+// The technician's own phone is untouched by all of that.
+assert.equal((await call(`${base}jobs`)).status, 200);
+// A technician who lost their phone is restored by one named decision: the next phone takes the link.
+assert.throws(() => technicians.releaseLink(id, made.link.id, {}), /Name who approves/);
+assert.throws(() => technicians.releaseLink("other", made.link.id, { releasedBy: "Owner" }), /not found|introuvable/i);
+technicians.releaseLink(id, made.link.id, { releasedBy: "Owner" }, now);
+assert.deepEqual([view().boundAt, view().otherDeviceCount], [null, 0]);
+assert.ok(audit.all(id).some((a) => a.action === "gmao.technicianLink.release" && /Owner/.test(a.note)));
+// Looking at the page takes nothing (a messaging app previewing the address must not take the link)…
+assert.equal((await call(base, { device: false })).status, 200);
+assert.equal(view().boundAt, null);
+// …and the old phone, still holding its secret, sends what it had queued and has the link again.
+const queued = await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "q".repeat(24) }), at: now + 2 * 3700000 });
+assert.deepEqual([queued.status, JSON.parse(queued.body).status, queued.headers["Set-Cookie"]], [200, "received", undefined]);
+assert.ok(view().boundAt);
+assert.equal((await call(`${base}jobs`, { device: false })).status, 404);
+// Released again, a new phone takes it with a secret of its own, and the old phone is then the stranger.
+technicians.releaseLink(id, made.link.id, { releasedBy: "Owner" }, now);
+const fresh = await call(`${base}jobs`, { device: false });
+assert.match(fresh.headers["Set-Cookie"], /^bzd=[A-Za-z0-9_-]{43}; Path=\/t\/[A-Za-z0-9_-]{43}\/; Max-Age=\d+; HttpOnly; SameSite=Strict$/);
+assert.equal((await call(`${base}jobs`)).status, 404);
+assert.match((await call(`${base}jobs`, { device: false, headers: { cookie: fresh.headers["Set-Cookie"].split(";")[0], "x-forwarded-proto": "https" } })).body, /Fuite groupe froid/);
+// Behind the owner's HTTPS tunnel the secret is only ever sent back over HTTPS.
+technicians.releaseLink(id, made.link.id, { releasedBy: "Owner" }, now);
+assert.match((await call(`${base}jobs`, { device: false, headers: { "x-forwarded-proto": "https" } })).headers["Set-Cookie"], /; Secure$/);
+technicians.releaseLink(id, made.link.id, { releasedBy: "Owner" }, now);
+assert.equal((await call(`${base}jobs`)).status, 200);
+
 // report from the field. Only the unknown links are slowed.
 const flood = now + 5 * 3700000;
 for (let i = 0; i < 200; i++) await call(`/t/${"Z".repeat(43)}/entry`, { method: "POST", body: {}, at: flood });

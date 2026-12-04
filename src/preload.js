@@ -399,6 +399,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       searchManuals: (companyId, input) => ipcRenderer.invoke("db:gmao:searchManuals", companyId, input),
       createTechnicianLink: (companyId, input) => ipcRenderer.invoke("db:gmao:createTechnicianLink", companyId, input),
       revokeTechnicianLink: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:revokeTechnicianLink", companyId, linkId, input),
+      releaseTechnicianLink: (companyId, linkId, input) => ipcRenderer.invoke("db:gmao:releaseTechnicianLink", companyId, linkId, input),
       saveClientPortal: (settings) => ipcRenderer.invoke("db:gmao:saveClientPortal", settings),
       onChanged: (cb) => {
         const h = (_e, payload) => cb(payload);

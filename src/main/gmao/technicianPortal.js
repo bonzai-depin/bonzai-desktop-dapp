@@ -8,7 +8,14 @@ import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js
  * everything else: its own links, its own paths (`/t/…`), its own content policy. This page runs
  * its own script, because it has to keep entries on the phone where there is no signal; the
  * client's page stays script-free. The script may only talk back to this page.
+ *
+ * A link belongs to the first phone that uses it. The phone's secret travels in a cookie the script
+ * cannot read, scoped to this link's own path; only its hash is kept here. The page itself does not
+ * take the link (a messaging app previewing the address must not), its first exchange does. Once a
+ * link has its phone, any other device is answered exactly as an unknown link.
  */
+const DEVICE_COOKIE = "bzd";
+const presentedDevice = (req) => new RegExp(`(?:^|;\\s*)${DEVICE_COOKIE}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(String(req.headers?.cookie || ""))?.[1] || "";
 // Six photos already reduced on the phone, as text: anything larger is not one of this page's entries.
 export const MAX_ENTRY_BODY = 12 * 1024 * 1024;
 export const MAX_POSTS_PER_MINUTE = 30;
@@ -16,8 +23,7 @@ const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=
 
 export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console, freeBytes = blobs.freeBytes }) {
   let posts = [];
-  const H = { "Content-Security-Policy": TECHNICIAN_CSP };
-  const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
+  const CSP = { "Content-Security-Policy": TECHNICIAN_CSP };
 
   /** Answers one request under `/t/`. Returns the status, for tests. */
   return async function handle(req, res, now = Date.now()) {
@@ -26,11 +32,28 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       link = match ? technicians.resolve(match[1], now) : null;
     // Unknown, expired and revoked links answer alike, and only they are counted and slowed.
     if (!link) return missed(res, now);
+    const presented = presentedDevice(req);
+    if (link.bound && !technicians.sameDevice(link, presented)) { technicians.noteOtherDevice(link, now); onAccess(link); return missed(res, now); }
+    let H = CSP;
+    const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
+    // The first exchange of a link with no phone gives it this one. Returns false if another phone got there first.
+    const take = () => {
+      if (link.bound) return true;
+      const secret = technicians.bindDevice(link, presented, now);
+      if (secret === null) return false;
+      if (secret) {
+        const https = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
+        H = { ...CSP, "Set-Cookie": `${DEVICE_COOKIE}=${secret}; Path=/t/${match[1]}/; Max-Age=${366 * 86400}; HttpOnly; SameSite=Strict${https ? "; Secure" : ""}` };
+      }
+      onAccess(link);
+      return true;
+    };
     if (req.method === "POST") {
       if (match[2] !== "entry" || !/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) return refuse(res), 404;
       posts = posts.filter((p) => now - p.at < 60000);
       if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
       posts.push({ link: link.id, at: now });
+      if (!take()) return missed(res, now);
       // Checked before a byte of the body is read: on a nearly full disk nothing more is taken, and the owner is told.
       if (freeBytes() < technicians.MIN_FREE_BYTES) { technicians.noteRefusal(link, "space", now); onAccess(link); return json(res, 507, { status: "later" }), 507; }
       if (Number(req.headers?.["content-length"]) > MAX_ENTRY_BODY) return json(res, 413, { status: "rejected", code: "too_large" }), 413;
@@ -67,6 +90,7 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
     if (match[2] === "app.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_APP_JS, H), 200;
     // The worker may only control this link's own pages.
     if (match[2] === "sw.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_WORKER_JS, { ...H, "Service-Worker-Allowed": `/t/${match[1]}/` }), 200;
+    if (match[2] === "jobs" && !head && !take()) return missed(res, now);
     if (match[2] === "jobs") return send(res, 200, TYPES.json, head ? "" : JSON.stringify(technicians.jobs(link, now)), H), 200;
     return refuse(res), 404;
   };

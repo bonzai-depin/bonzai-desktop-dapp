@@ -644,6 +644,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.search(companyId, input || {}));
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));
+  ipcMain.handle("db:gmao:releaseTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.releaseLink(companyId, linkId, input || {}) })));
   ipcMain.handle("db:gmao:revokeTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.revokeLink(companyId, linkId, input || {}) })));
   ipcMain.handle("db:gmao:saveClientPortal", async (_e, settings) => { gmaoClientLinks.savePortalSettings(settings); return clientPortal.sync(); });
 

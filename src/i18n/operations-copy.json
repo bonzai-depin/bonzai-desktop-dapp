@@ -3120,7 +3120,19 @@
     "Le technicien n’a indiqué ni heures ni quantités : elles restent à saisir. Aucun prix n’est proposé.": "cmms_52bbed3cd",
     "The technician gave no hours or quantities: they are still to be entered. No price is proposed.": "cmms_52bbed3cd",
     "À prévoir selon le technicien : {values}": "cmms_dbd9e29ea",
-    "Needed according to the technician: {values}": "cmms_dbd9e29ea"
+    "Needed according to the technician: {values}": "cmms_dbd9e29ea",
+    "{count} tentative(s) depuis un autre appareil que son téléphone, la dernière le {date}. Rien n’a été ouvert. S’il a changé de téléphone, libérez le lien ; sinon, révoquez-le.": "cmms_168816d0c",
+    "{count} attempt(s) from a device other than their phone, the last on {date}. Nothing was opened. If they changed phones, release the link; otherwise, revoke it.": "cmms_168816d0c",
+    "Lié à un téléphone depuis le {date} : il ne s’ouvre sur aucun autre.": "cmms_9578c3028",
+    "Bound to one phone since {date}: it opens on no other.": "cmms_9578c3028",
+    "Pas encore de téléphone : le premier qui l’utilise le prend.": "cmms_01151e9ad",
+    "No phone yet: the first one to use it takes it.": "cmms_01151e9ad",
+    "Libérer ce lien": "cmms_f6d69fdc0",
+    "Release this link": "cmms_f6d69fdc0",
+    "Le premier téléphone qui utilise ce lien le prend, et il ne s’ouvre plus ailleurs. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.": "cmms_7065a23ce",
+    "The first phone to use this link takes it, and it opens nowhere else after that. Send it over a safe channel, and revoke it at the slightest doubt.": "cmms_7065a23ce",
+    "Ce lien n’est plus actif.": "cmms_bc9bb26db",
+    "This link is no longer active.": "cmms_bc9bb26db"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5311,7 +5323,13 @@
     "cmms_13c8872c9": "{name}: quantity not given",
     "cmms_ad98e304d": "The hours are carried into the quote; the parts are still to be priced. No price is proposed.",
     "cmms_52bbed3cd": "The technician gave no hours or quantities: they are still to be entered. No price is proposed.",
-    "cmms_dbd9e29ea": "Needed according to the technician: {values}"
+    "cmms_dbd9e29ea": "Needed according to the technician: {values}",
+    "cmms_168816d0c": "{count} attempt(s) from a device other than their phone, the last on {date}. Nothing was opened. If they changed phones, release the link; otherwise, revoke it.",
+    "cmms_9578c3028": "Bound to one phone since {date}: it opens on no other.",
+    "cmms_01151e9ad": "No phone yet: the first one to use it takes it.",
+    "cmms_f6d69fdc0": "Release this link",
+    "cmms_7065a23ce": "The first phone to use this link takes it, and it opens nowhere else after that. Send it over a safe channel, and revoke it at the slightest doubt.",
+    "cmms_bc9bb26db": "This link is no longer active."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7502,6 +7520,12 @@
     "cmms_13c8872c9": "{name} : quantité non indiquée",
     "cmms_ad98e304d": "Heures reprises dans le devis ; les pièces restent à chiffrer. Aucun prix n’est proposé.",
     "cmms_52bbed3cd": "Le technicien n’a indiqué ni heures ni quantités : elles restent à saisir. Aucun prix n’est proposé.",
-    "cmms_dbd9e29ea": "À prévoir selon le technicien : {values}"
+    "cmms_dbd9e29ea": "À prévoir selon le technicien : {values}",
+    "cmms_168816d0c": "{count} tentative(s) depuis un autre appareil que son téléphone, la dernière le {date}. Rien n’a été ouvert. S’il a changé de téléphone, libérez le lien ; sinon, révoquez-le.",
+    "cmms_9578c3028": "Lié à un téléphone depuis le {date} : il ne s’ouvre sur aucun autre.",
+    "cmms_01151e9ad": "Pas encore de téléphone : le premier qui l’utilise le prend.",
+    "cmms_f6d69fdc0": "Libérer ce lien",
+    "cmms_7065a23ce": "Le premier téléphone qui utilise ce lien le prend, et il ne s’ouvre plus ailleurs. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.",
+    "cmms_bc9bb26db": "Ce lien n’est plus actif."
   }
 }
