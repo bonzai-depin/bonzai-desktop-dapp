@@ -1,3 +1,4 @@
+import { outwardEquipment } from "../../../shared/equipmentLabel.js";
 import { providerName } from "../../../shared/providerName.js";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
@@ -65,7 +66,7 @@ export function clientView(companyId, clientId, now = Date.now()) {
       site: site.get(row.site_id).name,
       siteCode: site.get(row.site_id).trigram,
       location: row.location_detail || "",
-      equipment: asset ? [asset.asset_code, asset.equipment_type].filter(Boolean).join(" · ") : "",
+      equipment: outwardEquipment(asset),
       title: row.title,
       requestedOn: requested(row),
       plannedOn: isoDay(row.scheduled_at || row.preventive_due_at),

@@ -1,3 +1,4 @@
+import { outwardEquipment } from "../../../shared/equipmentLabel.js";
 import { providerName } from "../../../shared/providerName.js";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { get } from "../connection.js";
@@ -163,7 +164,7 @@ export function jobs(link, now = Date.now()) {
       return {
         key: o.id, reference: o.client_oi_number || o.work_order_number, type: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority || "",
         title: o.title, description: String(o.description || "").slice(0, 2000), site: o.site_name, address: [o.site_address, o.site_commune].filter(Boolean).join(", "), location: o.location_detail || "",
-        contact: [o.requester_name, o.requester_contact].filter(Boolean).join(" · "), equipment: a ? [a.asset_code, a.equipment_type, a.brand, a.model_reference].filter(Boolean).join(" · ") : "",
+        contact: [o.requester_name, o.requester_contact].filter(Boolean).join(" · "), equipment: outwardEquipment(a, { detail: true }),
         plannedAt: o.scheduled_at || null, dueOn: isoDay(o.preventive_due_at), checklist: checklist(o.maintenance_plan_id), reportsSent: sent.get(o.id) || 0,
       };
     }),

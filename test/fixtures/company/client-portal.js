@@ -7,6 +7,7 @@ import { clientView, exportClientView } from "../../../src/main/db/repos/gmaoCli
 import { CLIENT_EXPORT_COLUMNS, CLIENT_LOCALES, CLIENT_STATES, chooseClientLocale, clientLocale, clientPortalHtml } from "../../../src/shared/clientPortal.js";
 import { applyIntakeRecord } from "../../../src/main/db/repos/intakeRecords.js";
 import { get } from "./connection.js";
+import { generatedAssetCode, outwardEquipment } from "../../../src/shared/equipmentLabel.js";
 import * as intake from "../../../src/main/db/repos/companyIntake.js";
 import * as blobs from "../../../src/main/db/blobs.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
@@ -167,6 +168,21 @@ assert.ok(!clientPortalHtml(clientView(id, acme.id, Date.now()), "fr").includes(
 db.prepare("UPDATE companies SET name=? WHERE id=?").run("CLIM · FROID DU NORD", id);
 assert.equal(clientView(id, acme.id, Date.now()).provider, "CLIM · FROID DU NORD", "a name the owner wrote is kept whole");
 db.prepare("UPDATE companies SET name=? WHERE id=?").run("CLIM EXEMPLE", id);
+
+// A machine filed without a code gets one made here from its record ("QDB-ST1-456E51"). A client
+// never wrote that code and a technician cannot read it on a nameplate: outside the company the
+// machine is named by what it is, with the client's own code when there is one.
+line("QDB", "OI_000300008", "Climatiseur bruyant", { equipmentLabel: "Clim bureau 12" });
+const noisy = db.prepare("SELECT a.* FROM gmao_work_orders w JOIN gmao_assets a ON a.id=w.asset_id WHERE w.company_id=? AND w.client_oi_number='OI_000300008'").get(id);
+assert.match(noisy.asset_code, /^QDB-ST1-[0-9A-F]{6}$/, "the made-up code still files the machine inside");
+assert.ok(generatedAssetCode(noisy));
+assert.equal(clientView(id, acme.id, Date.now()).workOrders.find((o) => o.clientReference === "OI_000300008").equipment, "Clim bureau 12");
+assert.ok(!clientPortalHtml(clientView(id, acme.id, Date.now()), "fr").includes(noisy.asset_code));
+const owned = gmao.saveAsset(id, { siteId: siteOf("QDB").id, equipmentType: "Split mural", assetCode: "CLI-0042", brand: "Marque A", modelReference: "RX-35" });
+const ownedRow = db.prepare("SELECT * FROM gmao_assets WHERE id=?").get(owned.id);
+assert.equal(outwardEquipment(ownedRow), "CLI-0042 · Split mural", "the client's own code is theirs to read");
+assert.equal(outwardEquipment(ownedRow, { detail: true }), "CLI-0042 · Split mural · Marque A · RX-35");
+assert.equal(outwardEquipment({ ...noisy, brand: "Marque B" }, { detail: true }), "Clim bureau 12 · Marque B", "a technician reads the machine, its brand and model");
 
 // The summary counts work that is open; the tile "En cours" counts work being carried out. With
 // the same words for both, a client read "8 en cours" above a tile saying 0.

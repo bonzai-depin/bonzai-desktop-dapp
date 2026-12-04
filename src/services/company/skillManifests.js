@@ -473,7 +473,7 @@ export const SKILL_MANIFESTS = {
     id: "skill.gmao_contract",
     name: "Pilotage du marché GMAO",
     category: "maintenance",
-    description: "Pilote le marché multi-site, ses SLA P0–P3, les risques de pénalité et le registre hebdomadaire.",
+    description: "Pilote le marché multi-site, ses délais contractuels, les interventions en retard et le point hebdomadaire.",
     requiredConnectors: [],
     suggestedRoles: ["MaintenanceContractManager"],
     actions: [

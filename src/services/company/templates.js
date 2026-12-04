@@ -188,11 +188,11 @@ export const TEMPLATES = {
     version: "3.0-operations",
     vertical: "hvac_residential",
     name: "Équipe GMAO HVAC",
-    summary: "Maintenance multi-site ST1/ST2/ST3, préventif, correctif, SLA P0–P3, astreinte, conformité et facturation.",
+    summary: "Maintenance multi-site : préventif, correctif, délais contractuels, astreinte, conformité et facturation.",
     badgeIcon: "hvac",
     skillPacks: ["smb_back_office", "hvac_operator"],
 
-    missionTemplate: (a) => `Exécuter le marché de maintenance HVAC de ${a.businessName || "l'entreprise"} sur les sites de ${a.metro || "ses clients"}, selon leurs contrats validés. Tenir le patrimoine ST1 climatisation/froid, ST2 ventilation/hottes et ST3 gaz/pression/compresseurs à jour, générer le préventif, traiter les demandes P0 à P3 dans les délais DI/DRS, tracer photos et service fait, contrôler CPR/VIC/plans de prévention/DC4 et préparer le registre hebdomadaire ainsi que les chiffrages BPU ou hors BPU. ${a.uvp || ""}`.trim(),
+    missionTemplate: (a) => `Assurer la maintenance HVAC de ${a.businessName || "l'entreprise"} sur les sites de ${a.metro || "ses clients"}, selon leurs contrats validés. Tenir le patrimoine à jour, générer le préventif, traiter les demandes dans les délais de chaque contrat, tracer photos et service fait, contrôler les accès et les pièces réglementaires, et préparer le point hebdomadaire ainsi que les chiffrages. ${a.uvp || ""}`.trim(),
 
     defaultRoles: {
       CEO: { companion: "marcus", grantedSkills: ["skill.gmao_contract"] },
@@ -246,11 +246,11 @@ export const TEMPLATES = {
     },
 
     initialGoals: [
-      "Importer et contrôler l'inventaire initial des sites et équipements ST1, ST2 et ST3",
-      "Générer le programme préventif et affecter les OT arrivés à échéance",
-      "Contrôler les SLA P0 à P3 et signaler immédiatement les risques de pénalité",
-      "Vérifier CPR, accès, VIC, plans de prévention, DC4 et contrôles réglementaires",
-      "Préparer le registre hebdomadaire, les preuves de service fait et les éléments de facturation",
+      "Importer et contrôler l'inventaire des sites et des équipements",
+      "Générer le programme préventif et affecter les interventions arrivées à échéance",
+      "Contrôler les délais de vos contrats et signaler aussitôt les interventions en retard",
+      "Vérifier les accès, les autorisations et les contrôles réglementaires des sites",
+      "Préparer le point hebdomadaire, les preuves de service fait et les éléments de facturation",
     ],
 
     intakeQuestions: [

@@ -423,7 +423,7 @@ export const ROLE_LIBRARY = {
     budgetPct: 0, reportsTo: 'CEO', teamMax: 3, inheritable: true, kind: 'digital',
   },
   MaintenanceContractManager: {
-    description: "Responsable de contrat HVAC. Supervise le périmètre, les SLA P0–P3, les réunions, les risques et le registre hebdomadaire.",
+    description: "Responsable de contrat HVAC. Supervise le périmètre, les délais contractuels, les réunions, les risques et le registre hebdomadaire.",
     allowedActions: ["gmao.bootstrap", "gmao.evaluateSla", "gmao.runAutomation", "gmao.exportWeeklyRegister", "gmao.notifyClient", "assignWorkload", "recordPerformance"],
     budgetPct: 0,
     reportsTo: "COO",

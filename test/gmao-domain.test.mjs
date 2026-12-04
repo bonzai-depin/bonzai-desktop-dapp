@@ -191,3 +191,17 @@ test("les objectifs français sont routés vers le bon métier", () => {
   assert.equal(routeGoalToRole({ directive: "Vérifier les CPR" }), "QHSEManager");
   assert.equal(routeGoalToRole({ directive: "Préparer le registre" }), "DocumentController");
 });
+
+test("a new maintenance team starts with tasks any maintenance company recognises", async () => {
+  const { TEMPLATES } = await import("../src/services/company/templates.js");
+  const { WORKFLOW_PRESETS } = await import("../src/services/company/workspacePresets.js");
+  const template = TEMPLATES.hvac_residential, preset = WORKFLOW_PRESETS.find((p) => p.id === "hvac_gmao");
+  // These lines become the first tasks and the wizard's words of every maintenance team. One
+  // client's contract vocabulary (its technical lots, its priority scale, its price schedule, its
+  // forms) means nothing to another company and reads as work nobody asked for.
+  const oneContract = /\bST[123]\b|\bP[0-3]\b|\bBPU\b|\bDI\/DRS\b|\bCPR\b|\bVIC\b|\bDC4\b|\bSLA\b|march[ée] GMAO/i;
+  const shown = [...template.initialGoals, template.summary, template.missionTemplate({ businessName: "Atelier Froid" }), ...preset.goals, preset.outcome, preset.firstValue, preset.currentWorkflow, preset.workflowPlaceholder];
+  for (const text of shown) assert.doesNotMatch(text, oneContract, text);
+  // Each starting task still reaches a maintenance role by its verb.
+  for (const goal of template.initialGoals) assert.notEqual(routeGoalToRole({ directive: goal }), "CEO", goal);
+});
