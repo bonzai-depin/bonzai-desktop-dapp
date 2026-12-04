@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import http from "node:http";
+import net from "node:net";
 import { get } from "./connection.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
@@ -171,6 +173,28 @@ assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKe
 // Another team's link opens nothing here; an expired or revoked link is like an unknown one, at once.
 assert.equal(technicians.listLinks(id)[0].entries >= 3, true);
 assert.equal(technicians.listLinks("other").length, 0);
+// A report with photos sent over a weak connection arrives: the upload may take far longer than
+// a page or a form is allowed, as long as bytes keep coming. One that stops sending is dropped.
+{
+  const free = await new Promise((done) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => done(p)); }); });
+  clientLinks.savePortalSettings({ port: free });
+  const live = createClientPortal({ log: {}, timeouts: { request: 300, upload: 6000, idle: 1200 } });
+  assert.equal((await live.sync()).listening, true);
+  const post = (body, { pieces, every, stopAfter = Infinity }) => new Promise((done) => {
+    const req = http.request({ host: "127.0.0.1", port: free, method: "POST", path: `${base}entry`, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => { let text = ""; res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, body: text })); });
+    req.on("error", () => done({ status: 0 }));
+    const size = Math.ceil(body.length / pieces); let i = 0;
+    const tick = () => { if (i >= stopAfter) return; req.write(body.slice(i * size, (i + 1) * size)); if (++i < pieces) setTimeout(tick, every); else req.end(); };
+    tick();
+  });
+  const slow = await post(JSON.stringify(entry({ entryKey: "s".repeat(24) })), { pieces: 6, every: 250 });
+  assert.deepEqual([slow.status, JSON.parse(slow.body).status], [200, "received"], "a slow, complete upload is accepted");
+  const stalled = await post(JSON.stringify(entry({ entryKey: "t".repeat(24) })), { pieces: 6, every: 50, stopAfter: 2 });
+  assert.equal(stalled.status, 0, "an upload that stops sending is dropped");
+  assert.equal(db.prepare("SELECT count(*) n FROM gmao_field_entries WHERE entry_key=?").get("t".repeat(24)).n, 0);
+  await live.stop();
+}
+
 // Junk traffic never stops a technician: a stranger flooding unknown links cannot hold back a
 // report from the field. Only the unknown links are slowed.
 const flood = now + 5 * 3700000;

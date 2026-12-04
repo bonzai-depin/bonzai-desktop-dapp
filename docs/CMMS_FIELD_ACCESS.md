@@ -67,6 +67,22 @@ Il n’y a pas de fusion : un envoi est la déclaration d’un technicien à un 
 modification d’un enregistrement. Deux comptes rendus pour la même intervention sont deux
 propositions, et le propriétaire classe ce qui est juste.
 
+## Ce que le tunnel doit laisser passer
+
+Un compte rendu avec six photos pèse quelques mégaoctets et part souvent d’un sous-sol ou d’une
+toiture. L’appareil lui laisse un quart d’heure au total, tant que des octets arrivent (un envoi
+muet pendant une minute est abandonné, et le téléphone le renverra). Les pages et les
+formulaires gardent leur limite courte de 15 secondes.
+
+Le tunnel ou le reverse proxy du propriétaire doit donc, pour les adresses `/t/…/entry` :
+
+- accepter un corps de requête de 12 Mo ;
+- ne pas couper une requête avant 15 minutes, ou la mettre en tampon avant de la transmettre ;
+- transmettre les codes `429`, `507` et `5xx` tels quels : le téléphone garde alors l’envoi.
+
+Un tunnel qui coupe plus tôt ne perd rien (l’envoi reste sur le téléphone), mais le compte rendu
+n’arrivera que depuis une meilleure connexion.
+
 ## Limites à connaître
 
 - Le lien est la seule preuve d’identité. Qui le détient peut envoyer des comptes rendus au nom de

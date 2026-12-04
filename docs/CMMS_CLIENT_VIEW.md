@@ -55,7 +55,13 @@ Le client consulte sa vue depuis l’extérieur par un lien. Rien n’est héber
 - Révocation immédiate, lien par lien. Un lien inconnu, expiré ou révoqué reçoit la même réponse `404`.
 - Lecture seule par défaut : `GET` et `HEAD` uniquement. Quatre adresses existent par lien : la page, `planning.csv`, `interventions.csv`, `suivi.xlsx`. La seule écriture possible est la demande décrite ci-dessous, et seulement sur un lien où le responsable l’a ouverte.
 - La page ne charge aucun script ni ressource externe ; les réponses portent `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, une politique de contenu `default-src 'none'` et `X-Robots-Tag: noindex`.
-- Après 30 adresses refusées en une minute, le serveur répond `429` pendant une minute.
+- Un lien valide est toujours servi. Seules les adresses qui ne désignent aucun lien utilisable
+  sont comptées : après 30 en une minute, celles-là reçoivent `429` pendant une minute. Derrière un
+  tunnel tous les visiteurs partagent une même adresse, et un secret de 256 bits ne se devine pas :
+  ralentir tout le monde ne protégeait rien et permettait à un inconnu de bloquer les clients.
+- Un formulaire d’un lien valide qui n’est pas retenu (accord déjà donné, demande envoyée deux
+  fois, formulaire incomplet, trop d’envois) revient sur la page avec sa raison, dans la langue
+  du client. Ce n’est pas compté comme une tentative.
 - Chaque consultation est comptée sur le lien (nombre, dernière date). Le journal d’audit reçoit l’ouverture, la révocation, la première consultation de chaque jour et chaque fichier téléchargé.
 
 Le secret figure dans l’adresse : quiconque détient le lien voit la vue. Il se transmet au client comme un mot de passe et se révoque au moindre doute.

@@ -23,6 +23,13 @@ const HEADERS = {
 };
 const FILES = { "planning.csv": "planningCsv", "interventions.csv": "workOrdersCsv", "suivi.xlsx": "workbook", "planning.ics": "calendar" };
 const MAX_MISSES = 30, WINDOW = 60000, MAX_BODY = 8192, MAX_ASKS = 20;
+/**
+ * How long a request may take. A page or a small form is quick or is not one of ours. A report
+ * with photos is a few megabytes sent from a cellar or a roof: it gets a quarter of an hour as a
+ * whole, as long as bytes keep arriving. Only a usable technician link ever reads such a body.
+ */
+export const PORTAL_TIMEOUTS = Object.freeze({ headers: 10000, request: 15000, upload: 15 * 60000, idle: 60000 });
+const ENTRY_PATH = /^\/t\/[A-Za-z0-9_-]{43}\/entry(?:\?|$)/;
 
 async function workbookBytes(file) {
   const XLSX = await import("xlsx"), book = XLSX.utils.book_new();
@@ -30,7 +37,8 @@ async function workbookBytes(file) {
   return XLSX.write(book, { type: "buffer", bookType: "xlsx", compression: true });
 }
 
-export function createClientPortal({ onAccess = () => {}, log = console } = {}) {
+export function createClientPortal({ onAccess = () => {}, log = console, timeouts = {} } = {}) {
+  const T = { ...PORTAL_TIMEOUTS, ...timeouts };
   let server = null, port = null, timer = null, misses = [], asks = [];
   const send = (res, status, type, body, extra = {}) => {
     res.writeHead(status, { ...HEADERS, "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...extra });
@@ -155,7 +163,18 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
     await stop();
     if (wanted) {
       await new Promise((done) => {
-        const next = http.createServer({ requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 8192 }, (req, res) => { handle(req, res); });
+        // The listener's own limit is the upload's; every other request is held to the short one below.
+        const next = http.createServer({ requestTimeout: T.upload, headersTimeout: Math.min(T.headers, T.upload), connectionsCheckingInterval: Math.min(30000, T.request), maxHeaderSize: 8192 }, (req, res) => {
+          if (req.method === "POST" && ENTRY_PATH.test(String(req.url || ""))) {
+            // An upload that stops sending is dropped; the phone keeps the entry and sends it again.
+            req.socket.setTimeout(T.idle, () => req.destroy());
+          } else {
+            req.socket.setTimeout(0);
+            const cut = setTimeout(() => req.destroy(), T.request);
+            res.once("close", () => clearTimeout(cut));
+          }
+          handle(req, res);
+        });
         next.once("error", (error) => { log.warn?.("[client-portal] listen:", error?.message); lastError = error?.code || "ERROR"; done(); });
         // Loopback only: nothing on the network reaches this port directly.
         next.listen(wanted, "127.0.0.1", () => { server = next; port = wanted; lastError = null; done(); });
