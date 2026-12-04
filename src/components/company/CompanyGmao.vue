@@ -1909,6 +1909,7 @@ const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
+import { stillToDo } from "../../shared/maintenanceWeek.js";
 import CompanyMaintenanceFirstRun from "./CompanyMaintenanceFirstRun.vue";
 import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
@@ -2086,8 +2087,9 @@ const intake = computed(() =>
         orders.value.some((w) => w.id === d.matchedWorkOrderId)),
   ),
 );
+// Only work still to be carried out waits for a slot: a job the technician finished does not.
 const unplanned = computed(() =>
-  orders.value.filter((w) => !closed(w) && !w.scheduledAt),
+  orders.value.filter((w) => stillToDo(w.status) && !w.scheduledAt),
 );
 const attention = computed(() =>
   orders.value
@@ -2116,7 +2118,7 @@ const filteredOrders = computed(() =>
     const match =
       filter.value === "all" ||
       (filter.value === "open" && !closed(w)) ||
-      (filter.value === "unplanned" && !closed(w) && !w.scheduledAt) ||
+      (filter.value === "unplanned" && stillToDo(w.status) && !w.scheduledAt) ||
       filter.value === w.status;
     return (
       match &&

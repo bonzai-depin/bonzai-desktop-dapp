@@ -20,6 +20,15 @@ const minutesOf = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d
 const rank = (p) => ({ P1: 1, P2: 2, P3: 3, P4: 4 })[p] || 5;
 
 /** The coming week: its Monday at 00:00 local time, its five working days, and the end of its Friday. */
+/**
+ * Work that is no longer to be carried out: the technician finished it ("restored": the equipment
+ * is back in service and the dossier waits for acceptance or its invoice), or it is closed or
+ * cancelled. None of it is offered a slot or counted as waiting for one.
+ */
+export const CARRIED_OUT = Object.freeze(["restored", "completed", "cancelled"]);
+export const stillToDo = (status) => !CARRIED_OUT.includes(status);
+export const CARRIED_OUT_SQL = CARRIED_OUT.map((s) => `'${s}'`).join(",");
+
 export function comingWeek(now = Date.now()) {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);

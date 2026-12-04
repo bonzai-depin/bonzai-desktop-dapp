@@ -183,3 +183,14 @@ test("a slot proposed to a client skips days its technician is away, and says ho
   const near = proposeSlot({ now, siteId: "s1", visits: [{ at: visit.getTime(), siteId: "s2" }], travel: (a, b) => (a === b ? 0 : 22) });
   assert.deepEqual([near.travelMinutes, "travelMinutes" in free], [22, false]);
 });
+
+test("a planning rule is not broken by work the technician already finished", async () => {
+  const { breaks } = await import("../src/shared/maintenancePolicies.js");
+  const { stillToDo } = await import("../src/shared/maintenanceWeek.js");
+  const DAY = 86400000, now = Date.UTC(2026, 10, 20), old = now - 30 * DAY;
+  const rule = { rule: "schedule_within", params: { days: 2 } };
+  assert.equal(breaks(rule, { type: "corrective", status: "triaged", receivedAt: old }, now), true);
+  assert.equal(breaks(rule, { type: "corrective", status: "restored", receivedAt: old }, now), false);
+  assert.equal(breaks({ rule: "preventive_within_month", params: {} }, { type: "preventive", status: "restored", preventiveDueAt: old }, now), false);
+  assert.deepEqual(["reported", "assigned", "waiting_parts", "restored", "completed", "cancelled"].map(stillToDo), [true, true, true, false, false, false]);
+});

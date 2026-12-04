@@ -146,4 +146,17 @@ assert.deepEqual([r.accepted, row(neighbour).scheduled_at], [true, at(w2.days[1]
   assert.equal(availability.remove(id, { id: saved.absences[0].id, removedBy: "Owner" }).absences.length, 0);
   assert.equal(week.propose(id, { now: later3 }).placed.find((x) => x.orderId === solo.id).day, w3.days[0]);
 }
+// ── Work the technician already finished is never offered a slot ─────────────
+// A register line marked "to invoice" is a job done and waiting for its invoice. Proposing it a
+// Monday visit, or counting it as waiting for a slot, sends someone to repair what is repaired.
+{
+  const later4 = now + 28 * DAY;
+  const finished = gmao.createWorkOrder(id, { siteId: north.id, title: "Remplacement courroie déjà fait", priority: "P1" });
+  db.prepare("UPDATE gmao_work_orders SET status='restored', billing_status='ready_to_invoice', restored_at=?, reported_at=?, received_at=? WHERE id=?").run(later4 - 60 * DAY, later4 - 70 * DAY, later4 - 70 * DAY, finished.id);
+  const seen = week.propose(id, { now: later4 });
+  assert.ok(![...seen.placed, ...seen.left].some((x) => x.orderId === finished.id), "finished work is neither placed nor left waiting for room");
+  const b = brief(id, { now: later4 });
+  assert.ok(!(line(b, "corrective_unplanned")?.refs || []).some((r) => r.id === finished.id), "it is not counted as work with no slot");
+  assert.ok(line(b, "ready_to_invoice").refs.some((r) => r.id === finished.id), "it is where it belongs: ready to invoice");
+}
 console.log("Maintenance week passed");

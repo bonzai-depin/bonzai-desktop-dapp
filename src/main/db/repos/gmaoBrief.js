@@ -5,12 +5,15 @@ import * as automation from "./gmaoAutomation.js";
 import * as noticed from "./gmaoNotices.js";
 import * as actions from "./gmaoActions.js";
 import * as week from "./gmaoWeek.js";
+import { CARRIED_OUT_SQL } from "../../../shared/maintenanceWeek.js";
 import * as clientReports from "./gmaoClientReports.js";
 import * as quoteDrafts from "./gmaoQuoteDrafts.js";
 import * as quoteApprovals from "./gmaoQuoteApprovals.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
+// Still to be carried out: work the technician finished waits for its paperwork, not for a slot.
+const TO_DO = `status NOT IN (${CARRIED_OUT_SQL})`;
 
 /**
  * The owner's brief: what came in, what the team did, what needs a decision, what could not be
@@ -119,15 +122,15 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   // ── What is drifting, though nobody asked ──────────────────────────────────
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const start = today.getTime();
-  sections.watch.push(...line("preventive_overdue", orders(`${OPEN} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));
-  sections.watch.push(...line("corrective_unplanned", orders(`${OPEN} AND type<>'preventive' AND scheduled_at IS NULL AND COALESCE(received_at, reported_at) < ?`, now - 2 * DAY)));
+  sections.watch.push(...line("preventive_overdue", orders(`${TO_DO} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) < ?`, start)));
+  sections.watch.push(...line("corrective_unplanned", orders(`${TO_DO} AND type<>'preventive' AND scheduled_at IS NULL AND COALESCE(received_at, reported_at) < ?`, now - 2 * DAY)));
   // Standing instructions the owner wrote: each line is one rule and the work orders that break it now.
   for (const f of automation.findings(companyId, { now, clientId }))
     sections.watch.unshift({ code: "policy_breach", count: f.orders.length, params: { rule: f.policy.rule, ...f.policy.params, scoped: !!f.policy.clientId }, policy: { id: f.policy.id },
       refs: f.orders.slice(0, 50).map((o) => ({ type: "work_order", id: o.id, label: `${o.number} · ${o.title}`.slice(0, 160) })) });
   sections.watch.push(...noticed.notices(companyId, { now, clientId }));
   sections.watch.push(...line("planned_today", orders(`${OPEN} AND scheduled_at >= ? AND scheduled_at < ?`, start, start + DAY)));
-  sections.watch.push(...line("preventive_next_30_days", orders(`${OPEN} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) >= ? AND COALESCE(scheduled_at, preventive_due_at) < ?`, start + DAY, start + 31 * DAY)));
+  sections.watch.push(...line("preventive_next_30_days", orders(`${TO_DO} AND type='preventive' AND COALESCE(scheduled_at, preventive_due_at) >= ? AND COALESCE(scheduled_at, preventive_due_at) < ?`, start + DAY, start + 31 * DAY)));
   // Imports and their proposals belong to the team, not to one client: under a client filter they
   // are left out, and the brief says how many so nothing is hidden silently.
   const hidden = clientId

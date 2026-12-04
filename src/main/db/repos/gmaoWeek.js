@@ -3,7 +3,7 @@ import { get } from "../connection.js";
 import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
 import * as availabilityRepo from "./gmaoAvailability.js";
-import { comingWeek, proposeWeek, layOutWeek } from "../../../shared/maintenanceWeek.js";
+import { comingWeek, proposeWeek, layOutWeek, CARRIED_OUT_SQL } from "../../../shared/maintenanceWeek.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
 
 /**
@@ -20,7 +20,7 @@ function context(companyId, now) {
   if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(companyId)) throw new Error("Team not found.");
   const week = comingWeek(now);
   // Corrective work with no slot, and preventive visits due by the end of that week.
-  const rows = db().prepare("SELECT o.*, s.name AS site_name, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at IS NULL AND (o.type!='preventive' OR (o.preventive_due_at IS NOT NULL AND o.preventive_due_at<?))").all(companyId, week.end);
+  const rows = db().prepare(`SELECT o.*, s.name AS site_name, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN (${CARRIED_OUT_SQL}) AND o.scheduled_at IS NULL AND (o.type!='preventive' OR (o.preventive_due_at IS NOT NULL AND o.preventive_due_at<?))`).all(companyId, week.end);
   const planned = db().prepare(`SELECT o.id, o.site_id, o.scheduled_at, o.duration_minutes, o.assignee_human, o.title, o.work_order_number, o.client_oi_number, s.name AS site_name FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at>=? AND o.scheduled_at<?`).all(companyId, week.start, week.end);
   const technicians = availabilityRepo.technicianNames(companyId), off = availabilityRepo.offFor(companyId);
   const orders = rows.map((o) => ({ id: o.id, siteId: o.site_id, nature: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority, deadline: o.type === "preventive" ? null : o.intervention_due_at || null, dueAt: o.preventive_due_at || null, receivedAt: o.received_at || o.reported_at, durationMinutes: o.duration_minutes || 60, technician: String(o.assignee_human || "").trim() || null }));

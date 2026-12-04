@@ -168,6 +168,13 @@ app.whenReady().then(async () => {
     assert.ok(text.length > 40 && !/undefined|\[object/.test(text), text.slice(0, 400));
     pass(`brief view rendered in Electron (${text.replace(/\s+/g, ' ').slice(0, 90)}…)`);
 
+    // The register's finished rows (state "FACTURER") are ready to invoice, and are not proposed a visit.
+    const finishedIds = db.prepare("SELECT id FROM gmao_work_orders WHERE company_id='walk' AND status='restored'").all().map((r) => r.id);
+    const proposed = (await import('../src/main/db/repos/gmaoWeek.js')).propose('walk');
+    assert.ok(finishedIds.length > 0, 'the synthetic register holds finished work');
+    assert.ok(![...proposed.placed, ...proposed.left].some((x) => finishedIds.includes(x.orderId)), 'finished work is proposed no slot');
+    pass(`proposed week: ${proposed.placed.length} visit(s) placed, none for the ${finishedIds.length} job(s) the register says are finished`);
+
     // The first-steps guide: read from the records, skippable, absent for a team already at work.
     await waitFor(`document.querySelectorAll('.first-steps li').length === 4`, 'the first-steps guide');
     const guide = await page(`return window.electronAPI.db.gmao.firstRun('walk')`);

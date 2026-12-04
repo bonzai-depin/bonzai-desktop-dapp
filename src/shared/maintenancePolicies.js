@@ -63,6 +63,8 @@ export function parsePolicy(text) {
 }
 
 const open = (o) => !["completed", "cancelled"].includes(o.status);
+// A rule about planning speaks of work still to be carried out: a job the technician finished breaks none.
+const toDo = (o) => open(o) && o.status !== "restored";
 const month = (ms) => { const d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 /** Whether one work order breaks one rule at `now`. Months are calendar months in UTC. */
 export function breaks(policy, order, now) {
@@ -72,15 +74,15 @@ export function breaks(policy, order, now) {
     case "acknowledge_within":
       return order.type !== "preventive" && order.status === "reported" && !order.acknowledgedAt && Number(received) > 0 && now - received > policy.params.hours * HOUR;
     case "schedule_within":
-      return order.type !== "preventive" && !order.scheduledAt && Number(received) > 0 && now - received > policy.params.days * DAY;
+      return toDo(order) && order.type !== "preventive" && !order.scheduledAt && Number(received) > 0 && now - received > policy.params.days * DAY;
     case "preventive_within_month": {
-      if (order.type !== "preventive" || !order.preventiveDueAt) return false;
+      if (!toDo(order) || order.type !== "preventive" || !order.preventiveDueAt) return false;
       const due = month(order.preventiveDueAt);
       return month(now) > due || (!!order.scheduledAt && month(order.scheduledAt) > due);
     }
     case "announce_before":
       // Told means told this date: a visit moved since is announced again.
-      return Number(order.scheduledAt) > now && order.scheduledAt - now < policy.params.days * DAY && order.announcedFor !== order.scheduledAt;
+      return toDo(order) && Number(order.scheduledAt) > now && order.scheduledAt - now < policy.params.days * DAY && order.announcedFor !== order.scheduledAt;
     default:
       return false;
   }
