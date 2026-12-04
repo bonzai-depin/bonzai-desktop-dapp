@@ -4930,6 +4930,10 @@ const createWindow = async () => {
   if (VITE_DEV_SERVER_URL) {
     // Wait for Vite dev server to be ready before loading
     await waitForViteServer(VITE_DEV_SERVER_URL);
+    // Vite serves its prebuilt dependencies as immutable. When it rebuilds them under the same
+    // version tag, a copy cached from an earlier run still imports chunks that no longer exist
+    // and the window stays blank. Development never needs that cache.
+    await mainWindow.webContents.session.clearCache().catch(() => {});
     try {
       await mainWindow.loadURL(VITE_DEV_SERVER_URL);
     } catch (error) {
