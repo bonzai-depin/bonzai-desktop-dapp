@@ -409,3 +409,5 @@ test("notices name their records, drafts quote the records, answers cite them, c
   runFixture("test/fixtures/company/maintenance-notices.js", /Maintenance notices passed/));
 test("an empty maintenance team is led to a useful brief in steps it can skip, read from its records", () =>
   runFixture("test/fixtures/company/first-steps.js", /First steps passed/));
+test("a year of work for a maintenance company (1,000 work orders, 320 machines) opens in the time of a click", () =>
+  runFixture("test/fixtures/company/volume.js", /Volume passed/));

@@ -238,6 +238,15 @@ Une équipe sans intervention voit, au-dessus du point du jour, quatre étapes (
 - Le guide disparaît de lui-même quand tout est fait ou passé. Une équipe qui avait déjà des interventions lors de la mise à jour ne le voit pas.
 - `CMMS_WALK_SHOT=<dossier> npx electron test/cmms-walk-electron.mjs` en garde deux images (large et étroite).
 
+## Volume
+
+`test/fixtures/company/volume.js` monte une année synthétique (12 clients, 40 sites, 320 équipements, 1 000 interventions et leurs enregistrements) et mesure ce qu’un responsable ouvre chaque jour : instantané du tableau, point du jour (tous clients et un client), semaine proposée, dossiers, recherche, vue client, question, premiers pas, brouillon de compte-rendu, état de processus des lignes affichées. Chaque mesure a un budget ; le dépasser fait échouer le test.
+
+- Mesuré sur un portable, à 1 000 interventions : point du jour ≈ 50 ms, instantané ≈ 25 ms, semaine proposée ≈ 30 ms, le reste sous 20 ms. À 5 000 : point du jour ≈ 250 ms.
+- Ce contrôle a trouvé un seul point lent : la semaine proposée recalculait le trajet vers chaque visite du jour à chaque quart d’heure essayé (≈ 140 ms à 1 000, ≈ 780 ms à 5 000). Il est calculé une fois par jour et par technicien essayé.
+- Non mesuré : le rendu des écrans dans la fenêtre (les tableaux sont bornés à 30 lignes, la liste « À planifier » ne l’est pas), la file d’import avec des centaines de fichiers, le journal d’audit, la recherche par le sens.
+- `VOLUME_REPORT=1`, `VOLUME_PROFILE=1`, `VOLUME_ORDERS=5000` : voir l’en-tête du fichier.
+
 ## Limites actuelles
 
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.

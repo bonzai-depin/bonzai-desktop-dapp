@@ -47,14 +47,15 @@ function board(week, existing, travel, off = () => null) {
     // Half a day away closes that half: nothing starts in it or runs into it.
     const closed = away === "morning" ? [R.dayStart, R.breakEnd] : away === "afternoon" ? [R.breakStart, R.dayEnd] : null;
     if (duration > R.dayEnd - R.dayStart - (R.breakEnd - R.breakStart)) return null;
+    // Travel to each visit of the day is the same whatever the start: worked out once, not per quarter hour.
+    const gaps = taken.map((o) => travel(o.siteId, siteId));
     for (let start = R.dayStart; start < R.dayEnd; start += 15) {
       let end = start + duration;
       if (start >= R.breakStart && start < R.breakEnd) continue;
       if (start < R.breakStart && end > R.breakStart) { if (!long) continue; end += R.breakEnd - R.breakStart; }
       if (end > R.dayEnd) return null;
       if (closed && start < closed[1] && end > closed[0]) continue;
-      const gap = (o) => travel(o.siteId, siteId);
-      if (taken.every((o) => end + gap(o) <= o.start || start >= o.end + gap(o))) return { start, end };
+      if (taken.every((o, i) => end + gaps[i] <= o.start || start >= o.end + gaps[i])) return { start, end };
     }
     return null;
   };
