@@ -454,6 +454,8 @@ function trackingRow(table, row, found, extras, campaign, due) {
           description: `Facture consignée dans le registre sans intervention associée (facturation contractuelle). Rapprochez-la de la facturation de l’équipe avant toute relance ; ne la réémettez pas.\n${description}`,
           role: "BillingController",
           register: line,
+          // The invoice is the subject: a later import of the register finds this task again.
+          about: { kind: "invoice", invoice: line.invoiceNumber, client },
         },
         row,
       ),
@@ -528,6 +530,7 @@ function trackingRow(table, row, found, extras, campaign, due) {
             description: `Le registre indique « ${f.values.state} » sans numéro de facture. Vérifiez le devis, le bon de commande et le service fait avant toute émission. Si la facturation est tenue par une autre équipe, transmettez-lui le dossier (team.requestInvoice).\n${description}`,
             role: "BillingController",
             register: line,
+            about: { kind: "billing", reference: ref.value || title, client: f.cell("client") },
           },
           row,
         ),

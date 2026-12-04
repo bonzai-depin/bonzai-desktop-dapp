@@ -314,8 +314,8 @@
               <p v-if="item.type === 'goal' && (item.goal.rationale || item.goal.missionAlignment)" class="work-todo__copy">
                 {{ item.goal.rationale || item.goal.missionAlignment }}
               </p>
-              <p v-else-if="item.type === 'issue' && item.issue.description" class="work-todo__copy">
-                {{ item.issue.description }}
+              <p v-else-if="item.type === 'issue' && issueDescription(item.issue)" class="work-todo__copy work-todo__copy--lines">
+                {{ issueDescription(item.issue) }}
               </p>
               <CompanyWorkflowProgress v-if="item.type === 'issue'" :stages="taskProgress(item.issue)" :issue="item.issue" />
               <CompanyQuestion v-if="item.type === 'issue' && item.issue.execution?.agent?.status === 'waiting_owner'" inline :issue="item.issue" :company-id="charter.id" :team-name="charter.name" @answered="store.refreshActive()" />
@@ -1227,6 +1227,7 @@ import BzCloseButton from "../BzCloseButton.vue";
 import BonzaiDataTable from "../BonzaiDataTable.vue";
 import BonzaiEmptyState from "../BonzaiEmptyState.vue";
 import {operationText} from "../../i18n/operations.js";
+import { taskDescription } from "../../services/company/taskPresentation.js";
 import { i18n } from "../../i18n/index.js";
 import { companionAvatar, formatModelLabel, formatRoleTitle } from "../../services/company/presentation.js";
 import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../services/company/workspaceBlueprints.js";
@@ -1751,6 +1752,8 @@ export default {
         cancelled: "company-pill--neutral",
       })[s] || "company-pill--neutral";
     }
+    // What the task is about, for a person: never the instructions written for the agent.
+    function issueDescription(issue) { return taskDescription(issue, i18n.state.locale); }
     function sentenceCaseTask(value) {
       const text = String(value || "").trim();
       if (!text) return "";
@@ -2551,6 +2554,7 @@ export default {
       submitIssue, setIssueStatus, reopenIssue,
       priorityClass, statusClass,
       sentenceCaseTask,
+      issueDescription,
       // goals
       workQuery, clearWorkFilters, showEarlierPlanning, earlierPlanningItems, selectedWorkItems, isEarlierPlanningItem, newTeamTask, interactiveWorkflowStep, continueWorkflowTask, deliverableSection, deliverableSections, workStatusFilter, workStatusFilters,
       filteredGoals, ungroupedIssues, kanbanColumns, allWorkItems, todoWorkItems, matchedWorkItems, workStatusCount,
@@ -5486,6 +5490,7 @@ code {
 .team-backlog .work-todo:hover{border-color:var(--bz-border-strong)}
 .team-backlog .work-todo--goal{background:var(--bz-panel);border-left:3px solid var(--bz-accent)}
 .team-backlog .work-todo__title{font-size:21px;line-height:1.3;margin:2px 0}
+.work-todo__copy--lines{white-space:pre-line}
 .team-backlog .work-todo__copy{font-size:14px;line-height:1.7;margin:0;max-width:82ch;color:var(--bz-fg-mid)}
 .team-backlog .work-todo__main{gap:12px;min-width:0}
 .team-backlog .work-todo__topline{row-gap:8px}

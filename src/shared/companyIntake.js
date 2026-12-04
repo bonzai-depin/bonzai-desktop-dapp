@@ -84,10 +84,10 @@ export const INTAKE_FIELDS = Object.freeze({
     "nextAction",
   ],
   sales: ["title", "customer", "scope", "type", "nextAt"],
-  task: ["title", "description", "role", "dueAt", "campaign", "register"],
+  task: ["title", "description", "role", "dueAt", "campaign", "register", "about"],
 });
 /** Facts only a deterministic reader may state; a model is never offered these fields or types. */
-export const DETERMINISTIC_FIELDS = Object.freeze(["requestedOn","timezone","locationDetail","category","contact","stage","register","campaign","kind","dueOn","closedOn","registerStatus","equipmentLabel"]);
+export const DETERMINISTIC_FIELDS = Object.freeze(["requestedOn","timezone","locationDetail","category","contact","stage","register","campaign","kind","dueOn","closedOn","registerStatus","equipmentLabel","about"]);
 export const DETERMINISTIC_TYPES = Object.freeze(["inventory_import", "plan_import"]);
 const MODEL_FIELDS = Object.fromEntries(
   Object.entries(INTAKE_FIELDS)

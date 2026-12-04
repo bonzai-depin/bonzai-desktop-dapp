@@ -33,6 +33,14 @@ Avant l’import d’un classeur à plusieurs onglets, ou dont un onglet n’est
 
 `removalPreview` puis `removeSource` (confirmation obligatoire, action du propriétaire uniquement, jamais d’un agent). Sans option, l’import quitte la liste avec ses propositions et ses lectures archivées ; les dossiers créés restent, et chaque intervention conservée garde les lignes de registre et les références que le fichier lui donnait (détachées de l’import, non supprimées) : son état reste le même pour le responsable et pour le client. Avec l’option « supprimer aussi ce qu’il a créé », sont supprimés les interventions, tâches, équipements, sites et clients que cet import a fait naître (liste tenue par import dans `created`). Sont toujours conservés : ce qui existait avant, ce qu’un autre import a confirmé, une intervention portant un document d’une autre source, un site ou un équipement encore utilisé, et toute pièce financière. La suppression est tracée dans le journal d’audit.
 
+### Tâches issues d’un import
+
+Chaque tâche créée par un import porte son origine (`issues.origin`, migration `0044_issue_origin.sql`, `src/shared/taskOrigin.js`) : le sujet (facture à rapprocher, facturation d’une intervention, demande libre, suite d’un dossier), le fichier, la feuille, la ligne et les valeurs de cette ligne.
+
+- **Un sujet, une tâche.** Une facture se rapproche une fois, la facturation d’une intervention se prépare une fois : réimporter le registre (après suppression du premier import, ou une copie plus récente du fichier) retrouve la tâche existante, quel que soit son état, et n’en crée pas d’autre. La tâche retrouvée est rattachée au nouveau fichier.
+- **Une tâche conservée garde sa preuve.** Les valeurs de la ligne sont dans la tâche. À la suppression du fichier, la tâche conservée est marquée (`fileDeleted`) et sa description dit à l’agent de ne plus chercher à lire le fichier.
+- **La carte du responsable** (`src/services/company/taskPresentation.js`) est écrite depuis l’origine, dans sa langue : le sujet, puis « Origine : fichier, feuille, ligne ». Les consignes destinées à l’agent et les identifiants internes n’y figurent pas ; une tâche créée avant ce changement montre son résultat attendu, sans ces consignes.
+
 ## Lignes d’un registre de suivi
 
 | État saisi | Issue |

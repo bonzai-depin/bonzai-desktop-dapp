@@ -3304,7 +3304,27 @@
     "Ce qui part : le fichier, ses propositions en attente et ses lectures archivées. Ce qui reste, sauf si vous cochez la case : les interventions, sites, équipements et clients qu’il a créés, chaque intervention avec l’état et les références que le fichier lui donnait. Cette action est définitive.": "cmms_c407b727d",
     "What goes: the file, its pending proposals and its archived readings. What stays, unless you tick the box: the work orders, sites, equipment and clients it created, each work order with the state and references the file gave it. This cannot be undone.": "cmms_c407b727d",
     "Import supprimé. Les dossiers créés sont conservés, avec leur état.": "cmms_c82a9a1c6",
-    "Import deleted. The records it created are kept, with their state.": "cmms_c82a9a1c6"
+    "Import deleted. The records it created are kept, with their state.": "cmms_c82a9a1c6",
+    "Intervention importée : vérifier la demande, son planning et ses contraintes, puis préparer l’étape suivante.": "cmms_66b8c1b59",
+    "Imported work order: check the request, its schedule and its constraints, then prepare the next step.": "cmms_66b8c1b59",
+    "Facture importée : vérifier ses totaux et ses justificatifs, puis préparer l’étape suivante.": "cmms_e5c74c19a",
+    "Imported invoice: check its totals and supporting documents, then prepare the next step.": "cmms_e5c74c19a",
+    "Dossier d’aide importé : réunir les pièces et préparer la demande.": "cmms_1afe664c5",
+    "Imported grant file: gather the documents and prepare the application.": "cmms_1afe664c5",
+    "Demande commerciale importée : la qualifier et préparer la réponse.": "cmms_40016b46c",
+    "Imported sales request: qualify it and prepare the answer.": "cmms_40016b46c",
+    "Facture {invoice} du client {client}, consignée dans le registre sans intervention associée. À rapprocher de la facturation de l’équipe, sans la réémettre.": "cmms_63d6e64ba",
+    "Invoice {invoice} for client {client}, entered in the register with no work order attached. To be reconciled with the team's billing, without issuing it again.": "cmms_63d6e64ba",
+    "Facture {invoice}, consignée dans le registre sans intervention associée. À rapprocher de la facturation de l’équipe, sans la réémettre.": "cmms_7cb7fad25",
+    "Invoice {invoice}, entered in the register with no work order attached. To be reconciled with the team's billing, without issuing it again.": "cmms_7cb7fad25",
+    "Intervention {reference} : le registre l’indique à facturer, sans numéro de facture. Devis, bon de commande et service fait sont à vérifier avant toute émission.": "cmms_a9698d176",
+    "Work order {reference}: the register marks it as to be invoiced, with no invoice number. The quote, the purchase order and the completed work are to be checked before anything is issued.": "cmms_a9698d176",
+    "Origine : {file}, feuille « {sheet} », ligne {row}.": "cmms_b9214e409",
+    "Source: {file}, sheet “{sheet}”, line {row}.": "cmms_b9214e409",
+    "Origine : {file}.": "cmms_77ef2a761",
+    "Source: {file}.": "cmms_77ef2a761",
+    "Ce fichier a été supprimé des imports ; les valeurs de sa ligne restent avec la tâche.": "cmms_817ac72a9",
+    "This file has been deleted from the imports; the values of its line stay with the task.": "cmms_817ac72a9"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5588,7 +5608,17 @@
     "cmms_f22d5f7a0": "Part of the sentence not used: {words}. The instruction below does not carry it.",
     "cmms_ac08f42c4": "The written summary is not ready yet: the basic text is shown, and will be replaced if the draft comes through.",
     "cmms_c407b727d": "What goes: the file, its pending proposals and its archived readings. What stays, unless you tick the box: the work orders, sites, equipment and clients it created, each work order with the state and references the file gave it. This cannot be undone.",
-    "cmms_c82a9a1c6": "Import deleted. The records it created are kept, with their state."
+    "cmms_c82a9a1c6": "Import deleted. The records it created are kept, with their state.",
+    "cmms_66b8c1b59": "Imported work order: check the request, its schedule and its constraints, then prepare the next step.",
+    "cmms_e5c74c19a": "Imported invoice: check its totals and supporting documents, then prepare the next step.",
+    "cmms_1afe664c5": "Imported grant file: gather the documents and prepare the application.",
+    "cmms_40016b46c": "Imported sales request: qualify it and prepare the answer.",
+    "cmms_63d6e64ba": "Invoice {invoice} for client {client}, entered in the register with no work order attached. To be reconciled with the team's billing, without issuing it again.",
+    "cmms_7cb7fad25": "Invoice {invoice}, entered in the register with no work order attached. To be reconciled with the team's billing, without issuing it again.",
+    "cmms_a9698d176": "Work order {reference}: the register marks it as to be invoiced, with no invoice number. The quote, the purchase order and the completed work are to be checked before anything is issued.",
+    "cmms_b9214e409": "Source: {file}, sheet “{sheet}”, line {row}.",
+    "cmms_77ef2a761": "Source: {file}.",
+    "cmms_817ac72a9": "This file has been deleted from the imports; the values of its line stay with the task."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7872,6 +7902,16 @@
     "cmms_f22d5f7a0": "Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas.",
     "cmms_ac08f42c4": "Le résumé rédigé n’est pas encore prêt : le texte de base est affiché, et sera remplacé si la rédaction aboutit.",
     "cmms_c407b727d": "Ce qui part : le fichier, ses propositions en attente et ses lectures archivées. Ce qui reste, sauf si vous cochez la case : les interventions, sites, équipements et clients qu’il a créés, chaque intervention avec l’état et les références que le fichier lui donnait. Cette action est définitive.",
-    "cmms_c82a9a1c6": "Import supprimé. Les dossiers créés sont conservés, avec leur état."
+    "cmms_c82a9a1c6": "Import supprimé. Les dossiers créés sont conservés, avec leur état.",
+    "cmms_66b8c1b59": "Intervention importée : vérifier la demande, son planning et ses contraintes, puis préparer l’étape suivante.",
+    "cmms_e5c74c19a": "Facture importée : vérifier ses totaux et ses justificatifs, puis préparer l’étape suivante.",
+    "cmms_1afe664c5": "Dossier d’aide importé : réunir les pièces et préparer la demande.",
+    "cmms_40016b46c": "Demande commerciale importée : la qualifier et préparer la réponse.",
+    "cmms_63d6e64ba": "Facture {invoice} du client {client}, consignée dans le registre sans intervention associée. À rapprocher de la facturation de l’équipe, sans la réémettre.",
+    "cmms_7cb7fad25": "Facture {invoice}, consignée dans le registre sans intervention associée. À rapprocher de la facturation de l’équipe, sans la réémettre.",
+    "cmms_a9698d176": "Intervention {reference} : le registre l’indique à facturer, sans numéro de facture. Devis, bon de commande et service fait sont à vérifier avant toute émission.",
+    "cmms_b9214e409": "Origine : {file}, feuille « {sheet} », ligne {row}.",
+    "cmms_77ef2a761": "Origine : {file}.",
+    "cmms_817ac72a9": "Ce fichier a été supprimé des imports ; les valeurs de sa ligne restent avec la tâche."
   }
 }

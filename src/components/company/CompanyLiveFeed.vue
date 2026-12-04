@@ -190,7 +190,7 @@
           <article v-if="detailIssue" class="feed-detail__panel">
             <h4 class="fira-sans-condensed-black-italic">{{ $ui('Issue') }}</h4>
             <strong>{{ detailIssue.title }}</strong>
-            <p v-if="detailIssue.description">{{ detailIssue.description }}</p>
+            <p v-if="issueDescription(detailIssue)" class="feed-detail__lines">{{ issueDescription(detailIssue) }}</p>
             <dl>
               <div><dt>{{ $ui('Status') }}</dt><dd>{{ $ui(String(detailIssue.status || '').replaceAll('_', ' ')) }}</dd></div>
               <div><dt>{{ $ui('Priority') }}</dt><dd>{{ detailIssue.priority }}</dd></div>
@@ -239,6 +239,7 @@ import CompanyMarkdown from "./CompanyMarkdown.vue";
 import CompanyArtifactPreview from "./CompanyArtifactPreview.vue";
 import { useModalAccessibility } from "../../composables/useModalAccessibility.js";
 import {operationText} from "../../i18n/operations.js";
+import { taskDescription } from "../../services/company/taskPresentation.js";
 import { i18n } from "../../i18n/index.js";
 import { formatRoleTitle } from "../../services/company/presentation.js";
 
@@ -447,6 +448,7 @@ export default {
     }
 
     function formatAction(a) { return actionDisplayName(a, i18n.state.locale); }
+    function issueDescription(issue) { return taskDescription(issue, i18n.state.locale); }
     function sentenceCaseTask(value) {
       const text = String(value || "").trim();
       if (!text) return "";
@@ -481,7 +483,7 @@ export default {
       query, stripReasoningTags, activeFilter, filters, filtered, entries, counts, recentRate, entryLimit, displayEntries,
       formatRoleTitle, detailDialog, selectedEntry, detailTitle, detailGoal, detailIssue, detailContent, detailWorkspace,
       liveStreams, nowTs, memberFilter, memberRoles,
-      iconFor, statusClass, statusLabel, fmtRelative, formatAction, formatLLMAction, roleDisplayName,
+      iconFor, statusClass, statusLabel, fmtRelative, formatAction, issueDescription, formatLLMAction, roleDisplayName,
       contentPreview, sentenceCaseTask, openDetail, closeDetail,
     };
   },
@@ -594,6 +596,7 @@ export default {
 .feed-detail__panel dl { display: grid; gap: var(--bz-space-3); margin: var(--bz-space-4) 0 0; }
 .feed-detail__panel dl div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--bz-space-3); }
 .feed-detail__panel dt { color: var(--bz-fg-mid); font-size: var(--bz-size-meta); }
+.feed-detail__lines { white-space: pre-line; }
 .feed-detail__panel dd { min-width: 0; margin: 0; color: var(--bz-fg); font-size: var(--bz-size-meta); overflow-wrap: anywhere; }
 .feed-detail__output, .feed-detail__raw pre { max-height: 360px; overflow: auto; margin: var(--bz-space-4) 0 0; padding: var(--bz-space-4); border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-canvas); color: var(--bz-fg); font: 400 13px/1.7 var(--bz-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .feed-detail__raw { margin-top: var(--bz-space-4); }

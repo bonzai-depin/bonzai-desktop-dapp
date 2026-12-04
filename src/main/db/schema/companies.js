@@ -82,6 +82,7 @@ export const issues = sqliteTable(
     execution: text("execution", { mode: "json" }),
     executionRevision: integer("execution_revision").notNull().default(0),
     dueAt: integer("due_at"),
+    origin: text("origin", { mode: "json" }),     // what an imported task is about (shared/taskOrigin.js)
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

@@ -19,6 +19,7 @@ import * as goalsRepo from "./goals.js";
 import { issues, issueAttempts } from "../schema/companies.js";
 import { retryDelayMs, AUTOMATION_DEFAULTS } from "../../../shared/companyAutomation.js";
 import { routeCompanyWork } from '../../../shared/companyWorkRouting.js';
+import { taskOrigin } from '../../../shared/taskOrigin.js';
 
 function workspaceChannels(companyId) {
   const row = get().db.prepare('SELECT charter FROM companies WHERE id=?').get(companyId);
@@ -99,6 +100,7 @@ export function create(companyId, input) {
     execution: input.execution ?? null,
     executionRevision: 0,
     dueAt: Number(input.dueAt) > 0 ? Math.trunc(Number(input.dueAt)) : null,
+    origin: taskOrigin(input.origin),
     createdAt: now,
     updatedAt: now,
   };

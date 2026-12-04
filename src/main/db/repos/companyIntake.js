@@ -9,6 +9,7 @@ import {
 } from "../../../shared/companyIntake.js";
 import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets, rowOrigin } from "../../../shared/intakeTables.js";
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
+import { FILE_DELETED_NOTE } from "../../../shared/taskOrigin.js";
 import { captureMetadata, captureActions } from "../../../shared/fieldCapture.js";
 import * as blobs from "../blobs.js";
 import * as issues from "./issues.js";
@@ -633,10 +634,22 @@ export const removeSource = transaction((id, { id: key, records = false, confirm
   // stage, to the owner and to its client), its references, its machines. They are detached from
   // the file, not deleted with it: tidying the list of files must not send a job backwards.
   const detached = db().prepare("UPDATE gmao_case_records SET source_id=NULL WHERE company_id=? AND source_id=? AND kind<>'archive' AND work_order_id IS NOT NULL").run(id, key).changes;
+  // A task that stays is told once that its file is gone, so nobody is sent to read what no
+  // longer exists; the line's values it carries are its evidence from now on.
+  let tasksTold = 0;
+  const fromFile = db().prepare("SELECT id FROM issues WHERE company_id=? AND json_extract(origin,'$.sourceId')=?").all(id, key).map((r) => r.id);
+  for (const t of new Set([...created.task, ...fromFile])) {
+    const row = db().prepare("SELECT description,origin FROM issues WHERE company_id=? AND id=?").get(id, t);
+    if (!row) continue;
+    const origin = row.origin ? JSON.parse(row.origin) : null, told = String(row.description || "").includes(FILE_DELETED_NOTE);
+    db().prepare("UPDATE issues SET description=?,origin=?,updated_at=? WHERE company_id=? AND id=?")
+      .run(told ? row.description : `${FILE_DELETED_NOTE}\n\n${row.description || ""}`.trim(), origin ? JSON.stringify({ ...origin, fileDeleted: true }) : null, Date.now(), id, t);
+    tasksTold++;
+  }
   // Archived readings exist only as evidence of this file; they cannot outlive it.
   deleted.documents = db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND source_id=?").run(id, key).changes;
   db().prepare("DELETE FROM company_intake_sources WHERE company_id=? AND id=?").run(id, key);
-  audit.append(id, { kind: "intake", action: "intake.remove", status: "deleted", note: s.name, sourceId: key, records: !!records, deleted, detached });
+  audit.append(id, { kind: "intake", action: "intake.remove", status: "deleted", note: s.name, sourceId: key, records: !!records, deleted, detached, tasksTold });
   return { ok: true, name: s.name, records: !!records, deleted, keptRecords: records ? {
     workOrders: preview.workOrders - deleted.workOrders, tasks: preview.tasks - deleted.tasks, equipment: preview.equipment - deleted.equipment,
     sites: preview.sites - deleted.sites, clients: preview.clients - deleted.clients, financial: preview.financial } : null };
