@@ -233,6 +233,7 @@ function actionEvidence(r) {
     ui("Proposé : {date}", { date: when(r.scheduledAt) }),
     r.late ? ui("Aucun jour ouvré avant l’échéance du {date} : premier jour possible.", { date: day(r.deadline) }) : ui("Échéance : {date}", { date: day(r.deadline) }),
     r.sameSite ? ui("{count} intervention(s) déjà prévue(s) sur ce site ce jour-là", { count: r.sameSite }) : ui("{count} intervention(s) déjà prévue(s) ce jour-là", { count: r.load || 0 }),
+    !r.sameSite && r.travelMinutes != null ? ui("environ {minutes} min de trajet depuis la visite la plus proche ce jour-là", { minutes: r.travelMinutes }) : "",
   ].join(" · ");
 }
 const decideAction = (r, decision) =>

@@ -151,13 +151,34 @@ semaine. La mise en place est faite par des règles fixes (`src/shared/maintenan
 
 - journée de 8 h à 17 h, pause de 12 h à 13 h, et entre deux sites différents le trajet estimé
   (voir « Trajets entre sites » ci-dessous) ;
-- un technicien est libre quand aucune de ses visites planifiées ne chevauche. Aucune absence
-  n’est enregistrée dans l’application : aucune n’est supposée, et l’écran le dit ;
+- un technicien est libre quand aucune de ses visites planifiées ne chevauche et qu’aucune
+  absence n’est enregistrée pour ce moment (voir « Disponibilité des techniciens ») ;
 - le correctif passe d’abord, par priorité puis délai contractuel, au plus tôt ; le préventif est
   réparti sur les jours les moins chargés ; un jour qui amène déjà le même technicien sur le même
   site est préféré, puis un jour qui le laisse près d’une de ses visites ; un travail déjà attribué
   reste à son technicien ;
 - ce qui ne tient pas est listé avec sa raison, jamais forcé.
+
+### Disponibilité des techniciens
+
+Le responsable enregistre, par son nom, les absences datées (un jour, une période, une demi-journée)
+et les jours non travaillés chaque semaine (`gmao_technician_absences`, migration 0041 ;
+`src/shared/technicianAvailability.js`, `src/main/db/repos/gmaoAvailability.js` ; écran
+`CompanyTechnicianAvailability.vue`). Rien n’est deviné : sans entrée, chacun est disponible.
+
+- La semaine proposée laisse ces moments libres et affiche les absents de chaque jour. Un travail
+  attribué à un absent attend son retour ; il n’est pas donné à quelqu’un d’autre. S’il est absent
+  toute la semaine, la raison affichée est celle-là (`technician_away`), pas le manque de place.
+- Accepter une semaine modifiée à la main applique la même règle : un jour d’absence est refusé
+  (`away`) et rien n’est écrit.
+- Les créneaux proposés aux clients sautent les jours où le technicien attribué est absent (ou,
+  sans attribution, les jours où personne n’est là), et indiquent le trajet estimé depuis la
+  visite la plus proche ce jour-là quand les positions des sites sont connues.
+- La note d’une absence reste sur l’appareil ; le journal garde qui, pour qui et quand, pas la
+  raison.
+
+Non géré : horaires individuels, jours fériés, astreintes. Un créneau proposé au client reste à
+9 h : une absence le matin écarte le jour entier pour ce créneau.
 
 ### Trajets entre sites
 

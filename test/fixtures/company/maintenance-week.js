@@ -121,4 +121,29 @@ assert.deepEqual([placed(neighbour).day, placed(neighbour).technician, placed(ne
 // ten minutes, on the next quarter hour (a flat half hour would have made it 10:30).
 r = week.accept(id, { picks: picks(), confirmed: true, decidedBy: "Owner", now: later2 });
 assert.deepEqual([r.accepted, row(neighbour).scheduled_at], [true, at(w2.days[1], 10) + 15 * 60000]);
+
+// ── Absences: recorded by name, read by the week, and nothing else about a person ─────────────
+{
+  const availability = await import("../../../src/main/db/repos/gmaoAvailability.js");
+  const later3 = later2 + 14 * DAY, w3 = comingWeek(later3);
+  const solo = gmao.createWorkOrder(id, { siteId: north.id, title: "Reprise pour Ana", assigneeHuman: "Ana" });
+  assert.equal(week.propose(id, { now: later3 }).placed.find((x) => x.orderId === solo.id).day, w3.days[0]);
+  assert.throws(() => availability.save(id, { technician: "Ana", fromDay: w3.days[0], toDay: w3.days[1] }), /Name who approves/);
+  assert.throws(() => availability.save("nobody", { technician: "Ana", fromDay: w3.days[0], createdBy: "Owner" }), /Team not found/);
+  const saved = availability.save(id, { technician: "Ana", fromDay: w3.days[0], toDay: w3.days[1], note: "Formation", createdBy: "Owner" });
+  assert.equal(saved.absences.length, 1);
+  const p3 = week.propose(id, { now: later3 });
+  assert.deepEqual(p3.away, [{ technician: "Ana", day: w3.days[0], part: "day" }, { technician: "Ana", day: w3.days[1], part: "day" }]);
+  assert.equal(p3.placed.find((x) => x.orderId === solo.id).day, w3.days[2]);
+  // Accepting cannot put her back on a day she is away: nothing is written, and the reason comes back.
+  const refused = week.accept(id, { picks: [{ orderId: solo.id, day: w3.days[0], technician: "Ana" }], confirmed: true, decidedBy: "Owner", now: later3 });
+  assert.deepEqual([refused.accepted, refused.problems.map((x) => x.code), row(solo).scheduled_at], [false, ["away"], null]);
+  // The journal says who recorded it and for when, not why; another team sees none of it.
+  const entry = db.prepare("SELECT note FROM audit_entries WHERE company_id=? AND action='gmao.absence.added'").get(id);
+  assert.ok(entry.note.includes("Ana") && !entry.note.includes("Formation"));
+  assert.throws(() => availability.remove("week-other", { id: saved.absences[0].id, removedBy: "Owner" }), /not found/);
+  assert.throws(() => availability.remove(id, { id: saved.absences[0].id }), /Name who approves/);
+  assert.equal(availability.remove(id, { id: saved.absences[0].id, removedBy: "Owner" }).absences.length, 0);
+  assert.equal(week.propose(id, { now: later3 }).placed.find((x) => x.orderId === solo.id).day, w3.days[0]);
+}
 console.log("Maintenance week passed");

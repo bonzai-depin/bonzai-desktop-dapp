@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
-import * as companies from "./companies.js";
+import * as availabilityRepo from "./gmaoAvailability.js";
 import { comingWeek, proposeWeek, layOutWeek } from "../../../shared/maintenanceWeek.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
 
@@ -22,14 +22,13 @@ function context(companyId, now) {
   // Corrective work with no slot, and preventive visits due by the end of that week.
   const rows = db().prepare("SELECT o.*, s.name AS site_name, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at IS NULL AND (o.type!='preventive' OR (o.preventive_due_at IS NOT NULL AND o.preventive_due_at<?))").all(companyId, week.end);
   const planned = db().prepare(`SELECT o.id, o.site_id, o.scheduled_at, o.duration_minutes, o.assignee_human, o.title, o.work_order_number, o.client_oi_number, s.name AS site_name FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.scheduled_at>=? AND o.scheduled_at<?`).all(companyId, week.start, week.end);
-  const roster = (companies.getById(companyId)?.humanRoster || []).map((h) => h?.name || h?.displayName);
-  const technicians = [...new Set([...roster, ...db().prepare("SELECT DISTINCT assignee_human AS name FROM gmao_work_orders WHERE company_id=? AND assignee_human IS NOT NULL AND assignee_human!=''").all(companyId).map((r) => r.name)].map((n) => String(n || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const technicians = availabilityRepo.technicianNames(companyId), off = availabilityRepo.offFor(companyId);
   const orders = rows.map((o) => ({ id: o.id, siteId: o.site_id, nature: o.type === "preventive" ? "preventive" : "corrective", priority: o.priority, deadline: o.type === "preventive" ? null : o.intervention_due_at || null, dueAt: o.preventive_due_at || null, receivedAt: o.received_at || o.reported_at, durationMinutes: o.duration_minutes || 60, technician: String(o.assignee_human || "").trim() || null }));
   const existing = planned.map((o) => ({ id: o.id, at: o.scheduled_at, durationMinutes: o.duration_minutes || 60, technician: String(o.assignee_human || "").trim(), siteId: o.site_id }));
   // Travel is estimated here, from what the owner entered for each site. No address is sent anywhere.
   const locations = new Map(db().prepare("SELECT id, metadata FROM gmao_sites WHERE company_id=?").all(companyId).map((s) => [s.id, normalizeLocation(parse(s.metadata, {})?.location)]));
   const concerned = [...new Set([...rows, ...planned].map((o) => o.site_id))];
-  return { week, rows, planned, technicians, orders, existing, travel: travelBetween(locations), unlocated: concerned.filter((id) => !locations.get(id)).length, sites: concerned.length };
+  return { week, rows, planned, technicians, orders, existing, off, travel: travelBetween(locations), unlocated: concerned.filter((id) => !locations.get(id)).length, sites: concerned.length };
 }
 const decisionOf = (companyId, week) => db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND request_key=?").get(companyId, `week:${week.key}`) || null;
 const describe = (c) => (p) => {
@@ -40,11 +39,13 @@ const describe = (c) => (p) => {
 /** The proposal for the coming week, with what is already planned that week and what does not fit. */
 export function propose(companyId, { now = Date.now() } = {}) {
   const c = context(companyId, now), decided = decisionOf(companyId, c.week);
-  const plan = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel });
+  const plan = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
   const applied = decided?.status === "done" ? parse(decided.result, {}).applied || [] : [];
   return {
     week: c.week,
     technicians: c.technicians,
+    // Who is away that week, so the owner sees why a day stays empty.
+    away: c.technicians.flatMap((technician) => c.week.days.flatMap((day) => { const part = c.off(technician, day); return part ? [{ technician, day, part }] : []; })),
     // How many of the week's sites have no position: between those, travel is the flat half hour.
     travel: { sites: c.sites, unlocated: c.unlocated },
     declined: decided?.status === "dismissed",
@@ -62,8 +63,8 @@ export function propose(companyId, { now = Date.now() } = {}) {
  */
 export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now() } = {}) {
   if (!confirmed) throw new Error("Confirmation is required.");
-  const c = context(companyId, now), proposal = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel });
-  const plan = layOutWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, picks, travel: c.travel });
+  const c = context(companyId, now), proposal = proposeWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, travel: c.travel, off: c.off });
+  const plan = layOutWeek({ now, orders: c.orders, existing: c.existing, technicians: c.technicians, picks, travel: c.travel, off: c.off });
   if (!plan.ok) return { accepted: false, problems: plan.problems.map((p) => ({ ...p, label: c.rows.find((r) => r.id === p.orderId) ? label(c.rows.find((r) => r.id === p.orderId)) : "" })) };
   const same = plan.placed.length === proposal.placed.length && plan.placed.every((p) => proposal.placed.some((q) => q.orderId === p.orderId && q.at === p.at && q.technician === p.technician));
   const actor = String(decidedBy || "").trim().slice(0, 120) || null;

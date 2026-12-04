@@ -3,6 +3,7 @@ import * as gmaoAutomation from "../db/repos/gmaoAutomation.js";
 import * as gmaoBrief from "../db/repos/gmaoBrief.js";
 import * as gmaoActions from "../db/repos/gmaoActions.js";
 import * as gmaoWeek from "../db/repos/gmaoWeek.js";
+import * as gmaoAvailability from "../db/repos/gmaoAvailability.js";
 import * as gmaoClientReports from "../db/repos/gmaoClientReports.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
@@ -589,6 +590,11 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     finally { if (!["list", "preview"].includes(method)) broadcast("db:gmao:changed", { companyId }); }
   });
   // The proposed week only writes slots on the team's own planning; what a client is told stays with the standing instructions.
+  ipcMain.handle("db:gmao:availability", (_e, companyId, method, input) => {
+    if (!["list", "save", "remove"].includes(method)) throw new Error("Unknown maintenance action.");
+    try { return gmaoAvailability[method](companyId, input || {}); }
+    finally { if (method !== "list") broadcast("db:gmao:changed", { companyId }); }
+  });
   ipcMain.handle("db:gmao:week", (_e, companyId, method, input) => {
     if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoWeek[method](companyId, input || {}); }

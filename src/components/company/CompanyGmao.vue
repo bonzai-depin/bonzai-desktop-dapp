@@ -104,6 +104,7 @@
           @changed="store.refreshActive()"
         />
         <CompanyTechnicianLinks v-if="!clientId" :company-id="store.state.activeId" @open-review="$emit('open-review')" />
+        <CompanyTechnicianAvailability v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
@@ -1898,6 +1899,7 @@ import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
 import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
+import CompanyTechnicianAvailability from "./CompanyTechnicianAvailability.vue";
 import CompanyEquipmentManuals from "./CompanyEquipmentManuals.vue";
 import CompanyFluidForms from "./CompanyFluidForms.vue";
 import CompanyExportMapping from "./CompanyExportMapping.vue";

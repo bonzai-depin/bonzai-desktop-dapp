@@ -6,6 +6,8 @@ import * as audit from "./audit.js";
 import * as automation from "./gmaoAutomation.js";
 import { actionFor, inDueMonth } from "../../../shared/maintenancePolicies.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
+import * as availabilityRepo from "./gmaoAvailability.js";
+import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
 import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
 
 /**
@@ -30,7 +32,7 @@ const view = (r) => {
   return {
     id: r.id, kind: r.kind, workOrderId: r.work_order_id, clientId: r.client_id, policyId: r.policy_id, status: r.status,
     label: p.label, subject: p.subject || null, recipient: p.recipient || null, locale: p.locale || null,
-    scheduledAt: p.scheduledAt || null, slot: p.slot || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, policy: p.policy || null,
+    scheduledAt: p.scheduledAt || null, slot: p.slot || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, ...(p.travelMinutes != null ? { travelMinutes: p.travelMinutes } : {}), policy: p.policy || null,
     draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
     decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null), reversible: REVERSIBLE.has(r.kind), createdAt: r.created_at,
   };
@@ -163,6 +165,14 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
       }
     // What is planned already, and what this run proposes, so two proposals do not pile on one day.
     const visits = orders.filter((o) => o.scheduled_at).map((o) => ({ at: o.scheduled_at, siteId: o.site_id }));
+    // A day is proposed only when its technician is there (or, with nobody assigned, when someone is).
+    const off = availabilityRepo.offFor(companyId), crew = availabilityRepo.technicianNames(companyId);
+    const isoDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const there = (name, ms) => !["day", "morning"].includes(off(name, isoDay(ms)));
+    const availableFor = (o) => (ms) => { const who = String(o.assignee_human || "").trim(); return who ? there(who, ms) : !crew.length || crew.some((name) => there(name, ms)); };
+    // Travel is estimated on this device from the positions the owner entered; with none known it is not stated.
+    const located = new Map(db().prepare("SELECT id, metadata FROM gmao_sites WHERE company_id=?").all(companyId).map((x) => [x.id, normalizeLocation(parse(x.metadata, {})?.location)]));
+    const between = travelBetween(located), travel = (a, b) => (located.get(a) && located.get(b) ? between(a, b) : null);
     for (const r of known.values()) if (r.status === "proposed" && wanted.has(r.request_key) && parse(r.payload, {}).scheduledAt > now) visits.push({ at: parse(r.payload, {}).scheduledAt, siteId: wanted.get(r.request_key).order.site_id });
     const language = locale ? (String(locale).startsWith("fr") ? "fr" : "en") : parse(db().prepare("SELECT payload FROM gmao_actions WHERE company_id=? AND kind='acknowledge' ORDER BY created_at DESC LIMIT 1").get(companyId)?.payload, {}).locale || "fr";
     for (const [key, w] of wanted) {
@@ -180,9 +190,9 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
         draft = text.text;
         check = checkGrounding(`${text.subject}\n${draft}`, text.facts);
       } else {
-        const slot = proposeSlot({ now, notBefore: w.notBefore || 0, deadline: w.deadline, visits, siteId: o.site_id, prefer: w.kind === "visit" ? "even" : "earliest", fits: w.kind === "visit" ? (ms) => inDueMonth({ preventiveDueAt: o.preventive_due_at }, ms) : undefined });
+        const slot = proposeSlot({ now, notBefore: w.notBefore || 0, deadline: w.deadline, visits, siteId: o.site_id, prefer: w.kind === "visit" ? "even" : "earliest", fits: w.kind === "visit" ? (ms) => inDueMonth({ preventiveDueAt: o.preventive_due_at }, ms) : undefined, available: availableFor(o), travel: (a, b) => travel(a, b) ?? Infinity });
         if (!slot) continue;
-        Object.assign(payload, { scheduledAt: slot.at, late: slot.late, load: slot.load, sameSite: slot.sameSite });
+        Object.assign(payload, { scheduledAt: slot.at, late: slot.late, load: slot.load, sameSite: slot.sameSite, ...(Number.isFinite(slot.travelMinutes) ? { travelMinutes: slot.travelMinutes } : {}) });
         visits.push({ at: slot.at, siteId: o.site_id });
       }
       const id = old?.id || randomUUID();

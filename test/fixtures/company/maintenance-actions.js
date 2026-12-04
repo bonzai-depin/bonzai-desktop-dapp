@@ -251,4 +251,21 @@ assert.equal(db.prepare("SELECT delivery_status FROM gmao_customer_notifications
 const tally = Object.fromEntries(actions.autonomy(id).map((k) => [k.kind, k.record]));
 // (The slot that went alone was undone: it counts as turned down, not as done alone.)
 assert.deepEqual([tally.slot.unchanged >= 10, tally.slot.corrected, tally.slot.rejected, tally.slot.alone, tally.acknowledge.corrected, tally.acknowledge.rejected, tally.followup_offer.unchanged], [true, 1, 1, 0, 1, 1, 1]);
+// ── A slot is never proposed on a day its technician is away ─────────────────
+{
+  const availability = await import("../../../src/main/db/repos/gmaoAvailability.js");
+  const slots = () => actions.waiting(id).filter((a) => a.kind === "slot" && a.scheduledAt);
+  const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const mineNow = slots();
+  assert.ok(mineNow.length, "a slot is waiting to test with");
+  {
+    const target = mineNow[0], who = "Technicien Absent";
+    db.prepare("UPDATE gmao_work_orders SET assignee_human=? WHERE id=?").run(who, target.workOrderId);
+    availability.save(id, { technician: who, fromDay: dayOf(target.scheduledAt), createdBy: "Owner" });
+    db.prepare("DELETE FROM gmao_actions WHERE id=?").run(target.id);
+    actions.propose(id, { now: Date.now(), locale: "fr" });
+    const again = slots().find((a) => a.workOrderId === target.workOrderId);
+    assert.ok(again && dayOf(again.scheduledAt) !== dayOf(target.scheduledAt), "the slot moved off the day of absence");
+  }
+}
 console.log("Maintenance actions passed");

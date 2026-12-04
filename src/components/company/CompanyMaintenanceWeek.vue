@@ -31,17 +31,19 @@ const removed = computed(() => props.proposal.placed.filter((p) => !picks.value[
 const kept = computed(() => props.proposal.placed.filter((p) => picks.value[p.orderId]?.kept));
 const changed = computed(() => props.proposal.placed.some((p) => !picks.value[p.orderId]?.kept || moved(p)));
 const reason = (code) => ({ same_site: ui("même site ce jour-là"), near: ui("proche d’une visite ce jour-là"), priority: ui("prioritaire"), deadline: ui("délai contractuel dans la semaine"), overdue: ui("visite en retard"), due: ui("échéance dans la semaine"), late: ui("après son délai") })[code];
-const problem = (code) => ({ no_capacity: ui("Cette journée est pleine pour ce technicien."), too_long: ui("Cette intervention dépasse une journée de travail."), not_plannable: ui("Cette intervention n’est plus à planifier."), unknown_technician: ui("Ce technicien n’est pas connu de l’équipe."), not_a_working_day: ui("Ce jour n’est pas un jour ouvré de la semaine."), duplicate: ui("Cette intervention figure deux fois.") })[code] || code;
+const problem = (code) => ({ away: ui("Ce technicien est absent à ce moment-là."), no_capacity: ui("Cette journée est pleine pour ce technicien."), too_long: ui("Cette intervention dépasse une journée de travail."), not_plannable: ui("Cette intervention n’est plus à planifier."), unknown_technician: ui("Ce technicien n’est pas connu de l’équipe."), not_a_working_day: ui("Ce jour n’est pas un jour ouvré de la semaine."), duplicate: ui("Cette intervention figure deux fois.") })[code] || code;
+const awayOn = (day) => (props.proposal.away || []).filter((x) => x.day === day).map((x) => (x.part === "day" ? x.technician : `${x.technician} (${x.part === "morning" ? ui("le matin") : ui("l’après-midi")})`));
 const problemOf = (id) => props.problems.find((p) => p.orderId === id);
 const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId, day: picks.value[p.orderId].day, technician: picks.value[p.orderId].technician })));
 </script>
 
 <template>
   <div class="week">
-    <p class="week-sub">{{ ui("Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, trajet estimé entre deux sites. Les règles sont fixes ; aucune absence n’est enregistrée, donc aucune n’est supposée.") }}</p>
+    <p class="week-sub">{{ ui("Du lundi au vendredi, de 8 h à 17 h, pause de 12 h à 13 h, trajet estimé entre deux sites. Les règles sont fixes ; les absences et jours non travaillés enregistrés sont laissés libres.") }}</p>
     <p v-if="proposal.travel?.unlocated" class="week-sub">{{ ui("{count} site(s) de cette semaine sans code postal ni position : 30 minutes de trajet sont comptées pour eux. Renseignez-les dans la fiche du site.", { count: proposal.travel.unlocated }) }}</p>
     <section v-for="d in days" :key="d.day" class="week-day">
       <h5>{{ dayName(d.day) }}</h5>
+      <p v-if="awayOn(d.day).length" class="week-sub">{{ ui("Absent(s) : {names}", { names: awayOn(d.day).join(", ") }) }}</p>
       <p v-if="!d.rows.length" class="week-sub">{{ ui("Rien de prévu.") }}</p>
       <ul>
         <template v-for="p in d.rows" :key="p.orderId">
@@ -76,7 +78,7 @@ const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId,
         </li>
         <li v-for="p in proposal.left" :key="p.orderId" class="week-row is-fixed">
           <span class="week-time">—</span>
-          <button class="week-label" @click="emit('open-order', p.orderId)"><strong>{{ p.label }}</strong><small>{{ p.site }} · {{ p.code === "too_long" ? ui("dépasse une journée de travail") : ui("aucune place cette semaine") }}</small></button>
+          <button class="week-label" @click="emit('open-order', p.orderId)"><strong>{{ p.label }}</strong><small>{{ p.site }} · {{ p.code === "too_long" ? ui("dépasse une journée de travail") : p.code === "technician_away" ? ui("son technicien est absent toute la semaine") : ui("aucune place cette semaine") }}</small></button>
         </li>
       </ul>
     </section>

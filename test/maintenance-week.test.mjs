@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { comingWeek, proposeWeek, layOutWeek, WEEK_RULES } from "../src/shared/maintenanceWeek.js";
+import { normalizeAbsence, offOn, availability } from "../src/shared/technicianAvailability.js";
+import { proposeSlot } from "../src/shared/maintenanceSlots.js";
 
 // A Wednesday: the coming week starts the following Monday.
 const now = new Date(2026, 10, 18, 15).getTime(), week = comingWeek(now);
@@ -129,4 +131,55 @@ test("the time kept between two visits is the estimated travel, so a far site ca
   // The owner's own choice is laid out with the same travel.
   const laid = layOutWeek({ now, technicians: ["Ana"], existing, travel, orders: [order("c", { siteId: "b" })], picks: [{ orderId: "c", day: week.days[0], technician: "Ana" }] });
   assert.deepEqual([laid.ok, laid.placed[0].at], [true, at(week.days[0], 9) + gap * 60000]);
+});
+
+// A week that sends work to someone on leave is a week the owner has to redo by hand. Absences are
+// what the owner recorded, nothing is guessed, and a person with no entry is there all week.
+test("an absence is what the owner recorded: a day, a range, a half day or a regular day off", () => {
+  const leave = normalizeAbsence({ technician: "  ana  ", fromDay: week.days[0], toDay: week.days[1] });
+  assert.deepEqual([leave.technician, leave.kind, leave.part, leave.toDay], ["ana", "dates", "day", week.days[1]]);
+  assert.equal(normalizeAbsence({ technician: "Bo", fromDay: week.days[2] }).toDay, week.days[2]);
+  assert.throws(() => normalizeAbsence({ fromDay: week.days[0] }), /Name the technician/);
+  assert.throws(() => normalizeAbsence({ technician: "Bo", fromDay: "2026-02-31" }), /first and last day/);
+  assert.throws(() => normalizeAbsence({ technician: "Bo", fromDay: week.days[1], toDay: week.days[0] }), /first and last day/);
+  assert.throws(() => normalizeAbsence({ technician: "Bo", fromDay: "2026-01-01", toDay: "2028-01-01" }), /at most a year/);
+  assert.throws(() => normalizeAbsence({ technician: "Bo", kind: "weekly", weekday: 6 }), /Monday to Friday/);
+  const all = [leave, normalizeAbsence({ technician: "Bo", kind: "weekly", weekday: 3, part: "afternoon" }), normalizeAbsence({ technician: "Bo", fromDay: week.days[2], part: "morning" })];
+  assert.deepEqual([offOn(all, "ANA", week.days[0]), offOn(all, "Ana", week.days[2]), offOn(all, "Cy", week.days[0])], ["day", null, null]);
+  // A morning away and a regular afternoon off on the same Wednesday make a whole day.
+  assert.deepEqual([offOn(all, "Bo", week.days[2]), offOn(all, "Bo", week.days[1])], ["day", null]);
+});
+
+test("the proposed week leaves an absent technician's time free", () => {
+  const off = availability([
+    normalizeAbsence({ technician: "Ana", fromDay: week.days[0], toDay: week.days[1] }),
+    normalizeAbsence({ technician: "Bo", fromDay: week.days[0], part: "morning" }),
+    normalizeAbsence({ technician: "Cy", fromDay: week.days[0], toDay: week.days[4] }),
+  ]);
+  const plan = proposeWeek({ now, technicians: ["Ana", "Bo"], off, orders: [order("hers", { technician: "Ana", priority: "P1" }), order("anyone", { siteId: "s2" }), order("long", { siteId: "s3", technician: "Bo", durationMinutes: 300 }), order("his", { technician: "Cy" })] });
+  const of = (id) => plan.placed.find((p) => p.orderId === id);
+  // Urgent work for someone back on Wednesday waits for Wednesday; it is not handed to someone else.
+  assert.deepEqual([of("hers").day, of("hers").technician], [week.days[2], "Ana"]);
+  // Unassigned work goes to whoever is there first: Bo, once his morning away is over.
+  assert.deepEqual([of("anyone").day, of("anyone").technician, hm(of("anyone").at)], [week.days[0], "Bo", "13:00"]);
+  // Work too long for the half day he has left moves to a full day.
+  assert.notEqual(of("long").day, week.days[0]);
+  // Work that waits for one person away all week says so, instead of "no room".
+  assert.deepEqual(plan.left, [{ orderId: "his", code: "technician_away" }]);
+  // The same rule checks what the owner moves by hand.
+  const moved = layOutWeek({ now, technicians: ["Ana", "Bo"], off, orders: [order("hers", { technician: "Ana" })], picks: [{ orderId: "hers", day: week.days[1], technician: "Ana" }] });
+  assert.deepEqual([moved.ok, moved.problems], [false, [{ orderId: "hers", code: "away" }]]);
+  // With nothing recorded nothing changes: nobody is assumed away.
+  assert.equal(proposeWeek({ now, technicians: ["Ana"], orders: [order("hers", { technician: "Ana" })] }).placed[0].day, week.days[0]);
+});
+
+test("a slot proposed to a client skips days its technician is away, and says how far the day's other visit is", () => {
+  const day = (i) => { const d = new Date(now); d.setDate(d.getDate() + i); return d; }, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const off = availability([normalizeAbsence({ technician: "Ana", fromDay: iso(day(1)), toDay: iso(day(5)) })]);
+  const free = proposeSlot({ now, siteId: "s1" }), held = proposeSlot({ now, siteId: "s1", available: (ms) => off("Ana", iso(new Date(ms))) !== "day" });
+  assert.equal(iso(new Date(free.at)), iso(day(1)));
+  assert.equal(iso(new Date(held.at)), "2026-11-24"); // Thursday to Monday away: Tuesday is the first day back
+  const visit = new Date(day(1)); visit.setHours(14, 0, 0, 0);
+  const near = proposeSlot({ now, siteId: "s1", visits: [{ at: visit.getTime(), siteId: "s2" }], travel: (a, b) => (a === b ? 0 : 22) });
+  assert.deepEqual([near.travelMinutes, "travelMinutes" in free], [22, false]);
 });
