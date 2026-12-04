@@ -45,12 +45,14 @@ const portal = createClientPortal({ log: {} });
 // The fixture's phone keeps what a browser keeps: the cookie each link gave it, sent back on that link's path only.
 // `device: false` is any other device holding the same address.
 const jar = new Map(), linkOf = (url) => /^\/t\/([^/]+)/.exec(url)?.[1] || "";
-const call = async (url, { method = "GET", body = null, type = "application/json", at = now, headers = {}, device = true } = {}) => {
+const call = async (url, { method = "GET", body = null, type = "application/json", at = now, headers = {}, device = true, again = false } = {}) => {
   if (device && jar.has(linkOf(url))) headers = { cookie: jar.get(linkOf(url)), ...headers };
   const res = { headers: null, status: 0, body: null, headersSent: false, writeHead(s, h) { this.status = s; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; } };
   const raw = body == null ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))];
   await portal.handle(Object.assign(Readable.from(raw), { method, url, headers: { "content-type": type, ...headers } }), res, at);
   if (device && res.headers?.["Set-Cookie"]) jar.set(linkOf(url), res.headers["Set-Cookie"].split(";")[0]);
+  // Like the page: told to come back with the secret it was just given, the phone repeats the request once.
+  if (device && res.status === 428 && !again) return call(url, { method, body, type, at, headers: Object.fromEntries(Object.entries(headers).filter(([k]) => k !== "cookie")), device, again: true });
   return res;
 };
 const base = `/t/${made.token}/`;
@@ -329,22 +331,51 @@ const fresh = await call(`${base}jobs`, { device: false });
 // another site, and a Strict cookie would not travel with it. Their own phone would be refused.
 assert.match(fresh.headers["Set-Cookie"], /^bzd=[A-Za-z0-9_-]{43}; Path=\/t\/[A-Za-z0-9_-]{43}\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
 assert.equal(fresh.headers["X-Link-Phone"], "new", "the page is told to send the secret straight back");
-// Being handed a secret takes nothing. On a weak signal that answer may never arrive: the phone
-// asks again, as often as it needs, and is never locked out by an answer it did not receive.
-assert.equal(view().boundAt, null);
+// Being handed a secret takes nothing and shows nothing: the answer carries the secret alone.
+assert.deepEqual([fresh.status, fresh.body, view().boundAt], [428, JSON.stringify({ status: "phone" }), null]);
+// On a weak signal that answer may never arrive: the phone asks again, as often as it needs, and
+// is never locked out by an answer it did not receive.
 const again = await call(`${base}jobs`, { device: false });
-assert.deepEqual([again.status, view().boundAt, view().otherDeviceCount], [200, null, 0]);
+assert.deepEqual([again.status, view().boundAt, view().otherDeviceCount], [428, null, 0]);
+// A device that never returns the secret (a script, a browser that refuses cookies) gets no job,
+// files nothing and searches nothing, however often it asks. Wilhem's rule is "the first phone",
+// not "any device until some phone confirms": data only ever goes to the phone that holds the link.
+{
+  const entriesBefore = db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n, sourcesBefore = db.prepare("SELECT count(*) n FROM company_intake_sources").get().n;
+  let read = 0;
+  const unread = (body) => Object.assign(Readable.from((function* () { read++; yield Buffer.from(JSON.stringify(body)); })()), {});
+  for (let i = 0; i < 3; i++) {
+    const list = await call(`${base}jobs`, { device: false });
+    assert.deepEqual([list.status, /Fuite|SITE NORD|martin/i.test(String(list.body))], [428, false]);
+    assert.equal((await call(`${base}jobs`, { method: "HEAD", device: false })).status, 428);
+  }
+  const filed = { headers: null, status: 0, body: null, headersSent: false, writeHead(st, h) { this.status = st; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; } };
+  await portal.handle(Object.assign(unread(entry({ entryKey: "n".repeat(24) })), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json" } }), filed, now + 3 * 3700000);
+  assert.deepEqual([filed.status, read], [428, 0], "answered before a byte of the report is read");
+  const searched = await call(`${base}manuals`, { method: "POST", body: { job: mine.id, q: "protection haute pression" }, device: false, at: now + 3 * 3700000 });
+  assert.deepEqual([searched.status, /results|Notice/.test(String(searched.body))], [428, false]);
+  assert.equal(db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n, entriesBefore);
+  assert.equal(db.prepare("SELECT count(*) n FROM company_intake_sources").get().n, sourcesBefore);
+  assert.deepEqual([view().boundAt, view().otherDeviceCount], [null, 0], "and the link still waits for its phone");
+}
 // Reloading at once, before the browser has kept the secret, is the technician, not an intruder.
 assert.deepEqual([(await call(base, { device: false })).status, view().otherDeviceCount], [200, 0]);
 // The link is the phone's from the moment it sends its secret back, on any request, the page included.
 const mine2 = again.headers["Set-Cookie"].split(";")[0];
 assert.equal((await call(base, { device: false, headers: { cookie: mine2 } })).status, 200);
 assert.ok(view().boundAt);
+// Two phones were each handed a secret; the first to send its own back has the link and is served.
+assert.match((await call(`${base}jobs`, { device: false, headers: { cookie: mine2 } })).body, /Fuite groupe froid/);
+// The other, coming back with the secret it was given, is answered exactly as an unknown link.
+{
+  const late = await call(`${base}jobs`, { device: false, headers: { cookie: fresh.headers["Set-Cookie"].split(";")[0] } });
+  assert.deepEqual([late.status, late.body, JSON.stringify(late.headers)], [unknown.status, unknown.body, JSON.stringify(unknown.headers)]);
+}
 // From then on the rule holds: the secret from the lost answer, the old phone, and no secret at all are strangers.
 assert.equal((await call(`${base}jobs`, { device: false, headers: { cookie: fresh.headers["Set-Cookie"].split(";")[0] } })).status, 404);
 assert.equal((await call(`${base}jobs`)).status, 404);
 assert.equal((await call(`${base}jobs`, { device: false })).status, 404);
-assert.equal(view().otherDeviceCount, 3);
+assert.equal(view().otherDeviceCount, 4);
 assert.match((await call(`${base}jobs`, { device: false, headers: { cookie: mine2, "x-forwarded-proto": "https" } })).body, /Fuite groupe froid/);
 // Behind the owner's HTTPS tunnel the secret is only ever sent back over HTTPS.
 technicians.releaseLink(id, made.link.id, { releasedBy: "Owner" }, now);

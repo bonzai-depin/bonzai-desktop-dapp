@@ -12,11 +12,16 @@ import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js
  *
  * A link belongs to the first phone that uses it. The phone's secret travels in a cookie the script
  * cannot read, scoped to this link's own path; only its hash is kept here. Showing the page hands
- * out nothing (a messaging app previewing the address must not take the link); the first exchange
- * hands the phone a secret, and the link is the phone's once it sends that secret back. Until
- * then nothing is bound, so an answer lost on a weak signal locks nobody out. Once a link has its
- * phone, any other device is answered exactly as an unknown link.
+ * out nothing (a messaging app previewing the address must not take the link). On a link with no
+ * phone, an exchange that presents no secret is answered with a secret and nothing else: no job,
+ * no search, no entry read. The page repeats the request with the secret; that request makes the
+ * link this phone's and is served. So data and entries only ever pass between this device and the
+ * one phone that holds the link, an answer lost on a weak signal binds nothing and locks nobody
+ * out, and a device that never returns the secret gets nothing however often it asks. Once a link
+ * has its phone, any other device is answered exactly as an unknown link.
  */
+/** "Send back the secret you were just given": no content, and the page knows to ask again. */
+export const HANDSHAKE_STATUS = 428;
 const DEVICE_COOKIE = "bzd";
 const presentedDevice = (req) => new RegExp(`(?:^|;\\s*)${DEVICE_COOKIE}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(String(req.headers?.cookie || ""))?.[1] || "";
 // Six photos already reduced on the phone, as text: anything larger is not one of this page's entries.
@@ -54,12 +59,15 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       const https = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
       return `${DEVICE_COOKIE}=${secret}; Path=/t/${match[1]}/; Max-Age=${366 * 86400}; ${TECHNICIAN_COOKIE_POLICY}${https ? "; Secure" : ""}`;
     };
-    // An exchange hands a phone without a secret a new one, and tells the page to send it straight
-    // back. A phone that has the link gets its own again, which renews it.
+    // An exchange with the phone that has the link gives it its own secret again, which renews it.
+    // On a link with no phone, the exchange hands out a secret and stops there: whoever asked is
+    // told to come back with it, and nothing of the link's work is read or written before they do.
     const take = () => {
-      H = link.bound ? { ...CSP, "Set-Cookie": cookie(presented) } : { ...CSP, "Set-Cookie": cookie(technicians.newDeviceSecret()), "X-Link-Phone": "new" };
-      return true;
+      if (link.bound) { H = { ...CSP, "Set-Cookie": cookie(presented) }; return true; }
+      H = { ...CSP, "Set-Cookie": cookie(technicians.newDeviceSecret()), "X-Link-Phone": "new" };
+      return false;
     };
+    const handshake = (head = false) => (send(res, HANDSHAKE_STATUS, TYPES.json, head ? "" : JSON.stringify({ status: "phone" }), H), HANDSHAKE_STATUS);
     if (req.method === "POST" && match[2] === "manuals") {
       // A question about the machine of one of this technician's jobs, answered with passages of
       // the documents the owner imported for that model, each with its page. Nothing is generated.
@@ -67,7 +75,8 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       posts = posts.filter((p) => now - p.at < 60000);
       if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
       posts.push({ link: link.id, at: now });
-      if (!take()) return missed(res, now);
+      // Before a byte of the body is read.
+      if (!take()) return handshake();
       let size = 0; const parts = [];
       for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { status: "rejected", code: "too_large" }), 413; parts.push(Buffer.from(chunk)); }
       let input;
@@ -87,7 +96,8 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       posts = posts.filter((p) => now - p.at < 60000);
       if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
       posts.push({ link: link.id, at: now });
-      if (!take()) return missed(res, now);
+      // Before a byte of the body is read.
+      if (!take()) return handshake();
       // Checked before a byte of the body is read: on a nearly full disk nothing more is taken, and the owner is told.
       if (freeBytes() < technicians.MIN_FREE_BYTES) { technicians.noteRefusal(link, "space", now); onAccess(link); return json(res, 507, { status: "later" }), 507; }
       if (Number(req.headers?.["content-length"]) > MAX_ENTRY_BODY) return json(res, 413, { status: "rejected", code: "too_large" }), 413;
@@ -124,7 +134,7 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
     if (match[2] === "app.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_APP_JS, H), 200;
     // The worker may only control this link's own pages.
     if (match[2] === "sw.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_WORKER_JS, { ...H, "Service-Worker-Allowed": `/t/${match[1]}/` }), 200;
-    if (match[2] === "jobs" && !head && !take()) return missed(res, now);
+    if (match[2] === "jobs" && !take()) return handshake(head);
     if (match[2] === "jobs") return send(res, 200, TYPES.json, head ? "" : JSON.stringify(technicians.jobs(link, now)), H), 200;
     return refuse(res), 404;
   };

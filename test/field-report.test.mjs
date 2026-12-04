@@ -97,5 +97,9 @@ test("the phone page speaks seven languages, carries no record and runs a fixed 
   new Function(TECHNICIAN_APP_JS);
   new Function(TECHNICIAN_WORKER_JS);
   assert.doesNotMatch(TECHNICIAN_APP_JS, /https?:\/\/|eval\(|innerHTML|document\.write/);
-  assert.deepEqual([...TECHNICIAN_APP_JS.matchAll(/fetch\("([^"]+)"/g)].map((m) => m[1]).sort(), ["entry", "jobs", "jobs", "manuals"]); // the second "jobs" sends the phone's new secret straight back
+  assert.deepEqual([...TECHNICIAN_APP_JS.matchAll(/\bask\("([^"]+)"/g)].map((m) => m[1]).sort(), ["entry", "jobs", "manuals"]);
+  // Each of them goes through the one function that repeats a request answered "send your secret
+  // back" once, and stops there: a browser that refuses the cookie is told, not asked forever.
+  assert.equal([...TECHNICIAN_APP_JS.matchAll(/\bfetch\(/g)].length, 2, "the only raw fetches are the two inside ask()");
+
 });

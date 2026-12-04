@@ -15,8 +15,12 @@ const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 
   { key: "w1", reference: "OI-0001", type: "corrective", priority: "P1", title: "Fuite groupe froid", description: "Localisation : local technique R+2\nAppareil : groupe froid\nDemande : fuite au sol", site: "SITE NORD", address: "1 rue des Essais", location: "", contact: "", equipment: "GF-1", plannedAt: null, dueOn: null, checklist: ["Pressions relevées"], reportsSent: 0 },
 ] };
 
+// Like the real device: a link with no phone answers a request without the secret with the secret
+// and nothing else (428); the request that brings it back is served. `cookies: false` is a device
+// whose browser never keeps it.
+const SECRET = "s".repeat(43);
 function device() {
-  const state = { mode: "ok", kept: [], posts: 0 };
+  const state = { mode: "ok", kept: [], posts: 0, handshakes: 0, cookies: true, served: 0 };
   const server = http.createServer(async (req, res) => {
     const path = req.url.split("?")[0], name = path.startsWith(base) ? path.slice(base.length) : null;
     const send = (status, type, body) => { res.writeHead(status, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": type }); res.end(body); };
@@ -24,7 +28,12 @@ function device() {
     if (name === "") return send(200, "text/html; charset=utf-8", technicianPageHtml("fr"));
     if (name === "app.js") return send(200, "text/javascript", TECHNICIAN_APP_JS);
     if (name === "sw.js") return send(200, "text/javascript", TECHNICIAN_WORKER_JS);
-    if (name === "jobs") return send(200, "application/json", JSON.stringify(jobs));
+    if ((name === "jobs" || name === "entry") && !String(req.headers.cookie || "").includes(`bzd=${SECRET}`)) {
+      state.handshakes++;
+      res.writeHead(428, { "Content-Security-Policy": TECHNICIAN_CSP, "Cache-Control": "no-store", "Content-Type": "application/json", "X-Link-Phone": "new", "Set-Cookie": `bzd=${state.cookies ? SECRET : "x".repeat(43)}; Path=${base}; Max-Age=3600; ${TECHNICIAN_COOKIE_POLICY}` });
+      return res.end('{"status":"phone"}');
+    }
+    if (name === "jobs") { state.served++; return send(200, "application/json", JSON.stringify(jobs)); }
     if (name === "entry" && req.method === "POST") {
       let body = ""; for await (const chunk of req) body += chunk;
       const input = JSON.parse(body); state.posts++;
@@ -142,6 +151,62 @@ test("a report typed with no signal survives a reload and reaches the device onc
     await page.getByText(t.ended).waitFor();
     assert.equal(await page.getByText(t.s_waiting).count(), 1);
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await dev.close();
+  }
+});
+
+test("the link gives its work only to the phone that returns its secret, and a queued report survives that", { timeout: 60000 }, async () => {
+  const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" }), page = await context.newPage();
+    await page.goto(dev.url);
+    // First opening: handed its secret, the page repeats the request once and is served.
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();
+    assert.deepEqual([dev.state.handshakes, dev.state.served], [1, 1]);
+
+    // A report typed with no signal. Meanwhile the phone loses its cookie (site data cleared, or
+    // the office released the link). Back online, the first send is answered "send your secret
+    // first": the report is not lost, not refused, and goes out once on the repeat.
+    await context.setOffline(true);
+    await page.getByRole("button", { name: /Fuite groupe froid/ }).click();
+    await page.getByLabel(t.arrival).fill("09:00");
+    await page.getByLabel(t.departure).fill("10:00");
+    await page.getByLabel(t.work).fill("Purge du circuit.");
+    await page.getByRole("button", { name: t.send }).click();
+    await page.getByText(t.kept).waitFor();
+    await context.clearCookies();
+    await context.setOffline(false);
+    // The page sends by itself when the signal returns.
+    await page.getByText(t.sentOk).waitFor();
+    assert.equal(dev.state.kept.length, 1);
+    assert.equal(dev.state.kept[0].report.workPerformed, "Purge du circuit.");
+    // When the signal returns the page reloads its list and sends its queue. Sent together, each
+    // would be handed a different secret and the second to come back would be refused as another
+    // device: they go one after the other, so one handshake serves both.
+    assert.equal(dev.state.handshakes, 2, "one more handshake, shared by the reload and the send");
+  } finally {
+    await browser.close();
+    await dev.close();
+  }
+});
+
+test("a browser that refuses the cookie is told so, gets no work and is not asked forever", { timeout: 60000 }, async () => {
+  const dev = await device(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  dev.state.cookies = false;
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "fr-FR" })).newPage();
+    await page.goto(dev.url);
+    await page.getByText(t.noCookie).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Fuite groupe froid/ }).count(), 0, "no job reaches a device that does not hold the link");
+    assert.equal(dev.state.served, 0);
+    const asked = dev.state.handshakes;
+    assert.equal(asked, 2, "asked once, repeated once");
+    await page.waitForTimeout(1500);
+    assert.equal(dev.state.handshakes, asked, "and then it stops");
+    // Nothing overflows a phone's width with the sentence shown.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   } finally {
     await browser.close();
     await dev.close();

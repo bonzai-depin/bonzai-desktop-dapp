@@ -117,6 +117,7 @@ const COPY = {
   docsLater: ["The documentation needs a connection. Try again when you have signal.", "La documentation demande une connexion. Réessayez quand vous avez du réseau.", "查阅文档需要网络连接。有信号时请重试。", "문서를 보려면 연결이 필요합니다. 신호가 잡히면 다시 시도하세요.", "資料の閲覧には接続が必要です。電波のある場所で再試行してください。", "La documentación necesita conexión. Inténtelo de nuevo cuando tenga señal.", "Для документации нужна связь. Повторите, когда появится сеть."],
   docsPage: ["page", "page", "第", "쪽", "ページ", "página", "стр."],
   docsNote: ["Excerpts of the document, as written. Read the page before acting.", "Extraits du document, tels quels. Lisez la page avant d’agir.", "文档原文摘录。操作前请阅读该页。", "문서의 원문 발췌입니다. 작업 전에 해당 쪽을 읽으세요.", "資料の原文の抜粋です。作業前に該当ページを読んでください。", "Extractos del documento, tal cual. Lea la página antes de actuar.", "Выдержки из документа как есть. Прочтите страницу перед работой."],
+  noCookie: ["This browser refuses cookies, so this link cannot be tied to this phone. Allow cookies for this page (or leave private browsing), then open the link again; entries not yet sent stay on this phone.", "Ce navigateur refuse les cookies : ce lien ne peut pas être rattaché à ce téléphone. Autorisez les cookies pour cette page (ou quittez la navigation privée), puis rouvrez le lien ; les envois en attente restent sur ce téléphone.", "此浏览器拒绝 Cookie，因此无法将此链接绑定到本机。请允许此页面使用 Cookie（或退出无痕浏览），然后重新打开链接；未发送的记录仍保存在本机。", "이 브라우저가 쿠키를 거부하여 이 링크를 이 휴대폰에 연결할 수 없습니다. 이 페이지의 쿠키를 허용하거나 시크릿 모드를 종료한 뒤 링크를 다시 여세요. 전송되지 않은 기록은 이 휴대폰에 남아 있습니다.", "このブラウザーは Cookie を拒否しているため、このリンクをこの端末に結び付けられません。このページの Cookie を許可する（またはプライベートブラウズを終了する）うえで、リンクを開き直してください。未送信の記録はこの端末に残ります。", "Este navegador rechaza las cookies, por lo que este enlace no puede asociarse a este teléfono. Permita las cookies para esta página (o salga de la navegación privada) y vuelva a abrir el enlace; los envíos pendientes se conservan en este teléfono.", "Этот браузер отклоняет файлы cookie, поэтому ссылку нельзя привязать к этому телефону. Разрешите cookie для этой страницы (или выйдите из приватного режима) и откройте ссылку снова; неотправленные записи остаются на этом телефоне."],
   ended: ["This link is no longer valid. Ask the office for a new one; entries not yet sent stay on this phone.", "Ce lien n’est plus valable. Demandez-en un nouveau au bureau ; les envois en attente restent sur ce téléphone.", "此链接已失效。请向办公室索取新链接；未发送的记录仍保存在本机。", "이 링크는 더 이상 유효하지 않습니다. 사무실에 새 링크를 요청하세요. 전송되지 않은 항목은 이 휴대폰에 남아 있습니다.", "このリンクは無効になりました。事務所に新しいリンクを依頼してください。未送信の内容はこの端末に残ります。", "Este enlace ya no es válido. Pida uno nuevo a la oficina; los envíos pendientes siguen en este teléfono.", "Ссылка больше не действует. Попросите в офисе новую; неотправленные записи остаются в телефоне."],
   retry: ["Send now", "Envoyer maintenant", "立即发送", "지금 보내기", "今すぐ送信", "Enviar ahora", "Отправить сейчас"],
   discard: ["Delete from this phone", "Supprimer de ce téléphone", "从本机删除", "이 휴대폰에서 삭제", "この端末から削除", "Eliminar de este teléfono", "Удалить с телефона"],
@@ -177,7 +178,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   var T = JSON.parse(document.getElementById("copy").textContent);
   var root = document.getElementById("app"), net = document.getElementById("net"), who = document.getElementById("who");
   var BASE = location.pathname, LS = "bz-field:" + BASE;
-  var state = { jobs: null, cached: false, job: null, ended: false, flash: "", entries: [] };
+  var state = { jobs: null, cached: false, job: null, ended: false, noCookie: false, flash: "", entries: [] };
   var form = null, photos = [], signature = "", plate = "";
   function t(k) { return T[k] || k; }
   function el(tag, attrs, kids) {
@@ -222,9 +223,27 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   function drop(key) { return tx("readwrite", function (s) { if (s) return s.delete(key); memory = memory.filter(function (x) { return x.key !== key; }); }); }
   function newKey() { var b = new Uint8Array(16), s = "", i; crypto.getRandomValues(b); for (i = 0; i < b.length; i++) s += (b[i] + 256).toString(16).slice(1); return s; }
 
+  // A link with no phone answers the first exchange with a secret and nothing else (428): the
+  // same request is sent again, now carrying it, and that one makes the link this phone's. If the
+  // answer is the same a second time, this browser did not keep the cookie, and asking again
+  // would never end: the page says so instead.
+  // Exchanges go one at a time. Two sent together before the phone has its secret would each be
+  // handed a different one, and the one that came back second would be taken for another device.
+  var line = Promise.resolve();
+  function ask(path, init) {
+    var go = function () {
+      return fetch(path, init).then(function (r) {
+        if (r.status !== 428) { state.noCookie = false; return r; }
+        return fetch(path, init).then(function (again) { state.noCookie = again.status === 428; return again; });
+      });
+    };
+    var mine = line.then(go, go);
+    line = mine.then(function () {}, function () {});
+    return mine;
+  }
   var sending = false;
   function sendOne(e) {
-    return fetch("entry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e.payload), cache: "no-store" }).then(function (r) {
+    return ask("entry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e.payload), cache: "no-store" }).then(function (r) {
       if (r.status === 200) { e.state = "sent"; e.sentAt = Date.now(); e.payload = null; return put(e).then(function () { return true; }); }
       if (r.status === 422 || r.status === 413) return r.json().catch(function () { return {}; }).then(function (b) { e.state = "refused"; e.reason = b.code || "invalid"; return put(e).then(function () { return true; }); });
       if (r.status === 404) { state.ended = true; return false; }
@@ -233,7 +252,8 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   }
   // One at a time, in the order typed; the first one that cannot go stops the round.
   function flush() {
-    if (sending || state.ended) return Promise.resolve();
+    // Without its cookie this browser cannot send anything: entries wait until the page is opened again.
+    if (sending || state.ended || state.noCookie) return Promise.resolve();
     sending = true;
     return all().then(function (list) {
       return list.filter(function (e) { return e.state === "waiting"; }).reduce(function (p, e) { return p.then(function (go) { return go ? sendOne(e) : false; }); }, Promise.resolve(true));
@@ -257,9 +277,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     net.appendChild(document.createTextNode((on ? t("online") : t("offline")) + (n ? " · " + n + " " + t("toSend") : "")));
   }
   function load() {
-    return fetch("jobs", { cache: "no-store" }).then(function (r) {
-      // A phone given its secret just now sends it straight back: that is what makes the link this phone's.
-      if (r.headers.get("X-Link-Phone") === "new") fetch("jobs", { method: "HEAD", cache: "no-store" }).catch(function () {});
+    return ask("jobs", { cache: "no-store" }).then(function (r) {
       if (r.status === 404) { state.ended = true; lsSet(":jobs", null); state.jobs = null; return; }
       if (!r.ok) throw new Error("later");
       return r.json().then(function (j) { state.jobs = j; state.cached = false; lsSet(":jobs", j); });
@@ -350,7 +368,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     var m = state.manual;
     if (!m || m.busy || !String(m.q || "").trim()) return;
     m.busy = true; m.error = ""; render();
-    fetch("manuals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: j.key, q: m.q }), cache: "no-store" }).then(function (r) {
+    ask("manuals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: j.key, q: m.q }), cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("later");
       return r.json();
     }).then(function (out) { m.results = out.results || []; m.reason = out.reason || ""; m.asked = true; }, function () { m.error = t("docsLater"); }).then(function () { m.busy = false; render(); });
@@ -433,6 +451,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   function listView() {
     var data = state.jobs, out = [];
     if (state.ended) out.push(el("p", { class: "note", role: "alert", text: t("ended") }));
+    else if (state.noCookie) out.push(el("p", { class: "note", role: "alert", text: t("noCookie") }));
     if (state.flash) out.push(el("p", { class: "note", role: "status", text: state.flash }));
     if (!data) { out.push(el("p", { class: "mid", text: t("loading") })); }
     else {

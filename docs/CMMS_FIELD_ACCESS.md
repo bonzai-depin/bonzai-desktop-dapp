@@ -48,12 +48,28 @@ interchangeables.
 
 Un lien appartient au premier téléphone qui s’en sert.
 
-- Le secret du téléphone est tiré par l’appareil au premier échange (liste des interventions ou
-  envoi) et remis dans un cookie `HttpOnly`, `SameSite=Lax`, limité au chemin du lien, `Secure`
-  derrière un tunnel HTTPS. Seul son SHA-256 est conservé (`device_hash`, migration 0040).
-- Le lien n’est pris que lorsque le téléphone **renvoie** ce secret (la page le fait aussitôt). Une
-  réponse perdue en route ne prend donc rien : le téléphone redemande, autant de fois qu’il faut.
+- Sur un lien sans téléphone, un échange (liste des interventions, envoi, question sur la
+  documentation) qui ne présente pas de secret reçoit **le secret et rien d’autre** : réponse `428`,
+  en-tête `X-Link-Phone: new`, aucune intervention, aucune recherche, et le corps d’un envoi n’est
+  pas lu. Le secret est tiré par l’appareil et remis dans un cookie `HttpOnly`, `SameSite=Lax`,
+  limité au chemin du lien, `Secure` derrière un tunnel HTTPS. Seul son SHA-256 est conservé
+  (`device_hash`, migration 0040).
+- La page refait aussitôt la même requête, cette fois avec le cookie : c’est cette requête qui
+  prend le lien, et elle seule est servie. Les données et les envois ne passent donc jamais que
+  par le téléphone qui tient le lien. Un appareil qui ne renvoie jamais le secret (un script, un
+  navigateur qui refuse les cookies) n’obtient rien, aussi souvent qu’il demande, et le lien reste
+  « Pas encore de téléphone ».
+- Une réponse perdue en route ne prend rien : le téléphone redemande, autant de fois qu’il faut.
   Un rechargement immédiat n’est pas compté comme un autre appareil.
+- Deux téléphones qui ont chacun reçu un secret : le premier qui renvoie le sien a le lien ;
+  l’autre reçoit la réponse d’un lien inconnu.
+- La page envoie ses échanges l’un après l’autre : deux échanges partis ensemble avant que le
+  téléphone ait son secret en recevraient chacun un, et le second serait pris pour un autre appareil.
+- Un navigateur qui ne garde pas le cookie reçoit `428` une seconde fois : la page s’arrête là et
+  l’écrit (« Ce navigateur refuse les cookies… », dans les sept langues), sans redemander en
+  boucle. Les envois en attente restent sur le téléphone.
+- Un envoi mis en file hors réseau et répondu `428` (cookie effacé, lien libéré) n’est ni perdu ni
+  refusé : il reste en attente et part à la répétition.
 - `Lax` et non `Strict` : le technicien ouvre le lien depuis un courriel ou une messagerie, et
   cette navigation venue d’un autre site doit porter le cookie, sinon son propre téléphone serait
   refusé. Les envois (`POST`) ne partent jamais avec lui depuis un autre site.
