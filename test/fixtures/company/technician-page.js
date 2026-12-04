@@ -236,6 +236,37 @@ assert.equal(technicians.listLinks("other").length, 0);
 }
 
 // Junk traffic never stops a technician: a stranger flooding unknown links cannot hold back a
+// ── The machine's documents, from the job ─────────────────────────────────────
+// On site, the technician asks about the machine in front of them and gets the lines of the
+// documents the office imported for that model, with the page. The file never leaves the office.
+{
+  const manuals = await import("../../../src/main/db/repos/gmaoManuals.js"), blobStore = await import("../../../src/main/db/blobs.js");
+  const unit = gmao.saveAsset(id, { siteId: north.id, equipmentType: "Groupe froid", brand: "Marque A", modelReference: "GF-100", serialNumber: "SN-GF" });
+  db.prepare("UPDATE gmao_work_orders SET asset_id=? WHERE id IN (?,?)").run(unit.id, mine.id, theirs.id);
+  const blob = blobStore.write(Buffer.from("%PDF-fixture-phone"), "pdf", { mimeType: "application/pdf", source: "gmao_manual", sourceId: id });
+  manuals.save(id, { title: "Notice GF-100", blobId: blob.id, ext: "pdf", pageCount: 2, models: ["GF-100"], addedBy: "Owner", pages: [{ page: 1, text: "Notice du groupe froid GF-100, installation et entretien." }, { page: 2, text: "Défaut E4 : protection haute pression. Nettoyer le condenseur et contrôler le ventilateur." }] });
+  const later = now + 5 * 3700000, ask = (body, extra = {}) => call(`${base}manuals`, { method: "POST", body, at: later, ...extra });
+  const found = await ask({ job: mine.id, q: "protection haute pression" });
+  assert.equal(found.status, 200, found.body);
+  assert.deepEqual(JSON.parse(found.body).results.map((r) => [r.title, r.page, r.pageCount]), [["Notice GF-100", 2, 2]]);
+  assert.match(JSON.parse(found.body).results[0].excerpt, /Nettoyer le condenseur/);
+  assert.equal(found.body.includes(blob.id), false, "the file's identifier stays here");
+  assert.equal(JSON.parse((await ask({ job: mine.id, q: "courroie de transmission" })).body).reason, "no_match");
+  // Only for a job that is this technician's, only from their phone, and never by a form.
+  assert.deepEqual(JSON.parse((await ask({ job: theirs.id, q: "haute pression" })).body), { status: "rejected", code: "not_assigned" });
+  assert.equal((await ask({ job: mine.id, q: "haute pression" }, { device: false })).status, 404);
+  assert.equal((await ask("job=x&q=y", { type: "application/x-www-form-urlencoded" })).status, 404);
+  assert.equal((await ask({ job: mine.id, q: "x".repeat(6000) })).status, 413);
+  // The app hands the route its own search, the one that also compares meaning.
+  let asked = null;
+  const smart = createClientPortal({ log: {}, searchManuals: async (companyId, input) => { asked = { companyId, ...input }; return { results: [{ title: "T", page: 7, pageCount: 9, excerpt: "E", blobId: "secret" }] }; } });
+  const res = { writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { this.body = b; } };
+  await smart.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify({ job: mine.id, q: "why does it trip" }))]), { method: "POST", url: `${base}manuals`, headers: { "content-type": "application/json", cookie: jar.get(made.token) } }), res, later);
+  assert.deepEqual([asked, JSON.parse(res.body)], [{ companyId: id, question: "why does it trip", assetId: unit.id, limit: 5 }, { results: [{ title: "T", page: 7, pageCount: 9, excerpt: "E" }], reason: "" }]);
+  db.prepare("UPDATE gmao_work_orders SET asset_id=NULL WHERE id IN (?,?)").run(mine.id, theirs.id);
+  assert.equal(JSON.parse((await ask({ job: mine.id, q: "haute pression" })).body).reason, "no_document");
+}
+
 // ── The link belongs to the first phone that uses it ─────────────────────────
 // A forwarded link opens nothing on a second phone, and answers there exactly as an unknown link does.
 const view = () => technicians.listLinks(id).find((l) => l.id === made.link.id);
@@ -252,7 +283,7 @@ assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKe
 assert.equal((await call(`${base}jobs`, { device: false, headers: { cookie: `bzd=${"W".repeat(43)}` } })).status, 404);
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_field_entries WHERE entry_key=?").get("o".repeat(24)).n, 0);
 // The owner sees it on the link, and in the journal once a day.
-assert.equal(view().otherDeviceCount, 6);
+assert.equal(view().otherDeviceCount, 7); // six here, one on the documentation above
 assert.equal(audit.all(id).filter((a) => a.action === "gmao.technicianLink.otherDevice").length, 1);
 // The technician's own phone is untouched by all of that.
 assert.equal((await call(`${base}jobs`)).status, 200);

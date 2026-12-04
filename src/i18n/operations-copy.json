@@ -3132,7 +3132,19 @@
     "Le premier téléphone qui utilise ce lien le prend, et il ne s’ouvre plus ailleurs. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.": "cmms_7065a23ce",
     "The first phone to use this link takes it, and it opens nowhere else after that. Send it over a safe channel, and revoke it at the slightest doubt.": "cmms_7065a23ce",
     "Ce lien n’est plus actif.": "cmms_bc9bb26db",
-    "This link is no longer active.": "cmms_bc9bb26db"
+    "This link is no longer active.": "cmms_bc9bb26db",
+    "Aucun passage de ces documents ne répond à cette question.": "cmms_91308d81a",
+    "No passage of these documents answers this question.": "cmms_91308d81a",
+    "trouvé par le sens": "cmms_70fb3fec0",
+    "found by meaning": "cmms_70fb3fec0",
+    "{count} passage(s) restent à lire sur cet appareil : la recherche par le sens est encore partielle.": "cmms_5e5ec8857",
+    "{count} passage(s) are still to be read on this device: the search by meaning is still partial.": "cmms_5e5ec8857",
+    "Téléchargement requis": "cmms_ffa603a94",
+    "Download required": "cmms_ffa603a94",
+    "{size} Mo. Avec ce modèle sur cet appareil, la recherche comprend la question quels que soient ses mots et sa langue. Sans lui, elle compare les mots.": "cmms_2f88ecbb6",
+    "{size} MB. With this model on this device, the search understands the question whatever its words and language. Without it, it compares words.": "cmms_2f88ecbb6",
+    "Téléchargement… {percent} %": "cmms_1732c3d7a",
+    "Downloading… {percent}%": "cmms_1732c3d7a"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5329,7 +5341,13 @@
     "cmms_01151e9ad": "No phone yet: the first one to use it takes it.",
     "cmms_f6d69fdc0": "Release this link",
     "cmms_7065a23ce": "The first phone to use this link takes it, and it opens nowhere else after that. Send it over a safe channel, and revoke it at the slightest doubt.",
-    "cmms_bc9bb26db": "This link is no longer active."
+    "cmms_bc9bb26db": "This link is no longer active.",
+    "cmms_91308d81a": "No passage of these documents answers this question.",
+    "cmms_70fb3fec0": "found by meaning",
+    "cmms_5e5ec8857": "{count} passage(s) are still to be read on this device: the search by meaning is still partial.",
+    "cmms_ffa603a94": "Download required",
+    "cmms_2f88ecbb6": "{size} MB. With this model on this device, the search understands the question whatever its words and language. Without it, it compares words.",
+    "cmms_1732c3d7a": "Downloading… {percent}%"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7526,6 +7544,12 @@
     "cmms_01151e9ad": "Pas encore de téléphone : le premier qui l’utilise le prend.",
     "cmms_f6d69fdc0": "Libérer ce lien",
     "cmms_7065a23ce": "Le premier téléphone qui utilise ce lien le prend, et il ne s’ouvre plus ailleurs. Transmettez-le par un canal sûr, et révoquez-le au moindre doute.",
-    "cmms_bc9bb26db": "Ce lien n’est plus actif."
+    "cmms_bc9bb26db": "Ce lien n’est plus actif.",
+    "cmms_91308d81a": "Aucun passage de ces documents ne répond à cette question.",
+    "cmms_70fb3fec0": "trouvé par le sens",
+    "cmms_5e5ec8857": "{count} passage(s) restent à lire sur cet appareil : la recherche par le sens est encore partielle.",
+    "cmms_ffa603a94": "Téléchargement requis",
+    "cmms_2f88ecbb6": "{size} Mo. Avec ce modèle sur cet appareil, la recherche comprend la question quels que soient ses mots et sa langue. Sans lui, elle compare les mots.",
+    "cmms_1732c3d7a": "Téléchargement… {percent} %"
   }
 }

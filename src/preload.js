@@ -518,6 +518,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
      * `[{ sourceTable, sourceId, distance, embeddedAt, model }]`.
      */
     embeddings: {
+      setAdapter: () => ipcRenderer.invoke("db:embeddings:setAdapter"),
       enqueue: (item) => ipcRenderer.invoke("db:embeddings:enqueue", item),
       enqueueMany: (items) => ipcRenderer.invoke("db:embeddings:enqueueMany", items),
       search: (queryEmbedding, opts) => ipcRenderer.invoke("db:embeddings:search", queryEmbedding, opts),

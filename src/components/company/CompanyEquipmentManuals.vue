@@ -61,6 +61,22 @@ async function search() {
   catch (e) { error.value = operationError(e, i18n.state.locale); }
   finally { busy.value = false; }
 }
+// The model that compares meaning is a download like any other model of the app; nothing starts without the click.
+const fetching = ref(null);
+async function fetchModel() {
+  const need = found.value?.requirement;
+  if (!need || fetching.value != null) return;
+  fetching.value = 0; error.value = "";
+  const off = window.electronAPI.onDownloadProgress?.((_e, d) => { if (d?.filename === need.filename && typeof d.percent === "number") fetching.value = Math.round(d.percent * 100); });
+  try {
+    const result = await window.electronAPI.downloadModel(need.url, need.filename);
+    if (result?.error) throw new Error(result.error);
+    await window.electronAPI.db.embeddings.setAdapter();
+    fetching.value = null;
+    await search();
+  } catch (e) { fetching.value = null; error.value = operationError(e, i18n.state.locale); }
+  finally { off?.(); }
+}
 async function download(r) {
   try {
     const bytes = await window.electronAPI.db.blobs.read(r.blobId, r.ext), url = URL.createObjectURL(new Blob([bytes], r.ext === "pdf" ? { type: "application/pdf" } : {}));
@@ -105,15 +121,22 @@ async function download(r) {
 
       <div v-if="found" class="man-found" role="status">
         <p v-if="found.reason === 'no_document'" class="man-note">{{ found.scope?.kind === "equipment" ? ui("Aucun document importé ne couvre le modèle {model}.", { model: found.scope.model || "?" }) : ui("Aucun document à interroger.") }}</p>
-        <p v-else-if="found.reason === 'no_match'" class="man-note">{{ ui("Aucun passage ne contient ces mots. La recherche compare des mots, pas le sens : essayez les termes du document, dans sa langue.") }}</p>
+        <p v-else-if="found.reason === 'no_match'" class="man-note">{{ found.understanding === "meaning" ? ui("Aucun passage de ces documents ne répond à cette question.") : ui("Aucun passage ne contient ces mots. La recherche compare des mots, pas le sens : essayez les termes du document, dans sa langue.") }}</p>
         <ol v-else class="man-results">
           <li v-for="(r, i) in found.results" :key="i">
-            <div class="man-cite"><strong>{{ r.title }}</strong><span>{{ ui("page {page} sur {total}", { page: r.page, total: r.pageCount }) }}</span></div>
+            <div class="man-cite"><strong>{{ r.title }}</strong><span>{{ ui("page {page} sur {total}", { page: r.page, total: r.pageCount }) }}</span><span v-if="r.by === 'meaning'">{{ ui("trouvé par le sens") }}</span></div>
             <p class="man-excerpt">{{ r.excerpt }}</p>
             <div class="man-actions"><button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="download(r)">{{ ui("Ouvrir le document") }}</button></div>
           </li>
         </ol>
         <p v-if="found.results?.length" class="man-note">{{ ui("Ce sont des extraits du document, reproduits tels quels. Lisez la page citée avant d’agir.") }}</p>
+        <p v-if="found.indexing" class="man-note">{{ ui("{count} passage(s) restent à lire sur cet appareil : la recherche par le sens est encore partielle.", { count: found.indexing }) }}</p>
+        <div v-if="found.requirement" class="man-need">
+          <strong>{{ ui("Téléchargement requis") }}</strong>
+          <code>{{ found.requirement.filename }}</code>
+          <small>{{ ui("{size} Mo. Avec ce modèle sur cet appareil, la recherche comprend la question quels que soient ses mots et sa langue. Sans lui, elle compare les mots.", { size: Math.round(found.requirement.sizeBytes / 1048576) }) }}</small>
+          <div class="man-actions"><button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :class="{ 'bz-btn--running': fetching != null }" :disabled="fetching != null" @click="fetchModel">{{ fetching != null ? ui("Téléchargement… {percent} %", { percent: fetching }) : ui("Télécharger") }}</button></div>
+        </div>
       </div>
 
       <ul v-if="data.manuals.length" class="man-list">
@@ -196,4 +219,6 @@ async function download(r) {
   .man-form, .man-ask { grid-template-columns: minmax(0, 1fr); }
   .man-actions .bz-btn, .man-submit .bz-btn { flex: 1 1 100%; justify-content: center; }
 }
+.man-need { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--bz-border); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+.man-need small { color: var(--bz-fg-mid); }
 </style>

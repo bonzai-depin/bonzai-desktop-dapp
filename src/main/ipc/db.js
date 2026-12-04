@@ -613,7 +613,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:removeExportMapping", (_e, companyId, clientId, input) => { try { return gmaoClientPortal.removeExportMapping(companyId, clientId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:clientView", (_e, companyId, clientId, options) => gmaoClientPortal.exportClientView(companyId, clientId, options));
   // Remote client access: a loopback listener that only runs while a link is usable.
-  const clientPortal = createClientPortal({ onAccess: (link) => {
+  const clientPortal = createClientPortal({ searchManuals: (companyId, input) => gmaoManuals.searchByMeaning(companyId, input, { embedQuery: embedWorker.embedQuery, hasAdapter: () => embedWorker.stats().hasAdapter }), onAccess: (link) => {
     broadcast("db:audit:changed", { companyId: link.companyId });
     // What a technician sent waits in the review: show it without a reload.
     if (link.technician) broadcast("db:companyIntake:changed", { companyId: link.companyId });
@@ -641,7 +641,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:manuals", (_e, companyId) => gmaoManuals.list(companyId));
   ipcMain.handle("db:gmao:saveManual", (_e, companyId, input) => { try { return gmaoManuals.save(companyId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
-  ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.search(companyId, input || {}));
+  // By meaning when this device has the embedding model, by words otherwise; the answer says which.
+  ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.searchByMeaning(companyId, input || {}, { embedQuery: embedWorker.embedQuery, hasAdapter: () => embedWorker.stats().hasAdapter }));
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));
   ipcMain.handle("db:gmao:releaseTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.releaseLink(companyId, linkId, input || {}) })));
@@ -887,7 +888,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   embedWorker.start();
 
   // Add a "register custom adapter" IPC for tests + diagnostics.
-  ipcMain.handle("db:embeddings:setAdapter", () => {
+  // Also the way a model downloaded after launch is taken into use without a restart.
+  ipcMain.handle("db:embeddings:setAdapter", async () => {
+    if (!embedWorker.stats().hasAdapter) {
+      const adapter = await embedAdapter.tryCreate().catch(() => null);
+      if (adapter) { embedWorker.setAdapter(adapter); embedWorker.tick().catch((err) => console.warn("[embed] tick:", err?.message)); }
+    }
     return { hasAdapter: !!embedWorker.stats().hasAdapter };
   });
 

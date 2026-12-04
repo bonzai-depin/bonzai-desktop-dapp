@@ -42,13 +42,34 @@ pages, pages non lues, auteur) et `gmao_manual_pages` (texte par page). Dépôt
 `db:gmao:manuals`, `saveManual`, `removeManual`, `searchManuals`. Écran
 `src/components/company/CompanyEquipmentManuals.vue`.
 
+## Recherche par le sens
+
+Avec le modèle d’embedding local de l’application (`src/shared/embeddingModel.js`, 84 Mo, exécuté
+sur cet appareil par le worker d’embedding existant), une question trouve un passage même si ses
+mots ou sa langue diffèrent de ceux du document.
+
+- À l’import, chaque passage est remis à la file d’embedding (`gmao_manual_passage`, identifiant
+  `document|page|rang`). Un document importé avant ce changement y est remis à sa première
+  question. Supprimer un document retire ses passages de la file et de l’index.
+- `searchByMeaning` fusionne les passages trouvés par les mots et par le sens ; chaque résultat
+  reste un extrait du document avec sa page, et porte `by` (`words`, `meaning`, `both`).
+- Sans le modèle, la réponse est la recherche par mots, et le modèle est indiqué comme
+  téléchargement requis ; le bouton utilise le téléchargement de modèles de l’application et le
+  modèle sert aussitôt, sans redémarrage. Si le modèle ne répond pas, la recherche par mots reste.
+- Le périmètre ne change pas : un document, les documents d’un équipement, ou ceux de l’équipe ;
+  jamais ceux d’une autre équipe.
+- La page technicien interroge les documents de la machine de l’intervention (voir
+  `docs/CMMS_FIELD_ACCESS.md`).
+
 ## Limites connues
 
-- La recherche compare des mots, pas le sens : une question en français ne trouve pas un passage
-  rédigé en anglais. L’écran le rappelle quand rien n’est trouvé.
+- Non vérifié avec le vrai modèle : les tests utilisent un modèle de substitution. Le
+  téléchargement n’a pas été exécuté, ni la qualité des réponses mesurée sur de vraies notices.
+- L’index vectoriel est commun à l’application : la recherche lit les 400 passages les plus
+  proches, tous usages confondus, puis garde ceux du périmètre. Sur un très grand volume, un
+  passage pertinent peut ne pas en faire partie ; la recherche par mots le trouve alors.
 - « Ouvrir le document » enregistre le fichier d’origine ; il ne s’ouvre pas à la page citée.
 - Les schémas sont indexés par leur texte (légendes, repères), pas par leur dessin.
-- La page technicien (`/t/…`) ne donne pas accès à la documentation.
 
 ## Tests
 

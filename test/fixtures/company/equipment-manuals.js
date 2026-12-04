@@ -5,6 +5,8 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as manuals from "../../../src/main/db/repos/gmaoManuals.js";
 import * as blobs from "../../../src/main/db/blobs.js";
+import * as embeddings from "../../../src/main/db/repos/embeddings.js";
+import { EMBEDDING_MODEL } from "../../../src/shared/embeddingModel.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 // The manual of a machine is only useful where the machine is: a document the owner imports is
@@ -65,9 +67,43 @@ assert.deepEqual(manuals.search("manuals-other", { question: "protection haute p
 assert.throws(() => manuals.search("manuals-other", { question: "pression", assetId: split.id }), /Equipment not found/);
 assert.throws(() => manuals.remove("manuals-other", notice.id), /not found in this team/);
 
+// ── A question in other words, or another language, still finds the page ─────
+// A technician asks as they speak, not as the manufacturer wrote. By words alone this question
+// finds nothing; with the local embedding model it finds the page, and the page is still cited.
+const asked = "The unit stops on a high pressure fault, could it be a dirty coil?";
+assert.equal(manuals.search(id, { question: asked }).reason, "no_match");
+// Without the model on this device the answer is the search by words, and the model is named as what is missing.
+const plain = await manuals.searchByMeaning(id, { question: asked }, { hasAdapter: () => false });
+assert.deepEqual([plain.understanding, plain.reason, plain.requirement.filename], ["words", "no_match", EMBEDDING_MODEL.filename]);
+assert.equal(EMBEDDING_MODEL.filename, EMBEDDING_MODEL.filename.toLowerCase());
+// A stand-in for the model: texts about the same thing land close together, whatever their words.
+const CONCEPTS = [["haute pression", "high pressure"], ["condenseur", "coil"], ["encrassement", "dirty"], ["bornier", "wiring", "câblage"], ["entretien", "maintenance"]];
+const vector = (text) => { const v = new Float32Array(768); v[767] = 0.05; CONCEPTS.forEach((words, i) => { if (words.some((w) => text.toLowerCase().includes(w))) v[i] = 1; }); return v; };
+const tools = { hasAdapter: () => true, embedQuery: async (text) => { assert.match(text, /^search_query: /); return Array.from(vector(text)); } };
+const queued = () => db.prepare("SELECT source_id, source_text FROM embedding_queue WHERE source_table='gmao_manual_passage'").all();
+// Importing a document handed its passages to the worker; until it has read them the search says so.
+assert.ok(queued().length >= 3 && queued().every((q) => q.source_text.startsWith("search_document: ")));
+const early = await manuals.searchByMeaning(id, { question: asked }, tools);
+assert.deepEqual([early.understanding, early.results.length, early.indexing > 0], ["meaning", 0, true]);
+for (const q of queued()) { embeddings.upsert({ sourceTable: "gmao_manual_passage", sourceId: q.source_id, embedding: vector(q.source_text) }); db.prepare("DELETE FROM embedding_queue WHERE source_table='gmao_manual_passage' AND source_id=?").run(q.source_id); }
+const meant = await manuals.searchByMeaning(id, { question: asked }, tools);
+assert.deepEqual([meant.understanding, meant.indexing, meant.results[0].title, meant.results[0].page, meant.results[0].by], ["meaning", 0, "Notice RXS", 3, "meaning"]);
+// What comes back is the document's own lines, not a rewording.
+assert.ok(pagesA[2].text.includes(meant.results[0].excerpt.split("\n")[0]));
+// Asked in the document's words, the passage found both ways comes first.
+assert.equal((await manuals.searchByMeaning(id, { question: "protection haute pression condenseur" }, tools)).results[0].by, "both");
+// The scope still holds: another machine's documents only, and never another team's.
+for (const r of (await manuals.searchByMeaning(id, { question: asked, assetId: wall.id }, tools)).results) assert.notEqual(r.title, "Notice RXS");
+assert.equal((await manuals.searchByMeaning("manuals-other", { question: asked }, tools)).reason, "no_document");
+// A model that fails to answer leaves the search by words standing.
+assert.equal((await manuals.searchByMeaning(id, { question: "protection haute pression" }, { hasAdapter: () => true, embedQuery: async () => { throw new Error("down"); } })).results[0].page, 3);
+const vectorsOf = (m) => db.prepare("SELECT count(*) n FROM embedding_meta WHERE source_table='gmao_manual_passage' AND source_id LIKE ?").get(`${m.id}|%`).n;
+assert.ok(vectorsOf(wiring) > 0);
+
 // ── Removing a document removes its pages from every answer ──────────────────
 assert.deepEqual(manuals.remove(id, wiring.id, { removedBy: "Owner" }), { removed: true });
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_manual_pages WHERE manual_id=?").get(wiring.id).n, 0);
+assert.equal(vectorsOf(wiring), 0, "its passages leave the search by meaning too");
 assert.equal(manuals.search(id, { question: "protection haute pression", assetId: wall.id }).reason, "no_document");
 assert.deepEqual(db.prepare("SELECT action, note FROM audit_entries WHERE company_id=? AND action LIKE 'gmao.manual%' ORDER BY ts, rowid").all(id).map((e) => [e.action, e.note]), [["gmao.manualAdded", "Notice RXS"], ["gmao.manualAdded", "Schéma FTXS"], ["gmao.manualAdded", "Procédure de consignation"], ["gmao.manualRemoved", "Schéma FTXS"]]);
 assert.ok(general.id);

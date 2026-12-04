@@ -141,6 +141,11 @@ const assigned = (link) => db().prepare("SELECT o.*, s.name AS site_name, s.addr
  * and do the job. No price, no client contract, no other technician's work, no internal identifier
  * beyond the opaque key a report is sent back with.
  */
+/** The machine of one of this link's open jobs, or null when the job is not this technician's. */
+export function jobAsset(link, key) {
+  const order = assigned(link).find((o) => o.id === key);
+  return order ? { assetId: order.asset_id || null } : null;
+}
 export function jobs(link, now = Date.now()) {
   const assets = new Map(db().prepare("SELECT id, asset_code, equipment_type, brand, model_reference FROM gmao_assets WHERE company_id=?").all(link.companyId).map((a) => [a.id, a]));
   const plans = new Map(db().prepare("SELECT id, checklist FROM gmao_maintenance_plans WHERE company_id=?").all(link.companyId).map((p) => [p.id, p.checklist]));

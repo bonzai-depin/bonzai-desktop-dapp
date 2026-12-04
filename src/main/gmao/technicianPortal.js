@@ -1,5 +1,6 @@
 import * as technicians from "../db/repos/gmaoTechnicianLinks.js";
 import * as blobs from "../db/blobs.js";
+import * as manuals from "../db/repos/gmaoManuals.js";
 import { technicianPageHtml, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../../shared/technicianPage.js";
 import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
@@ -21,7 +22,11 @@ export const MAX_ENTRY_BODY = 12 * 1024 * 1024;
 export const MAX_POSTS_PER_MINUTE = 30;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
 
-export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console, freeBytes = blobs.freeBytes }) {
+/**
+ * `searchManuals(companyId, input)` is the owner's own search of imported documents; the default
+ * compares words, and the app passes the one that also compares meaning.
+ */
+export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console, freeBytes = blobs.freeBytes, searchManuals = (companyId, input) => manuals.searchByMeaning(companyId, input) }) {
   let posts = [];
   const CSP = { "Content-Security-Policy": TECHNICIAN_CSP };
 
@@ -48,6 +53,28 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       onAccess(link);
       return true;
     };
+    if (req.method === "POST" && match[2] === "manuals") {
+      // A question about the machine of one of this technician's jobs, answered with passages of
+      // the documents the owner imported for that model, each with its page. Nothing is generated.
+      if (!/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) return refuse(res), 404;
+      posts = posts.filter((p) => now - p.at < 60000);
+      if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
+      posts.push({ link: link.id, at: now });
+      if (!take()) return missed(res, now);
+      let size = 0; const parts = [];
+      for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { status: "rejected", code: "too_large" }), 413; parts.push(Buffer.from(chunk)); }
+      let input;
+      try { input = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { input = null; }
+      const job = input && typeof input === "object" ? technicians.jobAsset(link, String(input.job || "")) : null, question = String(input?.q || "").trim().slice(0, 300);
+      if (!job) return json(res, 422, { status: "rejected", code: "not_assigned" }), 422;
+      if (!job.assetId) return json(res, 200, { results: [], reason: "no_document" }), 200;
+      if (question.length < 2) return json(res, 422, { status: "rejected", code: "invalid" }), 422;
+      try {
+        const out = await searchManuals(link.companyId, { question, assetId: job.assetId, limit: 5 });
+        // The phone gets the lines and where they are; the file itself stays on the owner's device.
+        return json(res, 200, { results: out.results.map((r) => ({ title: r.title, page: r.page, pageCount: r.pageCount, excerpt: r.excerpt })), reason: out.reason || "" }), 200;
+      } catch (error) { log.warn?.("[technician-portal]", error?.message); return json(res, 500, { status: "later" }), 500; }
+    }
     if (req.method === "POST") {
       if (match[2] !== "entry" || !/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) return refuse(res), 404;
       posts = posts.filter((p) => now - p.at < 60000);

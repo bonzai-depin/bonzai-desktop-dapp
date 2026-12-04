@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import * as localBlobs from "../blobs.js";
-import { MANUAL_KINDS, MANUAL_LIMITS, modelList, coversModel, searchPages } from "../../../shared/manualSearch.js";
+import * as embeddings from "./embeddings.js";
+import { MANUAL_KINDS, MANUAL_LIMITS, modelList, coversModel, searchPages, passages, mergeResults } from "../../../shared/manualSearch.js";
+import { EMBEDDING_MODEL, asStoredText, asQuestion } from "../../../shared/embeddingModel.js";
 
 /**
  * The technical documents of a team: files the owner imported, kept page by page, tied to the
@@ -18,6 +20,22 @@ const view = (m, assets) => {
   const models = parse(m.models);
   return { id: m.id, title: m.title, kind: m.kind, brand: m.brand || "", models, blobId: m.blob_id, ext: m.blob_ext, originalName: m.original_name || "", pageCount: m.page_count, unreadPages: parse(m.unread_pages), addedBy: m.added_by, createdAt: m.created_at, equipment: assets.filter((a) => coversModel(models, a.model_reference)).length };
 };
+
+// Passages are also handed to the app's local embedding worker, so a question can be compared by
+// meaning. A passage is named by its document, page and place on the page; with no model on this
+// device they simply wait, and the search compares words.
+const PASSAGES = "gmao_manual_passage";
+const passageId = (manualId, page, index) => `${manualId}|${page}|${index}`;
+function index(manualId) {
+  const rows = db().prepare("SELECT page, text FROM gmao_manual_pages WHERE manual_id=? ORDER BY page").all(manualId);
+  return embeddings.enqueueMany(rows.flatMap((p) => passages(p.text).map((text, i) => ({ sourceTable: PASSAGES, sourceId: passageId(manualId, p.page, i), sourceText: asStoredText(text) }))));
+}
+function unindex(manualId) {
+  for (const r of db().prepare("SELECT source_id FROM embedding_meta WHERE source_table=? AND source_id LIKE ?").all(PASSAGES, `${manualId}|%`)) embeddings.drop({ sourceTable: PASSAGES, sourceId: r.source_id });
+  db().prepare("DELETE FROM embedding_queue WHERE source_table=? AND source_id LIKE ?").run(PASSAGES, `${manualId}|%`);
+}
+const waiting = (manualId) => db().prepare("SELECT count(*) n FROM embedding_queue WHERE source_table=? AND source_id LIKE ?").get(PASSAGES, `${manualId}|%`).n;
+const indexed = (manualId) => !!db().prepare("SELECT 1 FROM embedding_meta WHERE source_table=? AND source_id LIKE ? LIMIT 1").get(PASSAGES, `${manualId}|%`);
 
 /** The documents, and the brands and models the equipment register knows (to tie a document to them). */
 export function list(companyId) {
@@ -61,6 +79,7 @@ export function save(companyId, input = {}) {
     for (const [n, text] of pages) insert.run(id, n, text);
     audit.append(companyId, { kind: "gmao", action: "gmao.manualAdded", status: "added", note: title, records: pages.size, actor: addedBy });
   })();
+  try { index(id); } catch { /* The search by words does not depend on this. */ }
   return view(db().prepare("SELECT * FROM gmao_manuals WHERE id=?").get(id), assetsOf(companyId));
 }
 
@@ -70,6 +89,7 @@ export function remove(companyId, manualId, { removedBy } = {}) {
   const m = db().prepare("SELECT * FROM gmao_manuals WHERE id=? AND company_id=?").get(manualId, companyId);
   if (!m) throw new Error("Document not found in this team.");
   db().transaction(() => {
+    unindex(m.id);
     db().prepare("DELETE FROM gmao_manual_pages WHERE manual_id=?").run(m.id);
     db().prepare("DELETE FROM gmao_manuals WHERE id=?").run(m.id);
     localBlobs.unref(m.blob_id);
@@ -83,9 +103,8 @@ export function remove(companyId, manualId, { removedBy } = {}) {
  * Scope: one document, the documents covering one piece of equipment, or all of them.
  * @returns `{ results, scope, reason }`; reason is "no_document" or "no_match" when results is empty
  */
-export function search(companyId, { question, manualId, assetId, limit = 5 } = {}) {
+function scoped(companyId, { manualId, assetId } = {}) {
   team(companyId);
-  const assets = assetsOf(companyId);
   let manuals = db().prepare("SELECT * FROM gmao_manuals WHERE company_id=?").all(companyId), scope = { kind: "all" };
   if (manualId) { manuals = manuals.filter((m) => m.id === manualId); scope = { kind: "document" }; }
   else if (assetId) {
@@ -94,9 +113,44 @@ export function search(companyId, { question, manualId, assetId, limit = 5 } = {
     manuals = manuals.filter((m) => coversModel(parse(m.models), asset.model_reference));
     scope = { kind: "equipment", model: asset.model_reference || "" };
   }
+  return { manuals, scope };
+}
+const shown = (m, r) => ({ manualId: r.manualId, title: m.title, kind: m.kind, page: r.page, pageCount: m.page_count, excerpt: r.excerpt, matched: r.matched || [], blobId: m.blob_id, ext: m.blob_ext, originalName: m.original_name || "" });
+export function search(companyId, { question, manualId, assetId, limit = 5 } = {}) {
+  const { manuals, scope } = scoped(companyId, { manualId, assetId });
   if (!manuals.length) return { results: [], scope, reason: "no_document" };
   const byId = new Map(manuals.map((m) => [m.id, m]));
   const pages = db().prepare(`SELECT manual_id AS manualId, page, text FROM gmao_manual_pages WHERE manual_id IN (${manuals.map(() => "?").join(",")}) ORDER BY manual_id, page`).all(...manuals.map((m) => m.id));
   const results = searchPages(question, pages, { limit: Math.max(1, Math.min(Number(limit) || 5, 10)) }).map((r) => ({ manualId: r.manualId, title: byId.get(r.manualId).title, kind: byId.get(r.manualId).kind, page: r.page, pageCount: byId.get(r.manualId).page_count, excerpt: r.excerpt, matched: r.matched, blobId: byId.get(r.manualId).blob_id, ext: byId.get(r.manualId).blob_ext, originalName: byId.get(r.manualId).original_name || "" }));
   return { results, scope, documents: manuals.length, ...(results.length ? {} : { reason: "no_match" }) };
+}
+
+/**
+ * The same search, also by meaning when this device has the embedding model: a question worded
+ * differently from the document, or in another language, still finds the page. Passages found by
+ * words and by meaning are merged; each is still an excerpt of the document with its page.
+ * Without the model the answer is the search by words, with the model named as what is missing.
+ * @param tools `{ embedQuery(text) → number[] | null, hasAdapter() → boolean }` from the app's embedding worker
+ */
+export async function searchByMeaning(companyId, input = {}, { embedQuery, hasAdapter } = {}) {
+  const words = search(companyId, input), limit = Math.max(1, Math.min(Number(input.limit) || 5, 10));
+  if (words.reason === "no_document") return { ...words, understanding: "words" };
+  const requirement = { filename: EMBEDDING_MODEL.filename, url: EMBEDDING_MODEL.url, sizeBytes: EMBEDDING_MODEL.sizeBytes };
+  if (!hasAdapter?.()) return { ...words, understanding: "words", requirement };
+  const { manuals, scope } = scoped(companyId, input), byId = new Map(manuals.map((m) => [m.id, m]));
+  // Documents imported before this search existed are handed to the worker the first time they are asked about.
+  for (const m of manuals) if (!indexed(m.id) && !waiting(m.id)) try { index(m.id); } catch { /* words still answer */ }
+  const indexing = manuals.reduce((n, m) => n + waiting(m.id), 0);
+  let vector = null;
+  try { vector = await embedQuery(asQuestion(String(input.question ?? "").slice(0, MANUAL_LIMITS.question))); } catch { vector = null; }
+  if (!vector) return { ...words, understanding: "words", indexing };
+  const pageText = db().prepare("SELECT text FROM gmao_manual_pages WHERE manual_id=? AND page=?");
+  const near = embeddings.search(vector, { sourceTable: PASSAGES, k: 100 }).flatMap((n) => {
+    const [manualId, page, at] = String(n.sourceId).split("|"), m = byId.get(manualId);
+    if (!m) return [];
+    const text = passages(pageText.get(manualId, Number(page))?.text || "")[Number(at)];
+    return text ? [{ manualId, page: Number(page), excerpt: text.length > 500 ? `${text.slice(0, 500).trimEnd()}…` : text, matched: [], distance: n.distance }] : [];
+  }).slice(0, limit);
+  const results = mergeResults(words.results, near.map((r) => shown(byId.get(r.manualId), r)), limit);
+  return { results, scope, documents: manuals.length, understanding: "meaning", indexing, ...(results.length ? {} : { reason: "no_match" }) };
 }

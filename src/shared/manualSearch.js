@@ -90,3 +90,18 @@ export function searchPages(question, pages, { limit = 5 } = {}) {
   }
   return out;
 }
+
+/**
+ * One list from two searches of the same documents: passages found by their words and passages
+ * found by their meaning. A passage both found comes first; `by` says how each was found.
+ */
+export function mergeResults(byWords, byMeaning, limit = 5) {
+  const key = (r) => `${r.manualId}|${r.page}|${String(r.excerpt).slice(0, 80)}`, seen = new Map();
+  const add = (list, how) => list.forEach((r, rank) => {
+    const k = key(r), had = seen.get(k);
+    if (had) { had.score += 1 / (10 + rank); had.by = "both"; if (r.matched?.length) had.matched = r.matched; }
+    else seen.set(k, { ...r, by: how, score: 1 / (10 + rank) });
+  });
+  add(byWords, "words"); add(byMeaning, "meaning");
+  return [...seen.values()].sort((a, b) => b.score - a.score).slice(0, limit).map(({ score, distance, ...r }) => r);
+}

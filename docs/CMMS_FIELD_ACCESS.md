@@ -65,6 +65,14 @@ Ce que cela coûte : navigation privée, données du site effacées, changement 
 téléphone ferment le lien jusqu’à sa libération. Ce que cela n’empêche pas : la copie du cookie
 avec le lien, ou une messagerie dont l’aperçu exécute les scripts de la page.
 
+## La documentation de la machine, sur place
+
+Sur une intervention qui porte un équipement, le technicien peut poser une question : il reçoit
+des passages des documents importés par le bureau pour ce modèle, chacun avec son document et sa
+page, reproduits tels quels. Rien n’est rédigé. Le fichier reste sur l’appareil du bureau, la
+question part en `POST` (pas dans l’adresse), et il faut du réseau. Une intervention d’un autre
+technicien répond `not_assigned`.
+
 ## Du constat au devis
 
 À côté de « Suite à donner », le technicien peut dire ce que la suite demande : des heures et des

@@ -19,7 +19,9 @@ import os from "node:os";
 import http from "node:http";
 import child_process from "node:child_process";
 
-const DEFAULT_MODEL_FILENAME = "nomic-embed-text-v1.5.Q4_K_M.gguf";
+import { EMBEDDING_MODEL } from "../../shared/embeddingModel.js";
+
+const DEFAULT_MODEL_FILENAME = EMBEDDING_MODEL.filename;
 const DEFAULT_DIM = 768;
 const READINESS_TIMEOUT_MS = 30_000;
 const MAX_BATCH_INPUT_TOKENS = 4096;   // server -ub default
@@ -41,7 +43,8 @@ let _ready = null;
 export async function tryCreate(opts = {}) {
   const modelDir = opts.modelDir || path.join(os.homedir(), "bonzai-models");
   const filename = opts.filename || DEFAULT_MODEL_FILENAME;
-  const modelPath = path.join(modelDir, filename);
+  // The app downloads the file under its lowercase name; one dropped by hand keeps the publisher's.
+  const modelPath = [filename, ...(opts.filename ? [] : [EMBEDDING_MODEL.publishedFilename])].map((name) => path.join(modelDir, name)).find((p) => fs.existsSync(p)) || path.join(modelDir, filename);
 
   if (!fs.existsSync(modelPath)) {
     console.log(

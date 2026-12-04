@@ -103,6 +103,14 @@ const COPY = {
   r_invalid: ["The office's device refused this entry. Check the day, the times and the work done.", "L’appareil du bureau a refusé cet envoi. Vérifiez le jour, les heures et les travaux.", "办公室设备拒绝了这条记录。请检查日期、时间和工作内容。", "사무실 기기가 이 항목을 거부했습니다. 날짜, 시간, 작업 내용을 확인하세요.", "事務所の端末がこの送信を拒否しました。日付、時刻、作業内容を確認してください。", "El equipo de la oficina rechazó este envío. Revise el día, las horas y el trabajo.", "Устройство офиса отклонило запись. Проверьте день, время и работы."],
   r_photo: ["A photo was refused: JPEG or PNG, 2.5 MB at most.", "Une photo a été refusée : JPEG ou PNG, 2,5 Mo au plus.", "有照片被拒绝：仅限 JPEG 或 PNG，最大 2.5 MB。", "사진이 거부되었습니다: JPEG 또는 PNG, 최대 2.5MB.", "写真が拒否されました：JPEG または PNG、2.5 MB まで。", "Se rechazó una foto: JPEG o PNG, 2,5 MB como máximo.", "Фото отклонено: JPEG или PNG, не более 2,5 МБ."],
   r_too_large: ["This entry is too large. Send fewer photos.", "Cet envoi est trop lourd. Envoyez moins de photos.", "这条记录太大。请减少照片。", "항목이 너무 큽니다. 사진을 줄여 주세요.", "送信内容が大きすぎます。写真を減らしてください。", "Este envío es demasiado grande. Envíe menos fotos.", "Запись слишком большая. Отправьте меньше фото."],
+  docs: ["Documentation of this machine", "Documentation de cette machine", "本设备的技术文档", "이 장비의 문서", "この機器の資料", "Documentación de esta máquina", "Документация этой машины"],
+  docsAsk: ["Your question", "Votre question", "您的问题", "질문", "質問", "Su pregunta", "Ваш вопрос"],
+  docsSearch: ["Search the documentation", "Chercher dans la documentation", "搜索文档", "문서 검색", "資料を検索", "Buscar en la documentación", "Искать в документации"],
+  docsNone: ["No document has been imported for this machine.", "Aucun document n’a été importé pour cette machine.", "尚未为此设备导入任何文档。", "이 장비에 대해 가져온 문서가 없습니다.", "この機器の資料は取り込まれていません。", "No se ha importado ningún documento para esta máquina.", "Для этой машины документы не загружены."],
+  docsNoMatch: ["No passage answers this question. Try the manufacturer's words.", "Aucun passage ne répond à cette question. Essayez les mots du constructeur.", "没有回答该问题的段落。请尝试使用厂家的用词。", "이 질문에 답하는 구절이 없습니다. 제조사의 용어로 시도해 보세요.", "この質問に答える箇所はありません。メーカーの用語で試してください。", "Ningún pasaje responde a esta pregunta. Pruebe con las palabras del fabricante.", "Ни один фрагмент не отвечает на вопрос. Попробуйте термины производителя."],
+  docsLater: ["The documentation needs a connection. Try again when you have signal.", "La documentation demande une connexion. Réessayez quand vous avez du réseau.", "查阅文档需要网络连接。有信号时请重试。", "문서를 보려면 연결이 필요합니다. 신호가 잡히면 다시 시도하세요.", "資料の閲覧には接続が必要です。電波のある場所で再試行してください。", "La documentación necesita conexión. Inténtelo de nuevo cuando tenga señal.", "Для документации нужна связь. Повторите, когда появится сеть."],
+  docsPage: ["page", "page", "第", "쪽", "ページ", "página", "стр."],
+  docsNote: ["Excerpts of the document, as written. Read the page before acting.", "Extraits du document, tels quels. Lisez la page avant d’agir.", "文档原文摘录。操作前请阅读该页。", "문서의 원문 발췌입니다. 작업 전에 해당 쪽을 읽으세요.", "資料の原文の抜粋です。作業前に該当ページを読んでください。", "Extractos del documento, tal cual. Lea la página antes de actuar.", "Выдержки из документа как есть. Прочтите страницу перед работой."],
   ended: ["This link is no longer valid. Ask the office for a new one; entries not yet sent stay on this phone.", "Ce lien n’est plus valable. Demandez-en un nouveau au bureau ; les envois en attente restent sur ce téléphone.", "此链接已失效。请向办公室索取新链接；未发送的记录仍保存在本机。", "이 링크는 더 이상 유효하지 않습니다. 사무실에 새 링크를 요청하세요. 전송되지 않은 항목은 이 휴대폰에 남아 있습니다.", "このリンクは無効になりました。事務所に新しいリンクを依頼してください。未送信の内容はこの端末に残ります。", "Este enlace ya no es válido. Pida uno nuevo a la oficina; los envíos pendientes siguen en este teléfono.", "Ссылка больше не действует. Попросите в офисе новую; неотправленные записи остаются в телефоне."],
   retry: ["Send now", "Envoyer maintenant", "立即发送", "지금 보내기", "今すぐ送信", "Enviar ahora", "Отправить сейчас"],
   discard: ["Delete from this phone", "Supprimer de ce téléphone", "从本机删除", "이 휴대폰에서 삭제", "この端末から削除", "Eliminar de este teléfono", "Удалить с телефона"],
@@ -329,7 +337,28 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
     state.error = "";
     keep(j, "nameplate", { equipmentType: kind.value.trim(), photo: { data: plate } }, t("plate") + " · " + j.site).then(leave);
   }
-  function leave() { state.job = null; form = null; photos = []; signature = ""; plate = ""; state.error = ""; render(); window.scrollTo(0, 0); load(); }
+  // The documents the office imported for this job's machine: asked from here, answered with their own lines and page.
+  function askManual(j) {
+    var m = state.manual;
+    if (!m || m.busy || !String(m.q || "").trim()) return;
+    m.busy = true; m.error = ""; render();
+    fetch("manuals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: j.key, q: m.q }), cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("later");
+      return r.json();
+    }).then(function (out) { m.results = out.results || []; m.reason = out.reason || ""; m.asked = true; }, function () { m.error = t("docsLater"); }).then(function () { m.busy = false; render(); });
+  }
+  function manualBox(j) {
+    var m = state.manual || (state.manual = { q: "", busy: false, results: [], reason: "", error: "", asked: false });
+    var q = el("input", { type: "search", maxlength: "300", value: m.q, "aria-label": t("docsAsk"), placeholder: t("docsAsk"), oninput: function (e) { m.q = e.target.value; }, onkeydown: function (e) { if (e.key === "Enter") { e.preventDefault(); askManual(j); } } });
+    return el("section", { class: "card" }, [
+      el("h2", { text: t("docs") }), q,
+      el("div", { class: "acts" }, [el("button", { type: "button", text: t("docsSearch"), disabled: m.busy ? "disabled" : null, onclick: function () { askManual(j); } })]),
+      m.error ? el("p", { class: "mid", role: "alert", text: m.error }) : null,
+      m.asked && !m.results.length ? el("p", { class: "mid", text: m.reason === "no_document" ? t("docsNone") : t("docsNoMatch") }) : null
+    ].concat(m.results.map(function (r) { return el("div", { class: "row" }, [el("strong", { text: r.title + " · " + t("docsPage") + " " + r.page + (r.pageCount ? "/" + r.pageCount : "") }), el("p", { text: r.excerpt })]); }))
+      .concat(m.results.length ? [el("p", { class: "mid", text: t("docsNote") })] : []));
+  }
+  function leave() { state.manual = null; state.job = null; form = null; photos = []; signature = ""; plate = ""; state.error = ""; render(); window.scrollTo(0, 0); load(); }
   function enter(j) { state.job = j; state.flash = ""; state.error = ""; form = lsGet(":draft:" + j.key) || blank(j); photos = []; signature = ""; plate = ""; if (form.signature) form.signature.signed = false; render(); window.scrollTo(0, 0); }
 
   function jobView(j) {
@@ -347,6 +376,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
         j.equipment ? el("p", { text: t("machine") + " : " + j.equipment }) : null,
         j.description ? el("p", { class: "mid", text: j.description }) : null
       ]),
+      j.equipment ? manualBox(j) : null,
       el("h2", { text: t("report") }),
       el("form", { novalidate: true, onsubmit: submitReport }, [
         el("div", { class: "grid" }, [field(t("day"), input(f, "day", { type: "date" })), field(t("arrival"), input(f, "start", { type: "time" })), field(t("departure"), input(f, "end", { type: "time" })), field(t("pause"), input(f, "breakMinutes", { type: "number", min: "0", max: "600", inputmode: "numeric" }))]),
