@@ -58,6 +58,7 @@ import * as gmaoClientLinks from "../db/repos/gmaoClientLinks.js";
 import { createClientPortal } from "../gmao/clientPortalServer.js";
 import * as gmaoTechnicianLinks from "../db/repos/gmaoTechnicianLinks.js";
 import * as gmaoManuals from "../db/repos/gmaoManuals.js";
+import * as gmaoFirstRun from "../db/repos/gmaoFirstRun.js";
 import * as gmaoFluidForms from "../db/repos/gmaoFluidForms.js";
 import * as gmaoQuoteDrafts from "../db/repos/gmaoQuoteDrafts.js";
 import * as gmaoQuoteApprovals from "../db/repos/gmaoQuoteApprovals.js";
@@ -660,6 +661,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   // By meaning when this device has the embedding model, by words otherwise; the answer says which.
   ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.searchByMeaning(companyId, input || {}, { embedQuery: embedWorker.embedQuery, hasAdapter: () => embedWorker.stats().hasAdapter }));
+  ipcMain.handle("db:gmao:firstRun", (_e, companyId, input) => (input?.step ? gmaoFirstRun.skip(companyId, input) : input && "dismissed" in input ? gmaoFirstRun.dismiss(companyId, input) : gmaoFirstRun.state(companyId)));
   ipcMain.handle("db:gmao:fieldPhotos", (_e, companyId, input) => companyIntake.fieldPhotos(companyId, input || {}));
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));

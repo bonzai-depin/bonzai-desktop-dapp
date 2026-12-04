@@ -407,3 +407,5 @@ test("instructions act as they read once told to, ungrounded text never leaves a
   runFixture("test/fixtures/company/maintenance-actions.js", /Maintenance actions passed/));
 test("notices name their records, drafts quote the records, answers cite them, client requests wait for the owner", () =>
   runFixture("test/fixtures/company/maintenance-notices.js", /Maintenance notices passed/));
+test("an empty maintenance team is led to a useful brief in steps it can skip, read from its records", () =>
+  runFixture("test/fixtures/company/first-steps.js", /First steps passed/));

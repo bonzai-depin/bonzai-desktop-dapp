@@ -79,6 +79,7 @@ app.whenReady().then(async () => {
             import '/src/assets/tokens.css';
             import Brief from '/src/components/company/CompanyMaintenanceBrief.vue';
             import Links from '/src/components/company/CompanyTechnicianLinks.vue';
+            import FirstRun from '/src/components/company/CompanyMaintenanceFirstRun.vue';
             import { makeCharter } from '/src/services/company/charter.js';
             import { importIntakeFile } from '/src/services/company/intakeFiles.js';
             import { processIntake } from '/src/services/company/intakeRunner.js';
@@ -86,7 +87,7 @@ app.whenReady().then(async () => {
             window.onerror = (m) => { (window.pageErrors ||= []).push(String(m)); };
             window.addEventListener('unhandledrejection', (e) => (window.pageErrors ||= []).push(String(e.reason?.message || e.reason)));
             window.walk = { makeCharter, importIntakeFile, processIntake, show(id) { company.value = id; } };
-            createApp({ render: () => company.value ? h('div', [h(Brief, { companyId: company.value, key: company.value }), h(Links, { companyId: company.value })]) : null }).mount('#fixture');
+            createApp({ render: () => company.value ? h('div', [h(FirstRun, { companyId: company.value }), h(Brief, { companyId: company.value, key: company.value }), h(Links, { companyId: company.value })]) : null }).mount('#fixture');
             window.walkReady = true;`;
         },
         configureServer(server) {
@@ -166,6 +167,22 @@ app.whenReady().then(async () => {
     const text = await page(`return document.querySelector('#fixture').innerText`);
     assert.ok(text.length > 40 && !/undefined|\[object/.test(text), text.slice(0, 400));
     pass(`brief view rendered in Electron (${text.replace(/\s+/g, ' ').slice(0, 90)}…)`);
+
+    // The first-steps guide: read from the records, skippable, absent for a team already at work.
+    await waitFor(`document.querySelectorAll('.first-steps li').length === 4`, 'the first-steps guide');
+    const guide = await page(`return window.electronAPI.db.gmao.firstRun('walk')`);
+    assert.deepEqual([guide.steps[0].status, guide.visible, guide.next], ['done', true, 'mailbox'], JSON.stringify(guide));
+    // CMMS_WALK_SHOT=<folder> keeps pictures of the guide, wide and narrow, for a look by eye.
+    if (process.env.CMMS_WALK_SHOT) for (const [name, width] of [['wide', 1280], ['narrow', 390]]) {
+      win.setContentSize(width, 900);
+      await new Promise((r) => setTimeout(r, 400));
+      (await import('node:fs')).writeFileSync(path.join(process.env.CMMS_WALK_SHOT, `first-run-${name}.png`), (await win.webContents.capturePage()).toPNG());
+    }
+    await page(`document.querySelector('.first-steps li.is-next .bz-btn--ghost').click()`);
+    await waitFor(`document.querySelector('.first-steps li.is-skipped')`, 'the skipped step');
+    assert.equal((await page(`return window.electronAPI.db.gmao.firstRun('walk')`)).steps.find((x) => x.key === 'mailbox').status, 'skipped');
+    assert.equal((await page(`return window.electronAPI.db.gmao.firstRun('old')`)).visible, false, 'a team that had work before the upgrade is not walked through first steps');
+    pass('first steps: the guide reads the imported register as done, a step skipped with its real button stays skipped, and a team already at work never sees it');
 
     // ── 7. A client link, fetched over HTTP on the real listener ──────────────────────────────
     const client = await page(`return window.electronAPI.db.gmao.createClientLink('walk', ${JSON.stringify(made.client.id)}, { confirmed: true, approvedBy: 'Owner', days: 30 })`);

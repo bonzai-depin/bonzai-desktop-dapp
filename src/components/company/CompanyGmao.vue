@@ -74,7 +74,18 @@
     </div>
     <template v-else-if="!reviewDialogsOnly">
       <template v-if="view === 'today'">
+        <CompanyMaintenanceFirstRun
+          v-if="!clientId"
+          :company-id="store.state.activeId"
+          :busy="busy"
+          @import="importIntake"
+          @open-intake="$emit('open-intake')"
+          @open-clients="openFirstClientLink"
+          @add-client="edit('client')"
+          @visible="guided = $event"
+        />
         <CompanyMaintenanceBrief
+          :guided="guided && !clientId"
           @prepare-quote="(id, finding) => edit('quote', { workOrderId: id, finding: finding || null })"
           :company-id="store.state.activeId"
           :client-id="clientId"
@@ -1898,6 +1909,7 @@ const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
+import CompanyMaintenanceFirstRun from "./CompanyMaintenanceFirstRun.vue";
 import CompanyFieldCapture from "./CompanyFieldCapture.vue";
 import CompanyTechnicianLinks from "./CompanyTechnicianLinks.vue";
 import CompanyTechnicianAvailability from "./CompanyTechnicianAvailability.vue";
@@ -2369,6 +2381,13 @@ function remoteLoaded(result) {
   else if (result.link) remote.links = [result.link, ...remote.links.filter((l) => l.id !== result.link.id)];
   const portal = result.portal || result;
   remote.portal = portal; remote.publicUrl = portal.publicUrl || ""; remote.port = portal.port || remote.port;
+}
+// The guide's last step: the clients view, on the client's access dialog when there is only one.
+const guided = ref(false);
+function openFirstClientLink() {
+  view.value = "clients";
+  const clients = data.value.clients || [];
+  if (clients.length === 1) openClientView(clients[0]);
 }
 const openClientView = (c) =>
   act(async () => {

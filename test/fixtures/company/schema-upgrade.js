@@ -65,6 +65,8 @@ assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 
 // Nothing the owner had was changed: every old column of every old row reads as before.
 const same = (table, rows) => { for (const old of rows) { const cur = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(old.id); for (const k of Object.keys(old)) assert.deepEqual(cur[k], old[k], `${table}.${k}`); } };
+// A team that already had work is not shown the first-steps guide after the upgrade.
+assert.ok(db.prepare("SELECT dismissed_at FROM gmao_first_run WHERE company_id=?").get(id)?.dismissed_at > 0);
 same("gmao_work_orders", before.orders); same("gmao_client_links", before.links); same("company_intake_actions", before.actions); same("gmao_clients", before.clients);
 
 // And everything built since reads that data: the old link opens, with none of the new rights.

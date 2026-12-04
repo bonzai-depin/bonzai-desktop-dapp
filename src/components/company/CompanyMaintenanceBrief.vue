@@ -26,6 +26,8 @@ const props = defineProps({
   clientId: { type: String, default: "" },
   clientName: { type: String, default: "" },
   hasClients: { type: Boolean, default: false },
+  // The first-steps guide is on screen above: it already says how to start.
+  guided: { type: Boolean, default: false },
   sites: { type: Array, default: () => [] },
   // The team's tasks, its role keys and the function that hands a task to its existing task loop.
   tasks: { type: Array, default: () => [] },
@@ -506,7 +508,7 @@ async function decide(l, decision) {
     </p>
     <p v-if="error" class="brief-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
-    <div v-if="brief?.empty" class="brief-empty">
+    <div v-if="brief?.empty && !guided" class="brief-empty">
       <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
       <p>{{ hasClients ? ui("Importez un registre, un rapport ou un message : l’équipe le classe et vous dit ce qui attend.") : ui("Ajoutez un client, ou importez votre registre : les sites, équipements et interventions en sont créés.") }}</p>
       <div class="brief-actions">

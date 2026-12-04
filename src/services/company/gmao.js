@@ -59,6 +59,7 @@ export const automation = (companyId, method, input = {}) => requireApi().automa
 export const ask = (companyId, question, query) => requireApi().ask(companyId, query ? { question, query } : { question });
 export const draftReport = (companyId, input) => requireApi().draftReport(companyId, input);
 export const saveReportDraft = (companyId, input) => requireApi().saveReportDraft(companyId, input);
+export const firstRun = (companyId, input) => requireApi().firstRun(companyId, input);
 export const fieldPhotos = (companyId, input) => requireApi().fieldPhotos(companyId, input);
 export const produceReport = (companyId, input) => requireApi().produceReport(companyId, input);
 export const actions = (companyId, method, input) => requireApi().actions(companyId, method, input);

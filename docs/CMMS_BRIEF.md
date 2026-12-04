@@ -224,6 +224,20 @@ Un onglet de registre que rien ne reconnaît est présenté dans l’import : le
 
 La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son propre point : en attente de sa part, en retard, prévu sous 30 jours, en cours, terminé depuis 30 jours, avec le détail correctif / préventif. `clientBrief` le calcule **à partir de la vue à liste fermée et de rien d’autre** : aucune phrase lue par un client ne peut donc porter un prix, un nom d’intervenant, une note interne ou le travail d’un autre client. Règles fixes, aucun modèle, aucun calcul par requête distante au-delà de la vue elle-même. Sur un lien où le responsable l’a ouvert, le client peut aussi soumettre une demande, qui attend la décision du propriétaire.
 
+## Premiers pas
+
+Une équipe sans intervention voit, au-dessus du point du jour, quatre étapes (`CompanyMaintenanceFirstRun.vue`, règle dans `src/shared/maintenanceFirstRun.js`, lecture dans `src/main/db/repos/gmaoFirstRun.js`) :
+
+1. apporter le registre (l’import habituel) ;
+2. dire une fois ce que veulent dire les colonnes, seulement si un onglet n’a pas été reconnu ;
+3. relier la boîte des demandes ;
+4. ouvrir un premier lien client.
+
+- Une étape est faite quand les enregistrements le disent (interventions ou sites, onglets non reconnus des douze derniers imports, boîte active, lien client) : aucune case à cocher.
+- Chaque étape se passe et se reprend ; le guide se masque. Rien d’autre n’en dépend : tout l’écran fonctionne sans lui. Seuls les étapes passées et le masquage sont conservés (`gmao_first_run`, migration 0042).
+- Le guide disparaît de lui-même quand tout est fait ou passé. Une équipe qui avait déjà des interventions lors de la mise à jour ne le voit pas.
+- `CMMS_WALK_SHOT=<dossier> npx electron test/cmms-walk-electron.mjs` en garde deux images (large et étroite).
+
 ## Limites actuelles
 
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
