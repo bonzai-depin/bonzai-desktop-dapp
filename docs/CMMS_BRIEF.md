@@ -92,14 +92,21 @@ Les seuils sont des constantes du module ; ils ne sont pas réglables à l’éc
 
 ## Brouillon de compte-rendu
 
-Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé.
+Dans un dossier, « Rédiger le compte-rendu » (`draftReport`) assemble, dans un ordre fixe et mot pour mot, ce qui est consigné : passages, état laissé de chaque équipement, pièces, fluides, points bloquants, signatures. Rien n’est inventé, rien n’est envoyé. Un compte rendu de terrain classé (ou une archive) y est lu comme les autres enregistrements ; l’estimation du technicien (heures, pièces à prévoir) n’y figure pas : elle sert au devis.
 
 « Enregistrer dans le dossier » (`saveReportDraft`) le range parmi les documents du dossier :
 
 - catégorie `report_draft`, état `draft`, fichier texte dans le stockage local, empreinte SHA-256 ;
 - `metadata.revision`, `metadata.supersedes` (la révision remplacée) et `metadata.sourceRecordIds` (les enregistrements dont le texte est tiré) ; chaque enregistrement est inscrit au journal (`gmao.reportDraft`) ;
 - un texte identique à la dernière révision n’en crée pas de nouvelle ;
-- un brouillon n’est **jamais** proposé comme preuve terrain, devis, commande ou pièce transmise aux achats, et n’est joint à aucun message : il est listé à part dans le dossier. L’émission d’un compte-rendu au client passe toujours par le circuit habituel des documents.
+- un brouillon n’est **jamais** proposé comme preuve terrain, devis, commande ou pièce transmise aux achats, et n’est joint à aucun message : il est listé à part dans le dossier. Il ne part jamais tel quel chez un client.
+
+« Produire le compte-rendu (PDF) » (`produceReport`), sur la dernière révision enregistrée, imprime ce texte mot pour mot dans un document A4 (`src/shared/interventionReport.js` : entreprise, client, site, numéro, révision ; aucun prix, aucune ressource distante, aucun script) et le range parmi les documents du dossier :
+
+- catégorie `intervention_report`, `metadata.fromDraft` et `metadata.revision` ; journal `gmao.reportDocument` ;
+- une révision ne donne qu’un document : le produire deux fois rend le même ;
+- si le dossier a changé depuis l’enregistrement du brouillon, la production est refusée : il faut enregistrer le brouillon de nouveau, donc le relire ;
+- rien n’est envoyé. Le document se joint ensuite à un message comme toute autre pièce du dossier, et ce message attend sa validation.
 
 ## Questions
 
@@ -221,8 +228,9 @@ La page du client (voir [vue client](CMMS_CLIENT_VIEW.md)) commence par son prop
 
 - Le classement automatique couvre les fiches clients, sites et équipements, et les demandes d’intervention arrivées par une règle de tri du courrier ; pas les demandes déposées en fichier.
 - Les consignes sont quatre règles fixes.
-- Les questions portent sur les interventions (nature, état, période, client, site) ; pas sur les coûts, les pièces ni les contrats.
-- Le brouillon de compte-rendu enregistré est un texte brut ; le compte-rendu émis au client reste à produire par le circuit des documents.
+- Les questions suivent un schéma fixe (voir « Questions ») : interventions, devis, factures, pièces et commandes, contrats, équipements. Les heures passées ne s’additionnent pas, et la lecture d’une question par un modèle réel n’a pas été rejouée dans l’application.
+- Le compte-rendu produit reprend le brouillon enregistré sans mise en forme propre à un client (pas de logo, pas de photos) ; il existe en français et en anglais.
+- Les absences sont saisies à la main ; horaires individuels, jours fériés et astreintes ne sont pas gérés.
 - L’ordre des règles de courrier se change en les montant une à une.
 
 ## Implémentation et tests

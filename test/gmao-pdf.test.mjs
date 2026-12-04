@@ -127,3 +127,15 @@ test('ST1/ST2/ESP pricing PDF uses the applicable franchise and labor cap, never
  const html=documentHtml({kind:'quote',record:{...record,...computed,calculation:{contractProfile:profile,contractTerms:computed.contractTerms,includedLaborCents:computed.includedLaborCents}},dossier,issuer:'HVAC'});
  assert.ok(html.includes('Main-d’œuvre au-delà de 8 h'));assert.ok(html.includes('400,00'));assert.ok(html.replace(/[\s\u202f\u00a0]/g,'').includes('1320,00'));assert.ok(!html.includes('Déduction contractuelle'));assert.ok(!html.includes('NaN'));assert.ok(!html.includes('80,00'));
 });
+
+test("the client report is the saved draft word for word, escaped, with no price field and no remote resource", async () => {
+  const { reportHtml, reportBlocks } = await import("../src/shared/interventionReport.js");
+  const text = ["Compte-rendu d’intervention — OI-1", "Site Nord · Toiture", "Groupe froid <b>en défaut</b>", "", "Passages", "- 2026-11-03 · A. Martin · Courroie remplacée", "", "Pièces", "- Courroie · CR-12 · 1 u"].join("\n");
+  const blocks = reportBlocks(text);
+  assert.deepEqual(blocks.map((b) => [b.kind, b.title || "", (b.items || b.lines).length]), [["head", "", 3], ["list", "Passages", 1], ["list", "Pièces", 1]]);
+  const html = reportHtml({ text, issuer: "Atelier <HVAC>", client: "Client & Fils", site: "Site Nord", number: "OI-1", revision: 3, issuedAt: Date.UTC(2026, 10, 4), locale: "fr" });
+  for (const expected of ["Courroie remplacée", "Courroie · CR-12 · 1 u", "Atelier &lt;HVAC&gt;", "Client &amp; Fils", "Groupe froid &lt;b&gt;en défaut&lt;/b&gt;", "révision 3", "default-src 'none'"]) assert.ok(html.includes(expected), expected);
+  assert.ok(!html.includes("<b>") && !html.includes("<script") && !/https?:|€|EUR/.test(html));
+  assert.throws(() => reportHtml({ text: "Compte-rendu\nSite\nTitre" }), /Nothing is recorded/);
+  assert.ok(reportHtml({ text, locale: "en" }).includes("Intervention report"));
+});

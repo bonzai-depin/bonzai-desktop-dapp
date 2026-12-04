@@ -10,6 +10,7 @@ import {
 import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets } from "../../../shared/intakeTables.js";
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
 import { captureMetadata, captureActions } from "../../../shared/fieldCapture.js";
+import * as blobs from "../blobs.js";
 import * as issues from "./issues.js";
 import * as automation from "./gmaoAutomation.js";
 /** Known layouts first, then what the owner said of each tab. */
@@ -90,6 +91,19 @@ export function snapshot(id, { limit = 50, offset = 0, query = "" } = {}) {
       .all(id)
       .map((r) => ({ id: r.id, ...JSON.parse(r.data) })),
   };
+}
+/**
+ * The photos a technician sent with a report, for the owner who reviews it: read from this team's
+ * source and nowhere else, so a blob id alone never opens an image.
+ */
+export function fieldPhotos(id, { id: key } = {}) {
+  const capture = captureMetadata(read(id, key).data.metadata?.capture);
+  if (capture?.kind !== "field_report") return [];
+  return capture.photos.flatMap((p) => {
+    const mimeType = p.ext === "jpg" ? "image/jpeg" : "image/png";
+    try { return [{ role: p.role, mimeType, url: `data:${mimeType};base64,${blobs.read(p.blobId, p.ext).toString("base64")}` }]; }
+    catch { return [{ role: p.role, mimeType, url: "", missing: true }]; }
+  });
 }
 export function readSource(id, { id: key }) {
   const r = read(id, key);

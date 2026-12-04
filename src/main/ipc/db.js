@@ -49,6 +49,7 @@ import * as issuesRepo from "../db/repos/issues.js";
 import * as schedulesRepo from "../db/repos/schedules.js";
 import * as gmaoOps from "../db/repos/gmaoOperations.js";
 import { printLocalPdf } from "../gmao/pdf.js";
+import { reportHtml } from "../../shared/interventionReport.js";
 import { createDeliveryService } from "../gmao/delivery.js";
 import * as gmaoRepo from "../db/repos/gmao.js";
 import * as gmaoClientPortal from "../db/repos/gmaoClientPortal.js";
@@ -562,6 +563,16 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   });
   ipcMain.handle("db:gmao:ask", (_e, companyId, input) => gmaoNotices.ask(companyId, { question: input?.question, query: input?.query }));
   ipcMain.handle("db:gmao:draftReport", (_e, companyId, input) => gmaoNotices.draftReport(companyId, input || {}));
+  ipcMain.handle("db:gmao:produceReport", async (_e, companyId, input) => {
+    try {
+      const source = gmaoNotices.reportSource(companyId, input || {});
+      if (source.existing) return source.existing;
+      const html = reportHtml(source), version = crypto.createHash("sha256").update(html).digest("hex");
+      const bytes = await printLocalPdf(html);
+      // Checked again after printing: a draft saved meanwhile is refused rather than misfiled.
+      return gmaoNotices.attachReport(companyId, { workOrderId: source.workOrderId, draftId: source.draftId, bytes, version, producedBy: input?.producedBy });
+    } finally { broadcast("db:gmao:changed", { companyId }); }
+  });
   ipcMain.handle("db:gmao:saveReportDraft", (_e, companyId, input) => { try { return gmaoNotices.saveReportDraft(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:prepareFollowup", (_e, companyId, input) => { try { return gmaoNotices.prepareFollowup(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:briefSeen", (_e, companyId) => gmaoBrief.markSeen(companyId));
@@ -649,6 +660,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   ipcMain.handle("db:gmao:removeManual", (_e, companyId, manualId, input) => { try { return gmaoManuals.remove(companyId, manualId, input || {}); } finally { broadcast("db:audit:changed", { companyId }); } });
   // By meaning when this device has the embedding model, by words otherwise; the answer says which.
   ipcMain.handle("db:gmao:searchManuals", (_e, companyId, input) => gmaoManuals.searchByMeaning(companyId, input || {}, { embedQuery: embedWorker.embedQuery, hasAdapter: () => embedWorker.stats().hasAdapter }));
+  ipcMain.handle("db:gmao:fieldPhotos", (_e, companyId, input) => companyIntake.fieldPhotos(companyId, input || {}));
   ipcMain.handle("db:gmao:technicianLinks", (_e, companyId) => ({ links: gmaoTechnicianLinks.listLinks(companyId), technicians: gmaoTechnicianLinks.technicians(companyId), portal: clientPortal.status() }));
   ipcMain.handle("db:gmao:createTechnicianLink", portalChange((companyId, input) => gmaoTechnicianLinks.createLink(companyId, input || {})));
   ipcMain.handle("db:gmao:releaseTechnicianLink", portalChange((companyId, linkId, input) => ({ link: gmaoTechnicianLinks.releaseLink(companyId, linkId, input || {}) })));

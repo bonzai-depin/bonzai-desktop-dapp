@@ -215,6 +215,9 @@ app.whenReady().then(async () => {
     const proposal = db.prepare("SELECT a.* FROM company_intake_actions a JOIN gmao_field_entries e ON e.source_id=a.source_id WHERE a.company_id='walk'").get();
     assert.equal(proposal.status, 'review');
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n, 0, 'nothing is filed before the review');
+    // The owner sees the photo beside the report before deciding.
+    const seen = await page(`return window.electronAPI.db.gmao.fieldPhotos('walk', { id: ${JSON.stringify(proposal.source_id)} })`);
+    assert.ok(seen.length >= 1 && seen[0].url.startsWith('data:image/'), 'the photo sent with the report is shown at review');
     const reviewed = await page(`return window.electronAPI.db.companyIntake.review('walk', { actionId: ${JSON.stringify(proposal.id)}, revision: ${Number(proposal.revision)}, confirmed: true })`);
     assert.equal(reviewed.actions[0].status, 'applied', reviewed.actions[0].error);
     assert.ok(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n > 0, 'the report and its photo are on the work order');
@@ -222,6 +225,19 @@ app.whenReady().then(async () => {
     const quote = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'quotes_to_prepare');
     assert.deepEqual(quote.refs[0].findings[0].estimate, { hours: 8, parts: [{ name: 'Compresseur scroll', quantity: 1, reference: 'ZR-61' }] });
     assert.equal(db.prepare("SELECT count(*) n FROM gmao_quotes WHERE company_id='walk'").get().n, 0);
+    // The client's report: saved draft, printed to a real PDF by the app's own printer, filed, not sent.
+    const outboxBefore = db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id='walk'").get().n;
+    await page(`return window.electronAPI.db.gmao.saveReportDraft('walk', { workOrderId: ${JSON.stringify(made.order.id)}, locale: 'fr' })`);
+    const produced = await page(`return window.electronAPI.db.gmao.produceReport('walk', { workOrderId: ${JSON.stringify(made.order.id)} })`);
+    const drafted = await page(`return window.electronAPI.db.gmao.draftReport('walk', { workOrderId: ${JSON.stringify(made.order.id)}, locale: 'fr' })`);
+    assert.ok(drafted.text.includes('Recherche de fuite, brasure reprise.') && drafted.text.includes('Groupe froid GF-1') && !drafted.text.includes('ZR-61'), 'the report quotes the filed visit and machine, not the technician\'s estimate');
+    const pdf = db.prepare("SELECT * FROM gmao_documents WHERE company_id='walk' AND id=?").get(produced.id);
+    assert.deepEqual([pdf.category, pdf.mime_type, produced.unchanged], ['intervention_report', 'application/pdf', false]);
+    const blobStore = await import('../src/main/db/blobs.js');
+    assert.equal(blobStore.read(pdf.blob_id, 'pdf').subarray(0, 5).toString(), '%PDF-');
+    assert.equal((await page(`return window.electronAPI.db.gmao.produceReport('walk', { workOrderId: ${JSON.stringify(made.order.id)} })`)).unchanged, true);
+    assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id='walk'").get().n, outboxBefore);
+    pass('client report: the saved draft printed to a real PDF and filed once among the documents; nothing sent');
     pass('technician link: taken by the first phone, closed to a second device, restored by a named release; jobs read over HTTP, a report with a photo received once, filed only after the review; its finding asks for a quote with the hours and parts the technician gave');
 
     // ── 9. Revocation closes both doors at once, and the listener stops with the last link ────

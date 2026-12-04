@@ -122,19 +122,70 @@ export function draftReport(companyId, { workOrderId, locale = "fr" } = {}) {
   const order = owned("gmao_work_orders", companyId, workOrderId), fr = String(locale).startsWith("fr"), t = (en, french) => (fr ? french : en);
   const site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id);
   const records = db().prepare("SELECT id, kind, data FROM gmao_case_records WHERE company_id=? AND work_order_id=? ORDER BY created_at, id").all(companyId, workOrderId).map((r) => ({ id: r.id, kind: r.kind, ...JSON.parse(r.data) }));
-  const of = (kind) => records.filter((r) => r.kind === kind);
+  // A report filed from the field or from an archive holds its visits, machines, parts, fluids and
+  // signatures inside one record: they are read as the same lines, in the order they were filed.
+  const NESTED = { visits: "visit", equipment: "equipment", parts: "part", fluids: "fluid", signatures: "signature" };
+  const lines = records.flatMap((r) => (r.kind !== "archive" ? [r] : (r.documents || []).flatMap((d) => Object.entries(NESTED).flatMap(([key, kind]) => (Array.isArray(d[key]) ? d[key] : []).map((x) => ({ ...x, kind, id: r.id }))))));
+  const of = (kind) => lines.filter((r) => r.kind === kind);
   const OUTCOME = { operational: t("in working order", "en service"), degraded: t("degraded", "dégradé"), out_of_service: t("out of service", "hors service"), unknown: t("not stated", "non précisé") };
+  const ROLE = { technician: t("Technician", "Technicien"), site_representative: t("Site representative", "Représentant du site"), contract_manager: t("Contract manager", "Responsable du contrat"), service_acceptance: t("Service acceptance", "Service fait") };
+  const SIGNED = { present: t("signed", "signé"), absent: t("not signed", "non signé"), illegible: t("illegible", "illisible") };
   const sections = [
     { title: t("Visits", "Passages"), lines: of("visit").map((v) => line([v.date, (v.technicians || [v.technician]).filter(Boolean).join(", "), v.diagnosis, v.workPerformed])) },
     { title: t("Equipment", "Équipements"), lines: of("equipment").map((e) => line([e.label, [e.building, e.room].filter(Boolean).join(" "), OUTCOME[e.outcome] || e.outcome, e.task, e.nextAction && `${t("to do", "à prévoir")} : ${e.nextAction}`])) },
     { title: t("Parts", "Pièces"), lines: of("part").map((p) => line([p.name, p.reference, p.quantity != null && `${p.quantity} ${p.unit || ""}`.trim()])) },
     { title: t("Refrigerant", "Fluides"), lines: of("fluid").map((f) => line([f.date, f.refrigerant, f.operation, f.quantityKg != null && `${f.quantityKg} kg`, f.leakResult])) },
     { title: t("Open points", "Points bloquants"), lines: of("blocker").filter((b) => b.status === "open").map((b) => line([b.reason, b.nextAction, b.dueDate])) },
-    { title: t("Signatures", "Signatures"), lines: of("signature").map((s) => line([s.name, s.date, s.status])) },
+    { title: t("Signatures", "Signatures"), lines: of("signature").map((s) => line([ROLE[s.role], s.name, s.date, SIGNED[s.status] || s.status])) },
   ].filter((s) => s.lines.length);
   const head = [`${t("Intervention report", "Compte-rendu d’intervention")} — ${order.client_oi_number || order.work_order_number}`, line([site?.name, order.location_detail]), order.title];
   const text = [...head, "", ...sections.flatMap((s) => [s.title, ...s.lines.map((l) => `- ${l}`), ""])].join("\n").trim();
   return { workOrderId, draft: true, empty: !sections.length, sections, text, recordIds: records.map((r) => r.id) };
+}
+
+/**
+ * What the client-facing report is printed from: the latest saved draft of the dossier, as saved.
+ * A dossier that changed since that save must be saved again first, so the document a client
+ * receives never lags behind what the owner last read.
+ */
+export function reportSource(companyId, { workOrderId } = {}) {
+  const order = owned("gmao_work_orders", companyId, workOrderId);
+  const saved = db().prepare("SELECT * FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category='report_draft' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(companyId, workOrderId);
+  if (!saved) throw new Error("Save the report draft in the dossier first.");
+  const meta = JSON.parse(saved.metadata || "{}"), text = blobs.read(saved.blob_id, saved.blob_ext).toString("utf8");
+  if (createHash("sha256").update(text, "utf8").digest("hex") !== saved.sha256) throw new Error("The saved draft no longer matches its fingerprint. Save the draft again.");
+  if (draftReport(companyId, { workOrderId, locale: meta.locale || "fr" }).text !== text) throw new Error("The dossier changed since this draft was saved. Save the draft again before producing the report.");
+  const site = db().prepare("SELECT name, client_id FROM gmao_sites WHERE id=?").get(order.site_id);
+  const client = site?.client_id ? db().prepare("SELECT name FROM gmao_clients WHERE company_id=? AND id=?").get(companyId, site.client_id) : null;
+  const existing = db().prepare("SELECT * FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category='intervention_report' AND json_extract(metadata,'$.fromDraft')=?").get(companyId, workOrderId, saved.id);
+  return {
+    workOrderId, siteId: order.site_id, draftId: saved.id, draftSha256: saved.sha256, revision: meta.revision || 1, locale: meta.locale || "fr", text,
+    number: order.client_oi_number || order.work_order_number, site: site?.name || "", client: client?.name || "",
+    issuer: db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "",
+    existing: existing ? reportView(existing, true) : null,
+  };
+}
+const reportView = (row, unchanged) => ({ id: row.id, filename: row.filename, revision: JSON.parse(row.metadata || "{}").revision, unchanged });
+
+/**
+ * Files the printed report among the dossier's documents. It is a document like any other from
+ * here: sending it to the client still goes through the outbox and its approval.
+ */
+export function attachReport(companyId, { workOrderId, draftId, bytes, version, producedBy } = {}) {
+  const source = reportSource(companyId, { workOrderId });
+  if (source.draftId !== draftId) throw new Error("The dossier changed since this draft was saved. Save the draft again before producing the report.");
+  if (source.existing) return source.existing;
+  if (!bytes?.length) throw new Error("The report could not be printed.");
+  const blob = blobs.write(Buffer.from(bytes), "pdf", { source: "gmao-report", sourceId: workOrderId, mimeType: "application/pdf" });
+  const number = String(source.number).replace(/[^A-Za-z0-9_-]+/g, "-");
+  const doc = gmao.addDocument(companyId, {
+    workOrderId, siteId: source.siteId, category: "intervention_report", status: "valid",
+    filename: `${source.locale.startsWith("fr") ? "compte-rendu" : "report"}-${number}-r${source.revision}.pdf`, mimeType: "application/pdf", blobId: blob.id, blobExt: "pdf",
+    sha256: createHash("sha256").update(Buffer.from(bytes)).digest("hex"),
+    metadata: { fromDraft: source.draftId, revision: source.revision, draftSha256: source.draftSha256, version: String(version || "").slice(0, 64), locale: source.locale, producedBy: String(producedBy || "").trim().slice(0, 120) || null },
+  });
+  audit.append(companyId, { kind: "gmao", action: "gmao.reportDocument", status: "produced", note: `r${source.revision}`, workOrderId, documentId: doc.id, draftId: source.draftId });
+  return reportView(db().prepare("SELECT * FROM gmao_documents WHERE id=?").get(doc.id), false);
 }
 
 /**

@@ -141,8 +141,8 @@ n’arrivera que depuis une meilleure connexion.
   déverrouillé peut envoyer des comptes rendus au nom de ce technicien.
 - Les interventions déjà livrées à un téléphone y restent lisibles après révocation, jusqu’à ce que
   la page rejoigne de nouveau l’appareil.
-- Les photos d’un compte rendu en attente sont jointes à son classement ; la relecture montre le
-  compte rendu, pas les images.
+- La relecture d’un compte rendu en attente montre ses photos et la signature du site, lues par
+  la source de l’équipe (`fieldPhotos`) ; elles ne rejoignent le dossier qu’au classement.
 - Non exercé sur un vrai téléphone ni à travers un vrai tunnel. Dans Electron, le parcours est
   exercé par `npx electron test/cmms-walk-electron.mjs` (profil, base et port temporaires, données
   synthétiques) : mise à niveau d’une base arrêtée à 0031, import d’un registre, décision de

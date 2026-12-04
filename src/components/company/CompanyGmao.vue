@@ -867,11 +867,12 @@
           </template>
           </template>
           <ul v-if="reportDraftsFor(selected.id).length" class="ops-report-drafts">
-            <li v-for="d in reportDraftsFor(selected.id)" :key="d.id">
+            <li v-for="(d, index) in reportDraftsFor(selected.id)" :key="d.id">
               <span><strong>{{ ui("Révision {revision}", { revision: d.metadata?.revision || 1 }) }}</strong><small>{{ date(d.createdAt) }} · {{ ui("{count} enregistrement(s) source", { count: d.metadata?.sourceRecordIds?.length || 0 }) }}</small></span>
-              <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="preview(d)">{{ ui("Ouvrir") }}</button>
+              <span class="ops-report-draft-actions"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="preview(d)">{{ ui("Ouvrir") }}</button><button v-if="index === 0" class="bz-btn" :disabled="busy" @click="produceReport(selected)">{{ ui("Produire le compte-rendu (PDF)") }}</button></span>
             </li>
           </ul>
+          <p v-if="reportDocument?.workOrderId === selected.id" role="status">{{ reportDocument.unchanged ? ui("Ce compte-rendu existe déjà dans les documents du dossier : {filename}", reportDocument) : ui("Compte-rendu rangé dans les documents du dossier : {filename}. Rien n’est envoyé : l’envoi au client passe par un message à valider.", reportDocument) }}</p>
         </section>
         <div class="ops-dossier-actions"><button class="bz-btn bz-btn--ghost" :disabled="busy" @click="draftReport(selected)"><span class="material-symbols-outlined" aria-hidden="true">description</span>{{ ui("Rédiger le compte-rendu") }}</button><button v-if="['assigned','acknowledged','en_route','waiting_parts'].includes(selected.status)" class="bz-btn bz-btn--ghost" :disabled="busy" @click="edit('field', {...selected, returned:true})">{{ ui('Enregistrer le compte-rendu reçu du technicien') }}</button><button v-if="selected.billingStatus === 'ready_to_invoice'" class="bz-btn bz-btn--ghost" @click="edit('invoice', {workOrderId:selected.id})">{{ ui('Préparer la facture') }}</button>
           <button
@@ -2398,6 +2399,12 @@ const saveReportDraft = (w) =>
     reportDraft.value = { ...reportDraft.value, saved };
     await store.refreshActive();
   }, ui("Brouillon enregistré dans les documents du dossier."));
+const reportDocument = ref(null);
+const produceReport = (w) =>
+  act(async () => {
+    reportDocument.value = { workOrderId: w.id, ...(await gmaoApi.produceReport(store.state.activeId, { workOrderId: w.id })) };
+    await store.refreshActive();
+  }, ui("Compte-rendu produit."));
 const copyReportDraft = () => act(() => navigator.clipboard.writeText(reportDraft.value.text), ui("Brouillon copié."));
 const copyRemoteLink = () => act(() => navigator.clipboard.writeText(remote.created), ui("Lien copié."));
 // After a layout is saved or removed, the view is read again so its files follow it.
@@ -3983,6 +3990,7 @@ onBeforeUnmount(() => {
 .ops-report-draft p { margin: 0; color: var(--bz-fg-mid); font-size: 14px; }
 .ops-report-drafts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ops-report-drafts li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--bz-border); }
+.ops-report-draft-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ops-report-drafts small { display: block; color: var(--bz-fg-mid); font-size: 13px; }
 .ops-report-draft textarea { width: 100%; min-width: 0; font: inherit; font-size: 14px; line-height: 1.5; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 12px; resize: vertical; }
 .ops-remote-links small { display: block; color: var(--bz-fg-mid); }

@@ -100,6 +100,12 @@ assert.equal(capture.technician, "a. martin");
 assert.equal(capture.workOrderId, mine.id);
 assert.equal(capture.siteId, north.id);
 assert.deepEqual(capture.photos.map((p) => p.role), ["photo", "signature"]);
+// The owner reviewing the report sees what was sent with it, before anything is filed: the same
+// bytes, read through this team's source only.
+const shown = intake.fieldPhotos(id, { id: sources()[0].id });
+assert.deepEqual(shown.map((p) => [p.role, p.mimeType]), [["photo", "image/jpeg"], ["signature", "image/png"]]);
+assert.equal(shown[0].url, `data:image/jpeg;base64,${JPG}`);
+assert.throws(() => intake.fieldPhotos("other", { id: sources()[0].id }));
 const proposals = db.prepare("SELECT * FROM company_intake_actions WHERE company_id=?").all(id);
 assert.equal(proposals.length, 1);
 assert.equal(proposals[0].status, "review");

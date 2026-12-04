@@ -169,6 +169,20 @@ async function perform(fn) {
     busy.value = false;
   }
 }
+// The photos a technician sent with a report, shown beside the report they belong to.
+const fieldPhotos = ref({ sourceId: "", photos: [], large: -1 });
+watch(
+  () => [source.value?.id || "", source.value?.metadata?.capture?.kind === "field_report" ? source.value.metadata.capture.photos?.length || 0 : 0],
+  async ([id, count]) => {
+    if (!id || !count) { fieldPhotos.value = { sourceId: id, photos: [], large: -1 }; return; }
+    if (fieldPhotos.value.sourceId === id && fieldPhotos.value.photos.length === count) return;
+    fieldPhotos.value = { sourceId: id, photos: [], large: -1 };
+    try {
+      const photos = await window.electronAPI.db.gmao.fieldPhotos(props.companyId, { id });
+      if (source.value?.id === id) fieldPhotos.value = { sourceId: id, photos, large: -1 };
+    } catch { /* the report stays reviewable from its text */ }
+  },
+);
 async function select(row) {
   await perform(async () => {
     source.value = await api().readSource(props.companyId, { id: row.id });
@@ -755,6 +769,18 @@ onUnmounted(() => {
             {{ operationError(a.error, i18n.state.locale) }}
           </p>
           <blockquote>{{ a.data.evidence }}</blockquote>
+          <div v-if="a.data.type === 'maintenance_document' && fieldPhotos.sourceId === source.id && fieldPhotos.photos.length" class="intake-photos">
+            <small>{{ t("Sent with this report", "Envoyé avec ce compte rendu") }}</small>
+            <ul>
+              <li v-for="(p, i) in fieldPhotos.photos" :key="i" :class="{ 'is-large': fieldPhotos.large === i }">
+                <button v-if="p.url" type="button" :aria-pressed="fieldPhotos.large === i" :aria-label="p.role === 'signature' ? t('Signature of the site representative', 'Signature du représentant du site') : t('Enlarge or reduce this photo', 'Agrandir ou réduire cette photo')" @click="fieldPhotos.large = fieldPhotos.large === i ? -1 : i">
+                  <img :src="p.url" alt="" />
+                </button>
+                <span v-else class="intake-error">{{ t("This image is no longer on this device.", "Cette image n’est plus sur cet appareil.") }}</span>
+                <small>{{ p.role === "signature" ? t("Signature of the site representative", "Signature du représentant du site") : `${t("Photo", "Photo")} ${i + 1}` }}</small>
+              </li>
+            </ul>
+          </div>
           <p v-for="r in (a.result || []).filter((r) => r.pending)" :key="r.id">
             {{
               t(
@@ -1068,6 +1094,16 @@ onUnmounted(() => {
   margin: 0;
   flex: 1 1 260px;
 }
+.intake-photos { display: grid; gap: 8px; margin: 8px 0; }
+.intake-photos small { color: var(--bz-fg-mid); font-size: 13px; }
+.intake-photos ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.intake-photos li { display: grid; gap: 4px; width: 132px; }
+.intake-photos li.is-large { width: 100%; }
+.intake-photos button { padding: 0; border: 1px solid var(--bz-border); border-radius: 8px; background: none; cursor: zoom-in; overflow: hidden; line-height: 0; }
+.intake-photos li.is-large button { cursor: zoom-out; }
+.intake-photos button:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.intake-photos img { width: 100%; height: 96px; object-fit: cover; }
+.intake-photos li.is-large img { height: auto; max-height: 70vh; object-fit: contain; }
 .intake-action {
   padding: 22px 0;
   border-top: 1px solid var(--bz-border);

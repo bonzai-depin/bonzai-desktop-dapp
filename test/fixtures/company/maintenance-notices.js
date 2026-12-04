@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { reportHtml, reportBlocks } from "../../../src/shared/interventionReport.js";
 import { Readable } from "node:stream";
 import { get } from "./connection.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
@@ -88,6 +89,38 @@ assert.match(blobs.read(keptRow()[1].blob_id, "txt").toString("utf8"), /Courroie
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, outboxBefore);
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.reportDraft'").get(id).n, 2);
 assert.throws(() => noticed.draftReport("other", { workOrderId: done.id }));
+
+// The report a client reads is printed from the saved draft, word for word, and filed as a
+// document of the dossier. Producing it sends nothing, and a dossier that moved on since the save
+// is refused: the client never receives a report the owner has not read in its last state.
+// What a technician's filed report holds (one record with its visit, machine, parts and signatures)
+// reads as the same lines: a dossier whose only content came from the field is not an empty report.
+db.prepare("INSERT INTO gmao_case_records(id,company_id,work_order_id,site_id,kind,data,source_id,revision,created_at,updated_at) VALUES('arch-1',?,?,?,'archive',?,NULL,1,?,?)")
+  .run(id, twinA.id, north.id, JSON.stringify({ title: "Compte rendu de terrain", documents: [{ occurredOn: "2026-11-03", visits: [{ date: "2026-11-03", technician: "A. Martin", workPerformed: "Brasure reprise" }], equipment: [{ label: "GF-1", outcome: "degraded", nextAction: "Remplacer le compresseur", estimate: { hours: 8, parts: [{ name: "Compresseur", reference: "ZR-61" }] } }], parts: [{ name: "Joint", quantity: 2 }], signatures: [{ role: "site_representative", status: "present", name: "R. Site", date: "2026-11-03" }] }] }), Date.now(), Date.now());
+const field = noticed.draftReport(id, { workOrderId: twinA.id });
+for (const said of ["Brasure reprise", "GF-1", "dégradé", "Remplacer le compresseur", "Joint", "Représentant du site · R. Site · 2026-11-03 · signé"]) assert.ok(field.text.includes(said), said);
+assert.ok(!field.text.includes("ZR-61") && !field.text.includes("8 h"), "what the technician estimated stays with the quote, not in the client's report");
+db.prepare("DELETE FROM gmao_case_records WHERE id='arch-1'").run();
+assert.throws(() => noticed.reportSource(id, { workOrderId: twinA.id }), /Save the report draft/);
+assert.throws(() => noticed.reportSource("other", { workOrderId: done.id }));
+const printed = noticed.reportSource(id, { workOrderId: done.id });
+assert.deepEqual([printed.revision, printed.draftId, printed.existing], [2, keptRow()[1].id, null]);
+const sheet = reportHtml(printed);
+assert.ok(sheet.includes("Courroie") && sheet.includes("Compte-rendu d’intervention") && !sheet.includes("<script") && !/https?:/.test(sheet));
+for (const item of reportBlocks(printed.text).flatMap((b) => b.items || [])) assert.ok(printed.text.includes(`- ${item}`));
+const filed = noticed.attachReport(id, { workOrderId: done.id, draftId: printed.draftId, bytes: Buffer.from("%PDF-1.4 test"), version: "v", producedBy: "Owner" });
+const reportRow = () => db.prepare("SELECT * FROM gmao_documents WHERE company_id=? AND work_order_id=? AND category='intervention_report'").all(id, done.id);
+assert.deepEqual([filed.revision, filed.unchanged, reportRow().length, reportRow()[0].status, JSON.parse(reportRow()[0].metadata).fromDraft], [2, false, 1, "valid", printed.draftId]);
+assert.match(filed.filename, /^compte-rendu-.*-r2\.pdf$/);
+assert.deepEqual([noticed.attachReport(id, { workOrderId: done.id, draftId: printed.draftId, bytes: Buffer.from("x") }).unchanged, reportRow().length], [true, 1]);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?").get(id).n, outboxBefore);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.reportDocument'").get(id).n, 1);
+db.prepare("INSERT INTO gmao_case_records(id,company_id,work_order_id,site_id,kind,data,source_id,revision,created_at,updated_at) VALUES('part-2',?,?,?,'part',?,NULL,1,?,?)")
+  .run(id, done.id, north.id, JSON.stringify({ name: "Filtre", reference: "F-7", quantity: 2, unit: "u" }), Date.now(), Date.now());
+assert.throws(() => noticed.reportSource(id, { workOrderId: done.id }), /changed since this draft was saved/);
+assert.throws(() => noticed.attachReport(id, { workOrderId: done.id, draftId: printed.draftId, bytes: Buffer.from("x") }), /changed since this draft was saved/);
+assert.equal(reportRow().length, 1);
+db.prepare("DELETE FROM gmao_case_records WHERE id='part-2'").run();
 
 // ── It can be asked, and every figure is the records it cites ────────────────
 const check = (question, expected) => {
