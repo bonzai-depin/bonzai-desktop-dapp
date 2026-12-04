@@ -204,9 +204,10 @@ assert.equal(brief(id, { now }).sections.decide.find((l) => l.code === "client_r
 // Untrusted input is bounded: wrong type, oversized or empty posts are refused, and so is a flood.
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: '{"subject":"Panne"}', type: "application/json" })).status, 404);
 assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "x".repeat(9000) }) })).status, 404);
-assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "ab" }) })).status, 404);
+// A subject too short, or one request too many, comes back to the page with its reason: nothing is kept.
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "ab" }) })).headers.Location, `/c/${readOnly.token}/?notice=invalid`);
 for (let i = 0; i < 4; i++) assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: `Demande ${i}` }), at: now + 120000 + i })).status, 303);
-assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Une de trop" }), at: now + 180000 })).status, 404);
+assert.equal((await call(`/c/${readOnly.token}/request`, { method: "POST", body: form({ subject: "Une de trop" }), at: now + 180000 })).headers.Location, `/c/${readOnly.token}/?notice=later`);
 assert.equal(links.clientRequests(id).length, 5);
 // The owner accepts onto one of that client's own sites, or rejects; both are named and audited.
 assert.throws(() => links.decideRequest(id, { id: waiting.id, decision: "accept", siteId: north.id }, gmao.createWorkOrder), /qui décide/);

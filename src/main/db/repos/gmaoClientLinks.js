@@ -112,10 +112,12 @@ export function submitRequest(link, input = {}, now = Date.now()) {
   if (!link?.canRequest) return null;
   const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
   const subject = clean(input.subject, 200), details = clean(input.details, 2000), site = clean(input.site, 200);
-  if (subject.length < 3) return null;
+  if (subject.length < 3) return { refused: "invalid" };
   const recent = db().prepare("SELECT count(*) n FROM gmao_client_requests WHERE link_id=? AND created_at>?").get(link.id, now - 3600000).n,
     waiting = db().prepare("SELECT count(*) n FROM gmao_client_requests WHERE link_id=? AND status='received'").get(link.id).n;
-  if (recent >= MAX_REQUESTS_PER_HOUR || waiting >= MAX_REQUESTS_WAITING) return null;
+  // The same request sent twice in a row (a double tap) is the one already kept.
+  if (db().prepare("SELECT 1 FROM gmao_client_requests WHERE link_id=? AND created_at>? AND data=?").get(link.id, now - 60000, JSON.stringify({ subject, details, site }))) return { refused: "already" };
+  if (recent >= MAX_REQUESTS_PER_HOUR || waiting >= MAX_REQUESTS_WAITING) return { refused: "later" };
   const id = randomUUID();
   db().prepare("INSERT INTO gmao_client_requests(id,company_id,client_id,link_id,data,status,created_at) VALUES(?,?,?,?,?,'received',?)").run(id, link.companyId, link.clientId, link.id, JSON.stringify({ subject, details, site }), now);
   trail(link.companyId, "gmao.clientRequest.received", "Demande reçue par un lien client ; en attente de votre décision.");

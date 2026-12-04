@@ -138,6 +138,9 @@ const COPY = Object.freeze({
   approveSend: ["Give my agreement", "Donner mon accord", "提交同意", "동의 제출", "同意を送信", "Dar mi conformidad", "Дать согласие"],
   approveNote: ["Your agreement is passed on to {provider}, who confirms it to you. It is not a purchase order.", "Votre accord est transmis à {provider}, qui vous le confirme. Il ne vaut pas bon de commande.", "您的同意将转交给 {provider}，由其向您确认。它不构成采购订单。", "동의는 {provider}에 전달되며, {provider}이(가) 확인해 드립니다. 이는 발주서가 아닙니다.", "同意は {provider} に伝えられ、{provider} から確認のご連絡があります。発注書にはあたりません。", "Su conformidad se transmite a {provider}, que se la confirmará. No constituye una orden de compra.", "Ваше согласие передаётся {provider}, который его подтвердит. Это не заказ на покупку."],
   approveGiven: ["Agreement given by {name} on {date}, waiting to be confirmed.", "Accord donné par {name} le {date}, en attente de confirmation.", "{name} 已于 {date} 同意，等待确认。", "{name} 님이 {date}에 동의함, 확인 대기 중.", "{name} が {date} に同意済み、確認待ちです。", "Conformidad dada por {name} el {date}, a la espera de confirmación.", "Согласие дано: {name}, {date}; ожидает подтверждения."],
+  noticeAlready: ["This was already received. There is nothing more to do.", "C’est déjà reçu. Vous n’avez rien d’autre à faire.", "已收到，无需再操作。", "이미 접수되었습니다. 더 하실 일은 없습니다.", "すでに受け付けています。これ以上の操作は不要です。", "Ya se ha recibido. No tiene que hacer nada más.", "Это уже получено. Больше ничего делать не нужно."],
+  noticeLater: ["Too many submissions for now. Please try again later.", "Trop d’envois pour le moment. Réessayez plus tard.", "目前提交过多，请稍后再试。", "지금은 제출이 너무 많습니다. 나중에 다시 시도해 주세요.", "現在、送信が多すぎます。しばらくしてからもう一度お試しください。", "Demasiados envíos por ahora. Inténtelo de nuevo más tarde.", "Сейчас слишком много отправок. Повторите попытку позже."],
+  noticeInvalid: ["The form was incomplete and was not sent. Please fill it in again.", "Le formulaire était incomplet et n’a pas été envoyé. Remplissez-le à nouveau.", "表单不完整，未发送。请重新填写。", "양식이 완성되지 않아 전송되지 않았습니다. 다시 작성해 주세요.", "フォームが未完成のため送信されませんでした。もう一度ご記入ください。", "El formulario estaba incompleto y no se envió. Rellénelo de nuevo.", "Форма была заполнена не полностью и не отправлена. Заполните её снова."],
   approveSent: ["Your agreement was passed on.", "Votre accord a bien été transmis.", "您的同意已转交。", "동의가 전달되었습니다.", "同意を送信しました。", "Su conformidad ha sido transmitida.", "Ваше согласие передано."],
   planning: ["Preventive planning", "Planning préventif", "预防计划", "예방 점검 계획", "予防点検計画", "Planificación preventiva", "График профилактики"],
   orders: ["Work orders", "Interventions", "工单", "작업", "作業", "Intervenciones", "Заявки"],
@@ -336,6 +339,8 @@ export function clientReport(view, period) {
   return { period, counts: Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.length])), lists };
 }
 const month = (period, locale) => new Date(`${period.from}T12:00:00Z`).toLocaleDateString(DATE_LOCALES[clientLocale(locale)], { month: "long", year: "numeric", timeZone: "UTC" });
+// What a page may say about a form that was not kept. Anything else in the address says nothing.
+const NOTICES = { already: "noticeAlready", later: "noticeLater", invalid: "noticeInvalid" };
 /** The report as a self-contained, script-free page: saved as a document, shown to the client only once approved. */
 export function clientReportHtml(view, period, locale = "fr") {
   const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang), report = clientReport(view, period);
@@ -362,7 +367,7 @@ ${section("repNext", report.lists.next, (o) => o.plannedOn)}
 }
 
 /** A self-contained, script-free page: it can be shown in the app, served or archived as is. */
-export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null, quotes = null, approved = false } = {}) {
+export function clientPortalHtml(view, locale = "fr", { downloads = false, request = false, sent = false, languages = false, chosen = "", ask = false, answer = null, quotes = null, approved = false, notice = "" } = {}) {
   const lang = clientLocale(locale), t = (key) => pick(COPY[key], lang);
   // A language the visitor picked on the page follows them to the files and back from the form.
   const keep = CLIENT_LOCALES.includes(chosen) ? `?lang=${chosen}` : "";
@@ -432,7 +437,7 @@ small{display:block;color:var(--mid);font-size:13px}.state{display:inline-flex;a
 <p class="meta">${esc(t("followupBy"))} ${esc(view.provider)} · ${esc(t("updated"))} ${esc(day(view.generatedOn, locale))} · ${view.sites.length} ${esc(t("sites"))}</p>
 <p class="lead">${esc(clientBriefSentence(brief, locale))}</p>
 <div class="briefs">${brief.lines.map(card).join("")}</div>
-${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${approved ? `<p class="sent" role="status">${esc(t("approveSent"))}</p>` : ""}${quoted}${
+${sent ? `<p class="sent" role="status">${esc(t("received"))}</p>` : ""}${approved ? `<p class="sent" role="status">${esc(t("approveSent"))}</p>` : ""}${NOTICES[notice] ? `<p class="sent" role="status">${esc(t(NOTICES[notice]))}</p>` : ""}${quoted}${
     request
       ? `<details class="ask"><summary>${esc(t("report"))}</summary><form method="post" action="request" accept-charset="utf-8">${keep ? `<input type="hidden" name="lang" value="${chosen}">` : ""}<label>${esc(t("subject"))}<input name="subject" required minlength="3" maxlength="200"></label><label>${esc(t("site"))}<select name="site">${view.sites.map((s) => `<option>${esc(s.name)}</option>`).join("")}</select></label><label>${esc(t("details"))}<textarea name="details" maxlength="2000" rows="4"></textarea></label><button>${esc(t("send"))}</button></form></details>`
       : ""

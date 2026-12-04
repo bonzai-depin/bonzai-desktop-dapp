@@ -56,10 +56,14 @@ assert.equal(page.headers["Content-Security-Policy"].includes("script-src"), fal
 for (const locale of CLIENT_LOCALES) assert.match((await call(`${base}?lang=${locale}`)).body, /action="approve"/, locale);
 
 // An agreement needs a name, the ticked box and a quote of this client that is waiting.
-assert.equal((await agree({ name: " " })).status, 404);
-assert.equal((await agree({ agree: "" })).status, 404);
-assert.equal((await agree({ quote: foreign.quoteNumber })).status, 404);
-assert.equal((await agree({ quote: draft.quoteNumber })).status, 404);
+// A form that cannot be kept comes back to the client's own page with a plain reason: this is a
+// client holding a valid link, not an attack, and another client's quote is told apart from nothing.
+for (const bad of [{ name: " " }, { agree: "" }, { quote: foreign.quoteNumber }, { quote: draft.quoteNumber }]) {
+  const out = await agree(bad);
+  assert.deepEqual([out.status, out.headers.Location], [303, `${base}?notice=invalid`]);
+}
+assert.match((await call(`${base}?notice=invalid&lang=fr`)).body, /formulaire était incomplet/);
+assert.equal((await call(`${base}?notice=<script>`)).body.includes("<script>"), false);
 assert.equal(approvals.waiting(id).length, 0);
 
 // Given: recorded with who and when. The quote is untouched; it is not accepted and no order number exists.
@@ -76,7 +80,14 @@ assert.equal(brief(id, { now }).sections.decide.find((l) => l.code === "quote_ap
 page = await call(`${base}?approved=1`);
 assert.match(page.body, /Accord donné par C\. Petit/);
 assert.equal(page.body.includes('action="approve"'), false);
-assert.equal((await agree({ name: "Quelqu’un d’autre" })).status, 404);
+// A second tap on "agree" is told it was already received: one agreement is kept, under the first name.
+const twice = await agree({ name: "Quelqu’un d’autre" });
+assert.deepEqual([twice.status, twice.headers.Location], [303, `${base}?notice=already`]);
+assert.deepEqual(approvals.waiting(id).map((a) => a.signer), ["C. Petit"]);
+for (const locale of CLIENT_LOCALES) assert.match((await call(`${base}?notice=already&lang=${locale}`)).body, /class="sent" role="status"/, locale);
+// None of that counted against anyone: unknown links are still answered as unknown, not as too many.
+for (let i = 0; i < 40; i++) await agree({ name: "Encore" });
+assert.equal((await call(`/c/${"A".repeat(43)}/`)).status, 404);
 
 // The owner's acceptance is what accepts the quote: by name, confirmed, and still not a purchase order.
 assert.throws(() => approvals.decide(id, { id: waiting.id, decision: "accept", decidedBy: "Owner" }, gmao.updateQuote), /Name who decides/);

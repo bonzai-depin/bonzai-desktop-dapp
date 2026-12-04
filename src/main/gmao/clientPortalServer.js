@@ -80,7 +80,7 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
         locale = chooseClientLocale(chosen, req.headers?.["accept-language"]),
         out = exportClientView(link.companyId, link.clientId, { locale });
       if (!match[2]) {
-        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen, ask: true, quotes: quotesFor(link, now), approved: query.get("approved") === "1" });
+        const body = clientPortalHtml(out.view, locale, { downloads: true, request: link.canRequest, sent: query.get("sent") === "1", languages: true, chosen, ask: true, quotes: quotesFor(link, now), approved: query.get("approved") === "1", notice: query.get("notice") || "" });
         if (req.method === "GET") { links.recordAccess(link, "page", now); onAccess(link); }
         // Only a link allowed to submit may post, and only back to itself.
         return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : body), 200;
@@ -113,6 +113,9 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
       parts.push(Buffer.from(chunk));
     }
     const form = new URLSearchParams(Buffer.concat(parts).toString("utf8"));
+    const lang = CLIENT_LOCALES.includes(form.get("lang")) ? `&lang=${form.get("lang")}` : "";
+    // A usable link's form that was not kept comes back to its page with a plain reason.
+    const back = (state) => (send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?notice=${state}${lang}` }), 303);
     if (match[2] === "ask") {
       asks = asks.filter((x) => now - x.at < WINDOW);
       if (asks.filter((x) => x.link === link.id).length >= MAX_ASKS) return refuse(res, 429), 429;
@@ -129,14 +132,16 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
     if (match[2] === "approve") {
       // An agreement to a quote: a statement kept for the owner. It accepts nothing by itself.
       const given = approvals.submitApproval(link, { quote: form.get("quote"), name: form.get("name"), agree: form.get("agree") === "1" }, now);
-      if (!given) { misses.push(now); return refuse(res), 404; }
+      if (!given) return refuse(res), 404;
+      if (given.refused) return back(given.refused);
       onAccess(link);
-      return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?approved=1${CLIENT_LOCALES.includes(form.get("lang")) ? `&lang=${form.get("lang")}` : ""}` }), 303;
+      return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?approved=1${lang}` }), 303;
     }
     const saved = links.submitRequest(link, { subject: form.get("subject"), details: form.get("details"), site: form.get("site") }, now);
-    if (!saved) { misses.push(now); return refuse(res), 404; }
+    if (!saved) return refuse(res), 404;
+    if (saved.refused) return back(saved.refused);
     onAccess(link);
-    return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?sent=1${CLIENT_LOCALES.includes(form.get("lang")) ? `&lang=${form.get("lang")}` : ""}` }), 303;
+    return send(res, 303, "text/plain; charset=utf-8", "", { Location: `/c/${match[1]}/?sent=1${lang}` }), 303;
   }
   const stop = () => new Promise((done) => {
     if (!server) return done();

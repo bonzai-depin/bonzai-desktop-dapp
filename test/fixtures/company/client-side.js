@@ -123,6 +123,10 @@ links.setLinkRequests(id, link.link.id, { enabled: true, confirmed: true, approv
 const later = now + 120000;
 assert.equal((await call(`/c/${link.token}/request`, { method: "POST", at: later, body: form({ subject: "Climatisation en panne", details: "DÉTAIL SALLE 3", site: "SITE NORD" }) })).status, 303);
 assert.equal((await call(`/c/${link.token}/request`, { method: "POST", at: later, body: form({ subject: "Bruit en toiture", site: "SITE NORD" }) })).status, 303);
+// The same request sent twice in a row is kept once, and the page says it was already received.
+const again = await call(`/c/${link.token}/request`, { method: "POST", at: later + 2000, body: form({ subject: "Bruit en toiture", site: "SITE NORD" }) });
+assert.deepEqual([again.status, again.headers.Location], [303, `/c/${link.token}/?notice=already`]);
+assert.equal((await call(`/c/${link.token}/request`, { method: "POST", at: later, body: form({ subject: "x" }) })).headers.Location, `/c/${link.token}/?notice=invalid`);
 assert.equal((await call(`/c/${link.token}/request`, { method: "POST", at: later, body: form({ subject: "Demande hors contrat", site: "SITE NORD" }) })).status, 303);
 let mine = clientView(id, acme.id, later).requests;
 assert.deepEqual(mine.map((r) => [r.subject, r.status, r.reference, r.state]).sort(), [["Bruit en toiture", "received", "", ""], ["Climatisation en panne", "received", "", ""], ["Demande hors contrat", "received", "", ""]]);

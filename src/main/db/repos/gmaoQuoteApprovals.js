@@ -43,13 +43,15 @@ export function openQuotes(companyId, clientId, now = Date.now()) {
 
 /** Stores a client's agreement. Returns null when refused, without saying why to the outside. */
 export function submitApproval(link, input = {}, now = Date.now()) {
-  if (!link?.canApprove || input.agree !== true) return null;
+  if (!link?.canApprove) return null;
+  // A form the client's own page would not have sent, or sent twice: said plainly, never taken for an attack.
+  if (input.agree !== true) return { refused: "invalid" };
   const signer = String(input.name ?? "").normalize("NFKC").replace(/[\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
-  if (signer.length < 2) return null;
+  if (signer.length < 2) return { refused: "invalid" };
   const quote = sent(link.companyId, link.clientId, now).find((q) => q.quote_number === String(input.quote || ""));
-  if (!quote) return null;
-  if (db().prepare("SELECT 1 FROM gmao_client_quote_approvals WHERE quote_id=? AND status='received'").get(quote.id)) return null;
-  if (db().prepare("SELECT count(*) n FROM gmao_client_quote_approvals WHERE link_id=? AND created_at>?").get(link.id, now - 3600000).n >= MAX_APPROVALS_PER_HOUR) return null;
+  if (!quote) return { refused: "invalid" };
+  if (db().prepare("SELECT 1 FROM gmao_client_quote_approvals WHERE quote_id=? AND status='received'").get(quote.id)) return { refused: "already" };
+  if (db().prepare("SELECT count(*) n FROM gmao_client_quote_approvals WHERE link_id=? AND created_at>?").get(link.id, now - 3600000).n >= MAX_APPROVALS_PER_HOUR) return { refused: "later" };
   const id = randomUUID();
   db().prepare("INSERT INTO gmao_client_quote_approvals(id,company_id,client_id,link_id,quote_id,signer,total_cents,status,created_at) VALUES(?,?,?,?,?,?,?,'received',?)").run(id, link.companyId, link.clientId, link.id, quote.id, signer, quote.total_cents, now);
   trail(link.companyId, "gmao.quoteApproval.received", `Accord client reçu par lien pour le devis ${quote.quote_number} ; en attente de votre acceptation.`, { quoteId: quote.id });
