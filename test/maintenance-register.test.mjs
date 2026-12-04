@@ -280,7 +280,7 @@ test("register vocabulary is read conservatively", () => {
   assert.equal(locationCode("IMMEUBLE PETIT MANOIR"), null);
 });
 
-async function runFixture(entry, passed) {
+async function runFixture(entry, passed, { connection = "test/fixtures/company/connection.js" } = {}) {
   const folder = fs.mkdtempSync(path.join(process.cwd(), ".company-tests-"));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "bonzai-company-fixture-"));
   try {
@@ -322,7 +322,7 @@ async function runFixture(entry, passed) {
             );
             builder.onResolve({ filter: /connection\.js$/ }, (args) =>
               args.importer.includes("/src/main/")
-                ? { path: path.resolve("test/fixtures/company/connection.js") }
+                ? { path: path.resolve(connection) }
                 : null,
             );
             builder.onResolve({ filter: /^electron$/ }, () => ({
@@ -389,6 +389,8 @@ test("a client's agreement to a quote is recorded with who and when, and accepts
   runFixture("test/fixtures/company/quote-approvals.js", /Quote approvals passed/));
 test("a client's export layout adds files in their format and shows them nothing more", () =>
   runFixture("test/fixtures/company/export-mappings.js", /Export mappings passed/));
+test("a database from before the revamp takes every later migration and keeps the owner's data", () =>
+  runFixture("test/fixtures/company/schema-upgrade.js", /Schema upgrade passed/, { connection: "test/fixtures/company/connection-upgrade.js" }));
 test("sales entries reach the accounting file once, only after the invoice is sent, and only for their team", () =>
   runFixture("test/fixtures/company/accounting-export.js", /Accounting export passed/));
 test("a refrigerant sheet is prepared from one dossier's own records and declares nothing", () =>
