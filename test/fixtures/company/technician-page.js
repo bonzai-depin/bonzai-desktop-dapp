@@ -171,6 +171,13 @@ assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKe
 // Another team's link opens nothing here; an expired or revoked link is like an unknown one, at once.
 assert.equal(technicians.listLinks(id)[0].entries >= 3, true);
 assert.equal(technicians.listLinks("other").length, 0);
+// Junk traffic never stops a technician: a stranger flooding unknown links cannot hold back a
+// report from the field. Only the unknown links are slowed.
+const flood = now + 5 * 3700000;
+for (let i = 0; i < 200; i++) await call(`/t/${"Z".repeat(43)}/entry`, { method: "POST", body: {}, at: flood });
+assert.equal((await call(`/t/${"Z".repeat(43)}/`, { at: flood })).status, 429);
+assert.equal((await call(`${base}jobs`, { at: flood })).status, 200);
+assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKey: "f".repeat(24) }), at: flood })).status, 200);
 assert.throws(() => technicians.revokeLink("other", made.link.id, {}), /not found|introuvable/i);
 assert.equal((await call(`${base}jobs`, { at: now + 31 * 86400000 })).status, 404);
 assert.equal(technicians.activeCount(now), 1);

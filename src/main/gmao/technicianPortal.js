@@ -13,7 +13,7 @@ export const MAX_ENTRY_BODY = 12 * 1024 * 1024;
 export const MAX_POSTS_PER_MINUTE = 30;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
 
-export function createTechnicianRoutes({ send, refuse, miss, onAccess = () => {}, log = console }) {
+export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console }) {
   let posts = [];
   const H = { "Content-Security-Policy": TECHNICIAN_CSP };
   const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
@@ -23,10 +23,10 @@ export function createTechnicianRoutes({ send, refuse, miss, onAccess = () => {}
     const [path, search = ""] = String(req.url || "").split("?"),
       match = /^\/t\/([A-Za-z0-9_-]{43})(?:\/([a-z.]*))?$/.exec(path),
       link = match ? technicians.resolve(match[1], now) : null;
-    // Unknown, expired and revoked links answer alike, and count as a miss.
-    if (!link) { miss(now); return refuse(res), 404; }
+    // Unknown, expired and revoked links answer alike, and only they are counted and slowed.
+    if (!link) return missed(res, now);
     if (req.method === "POST") {
-      if (match[2] !== "entry" || !/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) { miss(now); return refuse(res), 404; }
+      if (match[2] !== "entry" || !/^application\/json\b/i.test(String(req.headers?.["content-type"] || ""))) return refuse(res), 404;
       posts = posts.filter((p) => now - p.at < 60000);
       if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
       posts.push({ link: link.id, at: now });
@@ -51,7 +51,7 @@ export function createTechnicianRoutes({ send, refuse, miss, onAccess = () => {}
         return json(res, status, status === 429 ? { status: "later" } : { status: "rejected", code: error.code }), status;
       }
     }
-    if (!["GET", "HEAD"].includes(req.method)) { miss(now); return refuse(res), 404; }
+    if (!["GET", "HEAD"].includes(req.method)) return refuse(res), 404;
     const head = req.method === "HEAD";
     if (match[2] === undefined) return send(res, 308, "text/plain; charset=utf-8", "", { ...H, Location: `/t/${match[1]}/` }), 308;
     if (match[2] === "") {
@@ -64,7 +64,6 @@ export function createTechnicianRoutes({ send, refuse, miss, onAccess = () => {}
     // The worker may only control this link's own pages.
     if (match[2] === "sw.js") return send(res, 200, TYPES.js, head ? "" : TECHNICIAN_WORKER_JS, { ...H, "Service-Worker-Allowed": `/t/${match[1]}/` }), 200;
     if (match[2] === "jobs") return send(res, 200, TYPES.json, head ? "" : JSON.stringify(technicians.jobs(link, now)), H), 200;
-    miss(now);
     return refuse(res), 404;
   };
 }

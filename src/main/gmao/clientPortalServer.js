@@ -39,16 +39,26 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   // One answer for every refusal: an unknown, expired or revoked link cannot be told apart.
   const refuse = (res, status = 404) => send(res, status, "text/plain; charset=utf-8", status === 429 ? "Trop de tentatives.\n" : "Lien inconnu ou expiré.\n");
 
-  // A technician's page has its own links, paths and content policy; only the listener and the guessing limit are shared.
-  const technician = createTechnicianRoutes({ send, refuse, miss: (now) => { misses.push(now); }, onAccess, log });
+  /**
+   * A request that names no usable link. Only these are counted and slowed: a link is a 256-bit
+   * secret, so the count stops no guess that could succeed, and behind a tunnel every visitor
+   * shares one address. A usable link is therefore answered whatever strangers are sending.
+   */
+  const missed = (res, now) => {
+    misses = misses.filter((t) => now - t < WINDOW);
+    if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
+    misses.push(now);
+    return refuse(res), 404;
+  };
+
+  // A technician's page has its own links, paths and content policy; only the listener and the limit on unknown links are shared.
+  const technician = createTechnicianRoutes({ send, refuse, missed, onAccess, log });
 
   // Sent quotes are shown only through a link the owner allowed to approve them.
   const quotesFor = (link, now) => (link.canApprove ? approvals.openQuotes(link.companyId, link.clientId, now) : null);
   /** Answers one request. Returns the status, for tests. */
   async function handle(req, res, now = Date.now()) {
     try {
-      misses = misses.filter((t) => now - t < WINDOW);
-      if (misses.length >= MAX_MISSES) return refuse(res, 429), 429;
       if (String(req.url || "").startsWith("/t/")) return await technician(req, res, now);
       if (req.method === "POST") return await submit(req, res, now);
       if (!["GET", "HEAD"].includes(req.method)) return refuse(res, 404), 404;
@@ -57,7 +67,8 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
         // A monthly report is served only once the owner published it for this client, exactly as approved.
         month = /^report-(\d{4}-\d{2})\.html$/.exec(match?.[2] || ""),
         report = link && month ? publishedPage(link.companyId, link.clientId, month[1]) : null;
-      if (!link || (match[2] && !FILES[match[2]] && !report)) { misses.push(now); return refuse(res), 404; }
+      if (!link) return missed(res, now);
+      if (match[2] && !FILES[match[2]] && !report) return refuse(res), 404;
       if (report) {
         if (req.method === "GET") { links.recordAccess(link, match[2], now); onAccess(link); }
         return send(res, 200, "text/html; charset=utf-8", req.method === "HEAD" ? "" : report), 200;
@@ -93,11 +104,12 @@ export function createClientPortal({ onAccess = () => {}, log = console } = {}) 
   async function submit(req, res, now) {
     const match = /^\/c\/([A-Za-z0-9_-]{43})\/(request|ask|approve)$/.exec(String(req.url || "").split("?")[0]),
       link = match ? links.resolve(match[1], now) : null;
-    if (!link || (match[2] === "request" && !link.canRequest) || (match[2] === "approve" && !link.canApprove) || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) { misses.push(now); return refuse(res), 404; }
+    if (!link) return missed(res, now);
+    if ((match[2] === "request" && !link.canRequest) || (match[2] === "approve" && !link.canApprove) || !/^application\/x-www-form-urlencoded\b/i.test(String(req.headers?.["content-type"] || ""))) return refuse(res), 404;
     let size = 0; const parts = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY) { misses.push(now); return refuse(res), 404; }
+      if (size > MAX_BODY) return refuse(res), 404;
       parts.push(Buffer.from(chunk));
     }
     const form = new URLSearchParams(Buffer.concat(parts).toString("utf8"));

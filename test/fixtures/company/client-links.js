@@ -99,11 +99,19 @@ assert.equal((await call(`/c/${second.token}/`, { now: t0 + 2000 })).status, 200
 assert.equal(links.listLinks(id, acme.id)[0].revokedBy, "Mme Responsable");
 assert.throws(() => links.revokeLink(id, "missing"));
 
-// Guessing is slowed down: after too many misses the listener stops answering for a while.
+// Junk traffic never stops a valid link. Behind a tunnel every visitor shares one address, so a
+// stranger who knows the hostname must not be able to shut the owner's clients out.
 const t1 = t0 + 10 * 60000;
-for (let i = 0; i < 30; i++) await call(`/c/${"B".repeat(43)}/`, { now: t1 });
-assert.equal((await call(`/c/${second.token}/`, { now: t1 })).status, 429);
-assert.equal((await call(`/c/${second.token}/`, { now: t1 + 61000 })).status, 200);
+for (let i = 0; i < 200; i++) await call(`/c/${"B".repeat(43)}/`, { now: t1 });
+assert.equal((await call(`/c/${second.token}/`, { now: t1 })).status, 200);
+assert.equal((await call(`/c/${second.token}/planning.csv`, { now: t1 })).status, 200);
+// Only requests that name no usable link are slowed, and only for a while.
+assert.equal((await call(`/c/${"B".repeat(43)}/`, { now: t1 })).status, 429);
+assert.equal((await call(`/t/${"B".repeat(43)}/`, { now: t1 })).status, 429);
+assert.equal((await call(`/c/${"B".repeat(43)}/`, { now: t1 + 61000 })).status, 404);
+// A usable link asking for a file that does not exist is answered plainly and is not a miss.
+for (let i = 0; i < 60; i++) assert.equal((await call(`/c/${second.token}/nothing.txt`, { now: t1 + 120000 })).status, 404);
+assert.equal((await call(`/c/${"B".repeat(43)}/`, { now: t1 + 120000 })).status, 404);
 
 // The public address is the owner's tunnel: https only, no credentials.
 assert.throws(() => links.savePortalSettings({ publicUrl: "http://suivi.exemple.fr" }), /https/);
