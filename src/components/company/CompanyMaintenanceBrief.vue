@@ -1,4 +1,5 @@
 <script setup>
+import { withDraftWait } from "../../shared/draftWait.js";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
@@ -296,7 +297,11 @@ async function compose(asked = false) {
     if (remoteModel.value && !asked) return;
     composing.value = true;
     const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    const { json } = await _completeJSON(summaryPrompt(lines, i18n.state.locale), { temperature: 0.3, maxTokens: 400, enableThinking: false });
+    // The model also serves the team's own work: past the bound the screen stops saying it is writing.
+    const { json } = await withDraftWait(
+      () => _completeJSON(summaryPrompt(lines, i18n.state.locale), { temperature: 0.3, maxTokens: 400, enableThinking: false }),
+      () => { if (mine === composeSerial) { composing.value = false; written.value = { text: plainSummary(lines), by: "rules", late: true }; } },
+    );
     const text = summaryText(json);
     // A text that states anything the lines do not is dropped without a word: the fixed wording stays.
     const result = checkSummary(text, lines).grounded ? { text, by: "model" } : { text: plainSummary(lines), by: "rules", refused: true };
@@ -446,6 +451,7 @@ async function decide(l, decision) {
       <p class="brief-sub">
         <template v-if="written.by === 'model'">{{ ui("Rédigé par le modèle à partir des lignes ci-dessous ; chaque chiffre a été vérifié contre sa ligne.") }} <button class="brief-link" @click="keepPlain">{{ ui("Texte de base") }}</button></template>
         <template v-else-if="composing">{{ ui("Rédaction en cours…") }}</template>
+        <template v-else-if="written.late">{{ ui("Le modèle est occupé par le travail de l’équipe : le texte de base est affiché, et sera remplacé si la rédaction aboutit.") }}</template>
         <template v-else-if="written.refused">{{ ui("Le texte rédigé par le modèle citait autre chose que ces lignes : il a été écarté.") }}</template>
         <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Rédiger avec le modèle") }}</button>
       </p>
