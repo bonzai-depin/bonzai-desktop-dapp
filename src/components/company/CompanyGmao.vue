@@ -724,7 +724,7 @@
           }}</span>
           <div>
             <small
-              >{{ woFor(m)?.workOrderNumber }} · {{ date(m.createdAt) }}</small
+              >{{ orderReference(woFor(m)) }} · {{ date(m.createdAt) }}</small
             >
             <h3>{{ m.subject }}</h3>
             <p>{{ m.recipient }}</p>
@@ -1023,7 +1023,7 @@
       v-if="editor"
       :title="editorTitle"
       :eyebrow="
-        editor.workOrderId ? woFor(editor)?.workOrderNumber : 'ESPACE LOCAL'
+        editor.workOrderId ? orderReference(woFor(editor)) : 'ESPACE LOCAL'
       "
       :busy="busy"
       @close="closeEditor"
@@ -1704,7 +1704,7 @@
             >{{ ui("Intervention") }}<select v-model="form.workOrderId">
               <option value="">{{ ui("Créer une OI (si type OI)") }}</option>
               <option v-for="w in orders" :key="w.id" :value="w.id">
-                {{ w.workOrderNumber }} · {{ w.title }}
+                {{ orderReference(w) }} · {{ w.title }}
               </option>
             </select></label
           ><template
@@ -1906,6 +1906,7 @@ import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 const ui = (source,params) => operationText(source, i18n.state.locale, params);
 import { computed, reactive, ref, watch, onBeforeUnmount } from "vue";
+import { useTransientNotice } from "../../services/company/transientNotice.js";
 import CompanyTeamExchanges from "./CompanyTeamExchanges.vue";
 import CompanyMaintenanceBrief from "./CompanyMaintenanceBrief.vue";
 import { stillToDo } from "../../shared/maintenanceWeek.js";
@@ -1936,6 +1937,7 @@ import {
   scopedOperations,
   monthDays,
   dayKey,
+  orderReference,
 } from "../../services/company/gmaoPresentation.js";
 const statusLabel = value => ui(rawStatusLabel(value));
 const processFor = w => interventionProgress(w, data.value);
@@ -2029,6 +2031,8 @@ watch(
     selectedId.value = null;
   },
 );
+// A confirmation answers the action just taken: it does not follow the person to another view.
+const stopNotice = useTransientNotice(notice, error, view);
 watch(view, value => {
   if (!props.embedded || props.reviewQueue) return;
   if (['outbox', 'documents'].includes(value)) emit('open-review');
@@ -2959,6 +2963,7 @@ function composeDocument() {
   });
 }
 onBeforeUnmount(() => {
+  stopNotice();
   clearInterval(clock);
   closePreview();
 });

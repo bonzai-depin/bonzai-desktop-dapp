@@ -129,3 +129,9 @@ export function workOrderIntakePayload(form) {
     preventiveDueAt: form.plannedOn ? new Date(`${form.plannedOn}T12:00:00`).getTime() : undefined,
   };
 }
+
+/**
+ * The reference a job is known by: the one its client gave it, and the internal number only when
+ * there is none. A dialog titled with another number than the list reads as another job.
+ */
+export const orderReference = (order) => String(order?.clientOiNumber || order?.workOrderNumber || "").trim();

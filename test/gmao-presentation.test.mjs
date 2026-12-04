@@ -85,3 +85,14 @@ test("maintenance purchase briefs go to the buyer", () => {
     "PurchasingManager",
   );
 });
+
+test("a job is titled by its client's reference wherever it is shown", async () => {
+  const { orderReference } = await import("../src/services/company/gmaoPresentation.js");
+  // The list shows OI_000100001; a slot dialog titled OT-2026-00001 reads as a different job.
+  assert.equal(orderReference({ clientOiNumber: "OI_000100001 ", workOrderNumber: "OT-2026-00001" }), "OI_000100001");
+  assert.equal(orderReference({ clientOiNumber: "", workOrderNumber: "OT-2026-00002" }), "OT-2026-00002");
+  assert.equal(orderReference(null), "");
+  // The screens that title a job use that one rule, not the internal number.
+  const view = (await import("node:fs")).readFileSync(new URL("../src/components/company/CompanyGmao.vue", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /woFor\((editor|m)\)\?\.workOrderNumber/);
+});

@@ -70,6 +70,17 @@ test('business sections keep distinct queues and fields use a single themed fram
   const dockBounds=await dock.boundingBox();
   assert.ok(dockBounds.x>=16);
   assert.ok(dockBounds.y+dockBounds.height<=await page.evaluate(()=>innerHeight-15));
+  // The dock floats over the bottom of every view. Whatever scrolls there (a brief's text, planning
+  // cards, an import list) must not be read through or around it: the dock stands on its own strip,
+  // across the workspace, which takes no click, and the workspace keeps room below its last line.
+  const band=page.locator('.team-dock-band'),bandBox=await band.boundingBox(),rootBox=await page.locator('.company-workspace').first().boundingBox();
+  const bandStyle=await band.evaluate(el=>{const s=getComputedStyle(el);return {position:s.position,pointer:s.pointerEvents,z:Number(s.zIndex),image:s.backgroundImage};});
+  assert.deepEqual([bandStyle.position,bandStyle.pointer],['fixed','none']);
+  assert.ok(bandStyle.z<Number(await dock.evaluate(el=>getComputedStyle(el).zIndex)),'the dock stays above its strip');
+  assert.match(bandStyle.image,/gradient/);
+  assert.ok(bandBox.y<=dockBounds.y-8&&bandBox.y+bandBox.height>=await page.evaluate(()=>innerHeight)-1,'the strip holds the whole dock');
+  assert.ok(bandBox.x<=dockBounds.x&&bandBox.x+bandBox.width>=rootBox.x+rootBox.width-1,'and runs across the workspace');
+  assert.ok(parseFloat(await page.locator('.company-workspace').first().evaluate(el=>getComputedStyle(el).paddingBottom))>=bandBox.height,'the last line of a view scrolls clear of it');
   assert.equal(await nav.getByRole('button',{name:'Billing',exact:true}).count(),0);
   for(const label of ['Catalog','Fulfillment']) {
    await nav.getByRole('button',{name:label,exact:true}).click();

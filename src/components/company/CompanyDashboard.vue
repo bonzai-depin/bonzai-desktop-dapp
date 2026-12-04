@@ -12,6 +12,7 @@
         </button>
       <button type="button" class="company-market-link" :aria-current="active === 'market' ? 'page' : undefined" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Agent Market') }}</button>
       </div>
+      <div class="team-dock-band" :style="teamBandStyle" aria-hidden="true"></div>
       <div class="company-view-nav__team" :style="teamDockStyle" @mouseenter="showCommandLabel('Team')" @mouseleave="hoveredCommand = ''" role="group" :aria-label="$ui('Team views')">
         <button v-for="view in primaryViews.filter(view => view.utility)" @mouseenter="showCommandLabel(view.label)" :key="view.key" type="button" :class="{ 'company-view-nav__icon': view.iconOnly }" :aria-label="view.iconOnly ? $ui(view.label) : undefined" :aria-current="activeSection === view.section ? 'page' : undefined" @click="hoveredCommand = ''; openChannel(view)">
           <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span v-if="!view.iconOnly">{{ $ui(view.label) }}</span>
@@ -1246,6 +1247,8 @@ export default {
     const workspaceRoot = ref(null);
     const teamDockStyle = ref({});
     const teamVeilStyle = ref({});
+    // The strip the floating dock stands on: what scrolls there fades out under it, and is never read through it.
+    const teamBandStyle = ref({});
     const hoveredCommand = ref('');
     const showCommandLabel = label => { positionTeamDock(); hoveredCommand.value = label; };
     let dockObserver;
@@ -1258,6 +1261,7 @@ export default {
       teamVeilStyle.value = {left:x+'px', top:y+'px',
         width:Math.max(0, Math.min(window.innerWidth,frame.right)-x)+'px',
         height:Math.max(0, Math.min(window.innerHeight,frame.bottom)-y)+'px'};
+      teamBandStyle.value = {left:x+'px', width:teamVeilStyle.value.width};
       const left = Math.max(16, bounds.left);
       teamDockStyle.value = {left: left + 'px', maxWidth: Math.max(160, Math.min(bounds.width, window.innerWidth - left - 20)) + 'px'};
     };
@@ -2516,7 +2520,7 @@ export default {
     }
 
     return {
-      workspaceRoot, teamDockStyle, teamVeilStyle, hoveredCommand, showCommandLabel,
+      workspaceRoot, teamDockStyle, teamVeilStyle, teamBandStyle, hoveredCommand, showCommandLabel,
       inboxReview, inboxWorkspace, openCompanyIntake, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
@@ -5542,6 +5546,14 @@ code {
  box-shadow:0 8px 28px rgb(0 0 0 / .18);
 }
 .company-workspace .company-view-nav__team button {flex:0 0 auto;min-height:42px}
+/* The dock floats over the bottom of every team view. Text, cards and lists scrolling there showed
+   through and around it; this strip gives the dock its own ground. The workspace keeps its bottom
+   padding, so the last line of any view still scrolls clear of it. */
+.company-workspace .team-dock-band {
+ position:fixed;bottom:0;height:104px;z-index:39;pointer-events:none;
+ background:linear-gradient(to bottom, transparent, var(--bz-canvas) 26px);
+}
+@media(max-width:720px){.company-workspace .team-dock-band{height:92px}}
 .company-workspace {padding-bottom:104px!important}
 @media(max-width:720px){.company-workspace .company-view-nav__team{bottom:16px;padding:6px}}
 </style>
