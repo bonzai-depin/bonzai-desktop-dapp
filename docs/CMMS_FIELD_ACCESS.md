@@ -101,12 +101,17 @@ n’arrivera que depuis une meilleure connexion.
   la page rejoigne de nouveau l’appareil.
 - Les photos d’un compte rendu en attente sont jointes à son classement ; la relecture montre le
   compte rendu, pas les images.
-- Non exercé sur un vrai téléphone ni dans l’application Electron : les tests passent par le
-  gestionnaire HTTP et par un navigateur de bureau à largeur de téléphone.
+- Non exercé sur un vrai téléphone ni à travers un vrai tunnel. Dans Electron, le parcours est
+  exercé par `npx electron test/cmms-walk-electron.mjs` (profil, base et port temporaires, données
+  synthétiques) : mise à niveau d’une base arrêtée à 0031, import d’un registre, décision de
+  groupe, consigne permanente, lien client et lien technicien lus en HTTP, compte rendu envoyé puis
+  classé, révocation. Ce parcours passe par le preload et les gestionnaires IPC de l’application,
+  mais pas par son processus principal complet ni par le tableau de bord entier.
 
 ## Tests
 
 `test/field-report.test.mjs` (bornes, proposition, page et script), le jeu `technician-page.js` de
 `test/maintenance-register.test.mjs` (périmètre, doublons, refus, limites, révocation, aucun effet
 côté client) et `test/technician-page.browser.test.mjs` (navigateur réel : sans réseau,
-rechargement, renvoi, réponse perdue, refus, lien terminé).
+rechargement, renvoi, réponse perdue, refus, lien terminé). Le jeu `schema-upgrade.js` vérifie qu’une base
+d’avant la refonte reçoit toutes les migrations suivantes sans rien perdre.

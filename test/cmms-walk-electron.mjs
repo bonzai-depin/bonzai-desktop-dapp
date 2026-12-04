@@ -1,0 +1,235 @@
+// Run: npx electron test/cmms-walk-electron.mjs
+// The maintenance revamp in a real Electron process: its own temporary profile, database file,
+// Vite server and listener port. It never touches a running BonzAI or its data, and reads no file
+// outside the repository; every record is synthetic.
+import { app, BrowserWindow } from 'electron';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'bonzai-cmms-walk-'));
+const repo = fileURLToPath(new URL('..', import.meta.url));
+app.setPath('userData', path.join(root, 'profile'));
+app.on('window-all-closed', () => {});
+// Vite's cache must sit under the repository to resolve dependencies; it is removed at the end.
+const cacheDir = path.join(repo, 'node_modules', `.vite-cmms-walk-${process.pid}`);
+let vite, win, exitCode = 0, close = () => {};
+const deadline = setTimeout(() => { console.error('FAIL: the walk timed out'); app.exit(1); }, 180000);
+const pass = (text) => console.log(`PASS: ${text}`);
+const page = (code) => win.webContents.executeJavaScript(`(async () => { ${code} })()`, true);
+const waitFor = async (code, what) => {
+  for (const until = Date.now() + 15000; Date.now() < until;) { if (await page(`return ${code}`)) return; await new Promise((r) => setTimeout(r, 100)); }
+  throw new Error(`Timed out waiting for ${what}`);
+};
+const freePort = () => new Promise((done) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
+
+app.whenReady().then(async () => {
+  try {
+    // ── 1. The upgrade, on a database file, through the app's own opener and runner ──────────
+    const connection = await import('../src/main/db/connection.js');
+    const { runMigrations } = await import('../src/main/db/migrate.js');
+    const { db, dbPath } = connection.open();
+    close = connection.close;
+    assert.ok(dbPath.startsWith(root), 'the database is the temporary one');
+    const dir = path.join(repo, 'src/main/db/migrations'), files = readdirSync(dir).filter((n) => n.endsWith('.sql')).sort();
+    db.exec('CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, hash TEXT NOT NULL, applied_at INTEGER NOT NULL)');
+    for (const name of files.filter((n) => n < '0032')) {
+      const sql = readFileSync(path.join(dir, name), 'utf8');
+      db.exec(sql);
+      db.prepare('INSERT INTO _migrations (id, hash, applied_at) VALUES (?, ?, 1)').run(name, createHash('sha256').update(sql).digest('hex'));
+    }
+    const companies = await import('../src/main/db/repos/companies.js'), gmao = await import('../src/main/db/repos/gmao.js'), ops = await import('../src/main/db/repos/gmaoOperations.js');
+    const { makeCharter } = await import('../src/services/company/charter.js');
+    const charter = (id, name) => ({ ...makeCharter({ name, mission: 'Maintain client sites' }), id, name, status: 'active', roles: { CEO: { companion: 'a' } } });
+    companies.save(charter('old', 'Ancien atelier'));
+    gmao.bootstrap('old');
+    const oldClient = ops.saveClient('old', { name: 'ANCIEN CLIENT' }), oldSite = gmao.saveSite('old', { name: 'SITE ANCIEN', trigram: 'ANC', clientId: oldClient.id });
+    const oldOrder = gmao.createWorkOrder('old', { siteId: oldSite.id, title: 'Intervention ancienne' });
+    const oldToken = 'U'.repeat(43), now = Date.now();
+    db.prepare('INSERT INTO gmao_client_links (id, company_id, client_id, token_hash, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?)').run('old-link', 'old', oldClient.id, createHash('sha256').update(oldToken).digest('hex'), 'Owner', now, now + 30 * 86400000);
+    const before = db.prepare('SELECT * FROM gmao_work_orders WHERE id=?').get(oldOrder.id);
+    const ran = runMigrations();
+    assert.deepEqual(ran.applied, files.filter((n) => n >= '0032'));
+    assert.deepEqual(runMigrations().applied, []);
+    const after = db.prepare('SELECT * FROM gmao_work_orders WHERE id=?').get(oldOrder.id);
+    for (const k of Object.keys(before)) assert.deepEqual(after[k], before[k], `work order ${k}`);
+    assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    pass(`upgrade: a database file at 0031 took ${ran.applied.length} migrations in Electron's SQLite and kept its work order`);
+
+    // ── 2. The app's own IPC handlers and preload, and the real views on a local Vite server ──
+    const { registerDbIpc } = await import('../src/main/ipc/db.js');
+    registerDbIpc({});
+    const esbuild = await import('esbuild');
+    const preload = path.join(root, 'preload.js');
+    await esbuild.build({ entryPoints: [path.join(repo, 'src/preload.js')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: preload, logLevel: 'silent' });
+    const { createServer } = await import('vite');
+    vite = await createServer({
+      root: repo, configFile: path.join(repo, 'vite.renderer.config.ts'), cacheDir, logLevel: 'error',
+      server: { host: '127.0.0.1', port: 0, strictPort: false },
+      plugins: [{
+        name: 'cmms-walk-fixture',
+        resolveId(id) { if (id === 'virtual:cmms-walk') return '\0cmms-walk'; },
+        load(id) {
+          if (id !== '\0cmms-walk') return;
+          return `import { createApp, h, ref } from 'vue';
+            import '/src/assets/tokens.css';
+            import Brief from '/src/components/company/CompanyMaintenanceBrief.vue';
+            import Links from '/src/components/company/CompanyTechnicianLinks.vue';
+            import { makeCharter } from '/src/services/company/charter.js';
+            import { importIntakeFile } from '/src/services/company/intakeFiles.js';
+            import { processIntake } from '/src/services/company/intakeRunner.js';
+            const company = ref('');
+            window.onerror = (m) => { (window.pageErrors ||= []).push(String(m)); };
+            window.addEventListener('unhandledrejection', (e) => (window.pageErrors ||= []).push(String(e.reason?.message || e.reason)));
+            window.walk = { makeCharter, importIntakeFile, processIntake, show(id) { company.value = id; } };
+            createApp({ render: () => company.value ? h('div', [h(Brief, { companyId: company.value, key: company.value }), h(Links, { companyId: company.value })]) : null }).mount('#fixture');
+            window.walkReady = true;`;
+        },
+        configureServer(server) {
+          server.middlewares.use('/cmms-walk', (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="fixture"></div><script type="module" src="/@id/virtual:cmms-walk"></script>'); });
+        },
+      }],
+    });
+    await vite.listen();
+    const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
+    win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { preload } });
+    const consoleErrors = [];
+    win.webContents.on('console-message', (event) => { if (event.level === 'error') consoleErrors.push(event.message); });
+    await win.loadURL(`${origin}/cmms-walk`);
+    await waitFor('window.walkReady && !!window.electronAPI?.db?.gmao', 'the page and the bridge');
+    pass('the real preload exposes the bridge and the real handlers are registered');
+
+    // ── 3. A team, a client, a site, work: all written through the bridge ─────────────────────
+    const port = await freePort();
+    const made = await page(`
+      const api = window.electronAPI.db, id = 'walk';
+      await api.companies.save({ ...window.walk.makeCharter({ name: 'Atelier Froid', mission: 'Maintain client sites' }), id, name: 'Atelier Froid', status: 'active', roles: { CEO: { companion: 'a' }, MaintenancePlanner: { companion: 'p' } } });
+      await api.gmao.bootstrap(id, {});
+      const client = await api.gmao.saveClient(id, { name: 'ACME', email: 'contact@acme.example' });
+      const site = await api.gmao.saveSite(id, { name: 'SITE NORD', trigram: 'NRD', clientId: client.id });
+      const order = await api.gmao.createWorkOrder(id, { siteId: site.id, title: 'Fuite groupe froid', assigneeHuman: 'A. Martin' });
+      await api.gmao.saveClientPortal({ port: ${port} });
+      return { client, site, order };`);
+    assert.ok(made.order.id && made.client.id);
+
+    // ── 4. A register imported the way the app imports one, then one decision for a group ─────
+    const { trackingWorkbook } = await import('./fixtures/company/maintenance-workbooks.mjs');
+    const book = trackingWorkbook('xlsx');
+    const imported = await page(`
+      const api = window.electronAPI.db, id = 'walk';
+      const bytes = Uint8Array.from(atob(${JSON.stringify(Buffer.from(book.bytes).toString('base64'))}), (c) => c.charCodeAt(0));
+      const source = await window.walk.importIntakeFile(id, new File([bytes], ${JSON.stringify(book.name)}));
+      const charter = await api.companies.get(id);
+      const result = await window.walk.processIntake(charter, { check: async () => ({ ok: true }) }, async () => { throw new Error('A recognised register must not be sent to a model.'); });
+      const snap = await api.gmao.snapshot(id, Date.now());
+      return { source, result, orders: snap.workOrders.length, sites: snap.sites.length };`);
+    // The app reads a recognised register as it imports it; the team's cycle then finds nothing left to read.
+    assert.ok(imported.source.status === 'completed' && imported.orders > 1, JSON.stringify({ ...imported, source: imported.source.status }));
+    pass(`register import: ${imported.orders} work orders on ${imported.sites} sites from a synthetic workbook, with no model`);
+    const group = await page(`
+      const api = window.electronAPI.db.companyIntake, id = 'walk';
+      const names = ['ALPHA', 'BRAVO', 'CHARLIE'], actions = names.map((name) => ({ type: 'client', confidence: 0.6, data: { name, email: 'info@' + name.toLowerCase() + '.example', address: '1 rue Exemple' } }));
+      const body = 'Liste de clients\\n' + actions.map((a) => JSON.stringify(a.data)).join('\\n');
+      const s = await api.ingest(id, { name: 'Liste de clients', chunks: [body] }), job = await api.claim(id);
+      await api.finish(id, { id: s.id, lease: job.lease, actions: actions.map((a) => ({ ...a, evidence: body })) });
+      const groups = await api.reviewGroups(id), g = groups.find((x) => x.type === 'client');
+      let refused = '';
+      try { await api.decideGroup(id, { key: g.key, decision: 'apply', expected: g.count }); } catch (e) { refused = e.message; }
+      const decided = await api.decideGroup(id, { key: g.key, decision: 'apply', confirmed: true, expected: g.count });
+      return { count: g.count, refused, applied: decided.applied, clients: (await window.electronAPI.db.gmao.snapshot(id, Date.now())).clients?.length };`);
+    assert.match(group.refused, /onfirm/);
+    assert.deepEqual([group.count, group.applied], [3, 3]);
+    pass('group decision: three proposed clients refused without confirmation, then filed by one confirmed decision');
+
+    // ── 5. A standing instruction, told to act, prepares an acknowledgement the owner decides ─
+    const standing = await page(`
+      const api = window.electronAPI.db.gmao, id = 'walk';
+      await api.automation(id, 'savePolicy', { rule: 'acknowledge_within', params: { hours: 4, act: true }, approvedBy: 'Owner', confirmed: true });
+      await new Promise((r) => setTimeout(r, 20));
+      const order = await api.createWorkOrder(id, { siteId: ${JSON.stringify(made.site.id)}, title: 'Bruit ventilation' });
+      const brief = await api.brief(id, { locale: 'fr' });
+      return { order: order.id, decide: brief.sections.decide.map((l) => [l.code, l.params?.kind || '', l.count ?? null]) };`);
+    const prepared = db.prepare("SELECT * FROM gmao_actions WHERE company_id='walk' AND work_order_id=?").all(standing.order);
+    assert.equal(prepared.length, 1, JSON.stringify(standing));
+    assert.equal(prepared[0].kind, 'acknowledge');
+    assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id='walk'").get().n, 0, 'nothing was sent');
+    assert.ok(standing.decide.some((l) => l[0] === 'actions_proposed'), JSON.stringify(standing.decide));
+    pass('standing instruction: an acknowledgement was prepared for new work and waits in the brief; nothing was sent');
+
+    // ── 6. The brief and the technician panel, rendered from the real database ────────────────
+    await page(`window.walk.show('walk')`);
+    await waitFor(`document.querySelector('#fixture').innerText.length > 40`, 'the brief');
+    const text = await page(`return document.querySelector('#fixture').innerText`);
+    assert.ok(text.length > 40 && !/undefined|\[object/.test(text), text.slice(0, 400));
+    pass(`brief view rendered in Electron (${text.replace(/\s+/g, ' ').slice(0, 90)}…)`);
+
+    // ── 7. A client link, fetched over HTTP on the real listener ──────────────────────────────
+    const client = await page(`return window.electronAPI.db.gmao.createClientLink('walk', ${JSON.stringify(made.client.id)}, { confirmed: true, approvedBy: 'Owner', days: 30 })`);
+    assert.ok(client.token && client.portal.listening && client.portal.port === port, JSON.stringify(client.portal));
+    const clientPage = await fetch(`http://127.0.0.1:${port}/c/${client.token}/`);
+    const clientHtml = await clientPage.text();
+    assert.equal(clientPage.status, 200);
+    assert.ok(clientHtml.includes('Fuite groupe froid') && !clientPage.headers.get('content-security-policy').includes('script-src'));
+    assert.equal((await fetch(`http://127.0.0.1:${port}/c/${'X'.repeat(43)}/`)).status, 404);
+    pass('client link: the page is served over HTTP with the client\'s work and a script-free policy; an unknown link is refused');
+
+    // ── 8. A technician link: jobs read, a report sent with a photo, reviewed, filed ──────────
+    const tech = await page(`return window.electronAPI.db.gmao.createTechnicianLink('walk', { technician: 'A. Martin', approvedBy: 'Owner', confirmed: true, days: 7 })`);
+    const base = `http://127.0.0.1:${port}/t/${tech.token}/`;
+    assert.equal((await fetch(base)).status, 200);
+    const jobs = await (await fetch(`${base}jobs`)).json();
+    assert.deepEqual(jobs.jobs.map((j) => j.title), ['Fuite groupe froid']);
+    const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]).toString('base64');
+    const entry = { entryKey: 'k'.repeat(24), job: jobs.jobs[0].key, kind: 'field_report', timezone: 'Europe/Paris', recordedAt: Date.now() - 60000, photos: [{ data: `data:image/jpeg;base64,${JPG}` }],
+      report: { day: new Date().toISOString().slice(0, 10), start: '09:00', end: '11:30', breakMinutes: 15, workPerformed: 'Recherche de fuite, brasure reprise.', checklist: [], equipment: [], parts: [{ name: 'Filtre déshydrateur', quantity: '1', reference: 'FD-164' }], fluids: [], signature: { name: 'C. Petit', signed: false }, remarks: '' } };
+    const send = () => fetch(`${base}entry`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry) });
+    const sent = await send();
+    assert.deepEqual([sent.status, await sent.json()], [200, { status: 'received' }]);
+    assert.deepEqual(await (await send()).json(), { status: 'duplicate' });
+    const proposal = db.prepare("SELECT a.* FROM company_intake_actions a JOIN gmao_field_entries e ON e.source_id=a.source_id WHERE a.company_id='walk'").get();
+    assert.equal(proposal.status, 'review');
+    assert.equal(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n, 0, 'nothing is filed before the review');
+    const reviewed = await page(`return window.electronAPI.db.companyIntake.review('walk', { actionId: ${JSON.stringify(proposal.id)}, revision: ${Number(proposal.revision)}, confirmed: true })`);
+    assert.equal(reviewed.actions[0].status, 'applied', reviewed.actions[0].error);
+    assert.ok(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n > 0, 'the report and its photo are on the work order');
+    await page(`window.electronAPI.db.gmao.technicianLinks('walk')`);
+    pass('technician link: jobs read over HTTP, a report with a photo received once, filed only after the review');
+
+    // ── 9. Revocation closes both doors at once, and the listener stops with the last link ────
+    await page(`
+      const api = window.electronAPI.db.gmao, t = await api.technicianLinks('walk');
+      await api.revokeTechnicianLink('walk', t.links[0].id, { revokedBy: 'Owner', confirmed: true });`);
+    const mid = (await fetch(`${base}jobs`)).status, still = (await fetch(`http://127.0.0.1:${port}/c/${client.token}/`)).status;
+    const closed = await page(`
+      const api = window.electronAPI.db.gmao, c = await api.clientLinks('walk', ${JSON.stringify(made.client.id)});
+      return api.revokeClientLink('walk', c.links[0].id, { revokedBy: 'Owner', confirmed: true });`);
+    assert.deepEqual([mid, still], [404, 200], 'one link revoked leaves the other open');
+    // The link made before the upgrade is still an open door: it serves its client, and keeps the listener up.
+    assert.equal(closed.portal.listening, true, JSON.stringify(closed.portal));
+    const oldPage = await fetch(`http://127.0.0.1:${port}/c/${oldToken}/`);
+    assert.ok(oldPage.status === 200 && (await oldPage.text()).includes('Intervention ancienne'));
+    const last = await page(`return window.electronAPI.db.gmao.revokeClientLink('old', 'old-link', { revokedBy: 'Owner', confirmed: true })`);
+    assert.equal(last.portal.listening, false, JSON.stringify(last.portal));
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/c/${client.token}/`));
+    pass('revocation: a revoked link answers 404 at once and leaves the others open; a link made before the upgrade still served its client; with the last link gone the listener is closed');
+
+    // ── 10. The record of it all, and a quiet page ────────────────────────────────────────────
+    const audit = db.prepare("SELECT action FROM audit_entries WHERE company_id='walk'").all().map((r) => r.action);
+    for (const action of ['gmao.fieldEntry.received']) assert.ok(audit.includes(action), `audit holds ${action}: ${[...new Set(audit)].join(', ')}`);
+    const errors = [...(await page(`return window.pageErrors || []`)), ...consoleErrors];
+    assert.deepEqual(errors, []);
+    pass(`audit trail holds ${new Set(audit).size} kinds of entry; no page error`);
+    console.log('CMMS walk passed');
+  } catch (error) { console.error('FAIL:', error?.stack || error); exitCode = 1; }
+  finally {
+    clearTimeout(deadline);
+    try { win?.destroy(); await vite?.close(); close(); } catch {}
+    rmSync(root, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true });
+    app.exit(exitCode);
+  }
+});
