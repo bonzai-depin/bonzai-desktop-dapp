@@ -151,6 +151,25 @@ export function tableIntakeActions(chunk) {
   return simpleTableActions(table) || maintenanceWorkbookActions(table);
 }
 const parse = (chunk) => { try { const t = JSON.parse(chunk); return t && typeof t === "object" && typeof t.table === "string" ? t : null; } catch { return null; } };
+const columnLetter = (i) => { let s = ""; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+/**
+ * Where a proposed record comes from, in the words of the file: its sheet, its row, and each filled
+ * cell under its column's heading. The stored evidence stays the exact row (it is what is checked
+ * against the file); this is only how a person is shown it. Null when the evidence is not a row.
+ */
+export function rowOrigin(evidence, chunks = []) {
+  const text = String(evidence ?? "");
+  if (!text.startsWith("{")) return null;
+  let row;
+  try { row = JSON.parse(text); } catch { return null; }
+  if (!row || !Number.isInteger(row.row) || !Array.isArray(row.cells)) return null;
+  const table = chunks.filter((c) => typeof c === "string" && c.includes(text)).map(parse).find(Boolean);
+  const headers = Array.isArray(table?.headers) ? table.headers : [];
+  const cells = row.cells
+    .map((v, i) => ({ label: String(headers[i] ?? "").replace(/\s+/g, " ").trim() || columnLetter(i), value: String(v ?? "").replace(/[ \t]+/g, " ").trim() }))
+    .filter((c) => c.value);
+  return { sheet: table?.table || "", row: row.row, cells };
+}
 /** The tabs of a workbook: what each was recognised as, and what its owner said it is. */
 export function sheetSummary(chunks = []) {
   const sheets = new Map();

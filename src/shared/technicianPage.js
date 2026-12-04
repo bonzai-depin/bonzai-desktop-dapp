@@ -147,7 +147,7 @@ export function technicianPageHtml(locale = "fr", { chosen = "" } = {}) {
 header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 header strong{font-size:16px}header span{font-size:14px;color:var(--mid)}.net{display:inline-flex;align-items:center;gap:8px}.net i{width:10px;height:10px;border-radius:50%;background:var(--fg)}.net.off i{background:transparent;border:2px solid var(--fg)}
 main{max-width:720px;margin:0 auto;padding:16px 16px 48px;display:grid;gap:16px}h1{font-size:22px;line-height:1.2;margin:0}h2{font-size:17px;margin:8px 0 0}h3{font-size:15px;margin:0}
-p{margin:0}.mid{color:var(--mid);font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:8px;min-width:0}
+p{margin:0}.mid{color:var(--mid);font-size:14px}.lines{white-space:pre-line;overflow-wrap:anywhere}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:8px;min-width:0}
 button.card{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}.kind{justify-self:start;padding:1px 8px;border:1px solid var(--fg);border-radius:6px;font-size:12px;font-weight:600}.kind.c{border-style:dashed}
 .note{border:1px solid var(--fg);border-radius:12px;padding:12px 16px;background:var(--card)}
 form{display:grid;gap:16px}label{display:grid;gap:4px;font-size:14px;color:var(--mid);min-width:0}fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;display:grid;gap:12px;min-width:0}legend{font-weight:600;font-size:15px;padding:0 4px}
@@ -382,7 +382,7 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
         el("p", { text: t("where") + " : " + [j.site, j.address, j.location].filter(Boolean).join(" · ") }),
         j.contact ? el("p", { text: t("contact") + " : " + j.contact }) : null,
         j.equipment ? el("p", { text: t("machine") + " : " + j.equipment }) : null,
-        j.description ? el("p", { class: "mid", text: j.description }) : null
+        j.description ? el("p", { class: "mid lines", text: j.description }) : null
       ]),
       j.equipment ? manualBox(j) : null,
       el("h2", { text: t("report") }),

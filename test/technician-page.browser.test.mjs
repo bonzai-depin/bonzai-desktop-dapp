@@ -12,7 +12,7 @@ import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKE
  */
 const token = "A".repeat(43), base = `/t/${token}/`, t = technicianCopy("fr");
 const jobs = { technician: "A. Martin", provider: "Atelier Froid", generatedAt: 0, jobs: [
-  { key: "w1", reference: "OI-0001", type: "corrective", priority: "P1", title: "Fuite groupe froid", description: "", site: "SITE NORD", address: "1 rue des Essais", location: "", contact: "", equipment: "GF-1", plannedAt: null, dueOn: null, checklist: ["Pressions relevées"], reportsSent: 0 },
+  { key: "w1", reference: "OI-0001", type: "corrective", priority: "P1", title: "Fuite groupe froid", description: "Localisation : local technique R+2\nAppareil : groupe froid\nDemande : fuite au sol", site: "SITE NORD", address: "1 rue des Essais", location: "", contact: "", equipment: "GF-1", plannedAt: null, dueOn: null, checklist: ["Pressions relevées"], reportsSent: 0 },
 ] };
 
 function device() {
@@ -64,6 +64,9 @@ test("a report typed with no signal survives a reload and reaches the device onc
     // In the plant room: no signal.
     await context.setOffline(true);
     await fill("Brasure reprise sur la ligne liquide.");
+    // The request was written in lines (place, machine, demand): the technician reads three lines,
+    // not one paragraph where the machine runs into the place.
+    assert.deepEqual((await page.locator("p.lines").innerText()).split("\n"), ["Localisation : local technique R+2", "Appareil : groupe froid", "Demande : fuite au sol"]);
     // A half-typed report is kept too: the page can be closed by the phone at any time.
     await page.reload();
     await page.getByRole("button", { name: /Fuite groupe froid/ }).waitFor();

@@ -771,7 +771,13 @@ onUnmounted(() => {
           <p v-if="a.error" class="intake-error">
             {{ operationError(a.error, i18n.state.locale) }}
           </p>
-          <blockquote>{{ a.data.evidence }}</blockquote>
+          <div v-if="a.origin" class="intake-origin">
+            <small>{{ a.origin.sheet ? operationText("Feuille « {sheet} », ligne {row}", i18n.state.locale, { sheet: a.origin.sheet, row: a.origin.row }) : operationText("Ligne {row} du fichier", i18n.state.locale, { row: a.origin.row }) }}</small>
+            <dl>
+              <div v-for="(c, i) in a.origin.cells" :key="i"><dt>{{ c.label }}</dt><dd>{{ c.value }}</dd></div>
+            </dl>
+          </div>
+          <blockquote v-else>{{ a.data.evidence }}</blockquote>
           <div v-if="a.data.type === 'maintenance_document' && fieldPhotos.sourceId === source.id && fieldPhotos.photos.length" class="intake-photos">
             <small>{{ t("Sent with this report", "Envoyé avec ce compte rendu") }}</small>
             <ul>
@@ -1122,6 +1128,38 @@ onUnmounted(() => {
   font-size: 14px;
   max-height: 170px;
   overflow: auto;
+}
+.intake-origin {
+  padding: 12px 16px;
+  margin: 14px 0;
+  border-left: 2px solid var(--bz-border);
+  font-size: 14px;
+  line-height: 1.5;
+  max-height: 220px;
+  overflow: auto;
+}
+.intake-origin small {
+  color: var(--bz-fg-mid);
+}
+.intake-origin dl {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+}
+.intake-origin dl div {
+  display: grid;
+  grid-template-columns: minmax(96px, 30%) 1fr;
+  gap: 12px;
+}
+.intake-origin dt {
+  color: var(--bz-fg-mid);
+  overflow-wrap: anywhere;
+}
+.intake-origin dd {
+  margin: 0;
+  color: var(--bz-fg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .intake pre {
   white-space: pre-wrap;

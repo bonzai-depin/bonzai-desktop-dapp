@@ -80,14 +80,15 @@ app.whenReady().then(async () => {
             import Brief from '/src/components/company/CompanyMaintenanceBrief.vue';
             import Links from '/src/components/company/CompanyTechnicianLinks.vue';
             import FirstRun from '/src/components/company/CompanyMaintenanceFirstRun.vue';
+            import Intake from '/src/components/company/CompanyIntake.vue';
             import { makeCharter } from '/src/services/company/charter.js';
             import { importIntakeFile } from '/src/services/company/intakeFiles.js';
             import { processIntake } from '/src/services/company/intakeRunner.js';
-            const company = ref('');
+            const company = ref(''), opened = ref('');
             window.onerror = (m) => { (window.pageErrors ||= []).push(String(m)); };
             window.addEventListener('unhandledrejection', (e) => (window.pageErrors ||= []).push(String(e.reason?.message || e.reason)));
-            window.walk = { makeCharter, importIntakeFile, processIntake, show(id) { company.value = id; } };
-            createApp({ render: () => company.value ? h('div', [h(FirstRun, { companyId: company.value }), h(Brief, { companyId: company.value, key: company.value }), h(Links, { companyId: company.value })]) : null }).mount('#fixture');
+            window.walk = { makeCharter, importIntakeFile, processIntake, show(id) { company.value = id; }, read(sourceId) { opened.value = sourceId; } };
+            createApp({ render: () => opened.value ? h(Intake, { companyId: 'walk', openSourceId: opened.value }) : company.value ? h('div', [h(FirstRun, { companyId: company.value }), h(Brief, { companyId: company.value, key: company.value }), h(Links, { companyId: company.value })]) : null }).mount('#fixture');
             window.walkReady = true;`;
         },
         configureServer(server) {
@@ -130,6 +131,13 @@ app.whenReady().then(async () => {
       return { source, result, orders: snap.workOrders.length, sites: snap.sites.length };`);
     // The app reads a recognised register as it imports it; the team's cycle then finds nothing left to read.
     assert.ok(imported.source.status === 'completed' && imported.orders > 1, JSON.stringify({ ...imported, source: imported.source.status }));
+    // The person checking the import reads each record's source as the file shows it.
+    await page(`window.walk.read(${JSON.stringify(imported.source.id)})`);
+    await waitFor(`document.querySelectorAll('.intake-origin dt').length > 3`, 'the import detail');
+    const detail = await page(`return { text: document.querySelector('#fixture').innerText, first: document.querySelector('.intake-origin').innerText, raw: document.querySelectorAll('.intake-action blockquote').length }`);
+    assert.ok(!/"cells"|\{"row"/.test(detail.text) && detail.raw === 0, detail.text.slice(0, 600));
+    assert.match(detail.first, /Sheet|Feuille/);
+    await page(`window.walk.read('')`);
     pass(`register import: ${imported.orders} work orders on ${imported.sites} sites from a synthetic workbook, with no model`);
     const group = await page(`
       const api = window.electronAPI.db.companyIntake, id = 'walk';

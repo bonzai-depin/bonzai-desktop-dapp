@@ -60,6 +60,15 @@ assert.equal(source.cursor, chunks.length, JSON.stringify([result, source.status
 const waiting = source.actions.filter((a) => a.status === "review");
 assert.ok(waiting.every((a) => /sans site ni localisation/.test(a.data.reason || "")), JSON.stringify(waiting.map((a) => a.error)));
 const byRef = (ref) => orders().find((o) => o.client_oi_number === ref);
+// The person checking an import reads where each record comes from in the file's own words (the
+// sheet, the row, each filled cell under its column heading), never as a stored row of data.
+for (const a of source.actions) {
+  assert.ok(a.origin && a.origin.sheet && a.origin.row > 1, `no readable origin for ${a.data.evidence.slice(0, 80)}`);
+  assert.ok(a.origin.cells.length && a.origin.cells.every((c) => c.label && c.value && !/^[{\[]/.test(c.value)), JSON.stringify(a.origin));
+  // What is stored and checked against the file is still the exact row.
+  assert.deepEqual(a.origin.cells.map((c) => c.value), JSON.parse(a.data.evidence).cells.map((v) => String(v ?? "").replace(/[ \t]+/g, " ").trim()).filter(Boolean));
+}
+assert.ok(source.actions.some((a) => a.origin.cells.some((c) => /client/i.test(c.label))), "cells carry the register's own headings");
 const all = orders();
 assert.ok(all.every((o) => o.source === "register_import"));
 // Every dossier is preventive or corrective, and says so.

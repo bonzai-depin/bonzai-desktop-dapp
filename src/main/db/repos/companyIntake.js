@@ -7,7 +7,7 @@ import {
   modelIntakeAction,
   groundedIntakeAction,
 } from "../../../shared/companyIntake.js";
-import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets } from "../../../shared/intakeTables.js";
+import { tableIntakeActions, sheetSummary, stampSheetRoles, applyLayouts, unmappedSheets, rowOrigin } from "../../../shared/intakeTables.js";
 import { SHEET_ROLES } from "../../../shared/maintenanceRegister.js";
 import { captureMetadata, captureActions } from "../../../shared/fieldCapture.js";
 import * as blobs from "../blobs.js";
@@ -121,7 +121,8 @@ export function readSource(id, { id: key }) {
     text: r.data.chunks.join("\n\n"),
     sheets: sheetSummary(r.data.chunks),
     unmapped: unmappedSheets(r.data.chunks),
-    actions: actions(id, key),
+    // Each record says where it comes from in the file's own words, not as a stored row.
+    actions: actions(id, key).map((a) => ({ ...a, origin: rowOrigin(a.data?.evidence, r.data.chunks) })),
     untrusted: true,
   };
 }

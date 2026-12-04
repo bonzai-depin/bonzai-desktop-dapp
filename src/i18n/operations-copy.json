@@ -3292,7 +3292,11 @@
     "Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.": "cmms_0833a3c5d",
     "Nothing is filed before you read it: the visit, the parts and the photos join the dossier when you confirm it.": "cmms_0833a3c5d",
     "Lire ce compte rendu": "cmms_eb4f58ea0",
-    "Read this report": "cmms_eb4f58ea0"
+    "Read this report": "cmms_eb4f58ea0",
+    "Feuille « {sheet} », ligne {row}": "cmms_212155a26",
+    "Sheet “{sheet}”, row {row}": "cmms_212155a26",
+    "Ligne {row} du fichier": "cmms_e014bc349",
+    "Row {row} of the file": "cmms_e014bc349"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5570,7 +5574,9 @@
     "cmms_47cb709d8": "{count} photo(s)",
     "cmms_e0b5f9d05": "signed on site",
     "cmms_0833a3c5d": "Nothing is filed before you read it: the visit, the parts and the photos join the dossier when you confirm it.",
-    "cmms_eb4f58ea0": "Read this report"
+    "cmms_eb4f58ea0": "Read this report",
+    "cmms_212155a26": "Sheet “{sheet}”, row {row}",
+    "cmms_e014bc349": "Row {row} of the file"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7848,6 +7854,8 @@
     "cmms_47cb709d8": "{count} photo(s)",
     "cmms_e0b5f9d05": "signé sur place",
     "cmms_0833a3c5d": "Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.",
-    "cmms_eb4f58ea0": "Lire ce compte rendu"
+    "cmms_eb4f58ea0": "Lire ce compte rendu",
+    "cmms_212155a26": "Feuille « {sheet} », ligne {row}",
+    "cmms_e014bc349": "Ligne {row} du fichier"
   }
 }

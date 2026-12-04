@@ -837,9 +837,7 @@
             }}</span
           >
         </div>
-        <p>
-          {{ selected.description || ui("Aucune description complémentaire.") }}
-        </p>
+        <p class="gmao-description">{{ selected.description || ui("Aucune description complémentaire.") }}</p>
         <CompanyWorkflowProgress :stages="processFor(selected).stages" />
         <span class="ops-process-state" :class="stateFor(selected).cls">{{ stateFor(selected).label }}</span>
         <div v-if="processFor(selected).declared && !closed(selected)" class="ops-declared">
@@ -2967,6 +2965,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* A request is written in lines (place, machine, demand): they are kept as lines. */
+.gmao-description {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .ops-page-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:0 0 20px;margin-bottom:20px;border-bottom:1px solid var(--bz-border)}
 .ops-page-toolbar>label{display:flex;align-items:center;gap:8px;min-width:0}.ops-page-toolbar select{max-width:260px}
 .ops-page-toolbar__actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
