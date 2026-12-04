@@ -3296,7 +3296,9 @@
     "Feuille « {sheet} », ligne {row}": "cmms_212155a26",
     "Sheet “{sheet}”, row {row}": "cmms_212155a26",
     "Ligne {row} du fichier": "cmms_e014bc349",
-    "Row {row} of the file": "cmms_e014bc349"
+    "Row {row} of the file": "cmms_e014bc349",
+    "Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas.": "cmms_f22d5f7a0",
+    "Part of the sentence not used: {words}. The instruction below does not carry it.": "cmms_f22d5f7a0"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5576,7 +5578,8 @@
     "cmms_0833a3c5d": "Nothing is filed before you read it: the visit, the parts and the photos join the dossier when you confirm it.",
     "cmms_eb4f58ea0": "Read this report",
     "cmms_212155a26": "Sheet “{sheet}”, row {row}",
-    "cmms_e014bc349": "Row {row} of the file"
+    "cmms_e014bc349": "Row {row} of the file",
+    "cmms_f22d5f7a0": "Part of the sentence not used: {words}. The instruction below does not carry it."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7856,6 +7859,7 @@
     "cmms_0833a3c5d": "Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.",
     "cmms_eb4f58ea0": "Lire ce compte rendu",
     "cmms_212155a26": "Feuille « {sheet} », ligne {row}",
-    "cmms_e014bc349": "Ligne {row} du fichier"
+    "cmms_e014bc349": "Ligne {row} du fichier",
+    "cmms_f22d5f7a0": "Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas."
   }
 }

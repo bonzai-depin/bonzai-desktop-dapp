@@ -62,6 +62,58 @@ export function parsePolicy(text) {
   return null;
 }
 
+const plain = (text) => String(text || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+// Words a rule already says by itself, in French and English. Anything else in the sentence is a
+// condition no rule carries (a priority, a site, a day of the week), and the owner is told so.
+const SMALL = new Set("le la les l un une des de du d a au aux et ou en dans pour par sur sous avec the an of to for and or in on at by with within its their our nos notre vos votre ses son sa ce cette ces chaque tout toute tous toutes every each all any that which qui que qu est sont doit doivent etre must be is are get gets have has should shall never always toujours jamais ne pas n y il elle nous we it they them lui leur plus moins least most before avant apres after minimum maximum max min au as so us s t si if when quand lors des".split(" "));
+const STEMS = ["demande", "request", "correcti", "preventi", "visit", "intervention", "client", "customer", "depann", "panne", "breakdown", "maintenance", "entretien", "nouvel", "nouveau", "new", "recu", "receiv", "recept", "recoi", "date", "acknowledg", "accus", "prise", "prendre", "compte", "announc", "notif", "inform", "tell", "preveni", "prevenu", "annonc", "avert", "schedul", "slot", "planifi", "creneau", "programm", "month", "mois", "contract", "contrat", "slip", "past", "depass", "hour", "heure", "day", "jour", "aussi", "also", "action", "ouvr", "open"];
+const ACTING = /^(prepar|propos|draft|redig)/;
+const NUMBER_WORD = /^(\d+|h|j|one|two|three|four|six|eight|twelve|un|une|deux|trois|quatre|huit|douze)$/;
+/**
+ * Reads the owner's sentence into everything it says: the rule, the client it names (among the
+ * team's own clients), whether it also asks to prepare the action, and the words no rule carries.
+ * A condition that is silently dropped would make the instruction wider than what was asked, so
+ * `unused` lists those words as they were typed. Null when no rule is recognised.
+ */
+export function readInstruction(text, clients = []) {
+  const policy = parsePolicy(text);
+  if (!policy) return null;
+  const words = [...String(text || "").matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ raw: m[0], key: plain(m[0]), at: m.index, used: false }));
+  // A client is named when every word of its name appears, in order and together.
+  const named = [];
+  for (const c of clients) {
+    const name = [...plain(c?.name).matchAll(/[\p{L}\p{N}]+/gu)].map((m) => m[0]);
+    if (!name.length || name.join("").length < 2) continue;
+    for (let i = 0; i + name.length <= words.length; i++) {
+      if (!name.every((w, k) => words[i + k].key === w)) continue;
+      named.push({ id: c.id, from: i, size: name.length });
+      break;
+    }
+  }
+  // The longest name wins where one name contains another; two different clients are not chosen between.
+  named.sort((a, b) => b.size - a.size);
+  const kept = named.filter((n, i) => !named.slice(0, i).some((m) => n.from >= m.from && n.from + n.size <= m.from + m.size));
+  for (const n of kept) for (let k = 0; k < n.size; k++) words[n.from + k].used = true;
+  let act = false;
+  for (const w of words) {
+    if (w.used) continue;
+    if (ACTING.test(w.key)) { act = true; w.used = true; }
+    else if (SMALL.has(w.key) || NUMBER_WORD.test(w.key) || STEMS.some((s) => w.key.startsWith(s))) w.used = true;
+  }
+  const several = kept.length > 1;
+  if (several) for (const n of kept) for (let k = 0; k < n.size; k++) words[n.from + k].used = false;
+  // Unread words that follow one another are given back as one passage of the sentence.
+  const unused = [];
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].used) continue;
+    let j = i;
+    while (j + 1 < words.length && !words[j + 1].used) j++;
+    unused.push(String(text).slice(words[i].at, words[j].at + words[j].raw.length));
+    i = j;
+  }
+  return { policy, clientId: !several && kept[0] ? kept[0].id : "", act, unused };
+}
+
 const open = (o) => !["completed", "cancelled"].includes(o.status);
 // A rule about planning speaks of work still to be carried out: a job the technician finished breaks none.
 const toDo = (o) => open(o) && o.status !== "restored";

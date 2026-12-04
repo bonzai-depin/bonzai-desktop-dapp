@@ -9,7 +9,7 @@ import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as blobs from "../../../src/main/db/blobs.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { readWorkbookNow } from "../../../src/main/gmao/readWorkbook.js";
-import { parsePolicy, breaks } from "../../../src/shared/maintenancePolicies.js";
+import { parsePolicy, breaks, readInstruction } from "../../../src/shared/maintenancePolicies.js";
 import { routeMessage } from "../../../src/shared/mailRouting.js";
 import { syncMailbox } from "../../../src/services/company/mailIntake.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
@@ -36,6 +36,19 @@ assert.deepEqual(parsePolicy("Preventive visits never slip past the contract mon
 assert.deepEqual(parsePolicy("Prévenir le client 3 jours avant la visite"), { rule: "announce_before", params: { days: 3 } });
 assert.deepEqual(parsePolicy("Tell the client 2 days before a visit"), { rule: "announce_before", params: { days: 2 } });
 assert.equal(parsePolicy("Soyez aimables avec les clients"), null);
+// A sentence is read whole. An instruction saved for every client when the owner named one, or
+// saved as "watch only" when they asked to prepare the action, is not the instruction they gave.
+const known = [{ id: "c-acme", name: "ACME" }, { id: "c-nord", name: "Hôpital du Nord" }];
+assert.deepEqual(readInstruction("Planifier toute demande corrective sous 2 jours pour ACME et préparer le créneau", known), { policy: { rule: "schedule_within", params: { days: 2 } }, clientId: "c-acme", act: true, unused: [] });
+assert.deepEqual(readInstruction("Corrective requests for hopital du nord get a slot within 3 days", known), { policy: { rule: "schedule_within", params: { days: 3 } }, clientId: "c-nord", act: false, unused: [] });
+// A plain sentence names no client and prepares nothing.
+assert.deepEqual(readInstruction("Prévenir le client 3 jours avant la visite", known), { policy: { rule: "announce_before", params: { days: 3 } }, clientId: "", act: false, unused: [] });
+// A condition no rule carries is given back in the owner's words, so they know the rule is wider.
+assert.deepEqual(readInstruction("Accuser réception des demandes urgentes sous 2 heures le week-end", known).unused, ["urgentes", "week-end"]);
+// A client the team does not have is not guessed, and two clients are not chosen between.
+assert.deepEqual(readInstruction("Planifier sous 2 jours pour Globex", known), { policy: { rule: "schedule_within", params: { days: 2 } }, clientId: "", act: false, unused: ["Globex"] });
+assert.deepEqual(readInstruction("Planifier sous 2 jours pour ACME et Hôpital du Nord", known).unused, ["ACME", "Hôpital du Nord"]);
+assert.equal(readInstruction("Soyez aimables avec les clients", known), null);
 const rule = { rule: "acknowledge_within", params: { hours: 2 } }, fresh = { type: "corrective", status: "reported", receivedAt: now - 2 * HOUR };
 // Two hours means two hours: at the limit it holds, one millisecond later it is broken.
 assert.equal(breaks(rule, fresh, now), false);

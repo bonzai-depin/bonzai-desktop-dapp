@@ -4,7 +4,7 @@ import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence } from "../../services/company/maintenanceCopy.js";
-import { POLICY_RULES, parsePolicy } from "../../shared/maintenancePolicies.js";
+import { POLICY_RULES, readInstruction } from "../../shared/maintenancePolicies.js";
 import { ROUTE_DOCUMENT_TYPES } from "../../shared/mailRouting.js";
 
 /**
@@ -82,18 +82,25 @@ const setActing = (p, act) => run(() => gmao.automation(props.companyId, "savePo
 const policyValid = computed(() => { const spec = POLICY_RULES[policy.rule], n = Number(policy[spec.unit]); return !spec.unit || (Number.isInteger(n) && n >= spec.min && n <= spec.max); });
 const clientName = (id) => props.clients.find((c) => c.id === id)?.name || ui("Client supprimé");
 const scope = (id) => (id ? ui("Pour {client}", { client: clientName(id) }) : ui("Pour tous les clients"));
+// The words of the sentence that no rule carries: said to the owner, never dropped in silence.
+const unusedWords = ref([]);
 function readSentence() {
-  const read = parsePolicy(sentence.value);
+  const read = readInstruction(sentence.value, props.clients);
   unread.value = !read;
+  unusedWords.value = read?.unused || [];
   if (!read) return;
-  policy.rule = read.rule;
-  Object.assign(policy, read.params);
+  policy.rule = read.policy.rule;
+  Object.assign(policy, read.policy.params);
+  // The sentence is read whole: the client it names and its request to prepare the action too.
+  policy.clientId = read.clientId;
+  policy.act = read.act;
   policy.confirmed = false;
 }
 const savePolicy = () =>
   run(async () => {
     await gmao.automation(props.companyId, "savePolicy", { rule: policy.rule, params: policyParams.value, clientId: policy.clientId || null, approvedBy: owner.value, confirmed: policy.confirmed });
     sentence.value = "";
+    unusedWords.value = [];
     policy.confirmed = policy.act = false;
   }, ui("Consigne enregistrée. Les écarts apparaissent dans le point du jour."));
 
@@ -200,6 +207,7 @@ const removeLayout = (l) => run(() => gmao.automation(props.companyId, "removeLa
           <label class="auto-field auto-field--wide">{{ ui("Écrivez la consigne") }}
             <span class="auto-inline"><input v-model="sentence" type="text" maxlength="300" :placeholder="ui('Exemple : prendre en compte toute demande sous 4 heures')" /><button type="button" class="bz-btn" :disabled="!sentence.trim()" @click="readSentence">{{ ui("Lire") }}</button></span>
             <small v-if="unread" class="auto-error">{{ ui("Consigne non reconnue : choisissez la règle ci-dessous.") }}</small>
+            <small v-else-if="unusedWords.length" class="auto-error" role="status">{{ ui("Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas.", { words: unusedWords.map((w) => `« ${w} »`).join(", ") }) }}</small>
           </label>
           <label class="auto-field">{{ ui("Règle") }}<select v-model="policy.rule" @change="policy.confirmed = false"><option v-for="rule in RULES" :key="rule" :value="rule">{{ ruleLabel(rule) }}</option></select></label>
           <label v-if="policy.rule === 'acknowledge_within'" class="auto-field">{{ ui("Heures") }}<input v-model.number="policy.hours" type="number" min="1" max="720" step="1" @input="policy.confirmed = false" /></label>
