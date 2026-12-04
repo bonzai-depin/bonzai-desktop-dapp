@@ -75,7 +75,7 @@
     <template v-else-if="!reviewDialogsOnly">
       <template v-if="view === 'today'">
         <CompanyMaintenanceBrief
-          @prepare-quote="(id) => edit('quote', { workOrderId: id })"
+          @prepare-quote="(id, finding) => edit('quote', { workOrderId: id, finding: finding || null })"
           :company-id="store.state.activeId"
           :client-id="clientId"
           :client-name="clientName"
@@ -1450,6 +1450,15 @@
             "
           >{{ ui("Préparer le devis client à partir de cette proforma") }}</button></template
         >
+        <div v-if="editor.type === 'quote' && editor.finding" class="quote-need full">
+          <strong>{{ ui("Ce que le technicien dit de la suite") }}</strong>
+          <span>{{ editor.finding.label }} · {{ editor.finding.nextAction }}</span>
+          <ul v-if="editor.finding.estimate">
+            <li v-if="editor.finding.estimate.hours">{{ ui("Main-d’œuvre : {hours} h", { hours: editor.finding.estimate.hours }) }}</li>
+            <li v-for="(p, i) in editor.finding.estimate.parts" :key="i">{{ p.quantity ? `${p.quantity} × ${p.name}` : ui("{name} : quantité non indiquée", { name: p.name }) }}<template v-if="p.reference"> ({{ p.reference }})</template></li>
+          </ul>
+          <small>{{ editor.finding.estimate ? ui("Heures reprises dans le devis ; les pièces restent à chiffrer. Aucun prix n’est proposé.") : ui("Le technicien n’a indiqué ni heures ni quantités : elles restent à saisir. Aucun prix n’est proposé.") }}</small>
+        </div>
         <template v-if="['quote', 'invoice'].includes(editor.type)"
           ><template v-if="editor.type==='quote' && quotePricingProfile?.id==='contract' && form.quoteType==='outside_bpu'"><label v-for="[key,label] in [['parts','pièces'],['labor','main-d’œuvre'],['travel','déplacement'],['access','accès / levage']]" :key="key" v-show="!(key==='parts' && form.partsFromEvidence)">{{ui('Justificatif')}} · {{ui(label)}}<input v-model="form[key+'Evidence']" :placeholder="ui('Document, référence ou relevé validé')" /></label></template><label v-if="editor.type === 'quote'"><input v-model="form.partsFromEvidence" type="checkbox" />{{ui('Reprendre les pièces du dossier · hors fourniture client')}}</label><label v-if="editor.type === 'quote'">{{ui('Date d’application du tarif')}}<input v-model="form.pricingDate" type="date" :placeholder="ui('Date de réception par défaut')" /></label><label v-if="editor.type === 'quote' && quotePricingProfile && form.quoteType === 'outside_bpu'">{{ ui('Contract equipment category') }}<select v-model="form.pricingCategory" required><option value="">{{ ui('Select a category') }}</option><option v-for="rule in pricingRules" :key="rule.id" :value="rule.id">{{ ui(rule.label) }}</option></select></label><label v-if="editor.type === 'quote'"
             >{{ ui("Méthode") }}<select v-model="form.quoteType">
@@ -2505,6 +2514,8 @@ function edit(type, row = {}) {
     form.quoteType='outside_bpu';
     for(const k of ['parts','labor','travel','access','laborHours']) form[k]=row[k] ?? '';
   }
+  // The hours the technician gave for the follow-up are a quantity on record; prices are not, and stay empty.
+  if (type === "quote" && row.finding?.estimate?.hours) form.laborHours = row.finding.estimate.hours;
   if (type === "invoice") {
     const q = data.value.quotes.find((q) => q.workOrderId === wo?.id);
     form.parts = Number(q?.subtotalCents || 0) / 100;
@@ -4180,4 +4191,6 @@ onBeforeUnmount(() => {
 .ops-declared{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px dashed var(--bz-border-strong);border-radius:8px}
 .ops-declared p{display:grid;gap:4px;margin:0;min-width:0;flex:1 1 280px;color:var(--bz-fg-muted);font-size:13px;line-height:1.5}
 .ops-declared strong{color:var(--bz-fg)}
+.quote-need{display:grid;gap:4px;padding:12px;border:1px solid var(--bz-border);border-radius:8px;background:var(--bz-panel);color:var(--bz-fg);min-width:0;overflow-wrap:anywhere}
+.quote-need ul{margin:0;padding-left:18px}.quote-need small{color:var(--bz-fg-mid)}
 </style>

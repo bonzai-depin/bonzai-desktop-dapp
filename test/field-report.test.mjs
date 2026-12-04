@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFieldReport, fieldReportText, fieldReportDocument, FIELD_LIMITS } from "../src/shared/fieldReport.js";
+import { normalizeFieldReport, fieldReportText, fieldReportDocument, normalizeEstimate, estimateText, FIELD_LIMITS } from "../src/shared/fieldReport.js";
 import { captureMetadata, captureActions } from "../src/shared/fieldCapture.js";
 import { technicianPageHtml, technicianCopy, TECHNICIAN_COPY_KEYS, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS } from "../src/shared/technicianPage.js";
 import { CLIENT_LOCALES } from "../src/shared/clientPortal.js";
@@ -54,6 +54,31 @@ test("the proposal of a report says only what the technician typed, on the place
   const doc = fieldReportDocument(capture);
   assert.deepEqual(doc.visits[0].segments[0], { date: "2026-11-18", start: "09:00", end: "11:30", breakMinutes: 15, technicians: ["A. Martin"], timezone: "Europe/Paris" });
   assert.deepEqual(doc.signatures.map((s) => [s.role, s.status]), [["technician", "present"], ["site_representative", "present"]]);
+});
+
+// A quote drafted the same day needs what only the technician knows: how long and with which parts.
+// It is their statement, so it is kept as said, and it can never smuggle in a price.
+test("what the follow-up needs is kept as hours and parts, never as a price", () => {
+  const typed = { hours: "7,5", parts: [{ name: " Compresseur  scroll ", quantity: "1", reference: "ZR-61", price: 1200, unitCostCents: 120000 }, { name: "Huile POE", quantity: "beaucoup" }, { name: "", quantity: 3 }, ...Array.from({ length: 30 }, (_, i) => ({ name: `Joint ${i}`, quantity: 2 }))] };
+  const kept = normalizeEstimate(typed);
+  assert.equal(kept.hours, 7.5);
+  assert.ok(kept.parts.length > 2 && kept.parts.length <= FIELD_LIMITS.estimateParts);
+  assert.deepEqual(kept.parts.slice(0, 2), [{ name: "Compresseur scroll", quantity: 1, reference: "ZR-61" }, { name: "Huile POE", quantity: null, reference: "" }]);
+  assert.doesNotMatch(JSON.stringify(kept), /price|cents|1200/i);
+  // Nothing said is nothing kept: no empty estimate reaches the dossier.
+  for (const nothing of [null, undefined, "8 h", {}, { hours: 0, parts: [] }, { hours: -3 }, { hours: 5000 }, { parts: [{ quantity: 2 }] }]) assert.equal(normalizeEstimate(nothing), null);
+  assert.equal(estimateText(kept).startsWith("7.5 h ; 1 × Compresseur scroll (ZR-61) ; Huile POE"), true);
+  const report = normalizeFieldReport({ day: "2026-11-18", start: "09:00", end: "10:00", workPerformed: "Diagnostic.", equipment: [{ label: "GF-1", outcome: "degraded", finding: "fault", nextAction: "Remplacer le compresseur", estimate: typed }, { label: "CTA-2" }] });
+  assert.deepEqual([report.equipment[0].estimate.hours, "estimate" in report.equipment[1]], [7.5, false]);
+  const capture = { report, technician: "a. martin", site: "SITE NORD", siteId: "s", workOrderId: "w", workOrder: "OT-1" };
+  assert.match(fieldReportText(capture), /suite Remplacer le compresseur · à prévoir 7\.5 h ; 1 × Compresseur scroll/);
+  const doc = fieldReportDocument(capture);
+  assert.equal(doc.equipment[0].estimate.parts[0].name, "Compresseur scroll");
+  assert.equal("estimate" in doc.equipment[1], false);
+  // The phone asks for it beside "what should follow", in every language, and has no price field.
+  for (const locale of CLIENT_LOCALES) assert.ok(technicianCopy(locale).needHours && technicianCopy(locale).needParts);
+  assert.match(TECHNICIAN_APP_JS, /needHours/);
+  assert.doesNotMatch(TECHNICIAN_APP_JS, /price|€/i);
 });
 
 test("the phone page speaks seven languages, carries no record and runs a fixed script", () => {

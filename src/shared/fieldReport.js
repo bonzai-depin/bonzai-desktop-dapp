@@ -4,13 +4,24 @@
  * and the result is only ever a proposal the owner reads. The place of the report (work order,
  * site, technician) is never taken from the form: it comes from the link and the records.
  */
-export const FIELD_LIMITS = Object.freeze({ photos: 6, photoBytes: 2500000, equipment: 10, parts: 20, fluids: 10, measurements: 12, checklist: 40, text: 4000 });
+export const FIELD_LIMITS = Object.freeze({ photos: 6, photoBytes: 2500000, equipment: 10, parts: 20, estimateParts: 10, fluids: 10, measurements: 12, checklist: 40, text: 4000 });
 const OUTCOMES = ["unknown", "operational", "degraded", "out_of_service"], FINDINGS = ["unknown", "fault", "no_fault", "monitoring"];
 const OPERATIONS = ["added", "recovered", "leak_test"], LEAKS = ["unknown", "found", "not_found", "repaired"];
 const clean = (v, max) => String(v ?? "").normalize("NFKC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[ \t]+/g, " ").trim().slice(0, max);
 const rows = (v, max) => (Array.isArray(v) ? v.slice(0, max).filter((x) => x && typeof x === "object") : []);
 const amount = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 && n < 100000 ? Math.round(n * 1000) / 1000 : null; };
 const refuse = (message) => { throw new Error(message); };
+/**
+ * What the technician says the follow-up needs: hours and parts with quantities. It is their
+ * statement, kept as typed; a part with no quantity stays without one, and nothing here is a price.
+ */
+export function normalizeEstimate(input) {
+  if (!input || typeof input !== "object") return null;
+  const hours = amount(input.hours);
+  const parts = rows(input.parts, FIELD_LIMITS.estimateParts).flatMap((p) => { const name = clean(p.name, 160); return name ? [{ name, quantity: amount(p.quantity), reference: clean(p.reference, 80) }] : []; });
+  return (hours && hours <= 1000) || parts.length ? { hours: hours && hours <= 1000 ? hours : null, parts } : null;
+}
+export const estimateText = (e) => !e ? "" : [e.hours ? `${e.hours} h` : "", ...e.parts.map((p) => `${p.quantity ? `${p.quantity} × ` : ""}${p.name}${p.reference ? ` (${p.reference})` : ""}`)].filter(Boolean).join(" ; ");
 
 /** Checks and bounds what a technician typed. Throws with a reason a person can act on. */
 export function normalizeFieldReport(input = {}) {
@@ -25,7 +36,8 @@ export function normalizeFieldReport(input = {}) {
     const label = clean(e.label, 160);
     if (!label) return [];
     const measurements = rows(e.measurements, FIELD_LIMITS.measurements).flatMap((m) => { const name = clean(m.name, 60), value = clean(m.value, 30), unit = clean(m.unit, 12); return name && value ? [{ name, value, unit }] : []; });
-    return [{ label, outcome: OUTCOMES.includes(e.outcome) ? e.outcome : "unknown", finding: FINDINGS.includes(e.finding) ? e.finding : "unknown", measurements, nextAction: clean(e.nextAction, 400) }];
+    const estimate = normalizeEstimate(e.estimate);
+    return [{ label, outcome: OUTCOMES.includes(e.outcome) ? e.outcome : "unknown", finding: FINDINGS.includes(e.finding) ? e.finding : "unknown", measurements, nextAction: clean(e.nextAction, 400), ...(estimate ? { estimate } : {}) }];
   });
   const parts = rows(input.parts, FIELD_LIMITS.parts).flatMap((p) => { const name = clean(p.name, 160), quantity = amount(p.quantity); return name && quantity ? [{ name, quantity, reference: clean(p.reference, 80) }] : []; });
   const fluids = rows(input.fluids, FIELD_LIMITS.fluids).flatMap((f) => {
@@ -49,7 +61,7 @@ export function fieldReportText(capture) {
     `Visite : ${r.day} de ${r.start} à ${r.end}${r.breakMinutes ? ` (pause ${r.breakMinutes} min)` : ""}`,
     `Travaux : ${r.workPerformed}`,
     ...(r.checklist || []).map((c) => `Contrôle : [${c.done ? "x" : " "}] ${c.label}`),
-    ...r.equipment.map((e) => `Équipement : ${e.label} · état ${e.outcome} · constat ${e.finding}${measured(e) ? ` · mesures ${measured(e)}` : ""}${e.nextAction ? ` · suite ${e.nextAction}` : ""}`),
+    ...r.equipment.map((e) => `Équipement : ${e.label} · état ${e.outcome} · constat ${e.finding}${measured(e) ? ` · mesures ${measured(e)}` : ""}${e.nextAction ? ` · suite ${e.nextAction}` : ""}${e.estimate ? ` · à prévoir ${estimateText(e.estimate)}` : ""}`),
     ...r.parts.map((p) => `Pièce : ${p.quantity} × ${p.name}${p.reference ? ` (${p.reference})` : ""}`),
     ...r.fluids.map((f) => `Fluide : ${f.operation} ${f.quantityKg ?? ""} ${f.quantityKg ? "kg " : ""}${f.refrigerant}${f.circuit ? ` · circuit ${f.circuit}` : ""}${f.operation === "leak_test" ? ` · résultat ${f.leakResult}` : ""}`.replace(/\s+/g, " ")),
     `Signature du représentant du site : ${r.signature.signed ? r.signature.name : "absente"}`,
@@ -66,7 +78,7 @@ export function fieldReportDocument(capture) {
     site: capture.site, siteId: capture.siteId, workOrderId: capture.workOrderId, occurredOn: r.day,
     description: [r.workPerformed, (r.checklist || []).map((c) => `${c.done ? "☑" : "☐"} ${c.label}`).join("\n"), r.remarks].filter(Boolean).join("\n\n").slice(0, 8000),
     visits: [{ date: r.day, technician: tech, workPerformed: r.workPerformed.slice(0, 1000), segments: [{ date: r.day, start: r.start, end: r.end, breakMinutes: r.breakMinutes, technicians: [tech], timezone: capture.timezone || "" }] }],
-    equipment: r.equipment.map((e) => ({ label: e.label, outcome: e.outcome, finding: e.finding, measurements: measured(e), nextAction: e.nextAction })),
+    equipment: r.equipment.map((e) => ({ label: e.label, outcome: e.outcome, finding: e.finding, measurements: measured(e), nextAction: e.nextAction, ...(e.estimate ? { estimate: e.estimate } : {}) })),
     parts: r.parts.map((p) => ({ name: p.name, quantity: p.quantity, reference: p.reference, origin: "stock" })),
     fluids: r.fluids.map((f) => ({ refrigerant: f.refrigerant, operation: f.operation, quantityKg: f.quantityKg, date: r.day, technician: tech, circuit: f.circuit || "Non précisé", leakResult: f.leakResult })),
     signatures: [

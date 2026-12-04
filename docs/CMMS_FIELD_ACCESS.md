@@ -44,6 +44,19 @@ interchangeables.
 - **Rien de ce qu’un technicien envoie n’atteint un client ni ne touche à l’argent** : ni
   changement d’état, ni message, ni devis, ni facture. La réception est tracée au journal.
 
+## Du constat au devis
+
+À côté de « Suite à donner », le technicien peut dire ce que la suite demande : des heures et des
+pièces avec leur quantité. C’est sa déclaration, conservée telle quelle (`normalizeEstimate`,
+`src/shared/fieldReport.js`) : dix pièces au plus, une pièce sans quantité reste sans quantité, et
+aucun champ de prix n’existe (un prix envoyé quand même est écarté).
+
+Une fois le compte rendu classé, le constat apparaît dans le point du jour avec cette estimation.
+« Préparer le devis » ouvre le devis ordinaire du dossier : les heures y sont reprises, les pièces
+sont listées à chiffrer, et les règles tarifaires du client s’appliquent au calcul. Sans
+estimation, le devis s’ouvre avec les mots du constat et tout reste à saisir. Aucun montant n’est
+proposé et aucun texte n’est rédigé par un modèle ; les forfaits ne sont pas gérés.
+
 ## Sans réseau
 
 La page se garde elle-même sur le téléphone (un service worker met en cache la coquille et le

@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import * as casework from "./gmaoCasework.js";
+import { normalizeEstimate } from "../../../shared/fieldReport.js";
 
 /**
  * From a technician's finding to a quote, the same day. A finding on file that calls for work (a
  * fault found, a machine left degraded or out of service, with what should follow) on a dossier
  * that has no quote is put in front of the owner with its own words and where they come from.
- * Opening it starts the ordinary quote, on that dossier, under that client's pricing rules: no
- * figure is proposed here, because none is on record. Setting one aside is the owner's, by name,
+ * Opening it starts the ordinary quote, on that dossier, under that client's pricing rules. What
+ * the technician said the follow-up needs (hours, parts with quantities) comes with the finding
+ * as their statement; no price is proposed here, because none is on record. Setting one aside is the owner's, by name,
  * and it is not proposed again unless a newer finding is filed.
  */
 export const QUOTE_KIND = "quote";
@@ -23,11 +25,11 @@ export function waiting(companyId, { clientId = null } = {}) {
   const byId = new Map(orders.map((o) => [o.id, o])), found = new Map();
   const add = (orderId, f) => { if (byId.has(orderId)) found.set(orderId, [...(found.get(orderId) || []), f]); };
   for (const r of casework.snapshot(companyId).records) {
-    if (r.kind === "equipment" && calls(r)) add(r.workOrderId, { recordId: r.id, label: r.label, outcome: r.outcome, finding: r.finding, nextAction: r.nextAction, measurements: r.measurements || "", on: r.occurredOn || null, at: r.createdAt || 0 });
+    if (r.kind === "equipment" && calls(r)) add(r.workOrderId, { recordId: r.id, label: r.label, outcome: r.outcome, finding: r.finding, nextAction: r.nextAction, measurements: r.measurements || "", estimate: normalizeEstimate(r.estimate), on: r.occurredOn || null, at: r.createdAt || 0 });
     if (r.kind === "archive")
       for (const doc of r.documents || [])
         for (const e of doc.equipment || [])
-          if (calls(e)) add(r.workOrderId, { recordId: r.id, label: e.label, outcome: e.outcome, finding: e.finding, nextAction: e.nextAction, measurements: e.measurements || "", on: doc.occurredOn || null, by: doc.visits?.[0]?.technician || "", at: r.createdAt || 0 });
+          if (calls(e)) add(r.workOrderId, { recordId: r.id, label: e.label, outcome: e.outcome, finding: e.finding, nextAction: e.nextAction, measurements: e.measurements || "", estimate: normalizeEstimate(e.estimate), on: doc.occurredOn || null, by: doc.visits?.[0]?.technician || "", at: r.createdAt || 0 });
   }
   // A follow-up dossier opened from a finding carries that finding's words in its own description.
   const dismissed = new Set(db().prepare("SELECT request_key FROM gmao_actions WHERE company_id=? AND kind=? AND status='dismissed'").all(companyId, QUOTE_KIND).map((r) => r.request_key));

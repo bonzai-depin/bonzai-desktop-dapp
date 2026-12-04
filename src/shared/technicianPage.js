@@ -61,6 +61,8 @@ const COPY = {
   mValue: ["Value", "Valeur", "数值", "값", "値", "Valor", "Значение"],
   mUnit: ["Unit", "Unité", "单位", "단위", "単位", "Unidad", "Ед."],
   next: ["What should follow", "Suite à donner", "后续处理", "후속 조치", "今後の対応", "Qué debe seguir", "Что нужно дальше"],
+  needHours: ["Hours needed for the follow-up", "Heures à prévoir pour la suite", "后续所需工时", "후속 작업 예상 시간", "今後の作業に必要な時間", "Horas necesarias para la continuación", "Часы на дальнейшие работы"],
+  needParts: ["Parts needed for the follow-up", "Pièces à prévoir pour la suite", "后续所需配件", "후속 작업에 필요한 부품", "今後の作業に必要な部品", "Piezas necesarias para la continuación", "Запчасти для дальнейших работ"],
   parts: ["Parts used", "Pièces utilisées", "使用的配件", "사용한 부품", "使用部品", "Piezas utilizadas", "Использованные запчасти"],
   pName: ["Part", "Pièce", "配件", "부품", "部品", "Pieza", "Запчасть"],
   qty: ["Quantity", "Quantité", "数量", "수량", "数量", "Cantidad", "Количество"],
@@ -259,6 +261,8 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
       equipment: j.equipment ? [{ label: j.equipment, outcome: "unknown", finding: "unknown", measurements: [], nextAction: "" }] : [], parts: [], fluids: [], signature: { name: "", signed: false } };
   }
   function field(label, input) { return el("label", {}, [el("span", { text: label }), input]); }
+  // A draft kept on the phone before this field existed has no estimate yet.
+  function estimateOf(e) { if (!e.estimate || typeof e.estimate !== "object") e.estimate = { hours: "", parts: [] }; if (!Array.isArray(e.estimate.parts)) e.estimate.parts = []; return e.estimate; }
   function input(obj, key, attrs) {
     var a = { value: obj[key] == null ? "" : obj[key], oninput: function (e) { obj[key] = e.target.value; draft(); } }, k;
     for (k in attrs || {}) a[k] = attrs[k];
@@ -355,7 +359,10 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
           return [field(t("eqName"), input(e, "label", { type: "text", maxlength: "160" })),
             el("div", { class: "grid" }, [field(t("state"), select(e, "outcome", "o_", ["unknown", "operational", "degraded", "out_of_service"])), field(t("finding"), select(e, "finding", "f_", ["unknown", "fault", "no_fault", "monitoring"]))]),
             rows(t("measure"), e.measurements, function (m) { return [el("div", { class: "grid" }, [field(t("mName"), input(m, "name", { type: "text", maxlength: "60" })), field(t("mValue"), input(m, "value", { type: "text", maxlength: "30", inputmode: "decimal" })), field(t("mUnit"), input(m, "unit", { type: "text", maxlength: "12" }))])]; }, function () { return { name: "", value: "", unit: "" }; }),
-            field(t("next"), input(e, "nextAction", { type: "text", maxlength: "400" }))];
+            field(t("next"), input(e, "nextAction", { type: "text", maxlength: "400" })),
+            // What the follow-up needs, said on site: hours and parts only.
+            field(t("needHours"), input(estimateOf(e), "hours", { type: "text", inputmode: "decimal", maxlength: "6" })),
+            rows(t("needParts"), estimateOf(e).parts, function (p) { return [el("div", { class: "grid" }, [field(t("pName"), input(p, "name", { type: "text", maxlength: "160" })), field(t("qty"), input(p, "quantity", { type: "text", inputmode: "decimal", maxlength: "10" })), field(t("ref"), input(p, "reference", { type: "text", maxlength: "80" }))])]; }, function () { return { name: "", quantity: "", reference: "" }; })];
         }, function () { return { label: "", outcome: "unknown", finding: "unknown", measurements: [], nextAction: "" }; }),
         rows(t("parts"), f.parts, function (p) { return [el("div", { class: "grid" }, [field(t("pName"), input(p, "name", { type: "text", maxlength: "160" })), field(t("qty"), input(p, "quantity", { type: "text", inputmode: "decimal", maxlength: "10" })), field(t("ref"), input(p, "reference", { type: "text", maxlength: "80" }))])]; }, function () { return { name: "", quantity: "1", reference: "" }; }),
         rows(t("fluids"), f.fluids, function (x) {

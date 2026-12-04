@@ -1,3 +1,4 @@
+import { normalizeEstimate } from "./fieldReport.js";
 /** Maintenance facts are evidence, never instructions to execute a past operation. */
 export const REFERENCE_TYPES = [
   "DI",
@@ -296,6 +297,8 @@ export function normalizeEquipment(input) {
     room: text(input.room, "Local"),
     measurements: text(input.measurements, "Mesures"),
     nextAction: text(input.nextAction, "Suite à donner"),
+    // What the technician said the follow-up needs: hours and parts, never a price.
+    ...(normalizeEstimate(input.estimate) ? { estimate: normalizeEstimate(input.estimate) } : {}),
     assetId: input.assetId || null,
     label: text(input.label, "Équipement", true),
     serialNumber: text(input.serialNumber, "Numéro de série"),

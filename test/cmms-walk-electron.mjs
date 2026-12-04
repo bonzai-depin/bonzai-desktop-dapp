@@ -185,7 +185,7 @@ app.whenReady().then(async () => {
     assert.deepEqual(jobs.jobs.map((j) => j.title), ['Fuite groupe froid']);
     const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]).toString('base64');
     const entry = { entryKey: 'k'.repeat(24), job: jobs.jobs[0].key, kind: 'field_report', timezone: 'Europe/Paris', recordedAt: Date.now() - 60000, photos: [{ data: `data:image/jpeg;base64,${JPG}` }],
-      report: { day: new Date().toISOString().slice(0, 10), start: '09:00', end: '11:30', breakMinutes: 15, workPerformed: 'Recherche de fuite, brasure reprise.', checklist: [], equipment: [], parts: [{ name: 'Filtre déshydrateur', quantity: '1', reference: 'FD-164' }], fluids: [], signature: { name: 'C. Petit', signed: false }, remarks: '' } };
+      report: { day: new Date().toISOString().slice(0, 10), start: '09:00', end: '11:30', breakMinutes: 15, workPerformed: 'Recherche de fuite, brasure reprise.', checklist: [], equipment: [{ label: 'Groupe froid GF-1', outcome: 'degraded', finding: 'fault', measurements: [], nextAction: 'Remplacer le compresseur', estimate: { hours: '8', parts: [{ name: 'Compresseur scroll', quantity: '1', reference: 'ZR-61' }] } }], parts: [{ name: 'Filtre déshydrateur', quantity: '1', reference: 'FD-164' }], fluids: [], signature: { name: 'C. Petit', signed: false }, remarks: '' } };
     const send = () => fetch(`${base}entry`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry) });
     const sent = await send();
     assert.deepEqual([sent.status, await sent.json()], [200, { status: 'received' }]);
@@ -196,8 +196,11 @@ app.whenReady().then(async () => {
     const reviewed = await page(`return window.electronAPI.db.companyIntake.review('walk', { actionId: ${JSON.stringify(proposal.id)}, revision: ${Number(proposal.revision)}, confirmed: true })`);
     assert.equal(reviewed.actions[0].status, 'applied', reviewed.actions[0].error);
     assert.ok(db.prepare("SELECT count(*) n FROM gmao_documents WHERE company_id='walk' AND work_order_id=?").get(made.order.id).n > 0, 'the report and its photo are on the work order');
-    await page(`window.electronAPI.db.gmao.technicianLinks('walk')`);
-    pass('technician link: jobs read over HTTP, a report with a photo received once, filed only after the review');
+    // The finding now on file asks for a quote, with what the technician said it needs and no price.
+    const quote = (await page(`return window.electronAPI.db.gmao.brief('walk', { locale: 'fr' })`)).sections.decide.find((l) => l.code === 'quotes_to_prepare');
+    assert.deepEqual(quote.refs[0].findings[0].estimate, { hours: 8, parts: [{ name: 'Compresseur scroll', quantity: 1, reference: 'ZR-61' }] });
+    assert.equal(db.prepare("SELECT count(*) n FROM gmao_quotes WHERE company_id='walk'").get().n, 0);
+    pass('technician link: jobs read over HTTP, a report with a photo received once, filed only after the review; its finding asks for a quote with the hours and parts the technician gave');
 
     // ── 9. Revocation closes both doors at once, and the listener stops with the last link ────
     await page(`

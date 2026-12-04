@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
+import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
@@ -569,6 +570,7 @@ async function decide(l, decision) {
                   <li v-for="(f, i) in r.findings" :key="i">
                     <strong>{{ f.label }}</strong><span v-if="findingState(f)"> · {{ findingState(f) }}</span>
                     <small class="brief-evidence">{{ f.nextAction }}</small>
+                    <small v-if="f.estimate">{{ ui("À prévoir selon le technicien : {values}", { values: estimateText(f.estimate) }) }}</small>
                     <small v-if="f.measurements">{{ ui("Mesures : {values}", { values: f.measurements }) }}</small>
                     <small>{{ f.by ? ui("Constat du {date} par {name}, classé au dossier", { date: f.on || "", name: f.by }) : ui("Constat du {date}, classé au dossier", { date: f.on || "" }) }}</small>
                   </li>
@@ -576,7 +578,7 @@ async function decide(l, decision) {
                 <small>{{ ui("Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.") }}</small>
                 <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId)">{{ ui("Préparer le devis") }}</button>
+                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="dismissQuote(r)">{{ ui("Pas de devis pour ce constat") }}</button>
                 </div>
               </div>

@@ -26,7 +26,9 @@ const file = (job, equipment, day = "2026-11-18") => {
   return a;
 };
 const confirm = (a) => assert.equal(intake.review(id, { actionId: a.id, revision: a.revision, confirmed: true }).actions.find((x) => x.id === a.id).status, "applied");
-const fault = { label: "Groupe froid GF-1", outcome: "degraded", finding: "fault", measurements: [{ name: "BP", value: "2,1", unit: "bar" }], nextAction: "Remplacer le compresseur, prévoir 4 h à deux" };
+const fault = { label: "Groupe froid GF-1", outcome: "degraded", finding: "fault", measurements: [{ name: "BP", value: "2,1", unit: "bar" }], nextAction: "Remplacer le compresseur, prévoir 4 h à deux",
+  // What the follow-up needs, as the technician said it on the phone: a price typed there is not kept.
+  estimate: { hours: "8", parts: [{ name: "Compresseur scroll", quantity: "1", reference: "ZR-61", price: "1200", unitCostCents: 120000 }, { name: "Huile POE", quantity: "" }, { name: "" }] } };
 const lines = () => brief(id, { now }).sections.decide.filter((l) => l.code === "quotes_to_prepare");
 
 // A report that waits for the owner proposes nothing: only what is on file counts.
@@ -43,6 +45,9 @@ assert.equal(quotes.waiting(id).length, 1);
 assert.equal(item.workOrderId, order.id);
 assert.deepEqual(item.findings.map((f) => [f.label, f.outcome, f.finding, f.nextAction, f.on, f.by]), [["Groupe froid GF-1", "degraded", "fault", "Remplacer le compresseur, prévoir 4 h à deux", "2026-11-18", "A. Martin"]]);
 assert.match(item.findings[0].measurements, /BP 2,1 bar/);
+// The estimate comes with the finding, as the technician's statement: hours and quantities, a part
+// with no quantity left without one, and no price even if the phone sent one.
+assert.deepEqual(item.findings[0].estimate, { hours: 8, parts: [{ name: "Compresseur scroll", quantity: 1, reference: "ZR-61" }, { name: "Huile POE", quantity: null, reference: "" }] });
 assert.doesNotMatch(JSON.stringify(item), /cents|price|total|€/i);
 assert.equal(lines()[0].count, 1);
 assert.equal(lines()[0].refs[0].type, "quote_needed");

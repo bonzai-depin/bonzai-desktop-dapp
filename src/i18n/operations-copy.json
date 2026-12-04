@@ -3108,7 +3108,19 @@
     "{count} envoi(s) non reçu(s) : trop d’envois attendent votre relecture, le dernier le {date}. Le téléphone les garde.": "cmms_3d497d532",
     "{count} entry(ies) not received: too many are waiting for your review, the last on {date}. The phone keeps them.": "cmms_3d497d532",
     "{count} envoi(s) en attente de relecture": "cmms_b2a5660aa",
-    "{count} entry(ies) waiting for review": "cmms_b2a5660aa"
+    "{count} entry(ies) waiting for review": "cmms_b2a5660aa",
+    "Ce que le technicien dit de la suite": "cmms_21a4f0e1f",
+    "What the technician says should follow": "cmms_21a4f0e1f",
+    "Main-d’œuvre : {hours} h": "cmms_eb397f9e2",
+    "Labour: {hours} h": "cmms_eb397f9e2",
+    "{name} : quantité non indiquée": "cmms_13c8872c9",
+    "{name}: quantity not given": "cmms_13c8872c9",
+    "Heures reprises dans le devis ; les pièces restent à chiffrer. Aucun prix n’est proposé.": "cmms_ad98e304d",
+    "The hours are carried into the quote; the parts are still to be priced. No price is proposed.": "cmms_ad98e304d",
+    "Le technicien n’a indiqué ni heures ni quantités : elles restent à saisir. Aucun prix n’est proposé.": "cmms_52bbed3cd",
+    "The technician gave no hours or quantities: they are still to be entered. No price is proposed.": "cmms_52bbed3cd",
+    "À prévoir selon le technicien : {values}": "cmms_dbd9e29ea",
+    "Needed according to the technician: {values}": "cmms_dbd9e29ea"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5293,7 +5305,13 @@
     "cmms_c250cb9e8": "A client account code holds letters, digits, dots and dashes only.",
     "cmms_2ceea6686": "{count} entry(ies) not received for lack of disk space on this device, the last on {date}. The phone keeps them: free some space.",
     "cmms_3d497d532": "{count} entry(ies) not received: too many are waiting for your review, the last on {date}. The phone keeps them.",
-    "cmms_b2a5660aa": "{count} entry(ies) waiting for review"
+    "cmms_b2a5660aa": "{count} entry(ies) waiting for review",
+    "cmms_21a4f0e1f": "What the technician says should follow",
+    "cmms_eb397f9e2": "Labour: {hours} h",
+    "cmms_13c8872c9": "{name}: quantity not given",
+    "cmms_ad98e304d": "The hours are carried into the quote; the parts are still to be priced. No price is proposed.",
+    "cmms_52bbed3cd": "The technician gave no hours or quantities: they are still to be entered. No price is proposed.",
+    "cmms_dbd9e29ea": "Needed according to the technician: {values}"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7478,6 +7496,12 @@
     "cmms_c250cb9e8": "Un code de compte client ne contient que des lettres, chiffres, points et tirets.",
     "cmms_2ceea6686": "{count} envoi(s) non reçu(s) faute d’espace disque sur cet appareil, le dernier le {date}. Le téléphone les garde : libérez de l’espace.",
     "cmms_3d497d532": "{count} envoi(s) non reçu(s) : trop d’envois attendent votre relecture, le dernier le {date}. Le téléphone les garde.",
-    "cmms_b2a5660aa": "{count} envoi(s) en attente de relecture"
+    "cmms_b2a5660aa": "{count} envoi(s) en attente de relecture",
+    "cmms_21a4f0e1f": "Ce que le technicien dit de la suite",
+    "cmms_eb397f9e2": "Main-d’œuvre : {hours} h",
+    "cmms_13c8872c9": "{name} : quantité non indiquée",
+    "cmms_ad98e304d": "Heures reprises dans le devis ; les pièces restent à chiffrer. Aucun prix n’est proposé.",
+    "cmms_52bbed3cd": "Le technicien n’a indiqué ni heures ni quantités : elles restent à saisir. Aucun prix n’est proposé.",
+    "cmms_dbd9e29ea": "À prévoir selon le technicien : {values}"
   }
 }
