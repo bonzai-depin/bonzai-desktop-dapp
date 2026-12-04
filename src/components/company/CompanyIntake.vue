@@ -290,7 +290,7 @@ async function removeImport() {
           `Import deleted with ${d.workOrders} work order(s), ${d.tasks} task(s), ${d.equipment} equipment item(s), ${d.sites} site(s). Kept because still in use: ${k.workOrders + k.tasks + k.equipment + k.sites + k.clients}.`,
           `Import supprimé avec ${d.workOrders} intervention(s), ${d.tasks} tâche(s), ${d.equipment} équipement(s), ${d.sites} site(s). Conservés car encore utilisés : ${k.workOrders + k.tasks + k.equipment + k.sites + k.clients}.`,
         )
-      : t("Import deleted. The records it created are kept.", "Import supprimé. Les dossiers créés sont conservés.");
+      : operationText("Import supprimé. Les dossiers créés sont conservés, avec leur état.", i18n.state.locale);
     removal.value = null;
     source.value = null;
   });
@@ -698,7 +698,7 @@ onUnmounted(() => {
           </button>
           <template v-else>
             <h4>{{ t("Delete this import?", "Supprimer cet import ?") }}</h4>
-            <p>{{ t("The file leaves this list with its proposals and archived readings. This cannot be undone.", "Le fichier quitte cette liste avec ses propositions et ses lectures archivées. Cette action est définitive.") }}</p>
+            <p>{{ operationText("Ce qui part : le fichier, ses propositions en attente et ses lectures archivées. Ce qui reste, sauf si vous cochez la case : les interventions, sites, équipements et clients qu’il a créés, chaque intervention avec l’état et les références que le fichier lui donnait. Cette action est définitive.", i18n.state.locale) }}</p>
             <label class="intake-sheet intake-sheet--check"><input type="checkbox" v-model="removal.records" />
               <span>{{ t(
                 `Also delete what it created: ${removal.preview.workOrders} work order(s), ${removal.preview.tasks} task(s), ${removal.preview.equipment} equipment item(s), ${removal.preview.sites} site(s), ${removal.preview.clients} client(s).`,

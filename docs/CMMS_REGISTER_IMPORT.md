@@ -31,7 +31,7 @@ Avant l’import d’un classeur à plusieurs onglets, ou dont un onglet n’est
 
 ## Suppression d’un import
 
-`removalPreview` puis `removeSource` (confirmation obligatoire, action du propriétaire uniquement, jamais d’un agent). Sans option, l’import quitte la liste avec ses propositions et ses lectures archivées ; les dossiers créés restent. Avec l’option « supprimer aussi ce qu’il a créé », sont supprimés les interventions, tâches, équipements, sites et clients que cet import a fait naître (liste tenue par import dans `created`). Sont toujours conservés : ce qui existait avant, ce qu’un autre import a confirmé, une intervention portant un document d’une autre source, un site ou un équipement encore utilisé, et toute pièce financière. La suppression est tracée dans le journal d’audit.
+`removalPreview` puis `removeSource` (confirmation obligatoire, action du propriétaire uniquement, jamais d’un agent). Sans option, l’import quitte la liste avec ses propositions et ses lectures archivées ; les dossiers créés restent, et chaque intervention conservée garde les lignes de registre et les références que le fichier lui donnait (détachées de l’import, non supprimées) : son état reste le même pour le responsable et pour le client. Avec l’option « supprimer aussi ce qu’il a créé », sont supprimés les interventions, tâches, équipements, sites et clients que cet import a fait naître (liste tenue par import dans `created`). Sont toujours conservés : ce qui existait avant, ce qu’un autre import a confirmé, une intervention portant un document d’une autre source, un site ou un équipement encore utilisé, et toute pièce financière. La suppression est tracée dans le journal d’audit.
 
 ## Lignes d’un registre de suivi
 

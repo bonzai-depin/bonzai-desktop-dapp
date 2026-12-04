@@ -4,8 +4,9 @@
  * The brief's opening sentences are composed by the local model, which also serves the team's own
  * work. While a team runs, the request waits behind it, sometimes for many minutes. "Rédaction en
  * cours…" shown all that time is not true to the reader: nothing is being written for them. After
- * a bound the screen says what is the case (the fixed wording stands, the model is busy) and the
- * composed text still replaces it if it arrives.
+ * a bound the screen says what it knows (the written summary is not ready, the fixed wording
+ * stands) and names no cause: a busy model and one still loading look the same from here. The
+ * composed text still replaces the fixed wording if it arrives.
  */
 export const DRAFT_WAIT_SECONDS = 20;
 

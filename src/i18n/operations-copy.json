@@ -3299,8 +3299,12 @@
     "Row {row} of the file": "cmms_e014bc349",
     "Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas.": "cmms_f22d5f7a0",
     "Part of the sentence not used: {words}. The instruction below does not carry it.": "cmms_f22d5f7a0",
-    "Le modèle est occupé par le travail de l’équipe : le texte de base est affiché, et sera remplacé si la rédaction aboutit.": "cmms_ac08f42c4",
-    "The model is busy with the team's work: the basic text is shown, and will be replaced if the draft comes through.": "cmms_ac08f42c4"
+    "Le résumé rédigé n’est pas encore prêt : le texte de base est affiché, et sera remplacé si la rédaction aboutit.": "cmms_ac08f42c4",
+    "The written summary is not ready yet: the basic text is shown, and will be replaced if the draft comes through.": "cmms_ac08f42c4",
+    "Ce qui part : le fichier, ses propositions en attente et ses lectures archivées. Ce qui reste, sauf si vous cochez la case : les interventions, sites, équipements et clients qu’il a créés, chaque intervention avec l’état et les références que le fichier lui donnait. Cette action est définitive.": "cmms_c407b727d",
+    "What goes: the file, its pending proposals and its archived readings. What stays, unless you tick the box: the work orders, sites, equipment and clients it created, each work order with the state and references the file gave it. This cannot be undone.": "cmms_c407b727d",
+    "Import supprimé. Les dossiers créés sont conservés, avec leur état.": "cmms_c82a9a1c6",
+    "Import deleted. The records it created are kept, with their state.": "cmms_c82a9a1c6"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5582,7 +5586,9 @@
     "cmms_212155a26": "Sheet “{sheet}”, row {row}",
     "cmms_e014bc349": "Row {row} of the file",
     "cmms_f22d5f7a0": "Part of the sentence not used: {words}. The instruction below does not carry it.",
-    "cmms_ac08f42c4": "The model is busy with the team's work: the basic text is shown, and will be replaced if the draft comes through."
+    "cmms_ac08f42c4": "The written summary is not ready yet: the basic text is shown, and will be replaced if the draft comes through.",
+    "cmms_c407b727d": "What goes: the file, its pending proposals and its archived readings. What stays, unless you tick the box: the work orders, sites, equipment and clients it created, each work order with the state and references the file gave it. This cannot be undone.",
+    "cmms_c82a9a1c6": "Import deleted. The records it created are kept, with their state."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7864,6 +7870,8 @@
     "cmms_212155a26": "Feuille « {sheet} », ligne {row}",
     "cmms_e014bc349": "Ligne {row} du fichier",
     "cmms_f22d5f7a0": "Partie de la phrase non utilisée : {words}. La consigne ci-dessous ne la porte pas.",
-    "cmms_ac08f42c4": "Le modèle est occupé par le travail de l’équipe : le texte de base est affiché, et sera remplacé si la rédaction aboutit."
+    "cmms_ac08f42c4": "Le résumé rédigé n’est pas encore prêt : le texte de base est affiché, et sera remplacé si la rédaction aboutit.",
+    "cmms_c407b727d": "Ce qui part : le fichier, ses propositions en attente et ses lectures archivées. Ce qui reste, sauf si vous cochez la case : les interventions, sites, équipements et clients qu’il a créés, chaque intervention avec l’état et les références que le fichier lui donnait. Cette action est définitive.",
+    "cmms_c82a9a1c6": "Import supprimé. Les dossiers créés sont conservés, avec leur état."
   }
 }

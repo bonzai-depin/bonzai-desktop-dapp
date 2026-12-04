@@ -576,7 +576,8 @@ function removal(id, key) {
       name: s.name,
       proposals: list.length,
       applied: list.filter((a) => a.status === "applied").length,
-      documents: db().prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND source_id=?").get(id, key).n,
+      // The file's archived readings, which go with it whatever is kept.
+      documents: db().prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND source_id=? AND (kind='archive' OR work_order_id IS NULL)").get(id, key).n,
       workOrders: created.work_order.length,
       tasks: created.task.length,
       equipment: created.equipment.length,
@@ -628,10 +629,14 @@ export const removeSource = transaction((id, { id: key, records = false, confirm
       if (!n("SELECT count(*) n FROM gmao_sites WHERE company_id=? AND client_id=?", c) &&
         attempt(() => db().prepare("DELETE FROM gmao_clients WHERE company_id=? AND id=?").run(id, c))) deleted.clients++;
   }
-  // Archived documents exist only as evidence of this file; they cannot outlive it.
+  // A work order that stays keeps what the file said about it: its register line (which states its
+  // stage, to the owner and to its client), its references, its machines. They are detached from
+  // the file, not deleted with it: tidying the list of files must not send a job backwards.
+  const detached = db().prepare("UPDATE gmao_case_records SET source_id=NULL WHERE company_id=? AND source_id=? AND kind<>'archive' AND work_order_id IS NOT NULL").run(id, key).changes;
+  // Archived readings exist only as evidence of this file; they cannot outlive it.
   deleted.documents = db().prepare("DELETE FROM gmao_case_records WHERE company_id=? AND source_id=?").run(id, key).changes;
   db().prepare("DELETE FROM company_intake_sources WHERE company_id=? AND id=?").run(id, key);
-  audit.append(id, { kind: "intake", action: "intake.remove", status: "deleted", note: s.name, sourceId: key, records: !!records, deleted });
+  audit.append(id, { kind: "intake", action: "intake.remove", status: "deleted", note: s.name, sourceId: key, records: !!records, deleted, detached });
   return { ok: true, name: s.name, records: !!records, deleted, keptRecords: records ? {
     workOrders: preview.workOrders - deleted.workOrders, tasks: preview.tasks - deleted.tasks, equipment: preview.equipment - deleted.equipment,
     sites: preview.sites - deleted.sites, clients: preview.clients - deleted.clients, financial: preview.financial } : null };

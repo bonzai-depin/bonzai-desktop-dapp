@@ -7,6 +7,8 @@ import { readWorkbookNow } from "../../../src/main/gmao/readWorkbook.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import { trackingWorkbook } from "./maintenance-workbooks.mjs";
+import { interventionProgress } from "../../../src/services/company/gmaoProcess.js";
+import { clientView } from "../../../src/main/db/repos/gmaoClientPortal.js";
 
 const { db } = get();
 const team = (id) => {
@@ -61,8 +63,22 @@ assert.throws(() => intake.removeSource(b, { id: first.id, confirmed: true }), /
 const preview = intake.removalPreview(a, { id: first.id });
 assert.equal(preview.workOrders, count(a, "gmao_work_orders"));
 assert.ok(preview.sites > 0);
-// Without its records: the file leaves the list, the work stays.
+// Without its records: the file leaves the list, the work stays, and stays as it was. A register
+// line states its dossier's stage ("accord client attendu"): if it went with the file, the owner's
+// list and the client's page would show the job going backwards because a file list was tidied.
+const states = () => {
+  const snap = gmao.snapshot(b, Date.now());
+  const owner = Object.fromEntries(snap.workOrders.map((w) => { const p = interventionProgress(w, snap); return [w.clientOiNumber || w.workOrderNumber, p.declared?.code || p.code]; }));
+  const client = Object.fromEntries(db.prepare("SELECT id FROM gmao_clients WHERE company_id=?").all(b).flatMap((c) => clientView(b, c.id).workOrders.map((o) => [o.clientReference || o.reference, o.state])));
+  return { owner, client };
+};
+const stagesBefore = states(), linesBefore = db.prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND kind IN ('register','reference')").get(b).n;
+assert.ok(Object.keys(stagesBefore.client).length > 0 && linesBefore > 0);
+assert.ok(new Set(Object.values(stagesBefore.owner)).size > 1, "the register gives these dossiers different stages: " + JSON.stringify(stagesBefore.owner));
 const kept = intake.removeSource(b, { id: partial.id, confirmed: true });
+assert.deepEqual(states(), stagesBefore, "every kept work order shows the same state to the owner and to its client");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND kind IN ('register','reference')").get(b).n, linesBefore);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_case_records WHERE company_id=? AND source_id IS NOT NULL").get(b).n, 0, "nothing still points at the deleted file");
 assert.equal(kept.keptRecords, null);
 assert.equal(count(b, "company_intake_sources"), 0);
 assert.ok(count(b, "gmao_work_orders") > 0);
