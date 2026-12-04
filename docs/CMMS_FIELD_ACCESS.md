@@ -49,8 +49,14 @@ interchangeables.
 Un lien appartient au premier téléphone qui s’en sert.
 
 - Le secret du téléphone est tiré par l’appareil au premier échange (liste des interventions ou
-  envoi) et remis dans un cookie `HttpOnly`, `SameSite=Strict`, limité au chemin du lien, `Secure`
+  envoi) et remis dans un cookie `HttpOnly`, `SameSite=Lax`, limité au chemin du lien, `Secure`
   derrière un tunnel HTTPS. Seul son SHA-256 est conservé (`device_hash`, migration 0040).
+- Le lien n’est pris que lorsque le téléphone **renvoie** ce secret (la page le fait aussitôt). Une
+  réponse perdue en route ne prend donc rien : le téléphone redemande, autant de fois qu’il faut.
+  Un rechargement immédiat n’est pas compté comme un autre appareil.
+- `Lax` et non `Strict` : le technicien ouvre le lien depuis un courriel ou une messagerie, et
+  cette navigation venue d’un autre site doit porter le cookie, sinon son propre téléphone serait
+  refusé. Les envois (`POST`) ne partent jamais avec lui depuis un autre site.
 - Afficher la page ne prend pas le lien : l’aperçu d’une messagerie ne doit pas le prendre.
 - Une fois le lien pris, tout autre appareil reçoit la réponse d’un lien inconnu, octet pour octet.
   Les tentatives sont comptées sur le lien, signalées en tête du panneau pendant un jour et notées

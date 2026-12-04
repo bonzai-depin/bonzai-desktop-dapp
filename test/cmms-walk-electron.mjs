@@ -201,6 +201,9 @@ app.whenReady().then(async () => {
     // The first phone to use the link takes it; this script keeps its cookie as that phone would.
     const first = await fetch(`${base}jobs`), phone = { cookie: first.headers.get('set-cookie').split(';')[0] };
     const jobs = await first.json();
+    // The link is this phone's once it sends its secret back, as the page does at once.
+    assert.equal(first.headers.get('x-link-phone'), 'new');
+    assert.equal((await fetch(`${base}jobs`, { method: 'HEAD', headers: phone })).status, 200);
     // The same address on a second device opens nothing, exactly as an unknown link.
     const stranger = await fetch(`${base}jobs`), nowhere = await fetch(`http://127.0.0.1:${port}/t/${'X'.repeat(43)}/jobs`);
     assert.deepEqual([stranger.status, await stranger.text()], [nowhere.status, await nowhere.text()]);
@@ -220,6 +223,7 @@ app.whenReady().then(async () => {
     const second = await fetch(`${base}jobs`);
     assert.equal(second.status, 200);
     phone.cookie = second.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(`${base}jobs`, { method: 'HEAD', headers: phone })).status, 200, 'the new phone sends its secret back and has the link');
     assert.equal((await fetch(`${base}jobs`, { headers: { cookie: first.headers.get('set-cookie').split(';')[0] } })).status, 404, 'the lost phone no longer opens it');
     assert.deepEqual(jobs.jobs.map((j) => j.title), ['Fuite groupe froid']);
     const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]).toString('base64');

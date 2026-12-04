@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chromium } from "playwright";
-import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../src/shared/technicianPage.js";
+import { technicianPageHtml, technicianCopy, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP, TECHNICIAN_COOKIE_POLICY } from "../src/shared/technicianPage.js";
 
 /**
  * The phone side of a field link, in a real browser, against a stand-in for the owner's device that
@@ -142,5 +142,38 @@ test("a report typed with no signal survives a reload and reaches the device onc
   } finally {
     await browser.close();
     await dev.close();
+  }
+});
+
+test("a link tapped in a webmail opens on the phone that holds it", { timeout: 60000 }, async () => {
+  // The device answers a phone that presents its secret and nobody else. The technician comes back
+  // to the link from their mail: another site. The secret must travel with that navigation.
+  const seen = [];
+  const deviceServer = http.createServer((req, res) => {
+    if (req.url === "/t/link/jobs") { res.writeHead(200, { "Set-Cookie": `bzd=${"s".repeat(43)}; Path=/t/link/; Max-Age=3600; ${TECHNICIAN_COOKIE_POLICY}`, "Content-Type": "application/json" }); return res.end("{}"); }
+    if (req.url === "/t/link/control") { res.writeHead(200, { "Set-Cookie": `strict=1; Path=/t/link/; Max-Age=3600; HttpOnly; SameSite=Strict`, "Content-Type": "application/json" }); return res.end("{}"); }
+    if (req.url === "/t/link/") { seen.push(String(req.headers.cookie || "")); res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<!doctype html><title>page</title><p id=ok>ok</p>"); }
+    res.writeHead(404); res.end();
+  });
+  const mail = http.createServer((req, res) => { res.writeHead(200, { "Content-Type": "text/html" }); res.end(`<!doctype html><a id=tap href="${target}">Vos interventions</a>`); });
+  await new Promise((r) => deviceServer.listen(0, "127.0.0.1", r));
+  await new Promise((r) => mail.listen(0, "127.0.0.1", r));
+  // "localhost" and "127.0.0.1" are two different sites to a browser.
+  const target = `http://localhost:${deviceServer.address().port}/t/link/`;
+  const browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(target);
+    await page.evaluate(() => Promise.all([fetch("jobs"), fetch("control")]));
+    await page.goto(`http://127.0.0.1:${mail.address().port}/`);
+    await page.click("#tap");
+    await page.waitForSelector("#ok");
+    const tapped = seen.at(-1);
+    assert.ok(tapped.includes("bzd="), `the phone's secret travels with the tap from another site (got "${tapped}")`);
+    assert.ok(!tapped.includes("strict="), "a Strict cookie is left behind on that same tap, which is why the secret is not one");
+  } finally {
+    await browser.close();
+    deviceServer.closeAllConnections?.(); mail.closeAllConnections?.();
+    await Promise.all([new Promise((r) => deviceServer.close(r)), new Promise((r) => mail.close(r))]);
   }
 });

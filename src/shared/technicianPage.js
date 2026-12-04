@@ -18,6 +18,12 @@ import { CLIENT_LOCALES, CLIENT_LOCALE_NAMES, clientLocale } from "./clientPorta
  * The content policy of this page and of nothing else: its own script and worker, pictures the
  * phone just took, and requests to its own link only. No other origin, no inline code, no form post.
  */
+/**
+ * How the phone's secret is kept: unreadable by the page's script, and Lax rather than Strict
+ * because a technician opens the link by tapping it in a mail or a message. That navigation comes
+ * from another site; a Strict cookie stays behind and their own phone would be answered as a stranger.
+ */
+export const TECHNICIAN_COOKIE_POLICY = "HttpOnly; SameSite=Lax";
 export const TECHNICIAN_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const ORDER = ["en", "fr", "zh", "ko", "ja", "es", "ru"];
 // key: [en, fr, zh, ko, ja, es, ru]
@@ -252,6 +258,8 @@ export const TECHNICIAN_APP_JS = String.raw`(function () {
   }
   function load() {
     return fetch("jobs", { cache: "no-store" }).then(function (r) {
+      // A phone given its secret just now sends it straight back: that is what makes the link this phone's.
+      if (r.headers.get("X-Link-Phone") === "new") fetch("jobs", { method: "HEAD", cache: "no-store" }).catch(function () {});
       if (r.status === 404) { state.ended = true; lsSet(":jobs", null); state.jobs = null; return; }
       if (!r.ok) throw new Error("later");
       return r.json().then(function (j) { state.jobs = j; state.cached = false; lsSet(":jobs", j); });

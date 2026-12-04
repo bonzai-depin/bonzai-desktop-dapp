@@ -96,18 +96,20 @@ export function sameDevice(link, presented) {
   if (!row?.device_hash || !DEVICE.test(String(presented || ""))) return false;
   return timingSafeEqual(Buffer.from(hash(presented), "hex"), Buffer.from(row.device_hash, "hex"));
 }
+/** A secret for a phone that has none yet. Nothing is kept until the phone sends it back. */
+export const newDeviceSecret = () => randomBytes(32).toString("base64url");
 /**
- * Gives a link with no phone to the phone asking now. A phone that already holds a secret for this
- * link (it was bound before a release) keeps it, so what it queued still sends. Returns the secret
- * to hand to the phone when a new one was made, "" when the phone's own was kept, null if another
- * request took the link first.
+ * Gives a link with no phone to the phone that presents its secret. Only a secret the phone sent
+ * back binds: one handed out in an answer that never arrived binds nothing, so the phone can ask
+ * again. A phone bound before a release presents the secret it kept, and what it queued still
+ * sends. Returns false if another phone took the link first.
  */
 export function bindDevice(link, presented, now = Date.now()) {
-  const kept = DEVICE.test(String(presented || "")) ? presented : "", secret = kept || randomBytes(32).toString("base64url");
-  const done = db().prepare("UPDATE gmao_technician_links SET device_hash=?, bound_at=? WHERE id=? AND device_hash IS NULL").run(hash(secret), now, link.id);
-  if (!done.changes) return sameDevice(link, secret) ? "" : null;
+  if (!DEVICE.test(String(presented || ""))) return false;
+  const done = db().prepare("UPDATE gmao_technician_links SET device_hash=?, bound_at=? WHERE id=? AND device_hash IS NULL").run(hash(presented), now, link.id);
+  if (!done.changes) return sameDevice(link, presented);
   trail(link.companyId, "gmao.technicianLink.bind", `Lien terrain de ${link.technician} lié au téléphone qui vient de l’utiliser.`);
-  return kept ? "" : secret;
+  return true;
 }
 /** Another device tried a link that has its phone: counted for the owner, noted once a day. */
 export function noteOtherDevice(link, now = Date.now()) {

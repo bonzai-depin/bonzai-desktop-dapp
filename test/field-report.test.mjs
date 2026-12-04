@@ -97,5 +97,5 @@ test("the phone page speaks seven languages, carries no record and runs a fixed 
   new Function(TECHNICIAN_APP_JS);
   new Function(TECHNICIAN_WORKER_JS);
   assert.doesNotMatch(TECHNICIAN_APP_JS, /https?:\/\/|eval\(|innerHTML|document\.write/);
-  assert.deepEqual([...TECHNICIAN_APP_JS.matchAll(/fetch\("([^"]+)"/g)].map((m) => m[1]).sort(), ["entry", "jobs", "manuals"]);
+  assert.deepEqual([...TECHNICIAN_APP_JS.matchAll(/fetch\("([^"]+)"/g)].map((m) => m[1]).sort(), ["entry", "jobs", "jobs", "manuals"]); // the second "jobs" sends the phone's new secret straight back
 });

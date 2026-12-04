@@ -1,7 +1,7 @@
 import * as technicians from "../db/repos/gmaoTechnicianLinks.js";
 import * as blobs from "../db/blobs.js";
 import * as manuals from "../db/repos/gmaoManuals.js";
-import { technicianPageHtml, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../../shared/technicianPage.js";
+import { technicianPageHtml, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP, TECHNICIAN_COOKIE_POLICY } from "../../shared/technicianPage.js";
 import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
 /**
@@ -11,9 +11,11 @@ import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js
  * client's page stays script-free. The script may only talk back to this page.
  *
  * A link belongs to the first phone that uses it. The phone's secret travels in a cookie the script
- * cannot read, scoped to this link's own path; only its hash is kept here. The page itself does not
- * take the link (a messaging app previewing the address must not), its first exchange does. Once a
- * link has its phone, any other device is answered exactly as an unknown link.
+ * cannot read, scoped to this link's own path; only its hash is kept here. Showing the page hands
+ * out nothing (a messaging app previewing the address must not take the link); the first exchange
+ * hands the phone a secret, and the link is the phone's once it sends that secret back. Until
+ * then nothing is bound, so an answer lost on a weak signal locks nobody out. Once a link has its
+ * phone, any other device is answered exactly as an unknown link.
  */
 const DEVICE_COOKIE = "bzd";
 const presentedDevice = (req) => new RegExp(`(?:^|;\\s*)${DEVICE_COOKIE}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(String(req.headers?.cookie || ""))?.[1] || "";
@@ -38,19 +40,24 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
     // Unknown, expired and revoked links answer alike, and only they are counted and slowed.
     if (!link) return missed(res, now);
     const presented = presentedDevice(req);
-    if (link.bound && !technicians.sameDevice(link, presented)) { technicians.noteOtherDevice(link, now); onAccess(link); return missed(res, now); }
+    const other = () => { technicians.noteOtherDevice(link, now); onAccess(link); return missed(res, now); };
+    if (link.bound) { if (!technicians.sameDevice(link, presented)) return other(); }
+    // A link with no phone becomes the phone's when it sends back the secret it was given: an
+    // answer lost on the way binds nothing, and the same phone simply asks again.
+    else if (presented) { if (!technicians.bindDevice(link, presented, now)) return other(); link.bound = true; onAccess(link); }
     let H = CSP;
     const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
-    // The first exchange of a link with no phone gives it this one. Returns false if another phone got there first.
+    // Lax, not Strict: the technician taps the link in a mail or a message, and that first
+    // navigation from another site must carry the cookie or their own phone would look like a stranger.
+    // Requests that change anything are never sent cross-site with it.
+    const cookie = (secret) => {
+      const https = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
+      return `${DEVICE_COOKIE}=${secret}; Path=/t/${match[1]}/; Max-Age=${366 * 86400}; ${TECHNICIAN_COOKIE_POLICY}${https ? "; Secure" : ""}`;
+    };
+    // An exchange hands a phone without a secret a new one, and tells the page to send it straight
+    // back. A phone that has the link gets its own again, which renews it.
     const take = () => {
-      if (link.bound) return true;
-      const secret = technicians.bindDevice(link, presented, now);
-      if (secret === null) return false;
-      if (secret) {
-        const https = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
-        H = { ...CSP, "Set-Cookie": `${DEVICE_COOKIE}=${secret}; Path=/t/${match[1]}/; Max-Age=${366 * 86400}; HttpOnly; SameSite=Strict${https ? "; Secure" : ""}` };
-      }
-      onAccess(link);
+      H = link.bound ? { ...CSP, "Set-Cookie": cookie(presented) } : { ...CSP, "Set-Cookie": cookie(technicians.newDeviceSecret()), "X-Link-Phone": "new" };
       return true;
     };
     if (req.method === "POST" && match[2] === "manuals") {
