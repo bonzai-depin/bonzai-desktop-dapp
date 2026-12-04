@@ -593,6 +593,7 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
           description: d.description,
           clientOiNumber: d.reference,
           receivedAt: date(d.receivedAt) || requested,
+          requestDateUnknown: !!d.register,
           // An imported backlog keeps its age but starts no contractual clock retroactively.
           backlog: !!requested,
           locationDetail: d.locationDetail,

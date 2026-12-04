@@ -1,3 +1,4 @@
+import { providerName } from "../../../shared/providerName.js";
 import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
@@ -52,7 +53,7 @@ function factsFor(companyId, order, extra = {}) {
   const names = (sql) => db().prepare(sql).all(companyId).map((r) => r.name).filter(Boolean);
   return groundingFacts({
     dates: [order.received_at || order.reported_at, order.scheduled_at, order.preventive_due_at, ...(extra.dates || [])],
-    texts: [order.work_order_number, order.client_oi_number, order.title, order.location_detail, order.requester_name, order.assignee_human, site?.name, client?.name, company?.name, asset?.asset_code, asset?.equipment_type, asset?.brand, asset?.model_reference, ...(extra.texts || [])],
+    texts: [order.work_order_number, order.client_oi_number, order.title, order.location_detail, order.requester_name, order.assignee_human, site?.name, client?.name, company?.name, providerName(company?.name), asset?.asset_code, asset?.equipment_type, asset?.brand, asset?.model_reference, ...(extra.texts || [])],
     amounts: extra.amounts || [],
     // Every other client, site, machine and person the team knows: naming one of them here is a fabrication.
     vocabulary: [
@@ -66,7 +67,7 @@ const pad = (n) => String(n).padStart(2, "0");
 /** The acknowledgement as fixed wording over the record: what is offered when no model drafted one. */
 function acknowledgement(companyId, order, locale) {
   const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
-  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const company = providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
   const d = new Date(order.received_at || order.reported_at), reference = order.client_oi_number || order.work_order_number;
   const date = fr ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   return fr
@@ -81,7 +82,7 @@ export const goesWithoutAsking = (action, standing) => !!standing && action.grou
 /** The announcement of a planned visit: the reference, the site, the day and the hour, as recorded. */
 function announcement(companyId, order, locale) {
   const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
-  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const company = providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
   const d = new Date(order.scheduled_at), reference = order.client_oi_number || order.work_order_number;
   const date = fr ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const time = fr ? `${pad(d.getHours())}h${pad(d.getMinutes())}` : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -92,7 +93,7 @@ function announcement(companyId, order, locale) {
 /** What a finding left to do, offered to the client in the words of the record. */
 function followupOffer(companyId, order, finding, locale) {
   const fr = locale !== "en", site = db().prepare("SELECT name FROM gmao_sites WHERE id=?").get(order.site_id)?.name || "";
-  const company = db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  const company = providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
   const reference = order.client_oi_number || order.work_order_number, label = finding.label || order.title;
   const state = fr ? (finding.outcome === "out_of_service" ? "hors service" : "en fonctionnement dégradé") : finding.outcome === "out_of_service" ? "out of service" : "in a degraded state";
   return fr

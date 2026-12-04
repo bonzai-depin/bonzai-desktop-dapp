@@ -144,8 +144,8 @@ const COPY = Object.freeze({
   approveSent: ["Your agreement was passed on.", "Votre accord a bien été transmis.", "您的同意已转交。", "동의가 전달되었습니다.", "同意を送信しました。", "Su conformidad ha sido transmitida.", "Ваше согласие передано."],
   planning: ["Preventive planning", "Planning préventif", "预防计划", "예방 점검 계획", "予防点検計画", "Planificación preventiva", "График профилактики"],
   orders: ["Work orders", "Interventions", "工单", "작업", "作業", "Intervenciones", "Заявки"],
-  none: ["No work is open on your sites.", "Aucune intervention en cours sur vos sites.", "您的场所目前没有进行中的工单。", "현재 귀사 현장에 진행 중인 작업이 없습니다.", "現在、お客様の拠点で進行中の作業はありません。", "No hay intervenciones en curso en sus sitios.", "На ваших объектах нет открытых заявок."],
-  open: ["{n} open work order(s): {c} corrective, {p} preventive", "{n} intervention(s) en cours : {c} corrective(s), {p} préventive(s)", "进行中的工单 {n} 项：纠正 {c} 项，预防 {p} 项", "진행 중인 작업 {n}건: 수리 {c}건, 예방 {p}건", "進行中の作業 {n} 件：修理 {c} 件、予防 {p} 件", "{n} intervención(es) en curso: {c} correctiva(s), {p} preventiva(s)", "Открытых заявок: {n} (ремонт: {c}, профилактика: {p})"],
+  none: ["No work is open on your sites.", "Aucune intervention ouverte sur vos sites.", "您的场所目前没有未结工单。", "현재 귀사 현장에 미완료 작업이 없습니다.", "現在、お客様の拠点に未完了の作業はありません。", "No hay intervenciones abiertas en sus sitios.", "На ваших объектах нет открытых заявок."],
+  open: ["{n} open work order(s): {c} corrective, {p} preventive", "{n} intervention(s) ouverte(s) : {c} corrective(s), {p} préventive(s)", "未结工单 {n} 项：纠正 {c} 项，预防 {p} 项", "미완료 작업 {n}건: 수리 {c}건, 예방 {p}건", "未完了の作業 {n} 件：修理 {c} 件、予防 {p} 件", "{n} intervención(es) abierta(s): {c} correctiva(s), {p} preventiva(s)", "Открытых заявок: {n} (ремонт: {c}, профилактика: {p})"],
   waiting: ["{n} waiting on you", "{n} en attente de votre part", "{n} 项等待您处理", "고객 확인 대기 {n}건", "お客様の確認待ち {n} 件", "{n} a la espera de su respuesta", "ждут вашего ответа: {n}"],
   overdue: ["{n} behind schedule", "{n} en retard", "{n} 项已逾期", "지연 {n}건", "遅延 {n} 件", "{n} con retraso", "с опозданием: {n}"],
   planned: ["{n} planned in the next 30 days", "{n} prévue(s) dans les 30 jours", "{n} 项计划在 30 天内进行", "30일 내 예정 {n}건", "30 日以内に予定 {n} 件", "{n} prevista(s) en los próximos 30 días", "запланировано на 30 дней: {n}"],
@@ -187,13 +187,13 @@ const COPY = Object.freeze({
   nextNone: ["No visit is planned.", "Aucun passage n’est planifié.", "暂无计划中的巡检。", "예정된 방문이 없습니다.", "予定された訪問はありません。", "No hay ninguna visita prevista.", "Визитов не запланировано."],
   reports: ["Reports", "Rapports", "报告", "보고서", "レポート", "Informes", "Отчёты"],
   reportTitle: ["Maintenance report", "Rapport de maintenance", "维护报告", "유지보수 보고서", "メンテナンスレポート", "Informe de mantenimiento", "Отчёт об обслуживании"],
-  reportLead: ["{r} requested, {f} finished over the period; {o} open at the end.", "{r} demandée(s), {f} terminée(s) sur la période ; {o} en cours à la fin.", "本期新增请求 {r} 项，完成 {f} 项；期末进行中 {o} 项。", "기간 중 요청 {r}건, 완료 {f}건; 기간 말 진행 중 {o}건.", "期間中の依頼 {r} 件、完了 {f} 件。期末時点で進行中 {o} 件。", "{r} solicitada(s), {f} terminada(s) en el periodo; {o} en curso al final.", "За период: заявлено {r}, завершено {f}; в работе на конец периода: {o}."],
+  reportLead: ["{r} requested, {f} finished over the period; {o} open at the end.", "{r} demandée(s), {f} terminée(s) sur la période ; {o} ouverte(s) à la fin.", "本期新增请求 {r} 项，完成 {f} 项；期末未结 {o} 项。", "기간 중 요청 {r}건, 완료 {f}건; 기간 말 미완료 {o}건.", "期間中の依頼 {r} 件、完了 {f} 件。期末時点で未完了 {o} 件。", "{r} solicitada(s), {f} terminada(s) en el periodo; {o} abierta(s) al final.", "За период: заявлено {r}, завершено {f}; открыто на конец периода: {o}."],
   repRequested: ["Requested during the period", "Demandé sur la période", "本期新增请求", "기간 중 요청", "期間中の依頼", "Solicitado en el periodo", "Заявлено за период"],
   repFinished: ["Finished during the period", "Terminé sur la période", "本期完成", "기간 중 완료", "期間中に完了", "Terminado en el periodo", "Завершено за период"],
-  repOpen: ["Open at the end of the period", "En cours à la fin de la période", "期末进行中", "기간 말 진행 중", "期末時点で進行中", "En curso al final del periodo", "В работе на конец периода"],
+  repOpen: ["Open at the end of the period", "Ouvertes à la fin de la période", "期末未结", "기간 말 미완료", "期末時点で未完了", "Abiertas al final del periodo", "Открыты на конец периода"],
   repNext: ["Planned next", "Prévu ensuite", "后续计划", "다음 예정", "今後の予定", "Previsto a continuación", "Запланировано далее"],
   zero: ["None.", "Aucune.", "无。", "없습니다.", "ありません。", "Ninguna.", "Нет."],
-  unknown: ["This page answers about the next visit, late work, work waiting on you, open work, finished work, or one reference.", "Cette page répond sur le prochain passage, les retards, ce qui attend votre accord, les interventions en cours, celles terminées, ou une référence.", "本页面可回答：下次巡检、逾期工单、等待您处理的工单、进行中的工单、已完成的工单，或某个编号。", "이 페이지는 다음 방문, 지연 작업, 고객 확인 대기, 진행 중인 작업, 완료된 작업 또는 특정 번호에 대해 답합니다.", "このページは、次回訪問、遅延、お客様の確認待ち、進行中の作業、完了した作業、または特定の番号についてお答えします。", "Esta página responde sobre la próxima visita, los retrasos, lo que espera su respuesta, las intervenciones en curso, las terminadas o una referencia.", "Эта страница отвечает о следующем визите, опозданиях, ожидании вашего ответа, открытых и завершённых заявках или об одном номере."],
+  unknown: ["This page answers about the next visit, late work, work waiting on you, open work, finished work, or one reference.", "Cette page répond sur le prochain passage, les retards, ce qui attend votre accord, les interventions ouvertes, celles terminées, ou une référence.", "本页面可回答：下次巡检、逾期工单、等待您处理的工单、未结工单、已完成的工单，或某个编号。", "이 페이지는 다음 방문, 지연 작업, 고객 확인 대기, 미완료 작업, 완료된 작업 또는 특정 번호에 대해 답합니다.", "このページは、次回訪問、遅延、お客様の確認待ち、未完了の作業、完了した作業、または特定の番号についてお答えします。", "Esta página responde sobre la próxima visita, los retrasos, lo que espera su respuesta, las intervenciones abiertas, las terminadas o una referencia.", "Эта страница отвечает о следующем визите, опозданиях, ожидании вашего ответа, открытых и завершённых заявках или об одном номере."],
 });
 /** The steps of a work order's history a client may read: a day and one of these words, nothing else. */
 export const CLIENT_STEPS = Object.freeze({
@@ -251,7 +251,7 @@ const TOPICS = Object.freeze({
   overdue: ["late", "overdue", "behind", "delay", "retard", "atras", "retras", "опозд", "просроч", "逾期", "延误", "延迟", "지연", "遅"],
   next: ["next", "when", "upcoming", "prochain", "quand", "proxim", "cuando", "когда", "следующ", "下次", "下一", "何时", "다음", "언제", "次回", "次の", "いつ"],
   done: ["finished", "done", "completed", "termin", "fini", "acab", "заверш", "законч", "完成", "완료", "完了"],
-  open: ["how many", "open", "ongoing", "in progress", "combien", "en cours", "cuant", "abiert", "en curso", "сколько", "открыт", "в работе", "多少", "几", "进行中", "몇", "진행", "いくつ", "何件", "進行中"],
+  open: ["how many", "open", "ongoing", "in progress", "combien", "en cours", "cuant", "abiert", "en curso", "сколько", "открыт", "в работе", "多少", "几", "进行中", "未结", "몇", "진행", "미완료", "いくつ", "何件", "進行中", "未完了", "ouvert"],
 });
 /**
  * Answers a client's question about their own work. No model reads the question: it is matched

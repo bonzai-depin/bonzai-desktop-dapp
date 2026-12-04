@@ -1,3 +1,4 @@
+import { providerName } from "../../../shared/providerName.js";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
@@ -155,7 +156,7 @@ export function jobs(link, now = Date.now()) {
   const sent = new Map(db().prepare("SELECT work_order_id, count(*) n FROM gmao_field_entries WHERE link_id=? GROUP BY work_order_id").all(link.id).map((r) => [r.work_order_id, r.n]));
   return {
     technician: link.technician,
-    provider: db().prepare("SELECT name FROM companies WHERE id=?").get(link.companyId)?.name || "",
+    provider: providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(link.companyId)?.name),
     generatedAt: now,
     jobs: assigned(link).slice(0, 100).map((o) => {
       const a = assets.get(o.asset_id);

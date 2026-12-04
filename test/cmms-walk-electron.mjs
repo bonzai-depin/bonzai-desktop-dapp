@@ -48,8 +48,10 @@ app.whenReady().then(async () => {
     companies.save(charter('old', 'Ancien atelier'));
     gmao.bootstrap('old');
     const oldClient = ops.saveClient('old', { name: 'ANCIEN CLIENT' }), oldSite = gmao.saveSite('old', { name: 'SITE ANCIEN', trigram: 'ANC', clientId: oldClient.id });
-    const oldOrder = gmao.createWorkOrder('old', { siteId: oldSite.id, title: 'Intervention ancienne' });
     const oldToken = 'U'.repeat(43), now = Date.now();
+    // Written as that version wrote it: today's code files a work order with columns it did not have.
+    const oldOrder = { id: 'old-order' };
+    db.prepare("INSERT INTO gmao_work_orders (id, company_id, site_id, work_order_number, type, status, priority, title, source, reported_at, received_at, quote_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(oldOrder.id, 'old', oldSite.id, 'OT-2026-00001', 'corrective', 'reported', 'P2', 'Intervention ancienne', 'manual', now, now, 'not_required', now, now);
     db.prepare('INSERT INTO gmao_client_links (id, company_id, client_id, token_hash, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?)').run('old-link', 'old', oldClient.id, createHash('sha256').update(oldToken).digest('hex'), 'Owner', now, now + 30 * 86400000);
     const before = db.prepare('SELECT * FROM gmao_work_orders WHERE id=?').get(oldOrder.id);
     const ran = runMigrations();

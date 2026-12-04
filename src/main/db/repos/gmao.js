@@ -809,6 +809,8 @@ export function createWorkOrder(companyId, input = {}) {
     cost: json(input.cost),
     clientOiNumber: input.clientOiNumber ?? null,
     receivedAt: input.receivedAt ?? now,
+    // A dossier filed from a register that gives no request date: the day it was filed is not one.
+    requestDateUnknown: input.requestDateUnknown === true && !input.receivedAt ? 1 : 0,
     receiptConfirmedAt: input.receiptConfirmedAt ?? null,
     scheduledAt: input.scheduledAt ?? null,
     repairMode: input.repairMode || "none",
@@ -836,7 +838,7 @@ export function createWorkOrder(companyId, input = {}) {
     service_acceptance, campaign_color, result, cost, client_oi_number, received_at,
     receipt_confirmed_at, scheduled_at, repair_mode, closure_status, source_document_id,
     requester_name, requester_contact, integrated_at, blockage_level, location_detail,
-    predicted_category, ai_confidence, max_unavailability_at, created_at, updated_at
+    predicted_category, ai_confidence, max_unavailability_at, request_date_unknown, created_at, updated_at
   ) VALUES (
     @id, @companyId, @contractId, @siteId, @assetId, @maintenancePlanId, @issueId,
     @workOrderNumber, @type, @status, @priority, @title, @description, @source, @reportedAt,
@@ -846,7 +848,7 @@ export function createWorkOrder(companyId, input = {}) {
     @serviceAcceptance, @campaignColor, @result, @cost, @clientOiNumber, @receivedAt,
     @receiptConfirmedAt, @scheduledAt, @repairMode, @closureStatus, @sourceDocumentId,
     @requesterName, @requesterContact, @integratedAt, @blockageLevel, @locationDetail,
-    @predictedCategory, @aiConfidence, @maxUnavailabilityAt, @createdAt, @updatedAt
+    @predictedCategory, @aiConfidence, @maxUnavailabilityAt, @requestDateUnknown, @createdAt, @updatedAt
   )`,
   ).run(row);
   db.prepare(

@@ -17,7 +17,7 @@ import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
 const id = "tech", now = Date.parse("2026-11-18T09:00:00Z");
-companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } } });
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid · Computerized Maintenance Management System", status: "active", roles: { CEO: { companion: "a" } } });
 companies.save({ ...makeCharter({ name: "Autre", mission: "Other" }), id: "other", name: "Autre", status: "active", roles: { CEO: { companion: "a" } } });
 const acme = ops.saveClient(id, { name: "ACME", email: "contact@acme.example" });
 const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id, address: "1 rue des Essais", commune: "Lyon" });
@@ -75,6 +75,9 @@ assert.equal((await call(`/t/${client.token}/`)).status, 404);
 // Scope: the open work orders assigned to this technician, and nothing about money or anyone else's work.
 const jobs = JSON.parse((await call(`${base}jobs`)).body);
 assert.equal(jobs.technician, "a. martin");
+// A technician works for the company, whose name heads the page: not the application's name for
+// this kind of team, which took three lines of a phone's header.
+assert.equal(jobs.provider, "Atelier Froid");
 assert.deepEqual(jobs.jobs.map((j) => j.title), ["Fuite groupe froid"]);
 assert.equal(jobs.jobs[0].address, "1 rue des Essais, Lyon");
 assert.deepEqual(Object.keys(jobs.jobs[0]).sort(), ["address", "checklist", "contact", "description", "dueOn", "equipment", "key", "location", "plannedAt", "priority", "reference", "reportsSent", "site", "title", "type"].sort());

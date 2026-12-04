@@ -18,6 +18,16 @@ L’état est celui du tableau de l’équipe (`interventionProgress`), avec les
 
 La page s’ouvre sur le point du client (en attente de sa part, en retard, prévu, en cours, terminé), calculé à partir de cette même vue : voir [point du jour](CMMS_BRIEF.md#point-du-client).
 
+Deux précisions sur ce que le client lit :
+
+- **Le nom du prestataire est celui de l’entreprise**, sans le libellé du modèle d’équipe que
+  l’application ajoute à la création (`src/shared/providerName.js`). Il en va de même sur la page
+  technicien, les avis et les messages préparés pour un client.
+- **`requested_on` reste vide quand le registre ne donne pas de date de demande** (une visite
+  préventive, le plus souvent) : le jour de l’import n’est pas une date de demande
+  (`request_date_unknown`, migration 0043). Pour les dossiers importés avant cette marque, une date
+  de demande postérieure à la visite n’est pas affichée.
+
 ## Aperçu et export dans l’application
 
 `Maintenance > Clients > Vue client` affiche la page telle que le client la verrait (`clientPortalHtml` : une page autonome, sans script ni ressource externe, affichée dans un cadre isolé) et propose trois fichiers :

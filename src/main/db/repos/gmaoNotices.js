@@ -1,3 +1,4 @@
+import { providerName } from "../../../shared/providerName.js";
 import { createHash } from "node:crypto";
 import * as blobs from "../blobs.js";
 import { get } from "../connection.js";
@@ -161,7 +162,7 @@ export function reportSource(companyId, { workOrderId } = {}) {
   return {
     workOrderId, siteId: order.site_id, draftId: saved.id, draftSha256: saved.sha256, revision: meta.revision || 1, locale: meta.locale || "fr", text,
     number: order.client_oi_number || order.work_order_number, site: site?.name || "", client: client?.name || "",
-    issuer: db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "",
+    issuer: providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name),
     existing: existing ? reportView(existing, true) : null,
   };
 }

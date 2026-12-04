@@ -42,7 +42,8 @@ companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain clie
 gmao.bootstrap(id);
 const acme = ops.saveClient(id, { name: "ACME" });
 const north = gmao.saveSite(id, { name: "SITE NORD", trigram: "NRD", clientId: acme.id });
-const order = gmao.createWorkOrder(id, { siteId: north.id, title: "Fuite groupe froid", clientOiNumber: "PO-9", assigneeHuman: "A. Martin" });
+// Written as that version wrote it: today's code files a work order with columns it did not have.
+const order = put("gmao_work_orders", { company_id: id, site_id: north.id, work_order_number: "OT-2026-00001", type: "corrective", status: "reported", priority: "P2", title: "Fuite groupe froid", source: "manual", reported_at: now, received_at: now, client_oi_number: "PO-9", assignee_human: "A. Martin", quote_status: "not_required", on_call: 0, service_acceptance: 0, created_at: now, updated_at: now });
 const token = "T".repeat(43);
 put("gmao_client_links", { company_id: id, client_id: acme.id, token_hash: createHash("sha256").update(token).digest("hex"), created_by: "Owner", created_at: now, expires_at: now + 30 * 86400000, revoked_at: null, revoked_by: null, last_access_at: null });
 const source = put("company_intake_sources", { company_id: id, fingerprint: "f1", name: "Bon d’intervention.pdf", data: "{}", status: "review", created_at: now, updated_at: now });

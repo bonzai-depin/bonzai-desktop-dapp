@@ -140,4 +140,40 @@ assert.deepEqual(closedOrders.map((o) => o.status), ["completed"]);
 assert.equal(casework.snapshot(id, { workOrderId: closedOrders[0].id }).records.filter((r) => r.kind === "equipment").length, 1);
 // Outside a register takeover, a closed dossier stays read-only.
 assert.throws(() => casework.saveRecord(id, { kind: "equipment", workOrderId: closedOrders[0].id, data: { label: "X", outcome: "unknown" } }), /lecture seule/);
+
+// A register's preventive visit that gives no request date was not "requested" on the day the file
+// was imported: a client reading "requested on (today)" beside a visit of last August reads a
+// falsehood. The date stays empty on the page and in every export.
+line("QDB", "OI_000300006", "Visite préventive été", { kind: "preventive", dueOn: "2026-08-14", timezone: "Europe/Paris" });
+line("QDB", "OI_000300007", "Fuite signalée", { requestedOn: "2026-10-28", timezone: "Europe/Paris" });
+const quay = clientView(id, acme.id, Date.now()).workOrders;
+const shownAs = (ref) => quay.find((o) => o.clientReference === ref);
+assert.equal(shownAs("OI_000300006").requestedOn, null, "no request date is invented from the import");
+assert.ok(!shownAs("OI_000300006").timeline.some((s) => s.step === "requested"));
+assert.equal(shownAs("OI_000300007").requestedOn, "2026-10-28", "a date the register gives is kept");
+const exportedRow = exportClientView(id, acme.id, { locale: "fr" }).files.workOrdersCsv.csv.split(/\r?\n/).find((l) => l.includes("OI_000300006"));
+assert.ok(exportedRow && !exportedRow.includes(new Date().toISOString().slice(0, 10)), exportedRow);
+// A dossier filed before the mark existed is recognised by its dates: no request follows its own visit.
+db.prepare("UPDATE gmao_work_orders SET request_date_unknown=0, scheduled_at=? WHERE company_id=? AND client_oi_number='OI_000300006'").run(day("2026-08-14"), id);
+assert.equal(clientView(id, acme.id, Date.now()).workOrders.find((o) => o.clientReference === "OI_000300006").requestedOn, null);
+// Work the owner entered by hand keeps the day it was entered: that is when it was asked for.
+assert.ok(clientView(id, acme.id, Date.now()).workOrders.find((o) => o.title === "Bruit anormal").requestedOn);
+
+// A client knows the company, not this application's name for the kind of team: a team named
+// "business · template" at creation shows the business alone on the page a client opens.
+db.prepare("UPDATE companies SET name=? WHERE id=?").run("CLIM EXEMPLE · Gestion de maintenance assistée par ordinateur (GMAO)", id);
+assert.equal(clientView(id, acme.id, Date.now()).provider, "CLIM EXEMPLE");
+assert.ok(!clientPortalHtml(clientView(id, acme.id, Date.now()), "fr").includes("GMAO"));
+db.prepare("UPDATE companies SET name=? WHERE id=?").run("CLIM · FROID DU NORD", id);
+assert.equal(clientView(id, acme.id, Date.now()).provider, "CLIM · FROID DU NORD", "a name the owner wrote is kept whole");
+db.prepare("UPDATE companies SET name=? WHERE id=?").run("CLIM EXEMPLE", id);
+
+// The summary counts work that is open; the tile "En cours" counts work being carried out. With
+// the same words for both, a client read "8 en cours" above a tile saying 0.
+for (const locale of CLIENT_LOCALES) {
+  const html = clientPortalHtml(clientView(id, acme.id, Date.now()), locale);
+  const lead = html.match(/<p class="lead">([^<]*)/)?.[1] || "";
+  const tile = { en: "In progress", fr: "En cours", zh: "进行中", ko: "진행 중", ja: "進行中", es: "En curso", ru: "В работе" }[locale];
+  assert.ok(lead && !lead.toLowerCase().includes(tile.toLowerCase()), `${locale}: ${lead}`);
+}
 console.log("Client portal passed");

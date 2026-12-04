@@ -1,3 +1,4 @@
+import { providerName } from "../../../shared/providerName.js";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import { camel } from "./gmaoOperations.js";
@@ -8,6 +9,18 @@ import { normalizeMapping, mappedRows, mappedCsv } from "../../../shared/exportM
 import { clientCsv, clientWorkbookSheets, clientPortalHtml, clientBrief, clientBriefSentence, clientTimeline, clientCalendar } from "../../../shared/clientPortal.js";
 
 const isoDay = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString().slice(0, 10) : null);
+/**
+ * The day the client asked, or nothing. A line filed from a register that gives no request date
+ * was not asked for on the day of the import; and no request is dated after its own visit, which
+ * is how the dossiers imported before the mark existed are recognised.
+ */
+function requested(row) {
+  if (row.request_date_unknown) return null;
+  const on = isoDay(row.received_at || row.reported_at);
+  if (row.source !== "register_import" || !on) return on;
+  const visit = [row.scheduled_at, row.restored_at, row.completed_at].map(isoDay).filter(Boolean).sort()[0];
+  return visit && on > visit ? null : on;
+}
 
 /**
  * The read model shown to one client: its own sites, the preventive planning and
@@ -18,7 +31,8 @@ export function clientView(companyId, clientId, now = Date.now()) {
   const { db } = get();
   const client = owned("gmao_clients", companyId, clientId);
   const sites = db.prepare("SELECT * FROM gmao_sites WHERE company_id=? AND client_id=? ORDER BY name").all(companyId, clientId);
-  const provider = db.prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name || "";
+  // A client reads the company's name, not the application's label for this kind of team.
+  const provider = providerName(db.prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
   const empty = { client: { name: client.name }, provider, generatedOn: isoDay(now), sites: [], planning: [], workOrders: [], requests: [], reports: [] };
   if (!sites.length) return empty;
   const marks = sites.map(() => "?").join(","),
@@ -53,11 +67,11 @@ export function clientView(companyId, clientId, now = Date.now()) {
       location: row.location_detail || "",
       equipment: asset ? [asset.asset_code, asset.equipment_type].filter(Boolean).join(" · ") : "",
       title: row.title,
-      requestedOn: isoDay(row.received_at || row.reported_at),
+      requestedOn: requested(row),
       plannedOn: isoDay(row.scheduled_at || row.preventive_due_at),
       finishedOn: isoDay(row.restored_at),
       closedOn: isoDay(row.completed_at),
-      timeline: clientTimeline(isoDay(row.received_at || row.reported_at), changes.get(row.id) || []),
+      timeline: clientTimeline(requested(row), changes.get(row.id) || []),
     };
     shown.set(row.id, order);
     return order;

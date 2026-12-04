@@ -45,7 +45,7 @@ assert.throws(() => brief("other-team", { clientId: acme.id }));
 const page = exportClientView(id, acme.id);
 assert.deepEqual(Object.fromEntries(page.brief.lines.map((l) => [l.code, l.count])), { waiting: 0, overdue: 1, planned: 1, ongoing: 0, done: 0 });
 assert.deepEqual([page.brief.open.total, page.brief.open.preventive, page.brief.open.corrective], [3, 2, 1]);
-assert.match(page.brief.sentence, /3 intervention\(s\) en cours : 1 corrective\(s\), 2 préventive\(s\) ; 1 en retard ; 1 prévue/);
+assert.match(page.brief.sentence, /3 intervention\(s\) ouverte\(s\) : 1 corrective\(s\), 2 préventive\(s\) ; 1 en retard ; 1 prévue/);
 assert.match(page.html, /Visite trimestrielle/);
 const everything = JSON.stringify(page);
 for (const secret of ["TECHNICIEN-SECRET", "NOTE-INTERNE-SECRETE", "PANNE-AUTRE-CLIENT", "ZETA", "SITE SUD", "OI_000200002", "contact@acme.example"])
