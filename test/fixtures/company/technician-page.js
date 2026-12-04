@@ -173,6 +173,41 @@ assert.equal((await call(`${base}entry`, { method: "POST", body: entry({ entryKe
 // Another team's link opens nothing here; an expired or revoked link is like an unknown one, at once.
 assert.equal(technicians.listLinks(id)[0].entries >= 3, true);
 assert.equal(technicians.listLinks("other").length, 0);
+// A leaked link cannot fill the disk. On a nearly full disk nothing more is taken, before a byte
+// of the body is read; the phone keeps the entry, and the owner is told on the link and in the journal.
+{
+  let free = technicians.MIN_FREE_BYTES - 1;
+  const tight = createClientPortal({ log: {}, freeBytes: () => free });
+  const send = async (key, at) => {
+    const res = { status: 0, body: null, headersSent: false, writeHead(s) { this.status = s; this.headersSent = true; }, end(b) { this.body = b; } };
+    await tight.handle(Object.assign(Readable.from([Buffer.from(JSON.stringify(entry({ entryKey: key })))]), { method: "POST", url: `${base}entry`, headers: { "content-type": "application/json" } }), res, at);
+    return res;
+  };
+  const at = now + 4 * 3700000, before = db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n;
+  const full = await send("d".repeat(24), at);
+  assert.deepEqual([full.status, JSON.parse(full.body)], [507, { status: "later" }]);
+  await send("d".repeat(24), at + 1000);
+  assert.equal(db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n, before);
+  let listed = technicians.listLinks(id).find((l) => l.id === made.link.id);
+  assert.deepEqual([listed.refusedCount, listed.refusedReason, listed.refusedAt], [2, "space", at + 1000]);
+  assert.equal(audit.all(id).filter((a) => a.action === "gmao.fieldEntry.refused").length, 1, "the journal is told once a day, not once per retry");
+  // With room again, the same entry is taken.
+  free = technicians.MIN_FREE_BYTES + 1;
+  assert.equal((await send("d".repeat(24), at + 2000)).status, 200);
+  // One link holds a bounded amount waiting for review: past it the phone keeps the entry.
+  const pendingNow = technicians.pendingCount(made.link.id);
+  assert.ok(pendingNow >= 1);
+  const source = db.prepare("SELECT source_id FROM gmao_field_entries WHERE entry_key=?").get("d".repeat(24)).source_id;
+  const fill = db.prepare("INSERT INTO gmao_field_entries(id,company_id,link_id,work_order_id,entry_key,kind,source_id,received_at) VALUES(?,?,?,?,?,?,?,?)");
+  for (let i = pendingNow; i < technicians.MAX_PENDING_PER_LINK; i++) fill.run(`held-${i}`, id, made.link.id, mine.id, `held-key-${String(i).padStart(12, "0")}`, "field_report", source, at - 2 * 3600000);
+  const held = await send("h".repeat(24), at + 3000);
+  assert.deepEqual([held.status, JSON.parse(held.body)], [429, { status: "later" }]);
+  listed = technicians.listLinks(id).find((l) => l.id === made.link.id);
+  assert.deepEqual([listed.refusedReason, listed.pending], ["pending", technicians.MAX_PENDING_PER_LINK]);
+  db.prepare("DELETE FROM gmao_field_entries WHERE id LIKE 'held-%'").run();
+  assert.equal((await send("h".repeat(24), at + 4000)).status, 200);
+}
+
 // A report with photos sent over a weak connection arrives: the upload may take far longer than
 // a page or a form is allowed, as long as bytes keep coming. One that stops sending is dropped.
 {

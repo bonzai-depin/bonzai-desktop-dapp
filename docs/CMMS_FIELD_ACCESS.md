@@ -67,6 +67,16 @@ Il n’y a pas de fusion : un envoi est la déclaration d’un technicien à un 
 modification d’un enregistrement. Deux comptes rendus pour la même intervention sont deux
 propositions, et le propriétaire classe ce qui est juste.
 
+## Un lien ne peut pas remplir le disque
+
+- Avant de lire un seul octet d’un envoi, l’appareil vérifie l’espace libre là où il garde ses
+  fichiers. Sous 300 Mo, il répond `507` : rien n’est pris, le téléphone garde l’envoi.
+- Un lien ne peut pas avoir plus de 60 envois en attente de relecture ; au-delà, `429`, et le
+  téléphone garde l’envoi.
+- Dans les deux cas le responsable est prévenu : sur le lien (nombre, date, raison), en tête du
+  panneau même fermé pendant un jour, et dans le journal une fois par jour et par raison
+  (`gmao.fieldEntry.refused`).
+
 ## Ce que le tunnel doit laisser passer
 
 Un compte rendu avec six photos pèse quelques mégaoctets et part souvent d’un sous-sol ou d’une

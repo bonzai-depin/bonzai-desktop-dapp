@@ -35,6 +35,14 @@ function _rootDir() {
   return _root;
 }
 
+/**
+ * Bytes still free where files are kept. Unknown reads as plenty: a platform that cannot say is
+ * no reason to refuse a file.
+ */
+export function freeBytes() {
+  try { const s = fs.statfsSync(_rootDir()); return Number(s.bavail) * Number(s.bsize); } catch { return Infinity; }
+}
+
 /** Resolve the on-disk path for a blob id. Doesn't check existence. */
 export function blobPath(id, ext) {
   const shard = id.slice(0, 2);

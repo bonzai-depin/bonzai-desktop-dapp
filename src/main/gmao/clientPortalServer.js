@@ -37,7 +37,7 @@ async function workbookBytes(file) {
   return XLSX.write(book, { type: "buffer", bookType: "xlsx", compression: true });
 }
 
-export function createClientPortal({ onAccess = () => {}, log = console, timeouts = {} } = {}) {
+export function createClientPortal({ onAccess = () => {}, log = console, timeouts = {}, freeBytes } = {}) {
   const T = { ...PORTAL_TIMEOUTS, ...timeouts };
   let server = null, port = null, timer = null, misses = [], asks = [];
   const send = (res, status, type, body, extra = {}) => {
@@ -60,7 +60,7 @@ export function createClientPortal({ onAccess = () => {}, log = console, timeout
   };
 
   // A technician's page has its own links, paths and content policy; only the listener and the limit on unknown links are shared.
-  const technician = createTechnicianRoutes({ send, refuse, missed, onAccess, log });
+  const technician = createTechnicianRoutes({ send, refuse, missed, onAccess, log, ...(freeBytes ? { freeBytes } : {}) });
 
   // Sent quotes are shown only through a link the owner allowed to approve them.
   const quotesFor = (link, now) => (link.canApprove ? approvals.openQuotes(link.companyId, link.clientId, now) : null);

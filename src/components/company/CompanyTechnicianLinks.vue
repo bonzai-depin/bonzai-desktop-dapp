@@ -18,6 +18,9 @@ const form = ref({ technician: "", approvedBy: "", days: 30, confirmed: false })
 const ready = computed(() => !!form.value.technician.trim() && !!form.value.approvedBy.trim() && form.value.confirmed);
 const stateOf = (l) => (l.revokedAt ? "revoked" : l.expiresAt <= Date.now() ? "expired" : "active");
 const active = computed(() => links.value.filter((l) => stateOf(l) === "active").length);
+// Entries this device did not take in the last day: said even while the panel is closed.
+const refusedText = (l) => (l.refusedReason === "space" ? ui("{count} envoi(s) non reçu(s) faute d’espace disque sur cet appareil, le dernier le {date}. Le téléphone les garde : libérez de l’espace.", { count: l.refusedCount, date: day(l.refusedAt, true) }) : ui("{count} envoi(s) non reçu(s) : trop d’envois attendent votre relecture, le dernier le {date}. Le téléphone les garde.", { count: l.refusedCount, date: day(l.refusedAt, true) }));
+const recentRefusal = computed(() => links.value.find((l) => l.refusedAt && Date.now() - l.refusedAt < 86400000));
 const day = (ms, time = false) => (ms ? new Intl.DateTimeFormat(i18n.state.locale, time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(new Date(ms)) : "");
 
 function loaded(result) {
@@ -72,6 +75,8 @@ async function copy() {
       </div>
     </header>
 
+    <p v-if="recentRefusal && !open" class="tech-error" role="alert">{{ recentRefusal.technician }} · {{ refusedText(recentRefusal) }}</p>
+
     <div v-if="open" class="tech-body">
       <p v-if="loading && !links.length" class="tech-note">{{ ui("Chargement…") }}</p>
       <form class="tech-form" @submit.prevent="create">
@@ -106,6 +111,8 @@ async function copy() {
             <small>{{ stateOf(l) === "active" ? ui("Actif") : stateOf(l) === "revoked" ? ui("Révoqué") : ui("Expiré") }} · {{ ui("Ouvert par {name} le {date}, valable jusqu’au {until}", { name: l.createdBy, date: day(l.createdAt), until: day(l.expiresAt) }) }}</small>
             <small>{{ l.accessCount ? ui("{count} consultation(s), la dernière le {date}", { count: l.accessCount, date: day(l.lastAccessAt, true) }) : ui("Jamais consulté") }}</small>
             <small v-if="l.entries">{{ ui("{count} envoi(s) reçu(s), le dernier le {date}", { count: l.entries, date: day(l.lastEntryAt, true) }) }}</small>
+            <small v-if="l.pending">{{ ui("{count} envoi(s) en attente de relecture", { count: l.pending }) }}</small>
+            <small v-if="l.refusedAt" class="tech-refused">{{ refusedText(l) }}</small>
           </div>
           <div class="tech-actions">
             <button v-if="l.entries" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-review')">{{ ui("Ouvrir la relecture") }}</button>
@@ -149,6 +156,7 @@ async function copy() {
 .tech-links li > div:first-child { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
 .tech-links strong { overflow-wrap: anywhere; }
 .tech-links li.off strong { color: var(--bz-fg-mid); }
+.tech-links small.tech-refused { color: var(--bz-fg); border-left: 3px solid var(--bz-accent); padding-left: 8px; }
 @media (max-width: 720px) {
   .tech-form { grid-template-columns: minmax(0, 1fr); }
   .tech-actions .bz-btn, .tech-submit .bz-btn { flex: 1 1 100%; justify-content: center; }

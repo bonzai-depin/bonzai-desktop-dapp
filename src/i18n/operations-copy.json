@@ -3102,7 +3102,13 @@
     "Trop de taux de TVA.": "cmms_43a1b42eb",
     "Too many VAT rates.": "cmms_43a1b42eb",
     "Un code de compte client ne contient que des lettres, chiffres, points et tirets.": "cmms_c250cb9e8",
-    "A client account code holds letters, digits, dots and dashes only.": "cmms_c250cb9e8"
+    "A client account code holds letters, digits, dots and dashes only.": "cmms_c250cb9e8",
+    "{count} envoi(s) non reçu(s) faute d’espace disque sur cet appareil, le dernier le {date}. Le téléphone les garde : libérez de l’espace.": "cmms_2ceea6686",
+    "{count} entry(ies) not received for lack of disk space on this device, the last on {date}. The phone keeps them: free some space.": "cmms_2ceea6686",
+    "{count} envoi(s) non reçu(s) : trop d’envois attendent votre relecture, le dernier le {date}. Le téléphone les garde.": "cmms_3d497d532",
+    "{count} entry(ies) not received: too many are waiting for your review, the last on {date}. The phone keeps them.": "cmms_3d497d532",
+    "{count} envoi(s) en attente de relecture": "cmms_b2a5660aa",
+    "{count} entry(ies) waiting for review": "cmms_b2a5660aa"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -5284,7 +5290,10 @@
     "cmms_73827b8d4": "Each account needs a number starting with three digits, and a name.",
     "cmms_f6bef4c41": "Each VAT rate is listed once, above zero.",
     "cmms_43a1b42eb": "Too many VAT rates.",
-    "cmms_c250cb9e8": "A client account code holds letters, digits, dots and dashes only."
+    "cmms_c250cb9e8": "A client account code holds letters, digits, dots and dashes only.",
+    "cmms_2ceea6686": "{count} entry(ies) not received for lack of disk space on this device, the last on {date}. The phone keeps them: free some space.",
+    "cmms_3d497d532": "{count} entry(ies) not received: too many are waiting for your review, the last on {date}. The phone keeps them.",
+    "cmms_b2a5660aa": "{count} entry(ies) waiting for review"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -7466,6 +7475,9 @@
     "cmms_73827b8d4": "Chaque compte a un numéro commençant par trois chiffres, et un nom.",
     "cmms_f6bef4c41": "Chaque taux de TVA figure une seule fois, au-dessus de zéro.",
     "cmms_43a1b42eb": "Trop de taux de TVA.",
-    "cmms_c250cb9e8": "Un code de compte client ne contient que des lettres, chiffres, points et tirets."
+    "cmms_c250cb9e8": "Un code de compte client ne contient que des lettres, chiffres, points et tirets.",
+    "cmms_2ceea6686": "{count} envoi(s) non reçu(s) faute d’espace disque sur cet appareil, le dernier le {date}. Le téléphone les garde : libérez de l’espace.",
+    "cmms_3d497d532": "{count} envoi(s) non reçu(s) : trop d’envois attendent votre relecture, le dernier le {date}. Le téléphone les garde.",
+    "cmms_b2a5660aa": "{count} envoi(s) en attente de relecture"
   }
 }

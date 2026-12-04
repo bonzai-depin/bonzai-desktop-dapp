@@ -1,4 +1,5 @@
 import * as technicians from "../db/repos/gmaoTechnicianLinks.js";
+import * as blobs from "../db/blobs.js";
 import { technicianPageHtml, TECHNICIAN_APP_JS, TECHNICIAN_WORKER_JS, TECHNICIAN_CSP } from "../../shared/technicianPage.js";
 import { chooseClientLocale, CLIENT_LOCALES } from "../../shared/clientPortal.js";
 
@@ -13,7 +14,7 @@ export const MAX_ENTRY_BODY = 12 * 1024 * 1024;
 export const MAX_POSTS_PER_MINUTE = 30;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
 
-export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console }) {
+export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => {}, log = console, freeBytes = blobs.freeBytes }) {
   let posts = [];
   const H = { "Content-Security-Policy": TECHNICIAN_CSP };
   const json = (res, status, body) => send(res, status, TYPES.json, JSON.stringify(body), H);
@@ -30,6 +31,8 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       posts = posts.filter((p) => now - p.at < 60000);
       if (posts.filter((p) => p.link === link.id).length >= MAX_POSTS_PER_MINUTE) return json(res, 429, { status: "later" }), 429;
       posts.push({ link: link.id, at: now });
+      // Checked before a byte of the body is read: on a nearly full disk nothing more is taken, and the owner is told.
+      if (freeBytes() < technicians.MIN_FREE_BYTES) { technicians.noteRefusal(link, "space", now); onAccess(link); return json(res, 507, { status: "later" }), 507; }
       if (Number(req.headers?.["content-length"]) > MAX_ENTRY_BODY) return json(res, 413, { status: "rejected", code: "too_large" }), 413;
       let size = 0; const parts = [];
       for await (const chunk of req) {
@@ -47,7 +50,8 @@ export function createTechnicianRoutes({ send, refuse, missed, onAccess = () => 
       } catch (error) {
         // A coded refusal is final for that entry; anything else is this device's fault and the phone keeps the entry.
         if (!error?.code) { log.warn?.("[technician-portal]", error?.message); return json(res, 500, { status: "later" }), 500; }
-        const status = error.code === "too_many" ? 429 : 422;
+        if (error.code === "held") onAccess(link);
+        const status = ["too_many", "held"].includes(error.code) ? 429 : 422;
         return json(res, status, status === 429 ? { status: "later" } : { status: "rejected", code: error.code }), status;
       }
     }

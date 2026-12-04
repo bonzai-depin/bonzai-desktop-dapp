@@ -20,10 +20,14 @@ import { normalizeFieldReport, fieldReportText, FIELD_LIMITS } from "../../../sh
  */
 const DAY = 86400000;
 export const MAX_ENTRIES_PER_HOUR = 40;
+/** What one link may have waiting for the owner's review. A leaked link cannot fill the disk past this. */
+export const MAX_PENDING_PER_LINK = 60;
+/** Below this, nothing more is taken from outside: the database and the app need room to keep working. */
+export const MIN_FREE_BYTES = 300 * 1024 * 1024;
 const hash = (token) => createHash("sha256").update(String(token)).digest("hex");
 const db = () => get().db;
 const same = (a, b) => String(a ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() === String(b ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-const view = (r) => ({ id: r.id, technician: r.technician, createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count });
+const view = (r) => ({ id: r.id, technician: r.technician, createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, revokedAt: r.revoked_at, revokedBy: r.revoked_by, lastAccessAt: r.last_access_at, accessCount: r.access_count, refusedCount: r.refused_count || 0, refusedAt: r.refused_at || null, refusedReason: r.refused_reason || null });
 // A refusal the phone can act on carries a code; anything else is a fault of this device and is retried.
 const bad = (code, message) => Object.assign(new Error(message), { code });
 const trail = (companyId, action, note, extra = {}) => audit.append(companyId, { kind: "action", role: "Owner", action, status: "executed", note: String(note).slice(0, 500), ...extra });
@@ -54,7 +58,20 @@ export function revokeLink(companyId, linkId, input = {}, now = Date.now()) {
 }
 export function listLinks(companyId) {
   const entries = new Map(db().prepare("SELECT link_id, count(*) n, max(received_at) last FROM gmao_field_entries WHERE company_id=? GROUP BY link_id").all(companyId).map((r) => [r.link_id, r]));
-  return db().prepare("SELECT * FROM gmao_technician_links WHERE company_id=? ORDER BY created_at DESC LIMIT 200").all(companyId).map((r) => ({ ...view(r), entries: entries.get(r.id)?.n || 0, lastEntryAt: entries.get(r.id)?.last || null }));
+  return db().prepare("SELECT * FROM gmao_technician_links WHERE company_id=? ORDER BY created_at DESC LIMIT 200").all(companyId).map((r) => ({ ...view(r), entries: entries.get(r.id)?.n || 0, lastEntryAt: entries.get(r.id)?.last || null, pending: pendingCount(r.id) }));
+}
+/** Entries of a link still waiting to be read or decided. */
+export const pendingCount = (linkId) => db().prepare("SELECT count(*) n FROM gmao_field_entries e JOIN company_intake_sources s ON s.id=e.source_id WHERE e.link_id=? AND s.status IN ('queued','processing','review')").get(linkId).n;
+/**
+ * An entry this device did not take: "space" (disk nearly full) or "pending" (too many waiting).
+ * Counted on the link for the owner, and written to the journal once a day per reason.
+ */
+export function noteRefusal(link, reason, now = Date.now()) {
+  const row = db().prepare("SELECT refused_at, refused_reason FROM gmao_technician_links WHERE id=?").get(link.id);
+  if (!row) return;
+  db().prepare("UPDATE gmao_technician_links SET refused_count=refused_count+1, refused_at=?, refused_reason=? WHERE id=?").run(now, reason, link.id);
+  if (row.refused_reason !== reason || !row.refused_at || Math.floor(row.refused_at / DAY) !== Math.floor(now / DAY))
+    trail(link.companyId, "gmao.fieldEntry.refused", reason === "space" ? `Envoi de ${link.technician} non reçu : espace disque insuffisant sur cet appareil. Le téléphone le garde.` : `Envoi de ${link.technician} non reçu : trop d’envois attendent votre relecture. Le téléphone le garde.`);
 }
 /** The names the team already plans with: what a link can be opened for without typing. */
 export function technicians(companyId) {
@@ -124,6 +141,8 @@ export function submit(link, input = {}, now = Date.now()) {
   const known = db().prepare("SELECT id FROM gmao_field_entries WHERE link_id=? AND entry_key=?").get(link.id, key);
   if (known) return { status: "duplicate" };
   if (db().prepare("SELECT count(*) n FROM gmao_field_entries WHERE link_id=? AND received_at>?").get(link.id, now - 3600000).n >= MAX_ENTRIES_PER_HOUR) throw bad("too_many", "Too many entries in an hour. Try again later.");
+  // A link holds a bounded amount waiting for review; past it the phone keeps the entry.
+  if (pendingCount(link.id) >= MAX_PENDING_PER_LINK) { noteRefusal(link, "pending", now); throw bad("held", "Too many entries are waiting to be reviewed."); }
   // Scope: the work order must be open and assigned to this link's technician at the moment of receipt.
   const order = assigned(link).find((o) => o.id === String(input.job || ""));
   if (!order) throw bad("not_assigned", "This work order is not assigned to you any more.");
