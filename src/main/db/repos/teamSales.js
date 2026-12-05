@@ -41,7 +41,7 @@ export function findings(companyId, rules, now) {
 /** Everything a text about this case may state, read from the case itself. */
 function factsFor(companyId, record, names = records(companyId).map((r) => r.customer).filter(Boolean), provider = company(companyId)) {
   const amount = record.amountCents != null ? [record.amountCents / 100, Math.trunc(record.amountCents / 100)] : [];
-  return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, provider], amounts: amount, vocabulary: names });
+  return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, provider, "EUR VAT"], amounts: amount, vocabulary: names });
 }
 /** What the acting rules call for now: one candidate per case and kind. */
 export function candidates(companyId, rules, now, locale) {
@@ -102,8 +102,11 @@ export function file(companyId, fields, text) {
 }
 /** What a correction teaches: the words read for the customer, and the customer the owner meant. */
 export function learn(proposed, fields) {
-  const heard = proposed?.customer?.source?.quote || proposed?.customer?.value, meant = fields.customer;
-  return heard && meant && String(heard).trim().toLowerCase() !== String(meant).trim().toLowerCase() && proposed.customer.source.kind !== "missing" ? [{ field: "customer", heard: String(heard).trim(), meant: String(meant).trim() }] : [];
+  const read = proposed?.customer, meant = String(fields?.customer || "").trim();
+  // Only a name read from the sentence can be corrected: a name already applied from a correction, or none at all, teaches nothing.
+  if (!read || !meant || !["sentence", "history", "file"].includes(read.source?.kind)) return [];
+  const heard = String(read.source.quote || read.value || "").trim();
+  return heard && heard.toLowerCase() !== meant.toLowerCase() ? [{ field: "customer", heard, meant }] : [];
 }
 export const questionData = (companyId) => { const all = records(companyId); return { cases: all, customers: [...new Set(all.map((r) => r.customer))] }; };
 /** Where the team stands against what it exists for, read from its cases. */

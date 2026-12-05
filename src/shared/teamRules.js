@@ -40,18 +40,33 @@ export function normalizeRule(input = {}) {
 }
 
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ten: 10, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, sept: 7, huit: 8, dix: 10 };
+const UNITS = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14, quinze: 15, seize: 16,
+  one: 1, two: 2, three: 3, four: 4, five: 5, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const NUMBER_WORD = Object.keys({ ...UNITS, ...TENS }).sort((a, b) => b.length - a.length).join("|");
+/** A number written in words, whole: "quinze", "vingt-deux", "dix-sept", "twenty one". Null when a word is not a number. */
+export function wordNumber(text) {
+  let total = 0;
+  for (const w of String(text).split(/[\s-]+/).filter((x) => x && x !== "et" && x !== "and")) {
+    const n = UNITS[w] ?? TENS[w];
+    if (n == null) return null;
+    total += n;
+  }
+  return total || null;
+}
 function amount(t) {
-  const m = t.match(/(\d{1,3})\s*(h\b|hours?|heures?|days?|jours?|j\b|weeks?|semaines?)/) || t.match(/\b(one|two|three|four|five|six|seven|eight|ten|une?|deux|trois|quatre|cinq|sept|huit|dix)\s+(hours?|heures?|days?|jours?|weeks?|semaines?)/);
+  const unit = "(h\\b|hours?|heures?|days?|jours?|j\\b|weeks?|semaines?)";
+  const m = t.match(new RegExp(`(?<![\\d.,/])(\\d{1,3})\\s*${unit}`)) || t.match(new RegExp(`(?<![\\p{L}-])((?:${NUMBER_WORD})(?:(?:-| et | and | )(?:${NUMBER_WORD}))*)\\s+${unit}`, "u"));
   if (!m) return null;
-  const n = /^\d/.test(m[1]) ? Number(m[1]) : WORDS[m[1]];
+  const n = /^\d/.test(m[1]) ? Number(m[1]) : wordNumber(m[1]);
+  if (!n) return null;
   if (/^(h|hour|heure)/.test(m[2])) return Math.max(1, Math.ceil(n / 24));
   return /^(week|semaine)/.test(m[2]) ? n * 7 : n;
 }
 const PATTERNS = [
   ["task_stalled", (t) => /(tache|task|travail|travaux|work\b)/.test(t) && /(bloqu|stall|stuck|train|inactiv|sans (changement|nouvelle|avancee|suite)|no (change|progress|update)|n.avance)/.test(t)],
   ["next_date_within", (t) => /(date|prochain|next)/.test(t) && /(suivi|relance|follow)/.test(t) && /(chaque|tout|toujours|every|each|always)/.test(t)],
-  ["followup_within", (t) => /(relanc|follow.?up|rappel|chase)/.test(t) && /(devis|offre|proposition|quote|proposal|offer)/.test(t)],
+  ["followup_within", (t) => /\b(relanc|follow(ed|s|ing)?.?up|rappel|chas(e|ed|es|ing)\b)/.test(t) && /(devis|offre|proposition|quote|proposal|offer)/.test(t)],
   ["answer_within", (t) => /(repon|answer|reply|respond|accus)/.test(t) && /(demande|enquiry|request|reclamation|plainte|complaint)/.test(t)],
 ];
 /**
@@ -65,10 +80,21 @@ export function parseRule(text, domains = ["team"]) {
   const hit = PATTERNS.find(([rule, test]) => domains.includes(TEAM_RULES[rule].domain) && test(t));
   if (!hit) return null;
   try {
-    return normalizeRule({ rule: hit[0], params: { days, act: /\b(prepar|propos|draft|redig|write|ecri)/.test(t) } });
+    return normalizeRule({ rule: hit[0], params: { days, act: ACTS.test(t) } });
   } catch {
     return null;
   }
 }
-/** Whether a sentence reads as an instruction to keep, rather than a question or a one-off request. */
-export const looksStanding = (text) => /(toujours|chaque|tout(e|es)?\s|tous les|systematiquement|desormais|a partir de maintenant|always|every|each|whenever|from now on|sous \d|within \d|dans les \d)/.test(fold(text));
+// The verb that tells the team to prepare the action, as a verb: "proposition" and "proposal" are nouns of the trade.
+const ACTS = /\b(?:prepar(?:e|er|es|ez|ons)|propos(?:e|er|es|ez|ons)|draft|redig(?:e|er|es|ez)|write|ecri(?:s|t|re|vez))\b/;
+/**
+ * Whether a sentence reads as an instruction to keep, rather than a question or something that
+ * happened once: it says "always", "every", "from now on", or it speaks of the team's records in
+ * general ("les devis", "all quotes"). A delay alone ("relancer dans 5 jours") is one case's own
+ * follow-up, not a rule.
+ */
+export const looksStanding = (text) => {
+  const t = fold(text);
+  return /\b(toujours|chaque|toute?s?|tous les|systematiquement|desormais|a partir de maintenant|always|every|each|whenever|from now on|any)\b/.test(t)
+    || /\b(les|des|aux|nos|mes|all|our|my)\s+(nouvelles?\s+|new\s+)?(devis|offres|propositions|quotes|proposals|offers|taches|tasks|demandes|requests|enquiries|reclamations|complaints|dossiers|cases)\b/.test(t);
+};

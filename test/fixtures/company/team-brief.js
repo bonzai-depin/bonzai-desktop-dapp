@@ -6,6 +6,10 @@ import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, markSeen, understand, file } from "../../../src/main/db/repos/teamBrief.js";
+import * as teamSales from "../../../src/main/db/repos/teamSales.js";
+import { salesNotice } from "../../../src/shared/salesDesk.js";
+import { checkGrounding } from "../../../src/shared/grounding.js";
+import { providerName } from "../../../src/shared/providerName.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
@@ -80,6 +84,14 @@ const fixed = file("sales", { domain: "sales", fields: values(short.proposal.fie
 assert.deepEqual(fixed.learned, [{ field: "customer", heard: "Garage Martin", meant: "Garage Martin & Fils SARL" }]);
 const again = understand("sales", { text: "Garage Martin demande une deuxième borne", now }).proposal.fields.customer;
 assert.deepEqual([again.value, again.source.kind, again.source.quote], ["Garage Martin & Fils SARL", "correction", "Garage Martin"]);
+// Filing a name that a correction already applied teaches nothing new, and a proposal that read no customer does not fail.
+const againProposal = understand("sales", { text: "Garage Martin demande une troisième borne", now });
+assert.deepEqual(file("sales", { domain: "sales", fields: values(againProposal.proposal.fields, { nextAt: now + 5 * DAY }), proposed: againProposal.proposal.fields, text: againProposal.text, confirmed: true }).learned, []);
+assert.deepEqual(file("sales", { domain: "sales", fields: { type: "opportunity", stage: "enquiry", title: "Borne", customer: "Hôtel du Parc", scope: "Borne", nextAt: now + 5 * DAY }, proposed: {}, text: "Borne pour l’hôtel", confirmed: true }).learned, []);
+// A correction applies to the words it was learned on. A customer on file whose longer name holds those words stays that customer.
+sales.saveRecord("sales", { type: "opportunity", stage: "enquiry", title: "Four", customer: "Boulangerie Martin", scope: "Four à remplacer", nextAt: now + 5 * DAY });
+const whole = understand("sales", { text: "Boulangerie Martin demande un devis pour une chambre froide", now }).proposal.fields.customer;
+assert.equal(whole.value, "Boulangerie Martin", "an exact customer on file is not renamed by a correction learned on part of its name");
 standing.forget("sales", { domain: "sales", field: "customer", heard: "Garage Martin", confirmed: true });
 assert.equal(standing.corrections("sales").length, 0);
 
@@ -87,6 +99,13 @@ assert.equal(standing.corrections("sales").length, 0);
 const offer = sales.saveRecord("sales", { type: "opportunity", stage: "proposal", title: "Pompe à chaleur atelier", customer: "Atelier Roux", scope: "PAC 14 kW", amountCents: 845000 });
 age("sales", offer.id, 20);
 const complaint = sales.saveRecord("sales", { type: "complaint", stage: "enquiry", title: "Retard de livraison", customer: "Atelier Roux", scope: "Livraison en retard" });
+// The fixed wording of a follow-up or a reply passes the check every prepared text goes through, in English as in French:
+// otherwise each one would ask the owner to tick that he read it.
+for (const locale of ["fr", "en"]) for (const kind of ["followup", "reply"]) {
+  const record = sales.snapshot("sales").records.find((r) => r.id === (kind === "reply" ? complaint.id : offer.id));
+  const checked = checkGrounding(salesNotice(kind, record, providerName(companies.getById("sales")?.name), locale).text, teamSales.facts("sales", { recordId: record.id }));
+  assert.deepEqual(checked.issues, [], `${kind} in ${locale}`);
+}
 age("sales", complaint.id, 9);
 b = brief("sales", { now });
 assert.deepEqual(codes(b, "watch"), { offers_unanswered: 1, complaints_open: 1 });
@@ -95,6 +114,11 @@ assert.equal(b.sections.watch.find((l) => l.code === "offers_unanswered").refs[0
 const total = understand("sales", { text: "Quel est le montant des devis en attente ?", now });
 assert.deepEqual([total.kind, total.count, total.sum, total.refs.map((r) => r.id)], ["answer", 1, 845000, [offer.id]]);
 assert.equal(understand("sales", { text: "Combien de réclamations ouvertes ?", now }).count, 1);
+
+// One customer's own delay opens a case with its follow-up date, and a question about delays stays a question.
+const oneOff = understand("sales", { text: "Atelier Nord demande un devis pour 12 000 €, relancer dans 5 jours", now });
+assert.deepEqual([oneOff.kind, oneOff.proposal?.kind, !!oneOff.proposal?.fields.nextAt.value], ["proposal", "case", true]);
+assert.equal(understand("sales", { text: "Quels devis sont à relancer sous 7 jours ?", now }).kind, "answer");
 
 // ── Standing instructions prepare the action, and the owner decides ──────────
 const follow = understand("sales", { text: "Toujours préparer la relance d’un devis resté sans réponse sous 7 jours", now });
@@ -168,7 +192,7 @@ assert.equal(sales.snapshot("sales").records.find((r) => r.id === lone.id).nextA
 assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false);
 assert.ok(audited("sales", "team.autonomy") >= 2);
 
-// Taking back an action the owner approvedB7 himself ends the standing approval too: the next one waits for him.
+// Taking back an action the owner approved himself ends the standing approval too: the next one waits for him.
 standing.propose("sales", { now });
 for (let i = 0; i < 12; i++) { const w = standing.waiting("sales").find((a) => a.kind === "plan_followup") || (make(100 + i), standing.propose("sales", { now }), standing.waiting("sales").find((a) => a.kind === "plan_followup")); standing.decide("sales", { id: w.id, decision: "approve", confirmed: true, decidedBy: "Camille" }); }
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
@@ -179,18 +203,18 @@ const mineB7 = standing.waiting("sales").find((a) => a.recordId === byHandB7.id)
 const approvedB7 = standing.decide("sales", { id: mineB7.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
 standing.undo("sales", { id: approvedB7.id, confirmed: true, decidedBy: "Camille" });
-assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false, "an undo ends the permission whoever approvedB7 the action");
-assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 0, withdrawn: 0 }, "the date is proposed againB7 and waits; it is not applied alone");
+assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false, "an undo ends the permission whoever approved the action");
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 0, withdrawn: 0 }, "the date is proposed again and waits; it is not applied alone");
 standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
-// What the owner dismissed is not prepared againB7 for the same state of the case, and any edit of the case yields one proposal, not two.
+// What the owner dismissed is not prepared again for the same state of the case, and any edit of the case yields one proposal, not two.
 assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée" });
-assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks againB7");
+assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks again");
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée encore" });
 assert.equal(standing.propose("sales", { now: Date.now() + 9 }).prepared, 0, "a second edit while a proposal waits adds none");
 assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
 standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "approve", confirmed: true, decidedBy: "Camille" });
-// A follow-up approvedB7 once is prepared againB7 when the offer goes quiet againB7: the instruction keeps working.
+// A follow-up approved once is prepared again when the offer goes quiet again: the instruction keeps working.
 standing.propose("sales", { now: now + 30 * DAY, locale: "fr" });
 const againB7 = brief("sales", { now: now + 30 * DAY }).sections.decide.find((l) => l.code === "actions_proposed" && l.params.kind === "followup");
 assert.equal(againB7?.refs.some((r) => r.recordId === offer.id), true, "one approved follow-up does not silence the instruction for that offer");

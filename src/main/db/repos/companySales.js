@@ -56,6 +56,7 @@ export function saveRecord(id,input) { return db().transaction(()=>{
  if(!['opportunity','renewal','complaint','satisfaction'].includes(input.type))throw new Error('Choose a case type.');
  if(['complaint','satisfaction'].includes(input.type) && !['enquiry','qualified','closed'].includes(stage))throw new Error('Customer feedback uses enquiry, qualified or closed status.');
  if(['proposal','accepted'].includes(stage) && (!Number.isSafeInteger(input.amountCents)||input.amountCents<0))throw new Error('A valid quoted amount is required.');
+ if(input.amountCents!=null && (!Number.isSafeInteger(input.amountCents)||input.amountCents<0))throw new Error('A valid quoted amount is required.');
  const evidence=['accepted','lost','closed'].includes(stage)?required(input.evidenceReference,'Customer decision evidence'):String(input.evidenceReference||'').trim();
  const nextAt=input.nextAt?Number(input.nextAt):null;
  if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');

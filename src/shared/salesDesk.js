@@ -28,35 +28,65 @@ const TYPE_CUES = [
   ["satisfaction", /(satisfa|remerci|avis client|compliment|feedback|thank)/],
   ["opportunity", /(devis|offre|proposition|opportunit|prospect|quote|proposal|enquiry|interesse|commande|order\b)/],
 ];
-const FOLLOW_CUE = /(relanc|rappel|recontact|suivi|revoir|follow.?up|call back|chase|remind)/;
+const FOLLOW_CUE = /\b(?:relanc|rappel|recontact|suivi|revoir|follow.?up|call back|chas(?:e|ing)\b|remind)/;
 const WEEKDAYS = [["dimanche", "sunday"], ["lundi", "monday"], ["mardi", "tuesday"], ["mercredi", "wednesday"], ["jeudi", "thursday"], ["vendredi", "friday"], ["samedi", "saturday"]];
-const noon = (ms) => { const d = new Date(ms); d.setHours(12, 0, 0, 0); return d.getTime(); };
-/** A day named in the sentence, after `now`: tomorrow, a weekday, "in N days", or a written date. */
-function dayIn(text, now) {
-  const t = fold(text);
-  let m;
-  if ((m = t.match(/apres[- ]demain|day after tomorrow/))) return { at: noon(now + 2 * DAY), quote: m[0] };
-  if ((m = t.match(/\b(demain|tomorrow)\b/))) return { at: noon(now + DAY), quote: m[0] };
-  if ((m = t.match(/\b(?:dans|in|sous)\s+(\d{1,3})\s*(jours?|days?|semaines?|weeks?)/))) return { at: noon(now + Number(m[1]) * (/^(s|w)/.test(m[2]) ? 7 : 1) * DAY), quote: m[0] };
-  if ((m = t.match(/\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?\b/))) {
-    const year = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : new Date(now).getFullYear();
-    let d = new Date(year, Number(m[2]) - 1, Number(m[1]), 12);
-    if (!m[3] && d.getTime() < now - DAY) d = new Date(year + 1, Number(m[2]) - 1, Number(m[1]), 12);
-    if (d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[1])) return { at: d.getTime(), quote: m[0] };
+const MONTHS = [["janvier", "january", "jan"], ["fevrier", "february", "feb", "fev"], ["mars", "march", "mar"], ["avril", "april", "apr", "avr"], ["mai", "may"], ["juin", "june", "jun"], ["juillet", "july", "jul", "juil"], ["aout", "august", "aug"], ["septembre", "september", "sep", "sept"], ["octobre", "october", "oct"], ["novembre", "november", "nov"], ["decembre", "december", "dec"]];
+const MONTH_RE = MONTHS.flat().sort((x, y) => y.length - x.length).join("|");
+const monthOf = (w) => MONTHS.findIndex((names) => names.includes(w));
+/** Noon of the calendar day `days` after `now`: counted in days of the calendar, so a clock change never shifts it. */
+const dayFrom = (now, days) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 12).getTime(); };
+const noon = (ms) => dayFrom(ms, 0);
+/**
+ * Every day the sentence names, after `now`, each as `{ at, quote, index, ambiguous }`: tomorrow, a
+ * weekday, "in N days", a written date ("le 15 janvier", "March 3"), or a numeric one read day
+ * first ("04/12"). A figure that is a measure or an expression ("8.5 kW", "24/7") is not a date.
+ */
+function daysIn(text, now) {
+  // Expressions that look like a date and are not one are blanked, keeping every position.
+  const t = fold(text).replace(/\b(?:24\s*h?\s*\/\s*24|7\s*j?\s*\/\s*7|24\s*\/\s*7)\b/g, (m) => " ".repeat(m.length)), out = [], today = dayFrom(now, 0) - 12 * 3600000;
+  const add = (m, at, extra = {}) => out.push({ at, quote: m[0], index: m.index, ...extra });
+  // A date with no year is the next such day: one already past this year is next year's. When that
+  // lands more than half a year away, the day was most likely just passed: no date is read and the owner is asked.
+  const dated = (m, day, month, year) => {
+    let d = new Date(year ?? new Date(now).getFullYear(), month, day, 12);
+    if (year == null && d.getTime() < today) { d = new Date(d.getFullYear() + 1, month, day, 12); if (d.getTime() - today > 183 * 86400000) return null; }
+    if (d.getMonth() === month && d.getDate() === day) return d.getTime();
+    return null;
+  };
+  for (const m of t.matchAll(/apres[- ]demain|day after tomorrow/g)) add(m, dayFrom(now, 2));
+  for (const m of t.matchAll(/\b(demain|tomorrow)\b/g)) if (!out.some((o) => m.index >= o.index && m.index < o.index + o.quote.length)) add(m, dayFrom(now, 1));
+  for (const m of t.matchAll(/\b(?:dans|in|sous|within)\s+(\d{1,3})\s*(jours?|days?|semaines?|weeks?)\b/g)) add(m, dayFrom(now, Number(m[1]) * (/^(s|w)/.test(m[2]) ? 7 : 1)));
+  for (const m of t.matchAll(new RegExp(`\\b(\\d{1,2})(?:er|st|nd|rd|th)?\\s+(?:de\\s+|of\\s+)?(${MONTH_RE})\\b(?:\\s+(\\d{4}))?`, "g"))) { const at = dated(m, Number(m[1]), monthOf(m[2]), m[3] ? Number(m[3]) : null); if (at) add(m, at); }
+  for (const m of t.matchAll(new RegExp(`\\b(${MONTH_RE})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?`, "g"))) { const at = dated(m, Number(m[2]), monthOf(m[1]), m[3] ? Number(m[3]) : null); if (at && !out.some((o) => m.index < o.index + o.quote.length && o.index < m.index + m[0].length)) add(m, at); }
+  // Numeric: "04/12", "04/12/2026", "04.12.2026". A dot without a year is a decimal ("8.5"), and a number followed by a unit is a measure.
+  for (const m of t.matchAll(/(?<![\d.,/])(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{4}|\d{2}))?|\.(\d{1,2})\.(\d{4}|\d{2}))(?![\d/]|[.,]\d|\s*(?:kw|kg|k€|m2|m3|mm|cm|km|h\b|%|€|eur|euros?|v\b|a\b|w\b|l\b))/g)) {
+    const day = Number(m[1]), month = Number(m[2] ?? m[4]), y = m[3] ?? m[5], year = y ? (y.length === 2 ? 2000 + Number(y) : Number(y)) : null;
+    const at = dated(m, day, month - 1, year);
+    // Both numbers could be a month: the reading (day first) is said beside the date.
+    if (at) add(m, at, { ambiguous: day <= 12 && month <= 12 && day !== month });
   }
-  for (let i = 0; i < 7; i++) {
-    const hit = WEEKDAYS[i].map((w) => t.match(new RegExp(`\\b${w}\\b`))).find(Boolean);
-    if (!hit) continue;
-    const ahead = (i - new Date(now).getDay() + 7) % 7 || 7;
-    return { at: noon(now + ahead * DAY), quote: hit[0] };
-  }
-  return null;
+  for (let i = 0; i < 7; i++)
+    for (const w of WEEKDAYS[i]) for (const m of t.matchAll(new RegExp(`\\b${w}\\b`, "g"))) add(m, dayFrom(now, (i - new Date(now).getDay() + 7) % 7 || 7));
+  return out.sort((x, y) => x.index - y.index);
 }
-/** An amount written with its currency: "12 000 €", "1 250,50 EUR", "12k€". Cents, or null. */
+/**
+ * The day the sentence gives for the follow-up: the one said with the follow-up verb. A day said of
+ * something else ("devis envoyé lundi, relancer vendredi") is not it, and "ne pas rappeler" gives none.
+ */
+function followUpDay(text, now) {
+  const t = fold(text), cue = t.match(FOLLOW_CUE);
+  if (!cue) return null;
+  const { start, end } = clauseAt(t, cue.index);
+  if (NEGATED.test(t.slice(start, cue.index))) return null;
+  const days = daysIn(text, now), f = folded(text);
+  const pick = days.find((d) => d.index >= cue.index && d.index < end) || [...days].reverse().find((d) => d.index >= start && d.index < cue.index) || (days.length === 1 && days[0].index > cue.index ? days[0] : null);
+  return pick ? { at: pick.at, quote: f.span(pick.index, pick.index + pick.quote.length), ambiguous: !!pick.ambiguous } : null;
+}
+/** An amount written with its currency: "12 000 €", "1 250,50 EUR", "12k€", "12'000 €". Cents, or null. A negative figure is not an offer's amount. */
 function amountIn(text) {
-  const m = String(text).normalize("NFKC").match(/(\d{1,3}(?:[   .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(k)?\s*(€|eur\b|euros?\b)/i);
+  const m = String(text).normalize("NFKC").match(/(?<![\d.,'’\-−–])(\d{1,3}(?:[   .,'’]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(k)?\s*(€|eur\b|euros?\b)/i);
   if (!m) return null;
-  const flat = m[1].replace(/[   ]/g, ""), decimal = flat.match(/[.,](\d{1,2})$/);
+  const flat = m[1].replace(/[   '’]/g, ""), decimal = flat.match(/[.,](\d{1,2})$/);
   const whole = (decimal ? flat.slice(0, decimal.index) : flat).replace(/[.,]/g, "");
   const value = Number(decimal ? `${whole}.${decimal[1]}` : whole) * (m[2] ? 1000 : 1);
   return Number.isFinite(value) ? { cents: Math.round(value * 100), quote: m[0].trim() } : null;
@@ -93,7 +123,8 @@ const field = (value, kind, quote = null) => ({ value, source: { kind, ...(quote
 /** Whether a sentence speaks of a customer case at all: a cue of the trade, an amount, or a known customer. */
 export function looksLikeCase(text, { clients = [], customers = [], corrections = [] } = {}) {
   const t = fold(text);
-  if (TYPE_CUES.some(([, re]) => re.test(t)) || amountIn(text)) return true;
+  // An amount alone tells nothing in a language the reader does not know: it counts with a word of French or English beside it.
+  if (TYPE_CUES.some(([, re]) => re.test(t)) || (amountIn(text) && /\b(?:le|la|les|un|une|des|du|de|pour|et|avec|chez|the|for|of|to|and|with|from|at)\b/.test(t))) return true;
   // Someone named who asks for something: a customer on file, one met before, one the owner corrected, or a name before a verb of asking.
   return !!named(text, [...clients, ...customers.map((name) => ({ name })), ...corrections.map((c) => ({ name: c.heard }))]) || new RegExp(`^\\s*\\p{Lu}[^.?!]{0,60}?\\s(?:${SAYS})\\b`, "u").test(String(text));
 }
@@ -118,20 +149,23 @@ export function readCase(text, { clients = [], customers = [], corrections = [],
   fields.amountCents = money ? field(money.cents, "sentence", money.quote) : field(null, "missing");
   const sent = !feedback && t.match(/(devis|offre|proposition|quote|proposal|offer)\s+(deja\s+)?(envoye|transmis|remis|sent|submitted)e?s?/);
   fields.stage = sent && money ? field("proposal", "sentence", said_(sent)) : field("enquiry", "rule");
-  // The customer: what the owner corrected before wins, then a customer on file, then an earlier case, then the sentence's own words.
+  // The customer: a name on file or of an earlier case, written whole in the sentence, is that customer. What the owner
+  // corrected before applies to the words it was learned on, not to a longer name that holds them ("Boulangerie Martin" is not "Martin").
   const learned = named(words, corrections.filter((c) => c.field === "customer").map((c) => ({ name: c.heard, meant: c.meant })));
   const known = named(words, clients), earlier = named(words, customers.map((name) => ({ name })));
   const said = spokenName(words);
   const onFile = (name) => clients.find((c) => fold(c.name) === fold(name));
-  if (learned) fields.customer = field(learned.meant, "correction", learned.name);
+  const longer = (hit) => hit && learned && nameWords(hit.name).length > nameWords(learned.name).length;
+  if (learned && !longer(known) && !longer(earlier)) fields.customer = field(learned.meant, "correction", learned.name);
   else if (known) fields.customer = field(known.name, "file");
   else if (earlier) fields.customer = field(earlier.name, "history");
   else if (said) fields.customer = field(said, "sentence", said);
   else { fields.customer = field("", "missing"); questions.push({ field: "customer", code: "who" }); }
   fields.clientId = field(onFile(fields.customer.value)?.id || null, onFile(fields.customer.value) ? "file" : "rule");
-  const follow = FOLLOW_CUE.test(t) ? dayIn(words, now) : null;
-  fields.nextAt = follow ? field(follow.at, "sentence", follow.quote) : field(null, "missing");
-  const head = words.split(/[.;!?\n]|,\s/)[0].trim();
+  const follow = followUpDay(words, now);
+  fields.nextAt = follow ? { ...field(follow.at, "sentence", follow.quote), ...(follow.ambiguous ? { source: { kind: "sentence", quote: follow.quote, note: "day_first" } } : {}) } : field(null, "missing");
+  // The subject is the first sentence: a period after an abbreviation or inside a figure ("M. Dupont", "8.5 kW") does not end it.
+  const head = words.split(/[;!?\n]|,\s|(?<!\b(?:M|Mme|Mlle|Mr|Mrs|Ms|Dr|Me|St|Ste|Ets|etc))\.(?=\s|$)/u)[0].trim();
   fields.title = field(head.length > 90 ? `${head.slice(0, 87)}…` : head, "sentence");
   fields.scope = field(words.slice(0, 4000), "sentence");
   if (sent && !money) questions.push({ field: "amountCents", code: "amount" });
@@ -308,7 +342,8 @@ export function breaksRule(rule, record, now) {
   const days = rule.params.days * DAY;
   if (rule.rule === "followup_within") return record.stage === "proposal" && now - lastContact(record) >= days;
   if (rule.rule === "answer_within") return record.stage === "enquiry" && !(record.messages || []).length && now - openedAt(record) >= days;
-  if (rule.rule === "next_date_within") return !record.nextAt;
+  // A date of next follow-up is owed while the customer has not decided; an accepted case is carried out, not followed up.
+  if (rule.rule === "next_date_within") return !record.nextAt && ["enquiry", "qualified", "proposal"].includes(record.stage);
   return false;
 }
 /** The follow-up date a rule gives a case that has none: N days after its last change, never in the past. */

@@ -4,7 +4,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -258,7 +258,12 @@ const examples = computed(() => (hasTrade.value
     </article>
     <article v-else-if="heard?.kind === 'answer'" class="brief-line open brief-answer">
       <div class="brief-line__body">
-        <template v-if="heard.understood">
+        <template v-if="heard.understood && heard.verdict">
+          <p class="brief-answer__figure"><b class="bz-metric">{{ { yes: ui("Oui"), no: ui("Non"), none: ui("Aucun dossier") }[heard.verdict] }}</b><span v-for="chip in questionChips(ui, heard.understood)" :key="chip" class="brief-chip">{{ chip }}</span></p>
+          <p class="brief-sub">{{ heard.verdict === "none" ? ui("L’équipe ne suit aucune offre pour ce client.") : ui("La réponse est l’état enregistré de ses offres, listées ci-dessous.") }}</p>
+          <ul><li v-for="r in heard.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span>{{ ui(SALES_STAGE_LABELS[r.stage]) }}</span></button></li></ul>
+        </template>
+        <template v-else-if="heard.understood">
           <p class="brief-answer__figure">
             <b class="bz-metric">{{ heard.sum != null ? money(heard.sum) : heard.count }}</b>
             <span v-if="heard.sum != null">{{ ui("sur {count} enregistrement(s)", { count: heard.count }) }}</span>

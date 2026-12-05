@@ -4411,7 +4411,23 @@
     "Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.": "cmms_9459a771c",
     "Work order {number} created. The team that sold this work sees it taken on.": "cmms_9459a771c",
     "Le point du jour n’a pas pu être lu.": "cmms_cbf9033cb",
-    "The daily brief could not be read.": "cmms_cbf9033cb"
+    "The daily brief could not be read.": "cmms_cbf9033cb",
+    "Oui": "cmms_eaa02f3f3",
+    "Yes": "cmms_eaa02f3f3",
+    "Non": "cmms_a72199390",
+    "No": "cmms_a72199390",
+    "Aucun dossier": "cmms_48fc4603b",
+    "No case": "cmms_48fc4603b",
+    "L’équipe ne suit aucune offre pour ce client.": "cmms_985a00625",
+    "The team follows no offer for this customer.": "cmms_985a00625",
+    "La réponse est l’état enregistré de ses offres, listées ci-dessous.": "cmms_c77b2e94b",
+    "The answer is the recorded state of their offers, listed below.": "cmms_c77b2e94b",
+    "a refusé ?": "cmms_4221009cc",
+    "refused?": "cmms_4221009cc",
+    "a accepté ?": "cmms_f5613642f",
+    "accepted?": "cmms_f5613642f",
+    "Lu dans votre phrase : « {quote} », le jour d’abord, puis le mois": "cmms_8af8b7a35",
+    "Read from your sentence: “{quote}”, as day first, then month": "cmms_8af8b7a35"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7255,7 +7271,15 @@
     "cmms_16f6b104b": "Create the site “{name}” and the work order",
     "cmms_8e17cd823": "This team has no site yet. The site and its client can be created under the name “{name}”; you complete them afterwards.",
     "cmms_9459a771c": "Work order {number} created. The team that sold this work sees it taken on.",
-    "cmms_cbf9033cb": "The daily brief could not be read."
+    "cmms_cbf9033cb": "The daily brief could not be read.",
+    "cmms_eaa02f3f3": "Yes",
+    "cmms_a72199390": "No",
+    "cmms_48fc4603b": "No case",
+    "cmms_985a00625": "The team follows no offer for this customer.",
+    "cmms_c77b2e94b": "The answer is the recorded state of their offers, listed below.",
+    "cmms_4221009cc": "refused?",
+    "cmms_f5613642f": "accepted?",
+    "cmms_8af8b7a35": "Read from your sentence: “{quote}”, as day first, then month"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10099,6 +10123,14 @@
     "cmms_16f6b104b": "Créer le site « {name} » et l’intervention",
     "cmms_8e17cd823": "Cette équipe n’a encore aucun site. Le site et son client peuvent être créés au nom de « {name} » ; vous les complétez ensuite.",
     "cmms_9459a771c": "Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.",
-    "cmms_cbf9033cb": "Le point du jour n’a pas pu être lu."
+    "cmms_cbf9033cb": "Le point du jour n’a pas pu être lu.",
+    "cmms_eaa02f3f3": "Oui",
+    "cmms_a72199390": "Non",
+    "cmms_48fc4603b": "Aucun dossier",
+    "cmms_985a00625": "L’équipe ne suit aucune offre pour ce client.",
+    "cmms_c77b2e94b": "La réponse est l’état enregistré de ses offres, listées ci-dessous.",
+    "cmms_4221009cc": "a refusé ?",
+    "cmms_f5613642f": "a accepté ?",
+    "cmms_8af8b7a35": "Lu dans votre phrase : « {quote} », le jour d’abord, puis le mois"
   }
 }

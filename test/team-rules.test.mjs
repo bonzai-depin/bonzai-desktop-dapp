@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { earnable, goesAlone, offered, unchangedStreak, UNCHANGED } from "../src/shared/earnedRule.js";
-import { ACTION_STREAK, TEAM_ACTIONS, looksStanding, normalizeRule, parseRule } from "../src/shared/teamRules.js";
+import { ACTION_STREAK, TEAM_ACTIONS, looksStanding, normalizeRule, parseRule, wordNumber } from "../src/shared/teamRules.js";
 import { breaksRule, looksLikeCase, plannedFollowup, readCase, readUpdate, updateInput, salesNotice, salesNotices } from "../src/shared/salesDesk.js";
 import { readOrder } from "../src/shared/teamOrders.js";
 import { answerQuestion, looksLikeQuestion, readQuestion } from "../src/shared/teamQuestions.js";
@@ -215,4 +215,95 @@ test("an order to pay, send, publish or delete is never read as a record or as w
   // What was done, what a customer asks, and work passed between the owner's own teams are not orders to act outside.
   for (const text of ["Devis envoyé à Dupont, 12 000 €", "Dupont demande d'envoyer le devis", "Dupont a payé l'acompte", "Send this to the maintenance team", "Règle : relancer sous 7 jours", "Relancer Dupont vendredi", "Postes de travail à équiper pour Dupont", "Mailing list quote for Dupont"]) assert.equal(readOrder(text), null, text);
   assert.equal(readOrder("Envoie le devis à Dupont").quote, "Envoie");
+});
+
+test("a rule is kept only from a sentence that speaks in general, with the delay as written", () => {
+  // A standing instruction applies to every case from then on: one customer's own follow-up, or a question, must not become one.
+  assert.equal(looksStanding("Atelier Nord demande un devis pour 12 000 €, relancer dans 5 jours"), false);
+  assert.equal(looksStanding("Relancer Dupont sous 7 jours"), false);
+  for (const text of ["Relance tout devis sous 7 jours", "Toujours relancer un devis sous 7 jours", "Relancer les devis sous 7 jours", "Follow up all quotes within 7 days", "Every quote is chased within a week"]) assert.equal(looksStanding(text), true, text);
+  // "purchase" holds "chase" and is not a follow-up.
+  assert.equal(parseRule("Every purchase quote is reviewed within 7 days", ["team", "sales"]), null);
+  assert.equal(parseRule("Chase every quote within 7 days", ["team", "sales"]).rule, "followup_within");
+  // The delay is the number written, in digits or in words.
+  for (const [text, days] of [["Relance tout devis sous vingt-deux jours", 22], ["Relance tout devis sous quinze jours", 15], ["Relance tout devis sous dix-sept jours", 17], ["Relance tout devis sous trente et un jours", 31], ["Follow up every quote within twenty one days", 21], ["Relance tout devis sous deux semaines", 14], ["Relance tout devis sous 7 jours", 7]])
+    assert.equal(parseRule(text, ["team", "sales"])?.params.days, days, text);
+  assert.deepEqual(["vingt-deux", "quinze", "seventeen", "trente et un", "vingt chats"].map(wordNumber), [22, 15, 17, 31, null]);
+  // A noun of the trade does not turn the instruction into one that prepares messages.
+  assert.equal(parseRule("Relance toute proposition sous 7 jours", ["team", "sales"]).params.act, undefined);
+  assert.equal(parseRule("Every proposal is followed up within 7 days", ["team", "sales"]).params.act, undefined);
+  assert.equal(parseRule("Toujours préparer la relance d’un devis sous 7 jours", ["team", "sales"]).params.act, true);
+  assert.equal(parseRule("Propose la relance de tout devis sous 7 jours", ["team", "sales"]).params.act, true);
+});
+
+test("a question is answered with the figure it asks for, for the customer it names", () => {
+  const at = (stage, days) => [{ stage: "enquiry", at: NOW - 60 * DAY }, { stage, at: NOW - days * DAY }];
+  const cases = [
+    { id: "a", type: "opportunity", stage: "accepted", customer: "Dupont", title: "PAC", amountCents: 100000, updatedAt: NOW - DAY, history: at("accepted", 3) },
+    { id: "b", type: "opportunity", stage: "accepted", customer: "Nord Énergie", title: "Clim", amountCents: 200000, updatedAt: NOW - DAY, history: at("accepted", 45) },
+    { id: "c", type: "opportunity", stage: "proposal", customer: "Total", title: "Borne", amountCents: 300000, updatedAt: NOW - DAY, history: at("proposal", 2) },
+    { id: "d", type: "opportunity", stage: "proposal", customer: "Li", title: "Hotte", amountCents: 50000, updatedAt: NOW - DAY, history: at("proposal", 2) },
+  ];
+  const customers = cases.map((c) => c.customer);
+  const ask = (text) => { const q = readQuestion(text, { customers, now: NOW }); return q && answerQuestion(q, { cases }); };
+  // "Quotes accepted" asks for accepted offers, counted from the day they were accepted: an edit yesterday does not make an old acceptance recent.
+  for (const text of ["How many quotes were accepted this month?", "How many offers were accepted this month?", "Combien de devis acceptés ce mois ?"]) {
+    const a = ask(text);
+    assert.deepEqual([a.understood.stage, a.count, a.refs.map((r) => r.id)], ["accepted", 1, ["a"]], text);
+  }
+  assert.deepEqual(ask("Combien de devis en attente ?").refs.map((r) => r.id), ["c", "d"]);
+  // A customer is named by its whole name: "le total" is not the customer Total, "Nord" is not Nord Énergie, "Li" is not in "client".
+  assert.equal(ask("Quel est le total des devis en attente ?").understood.customer, null);
+  assert.equal(ask("Quel est le montant des devis pour un client du Nord ?").understood.customer, null);
+  assert.equal(ask("Combien de devis pour Total ?").understood.customer, "Total");
+  assert.equal(ask("Combien de devis pour Nord Énergie ?").understood.customer, "Nord Énergie");
+  // A yes-or-no about a customer's decision is answered yes or no, with the recorded state.
+  let a = ask("Did Total accept the quote?");
+  assert.deepEqual([a.verdict, a.refs[0].stage, a.understood.ask], ["no", "proposal", "accepted"]);
+  a = ask("Dupont a-t-il accepté le devis ?");
+  assert.deepEqual([a.verdict, a.refs[0].stage], ["yes", "accepted"]);
+  assert.equal(ask("Has Dupont declined the quote?").verdict, "no");
+});
+
+test("the follow-up date is the day said with the follow-up, never a figure that is not a date", () => {
+  // NOW is Monday 7 December 2026.
+  const at = (text) => readCase(text, { customers: ["Dupont"], now: NOW }).fields.nextAt, day = (text) => { const v = at(text).value; return v ? [new Date(v).getFullYear(), String(new Date(v).getMonth() + 1).padStart(2, "0"), String(new Date(v).getDate()).padStart(2, "0")].join("-") : null; };
+  assert.equal(day("Devis envoyé lundi à Dupont, relancer vendredi"), "2026-12-11", "the day the quote was sent is not the day to follow up");
+  assert.equal(day("Dupont demande une PAC 8.5 kW, relancer vendredi"), "2026-12-11", "a power rating is not the 8th of May");
+  assert.equal(day("Dupont demande une astreinte 24/7, relancer demain"), "2026-12-08", "24/7 is not the 24th of July");
+  assert.equal(day("Dupont demande une astreinte 24/7"), null);
+  assert.equal(day("Dupont demande un devis, relancer le 15 janvier"), "2027-01-15");
+  assert.equal(day("Dupont demande un devis, rappeler le 1er mars"), "2027-03-01");
+  assert.equal(day("Dupont asks for a quote, follow up March 3"), "2027-03-03");
+  assert.equal(day("Dupont demande un devis, ne pas rappeler demain"), null, "a follow-up the owner rules out sets no date");
+  assert.equal(day("Dupont demande un devis, relancer le 06/12"), null, "a day just passed is asked, not read as yesterday or as next year");
+  // A numeric date is read day first in every language, and says so beside the value.
+  assert.equal(day("Dupont asks for a quote, follow up on 03/04"), "2027-04-03");
+  assert.equal(at("Dupont asks for a quote, follow up on 03/04").source.note, "day_first");
+  assert.equal(at("Dupont demande un devis, relancer le 25/12").source.note, undefined, "a date that reads one way only needs no remark");
+  // Days are counted on the calendar: a clock change in between never moves the date.
+  for (const [y, m, d, next] of [[2027, 2, 27, 28], [2027, 9, 30, 31]])
+    assert.equal(new Date(readCase("Dupont demande un devis, relancer demain", { customers: ["Dupont"], now: new Date(y, m, d, 23, 30).getTime() }).fields.nextAt.value).getDate(), next);
+});
+
+test("an amount is the figure written with its currency, whole, and never one glued from a neighbouring number", () => {
+  const cents = (text) => readCase(text, { customers: ["Dupont"], now: NOW }).fields.amountCents.value;
+  assert.equal(cents("Dupont demande un devis contrat 2027 950 €"), 95000, "the year before the amount is not its thousands");
+  assert.equal(cents("Dupont : bon de commande 4512 300 €"), 30000);
+  assert.equal(cents("Dupont demande un devis de 12'000 €"), 1200000);
+  assert.equal(cents("Dupont demande un devis de 12 000 €"), 1200000);
+  assert.equal(cents("Dupont demande un devis de 1 250,50 EUR"), 125050);
+  assert.equal(cents("Dupont demande un devis de 12k€"), 1200000);
+  assert.equal(cents("Dupont demande un avoir de -500 €"), null, "a negative figure is not the amount of an offer");
+});
+
+test("the title of a case is its first sentence, and a sentence in a language not read is not taken for a case", () => {
+  assert.equal(readCase("M. Dupont demande une PAC de 8.5 kW. Il rappelle lundi.", { customers: ["Dupont"], now: NOW }).fields.title.value, "M. Dupont demande une PAC de 8.5 kW");
+  assert.equal(looksLikeCase("Müller möchte ein Angebot über 12 000 €", {}), false);
+  assert.equal(looksLikeCase("Un devis de 12 000 € pour la mairie", {}), true);
+});
+
+test("a date of next follow-up is owed only while the customer has not decided", () => {
+  const rule = normalizeRule({ rule: "next_date_within", params: { days: 5 } });
+  assert.equal(breaksRule(rule, { type: "opportunity", stage: "accepted", nextAt: null, history: [{ at: NOW - 9 * DAY, stage: "accepted" }] }, NOW), false, "accepting an offer clears its date; that is not a missing date");
 });

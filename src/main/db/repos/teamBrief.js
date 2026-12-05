@@ -121,7 +121,8 @@ export function understand(companyId, { text, as = null, now = Date.now() } = {}
   const order = as ? null : readOrder(words);
   if (order) return { kind: "nothing", text: words, reason: `cannot_${order.order}`, params: { quote: order.quote } };
   const rule = parseRule(words, domains);
-  if ((!as && rule && (looksStanding(words) || !looksLikeQuestion(words))) || (as === "rule" && rule)) return { kind: "rule", text: words, rule };
+  // A rule is kept only from a sentence that speaks in general; a question is never one, and neither is one case's own delay.
+  if ((!as && rule && looksStanding(words) && !looksLikeQuestion(words)) || (as === "rule" && rule)) return { kind: "rule", text: words, rule };
   const data = () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) });
   if (as === "question" || (!as && looksLikeQuestion(words))) {
     const d = data(), q = readQuestion(words, { customers: d.customers, now, hasCases: !!trade });

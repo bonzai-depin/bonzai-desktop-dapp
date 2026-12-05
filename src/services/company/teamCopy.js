@@ -64,7 +64,7 @@ export function lineSentence(ui, l) {
 export function sourceLabel(ui, source = {}) {
   return (
     {
-      sentence: source.quote ? ui("Lu dans votre phrase : « {quote} »", source) : ui("Votre phrase, mot pour mot"),
+      sentence: source.note === "day_first" ? ui("Lu dans votre phrase : « {quote} », le jour d’abord, puis le mois", source) : source.quote ? ui("Lu dans votre phrase : « {quote} »", source) : ui("Votre phrase, mot pour mot"),
       file: ui("Client déjà enregistré"),
       history: ui("Déjà vu dans un dossier précédent"),
       correction: ui("Vous aviez corrigé « {quote} » ainsi", source),
@@ -82,6 +82,7 @@ export function questionChips(ui, u) {
   if (!u) return [];
   const period = { today: ui("aujourd’hui"), week: ui("7 derniers jours"), month: ui("30 derniers jours"), year: ui("12 derniers mois") }[u.period];
   if (u.subject === "tasks") return [ui("Tâches"), { blocked: ui("bloquées"), in_progress: ui("en cours"), done: ui("terminées"), open: ui("en attente") }[u.state], period].filter(Boolean);
+  if (u.ask) return [u.customer, u.ask === "lost" ? ui("a refusé ?") : ui("a accepté ?")];
   return [ui("Dossiers client"), u.type && ui(SALES_TYPE_LABELS[u.type]), u.stage && ui(SALES_STAGE_LABELS[u.stage]), u.open && ui("ouverts"), u.customer, period].filter(Boolean);
 }
 /**
