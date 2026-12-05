@@ -596,7 +596,8 @@ const companyModelSummary = computed(() => {
       if (modelMode.value !== "company") return null;
       const charter = companyStore.activeCompany?.value;
       if (!charter) return null;
-      return operationText("Team settings", i18n.state.locale);
+      // Named for what the slot opens (the model browser), not for the dock's "Team settings".
+      return i18n.t("network.browseModels");
     });
     const sidebarModelName = computed(() => remoteInference.active ? `OpenRouter · ${remoteInference.model}` : companyModelSummary.value || currentModelName.value || null);
     const alwaysLoaded = computed(() => modelStore.state.alwaysLoaded);
