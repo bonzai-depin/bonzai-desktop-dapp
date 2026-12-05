@@ -6,14 +6,7 @@ Every team that is not a maintenance team or a Smart Workflow opens on `CompanyB
 
 `teamBrief.brief(companyId, { now, since })` (`src/main/db/repos/teamBrief.js`) runs fixed queries and returns five sections: arrived, done, decide, unplaced, watch. A line is `{ code, count, params, refs }`: a count and the records counted. The screen builds each sentence from the line (`teamCopy.lineSentence`), and a line opens on its records. `since` is the owner's last visit (`gmao_brief_views`), or yesterday.
 
-The local model may reword the lines into a short paragraph. `briefSummary.checkSummary` keeps the paragraph only when all of this holds; otherwise the fixed wording stays. No line, count or record comes from a model.
-
-- Every number is in digits and is the count, or a figure, of the line its own clause speaks of. A count moved to another line, two lines added together and a number written in words are refused.
-- A clause that speaks of a decision or an approval speaks of a line listed under "to decide".
-- Every word of four letters or more is a word of the lines or one of a fixed list of connecting words, so a name, a cause or an event the lines do not carry is refused, capitalised or not.
-- No name, date or reference foreign to the lines.
-
-In Chinese, Japanese and Korean, words are not separated and the third rule cannot be held: the fixed wording is always shown and no model is asked (`canCompose`). The maintenance brief uses the same check.
+The short paragraph above the lines is written by code. The local model is given the lines, numbered, and returns only which of them to mention and in which order (`briefSummary.summaryPrompt`, `chooseSummary`: unknown numbers and repeats are dropped, an empty choice falls back to the base order). `writeSummary` then writes each sentence from its line with the same wording and plural forms as the lines themselves, in all seven languages, under one of four fixed openings chosen by code from the section of the first line. No figure, state, name or word comes from a model, so every figure is the figure of its line by construction. Without a model the base order is shown. The maintenance brief uses the same pieces.
 
 ## The outcome leads
 
@@ -31,22 +24,27 @@ Each blocker opens the line that counts it. The per-team outcomes, their tests a
 
 ## One sentence in
 
-The box at the top takes one sentence. `teamBrief.understand` reads it by fixed patterns, in French and English, and returns what it understood before anything is saved:
+The box at the top takes one sentence. The local model reads it; code holds the reading to the sentence, and only code writes a proposal (`shared/teamSentence.js` `takeSentence`, behind `teamBrief.understand`).
 
-| Read as | Module | What the owner confirms |
+1. The screen sends the sentence, and nothing of the team's records, to the local model in one call with a JSON answer, temperature 0, thinking off and a small token budget (`shared/sentenceReading.js` `readingPrompt`). The answer is typed fields, each with the exact words it was read from.
+2. `checkReading` keeps only enumerated values and spans that stand in the sentence word for word. A span the model invented is dropped with what it carried; a decision that loses its span, or whose customer the model renamed, can only be asked.
+3. Code decides what may be proposed:
+
+| Read as | Held by | What the owner confirms |
 | --- | --- | --- |
-| Standing instruction | `shared/teamRules.js` `parseRule` | The rule read back as its own sentence, and whether it prepares its action |
-| Question | `shared/teamQuestions.js` | Nothing: the figure is the count or sum of the records listed under it |
-| Record of the team's trade | the domain handler's `read` (sales: `shared/salesDesk.js` `readCase`) | A proposal: each value with its source (the sentence, a customer on file, an earlier case, an earlier correction, a default), corrected in place; one question per fact that is truly missing |
-| Step of a case already followed | `salesDesk.readUpdate`: offer sent, accepted, declined, for a customer with a case that can make that move | The case, the new status, the amount and the proof of the customer's decision; only what is missing is asked |
-| Order to pay, send, publish or delete | `shared/teamOrders.js` `readOrder`, before every other reading, for every team | Nothing is filed or handed over: the screen says the team does not do it and that it is the owner's act |
+| Order to pay, send, publish or delete | `shared/teamOrders.js` `orderIn`: the verb list and the model's reading are two signals; either refuses, unless the sentence states a fact ("Payé par Dupont hier") or is an instruction to keep. Checked first, on every path, for every team | Nothing is filed or handed over: the screen says the team does not do it and that it is the owner's act. The links to another reading are hidden |
+| Standing instruction | `teamRules.ruleFrom`, then `parseRule`'s kinds and ranges | The rule read back as its own sentence, and whether it prepares its action |
+| Question | `teamQuestions.questionFrom` maps the reading to a typed query | Nothing: every figure is counted or summed by code over the records listed under it |
+| New case, or a step of a case already followed | the domain handler's `read` (sales: `salesDesk.readSentence`) | A proposal: each value with the span it was read from or its other source (a customer on file, an earlier case, an earlier correction, a default), corrected in place |
 | Work to hand over | none | The sentence, word for word, and the role that receives it |
 
-A decision is read only when the sentence states it as made. A denial ("has not accepted yet"), a condition ("if Dupont accepted"), an expectation ("will sign"), a question, or an acceptance of something else ("accepted to receive our quote", "accepted a meeting") changes nothing: the screen says so and names the customer. A sentence that says both an acceptance and a refusal asks which. A decision about a customer with no open offer is said, not filed as a new case.
+A decision is proposed only when the model says it is made, by the customer, about the offer, and no guard pattern fires in that clause, and the patterns do not read the opposite. The patterns (denial, condition, expectation, hearsay, question, first person, another object such as a meeting or a delivery note) are vetoes: they decide nothing alone. In every other case the team asks one question, quoting the sentence: Accepted, Refused, No decision yet. The owner's answer is recorded as chosen by him. A decision about a customer with no open offer is said, not filed as a new case. Several customers in one sentence are read one after the other.
 
-The proof of a decision is read from this sentence only: a purchase order, a signed quote, or a message or call that is placed by a day, a sender or a channel. Every proof the sentence gives is kept, in the owner's words. A proof that is cancelled, awaited or denied is not one, and a reference the case carried before (a quote number) never stands in its place. When the sentence gives none, the owner is asked, and may answer that he only has the customer's word, which is recorded as such. What is shown as "read in your sentence" is the exact span of the sentence, matched on whole words.
+The amount and the date are parsed by the existing parsers from their span only. An amount the model calls a deposit, or that the deposit pattern sees, never replaces the offer's amount. The customer is matched exactly to a record or is new. A proof is kept whole, in the owner's words, only when the model marks it in hand and no pattern denies it; one marked announced or denied is never recorded, and a reference the case carried before never stands in its place. When the sentence gives no proof the owner is asked, and may answer that he only has the customer's word, which is recorded as such.
 
-A reading the owner did not mean can be switched to another kind. A sentence in another language is handed over as work; it is not read into a rule, a question or a record.
+Without a loaded text model the box says so in one line, with the way to load it, and lists the model's files as a download requirement where they are missing. Until then the patterns may only open a new case from a sentence that holds no decision word, question or standing rule; for anything else the owner chooses the reading. There is no silent fallback. With a remote model configured, nothing is sent unless the owner asks. "Reading…" shows at once and the box stays usable. Nothing is saved before the owner confirms.
+
+A reading the owner did not mean can be switched to another kind. The order check is made again on the switched reading and when work is handed over.
 
 Correcting a proposed value before filing is remembered (`company_team_corrections`: what was heard, what was meant) and applied to the next sentence, where the source says so. The owner can forget a correction.
 
@@ -84,16 +82,21 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 | --- | --- |
 | `shared/earnedRule.js` | `gmaoActions.js`, `companyIntake.js`, `teamStanding.js` |
 | `shared/briefSummary.js`, `services/company/writtenBrief.js` | both briefs |
+| `shared/sentenceReading.js`, `shared/teamOrders.js` | both briefs: the maintenance brief refuses an order before handing words to the team |
+| `services/company/teamModels.js` | the download requirement of a team's missing models |
 | `components/company/company-brief.css` | both briefs |
 | `components/company/CompanyProposal.vue` | `CompanyBrief.vue`, `CompanySales.vue` |
 
 ## Tests
 
-`test/team-rules.test.mjs` covers the pure rules, readings, notices and questions. `test/team-brief.test.mjs` runs `test/fixtures/company/team-brief.js` against a database with every migration applied.
+`test/team-rules.test.mjs` covers the pure rules, notices and questions. `test/team-brief.test.mjs` runs `test/fixtures/company/team-brief.js` against a database with every migration applied, with a stand-in reader in place of the model.
+
+`test/fixtures/sentence-corpus.mjs` holds about 200 sentences with the reading each calls for. `test/sentence-reading.test.mjs` runs the verifier over canned model answers, wrong ones included (accepted on a denial, an invented span, a deposit called the offer's amount): the result must be a question, never a wrong proposal. `node scripts/evaluate-sentence-reading.mjs --app http://127.0.0.1:9333` runs the corpus against the loaded model, outside the suite, and prints right, asked and wrong per category.
 
 ## Limits
 
-- Sentences are read by patterns in French and English only.
+- The reading prompt, the vetoes and the corpus are French and English. A sentence in another language is read by the model with no veto written for it; what code cannot hold is asked.
+- Reading a sentence takes the local model several seconds.
 - Sales is the only domain handler: the only trade a sentence is read into. Purchasing, grants and tenders have their outcome and lines computed, and their records are still entered in their own views. Billing has the generic brief.
 - A grant dossier's `offerAcceptedAt` and `quoteSignedAt` are read by the outcome but no screen records them yet, so no grant counts as delivered until they are entered.
 - The one-euro tolerance between a supplier invoice and its order (TEAM_OUTCOMES, purchasing default) is not applied: any difference is still a dispute.
