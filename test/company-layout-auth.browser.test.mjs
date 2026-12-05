@@ -60,7 +60,8 @@ test('integrated company pages have one scroll owner, aligned actions and a usab
     await page.getByRole('button', { name: 'My workflows', exact: true }).click();
     const nav = page.getByRole('navigation', { name: 'Team workspace' }); await nav.waitFor().catch(async e=>{throw new Error(e.message+'\n'+errors.join('\n')+'\n'+(await page.locator('body').innerText()).slice(0,1800));});
     await nav.getByRole('button', { name: 'Today', exact: true }).click();
-    assert.doesNotMatch(await page.locator('.today-brief').innerText(), /team\.readConversation|team\.reply/);
+    // The page a team opens on is its brief: it never shows the tool names a mission text may carry.
+    assert.doesNotMatch(await page.locator('section.brief').innerText(), /team\.readConversation|team\.reply/);
 
     async function layout(name, selector) {
       await page.locator('.company-tab').evaluate(el => { el.scrollTop = 0; });

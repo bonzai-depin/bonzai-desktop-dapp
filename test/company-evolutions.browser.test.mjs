@@ -22,6 +22,8 @@ test('Sales records and route previews work at desktop and narrow widths',{skip:
  createApp({render:()=>h('div',[h(Sales,{companyId:'sales'}),h(Route,{companyId:'gmao',orders:[{id:'visit',title:'Visit',status:'reported'}]})])}).mount('#fixture');
  });
  await page.getByRole('button',{name:'New customer case'}).click();
+ // The case is told in a sentence first; the record stays reachable for whoever prefers to fill it in.
+ await page.getByRole('button',{name:'Fill in the record by hand'}).click();
  await page.getByLabel('Subject',{exact:true}).fill('Replace HVAC');
  await page.getByLabel('Prospect name',{exact:true}).fill('CFE');
  await page.getByLabel('Request / agreed scope').fill('Replace failed unit after customer acceptance');

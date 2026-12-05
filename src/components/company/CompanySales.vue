@@ -7,7 +7,13 @@
       <button class="bz-btn bz-btn--primary" :disabled="busy || !siteIds[handoff.id]" @click="accept(handoff)">{{ t('Create intervention', 'Créer l’intervention') }}</button>
     </article>
     <template v-if="!incomingOnly">
-      <header class="sales-heading" data-tour="sales-heading"><h3>{{ t('Customers & sales', 'Clients et ventes') }}</h3><button class="bz-btn bz-btn--primary" @click="edit(null)">{{ t('New customer case', 'Nouveau dossier client') }}</button></header>
+      <header class="sales-heading" data-tour="sales-heading"><h3>{{ t('Customers & sales', 'Clients et ventes') }}</h3><button class="bz-btn bz-btn--primary" @click="telling=!telling;heard=null">{{ t('New customer case', 'Nouveau dossier client') }}</button></header>
+      <form v-if="telling && !heard" class="brief-ask sales-tell" data-tour="sales-tell" @submit.prevent="read">
+        <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span><input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : qui, quoi, combien, quand relancer…')" :aria-label="ui('Le dossier en une phrase')" /></label>
+        <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui('Lire') }}</button>
+        <button type="button" class="bz-btn bz-btn--ghost" @click="telling=false;edit(null)">{{ ui('Remplir la fiche à la main') }}</button>
+      </form>
+      <CompanyProposal v-if="heard" class="sales-tell" :proposal="heard.proposal" :busy="busy" @confirm="file" @cancel="heard=null" />
       <CompanyMetricStrip data-tour="sales-metrics" :items="salesMetrics" @select="item=>caseFilter=caseFilter===item.id?'':item.id" />
       <div class="sales-grid">
         <aside data-tour="sales-case-list">
@@ -48,6 +54,9 @@ import "./company-design.css";
 import { useCompanyDraft } from "../../services/company/viewDrafts.js";
 import {ref,reactive,computed,onMounted,onUnmounted} from 'vue';
 import CompanyMetricStrip from './CompanyMetricStrip.vue';
+import CompanyProposal from './CompanyProposal.vue';
+import './company-brief.css';
+import * as team from '../../services/company/teamBrief.js';
 import {formatRoleTitle} from '../../services/company/presentation.js';
 import {operationText} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
@@ -57,6 +66,10 @@ const t=(en,fr)=>i18n.state.locale.startsWith('fr')?fr:operationText(en,i18n.sta
 const state=ref({records:[],incoming:[],teams:[],clients:[]}),form=ref(null),amount=ref(''),followup=ref(''),error=ref(''),busy=ref(false),targetId=ref(''),targetRole=ref(''),siteIds=reactive({});
 useCompanyDraft(() => props.companyId + (props.incomingOnly ? ':sales-incoming' : ':sales'), {form, amount, followup, targetId, targetRole});
 const query=ref(''),caseFilter=ref('');
+// A new case starts from a sentence: the team reads it, shows where each value came from, and the owner confirms or corrects.
+const telling=ref(false),said=ref(''),heard=ref(null);
+async function read(){if(busy.value)return;busy.value=true;error.value='';try{heard.value=await team.understand(props.companyId,{text:said.value,as:'record'});}catch(e){error.value=e.message;}finally{busy.value=false;}}
+async function file(fields){await act(async()=>{const done=await team.fileProposal(props.companyId,{domain:'sales',fields,proposed:heard.value.proposal.fields,text:heard.value.text,confirmed:true});heard.value=null;said.value='';telling.value=false;await load();const saved=state.value.records.find(r=>r.id===done.ref.id);if(saved)edit(saved);});}
 const isDue=r=>r.nextAt && r.nextAt<=Date.now() && !['lost','closed'].includes(r.stage);
 const filteredRecords=computed(()=>state.value.records.filter(r=>(!caseFilter.value || (caseFilter.value==='followup'?isDue(r):caseFilter.value==='active'?!['closed','lost'].includes(r.stage):r.stage===caseFilter.value)) && [r.title,r.customer,r.scope].some(v=>String(v||'').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))));
 const salesMetrics=computed(()=>[
@@ -80,6 +93,6 @@ async function accept(h){await act(async()=>{const result=await api().acceptHand
 let off;onMounted(()=>{load();off=window.electronAPI?.db?.companySales?.onChanged?.(e=>{if(e.companyId===props.companyId)load();});});onUnmounted(()=>off?.());
 </script>
 <style scoped>
-.sales{padding:1rem 0;color:var(--bz-fg)}.sales-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem}.sales-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr);gap:1.5rem}.sales-card{border:1px solid var(--bz-border);border-radius:16px;padding:1.5rem;background:var(--bz-surface);margin-bottom:1rem}.sales-select{width:100%;text-align:left;display:grid;gap:.65rem;color:inherit;cursor:pointer}.selected{border-color:var(--bz-accent);background:var(--bz-raised)}.sales-fields{border:0;padding:0;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1.5rem 0}.sales label{display:grid;gap:.5rem}.sales input,.sales textarea,.sales select{width:100%;min-width:0;padding:.7rem;font:inherit;border:1px solid var(--bz-border);border-radius:8px;background:var(--bz-bg);color:inherit}.sales-wide{grid-column:1/-1}.sales-progress{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;padding:0}.sales-progress li{padding:.5rem .7rem;border-radius:8px;border:1px solid var(--bz-border)}.sales-handoff{display:grid;gap:1rem;margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--bz-border)}@media(max-width:800px){.sales-grid,.sales-fields{grid-template-columns:1fr}.sales-heading{align-items:flex-start;flex-direction:column}}
+.sales{padding:1rem 0;color:var(--bz-fg)}.sales-tell{margin-bottom:1.5rem}.sales-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem}.sales-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr);gap:1.5rem}.sales-card{border:1px solid var(--bz-border);border-radius:16px;padding:1.5rem;background:var(--bz-surface);margin-bottom:1rem}.sales-select{width:100%;text-align:left;display:grid;gap:.65rem;color:inherit;cursor:pointer}.selected{border-color:var(--bz-accent);background:var(--bz-raised)}.sales-fields{border:0;padding:0;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1.5rem 0}.sales label{display:grid;gap:.5rem}.sales input,.sales textarea,.sales select{width:100%;min-width:0;padding:.7rem;font:inherit;border:1px solid var(--bz-border);border-radius:8px;background:var(--bz-bg);color:inherit}.sales-wide{grid-column:1/-1}.sales-progress{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;padding:0}.sales-progress li{padding:.5rem .7rem;border-radius:8px;border:1px solid var(--bz-border)}.sales-handoff{display:grid;gap:1rem;margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--bz-border)}@media(max-width:800px){.sales-grid,.sales-fields{grid-template-columns:1fr}.sales-heading{align-items:flex-start;flex-direction:column}}
 .sales-filter{display:flex;justify-content:space-between;align-items:center;padding:12px 0}.sales-record-head h3{font:italic 900 26px/1.25 var(--bz-font-metric);margin:8px 0 20px;overflow-wrap:anywhere}.sales-record-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}.sales .sales-record-meta .is-due{color:var(--bz-warning)}
 </style>

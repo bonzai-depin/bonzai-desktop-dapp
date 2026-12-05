@@ -1,13 +1,12 @@
 /** Guided tours: workspace. Targets are `data-tour` attributes in the named components. */
 export default {
-  // CompanyToday.vue
+  // CompanyBrief.vue
   "overview": {
     steps: [
-      { target: "overview-brief", title: "La mission et vos deux raccourcis", text: "Le rappel de ce que l’équipe doit accomplir. À droite, confiez-lui un document ou écrivez-lui une consigne." },
-      { target: "overview-metrics", title: "L’état du travail en quatre chiffres", text: "Le travail en cours, ce qui attend votre validation, ce qui est bloqué et ce qui est terminé. Cliquez sur un chiffre pour ouvrir la liste correspondante." },
-      { target: "overview-next-actions", title: "Les prochaines actions", text: "Les tâches à suivre en priorité : d’abord celles qui sont bloquées, puis celles en cours et en attente. Cliquez sur une tâche pour l’ouvrir." },
-      { target: "overview-workspaces", title: "Les espaces de l’équipe", text: "Un accès direct aux autres écrans de l’équipe, sans passer par les onglets." },
-      { target: "overview-recent", title: "Les derniers résultats", text: "Les cinq derniers travaux terminés. Cliquez sur l’un d’eux pour voir ce que l’équipe a produit." },
+      { target: "overview-brief", title: "Le point du jour", text: "Quelques phrases sur ce qui est arrivé, ce que l’équipe a fait et ce qui vous attend. Chaque chiffre vient de vos dossiers." },
+      { target: "overview-ask", title: "Dites-le en une phrase", text: "Écrivez ce qui est arrivé, une question, une consigne ou un travail à confier. L’équipe montre ce qu’elle a compris avant de rien enregistrer." },
+      { target: "overview-lines", title: "Chaque ligne s’ouvre sur ses dossiers", text: "Une ligne est un compte. Ouvrez-la pour voir les dossiers comptés et prendre sur place les décisions qui vous reviennent." },
+      { target: "overview-standing", title: "Vos consignes", text: "Les consignes que vous avez données, ce qui se fait sans vous demander et vos corrections retenues. Tout se retire ici." },
     ],
   },
   // CompanyInbox.vue (review queue) and CompanyIntake.vue (files and emails)

@@ -84,4 +84,4 @@ export const COMPANY_OPERATIONS = Object.freeze({
 });
 
 export const isOperationalTable = (name) =>
-  /^(?:gmao_|company_billing_|company_grants_|company_tenders_|company_sales_|company_intake_|purchasing_)[a-z_]+$/.test(name);
+  /^(?:gmao_|company_billing_|company_grants_|company_tenders_|company_sales_|company_intake_|company_team_|purchasing_)[a-z_]+$/.test(name);

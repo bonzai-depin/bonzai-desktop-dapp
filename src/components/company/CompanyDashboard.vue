@@ -106,7 +106,7 @@
         <CompanyGoalRoom :charter="charter" :state="state" @open-view="openChannelByKey" @open-maintenance="openChannelByKey" @open-result="openWorkResult" />
       </div>
 
-      <CompanyToday v-else-if="active === 'overview'" :charter="charter" :state="state" :views="primaryViews" @open-view="openChannelByKey" @open-result="openWorkResult" />
+      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
       <CompanyLiveFeed v-else-if="active === 'activity'" :charter="charter" :state="state" :export-message="auditExportMessage" @export-audit="exportAuditTrail" @open-view="openChannelByKey" @open-result="openWorkResult" />
       <CompanyGettingStarted v-else-if="active === 'getting-started'" :key="charter.id" :charter="charter" :views="primaryViews" :state="state" @open-view="openChannelByKey" />
       <CompanySales v-else-if="active === 'sales'" :key="charter.id" :company-id="charter.id" />
@@ -1225,7 +1225,7 @@ import CompanyGoalRoom from "./CompanyGoalRoom.vue";
 import CompanyPlanning from "./CompanyPlanning.vue";
 import { visibleText as stripReasoningTags, visibleRecord } from "../../shared/visibleText.js";
 import CompanyGmao from "./CompanyGmao.vue";
-import CompanyToday from "./CompanyToday.vue";
+import CompanyBrief from "./CompanyBrief.vue";
 import CompanyWorkerModel from "./CompanyWorkerModel.vue";
 import { canonicalWorkerModelKey } from "../../services/company/workerModels.js";
 import CompanyOperationalFiles from "./CompanyOperationalFiles.vue";
@@ -1254,7 +1254,7 @@ export default {
   name: "CompanyDashboard",
   directives: { tip: vTip },
   components: {
-    OverflowMenu, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
+    OverflowMenu, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyBrief, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
   props: {
     charter: { type: Object, required: true },

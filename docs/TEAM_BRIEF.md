@@ -1,0 +1,62 @@
+# Team brief, standing instructions and earned approval
+
+Every team that is not a maintenance team or a Smart Workflow opens on `CompanyBrief.vue`. Maintenance keeps `CompanyMaintenanceBrief.vue` ([CMMS brief](CMMS_BRIEF.md)); both share the pieces listed under "Shared pieces".
+
+## What the brief is
+
+`teamBrief.brief(companyId, { now, since })` (`src/main/db/repos/teamBrief.js`) runs fixed queries and returns five sections: arrived, done, decide, unplaced, watch. A line is `{ code, count, params, refs }`: a count and the records counted. The screen builds each sentence from the line (`teamCopy.lineSentence`), and a line opens on its records. `since` is the owner's last visit (`gmao_brief_views`), or yesterday.
+
+The local model may reword the lines into a short paragraph. `briefSummary.checkSummary` keeps the paragraph only when every number in it is the count of a line it was given; otherwise the fixed wording stays. No line, count or record comes from a model.
+
+## One sentence in
+
+The box at the top takes one sentence. `teamBrief.understand` reads it by fixed patterns, in French and English, and returns what it understood before anything is saved:
+
+| Read as | Module | What the owner confirms |
+| --- | --- | --- |
+| Standing instruction | `shared/teamRules.js` `parseRule` | The rule read back as its own sentence, and whether it prepares its action |
+| Question | `shared/teamQuestions.js` | Nothing: the figure is the count or sum of the records listed under it |
+| Record of the team's trade | the domain handler's `read` (sales: `shared/salesDesk.js` `readCase`) | A proposal: each value with its source (the sentence, a customer on file, an earlier case, an earlier correction, a default), corrected in place; one question per fact that is truly missing |
+| Work to hand over | none | The sentence, word for word, and the role that receives it |
+
+A reading the owner did not mean can be switched to another kind. A sentence in another language is handed over as work; it is not read into a rule, a question or a record.
+
+Correcting a proposed value before filing is remembered (`company_team_corrections`: what was heard, what was meant) and applied to the next sentence, where the source says so. The owner can forget a correction.
+
+## Standing instructions and prepared actions
+
+A rule is a code and whole numbers (`TEAM_RULES`). `teamStanding.findings` lists the records that break it; the brief shows them under "watch". A rule that names an action prepares it only after the owner turned that on: `teamStanding.propose` writes one `company_team_actions` row per record (`request_key` keeps it from being prepared twice), and the brief shows it for decision.
+
+A prepared text is fixed wording over the record (`salesDesk.salesNotice`). The model may reword it; `grounding.checkGrounding` then compares every date, amount, time, reference and name against the record's facts, and a text that fails is shown with what it asserts and cannot be approved as it stands. Approving a customer text files it in the case. Nothing is sent: the application has no outbox for these teams.
+
+## Earned approval
+
+`shared/earnedRule.js` is the one rule for every team, maintenance included. A kind of action is offered to go without asking after `ACTION_STREAK` approvals in a row without a change, only when `TEAM_ACTIONS` declares it internal and reversible, and only after the owner turns it on by name. One edit or dismissal restarts the count. Undoing an action that went alone withdraws the permission. A kind that writes to a customer, moves money, publishes or deletes is never offered.
+
+## Domain handlers
+
+`teamStanding.handlers` maps a domain to the module that knows its records. `teamSales.js` is the first: it applies when the team has a sales channel, adds the lines and notices of customer cases, reads a case from a sentence, prepares follow-ups, acknowledgements and follow-up dates, and answers questions over cases. A team without a handler still has the generic brief, task rules, questions about its tasks and hand-over.
+
+## IPC
+
+`db:team:brief(companyId, method, input)` is owner-only and is not an agent action; the allowed methods are the `TEAM_BRIEF` list in `src/main/ipc/db.js`. `db:team:changed` tells open briefs to reload.
+
+## Shared pieces
+
+| Piece | Used by |
+| --- | --- |
+| `shared/earnedRule.js` | `gmaoActions.js`, `companyIntake.js`, `teamStanding.js` |
+| `shared/briefSummary.js`, `services/company/writtenBrief.js` | both briefs |
+| `components/company/company-brief.css` | both briefs |
+| `components/company/CompanyProposal.vue` | `CompanyBrief.vue`, `CompanySales.vue` |
+
+## Tests
+
+`test/team-rules.test.mjs` covers the pure rules, readings, notices and questions. `test/team-brief.test.mjs` runs `test/fixtures/company/team-brief.js` against a database with every migration applied.
+
+## Limits
+
+- Sentences are read by patterns in French and English only.
+- Sales is the only domain handler. Purchasing, billing, grants and tenders have the generic brief.
+- Team creation and Smart Workflow teams do not use the brief yet.
+- Filing a document proposal automatically remains a maintenance feature.

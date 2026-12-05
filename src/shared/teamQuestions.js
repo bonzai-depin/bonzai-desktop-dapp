@@ -1,0 +1,62 @@
+/**
+ * Questions a team's owner asks of its records, for every kind of team. The wording selects a
+ * query over a fixed schema, by word patterns in French and English; fixed code runs it. The figure
+ * returned is the count, or the sum of a recorded amount, of the records listed with it. Nothing
+ * here asks a model, and a question the patterns do not read gets no figure.
+ */
+const DAY = 86400000;
+const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+
+const SUBJECTS = [
+  ["cases", /(dossier|devis|offre|proposition|opportunit|reclamation|plainte|renouvel|client|prospect|vente|case|quote|proposal|complaint|renewal|customer|deal|sale)/],
+  ["tasks", /(tache|travail|travaux|livrable|resultat|task|work\b|deliverable|result)/],
+];
+const CASE_TYPES = [["complaint", /(reclamation|plainte|complaint)/], ["renewal", /(renouvel|renewal)/], ["satisfaction", /(satisfaction|retour client|feedback)/], ["opportunity", /(opportunit|prospect)/]];
+const CASE_STAGES = [["proposal", /(devis|offre|proposition|quote|proposal)/], ["accepted", /(accepte|gagne|signe|accepted|won)/], ["lost", /(perdu|lost)/], ["closed", /(cloture|ferme|closed)/], ["qualified", /(qualifi)/], ["enquiry", /(nouvelle?s? demande|enquiry|enquiries)/]];
+const TASK_STATES = [["blocked", /(bloqu|blocked|stuck)/], ["in_progress", /(en cours|in progress|running)/], ["done", /(termin|fini|fait|done|completed|finished)/], ["open", /(en attente|a faire|queued|waiting|to do)/]];
+const PERIODS = [
+  ["today", /(aujourd|today)/, (now) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }],
+  ["week", /(cette semaine|this week|7 derniers jours|last 7 days)/, (now) => now - 7 * DAY],
+  ["month", /(ce mois|this month|30 derniers jours|last 30 days)/, (now) => now - 30 * DAY],
+  ["year", /(cette annee|this year|12 derniers mois|last 12 months)/, (now) => now - 365 * DAY],
+];
+/** Whether a sentence asks something: a question mark, or a word that opens a question or a list. */
+export const looksLikeQuestion = (text) => /\?\s*$/.test(String(text)) || /^\s*(combien|quels?|quelles?|qui|ou en|liste|montre|affiche|how many|how much|which|what|who|list|show)\b/.test(fold(text));
+/**
+ * Reads a question into `{ subject, type, stage, state, open, since, period, customer, measure }`,
+ * or null when no subject is named. `customers` are the names the team knows.
+ */
+export function readQuestion(text, { customers = [], now = Date.now(), hasCases = true } = {}) {
+  const t = fold(text);
+  const subject = SUBJECTS.find(([name, re]) => (name !== "cases" || hasCases) && re.test(t))?.[0];
+  if (!subject) return null;
+  const pick = (table) => table.find(([, re]) => re.test(t))?.[0] || null;
+  const period = PERIODS.find(([, re]) => re.test(t));
+  const customer = subject === "cases" ? customers.find((name) => fold(name).length >= 2 && t.includes(fold(name))) || null : null;
+  const q = { subject, period: period?.[0] || null, since: period ? period[2](now) : null, customer };
+  if (subject === "cases") {
+    q.type = pick(CASE_TYPES);
+    q.stage = pick(CASE_STAGES);
+    q.open = /(ouvert|en cours|en attente|sans reponse|open|pending|waiting)/.test(t);
+    q.measure = /(montant|total|somme|valeur|chiffre|combien d.euros|how much|amount|value|worth)/.test(t) ? "sum" : "count";
+  } else {
+    q.state = pick(TASK_STATES);
+    q.measure = "count";
+  }
+  return q;
+}
+/** Runs a read question over the team's own records. Every figure is the count or sum of `refs`. */
+export function answerQuestion(q, { cases = [], tasks = [] } = {}) {
+  if (q.subject === "cases") {
+    const rows = cases.filter((r) =>
+      (!q.type || r.type === q.type) && (!q.stage || r.stage === q.stage) && (!q.open || !["lost", "closed", "accepted"].includes(r.stage)) &&
+      (!q.customer || fold(r.customer) === fold(q.customer)) && (!q.since || (r.updatedAt || 0) >= q.since));
+    const valued = rows.filter((r) => Number.isSafeInteger(r.amountCents));
+    return {
+      understood: q, count: rows.length, sum: q.measure === "sum" ? valued.reduce((n, r) => n + r.amountCents, 0) : null, unvalued: q.measure === "sum" ? rows.length - valued.length : 0,
+      refs: rows.slice(0, 50).map((r) => ({ type: "case", id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160), value: q.measure === "sum" ? r.amountCents ?? null : null })),
+    };
+  }
+  const rows = tasks.filter((i) => (q.state ? i.status === q.state : i.status !== "cancelled") && (!q.since || (i.updatedAt || 0) >= q.since));
+  return { understood: q, count: rows.length, sum: null, unvalued: 0, refs: rows.slice(0, 50).map((i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160) })) };
+}

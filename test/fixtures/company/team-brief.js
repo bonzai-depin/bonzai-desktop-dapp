@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { get } from "./connection.js";
+import * as companies from "../../../src/main/db/repos/companies.js";
+import * as issues from "../../../src/main/db/repos/issues.js";
+import * as sales from "../../../src/main/db/repos/companySales.js";
+import * as standing from "../../../src/main/db/repos/teamStanding.js";
+import { brief, markSeen, understand, file } from "../../../src/main/db/repos/teamBrief.js";
+import { makeCharter } from "../../../src/services/company/charter.js";
+
+const { db } = get();
+const DAY = 86400000, now = Date.now();
+const team = (id, profile) => companies.save({ ...makeCharter({ name: id, mission: "Serve customers" }), id, name: id, status: "active", roles: { CEO: { companion: "a" } }, workspace: { profile, channels: profile === "revenue" ? [{ key: "revenue", view: "sales" }] : [{ key: "customer-inbox", view: "issues" }] } });
+const codes = (b, section) => Object.fromEntries(b.sections[section].map((l) => [l.code, l.count]));
+const audited = (id, action) => db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action=?").get(id, action).n;
+const age = (id, key, days) => { const r = db.prepare("SELECT data FROM company_sales_records WHERE id=?").get(key), d = JSON.parse(r.data); d.history = d.history.map((h) => ({ ...h, at: now - days * DAY })); db.prepare("UPDATE company_sales_records SET data=?, updated_at=? WHERE id=?").run(JSON.stringify(d), now - days * DAY, key); };
+
+// ── A team with no typed records still opens on a brief ──────────────────────
+// A support team keeps tasks only. Its brief must tell the owner what waits and what drifts
+// without them reading a list.
+team("support", "support");
+assert.equal(brief("support", { now }).empty, true);
+assert.deepEqual(brief("support", { now }).domains, ["team"]);
+const stuck = issues.create("support", { title: "Répondre au client Nord", assigneeRole: "CEO", createdBy: "user" });
+db.prepare("UPDATE issues SET status='blocked', last_error='x' WHERE id=?").run(stuck.id);
+const slow = issues.create("support", { title: "Préparer la synthèse", assigneeRole: "CEO", createdBy: "user", dueAt: now - DAY });
+db.prepare("UPDATE issues SET status='in_progress', updated_at=? WHERE id=?").run(now - 6 * DAY, slow.id);
+let b = brief("support", { now });
+assert.deepEqual(codes(b, "watch"), { tasks_blocked: 1, tasks_overdue: 1 });
+// Every figure opens on the records it counted.
+assert.deepEqual(b.sections.watch[0].refs.map((r) => r.id), [stuck.id]);
+
+// A standing instruction is written as a sentence, read back as a rule, and saved only when named.
+const heard = understand("support", { text: "Signale toute tâche en cours sans changement depuis 3 jours", now });
+assert.deepEqual([heard.kind, heard.rule.rule, heard.rule.params.days], ["rule", "task_stalled", 3]);
+assert.throws(() => standing.saveRule("support", { ...heard.rule, approvedBy: "Camille" }), /confirm/i);
+assert.throws(() => standing.saveRule("support", { ...heard.rule, confirmed: true }), /Name who/);
+standing.saveRule("support", { ...heard.rule, sentence: heard.text, confirmed: true, approvedBy: "Camille" });
+assert.equal(audited("support", "team.rule"), 1);
+b = brief("support", { now });
+assert.deepEqual([b.sections.watch[0].code, b.sections.watch[0].params.rule, b.sections.watch[0].refs[0].id], ["rule_breach", "task_stalled", slow.id]);
+// A team without customer cases cannot be given a sales instruction: it would watch nothing.
+assert.equal(understand("support", { text: "Relance tout devis sous 7 jours", now }).kind, "task");
+assert.throws(() => standing.saveRule("support", { rule: "followup_within", params: { days: 7 }, confirmed: true, approvedBy: "Camille" }), /keeps no records/);
+// A question is answered from the tasks, with the tasks counted.
+const q = understand("support", { text: "Combien de tâches bloquées ?", now });
+assert.deepEqual([q.kind, q.count, q.refs[0].id], ["answer", 1, stuck.id]);
+
+// ── Sales: a case comes from a sentence, not from a blank form ───────────────
+team("sales", "revenue");
+assert.deepEqual(brief("sales", { now }).domains, ["team", "sales"]);
+const read = understand("sales", { text: "Dupont Clim demande un devis pour trois climatiseurs, 12 000 €, relancer vendredi", now });
+assert.equal(read.kind, "proposal");
+const f = read.proposal.fields;
+// Each value says where it came from: the words of the sentence, or a fixed default.
+assert.deepEqual([f.customer.value, f.customer.source.kind], ["Dupont Clim", "sentence"]);
+assert.deepEqual([f.amountCents.value, f.amountCents.source.quote], [1200000, "12 000 €"]);
+assert.deepEqual([f.type.value, f.stage.value, f.stage.source.kind], ["opportunity", "enquiry", "rule"]);
+assert.equal(new Date(f.nextAt.value).getDay(), 5);
+assert.ok(f.nextAt.value > now && f.nextAt.source.quote === "vendredi");
+assert.equal(f.scope.value, read.text);
+assert.deepEqual(read.proposal.questions, []);
+// Nothing is written until the owner confirms.
+assert.equal(sales.snapshot("sales").records.length, 0);
+const values = (fields, change = {}) => ({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.value])), ...change });
+assert.throws(() => file("sales", { domain: "sales", fields: values(f), proposed: f, text: read.text }), /Confirm/);
+const filed = file("sales", { domain: "sales", fields: values(f), proposed: f, text: read.text, confirmed: true });
+const dupont = sales.snapshot("sales").records[0];
+assert.deepEqual([dupont.id, dupont.customer, dupont.amountCents, dupont.origin.kind, dupont.origin.text], [filed.ref.id, "Dupont Clim", 1200000, "sentence", read.text]);
+// A sentence that names nobody gets one plain question, not a form.
+const anonymous = understand("sales", { text: "Une réclamation sur la facture de mars", now });
+assert.deepEqual(anonymous.proposal.questions, [{ field: "customer", code: "who" }]);
+assert.equal(anonymous.proposal.fields.type.value, "complaint");
+// The second time, a customer already met is recognised from the team's own history.
+assert.equal(understand("sales", { text: "Nouvelle demande de Dupont Clim pour un contrat d’entretien", now }).proposal.fields.customer.source.kind, "history");
+// The owner's correction is remembered: the same words read right the next time, and say why.
+const short = understand("sales", { text: "Garage Martin veut un devis pour une borne", now });
+assert.equal(short.proposal.fields.customer.value, "Garage Martin");
+const fixed = file("sales", { domain: "sales", fields: values(short.proposal.fields, { customer: "Garage Martin & Fils SARL" }), proposed: short.proposal.fields, text: short.text, confirmed: true });
+assert.deepEqual(fixed.learned, [{ field: "customer", heard: "Garage Martin", meant: "Garage Martin & Fils SARL" }]);
+const again = understand("sales", { text: "Garage Martin demande une deuxième borne", now }).proposal.fields.customer;
+assert.deepEqual([again.value, again.source.kind, again.source.quote], ["Garage Martin & Fils SARL", "correction", "Garage Martin"]);
+standing.forget("sales", { domain: "sales", field: "customer", heard: "Garage Martin", confirmed: true });
+assert.equal(standing.corrections("sales").length, 0);
+
+// ── It notices what the cases show without being asked ───────────────────────
+const offer = sales.saveRecord("sales", { type: "opportunity", stage: "proposal", title: "Pompe à chaleur atelier", customer: "Atelier Roux", scope: "PAC 14 kW", amountCents: 845000 });
+age("sales", offer.id, 20);
+const complaint = sales.saveRecord("sales", { type: "complaint", stage: "enquiry", title: "Retard de livraison", customer: "Atelier Roux", scope: "Livraison en retard" });
+age("sales", complaint.id, 9);
+b = brief("sales", { now });
+assert.deepEqual(codes(b, "watch"), { offers_unanswered: 1, complaints_open: 1 });
+assert.equal(b.sections.watch.find((l) => l.code === "offers_unanswered").refs[0].id, offer.id);
+// A question about money is the sum of the cases listed with it.
+const total = understand("sales", { text: "Quel est le montant des devis en attente ?", now });
+assert.deepEqual([total.kind, total.count, total.sum, total.refs.map((r) => r.id)], ["answer", 1, 845000, [offer.id]]);
+assert.equal(understand("sales", { text: "Combien de réclamations ouvertes ?", now }).count, 1);
+
+// ── Standing instructions prepare the action, and the owner decides ──────────
+const follow = understand("sales", { text: "Toujours préparer la relance d’un devis resté sans réponse sous 7 jours", now });
+assert.deepEqual([follow.kind, follow.rule.rule, follow.rule.params.days, follow.rule.params.act], ["rule", "followup_within", 7, true]);
+standing.saveRule("sales", { ...follow.rule, sentence: follow.text, confirmed: true, approvedBy: "Camille" });
+assert.deepEqual(standing.propose("sales", { now, locale: "fr" }), { prepared: 1, applied: 0, withdrawn: 0 });
+// Running it again prepares nothing twice.
+assert.equal(standing.propose("sales", { now, locale: "fr" }).prepared, 0);
+b = brief("sales", { now });
+const draft = b.sections.decide.find((l) => l.code === "actions_proposed" && l.params.kind === "followup").refs[0];
+// The draft states the subject, the day and the amount of the case, and every one of them is on record.
+assert.match(draft.draft, /Pompe à chaleur atelier/);
+assert.match(draft.draft, /8 450 € hors taxes/);
+assert.deepEqual([draft.grounded, draft.external, draft.reversible], [true, true, false]);
+// A text for a customer that states a fact the case does not carry is refused until a person has read it.
+const edited = standing.setDraft("sales", { id: draft.id, text: draft.draft.replace("8 450", "9 900"), drafter: "model" });
+assert.deepEqual([edited.grounded, edited.issues[0].kind], [false, "number"]);
+assert.throws(() => standing.decide("sales", { id: draft.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), /Read this message/);
+standing.setDraft("sales", { id: draft.id, text: draft.draft, drafter: "owner" });
+standing.decide("sales", { id: draft.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+const after = sales.snapshot("sales").records.find((r) => r.id === offer.id);
+// Approving files the text with the case. Nothing is sent: the app has no way to send it.
+assert.deepEqual([after.messages.length, after.messages[0].kind, after.messages[0].by], [1, "followup", "Camille"]);
+assert.deepEqual(brief("sales", { now }).sections.decide.filter((l) => l.code === "actions_proposed"), []);
+// A text for a customer can never be let go without asking, however often it was approved.
+assert.equal(standing.autonomy("sales").find((k) => k.kind === "followup").earnable, false);
+assert.throws(() => standing.setAutonomy("sales", { kind: "followup", enabled: true, confirmed: true, approvedBy: "Camille" }), /always waits/);
+// The saved case keeps the filed message through a later edit in the form.
+const kept = sales.saveRecord("sales", { ...after, nextAt: now + 3 * DAY });
+assert.equal(kept.messages.length, 1);
+
+// ── The earned rule: offered after ten unchanged approvals, revocable, internal only ──
+standing.saveRule("sales", { rule: "next_date_within", params: { days: 5, act: true }, confirmed: true, approvedBy: "Camille" });
+const make = (n) => sales.saveRecord("sales", { type: "opportunity", stage: "enquiry", title: `Demande ${n}`, customer: `Client ${n}`, scope: "Demande" });
+for (let n = 1; n <= 10; n++) make(n);
+standing.propose("sales", { now });
+let plans = standing.waiting("sales").filter((a) => a.kind === "plan_followup");
+// Martin, the complaint and the ten new cases have no date; Dupont and the offer already have one.
+assert.equal(plans.length, 12);
+assert.throws(() => standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" }), /after 10 approvals/);
+for (const a of plans.slice(0, 9)) standing.decide("sales", { id: a.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+assert.deepEqual([standing.autonomy("sales").find((k) => k.kind === "plan_followup").streak, standing.autonomy("sales").find((k) => k.kind === "plan_followup").offered], [9, false]);
+// A changed approval breaks the run: the trust has to be earned again.
+standing.decide("sales", { id: plans[9].id, decision: "approve", nextAt: now + 30 * DAY, confirmed: true, decidedBy: "Camille" });
+assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").streak, 0);
+for (const a of plans.slice(10)) standing.decide("sales", { id: a.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+for (let n = 11; n <= 18; n++) make(n);
+standing.propose("sales", { now });
+plans = standing.waiting("sales").filter((a) => a.kind === "plan_followup");
+for (const a of plans) standing.decide("sales", { id: a.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+b = brief("sales", { now });
+const offerLine = b.sections.decide.find((l) => l.code === "autonomy_offered");
+assert.deepEqual([offerLine.params.kind, offerLine.count], ["plan_followup", 10]);
+// Nothing goes alone until the owner turns it on by name.
+make(21);
+assert.equal(standing.propose("sales", { now }).applied, 0);
+standing.decide("sales", { id: standing.waiting("sales")[0].id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+assert.throws(() => standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true }), /Name who/);
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
+const lone = make(22);
+// Only what is prepared after the permission goes alone.
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 1, withdrawn: 0 });
+const dated = sales.snapshot("sales").records.find((r) => r.id === lone.id);
+assert.ok(dated.nextAt > now);
+// What went alone is in "done by the team", and can be taken back; taking it back removes the permission.
+b = brief("sales", { now });
+const alone = b.sections.done.find((l) => l.code === "actions_carried_out" && l.params.kind === "plan_followup").refs.find((r) => r.decision === "auto");
+assert.equal(alone.recordId, lone.id);
+standing.undo("sales", { id: alone.id, confirmed: true, decidedBy: "Camille" });
+assert.equal(sales.snapshot("sales").records.find((r) => r.id === lone.id).nextAt, null);
+assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false);
+assert.ok(audited("sales", "team.autonomy") >= 2);
+
+// ── "Since you last looked" ──────────────────────────────────────────────────
+markSeen("sales", now);
+const next = brief("sales", { now: now + 3 * DAY });
+assert.equal(next.since, now);
+// Removing an instruction withdraws what it had prepared and not yet decided.
+make(23);
+standing.propose("sales", { now });
+assert.equal(standing.waiting("sales").length, 2);
+const dateRule = standing.rules("sales").find((r) => r.rule === "next_date_within");
+assert.throws(() => standing.removeRule("sales", { id: dateRule.id }), /Confirm/);
+standing.removeRule("sales", { id: dateRule.id, confirmed: true });
+assert.equal(standing.propose("sales", { now }).withdrawn, 2);
+assert.equal(standing.waiting("sales").length, 0);
+
+// One team never reads another's records.
+assert.equal(brief("support", { now }).sections.watch.some((l) => l.refs.some((r) => r.type === "case")), false);
+console.log("Team brief passed");

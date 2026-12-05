@@ -21,7 +21,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
     await page.evaluate(async()=>{
       window.runtimeSnapshot={loaded:1,loading:0,activeRequests:1,activityComplete:true};
-      window.electronAPI={localExecutionStatus:async()=>{if(window.runtimeFailure)throw new Error('unavailable');return {...window.runtimeSnapshot,observedAt:Date.now()};},onModelChanged:cb=>{window.runtimeChanged=cb;return ()=>{window.runtimeChanged=null;};},store:{get:async()=>[]},db:{companions:{list:async()=>[]},teams:{list:async()=>[],directory:async()=>[],onChanged:()=>()=>{}},issues:{answerQuestion:async(...args)=>{
+      window.electronAPI={localExecutionStatus:async()=>{if(window.runtimeFailure)throw new Error('unavailable');return {...window.runtimeSnapshot,observedAt:Date.now()};},onModelChanged:cb=>{window.runtimeChanged=cb;return ()=>{window.runtimeChanged=null;};},store:{get:async()=>[]},db:{team:{onChanged:()=>()=>{},brief:async(_id,method)=>method==='brief'?{generatedAt:Date.now(),since:Date.now()-3600000,seenAt:null,domains:['team'],empty:false,sections:{arrived:[],done:[],decide:[],unplaced:[],watch:[{code:'tasks_blocked',count:1,params:{},refs:[{type:'task',id:'quote',label:'Prepare the ventilation quote'}]}]}}:[]},companions:{list:async()=>[]},teams:{list:async()=>[],directory:async()=>[],onChanged:()=>()=>{}},issues:{answerQuestion:async(...args)=>{
         window.fixture.answers.push(args);if(window.fixture.fail)throw new Error('Storage unavailable');window.fixture.state.issues[0].execution.agent.status='running';window.fixture.state.issues[0].status='open';
       }}}};
       const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
@@ -42,11 +42,9 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     assert.equal(new Set(views.map(t=>t.trim())).size,11);
     assert.equal(await nav.getByRole('combobox').count(),0);
     assert.equal(await page.getByRole('region',{name:'Local execution'}).count(),0,'device details do not clutter the daily cockpit');
-    // A daily priority must open its actual task, not an empty completed-results view.
-    await page.locator('.company-metric').filter({hasText:'Blocked'}).click();
-    assert.equal((await page.locator('.work-status-tabs button[aria-pressed=true]').innerText()).replace(/\s+/g,' '),'Needs attention 1');
-    await nav.getByRole('button',{name:'Today',exact:true}).click();
-    await page.locator('.today-row').filter({hasText:'Prepare the ventilation quote'}).click();
+    // A line of the brief is a count of records: it must open on its actual task, not an empty completed-results view.
+    await page.locator('.brief-line__head').filter({hasText:'blocked task'}).click();
+    await page.locator('.brief-ref').filter({hasText:'Prepare the ventilation quote'}).click();
     await page.locator('[data-issue-id="quote"]').waitFor();
     assert.ok(await page.locator('.team-backlog').isVisible());
     await page.getByLabel('Search work',{exact:true}).fill('missing item');

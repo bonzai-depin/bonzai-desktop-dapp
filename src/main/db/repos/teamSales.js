@@ -1,0 +1,91 @@
+import { get } from "../connection.js";
+import * as sales from "./companySales.js";
+import { providerName } from "../../../shared/providerName.js";
+import { groundingFacts } from "../../../shared/grounding.js";
+import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase } from "../../../shared/salesDesk.js";
+
+/**
+ * The sales team behind the shared brief: what its cases show, what its standing instructions
+ * prepare, and how a proposal read from a sentence becomes a case. The records stay
+ * `company_sales_records`, written only through `companySales.js`.
+ */
+export const domain = "sales";
+const db = () => get().db;
+const records = (companyId) => sales.snapshot(companyId).records;
+const company = (companyId) => providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
+export const ref = (r) => ({ type: "case", id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null });
+
+/** Whether this team keeps customer cases: its workspace has the sales view, or cases already exist. */
+export function applies(companyId, charter) {
+  const channels = charter?.workspace?.channels || [];
+  return channels.some((c) => ["revenue", "pipeline"].includes(c.key) || c.view === "sales") || !!db().prepare("SELECT 1 FROM company_sales_records WHERE company_id=? LIMIT 1").get(companyId);
+}
+/** Lines for the brief, by section. */
+export function lines(companyId, { now, since }) {
+  const all = records(companyId), out = { arrived: [], watch: [], done: [], decide: [] };
+  const line = (code, rows, params = {}) => rows.length && { code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) };
+  const push = (section, entry) => entry && out[section].push(entry);
+  push("arrived", line("cases_opened", all.filter((r) => openedAt(r) >= since)));
+  for (const n of salesNotices(all, now)) push("watch", line(n.code, n.records));
+  push("done", line("cases_won", all.filter((r) => r.stage === "accepted" && stageSince(r) >= since)));
+  return out;
+}
+/** The cases that break each rule now. */
+export function findings(companyId, rules, now) {
+  const all = records(companyId);
+  return rules.map((rule) => ({ rule, records: all.filter((r) => breaksRule(rule, r, now)) })).filter((f) => f.records.length);
+}
+/** Everything a text about this case may state, read from the case itself. */
+function factsFor(companyId, record) {
+  const names = db().prepare("SELECT data FROM company_sales_records WHERE company_id=?").all(companyId).map((r) => JSON.parse(r.data).customer).filter(Boolean);
+  const amount = record.amountCents != null ? [record.amountCents / 100, Math.trunc(record.amountCents / 100)] : [];
+  return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, company(companyId)], amounts: amount, vocabulary: names });
+}
+/** What the acting rules call for now: one candidate per case and kind. */
+export function candidates(companyId, rules, now, locale) {
+  const out = [];
+  for (const f of findings(companyId, rules.filter((r) => r.params.act), now))
+    for (const record of f.records) {
+      const kind = { followup_within: "followup", answer_within: "reply", next_date_within: "plan_followup" }[f.rule.rule];
+      // A case is asked about once per state: a new offer, or a later change, asks again.
+      const key = `sales:${kind}:${record.id}:${kind === "plan_followup" ? record.revision : stageSince(record)}`;
+      const base = { kind, key, recordId: record.id, ruleId: f.rule.id, payload: { label: ref(record).label, customer: record.customer, rule: { rule: f.rule.rule, params: f.rule.params }, expected: record.nextAt ?? null } };
+      if (kind === "plan_followup") out.push({ ...base, payload: { ...base.payload, nextAt: plannedFollowup(f.rule, record, now) } });
+      else { const text = salesNotice(kind, record, company(companyId), locale); out.push({ ...base, payload: { ...base.payload, subject: text.subject, locale }, text: text.text, facts: factsFor(companyId, record) }); }
+    }
+  return out;
+}
+/** Whether a waiting proposal still has its reason. */
+export function stands(companyId, action, rules, now) {
+  const record = records(companyId).find((r) => r.id === action.recordId), rule = rules.find((r) => r.id === action.ruleId && r.params.act);
+  return !!record && !!rule && breaksRule(rule, record, now);
+}
+export const facts = (companyId, action) => factsFor(companyId, records(companyId).find((r) => r.id === action.recordId) || {});
+/** Carries an approved action out through the functions a person's click uses. */
+export function perform(companyId, action, by) {
+  const p = action.payload;
+  if (action.kind === "plan_followup") { sales.planFollowup(companyId, { id: action.recordId, nextAt: p.nextAt, expected: p.expected }); return { nextAt: p.nextAt, previous: p.expected }; }
+  sales.fileMessage(companyId, { id: action.recordId, kind: action.kind, subject: p.subject, text: action.draft, by, grounded: action.grounded });
+  return { filed: true, sent: false };
+}
+/** Takes a planned date back, as long as nobody changed it since. */
+export function undo(companyId, action) {
+  sales.planFollowup(companyId, { id: action.recordId, nextAt: action.result?.previous ?? null, expected: action.result?.nextAt });
+}
+/** A sentence read into a proposed case, with where each value came from. */
+export function read(companyId, text, corrections, now) {
+  const snap = sales.snapshot(companyId);
+  return readCase(text, { clients: snap.clients, customers: [...new Set(snap.records.map((r) => r.customer))], corrections, now });
+}
+export const reads = (companyId, text, corrections = []) => { const snap = sales.snapshot(companyId); return looksLikeCase(text, { clients: snap.clients, customers: snap.records.map((r) => r.customer), corrections }); };
+/** Files a confirmed proposal as a case, keeping the owner's sentence as its origin. */
+export function file(companyId, fields, text) {
+  const saved = sales.saveRecord(companyId, { ...caseInput(fields), origin: { kind: "sentence", text } });
+  return { type: "case", id: saved.id, label: ref(saved).label };
+}
+/** What a correction teaches: the words read for the customer, and the customer the owner meant. */
+export function learn(proposed, fields) {
+  const heard = proposed?.customer?.source?.quote || proposed?.customer?.value, meant = fields.customer;
+  return heard && meant && String(heard).trim().toLowerCase() !== String(meant).trim().toLowerCase() && proposed.customer.source.kind !== "missing" ? [{ field: "customer", heard: String(heard).trim(), meant: String(meant).trim() }] : [];
+}
+export const questionData = (companyId) => { const all = records(companyId); return { cases: all, customers: [...new Set(all.map((r) => r.customer))] }; };

@@ -7,7 +7,7 @@ import * as teams from './teamCommunication.js';
 import * as gmao from './gmao.js';
 import { recordLinkedOutcome } from './teamDossiers.js';
 const db = () => get().db;
-const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision});
+const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at});
 function company(id) { if (!db().prepare('SELECT id FROM companies WHERE id=?').get(id)) throw new Error('Team not found.'); }
 function read(id,key) { company(id); const r=decode(db().prepare('SELECT * FROM company_sales_records WHERE company_id=? AND id=?').get(id,key)); if(!r) throw new Error('Sales record not found.'); return r; }
 function put(id,value,old) {
@@ -40,7 +40,22 @@ export function saveRecord(id,input) { return db().transaction(()=>{
  const evidence=['accepted','lost','closed'].includes(stage)?required(input.evidenceReference,'Customer decision evidence'):String(input.evidenceReference||'').trim();
  const nextAt=input.nextAt?Number(input.nextAt):null;
  if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');
- return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
+ return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),...(old?.messages?{messages:old.messages}:{}),...((old?.origin||input.origin)?{origin:old?.origin||origin(input.origin)}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
+})(); }
+// Where a case came from, when it was read from the owner's sentence: the words, kept as evidence.
+const origin = o => ({kind:String(o?.kind||'sentence').slice(0,40),text:String(o?.text||'').slice(0,4000),at:Date.now()});
+/** Sets or clears the next follow-up date and nothing else: the one change a standing instruction may make by itself. */
+export function planFollowup(id,{id:key,nextAt,expected}) { return db().transaction(()=>{
+ const sale=read(id,key);
+ if(sale.handoff||['lost','closed'].includes(sale.stage)) throw new Error('This case is no longer followed here.');
+ if(expected!==undefined && (sale.nextAt??null)!==(expected??null)) throw new Error('The follow-up date was changed since: correct it in the case.');
+ if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');
+ return put(id,{...sale,nextAt},sale);
+})(); }
+/** Files a text prepared for the customer with the case. Nothing is sent: the owner sends it themself. */
+export function fileMessage(id,{id:key,kind,subject,text,by,grounded}) { return db().transaction(()=>{
+ const sale=read(id,key);
+ return put(id,{...sale,messages:[...(sale.messages||[]),{kind,subject:String(subject||'').slice(0,300),text:required(text,'Message'),by:String(by||'').slice(0,120),grounded:!!grounded,at:Date.now()}].slice(-50)},sale);
 })(); }
 /** Set once by teamDossiers.acceptDossier; never from a form. */
 export function linkTeamRequest(id,key,link) { const sale=read(id,key); return put(id,{...sale,teamRequest:{conversationId:link.conversationId,sourceTeam:link.sourceTeam,workOrderNumber:link.workOrderNumber}},sale); }

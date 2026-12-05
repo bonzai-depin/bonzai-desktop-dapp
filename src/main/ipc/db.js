@@ -8,6 +8,8 @@ import * as gmaoClientReports from "../db/repos/gmaoClientReports.js";
 import { readWorkbookNow } from "../gmao/readWorkbook.js";
 import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
+import * as teamBrief from '../db/repos/teamBrief.js';
+import * as teamStanding from '../db/repos/teamStanding.js';
 import * as companySales from '../db/repos/companySales.js';
 import * as companyIntake from '../db/repos/companyIntake.js';
 import { workspaceLicense, registerWorkspaceIpc } from '../workspace/ipc.js';
@@ -611,6 +613,18 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     if (!["propose", "accept", "decline", "undo"].includes(method)) throw new Error("Unknown maintenance action.");
     try { return gmaoWeek[method](companyId, input || {}); }
     finally { if (method !== "propose") broadcast("db:gmao:changed", { companyId }); }
+  });
+  // The brief of every other team: the same model, over the shared repositories. Owner-only; never an agent action.
+  const TEAM_BRIEF = { brief: (id, o) => { try { teamStanding.propose(id, { locale: o?.locale }); } catch (err) { console.warn("[team] standing actions:", err?.message); } return teamBrief.brief(id); }, seen: (id) => teamBrief.markSeen(id), understand: (id, o) => teamBrief.understand(id, o || {}), file: (id, o) => teamBrief.file(id, o || {}),
+    rules: (id) => teamStanding.rules(id), saveRule: (id, o) => teamStanding.saveRule(id, o || {}), removeRule: (id, o) => teamStanding.removeRule(id, o || {}),
+    decide: (id, o) => teamStanding.decide(id, o || {}), setDraft: (id, o) => teamStanding.setDraft(id, o || {}), undo: (id, o) => teamStanding.undo(id, o || {}),
+    autonomy: (id) => teamStanding.autonomy(id), setAutonomy: (id, o) => teamStanding.setAutonomy(id, o || {}), corrections: (id) => teamStanding.corrections(id), forget: (id, o) => teamStanding.forget(id, o || {}) };
+  ipcMain.handle("db:team:brief", (_e, companyId, method, input) => {
+    if (!Object.hasOwn(TEAM_BRIEF, method)) throw new Error("Unknown team action.");
+    try { return TEAM_BRIEF[method](companyId, input); }
+    finally {
+      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
+    }
   });
   const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"
   ipcMain.handle("db:gmao:actions", (_e, companyId, method, input) => {

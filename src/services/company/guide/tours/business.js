@@ -85,7 +85,7 @@ export default {
       {
         target: "sales-heading",
         title: "Ouvrir un dossier client",
-        text: "Chaque demande, renouvellement, réclamation ou retour d’un client devient un dossier. Ce bouton en ouvre un nouveau.",
+        text: "Chaque demande, renouvellement ou réclamation devient un dossier. Dites-le en une phrase : l’équipe remplit la fiche, vous confirmez ou corrigez.",
       },
       {
         target: "sales-metrics",

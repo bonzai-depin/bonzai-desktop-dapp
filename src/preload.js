@@ -297,6 +297,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
         return () => ipcRenderer.removeListener("db:issues:changed", h);
       },
     },
+    // The brief, standing instructions and prepared actions of every team that is not maintenance.
+    team: {
+      brief: (companyId, method, input) => ipcRenderer.invoke('db:team:brief', companyId, method, input),
+      onChanged: (cb) => { const h = (_event, payload) => cb(payload); ipcRenderer.on('db:team:changed', h); return () => ipcRenderer.removeListener('db:team:changed', h); },
+    },
     teams: {
       list: id => ipcRenderer.invoke('db:teams:list',id),
       directory: id => ipcRenderer.invoke('db:teams:directory',id),
