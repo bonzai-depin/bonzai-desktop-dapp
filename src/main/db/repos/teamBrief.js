@@ -142,7 +142,9 @@ export function file(companyId, input = {}) {
   const handler = standing.handlers[input.domain];
   if (!handler || !standing.domains(companyId).includes(input.domain)) throw new Error("This team does not keep such records.");
   return get().db.transaction(() => {
-    const ref = handler.file(companyId, input.fields || {}, String(input.text || "").slice(0, 4000));
+    // The tax basis is kept as the sentence said it; an amount the owner typed or chose is under the form's own label.
+    const read = input.proposed?.amountCents, basis = read?.source?.kind === "sentence" && read.value === input.fields?.amountCents ? read.source.basis || "unsaid" : undefined;
+    const ref = handler.file(companyId, { ...(input.fields || {}), ...(basis ? { amountBasis: basis } : {}) }, String(input.text || "").slice(0, 4000));
     const learned = handler.learn(input.proposed || {}, input.fields || {});
     standing.remember(companyId, input.domain, learned);
     for (const [key, f] of Object.entries(input.proposed || {})) if (f?.source?.kind === "correction" && f.source.quote) standing.used(companyId, input.domain, key, f.source.quote);

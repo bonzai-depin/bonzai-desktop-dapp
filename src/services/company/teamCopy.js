@@ -128,9 +128,17 @@ export function proposalSchema(ui, proposal, values = {}) {
     { key: "stage", label: ui("État"), type: "select", options: options(SALES_STAGE_LABELS, feedback ? ["enquiry", "qualified"] : ["enquiry", "qualified", "proposal"]) },
     { key: "title", label: ui("Objet"), type: "text", required: true },
     ...(feedback ? [] : [{ key: "amountCents", label: ui("Montant hors taxes"), type: "money", question: ui("Quel est le montant hors taxes de l’offre envoyée ?") }]),
-    { key: "nextAt", label: ui("Prochain suivi"), type: "date" },
+    { key: "nextAt", label: ui("Prochain suivi"), type: "date", question: ui("Quel jour pour le prochain suivi ?") },
     { key: "scope", label: ui("Demande"), type: "longtext", required: true },
   ];
+}
+
+/** Why a value read from the sentence is asked instead of proposed, in the owner's words. */
+export function questionWhy(ui, q) {
+  if (q?.code === "which_day")
+    return { past: ui("« {quote} » n’est pas après aujourd’hui.", q), far: ui("« {quote} » tombe dans plus d’un an : confirmez ce jour ou choisissez-en un autre.", q), conflict: ui("« {quote} » : le jour de la semaine et la date ne tombent pas le même jour.", q), unread: ui("L’équipe n’a pas su lire le jour dans « {quote} ».", q) }[q.reason] || "";
+  if (q?.code === "which_amount") return ui("Votre phrase donne plusieurs montants : lequel est celui de l’offre ?");
+  return "";
 }
 
 /**

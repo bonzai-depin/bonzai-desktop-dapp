@@ -223,6 +223,9 @@ test("the follow-up date is the day said with the follow-up, never a figure that
   assert.equal(day("Dupont asks for a quote, follow up March 3"), "2027-03-03");
   assert.equal(day("Dupont demande un devis, ne pas rappeler demain"), null, "a follow-up the owner rules out sets no date");
   assert.equal(day("Dupont demande un devis, relancer le 06/12"), null, "a day just passed is asked, not read as yesterday or as next year");
+  const passed = readCase("Dupont demande un devis, relancer le 06/12", { customers: ["Dupont"], now: NOW }).questions.find((q) => q.code === "which_day");
+  assert.deepEqual([passed.reason, passed.quote], ["past", "06/12"], "and the question says which words and why");
+  assert.ok(passed.choices.every((c) => c > NOW), "every day offered as a button is after today");
   // A numeric date is read day first in every language, and says so beside the value.
   assert.equal(day("Dupont asks for a quote, follow up on 03/04"), "2027-04-03");
   assert.equal(at("Dupont asks for a quote, follow up on 03/04").source.note, "day_first");

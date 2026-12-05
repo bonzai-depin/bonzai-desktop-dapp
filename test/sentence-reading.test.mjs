@@ -79,8 +79,12 @@ test("proof announced or denied is never recorded, and a deposit never becomes t
   // The model calls a deposit the offer's amount: the word beside the figure says otherwise, and the recorded amount stays.
   const deposit = read("Dupont a accepté, acompte de 3 000 € reçu", { amount: { span: "3 000 €", of: "offer" } });
   assert.deepEqual([deposit.amountCents.value, deposit.amountCents.source.kind], [1200000, "record"]);
-  // A new price said as the offer's is read from its own words, by the same parser as before.
-  const price = read("Dupont a accepté à 11 500 €", { amount: { span: "11 500 €", of: "offer" } });
+  // A figure that differs from the recorded one, in a sentence that does not say the price changed, is asked with both figures: the case's amount is never replaced on a guess.
+  const asked = take("Dupont a accepté à 11 500 €", accepted("Dupont", "a accepté", "made", { amount: { span: "11 500 €", of: "offer" } })).proposal;
+  assert.equal(asked.fields.amountCents.value, null);
+  assert.deepEqual(asked.questions.find((q) => q.code === "which_amount").choices.map((c) => c.value), [1200000, 1150000]);
+  // Said as a new price, it is read from its own words.
+  const price = read("Dupont a accepté, prix ramené à 11 500 €", { amount: { span: "11 500 €", of: "offer" } });
   assert.deepEqual([price.amountCents.value, price.amountCents.source.quote], [1150000, "11 500 €"]);
   assert.equal(read("Dupont a accepté à 11 500 €", { amount: { span: "11 500 €", of: "deposit" } }).amountCents.value, 1200000);
 });

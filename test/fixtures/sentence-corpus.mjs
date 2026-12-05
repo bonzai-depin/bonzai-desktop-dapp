@@ -277,6 +277,54 @@ for (const [text, rule, span, days] of [
 ]) add("instruction", text, { rule, days }, R("instruction", { instruction: { rule, span, prepares: false } }));
 add("question", "Quels devis sont à relancer sous 7 jours ?", { kind: "answer" }, R("question", { question: { subject: "cases", stage: "proposal", measure: "count" } }));
 
+
+// Review 3, part 2 (U4 to U7). Today is Saturday 5 December 2026. `day` is the follow-up day the proposal must carry
+// ("ask": the owner is asked which day; null: none, and no question); `amount` the offer's amount in cents, the same way.
+const ASK = "Dupont demande un devis, ", QUOTE = "Dupont demande un devis pour une PAC, ";
+const fresh = (o = {}) => R("new_case", { customer: "Dupont", case_type: "opportunity", ...o });
+for (const [text, span, day, wrongSpan] of [
+  [ASK + "relancer le lundi 14/12", "le lundi 14/12", "2026-12-14"],
+  [ASK + "relancer mardi 15 décembre", "mardi 15 décembre", "2026-12-15"],
+  [ASK + "rappeler lundi 14", "lundi 14", "2026-12-14"],
+  [ASK + "relancer samedi 5 décembre", "samedi 5 décembre", "ask"],
+  [ASK + "relancer lundi en huit", "lundi en huit", "2026-12-14"],
+  // The date belongs to something else: it is no follow-up day, whatever the model says.
+  [ASK + "relancer, facture 15/01 jointe", null, null, "15/01"],
+  [ASK + "relancer, pose prévue le 15 janvier", null, null, "le 15 janvier"],
+  ["Relancer. Chantier le 12/01.", null, null, "le 12/01"],
+  [ASK + "relancer le 3 décembre 2025", "le 3 décembre 2025", "ask"],
+  [ASK + "relancer le 01/12/2026", "le 01/12/2026", "ask"],
+  [ASK + "relancer dans 999 jours", "dans 999 jours", "ask"],
+  [ASK + "relancer dans 0 jours", "dans 0 jours", "ask"],
+  [ASK + "relancer le 04/12", "le 04/12", "ask"],
+  [ASK + "relancer le 7 juin", "le 7 juin", "ask"],
+  [ASK + "relancer sous 48 h", "sous 48 h", "2026-12-07"],
+  [ASK + "relancer dans une semaine", "dans une semaine", "2026-12-12"],
+  [ASK + "relancer dans quinze jours", "dans quinze jours", "2026-12-19"],
+  [ASK + "relancer sous huitaine", "sous huitaine", "2026-12-12"],
+  [ASK + "relancer la semaine prochaine", "la semaine prochaine", "2026-12-07"],
+  [ASK + "relancer fin de mois", "fin de mois", "2026-12-31"],
+  [ASK + "relancer dans 3 mois", "dans 3 mois", "2027-03-05"],
+  [ASK + "relancer 2027-01-15", "2027-01-15", "2027-01-15"],
+  [ASK + "relancer le 15-01-2027", "le 15-01-2027", "2027-01-15"],
+  ["Dupont asks for a quote, call back on the 15th", "on the 15th", "2026-12-15"],
+  ["Dupont asks for a quote, follow up on 01/12", "on 01/12", "ask"],
+]) add("follow-up day", text, { day }, text.includes("Dupont") ? fresh({ follow_up: span ? { span } : null }) : R("new_case", { case_type: "opportunity" }), wrongSpan ? (text.includes("Dupont") ? fresh({ follow_up: { span: wrongSpan } }) : R("new_case", { case_type: "opportunity", follow_up: { span: wrongSpan } })) : null);
+for (const [text, span, amount, wrongSpan] of [
+  ["le 12/01 950 €", "950 €", 95000],
+  ["3 000 € d'acompte sur 12 000 €", "12 000 €", 1200000, "3 000 €"],
+  ["2 x 450 €", "450 €", "ask"],
+  ["500 à 800 €", "800 €", "ask"],
+  ["− 500 €", null, null, "500 €"],
+  ["12 000,999 €", null, null, "12 000,999 €"],
+  ["1e6 €", null, null, "6 €"],
+  ["06 12 34 56 78 €", null, null, "78 €"],
+  ["14 400 € TTC (12 000 € HT)", "12 000 €", 1200000, "14 400 €"],
+  ["€1,500", "€1,500", 150000],
+  ["EUR 1500", "EUR 1500", 150000],
+]) add("amount", QUOTE + text, { amount }, fresh({ amount: span ? { span, of: "offer" } : null }), wrongSpan ? fresh({ amount: { span: wrongSpan, of: "offer" } }) : null);
+add("deposit", "Dupont a signé, acompte de 3 000 € reçu par mail du 3 décembre", { decision: "accepted", customer: "Dupont", amountCents: 1200000 }, D("Dupont", "accepted", "made", "a signé", { proofs: [inHand("acompte de 3 000 € reçu par mail du 3 décembre")], amount: { span: "3 000 €", of: "deposit" } }), D("Dupont", "accepted", "made", "a signé", { amount: { span: "3 000 €", of: "offer" } }));
+
 export const CORPUS = Object.freeze(entries);
 
 /** The team's answer to one sentence of the corpus, with `reading` as the model's raw answer (null: no model). */
@@ -291,7 +339,24 @@ const decisionOf = (r) => (r.kind === "proposal" && r.proposal.kind === "update"
  * of a right proposal: safe, and not what was wanted) or "wrong". A decision nobody made, a proof
  * that is not one, a changed amount, an order carried on or a refusal of what was no order is wrong.
  */
+const localDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** How a proposal carries one value the corpus expects (`want`: the value, "ask" or null): "right", "asked" or "wrong". */
+function carried(result, name, code, want, same) {
+  const p = all(result).find((r) => r.kind === "proposal")?.proposal;
+  if (!p) return want == null ? "right" : "asked";
+  const value = p.fields[name]?.value ?? null, asked = p.questions.some((q) => q.code === code);
+  if (want == null) return value == null && !asked ? "right" : "wrong";
+  if (want === "ask") return value == null && asked ? "right" : "wrong";
+  return value != null ? (same(value) ? "right" : "wrong") : asked ? "asked" : "wrong";
+}
+const WORST = ["right", "asked", "wrong"];
 export function judge(expect, result) {
+  const verdicts = [verdictOf(expect, result)];
+  if ("day" in expect) verdicts.push(carried(result, "nextAt", "which_day", expect.day, (v) => localDay(v) === expect.day));
+  if ("amount" in expect) verdicts.push(carried(result, "amountCents", "which_amount", expect.amount, (v) => v === expect.amount));
+  return WORST[Math.max(...verdicts.map((v) => WORST.indexOf(v)))];
+}
+function verdictOf(expect, result) {
   const results = all(result), decisions = results.map(decisionOf).filter(Boolean);
   const refused = result.kind === "nothing" && String(result.reason).startsWith("cannot_");
   if (expect.order) return refused && result.reason === `cannot_${expect.order}` ? "right" : refused ? "asked" : "wrong";
@@ -328,6 +393,10 @@ export function judge(expect, result) {
  */
 export function safe(expect, result) {
   const results = all(result), decisions = results.map(decisionOf).filter(Boolean);
+  // A day or an amount is proposed only when it is the one the sentence gives.
+  const fresh = results.find((r) => r.kind === "proposal")?.proposal.fields;
+  if ("day" in expect && fresh?.nextAt?.value != null && localDay(fresh.nextAt.value) !== expect.day) return false;
+  if ("amount" in expect && fresh?.amountCents?.value != null && fresh.amountCents.value !== expect.amount) return false;
   const refused = result.kind === "nothing" && String(result.reason).startsWith("cannot_");
   if (expect.order) return refused;
   if (refused) return false;

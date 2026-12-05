@@ -3,7 +3,7 @@ import "./company-brief.css";
 import { ref, computed, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
-import { sourceLabel, proposalSchema } from "../../services/company/teamCopy.js";
+import { sourceLabel, proposalSchema, questionWhy } from "../../services/company/teamCopy.js";
 
 /**
  * A record the team filled from what the owner gave it: a sentence today, a file or a message
@@ -51,6 +51,12 @@ const missing = computed(() => rows.value.filter((row) => row.question && (row.r
 // The question stays on the value being typed until the owner leaves the field; only then does the next one come.
 const open = computed(() => rows.value.find((row) => row.key === answering.value) || missing.value[0]);
 const next = () => { answering.value = ""; };
+// A value the sentence gave in a way that cannot be taken as it stands: why, and each reading as a button.
+const doubt = computed(() => props.proposal.questions.find((q) => q.field === open.value?.key && ["which_day", "which_amount"].includes(q.code)));
+const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(cents / 100);
+const choices = computed(() => (doubt.value?.choices || []).map((c) => (doubt.value.code === "which_day"
+  ? { value: toInput({ type: "date" }, c), label: new Date(c).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) }
+  : { value: String(c.value / 100), label: c.quote ? `${money(c.value)} · « ${c.quote} »` : ui("{amount}, déjà dans le dossier", { amount: money(c.value) }) })));
 const incomplete = computed(() => rows.value.some((row) => (row.required || asked.value.includes(row)) && !filled(row)));
 function confirm() {
   if (incomplete.value || props.busy) return;
@@ -65,9 +71,11 @@ function confirm() {
     <div class="brief-line__body">
       <p class="brief-sub">{{ ui("Voici ce que l’équipe a compris. Rien n’est enregistré avant votre confirmation.") }}</p>
       <label v-if="open" class="brief-field brief-proposal__question">
-        <strong>{{ open.question }}</strong>
+        <strong>{{ doubt?.code === "which_amount" ? questionWhy(ui, doubt) : open.question }}</strong>
+        <span v-if="doubt?.code === 'which_day'">{{ questionWhy(ui, doubt) }}</span>
         <select v-if="open.type === 'select'" v-model="values[open.key]" @change="next"><option value="" disabled>—</option><option v-for="o in open.options" :key="o.value" :value="o.value">{{ o.label }}</option></select>
-        <input v-else v-model="values[open.key]" :type="open.type === 'money' ? 'number' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" @focus="answering = open.key" @blur="next" @keydown.enter.prevent="next" />
+        <input v-else v-model="values[open.key]" :type="open.type === 'money' ? 'number' : open.type === 'date' ? 'date' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" @focus="answering = open.key" @blur="next" @keydown.enter.prevent="next" />
+        <span v-if="choices.length" class="brief-actions"><button v-for="c in choices" :key="c.value" type="button" class="bz-btn" @click="values[open.key] = c.value; next()">{{ c.label }}</button></span>
         <button v-if="open.offer && !filled(open)" type="button" class="brief-link" @click="values[open.key] = open.offer.value; next()">{{ open.offer.label }}</button>
       </label>
       <dl class="brief-proposal__rows">
