@@ -25,30 +25,32 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   const seenAt = db.prepare("SELECT seen_at FROM gmao_brief_views WHERE company_id=?").get(companyId)?.seen_at || null;
   since ??= Math.max(now - 30 * DAY, Math.min(now - DAY, seenAt || now));
   const sections = { arrived: [], done: [], decide: [], unplaced: [], watch: [] };
-  const line = (code, rows, ref, params = {}) => (rows.length ? [{ code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
+  // A line's count is counted by the database: the rows read are only the evidence shown, and are capped.
+  const line = (code, rows, ref, params = {}) => (rows.length ? [{ code, count: rows.total ?? rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
+  const read = (columns, from, tail, ...args) => Object.assign(db.prepare(`SELECT ${columns} FROM ${from} ${tail}`).all(...args), { total: db.prepare(`SELECT count(*) n FROM ${from}`).get(...args).n });
   const taskRef = (i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160), role: i.assignee_role || null, error: i.last_error ? String(i.last_error).slice(0, 300) : null });
-  const tasks = (where, ...args) => db.prepare(`SELECT id, title, status, assignee_role, last_error, due_at, updated_at FROM issues WHERE company_id=? AND ${where} ORDER BY updated_at DESC LIMIT 500`).all(companyId, ...args);
+  const tasks = (where, ...args) => read("id, title, status, assignee_role, last_error, due_at, updated_at", `issues WHERE company_id=? AND ${where}`, "ORDER BY updated_at DESC LIMIT 50", companyId, ...args);
   const sourceRef = (s) => ({ type: "source", id: s.id, label: s.name, error: s.error || null });
 
   // ── What came in ───────────────────────────────────────────────────────────
-  const sources = db.prepare("SELECT id, name, status FROM company_intake_sources WHERE company_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 200").all(companyId, since);
-  sections.arrived.push(...line("documents_received", sources, sourceRef), ...line("documents_waiting_team", sources.filter((s) => s.status === "queued"), sourceRef));
+  const sources = (extra = "") => read("id, name, status", `company_intake_sources WHERE company_id=? AND created_at>=?${extra}`, "ORDER BY created_at DESC LIMIT 50", companyId, since);
+  sections.arrived.push(...line("documents_received", sources(), sourceRef), ...line("documents_waiting_team", sources(" AND status='queued'"), sourceRef));
 
   // ── What the team did ──────────────────────────────────────────────────────
   sections.done.push(...line("tasks_done", tasks("status='done' AND updated_at>=?", since), taskRef));
-  const results = db.prepare("SELECT id, pipeline, meta, created_at FROM published_content WHERE company_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 200").all(companyId, since);
+  const results = read("id, pipeline, meta, created_at", "published_content WHERE company_id=? AND created_at>=?", "ORDER BY created_at DESC LIMIT 50", companyId, since);
   sections.done.push(...line("results_saved", results, (r) => ({ type: "result", id: r.id, label: String(parse(r.meta, {}).title || parse(r.meta, {}).name || r.pipeline || "").slice(0, 160) })));
-  const filed = db.prepare("SELECT a.id, a.source_id, a.data FROM company_intake_actions a WHERE a.company_id=? AND a.status='applied' AND COALESCE(a.decided_at, a.created_at)>=? LIMIT 200").all(companyId, since);
+  const filed = read("a.id, a.source_id, a.data", "company_intake_actions a WHERE a.company_id=? AND a.status='applied' AND COALESCE(a.decided_at, a.created_at)>=?", "ORDER BY COALESCE(a.decided_at, a.created_at) DESC LIMIT 50", companyId, since);
   sections.done.push(...line("records_filed", filed, (a) => ({ type: "proposal", id: a.id, sourceId: a.source_id, label: String(parse(a.data, {}).data?.title || parse(a.data, {}).data?.name || parse(a.data, {}).type || "").slice(0, 160) })));
   const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy });
   const carried = standing.carriedOut(companyId, { since });
   for (const kind of Object.keys(TEAM_ACTIONS)) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), actionRef, { kind }));
 
   // ── What needs the owner ───────────────────────────────────────────────────
-  const approvals = db.prepare("SELECT id, cls, action, role, requested_at FROM pending_approvals WHERE company_id=? AND status='pending' ORDER BY requested_at LIMIT 200").all(companyId);
+  const approvals = read("id, cls, action, role, requested_at", "pending_approvals WHERE company_id=? AND status='pending'", "ORDER BY requested_at LIMIT 50", companyId);
   sections.decide.push(...line("approvals_waiting", approvals, (a) => ({ type: "approval", id: a.id, label: String(parse(a.action, {}).type || a.cls || "").slice(0, 160), role: a.role || null })));
   sections.decide.push(...line("questions_waiting", tasks("status NOT IN ('done','cancelled') AND json_extract(execution,'$.agent.status')='waiting_owner'"), taskRef));
-  const goals = db.prepare("SELECT id, title FROM goals WHERE company_id=? AND status='active' AND json_extract(outcome,'$.status')='pending_review' LIMIT 100").all(companyId);
+  const goals = read("id, title", "goals WHERE company_id=? AND status='active' AND json_extract(outcome,'$.status')='pending_review'", "ORDER BY updated_at DESC LIMIT 50", companyId);
   sections.decide.push(...line("goals_to_confirm", goals, (g) => ({ type: "goal", id: g.id, label: String(g.title).slice(0, 160) })));
   for (const g of intake.reviewGroups(companyId)) {
     const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, reason: g.reason },
@@ -60,16 +62,19 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   for (const k of standing.autonomy(companyId).filter((x) => x.offered)) sections.decide.push({ code: "autonomy_offered", count: k.streak, params: { kind: k.kind }, refs: [], autonomy: { kind: k.kind } });
 
   // ── What could not be placed ───────────────────────────────────────────────
-  const unread = db.prepare("SELECT id, name, error FROM company_intake_sources WHERE company_id=? AND status='review' AND error IS NOT NULL LIMIT 100").all(companyId);
+  const unread = read("id, name, error", "company_intake_sources WHERE company_id=? AND status='review' AND error IS NOT NULL", "ORDER BY created_at DESC LIMIT 50", companyId);
   sections.unplaced.push(...line("documents_unread", unread, sourceRef));
 
   // ── What is drifting, though nobody asked ──────────────────────────────────
   for (const f of standing.findings(companyId, { now })) sections.watch.push({ code: "rule_breach", count: f.refs.length, params: { rule: f.rule.rule, ...f.rule.params }, rule: { id: f.rule.id }, refs: f.refs.slice(0, 50) });
-  sections.watch.push(...line("tasks_blocked", tasks("status='blocked'"), taskRef));
-  sections.watch.push(...line("tasks_overdue", tasks("status NOT IN ('done','cancelled') AND due_at IS NOT NULL AND due_at<?", now), taskRef));
-  const late = db.prepare("SELECT id, title FROM goals WHERE company_id=? AND status='active' AND deadline_at IS NOT NULL AND deadline_at<? LIMIT 100").all(companyId, now);
+  // A task whose agent waits for the owner's answer is already under "to decide": it is one thing in the way, said once.
+  const asked = "COALESCE(json_extract(execution,'$.agent.status'),'')<>'waiting_owner'";
+  sections.watch.push(...line("tasks_blocked", tasks(`status='blocked' AND ${asked}`), taskRef));
+  sections.watch.push(...line("tasks_overdue", tasks(`status NOT IN ('done','cancelled','blocked') AND ${asked} AND due_at IS NOT NULL AND due_at<?`, now), taskRef));
+  const late = read("id, title", "goals WHERE company_id=? AND status='active' AND deadline_at IS NOT NULL AND deadline_at<?", "ORDER BY deadline_at LIMIT 50", companyId, now);
   sections.watch.push(...line("goals_overdue", late, (g) => ({ type: "goal", id: g.id, label: String(g.title).slice(0, 160) })));
-  const broken = db.prepare("SELECT id, kind, error FROM connectors WHERE company_id=? AND (status='revoked' OR (error IS NOT NULL AND error<>'')) LIMIT 50").all(companyId);
+  // A tool the owner disconnected on purpose is not failing: only one that stopped working is.
+  const broken = read("id, kind, error", "connectors WHERE company_id=? AND status<>'revoked' AND (status IN ('broken','expired') OR (error IS NOT NULL AND error<>''))", "LIMIT 50", companyId);
   sections.watch.push(...line("tools_failing", broken, (c) => ({ type: "tool", id: c.id, label: c.kind })));
 
   // ── The lines of the team's trade ──────────────────────────────────────────
@@ -91,7 +96,8 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
  */
 function teamOutcome(companyId, now, sections) {
   const { db } = get();
-  const rows = db.prepare("SELECT status, deadline_at, completed_at, json_extract(outcome,'$.status') AS met FROM goals WHERE company_id=?").all(companyId);
+  // A goal the owner cancelled is no longer a goal: a team left with only those has none.
+  const rows = db.prepare("SELECT status, deadline_at, completed_at, json_extract(outcome,'$.status') AS met FROM goals WHERE company_id=? AND status<>'cancelled'").all(companyId);
   const active = rows.filter((g) => g.status === "active");
   const count = (code) => [...sections.decide, ...sections.watch].filter((l) => l.code === code).reduce((n, l) => n + l.count, 0);
   return {
@@ -123,6 +129,8 @@ export function understand(companyId, { text, as = null, now = Date.now() } = {}
   const rule = parseRule(words, domains);
   // A rule is kept only from a sentence that speaks in general; a question is never one, and neither is one case's own delay.
   if ((!as && rule && looksStanding(words) && !looksLikeQuestion(words)) || (as === "rule" && rule)) return { kind: "rule", text: words, rule };
+  // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
+  if (as === "rule") return { kind: "nothing", text: words, reason: "no_rule", params: {} };
   const data = () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) });
   if (as === "question" || (!as && looksLikeQuestion(words))) {
     const d = data(), q = readQuestion(words, { customers: d.customers, now, hasCases: !!trade });

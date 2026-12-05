@@ -10,6 +10,8 @@ import * as teamSales from "../../../src/main/db/repos/teamSales.js";
 import { salesNotice } from "../../../src/shared/salesDesk.js";
 import { checkGrounding } from "../../../src/shared/grounding.js";
 import { providerName } from "../../../src/shared/providerName.js";
+import * as goalsRepo from "../../../src/main/db/repos/goals.js";
+import * as connectorsRepo from "../../../src/main/db/repos/connectors.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
@@ -258,3 +260,28 @@ assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_br
 // One team never reads another's records.
 assert.equal(brief("support", { now }).sections.watch.some((l) => l.refs.some((r) => r.type === "case")), false);
 console.log("Team brief passed");
+
+// ── One thing in the way is said once, and a count is the count ──────────────
+team("counted", "support");
+// A blocked task whose agent waits for the owner's answer is a question to decide, not also a blocked task to watch.
+const askedTask = issues.create("counted", { title: "Choisir le fournisseur", assigneeRole: "CEO", createdBy: "user" });
+db.prepare("UPDATE issues SET status='blocked', execution=json_object('agent', json_object('status','waiting_owner')) WHERE id=?").run(askedTask.id);
+let counted = brief("counted", { now });
+assert.deepEqual([codes(counted, "decide"), codes(counted, "watch")], [{ questions_waiting: 1 }, {}]);
+assert.deepEqual(counted.outcome.blockers, [{ code: "questions_waiting", count: 1 }], "the owner sees one blocker for one task");
+// Sixty blocked tasks are sixty: the fifty listed are the evidence shown, not the count.
+for (let n = 1; n <= 60; n++) db.prepare("UPDATE issues SET status='blocked' WHERE id=?").run(issues.create("counted", { title: `Bloquée ${n}`, assigneeRole: "CEO", createdBy: "user" }).id);
+counted = brief("counted", { now });
+const blockedLine = counted.sections.watch.find((l) => l.code === "tasks_blocked");
+assert.deepEqual([blockedLine.count, blockedLine.refs.length], [60, 50]);
+// A tool disconnected on purpose is not a failing tool; one that stopped working is.
+const off = connectorsRepo.create("counted", { kind: "gmail", authType: "oauth" });
+connectorsRepo.revoke("counted", off.id, "Disconnected by the owner");
+assert.equal(brief("counted", { now }).sections.watch.some((l) => l.code === "tools_failing"), false);
+connectorsRepo.update("counted", connectorsRepo.create("counted", { kind: "slack", authType: "oauth" }).id, { status: "broken", error: "401" });
+assert.equal(brief("counted", { now }).sections.watch.find((l) => l.code === "tools_failing").count, 1);
+// A team whose only goal was cancelled has no goal: it does not read "0 met, 0 in progress".
+goalsRepo.cancel("counted", goalsRepo.create("counted", { title: "Objectif abandonné" }).id, "plus d’actualité");
+assert.equal(brief("counted", { now }).outcome.goals.none, true);
+// Asked to keep a sentence as an instruction that no rule reads: it is said, and no task is created from it.
+assert.deepEqual([understand("counted", { text: "Bonjour à tous", as: "rule", now }).kind, understand("counted", { text: "Bonjour à tous", as: "rule", now }).reason], ["nothing", "no_rule"]);

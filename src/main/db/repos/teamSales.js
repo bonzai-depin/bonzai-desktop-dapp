@@ -29,7 +29,8 @@ export function lines(companyId, { now, since }) {
   push("arrived", line("cases_opened", all.filter((r) => openedAt(r) >= since)));
   // Handed over is not delivered: the work waits until the receiving team has created its work order.
   push("watch", line("handed_not_taken", notTakenOn(all)));
-  for (const n of salesNotices(all, now)) push("watch", line(n.code, n.records));
+  // Accepted work not yet handed over is already the first line "to decide": it is not repeated as something to watch.
+  for (const n of salesNotices(all, now)) if (n.code !== "accepted_not_shared") push("watch", line(n.code, n.records));
   push("done", line("cases_won", all.filter((r) => r.stage === "accepted" && stageSince(r) >= since)));
   return out;
 }
