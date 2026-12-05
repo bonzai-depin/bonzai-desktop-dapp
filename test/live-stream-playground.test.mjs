@@ -41,3 +41,23 @@ test("icon-only controls of the playground are named and explained", () => {
     assert.match(tag, /v-tip=/, `no tooltip: ${tag}`);
   }
 });
+
+test('the playground shows no figure and no choice for what it cannot do', () => {
+  const source = readFileSync(new URL('../src/components/skills/LiveStreamerSkill.vue', import.meta.url), 'utf8');
+  const template = source.slice(0, source.indexOf('<script'));
+  // Paid viewer requests are refused: no revenue figure, no "paid" option.
+  assert.doesNotMatch(source, /figureRevenue|liveStream\.paid\b/);
+  // A platform that cannot be connected is not offered as a disabled option.
+  assert.match(template, /v-for="p in availablePlatforms"/);
+  assert.doesNotMatch(template, /p\.unavailable/);
+});
+
+test('the chat token and the OBS password are typed hidden and never saved or logged', () => {
+  const source = readFileSync(new URL('../src/components/skills/LiveStreamerSkill.vue', import.meta.url), 'utf8');
+  assert.match(source, /model: 'twitchToken'[^}]*secret: true/);
+  assert.match(source, /id="stream_obs_password" v-model="obsPassword" type="password"/);
+  const save = source.slice(source.indexOf('async function saveConfig'), source.indexOf('async function loadConfig'));
+  assert.doesNotMatch(save, /token|password/i);
+  for (const call of source.matchAll(/logActivity\([^\n]*/g)) assert.doesNotMatch(call[0], /twitchToken|discordToken|obsPassword/);
+  assert.doesNotMatch(source, /console\.(log|info|warn|error|debug)/);
+});

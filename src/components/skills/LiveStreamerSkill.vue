@@ -135,15 +135,15 @@
       <section class="stream-section">
         <h3>{{ $t('liveStream.chatPlatform') }}</h3>
         <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.chatPlatform')">
-          <template v-for="p in platforms" :key="p.id">
-            <input :id="`stream_platform_${p.id}`" v-model="chatPlatform" type="radio" name="stream_platform" :value="p.id" :disabled="p.unavailable || chatConnected" />
+          <template v-for="p in availablePlatforms" :key="p.id">
+            <input :id="`stream_platform_${p.id}`" v-model="chatPlatform" type="radio" name="stream_platform" :value="p.id" :disabled="chatConnected" />
             <label :for="`stream_platform_${p.id}`">
               <span class="material-symbols-outlined" aria-hidden="true">{{ p.icon }}</span>
               <span>{{ p.label }}</span>
-              <small v-if="p.unavailable">{{ $t('liveStream.unavailable') }}</small>
             </label>
           </template>
         </div>
+        <p class="stream-help">{{ $t('liveStream.platformsLater') }}</p>
         <div v-for="field in platformFields" :key="field.model" class="stream-field">
           <label :for="`stream_${field.model}`">{{ $t(field.labelKey) }}</label>
           <input :id="`stream_${field.model}`" v-model="fieldModels[field.model].value" :type="field.secret ? 'password' : 'text'" class="stream-input" :placeholder="field.placeholderKey ? $t(field.placeholderKey) : field.placeholder" autocomplete="off" spellcheck="false" />
@@ -269,12 +269,6 @@
       </section>
       <section class="stream-section">
         <h3>{{ $t('liveStream.payments') }}</h3>
-        <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.payments')">
-          <input id="stream_payments_free" type="radio" name="stream_payments" :checked="!monetizationEnabled" @change="monetizationEnabled = false" />
-          <label for="stream_payments_free"><span>{{ $t('liveStream.free') }}</span></label>
-          <input id="stream_payments_paid" type="radio" name="stream_payments" :checked="monetizationEnabled" disabled />
-          <label for="stream_payments_paid"><span>{{ $t('liveStream.paid') }}</span><small>{{ $t('liveStream.unavailable') }}</small></label>
-        </div>
         <p class="stream-help">{{ $t('liveStream.paidHelp') }}</p>
         <h4>{{ $t('liveStream.companion') }}</h4>
         <p class="stream-help">{{ $t('liveStream.companionHelp') }}</p>
@@ -361,6 +355,7 @@ export default {
     const obsUrl = ref('ws://127.0.0.1:4455');
     const obsPassword = ref('');
 
+    const availablePlatforms = computed(() => platforms.filter(platform => !platform.unavailable));
     const platforms = [
       { id: 'twitch', label: 'Twitch', icon: 'live_tv' },
       { id: 'youtube', label: 'YouTube', icon: 'smart_display', unavailable: true },
@@ -531,7 +526,6 @@ export default {
       { key: 'liveStream.figureQueue', value: queue.value.length },
       { key: 'liveStream.figureGenerations', value: stats.totalGenerations },
       { key: 'liveStream.figureViewers', value: stats.uniqueViewers },
-      { key: 'liveStream.figureRevenue', value: stats.revenue, unit: 'USDC' },
     ]);
 
     // ═══ DISPLAY ═══
@@ -886,7 +880,7 @@ export default {
     return {
       tabs, activeTab, onTabKey,
       chatPlatform, chatConnected, chatConnecting, obsConnected, obsConnecting, isLive,
-      platforms, platformFields, fieldModels, tokenHelp, platformName, typeLabel,
+      platforms, availablePlatforms, platformFields, fieldModels, tokenHelp, platformName, typeLabel,
       twitchChannel, twitchToken, tiktokUsername, youtubeStreamId, discordToken, discordChannelId, kickChannel,
       obsUrl, obsPassword, sourceMappings, connectChat, disconnectChat, connectOBS,
       queue, currentGeneration, lastOutput, isPaused, skipCurrent, togglePause, clearQueue, removeFromQueue, commandExamples,
@@ -916,10 +910,10 @@ export default {
 
 /* Head */
 .stream-head { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
-.stream-monitor { grid-row: span 2; display: grid; gap: var(--bz-space-2); min-width: 0; }
+.stream-monitor { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .stream-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
 .stream-screen img { display: block; width: 100%; height: 100%; object-fit: cover; animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; }
-.stream-screen__idle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); color: var(--bz-fg-low); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); text-align: center; }
+.stream-screen__idle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); text-align: center; }
 .stream-screen__idle .material-symbols-outlined { font-size: var(--bz-type-28); }
 .stream-monitor figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .stream-monitor figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
@@ -939,13 +933,13 @@ export default {
 .stream-links { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-5); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .stream-links li { display: inline-flex; gap: var(--bz-space-2); align-items: center; min-width: 0; }
 .stream-links .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
-.stream-links strong { font-weight: var(--bz-weight-regular); color: var(--bz-fg-low); }
+.stream-links strong { font-weight: var(--bz-weight-regular); color: var(--bz-fg-mid); }
 .stream-links .is-on strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
 .stream-links .is-on .material-symbols-outlined { color: var(--bz-success); }
 .stream-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
 /* Figures side by side, no frame around them. */
-.stream-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.stream-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-4) 0; padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .stream-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
 .stream-figure:first-child { padding-left: 0; border-left: 0; }
 .stream-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
@@ -954,7 +948,9 @@ export default {
 .stream-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* Poll */
-.stream-poll { grid-column: 1 / -1; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); max-width: 640px; }
+.stream-poll { grid-column: 1 / -1; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+/* The poll's rule spans the page like every other; its lines keep a readable measure. */
+.stream-poll > * { max-width: 640px; }
 .stream-poll__title { display: flex; gap: var(--bz-space-2); align-items: center; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
 .stream-poll__title .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-accent); }
 .stream-poll__option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-1) var(--bz-space-3); align-items: baseline; }
@@ -1014,12 +1010,10 @@ export default {
 .stream-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .stream-choices label { display: inline-flex; gap: var(--bz-space-2); align-items: center; min-height: 36px; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
 .stream-choices label .material-symbols-outlined { font-size: var(--bz-type-18); }
-.stream-choices label small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-low); }
 .stream-choices label:hover { color: var(--bz-fg); border-color: var(--bz-fg-low); }
 .stream-choices input:checked + label { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
-.stream-choices input:checked + label small { color: inherit; }
-.stream-choices input:disabled + label { cursor: default; border-style: dashed; color: var(--bz-fg-low); }
-.stream-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-low); border-color: var(--bz-border-strong); }
+.stream-choices input:disabled + label { cursor: default; }
+.stream-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-mid); border-color: var(--bz-border-strong); }
 .stream-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Switch */
@@ -1036,14 +1030,14 @@ export default {
 .stream-panel > :is(.stream-list, .stream-empty):first-child { margin-top: calc(-1 * var(--bz-space-5)); }
 .stream-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); }
 .stream-line--request { grid-template-columns: var(--bz-space-6) minmax(120px, 200px) minmax(0, 1fr) auto; }
-.stream-line--request > .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg-low); }
+.stream-line--request > .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
 .stream-line--request.is-current > .material-symbols-outlined { color: var(--bz-accent); }
 .stream-line--log { grid-template-columns: auto minmax(100px, 160px) minmax(0, 1fr); align-items: baseline; }
-.stream-line--log time { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-low); font-variant-numeric: tabular-nums; }
+.stream-line--log time { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
 .stream-line--count { grid-template-columns: auto minmax(0, 1fr) auto; }
 .stream-line--count .material-symbols-outlined { color: var(--bz-fg-low); }
 .stream-line--count .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); }
-.stream-line--field { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); border-bottom: 0; padding: 0; }
+.stream-line--field { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); border-bottom: 0; padding: 0; max-width: 520px; }
 .stream-line--field label { display: inline-flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .stream-line--field label .material-symbols-outlined { font-size: var(--bz-type-18); }
 .stream-line__who { display: grid; min-width: 0; }
@@ -1077,15 +1071,11 @@ export default {
 @container (max-width: 900px) {
   .stream-panel--split { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5); }
   .stream-head { grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: var(--bz-space-4) var(--bz-space-5); }
-  .stream-monitor { grid-row: auto; }
-  .stream-figures { grid-column: 1 / -1; }
 }
 @container (max-width: 620px) {
   .stream-head { grid-template-columns: minmax(0, 1fr); }
   .stream-monitor { max-width: 360px; }
-  .stream-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stream-figure { padding: 0 var(--bz-space-3); }
-  .stream-figure:nth-child(odd) { padding-left: 0; border-left: 0; }
   .stream-actions .bz-btn { flex: 1 1 auto; }
   .stream-line--request { grid-template-columns: var(--bz-space-6) minmax(0, 1fr) auto; }
   .stream-line--request .stream-line__text { grid-column: 2 / -1; grid-row: 2; }

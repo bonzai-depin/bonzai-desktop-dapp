@@ -12,7 +12,6 @@ const rows = {
   figureQueue: ['In queue', '排队中', '대기 중', '待機中', 'En cola', 'En file', 'В очереди'],
   figureGenerations: ['Results', '生成结果', '생성 결과', '生成数', 'Resultados', 'Résultats', 'Результаты'],
   figureViewers: ['Viewers served', '参与观众', '참여 시청자', '参加視聴者', 'Espectadores atendidos', 'Spectateurs servis', 'Зрители с запросами'],
-  figureRevenue: ['Revenue', '收入', '수익', '収益', 'Ingresos', 'Revenus', 'Доход'],
   linkChat: ['Chat', '聊天', '채팅', 'チャット', 'Chat', 'Chat', 'Чат'],
   linkObs: ['OBS', 'OBS', 'OBS', 'OBS', 'OBS', 'OBS', 'OBS'],
   linkOff: ['not connected', '未连接', '연결 안 됨', '未接続', 'sin conectar', 'non connecté', 'не подключено'],
@@ -34,7 +33,6 @@ const rows = {
   tabStats: ['Activity', '动态', '활동', 'アクティビティ', 'Actividad', 'Activité', 'Активность'],
   // Connections
   chatPlatform: ['Chat platform', '聊天平台', '채팅 플랫폼', 'チャットプラットフォーム', 'Plataforma de chat', 'Plateforme de chat', 'Платформа чата'],
-  unavailable: ['unavailable', '暂不可用', '사용 불가', '利用不可', 'no disponible', 'indisponible', 'недоступно'],
   channelName: ['Channel name', '频道名称', '채널 이름', 'チャンネル名', 'Nombre del canal', 'Nom de la chaîne', 'Название канала'],
   channelPlaceholder: ['your_channel', '你的频道', '내_채널', 'あなたのチャンネル', 'tu_canal', 'votre_chaine', 'ваш_канал'],
   oauthToken: ['OAuth token', 'OAuth 令牌', 'OAuth 토큰', 'OAuth トークン', 'Token OAuth', 'Jeton OAuth', 'Токен OAuth'],
@@ -87,9 +85,8 @@ const rows = {
   maxQueue: ['Queue limit', '队列上限', '대기열 한도', 'キューの上限', 'Límite de la cola', 'Limite de la file', 'Лимит очереди'],
   requests: ['requests', '条请求', '개 요청', '件', 'peticiones', 'demandes', 'запросов'],
   payments: ['Audience requests', '观众请求', '시청자 요청', '視聴者リクエスト', 'Peticiones del público', 'Demandes du public', 'Запросы зрителей'],
-  free: ['Free', '免费', '무료', '無料', 'Gratis', 'Gratuites', 'Бесплатно'],
-  paid: ['Paid', '付费', '유료', '有料', 'De pago', 'Payantes', 'Платно'],
-  paidHelp: ['Paid requests are not available. Choose Free to accept requests from your audience.', '暂不支持付费请求。请选择“免费”以接受观众请求。', '유료 요청은 제공되지 않습니다. 시청자 요청을 받으려면 무료를 선택하세요.', '有料リクエストは利用できません。視聴者のリクエストを受けるには「無料」を選択してください。', 'Las peticiones de pago no están disponibles. Elige Gratis para aceptar peticiones del público.', 'Les demandes payantes ne sont pas disponibles. Choisissez Gratuites pour accepter les demandes du public.', 'Платные запросы недоступны. Выберите «Бесплатно», чтобы принимать запросы зрителей.'],
+  paidHelp: ['Requests from your audience are free. Paid requests are not available yet.', '观众请求免费。暂不支持付费请求。', '시청자 요청은 무료입니다. 유료 요청은 아직 제공되지 않습니다.', '視聴者のリクエストは無料です。有料リクエストはまだ利用できません。', 'Las peticiones del público son gratuitas. Las peticiones de pago aún no están disponibles.', 'Les demandes du public sont gratuites. Les demandes payantes ne sont pas encore disponibles.', 'Запросы зрителей бесплатны. Платные запросы пока недоступны.'],
+  platformsLater: ['YouTube, Kick and Discord are not available yet.', 'YouTube、Kick 和 Discord 暂不可用。', 'YouTube, Kick, Discord는 아직 사용할 수 없습니다.', 'YouTube、Kick、Discordはまだ利用できません。', 'YouTube, Kick y Discord aún no están disponibles.', 'YouTube, Kick et Discord ne sont pas encore disponibles.', 'YouTube, Kick и Discord пока недоступны.'],
   contentTypes: ['Accepted kinds of request', '接受的请求类型', '허용할 요청 유형', '受け付けるリクエストの種類', 'Tipos de petición aceptados', 'Types de demande acceptés', 'Принимаемые виды запросов'],
   // Activity
   breakdown: ['Results by kind', '按类型统计', '유형별 결과', '種類別の結果', 'Resultados por tipo', 'Résultats par type', 'Результаты по видам'],
