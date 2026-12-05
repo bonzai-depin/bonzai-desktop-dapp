@@ -20,7 +20,8 @@ import { append } from "./auditLog.js";
 import * as runtime from "./automationRuntime.js";
 import {beginHarness, interruptHarness, interruptAllHarnesses, harnessConfiguration, modelIndependentConfiguration} from "./harness.js";
 import * as issues from "./issues.js";
-import { allowsAutonomousPlanning, automationPolicy, retryDelayMs } from "../../shared/companyAutomation.js";
+import { allowsAutonomousPlanning, automationPolicy, hasSomethingToPlan, retryDelayMs } from "../../shared/companyAutomation.js";
+import * as goals from "./goals.js";
 
 import { processIntake } from "./intakeRunner.js";
 
@@ -139,6 +140,10 @@ export async function manualRoleTick(charter, roleKey) {
 async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) {
   if (charter.status !== "active") return { skipped: true, reason: "paused" };
   if (lane === 'ceo' && !allowsAutonomousPlanning(charter)) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'workflow_tasks_only' };
+  // Nothing asked, nothing planned: counted before the run opens, so an idle new team shows no activity and gains no task.
+  const asked = lane !== 'ceo' || hasSomethingToPlan({ charter, triggerType, goals: (await goals.list(charter.id)).length, tasks: (await issues.list(charter.id)).length });
+  // The fixed reviews of purchasing and sales read records, not goals: those teams keep their pass.
+  if (!asked && !charter.roles?.PurchasingManager && !charter.roles?.BusinessDevelopment) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'nothing_asked' };
   const policy = automationPolicy(charter);
   await _recoverInterrupted(charter);
   await globalThis.window?.electronAPI?.db?.issues?.wakeTeamWaits?.(charter.id);
@@ -149,7 +154,7 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
 
   try {
     const result = lane === "ceo"
-      ? await _safeTickCEO(run.charter,run)
+      ? await _safeTickCEO(run.charter,run,asked)
       : roleKey ? await _safeTickRole(run.charter, roleKey, run) : await _safeTickAllRoles(run.charter,run);
     const failed = lane === "ceo"
       ? (result?.errors?.length || 0) > 0
@@ -214,13 +219,14 @@ function _roleInterval(charter) {
   return charter.demoMode ? 30_000 : (charter.heartbeat?.roleMin ?? 30) * 60 * 1000;
 }
 
-async function _safeTickCEO(charter,run) {
+async function _safeTickCEO(charter,run,asked=true) {
   // Deterministic purchasing reminders create real backlog items even while
   // the user is elsewhere. They do not send messages or place orders.
   if (charter.roles?.PurchasingManager) {
     await globalThis.window?.electronAPI?.db?.purchasing?.runReview?.(charter.id, {});
   }
   if (charter.roles?.BusinessDevelopment) await globalThis.window?.electronAPI?.db?.companySales?.runReview?.(charter.id, {});
+  if (!asked) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'nothing_asked' };
   return tickCEO(charter,run);
 }
 

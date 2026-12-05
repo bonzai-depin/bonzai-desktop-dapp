@@ -16,6 +16,17 @@ export function allowsAutonomousPlanning(charter = {}) {
   return !charter.workspace?.executionWorkflowId;
 }
 
+/**
+ * Whether a scheduled planning pass has anything to plan from. A team its owner has given no goal
+ * and no task has been asked nothing: its mission alone is not an order to invent work, so the pass
+ * does not run and no task appears on a team minutes old. The owner's own "plan now" always runs,
+ * and a demonstration team plans by itself, which is what it demonstrates.
+ */
+export function hasSomethingToPlan({ charter = {}, triggerType = 'scheduled', goals = 0, tasks = 0 } = {}) {
+  if (triggerType !== 'scheduled' || charter.demoMode) return true;
+  return goals > 0 || tasks > 0;
+}
+
 // Keep earlier autonomous plans inspectable without running them as production
 // requests. CEO-assigned work under an owner-created goal remains authorized.
 export function isAutonomousWorkflowTask(charter, issue, parentGoal = null) {

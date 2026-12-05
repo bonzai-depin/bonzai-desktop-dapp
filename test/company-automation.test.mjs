@@ -4,6 +4,7 @@ import fs from "node:fs";
 import {
   automationHealth,
   allowsAutonomousPlanning,
+  hasSomethingToPlan,
   automationPolicy,
   intentSimilarity,
   isDuplicateIntent,
@@ -106,3 +107,13 @@ function luminance(hex) {
     .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 }
+
+test('a team its owner has asked nothing plans nothing by itself', () => {
+  // A team minutes old has a mission and no goal: the mission is not an order to invent work.
+  assert.equal(hasSomethingToPlan({ charter: {}, triggerType: 'scheduled', goals: 0, tasks: 0 }), false);
+  assert.equal(hasSomethingToPlan({ charter: {}, triggerType: 'scheduled', goals: 1, tasks: 0 }), true);
+  assert.equal(hasSomethingToPlan({ charter: {}, triggerType: 'scheduled', goals: 0, tasks: 2 }), true);
+  // The owner pressing "plan now" is an order, and a demonstration plans to show what planning is.
+  assert.equal(hasSomethingToPlan({ charter: {}, triggerType: 'manual', goals: 0, tasks: 0 }), true);
+  assert.equal(hasSomethingToPlan({ charter: { demoMode: true }, triggerType: 'scheduled', goals: 0, tasks: 0 }), true);
+});
