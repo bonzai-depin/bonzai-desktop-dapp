@@ -27,7 +27,7 @@ window.saved = 0; window.ended = [];
 document.getElementById("save").addEventListener("click", () => { window.saved++; });
 document.getElementById("tab-b").addEventListener("click", () => { document.getElementById("detail").hidden = false; });
 attachTip(document.getElementById("tab-a"), { name: "Liste", text: "Tous les dossiers.", badge: "2 éléments attendent votre validation" });
-const labels = { previous: "Précédent", next: "Suivant", done: "Terminer", close: "Fermer la visite", step: "Étape {n} sur {total}", click: "Cliquez sur l’élément en surbrillance, ou sur Suivant." };
+const labels = { previous: "Précédent", next: "Suivant", done: "Terminer", close: "Fermer la visite", step: "Étape {n} sur {total}", stepOnly: "Étape {n}", click: "Cliquez sur l’élément en surbrillance, ou sur Suivant." };
 const tour = { id: "demo", title: "Dossiers", intro: "Les dossiers de l’équipe.", steps: [
   { target: "demo-list", title: "La liste", text: "Chaque ligne est un dossier." },
   { target: "demo-absent", title: "Jamais montré", text: "Son élément n’existe pas." },
@@ -77,8 +77,9 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       await page.locator("#launch").click();
       await shows("demo-list", "La liste");
       assert.equal(await card.evaluate((el) => el === document.activeElement), true, "focus goes to the card");
-      // Four elements are on the page now (the detail is not yet); the absent one is not counted.
-      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 1 sur 4");
+      // A step ahead opens a tab: what it reveals cannot be counted yet, so no total is stated.
+      // A total that grew from 4 to 5 during the run told the person something false.
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 1");
       assert.equal(await card.getByRole("button", { name: "Précédent" }).count(), 0);
 
       // Nothing behind the tour takes a click, not even the element being shown: a tour never writes.
@@ -88,7 +89,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       const save = await box(page.locator("#save"));
       await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
       assert.equal(await page.evaluate(() => window.saved), 0, "a shown control that writes cannot be pressed from a tour");
-      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 2 sur 4", "the step whose element is absent was skipped");
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 2", "the step whose element is absent was skipped");
 
       // A step that asks for a click: the highlighted tab itself takes it, and the tour goes on.
       await page.getByRole("button", { name: "Suivant" }).click();
@@ -97,11 +98,12 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       const tab = await box(page.locator("#tab-b"));
       await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
       await shows("demo-detail", "Un dossier");
-      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 4 sur 5", "what the click revealed joins the tour");
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 4 sur 5", "what the click revealed joins the tour, and the total is now known");
 
       // Back, then "Next" passes the click step by itself, with the keyboard alone.
       await page.getByRole("button", { name: "Précédent" }).click();
       await shows("demo-tab-b", "Le détail");
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 3 sur 5", "a total once stated stays the same");
       await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
       assert.equal(await page.evaluate(() => document.querySelector(".bz-tour__card").contains(document.activeElement)), true, "focus stays in the card");
       await page.getByRole("button", { name: "Suivant" }).focus();

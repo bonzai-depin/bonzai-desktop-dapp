@@ -7,6 +7,8 @@
  * What it guarantees:
  * - It never points at nothing. A step whose element is absent (an empty state, an option that
  *   is off) is skipped; when no step has its element, one centred card says what the view is for.
+ * - The total it states never changes during a run. While a step that opens something is still
+ *   ahead, what lies behind it cannot be counted, so the card gives the step number alone.
  * - It never covers what it shows, and follows the element through resize and scroll.
  * - A step may ask the person to click the highlighted control, and goes on when they have.
  *   Only navigation is ever asked for; "Next" always passes the step, by doing that click itself.
@@ -15,7 +17,7 @@
  *
  * Plain DOM, no framework, no network. Styles: company-guide.css (`.bz-tour*`).
  */
-const GAP = 12, EDGE = 12, PAD = 6, WAIT_MS = 1500;
+const GAP = 12, EDGE = 12, PAD = 6, WAIT_MS = 700;
 
 const find = (target, root) => {
   if (!target) return null;
@@ -44,7 +46,8 @@ export function cardPosition(target, card, viewport) {
     ["left", target.left - GAP - card.width >= EDGE, () => ({ left: target.left - GAP - card.width, top: clampY(midY) })],
   ];
   const fit = sides.find(([, ok]) => ok);
-  if (fit) { const at = fit[2](); return { left: Math.round(at.left), top: Math.round(at.top), side: fit[0] }; }
+  // Clamped in every case: an element scrolled out of the window never takes the card with it.
+  if (fit) { const at = fit[2](); return { left: clampX(at.left), top: clampY(at.top), side: fit[0] }; }
   return { left: clampX(midX), top: clampY(viewport.height), side: "edge" };
 }
 
@@ -72,7 +75,8 @@ export function presentSteps(tour, root = document) {
 /**
  * Starts a tour. `tour`: { id, title, intro, steps: [{ target, title, text, click }] } with texts
  * already in the person's language. `labels`: previous, next, done, close, step ("{n} / {total}"),
- * click (the hint of a step that asks for a click). Returns { close() }.
+ * stepOnly ("{n}", used while the total is not known yet), click (the hint of a step that asks
+ * for a click). Returns { close() }.
  * `onEnd({ completed })` is called once, however the tour ends.
  */
 export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
@@ -80,7 +84,7 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
   const launcher = doc.activeElement;
   const reduced = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const steps = tour.steps || [];
-  let index = -1, shown = 0, current = null, ended = false, frame = 0, waiting = 0;
+  let index = -1, shown = 0, current = null, ended = false, frame = 0, waiting = 0, stated = 0;
 
   const layer = doc.createElement("div");
   layer.className = "bz-tour";
@@ -96,6 +100,8 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
 
   // Steps still ahead whose element is there now: what the count promises.
   const ahead = (from) => steps.slice(from).filter((s) => find(s.target, root)).length;
+  // A step that asks for a click opens something: what lies behind it cannot be counted before.
+  const opensMore = (from) => steps.slice(from, steps.length - 1).some((s) => s.click && find(s.target, root));
   const nextPresent = (from, dir = 1) => { for (let i = from; i >= 0 && i < steps.length; i += dir) if (find(steps[i].target, root)) return i; return -1; };
 
   function place() {
@@ -117,11 +123,19 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
     card.style.left = `${at.left}px`; card.style.top = `${at.top}px`; card.dataset.side = at.side;
   }
   const follow = () => { if (!frame) frame = win.requestAnimationFrame(place); };
+  // A window that changes size moves the page under the tour: the element is brought back.
+  const reveal = () => {
+    const box = current?.isConnected ? current.getBoundingClientRect() : null;
+    if (box && (box.top < 0 || box.bottom > win.innerHeight) && box.height <= win.innerHeight * 0.5) current.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+    follow();
+  };
 
   function render(title, text, { hint = "", n, total, last }) {
     part("title").textContent = title; part("text").textContent = text;
     part("hint").textContent = hint; part("hint").hidden = !hint;
-    part("count").textContent = total > 1 ? (labels.step || "{n} / {total}").replace("{n}", n).replace("{total}", total) : "";
+    // The total a person reads never changes: it is stated once it is known, not before.
+    part("count").textContent = total > 1 ? (labels.step || "{n} / {total}").replace("{n}", n).replace("{total}", total)
+      : total ? "" : (labels.stepOnly || "{n}").replace("{n}", n);
     part("previous").hidden = n <= 1;
     part("next").textContent = last ? labels.done || "Done" : labels.next || "Next";
   }
@@ -130,8 +144,9 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
     index = i; shown += 1;
     const step = steps[i];
     current = find(step.target, root);
-    const total = shown + ahead(i + 1);
-    render(step.title, step.text, { hint: step.click ? labels.click || "" : "", n: shown, total, last: total === shown });
+    const reach = shown + ahead(i + 1);
+    if (!stated && !opensMore(i)) stated = reach;
+    render(step.title, step.text, { hint: step.click ? labels.click || "" : "", n: shown, total: stated ? Math.max(stated, shown) : 0, last: reach === shown });
     if (step.click) current.addEventListener("click", clicked);
     // A tall element is shown from its top; anything else in the middle of the window.
     const tall = current.getBoundingClientRect().height > win.innerHeight * 0.5;
@@ -193,7 +208,7 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
     if (frame) win.cancelAnimationFrame(frame);
     current?.removeEventListener("click", clicked);
     doc.removeEventListener("keydown", keys, true);
-    win.removeEventListener("resize", follow);
+    win.removeEventListener("resize", reveal);
     doc.removeEventListener("scroll", follow, true);
     observer?.disconnect();
     layer.remove();
@@ -205,7 +220,7 @@ export function startTour(tour, { labels = {}, onEnd, root = document } = {}) {
   part("next").addEventListener("click", next);
   part("previous").addEventListener("click", previous);
   doc.addEventListener("keydown", keys, true);
-  win.addEventListener("resize", follow);
+  win.addEventListener("resize", reveal);
   doc.addEventListener("scroll", follow, true);
   const observer = win.ResizeObserver ? new win.ResizeObserver(follow) : null;
   observer?.observe(doc.documentElement);
