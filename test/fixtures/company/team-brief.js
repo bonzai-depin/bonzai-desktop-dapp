@@ -314,3 +314,18 @@ standing.saveRule("counted", { rule: "task_stalled", params: { days: 3 }, confir
 standing.saveRule("counted", { rule: "task_stalled", params: { days: 5 }, confirmed: true, approvedBy: "Camille" });
 assert.deepEqual(standing.rules("counted").filter((r) => r.rule === "task_stalled").map((r) => r.params.days), [5], "saving the same kind again replaces it");
 assert.throws(() => db.prepare("INSERT INTO company_team_rules(id,company_id,domain,rule,params,enabled,approved_by,created_at,updated_at) VALUES('dup','counted','team','task_stalled','{}',1,'x',1,1)").run(), /UNIQUE/);
+
+// ── What belongs to one team cannot be reached with another team's id ─────────
+const theirs = standing.waiting("sales")[0], theirRule = standing.rules("sales")[0], doneTheirs = db.prepare("SELECT id FROM company_team_actions WHERE company_id='sales' AND status='done' LIMIT 1").get();
+assert.ok(theirs && theirRule && doneTheirs, "the sales team has a waiting action, a rule and a carried-out action to aim at");
+const untouched = () => JSON.stringify([db.prepare("SELECT id,status,decision FROM company_team_actions WHERE company_id='sales' ORDER BY id").all(), db.prepare("SELECT id,enabled FROM company_team_rules WHERE company_id='sales' ORDER BY id").all(), db.prepare("SELECT count(*) n FROM company_sales_records WHERE company_id='sales'").get(), standing.corrections("sales")]);
+standing.remember("sales", "sales", [{ field: "customer", heard: "Roux", meant: "Atelier Roux" }]);
+const before = untouched();
+assert.throws(() => standing.decide("support", { id: theirs.id, decision: "approve", confirmed: true, decidedBy: "Mallory" }), /not found/i);
+assert.throws(() => standing.undo("support", { id: doneTheirs.id, confirmed: true, decidedBy: "Mallory" }), /not found/i);
+assert.throws(() => standing.removeRule("support", { id: theirRule.id, confirmed: true }), /not found/i);
+standing.forget("support", { domain: "sales", field: "customer", heard: "Roux", confirmed: true });
+// A team that keeps no customer cases cannot file one, and a case id of another team is not found.
+assert.throws(() => file("support", { domain: "sales", fields: { type: "opportunity", stage: "enquiry", title: "x", customer: "y", scope: "z" }, proposed: {}, text: "x", confirmed: true }), /does not keep such records/);
+assert.throws(() => file("newborn-sales", { domain: "sales", fields: { recordId: offer.id, stage: "accepted", evidenceReference: "BC-1", amountCents: 100 }, proposed: {}, text: "x", confirmed: true }), /not found/i);
+assert.equal(untouched(), before, "nothing of the sales team changed");

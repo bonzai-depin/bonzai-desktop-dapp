@@ -353,3 +353,19 @@ test("every refusal of the brief and of the sales desk reaches the owner in his 
   assert.ok(seen > 40);
   assert.equal(operationError(new Error("Error invoking remote method 'db:team:decide': Error: Confirm the decision."), "fr"), "Confirmez la décision.");
 });
+
+test("the brief's writes are the owner's alone: no agent action reaches them", async () => {
+  const fs = await import("node:fs");
+  const { COMPANY_OPERATIONS } = await import("../src/shared/companyOperations.js");
+  // The operations an agent's action can be routed to are listed by name; the brief's repositories are not among them.
+  assert.deepEqual(Object.keys(COMPANY_OPERATIONS).filter((name) => /^team(Brief|Standing|Sales)?$/i.test(name)), []);
+  assert.equal(COMPANY_OPERATIONS.companySales.writes.includes("saveFromSentence"), false, "the origin of a case is not writable through an agent's save");
+  // No action an agent may name is one of the brief's decisions.
+  const inputs = fs.readFileSync(new URL("../src/services/company/operationalToolInputs.js", import.meta.url), "utf8"), labels = fs.readFileSync(new URL("../src/services/company/actionLabels.js", import.meta.url), "utf8");
+  for (const method of ["saveRule", "removeRule", "setAutonomy", "decide", "undo", "forget", "fileProposal", "understand", "setDraft"])
+    for (const source of [inputs, labels]) assert.doesNotMatch(source, new RegExp(`['"](?:team|brief|standing)\\.${method}['"]`), method);
+  // The channel the brief uses is its own, and says so.
+  const ipc = fs.readFileSync(new URL("../src/main/ipc/db.js", import.meta.url), "utf8");
+  assert.match(ipc, /ipcMain\.handle\("db:team:brief"/);
+  assert.doesNotMatch(ipc, /operationalRepos = \{[^}]*team(Brief|Standing)/);
+});
