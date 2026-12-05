@@ -1,13 +1,16 @@
 <template>
   <div ref="workspaceRoot" class="dash company-workspace company-screen" :class="{ 'dash--fullscreen': isFullscreen }">
-    <div class="company-navigation">
+    <div class="company-navigation" data-menu-bounds>
     <nav class="company-view-nav" :aria-label="$ui('Team workspace')" data-i18n-skip>
-      <div v-scroll-row class="company-view-nav__operations" data-tour="nav-row">
-        <div v-for="group in rowGroups" :key="group.key" class="company-view-nav__group" :class="`company-view-nav__group--${group.key}`" role="group" :aria-label="$ui(group.label)" :data-tour="`nav-${group.key}`">
+      <div ref="viewRow" class="company-view-nav__operations" data-tour="nav-row">
+        <div v-for="group in shownGroups" :key="group.key" class="company-view-nav__group" :class="`company-view-nav__group--${group.key}`" role="group" :aria-label="$ui(group.label)" :data-tour="`nav-${group.key}`">
           <button v-for="view in group.views" :key="view.key" v-tip="tabTip(view)" type="button" :data-tour="`view-${view.key}`" :aria-current="activeSection === view.section ? 'page' : undefined" @click="openChannel(view)">
             <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span>{{ $ui(view.label) }}</span><span v-if="view.badge" class="bz-metric">{{ view.badge }}</span>
           </button>
         </div>
+        <OverflowMenu v-if="moreViews.length" class="company-view-nav__more" data-tour="nav-more" :label="$ui('Plus')" :count="moreCount"
+          :tip="{ name: $ui('{count} autre(s) vue(s)', { count: moreViews.length }), text: $ui('Les vues qui ne tiennent pas dans la largeur de la fenêtre.'), badge: moreCount ? $ui('{count} élément(s) attendent dans ces vues', { count: moreCount }) : '' }"
+          :items="moreViews" @select="openChannel($event.view)" />
       </div>
       <div class="team-dock-band" :style="teamBandStyle" aria-hidden="true"></div>
       <div ref="teamDock" class="company-view-nav__team" :class="{ 'is-compact': dockCompact }" :style="teamDockStyle" role="group" :aria-label="$ui('Team views')" data-tour="nav-team">
@@ -1210,12 +1213,13 @@ import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
 import CompanyLiveFeed from "./CompanyLiveFeed.vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
-import { vScrollRow } from "../../services/company/guide/scrollRow.js";
+import { createFit } from "../../services/company/guide/fitRow.js";
+import OverflowMenu from "./OverflowMenu.vue";
 import { viewTip } from "../../services/company/guide/viewGuide.js";
 import { startTour } from "../../services/company/guide/tour.js";
 import { teamTours, tourOf, localizedTour, tourLabels } from "../../services/company/guide/tours/index.js";
 import { tourState, setTourState, onTourMemoryChange } from "../../services/company/guide/tourMemory.js";
-import { NAVIGATION_GROUPS, domainWorkspaceViews, workInDomain, workspaceNavigation, workspaceViews, workspaceSection, maintenanceDestination, resolveWorkspaceDestination } from "../../services/company/workspaceNavigation.js";
+import { NAVIGATION_GROUPS, rowLeavingOrder, domainWorkspaceViews, workInDomain, workspaceNavigation, workspaceViews, workspaceSection, maintenanceDestination, resolveWorkspaceDestination } from "../../services/company/workspaceNavigation.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyGoalRoom from "./CompanyGoalRoom.vue";
 import CompanyPlanning from "./CompanyPlanning.vue";
@@ -1248,9 +1252,9 @@ import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../service
 
 export default {
   name: "CompanyDashboard",
-  directives: { tip: vTip, scrollRow: vScrollRow },
+  directives: { tip: vTip },
   components: {
-    CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
+    OverflowMenu, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
   props: {
     charter: { type: Object, required: true },
@@ -1273,6 +1277,10 @@ export default {
       const dock = teamDock.value;
       if (dock) dockCompact.value = dock.scrollWidth > dock.clientWidth + 1;
     };
+    // The view row shows what fits; the rest is one click away in the "More" menu.
+    const viewRow = ref(null);
+    const rowHidden = ref([]);
+    let rowObserver, rowWidth = 0;
     let dockObserver;
     const positionTeamDock = () => {
       const bounds = workspaceRoot.value?.getBoundingClientRect();
@@ -1288,10 +1296,13 @@ export default {
     onMounted(() => {
       dockObserver = new ResizeObserver(positionTeamDock);
       dockObserver.observe(workspaceRoot.value);
+      // Only a change of width refits the row: hiding a tab changes nothing the row is measured by.
+      rowObserver = new ResizeObserver(() => { const width = viewRow.value?.clientWidth || 0; if (width !== rowWidth) { rowWidth = width; void fitViewRow(); } });
+      if (viewRow.value) rowObserver.observe(viewRow.value);
       window.addEventListener('resize', positionTeamDock);
       positionTeamDock();
     });
-    onUnmounted(() => { dockObserver?.disconnect(); window.removeEventListener('resize', positionTeamDock); });
+    onUnmounted(() => { dockObserver?.disconnect(); rowObserver?.disconnect(); window.removeEventListener('resize', positionTeamDock); });
 
     const displayState = computed(() => visibleRecord(props.state));
     const taskReview = ref(null);
@@ -2018,6 +2029,23 @@ export default {
     const rowGroups = computed(() => NAVIGATION_GROUPS.filter(group => group.key !== 'team')
       .map(group => ({ ...group, views: primaryViews.value.filter(view => view.group === group.key) })).filter(group => group.views.length));
     const tabTip = view => viewTip(view, i18n.state.locale);
+    const rowOrder = computed(() => rowLeavingOrder(primaryViews.value, activeSection.value));
+    const fitViewRow = createFit({
+      el: () => viewRow.value, tick: nextTick,
+      reset: () => { if (rowHidden.value.length) rowHidden.value = []; },
+      shrink: () => {
+        const next = rowOrder.value.find(key => !rowHidden.value.includes(key));
+        if (next) rowHidden.value = [...rowHidden.value, next];
+        return Boolean(next);
+      },
+    });
+    const shownGroups = computed(() => rowGroups.value.map(group => ({ ...group, views: group.views.filter(view => !rowHidden.value.includes(view.key)) })).filter(group => group.views.length));
+    // What left the row keeps its order, its name, what it is for and its count.
+    const moreViews = computed(() => rowGroups.value.flatMap(group => group.views).filter(view => rowHidden.value.includes(view.key)).map(view => ({
+      key: view.key, view, icon: view.icon, label: operationText(view.label, i18n.state.locale), text: tabTip(view)?.text || '',
+      badge: view.badge || null, current: activeSection.value === view.section, tour: `view-${view.key}`,
+    })));
+    const moreCount = computed(() => moreViews.value.reduce((sum, item) => sum + (Number(item.badge) || 0), 0));
 
     // ── Guided tours ──────────────────────────────────────────────────────
     const tourTick = ref(0);
@@ -2059,6 +2087,7 @@ export default {
     const selectedDomain = computed(() => active.value === 'issues' ? domainViews.value.find(view => view.key === activeChannel.value) : null);
     const activeSection = computed(() => selectedDomain.value?.key || workspaceSection(active.value, gmaoView.value, hasMaintenance.value));
     watch(() => [i18n.state.locale, activeSection.value, primaryViews.value.length], () => { void fitTeamDock(); }, { flush: 'post' });
+    watch(() => [i18n.state.locale, activeSection.value, primaryViews.value.map(view => `${view.key}:${view.label}:${view.badge || ''}`).join('|')], () => { void fitViewRow(); }, { flush: 'post' });
     const currentChannel = computed(() => (active.value === 'market' ? {icon:'person_search',label:'Agent Market'} : null) || selectedDomain.value || (active.value === 'gmao' ? maintenanceDestination(gmaoView.value)
       : primaryViews.value.find(view => view.value === active.value) || workspaceViews.find(view => view.value === active.value) || workspaceViews[0]));
     function openChannel(channel) {
@@ -2583,7 +2612,7 @@ export default {
     }
 
     return {
-      workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, rowGroups, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
+      workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
       inboxReview, inboxWorkspace, openCompanyIntake, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,

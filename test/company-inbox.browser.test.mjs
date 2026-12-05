@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const url=process.env.BONZAI_UI_URL;
 
+// A tab the row has no room for is in its "More" menu: one click further, never out of reach.
+async function openTab(page, nav, name) {
+  await page.waitForTimeout(120);
+  const tab = nav.getByRole('button', { name, exact: true });
+  if (await tab.count()) return tab.click();
+  await nav.locator('.bz-more__trigger').click();
+  await nav.getByRole('menuitem').filter({ has: page.locator('.bz-more__name', { hasText: new RegExp(`^${name}$`) }) }).click();
+}
+
 test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps one Inbox',{skip:!url,timeout:90000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try {
@@ -72,6 +81,22 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
       const tops = bounds.map(rect => Math.round(rect.top));
       assert.equal(new Set(tops).size, 1, `${locale}/${width}: each navigation group occupies one stable row: ${JSON.stringify(bounds)}`);
     }
+    // No tab is ever out of reach. A row that scrolled sideways hid Inbox and its count at 1024 px
+    // and could not be moved with a mouse wheel: what has no room now goes into the "More" menu.
+    const row = page.locator('.company-view-nav__operations');
+    await page.waitForTimeout(150);
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${locale}/${width}: the view row fits its width`);
+    const inRow = await row.locator('.company-view-nav__group button').count();
+    const more = row.locator('.bz-more__trigger');
+    if (width <= 800) assert.equal(await more.count(), 1, `${locale}/${width}: a narrow row has a More menu`);
+    if (await more.count()) {
+      if (inRow) assert.equal(await row.locator('.company-view-nav__group [data-tour="view-approvals"]').count(), 1, `${locale}/${width}: what waits for the owner stays in the row`);
+      await more.focus(); await page.keyboard.press('Enter');
+      assert.equal(await more.getAttribute('aria-expanded'), 'true', 'the keyboard opens the menu like any tab');
+      assert.equal(inRow + await row.getByRole('menuitem').count(), 10, `${locale}/${width}: every view is in the row or in the menu`);
+      await page.keyboard.press('Escape');
+      assert.ok(await more.evaluate(el => el === document.activeElement), 'Escape gives focus back to the menu button');
+    } else assert.equal(inRow, 10, `${locale}/${width}: with room, every view is in the row`);
     assert.equal(await page.locator('.company-view-nav__team').evaluate(el=>getComputedStyle(el).position),'fixed','team command dock stays available at the bottom');
     const padding = await page.locator('.ops-metrics > button').evaluateAll(buttons => buttons.map(button => { const css = getComputedStyle(button); return [css.paddingTop,css.paddingRight,css.paddingBottom,css.paddingLeft].map(parseFloat); }));
     assert.ok(padding.flat().every(value => value >= 16), `${locale}/${width}: metric navigation has padding on every edge`);
@@ -155,7 +180,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
    await page.evaluate(()=>{for(const node of document.querySelectorAll('*'))if(node.scrollTop)node.scrollTop=0;window.scrollTo(0,0);});
    await page.screenshot({path:`/tmp/bonzai-inbox-${theme}-${width}.png`,fullPage:false,animations:'disabled'});
    for (const destination of ['Today','Schedule','Work orders','Clients']) {
-    await nav.getByRole('button',{name:destination,exact:true}).click();
+    await openTab(page, nav, destination);
     await page.getByRole('heading',{name:destination,exact:true}).waitFor();
     assert.equal(await page.locator('.ops-nav').count(),0);
     if(destination==='Schedule' && width===390)for(const filter of await page.locator('.ops-toolbar > select').all())assert.ok((await filter.boundingBox()).width>=160,'schedule filters remain readable');
@@ -191,7 +216,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
   await page.evaluate(()=>window.fixture.i18n.setLocale('fr'));
   await page.getByRole('heading',{name:'À traiter',exact:true}).waitFor();
   await page.getByLabel('Filtrer la boîte de réception',{exact:true}).waitFor();
-  await page.getByRole('navigation',{name:'Espace de l’équipe'}).getByRole('button',{name:'Aujourd’hui',exact:true}).click();
+  await openTab(page, page.getByRole('navigation',{name:'Espace de l’équipe'}), 'Aujourd’hui');
   await page.getByRole('heading',{name:'Aujourd’hui',exact:true}).waitFor();
   assert.equal(await page.getByLabel('Filtrer par client',{exact:true}).inputValue(),'client-b','client context survives Inbox and back');
   assert.equal(await page.getByRole('navigation',{name:'Navigation maintenance'}).count(),0);

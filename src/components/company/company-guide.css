@@ -23,31 +23,67 @@
 .bz-tip__text { color: var(--bz-fg-mid); }
 .bz-tip__badge { color: var(--bz-fg); font-size: var(--bz-size-meta); }
 
-/* ── A row of tabs that scrolls instead of wrapping ──────────────────────── */
-[data-fade] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; }
-[data-fade="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
-[data-fade="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
-[data-fade="both"] { mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+/* ── A row that fits: what has no room goes into a labelled menu ─────────── */
+.bz-more { position: relative; display: inline-flex; flex: 0 0 auto; }
+.bz-more__trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg-mid); font: inherit; white-space: nowrap; cursor: pointer; }
+.bz-more__trigger:hover, .bz-more.is-open .bz-more__trigger { color: var(--bz-fg); background: var(--bz-raised); }
+.bz-more__trigger:focus-visible, .bz-more__menu button:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.bz-more__trigger .material-symbols-outlined { font-size: 18px; }
+.bz-more__trigger .bz-metric { min-width: 22px; padding: 0 5px; background: var(--bz-accent-soft); border-radius: var(--bz-r-xs); font-size: 16px; line-height: 20px; }
+.bz-more__menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--bz-z-overlay); box-sizing: border-box; display: grid; gap: 2px; width: max-content; min-width: 240px; max-width: min(340px, calc(100vw - 32px)); max-height: min(70vh, 520px); overflow-y: auto; padding: 6px; border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-lg); background: var(--bz-panel); box-shadow: var(--bz-shadow-xl); }
+.bz-more--start .bz-more__menu { right: auto; left: 0; }
+.bz-more .bz-more__menu button { display: flex; align-items: flex-start; justify-content: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg); font: 400 14px/1.4 var(--bz-font-body); text-align: left; white-space: normal; cursor: pointer; }
+.bz-more .bz-more__menu button:hover { background: var(--bz-raised); }
+.bz-more .bz-more__menu button[aria-current] { background: var(--bz-accent-soft); border-color: var(--bz-border-brand); }
+.bz-more__menu .material-symbols-outlined { flex: 0 0 auto; font-size: 18px; line-height: 20px; color: var(--bz-fg-mid); }
+.bz-more__menu .status-dot { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--bz-fg-mid); }
+.bz-more__menu .status-dot.status-active { background: var(--bz-emerald-500); }
+.bz-more__menu .status-dot.status-paused { background: var(--bz-warning); }
+.bz-more__menu .status-dot.status-dissolved { background: var(--bz-danger); }
+.bz-more__text { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.bz-more__name { font-weight: 600; overflow-wrap: anywhere; }
+.bz-more__text small { color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: 1.4; }
+.bz-more__menu .bz-metric { flex: 0 0 auto; min-width: 22px; padding: 0 5px; background: var(--bz-accent-soft); border-radius: var(--bz-r-xs); font-size: 16px; line-height: 20px; text-align: center; }
+
+/* Between a change of width and the fit that follows it, a bar may be wider than its place for
+   an instant: it is cut there, never the page scrolled sideways. Only this axis is cut, so an
+   open menu still drops below its bar. */
+.company-workspace .company-navigation, .company-screen.company-tab .company-toolbar { overflow-x: clip; overflow-clip-margin: 6px; }
 
 /* ── View row: three groups, in the order of a working day ───────────────── */
 .company-screen.company-workspace .company-view-nav__operations { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; width: 100%; min-width: 0; padding: 4px 0; }
 .company-screen.company-workspace .company-view-nav__group { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 4px; }
 .company-screen.company-workspace .company-view-nav__group + .company-view-nav__group { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--bz-border); }
-/* Help and settings sit at the far end when the row has room. */
+/* Help and settings sit at the far end when the row has room; so does the menu of what left. */
 .company-screen.company-workspace .company-view-nav__group--help { margin-left: auto; }
-.company-screen.company-workspace .company-view-nav__group--owner + .company-view-nav__group--help { margin-left: auto; }
+.company-screen.company-workspace .company-view-nav__more { margin-left: auto; padding-left: 8px; }
+.company-screen.company-workspace .company-view-nav__group--help + .company-view-nav__more { margin-left: 8px; }
 
 /* ── Dock: the team behind the work ──────────────────────────────────────── */
 .company-workspace .company-view-nav__team.is-compact button:not([aria-current="page"]) .company-view-nav__label { display: none; }
 .company-workspace .company-view-nav__team.is-compact button:not([aria-current="page"]) { width: 42px; min-width: 42px; padding: 8px; }
 
 /* ── Team toolbar ────────────────────────────────────────────────────────── */
-.company-screen.company-tab .company-team-nav { flex-wrap: nowrap; }
+/* One line, nothing over anything: the teams share the room between a minimum and a maximum
+   width; what gives way when room runs out is decided in toolbarGivingWay(). */
+.company-screen.company-tab .company-toolbar { flex-wrap: nowrap; }
+.company-screen.company-tab .company-toolbar__actions { flex-wrap: nowrap; }
+.company-screen.company-tab .company-toolbar :is(.bz-btn, .company-switcher__chip) { white-space: nowrap; }
+.company-screen.company-tab .company-team-nav { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
 .company-screen.company-tab .company-team-nav > * { flex: 0 0 auto; }
-.company-screen.company-tab .company-team-nav__teams { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: var(--bz-space-2); min-width: 0; padding: 2px; }
-.company-screen.company-tab .company-team-nav__teams > * { flex: 0 0 auto; }
-.company-screen.company-tab .company-team-nav__state { cursor: default; padding: 4px 10px; border: 1px solid var(--bz-border); border-radius: 999px; background: var(--bz-panel); color: var(--bz-fg-mid); font: 400 var(--bz-size-meta)/1.3 var(--bz-font-body); white-space: nowrap; }
+.company-screen.company-tab .company-team-nav > .company-team-nav__teams { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: var(--bz-space-2); min-width: calc(var(--teams, 1) * 104px + (var(--teams, 1) - 1) * var(--bz-space-2)); }
+.company-screen.company-tab .company-team-nav__teams > .company-switcher__chip { flex: 0 1 220px; min-width: 104px; max-width: 220px; }
+.company-screen.company-tab .company-team-nav__teams .status-dot { flex: 0 0 auto; }
+.company-screen.company-tab .company-team-nav__teams .company-switcher__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-screen.company-tab .company-team-nav__state { display: inline-flex; align-items: center; gap: var(--bz-space-2); cursor: default; padding: 4px 10px; border: 1px solid var(--bz-border); border-radius: 999px; background: var(--bz-panel); color: var(--bz-fg-mid); font: 400 var(--bz-size-meta)/1.3 var(--bz-font-body); white-space: nowrap; }
 .company-screen.company-tab .company-team-nav__state:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+/* The state as its dot: the sentence is in the tooltip and the accessible name. */
+.company-screen.company-tab .company-team-nav__state.is-dot { min-height: 28px; padding: 4px 9px; }
+.company-screen.company-tab .company-team-nav__state.is-dot .company-team-nav__state-text { display: none; }
+/* A control folded to its icon: its name is in the tooltip and the accessible name. */
+.company-screen.company-tab .company-toolbar__fold.is-icon { width: 42px; min-width: 42px; padding-inline: 0; justify-content: center; }
+.company-screen.company-tab .company-toolbar__fold.is-icon .company-toolbar__fold-label,
+.company-screen.company-tab .company-switcher__chip--all.is-icon .company-switcher__name { display: none; }
 
 /* ── Guided tour ─────────────────────────────────────────────────────────── */
 .bz-tour { position: fixed; inset: 0; z-index: var(--bz-z-modal); pointer-events: none; }

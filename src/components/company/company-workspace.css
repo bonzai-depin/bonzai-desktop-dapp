@@ -11,15 +11,14 @@
 .company-navigation { container: company-navigation / inline-size; min-width: 0; width: 100%; }
 .company-workspace .material-symbols-outlined { font-variation-settings: "FILL" 0, "wght" 350, "GRAD" 0, "opsz" 24; }
 /* Keep daily navigation and the compact team controls on one line.
-   Daily destinations scroll when translated labels need more room. */
+   The view row never scrolls: what has no room goes into its "More" menu (company-guide.css),
+   so it must not clip, or the open menu would be cut. */
 .company-workspace .company-view-nav { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 16px; padding: 4px 0 18px; margin-bottom: 0; }
 .company-workspace .company-view-nav__operations,
-.company-workspace .company-view-nav__team { display: flex; flex-wrap: nowrap; width: 100%; max-width: 100%; min-width: 0; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; scroll-padding: 8px; padding: 5px; }
+.company-workspace .company-view-nav__team { display: flex; flex-wrap: nowrap; width: 100%; max-width: 100%; min-width: 0; gap: 4px; padding: 5px; }
+.company-workspace .company-view-nav__team { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; scroll-padding: 8px; }
 .company-workspace .company-view-nav__team { width: max-content; max-width: none; margin-left: 0; background: var(--bz-panel); border-radius: var(--bz-r-lg); }
 .company-workspace .company-view-nav button { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-size: 14px; font-weight: 450; border-radius: var(--bz-r); gap: 8px; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
-@container company-navigation (max-width: 700px) {
-  .company-workspace .company-view-nav { grid-template-columns: max-content max-content; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; scroll-padding: 8px; }
-}
 .company-workspace .company-view-nav button[aria-current="page"] { font-weight: 500; }
 .company-workspace .company-view-nav button[aria-current="page"] .material-symbols-outlined { color: var(--bz-accent); }
 .company-workspace .company-view-nav button > .bz-metric { min-width: 22px; padding: 0 5px; background: var(--bz-accent-soft); border-radius: var(--bz-r-xs); font-size: 16px; line-height: 20px; }

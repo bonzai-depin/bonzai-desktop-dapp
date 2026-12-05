@@ -19,9 +19,11 @@ const navigation = {
   intro: "Comment passer d’une équipe à l’autre et d’un écran à l’autre, et où trouver ce qui vous attend.",
   steps: [
     { target: "toolbar", title: "Vos équipes", text: "Chaque équipe a son onglet : cliquez sur un nom pour en changer. À droite, créez une équipe ou importez un workflow exporté depuis BonzAI." },
-    { target: "nav-work", title: "Le travail de l’équipe", text: "Ces onglets suivent une journée de travail, de gauche à droite. Si la fenêtre est étroite, la rangée défile sur le côté." },
+    { target: "nav-work", title: "Le travail de l’équipe", text: "Ces onglets suivent une journée de travail, de gauche à droite." },
     { target: "view-approvals", title: "Ce qui attend votre décision", text: "Tout ce que l’équipe ne fait pas sans vous arrive ici. Le chiffre indique combien d’éléments vous attendent." },
     { target: "nav-help", title: "Aide et réglages", text: "« Bien démarrer » donne les premières étapes et la liste de toutes les visites guidées, à rejouer quand vous voulez." },
+    // Only when the window is too narrow for every tab: the step is skipped otherwise.
+    { target: "nav-more", title: "Le reste des vues", text: "Ce qui ne tient pas dans la largeur de la fenêtre est rangé dans « Plus ». Le chiffre additionne ce qui attend dans ces vues." },
     { target: "nav-team", title: "L’équipe derrière le travail", text: "Ce bandeau reste en bas de chaque écran : les membres, les tâches, l’activité, les outils et les réglages de l’équipe." },
     { target: "team-play", title: "Pause et lecture", text: "L’équipe ne travaille qu’en lecture. En pause, rien ne s’exécute : vous pouvez tout préparer puis la lancer." },
   ],
@@ -68,5 +70,5 @@ export function teamTours(views = []) {
 /** What the engine's buttons say. */
 export function tourLabels(locale = "en") {
   const ui = (source) => operationText(source, locale);
-  return { previous: ui("Précédent"), next: ui("Suivant"), done: ui("Terminer"), close: ui("Fermer la visite"), step: ui("Étape {n} sur {total}"), click: ui("Cliquez sur l’élément en surbrillance, ou sur Suivant.") };
+  return { previous: ui("Précédent"), next: ui("Suivant"), done: ui("Terminer"), close: ui("Fermer la visite"), step: ui("Étape {n} sur {total}"), stepOnly: ui("Étape {n}"), click: ui("Cliquez sur l’élément en surbrillance, ou sur Suivant.") };
 }

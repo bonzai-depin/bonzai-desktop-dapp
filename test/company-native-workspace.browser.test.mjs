@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const url = process.env.BONZAI_UI_URL;
+// A tab the row has no room for is in its "More" menu: one click further, never out of reach.
+async function openTab(page, nav, name) {
+  await page.waitForTimeout(120);
+  const tab = nav.getByRole('button', { name, exact: true });
+  if (await tab.count()) return tab.click();
+  await nav.locator('.bz-more__trigger').click();
+  await nav.getByRole('menuitem').filter({ has: page.locator('.bz-more__name', { hasText: new RegExp(`^${name}$`) }) }).click();
+}
+
 test('one labelled navigation, inline owner answers, and preserved team identity across sizes and languages', {skip:!url,timeout:90000}, async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
@@ -114,7 +123,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     for(const theme of ['default','light'])for(const width of [1440,800,390]){
       await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});
       for(const view of ['Team','Mission','Backlog','Activity','Tools','Team settings','Results']) {
-        await nav.getByRole('button',{name:view,exact:true}).click();
+        await openTab(page, nav, view);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${view} ${theme}/${width} has no page overflow`);
         if(view==='Activity')assert.ok(await page.locator('.live-entry__body').first().evaluate(el=>el.getBoundingClientRect().width>180), 'Activity remains a readable timeline, not a narrow auto-placed grid column');
         await page.screenshot({path:`/tmp/bonzai-team-${view}-${theme}-${width}.png`,fullPage:false,animations:'disabled'});

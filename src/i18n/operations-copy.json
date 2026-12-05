@@ -3974,7 +3974,26 @@
     "To schedule": "to_schedule_d6102",
     "New work order": "new_work_order_0604d",
     "Add supplier": "add_supplier_cfb5e",
-    "Suppliers": "suppliers_06b6d"
+    "Suppliers": "suppliers_06b6d",
+    "Ces onglets suivent une journée de travail, de gauche à droite.": "cmms_9a0981289",
+    "These tabs follow a working day, from left to right.": "cmms_9a0981289",
+    "Le reste des vues": "cmms_e50e5b7b9",
+    "The other views": "cmms_e50e5b7b9",
+    "Ce qui ne tient pas dans la largeur de la fenêtre est rangé dans « Plus ». Le chiffre additionne ce qui attend dans ces vues.": "cmms_71c288b40",
+    "What does not fit in the width of the window is kept under “More”. The number adds up what is waiting in those views.": "cmms_71c288b40",
+    "Plus": "cmms_2d05d0f17",
+    "More": "cmms_2d05d0f17",
+    "{count} autre(s) vue(s)": "cmms_3f72f5f75",
+    "{count} more view(s)": "cmms_3f72f5f75",
+    "Les vues qui ne tiennent pas dans la largeur de la fenêtre.": "cmms_3b029d6e7",
+    "The views that do not fit in the width of the window.": "cmms_3b029d6e7",
+    "{count} élément(s) attendent dans ces vues": "cmms_8c6d0cd01",
+    "{count} item(s) waiting in these views": "cmms_8c6d0cd01",
+    "Autres équipes": "cmms_3f11ffa4f",
+    "Les équipes qui ne tiennent pas dans la largeur de la fenêtre.": "cmms_26f0bc4d7",
+    "The teams that do not fit in the width of the window.": "cmms_26f0bc4d7",
+    "Étape {n}": "cmms_b5d6a2d80",
+    "Step {n}": "cmms_b5d6a2d80"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -6597,7 +6616,17 @@
     "cmms_6bf1bd74a": "Finish",
     "cmms_984c817dd": "Close the tour",
     "cmms_b1d88a030": "Step {n} of {total}",
-    "cmms_2c1d07029": "Click the highlighted element, or Next."
+    "cmms_2c1d07029": "Click the highlighted element, or Next.",
+    "cmms_9a0981289": "These tabs follow a working day, from left to right.",
+    "cmms_e50e5b7b9": "The other views",
+    "cmms_71c288b40": "What does not fit in the width of the window is kept under “More”. The number adds up what is waiting in those views.",
+    "cmms_2d05d0f17": "More",
+    "cmms_3f72f5f75": "{count} more view(s)",
+    "cmms_3b029d6e7": "The views that do not fit in the width of the window.",
+    "cmms_8c6d0cd01": "{count} item(s) waiting in these views",
+    "cmms_3f11ffa4f": "Other teams",
+    "cmms_26f0bc4d7": "The teams that do not fit in the width of the window.",
+    "cmms_b5d6a2d80": "Step {n}"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -9220,6 +9249,16 @@
     "cmms_6bf1bd74a": "Terminer",
     "cmms_984c817dd": "Fermer la visite",
     "cmms_b1d88a030": "Étape {n} sur {total}",
-    "cmms_2c1d07029": "Cliquez sur l’élément en surbrillance, ou sur Suivant."
+    "cmms_2c1d07029": "Cliquez sur l’élément en surbrillance, ou sur Suivant.",
+    "cmms_9a0981289": "Ces onglets suivent une journée de travail, de gauche à droite.",
+    "cmms_e50e5b7b9": "Le reste des vues",
+    "cmms_71c288b40": "Ce qui ne tient pas dans la largeur de la fenêtre est rangé dans « Plus ». Le chiffre additionne ce qui attend dans ces vues.",
+    "cmms_2d05d0f17": "Plus",
+    "cmms_3f72f5f75": "{count} autre(s) vue(s)",
+    "cmms_3b029d6e7": "Les vues qui ne tiennent pas dans la largeur de la fenêtre.",
+    "cmms_8c6d0cd01": "{count} élément(s) attendent dans ces vues",
+    "cmms_3f11ffa4f": "Autres équipes",
+    "cmms_26f0bc4d7": "Les équipes qui ne tiennent pas dans la largeur de la fenêtre.",
+    "cmms_b5d6a2d80": "Étape {n}"
   }
 }

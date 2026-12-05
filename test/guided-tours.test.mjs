@@ -9,7 +9,7 @@ import { VIEW_DESCRIPTIONS } from "../src/services/company/guide/viewGuide.js";
 import { VIEW_TOURS, NAVIGATION_TOUR_ID, tourOf, tourKey, teamTours, localizedTour, tourLabels } from "../src/services/company/guide/tours/index.js";
 import { cardPosition, spotlight } from "../src/services/company/guide/tour.js";
 import { tipPosition, tipContent } from "../src/services/company/guide/tooltip.js";
-import { fadeOf } from "../src/services/company/guide/scrollRow.js";
+import { createFit } from "../src/services/company/guide/fitRow.js";
 import { tourState, setTourState } from "../src/services/company/guide/tourMemory.js";
 import { operationText } from "../src/i18n/operations.js";
 
@@ -32,7 +32,8 @@ test("every view a team can show has a description and a tour", () => {
 test("a tour has three to six steps, each with a title and a sentence short enough to read on a card", () => {
   for (const tour of everyTour) {
     assert.ok(tour.title !== undefined && tour.intro, `${tour.id}: a tour with none of its elements on screen still says what the view is for`);
-    assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${tour.id} has ${tour.steps.length} steps`);
+    // The navigation tour has one step more, shown only when the window is too narrow for every tab.
+    assert.ok(tour.steps.length >= 3 && tour.steps.length <= (tour.id === NAVIGATION_TOUR_ID ? 7 : 6), `${tour.id} has ${tour.steps.length} steps`);
     for (const step of tour.steps) {
       assert.ok(step.title && step.title.length <= 40, `${tour.id}/${step.target}: title "${step.title}"`);
       assert.ok(step.text && step.text.length <= 200, `${tour.id}/${step.target}: text of ${step.text?.length} characters`);
@@ -111,11 +112,23 @@ test("a tooltip goes under its control, or over it when there is no room below",
   assert.deepEqual(tipContent("Texte"), { name: "", text: "Texte", badge: "" });
 });
 
-test("a row of tabs says on which side it hides something", () => {
-  assert.equal(fadeOf({ scrollLeft: 0, scrollWidth: 500, clientWidth: 500 }), "none");
-  assert.equal(fadeOf({ scrollLeft: 0, scrollWidth: 900, clientWidth: 500 }), "end");
-  assert.equal(fadeOf({ scrollLeft: 200, scrollWidth: 900, clientWidth: 500 }), "both");
-  assert.equal(fadeOf({ scrollLeft: 400, scrollWidth: 900, clientWidth: 500 }), "start");
+test("a row too narrow loses one thing at a time until it fits, and starts again when asked while fitting", async () => {
+  // A row of 100 px per thing shown, in a width of 350: two of five must leave.
+  let hidden = 0, resets = 0;
+  const row = { clientWidth: 350, get scrollWidth() { return (5 - hidden) * 100; } };
+  const fit = createFit({ el: () => row, tick: async () => {}, reset: () => { hidden = 0; resets += 1; }, shrink: () => hidden < 5 && (hidden += 1, true) });
+  await fit();
+  assert.equal(hidden, 2);
+  // Wide again: everything comes back. A request made during a pass is not lost.
+  row.clientWidth = 900;
+  const first = fit(); void fit();
+  await first;
+  assert.equal(hidden, 0);
+  assert.equal(resets, 3);
+  // Nothing left to take out: it stops instead of spinning.
+  row.clientWidth = 10;
+  await fit();
+  assert.equal(hidden, 5);
 });
 
 test("what was seen is kept per team and per tour, and declining an invitation does not unsee a tour", () => {

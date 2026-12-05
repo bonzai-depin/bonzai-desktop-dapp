@@ -38,55 +38,78 @@
           <button class="bz-btn bz-btn--sm" @click="openTeam(active.id, 'getting-started')">{{ $ui('Guided walkthrough') }}</button>
           <button class="bz-btn bz-btn--sm" @click="showAllTeams">{{ $ui('Back to my teams') }}</button>
         </div>
-        <div class="company-toolbar" :aria-label="$ui('Smart Workflows')" data-tour="toolbar">
+        <div class="company-toolbar" :aria-label="$ui('Smart Workflows')" data-tour="toolbar" data-menu-bounds>
           <div class="company-toolbar__left">
-            <div class="company-team-nav" role="group" :aria-label="$ui('Navigation entre les équipes')">
-              <button v-tip="$ui('L’accueil des workflows : les modèles prêts à l’emploi et ce que vous avez lancé récemment.')" class="bz-btn bz-btn--ghost" @click="workflowHome?.showHome()"><span class="material-symbols-outlined" aria-hidden="true">home</span>{{ $ui("Workflows home") }}</button>
-              <div v-scroll-row class="company-team-nav__teams" data-tour="toolbar-teams">
+            <div ref="teamNav" class="company-team-nav" role="group" :aria-label="$ui('Navigation entre les équipes')">
+              <button v-tip="tipFor('home', $ui('Workflows home'), $ui('L’accueil des workflows : les modèles prêts à l’emploi et ce que vous avez lancé récemment.'))" class="bz-btn bz-btn--ghost company-toolbar__fold" :class="{ 'is-icon': gaveWay.includes('home') }" :aria-label="$ui('Workflows home')" @click="workflowHome?.showHome()"><span class="material-symbols-outlined" aria-hidden="true">home</span><span class="company-toolbar__fold-label">{{ $ui("Workflows home") }}</span></button>
+              <button
+                v-tip="tipFor('all', $ui('My workflows'), $ui('Toutes vos équipes sur un seul écran, avec ce qui attend dans chacune.'))"
+                class="company-switcher__chip company-switcher__chip--all"
+                :class="{ 'is-active': teamView === 'all', 'is-icon': gaveWay.includes('all') }"
+                :aria-label="$ui('My workflows')"
+                @click="showAllTeams"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">dashboard</span>
+                <span class="company-switcher__name">{{ $ui("My workflows") }}</span>
+              </button>
+              <div v-if="shownTeams.length" class="company-team-nav__teams" :style="{ '--teams': shownTeams.length }" data-tour="toolbar-teams">
                 <button
-                  v-tip="$ui('Toutes vos équipes sur un seul écran, avec ce qui attend dans chacune.')"
-                  class="company-switcher__chip company-switcher__chip--all"
-                  :class="{ 'is-active': teamView === 'all' }"
-                  @click="showAllTeams"
-                >
-                  <span class="material-symbols-outlined" aria-hidden="true">dashboard</span>
-                  <span class="company-switcher__name">{{ $ui("My workflows") }}</span>
-                </button>
-                <button
-                  v-for="c in store.state.companies"
+                  v-for="c in shownTeams"
                   :key="c.id"
                   v-tip="teamTip(c)"
                   class="company-switcher__chip"
                   :class="{ 'is-active': teamView === 'team' && c.id === store.state.activeId }"
+                  :aria-current="teamView === 'team' && c.id === store.state.activeId ? 'true' : undefined"
                   @click="selectTeam(c.id)"
                 >
                   <span class="status-dot" :class="`status-${c.status}`"></span>
                   <span class="company-switcher__name fira-sans-condensed-black-italic">{{ companyName(c) }}</span>
                 </button>
               </div>
+              <OverflowMenu
+                v-if="otherTeams.length"
+                class="company-team-nav__others"
+                align="start"
+                icon="groups"
+                :label="$ui('Autres équipes')"
+                :count="otherTeams.length"
+                :tip="$ui('Les équipes qui ne tiennent pas dans la largeur de la fenêtre.')"
+                :items="otherTeams"
+                @select="selectTeam($event.key)"
+              />
               <span
-                v-tip="$ui('Chaque équipe active suit son propre rythme tant que BonzAI est ouvert. Quand l’appareil est à pleine charge, le travail attend son tour.')"
+                v-tip="gaveWay.includes('state') ? { name: stateText, text: stateHelp } : stateHelp"
                 class="company-team-nav__state"
+                :class="{ 'is-dot': gaveWay.includes('state') }"
                 role="status"
                 tabindex="0"
+                :aria-label="stateText"
                 data-tour="toolbar-state"
               >
                 <span class="status-dot" :class="activeTeamCount ? 'status-active' : 'status-paused'"></span>
-                {{ activeTeamCount ? $ui('{count} équipe(s) active(s)', { count: activeTeamCount }) : $ui('Toutes les équipes sont en pause') }}
+                <span class="company-team-nav__state-text">{{ stateText }}</span>
               </span>
             </div>
           </div>
           <div class="company-toolbar__actions" data-tour="toolbar-actions">
-            <button v-tip="$ui('Ajoute une équipe à partir d’un fichier de workflow exporté depuis BonzAI (.json).')" class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic" @click="triggerImport">
+            <button
+              v-tip="tipFor('import', $ui('Importer un workflow'), importHelp)"
+              class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic company-toolbar__fold"
+              :class="{ 'is-icon': gaveWay.includes('import') }"
+              :aria-label="$ui('Importer un workflow')"
+              @click="triggerImport"
+            >
               <span class="material-symbols-outlined" aria-hidden="true">upload</span>
-              {{ $ui('Importer un workflow') }}
+              <span class="company-toolbar__fold-label">{{ $ui('Importer un workflow') }}</span>
             </button>
             <button
-              v-tip="$ui('Crée une équipe : choisissez un modèle ou décrivez le travail à faire.')"
-              class="bz-btn bz-btn--primary fira-sans-condensed-black-italic"
+              v-tip="tipFor('new', $ui('New workflow'), $ui('Crée une équipe : choisissez un modèle ou décrivez le travail à faire.'))"
+              class="bz-btn bz-btn--primary fira-sans-condensed-black-italic company-toolbar__fold"
+              :class="{ 'is-icon': gaveWay.includes('new') }"
+              :aria-label="$ui('New workflow')"
               @click="openNewTeam"
             >
-              <span class="material-symbols-outlined" aria-hidden="true">add</span>{{ $ui("New workflow") }}</button>
+              <span class="material-symbols-outlined" aria-hidden="true">add</span><span class="company-toolbar__fold-label">{{ $ui("New workflow") }}</span></button>
             <input
               ref="importInput"
               type="file"
@@ -169,8 +192,10 @@ import "./company/company-guide.css";
 import { i18n } from "../i18n/index.js";
 import { operationText } from "../i18n/operations.js";
 import { vTip } from "../services/company/guide/tooltip.js";
-import { vScrollRow } from "../services/company/guide/scrollRow.js";
-import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { createFit } from "../services/company/guide/fitRow.js";
+import { toolbarGivingWay } from "../services/company/workspaceNavigation.js";
+import OverflowMenu from "./company/OverflowMenu.vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { loadSmartAgents } from "../services/smartAgentCatalog.js";
 import companyStore from "../stores/companyStore.js";
 import CompanyWorkspaceAccess from "./company/CompanyWorkspaceAccess.vue";
@@ -182,8 +207,8 @@ import CompanyConversationOnboarding from "./company/CompanyConversationOnboardi
 
 export default {
   name: "Company",
-  directives: { tip: vTip, scrollRow: vScrollRow },
-  components: { CompanyWorkspaceAccess, CompanyForm, CompanyDashboard, CompanyIntakeWizard, CompanyAllTeamsRoom, CompanyConversationOnboarding },
+  directives: { tip: vTip },
+  components: { OverflowMenu, CompanyWorkspaceAccess, CompanyForm, CompanyDashboard, CompanyIntakeWizard, CompanyAllTeamsRoom, CompanyConversationOnboarding },
   props: { activityTarget: { type: Object, default: null } },
   setup(props) {
     const workflowHome = ref(null);
@@ -226,6 +251,37 @@ export default {
     const activeTeamCount = computed(() =>
       store.state.companies.filter((company) => company.status === "active").length,
     );
+    const tr = (text, params) => operationText(text, i18n.state.locale, params);
+    const stateText = computed(() => activeTeamCount.value ? tr("{count} équipe(s) active(s)", { count: activeTeamCount.value }) : tr("Toutes les équipes sont en pause"));
+    const stateHelp = computed(() => tr("Chaque équipe active suit son propre rythme tant que BonzAI est ouvert. Quand l’appareil est à pleine charge, le travail attend son tour."));
+    const importHelp = computed(() => tr("Ajoute une équipe à partir d’un fichier de workflow exporté depuis BonzAI (.json)."));
+    // The toolbar never wraps, overlaps or scrolls: when it is too narrow, the least important
+    // things give way first (toolbarGivingWay), and the teams that leave go into a labelled menu.
+    const teamNav = ref(null);
+    // A control folded to its icon gets its name back in the tooltip.
+    const tipFor = (key, name, text) => (gaveWay.value.includes(key) ? { name, text } : text);
+    const gaveWay = ref([]);
+    const givingOrder = computed(() => toolbarGivingWay(store.state.companies.map((c) => c.id), teamView.value === "team" ? store.state.activeId : null));
+    const fitToolbar = createFit({
+      el: () => teamNav.value, tick: nextTick,
+      reset: () => { if (gaveWay.value.length) gaveWay.value = []; },
+      shrink: () => {
+        const next = givingOrder.value.find((key) => !gaveWay.value.includes(key));
+        if (next) gaveWay.value = [...gaveWay.value, next];
+        return Boolean(next);
+      },
+    });
+    const shownTeams = computed(() => store.state.companies.filter((c) => !gaveWay.value.includes(`team:${c.id}`)));
+    const otherTeams = computed(() => store.state.companies.filter((c) => gaveWay.value.includes(`team:${c.id}`)).map((c) => ({
+      key: c.id, label: companyName(c), dot: `status-${c.status}`, text: teamTip(c).text, current: teamView.value === "team" && c.id === store.state.activeId,
+    })));
+    let navWidth = 0;
+    const navObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      const width = teamNav.value?.clientWidth || 0;
+      if (width !== navWidth) { navWidth = width; void fitToolbar(); }
+    });
+    watch(teamNav, (el) => { navObserver?.disconnect(); navWidth = 0; if (el) navObserver?.observe(el); }, { flush: "post" });
+    watch(() => [i18n.state.locale, teamView.value, store.state.activeId, store.state.companies.map((c) => `${c.id}:${c.name}:${c.status}`).join("|")], () => { void fitToolbar(); }, { flush: "post" });
     const allTeamFilters = [
       { id: "open", label: "Open" },
       { id: "in_progress", label: "In Progress" },
@@ -271,7 +327,7 @@ export default {
     });
     let teamRefresh;
     watch(()=>store.state.audit,()=>{if(teamView.value==='all'){clearTimeout(teamRefresh);teamRefresh=setTimeout(loadAllTeams,150)}});
-    onUnmounted(() => {clearTimeout(teamRefresh);window.removeEventListener("bonzai:open-demo-team",openDemo);});
+    onUnmounted(() => {navObserver?.disconnect();clearTimeout(teamRefresh);window.removeEventListener("bonzai:open-demo-team",openDemo);});
 
     function openForm() { showForm.value = true; }
     function openWizard(templateId = '') { wizardWorkflowId.value = ""; wizardTemplateId.value = typeof templateId === 'string' ? templateId : ''; showWizard.value = true; }
@@ -379,7 +435,7 @@ export default {
     return {
       workflowHome, store, rosterLoadError, active, showForm, showWizard,
       wizardWorkflowId, wizardTemplateId, openForm, openWizard, openNewTeam, onFormed, onEdit, onWizardDone, onConversationDone, onWizardCancel,
-      triggerImport, onImportFile, importInput, importError, teamTip, companyName,
+      triggerImport, onImportFile, importInput, importError, teamTip, companyName, teamNav, gaveWay, tipFor, shownTeams, otherTeams, stateText, stateHelp, importHelp,
       pendingDeleteCompany, requestDeleteCompany, dismissDeleteCompany, confirmDeleteCompany,
       teamView, selectTeam, openTeam, showAllTeams, loadAllTeams, allTeamBundles, allTeamsLoading, allTeamsError, activeTeamCount,
       teamTargetView, teamTargetResultId,

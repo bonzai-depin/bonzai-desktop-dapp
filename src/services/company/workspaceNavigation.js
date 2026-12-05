@@ -153,3 +153,29 @@ export function workspaceNavigation(channels, state = {}, charter = {}) {
   const grouped = (group, views) => views.map(view => ({ ...view, group }));
   return [...grouped('work', work), ...grouped('owner', [inbox, deliverables]), ...grouped('help', help), ...grouped('team', teamViews)];
 }
+
+/**
+ * The order in which the tabs of the view row leave it for the "More" menu when the row is too
+ * narrow: help and settings first, then Results, then the work tabs from the last to the first.
+ * The tab the owner is on and what waits for their decision leave last: as long as the row shows
+ * anything, it shows where they are and what waits for them.
+ */
+export function rowLeavingOrder(views, currentSection) {
+  const row = views.filter(view => view.group !== 'team');
+  const kept = view => view.section === currentSection || view.section === 'approvals';
+  const of = group => row.filter(view => view.group === group && !kept(view)).reverse();
+  const last = [...row.filter(view => view.section === currentSection && view.section !== 'approvals'), ...row.filter(view => view.section === 'approvals')];
+  return [...of('help'), ...of('owner'), ...of('work'), ...last].map(view => view.key);
+}
+
+/**
+ * What gives way in the team toolbar when it is too narrow, in order. Labels of what is not a
+ * team go first, since an icon with its tooltip still says what it is: the state's sentence (its
+ * dot stays), then the labels of "Import a workflow", "Workflows home" and "New workflow". Only
+ * then do teams leave for the "Other teams" menu, from the last to the first; then the label of
+ * "My workflows"; the team that is open leaves last. The buttons themselves never leave.
+ */
+export function toolbarGivingWay(teamIds, activeId) {
+  const others = teamIds.filter(id => id !== activeId).reverse();
+  return ['state', 'import', 'home', 'new', ...others.map(id => `team:${id}`), 'all', ...(teamIds.includes(activeId) ? [`team:${activeId}`] : [])];
+}

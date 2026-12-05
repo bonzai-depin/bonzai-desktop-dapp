@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceNavigation,workspaceSection,reviewCount,resolveWorkspaceDestination,maintenanceDestination,NAVIGATION_GROUPS,workspaceViews,maintenanceViews} from '../src/services/company/workspaceNavigation.js';
+import {workspaceNavigation,workspaceSection,reviewCount,resolveWorkspaceDestination,maintenanceDestination,NAVIGATION_GROUPS,rowLeavingOrder,toolbarGivingWay,workspaceViews,maintenanceViews} from '../src/services/company/workspaceNavigation.js';
 import {VIEW_DESCRIPTIONS,viewDescription} from '../src/services/company/guide/viewGuide.js';
 import {buildWorkspaceBlueprint,hydrateWorkspaceChannels} from '../src/services/company/workspaceBlueprints.js';
 
@@ -144,3 +144,23 @@ test('every view a team can show says what it is for', () => {
    assert.ok(!workspaceNavigation(channels).some(view=>view.value==='billing'));
   }
  });
+
+test('a narrow view row keeps where the owner is and what waits for them; help leaves first', () => {
+ const views = workspaceNavigation(TEAM_TYPES.maintenance);
+ const labels = (section) => rowLeavingOrder(views, section).map(key => views.find(view => view.key === key).label);
+ assert.deepEqual(labels('schedule'), ['Operations settings', 'Getting started', 'Results', 'Billing', 'Parts requests', 'Clients', 'Work orders', 'Today', 'Schedule', 'Inbox']);
+ // On Results, Results stays: the owner always sees the tab they are on.
+ assert.deepEqual(labels('deliverables').slice(-2), ['Results', 'Inbox']);
+ assert.deepEqual(labels('approvals').slice(-2), ['Today', 'Inbox']);
+ for (const channels of Object.values(TEAM_TYPES)) {
+  const all = workspaceNavigation(channels), order = rowLeavingOrder(all, 'overview');
+  assert.deepEqual([...order].sort(), all.filter(view => view.group !== 'team').map(view => view.key).sort(), 'every tab of the row has its turn, none twice, none from the dock');
+ }
+});
+
+test('a narrow toolbar gives up labels before teams, and the open team last', () => {
+ // An icon with its tooltip still says what it is; a team in a menu is one click further away.
+ assert.deepEqual(toolbarGivingWay(['a', 'b', 'c', 'd'], 'b'), ['state', 'import', 'home', 'new', 'team:d', 'team:c', 'team:a', 'all', 'team:b']);
+ assert.deepEqual(toolbarGivingWay(['a', 'b'], null), ['state', 'import', 'home', 'new', 'team:b', 'team:a', 'all']);
+ assert.deepEqual(toolbarGivingWay([], 'x'), ['state', 'import', 'home', 'new', 'all']);
+});
