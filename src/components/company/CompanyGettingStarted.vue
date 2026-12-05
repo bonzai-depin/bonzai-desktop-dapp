@@ -2,7 +2,7 @@
 import "./company-design.css";
 import { getAvailableAgentWorkflows } from '../../services/agentWorkflows.js';
 import CompanyBusinessDemo from './CompanyBusinessDemo.vue';
-import {computed,ref,watch,onMounted,onUnmounted} from 'vue';
+import {computed,ref,watch,onMounted,onUnmounted,inject} from 'vue';
 import {guideReadiness,teamGettingStarted,teamDemoKinds,TEAM_FAQ,BUSINESS_FAQ} from '../../services/company/gettingStarted.js';
 import {teamMastery} from '../../services/company/teamMastery.js';
 import {formatRoleTitle} from '../../services/company/presentation.js';
@@ -32,18 +32,20 @@ const stepState=s=>s.done===true?'done':mastery.value?.next?.key===s.key?'next':
 const stateLabel=s=>({done:tx(['Recorded','Fait']),next:tx(['Do this next','À faire maintenant']),todo:tx(['Not started','À faire']),open:''})[stepState(s)];
 const flowState=f=>f.state==='ready'?tx(['Ready with','Prêt avec'])+' '+f.partner:f.state==='inside'?tx(['Handled inside this team','Traité dans cette équipe']):tx(['No such team yet: create it from Teams','Aucune équipe de ce type : créez-la depuis Équipes']);
 async function copy(text){const clean=tx(text).replace(/^[“«"]\s*|\s*[”»"]$/g,'');try{await navigator.clipboard.writeText(clean);copied.value=clean;setTimeout(()=>{if(copied.value===clean)copied.value='';},2500);}catch{copied.value='';}}
+// Every guided tour of the team, with what was seen: provided by the dashboard.
+const guided=inject('companyTours',null);
 const destinations=computed(()=>props.views.filter(v=>!v.utility && v.key!=='getting-started'));
 </script>
 <template>
  <section class="team-guide company-screen" data-i18n-skip>
-  <header class="guide-header">
+  <header class="guide-header" data-tour="getting-started-header">
    <div><h2 class="fira-sans-condensed-black-italic">{{ mastery ? tx(['Master your team','Maîtrisez votre équipe']) : $ui('Your first result') }}</h2><p>{{ mastery ? tx(['What the team does alone, what it keeps for you, and the next thing to do. Progress below is read from your records.','Ce que l’équipe fait seule, ce qu’elle vous réserve, et la prochaine chose à faire. La progression ci-dessous est lue dans vos enregistrements.']) : $ui(guide.introduction || 'Follow these steps in order. Each step opens the workspace where the work happens.') }}</p></div>
    <div v-if="mastery?.level.total" class="guide-level" role="img" :aria-label="mastery.level.done+' / '+mastery.level.total"><strong class="bz-metric">{{ mastery.level.done }}<small>/{{ mastery.level.total }}</small></strong><span>{{ tx(['steps recorded','étapes réalisées']) }}</span><span class="guide-meter"><i v-for="n in mastery.level.total" :key="n" :class="{on:n<=mastery.level.done}"></i></span></div>
   </header>
   <p v-if="error" role="alert">{{ $ui(error) }}</p>
   <template v-if="mastery">
    <div v-if="mastery.waiting.length" class="guide-waiting"><span class="company-caption">{{ tx(['Waiting for you','En attente de vous']) }}</span><button v-for="w in mastery.waiting" :key="w.label[0]" class="bz-btn" @click="$emit('open-view',w.view)"><strong>{{ w.count }}</strong> {{ tx(w.label) }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button></div>
-   <section v-if="mastery.next" class="guide-next" aria-live="polite">
+   <section v-if="mastery.next" class="guide-next" aria-live="polite" data-tour="getting-started-next">
     <span class="company-caption">{{ tx(['Do this next','À faire maintenant']) }}</span>
     <h3>{{ tx(mastery.next.title) }}</h3><p>{{ tx(mastery.next.body) }}</p>
     <div class="guide-next-actions"><button v-if="mastery.next.view" class="bz-btn bz-btn--primary" @click="$emit('open-view',mastery.next.view)">{{ $ui('Open workspace') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button class="bz-btn" @click="$emit('open-view','command')">{{ tx(['Ask the team in Chat','Demander à l’équipe dans le Chat']) }}</button></div>
@@ -53,8 +55,19 @@ const destinations=computed(()=>props.views.filter(v=>!v.utility && v.key!=='get
     <ol class="guide-loop"><li v-for="beat in mastery.loop" :key="beat.icon"><span class="material-symbols-outlined" aria-hidden="true">{{ beat.icon }}</span><h3>{{ tx(beat.title) }}</h3><p>{{ tx(beat.body) }}</p></li></ol>
    </section>
   </template>
+  <section v-if="guided?.tours.value.length" class="guide-tours" data-tour="getting-started-tours">
+   <h2 class="fira-sans-condensed-black-italic">{{ $ui('Visites guidées') }}</h2>
+   <p>{{ $ui('Chaque écran de l’équipe a sa visite : elle montre ses éléments un par un et dit à quoi ils servent. Rejouez-les quand vous voulez.') }}</p>
+   <ul class="company-tour-list">
+    <li v-for="tour in guided.tours.value" :key="tour.id">
+     <div><strong>{{ $ui(tour.title) }}</strong><small>{{ $ui(tour.intro) }}</small></div>
+     <span class="company-tour-list__state" :class="{ 'is-seen': guided.seen(tour.id) === 'seen' }">{{ guided.seen(tour.id) === 'seen' ? $ui('Vue') : $ui('Pas encore vue') }}</span>
+     <button type="button" class="bz-btn bz-btn--sm" @click="guided.run(tour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ guided.seen(tour.id) === 'seen' ? $ui('Revoir') : $ui('Lancer') }}</button>
+    </li>
+   </ul>
+  </section>
   <div class="guide-layout">
-   <section class="guide-path">
+   <section class="guide-path" data-tour="getting-started-path">
   <h2 v-if="mastery" class="fira-sans-condensed-black-italic">{{ tx(['Your path, step by step','Votre parcours, étape par étape']) }}</h2>
   <ol v-if="mastery" class="guide-steps">
    <li v-for="(s,i) in mastery.path" :key="s.key" :class="['is-'+stepState(s),{'is-recorded':s.done===true}]"><span class="guide-number bz-metric">{{ i+1 }}</span><div><h3>{{ tx(s.title) }} <small v-if="stateLabel(s)">{{ stateLabel(s) }}<template v-if="s.count"> · {{ s.count }}</template></small></h3><p>{{ tx(s.body) }}</p><p class="guide-ask"><span>{{ tx(['Ask the team:','Demandez à l’équipe :']) }}</span> {{ tx(s.ask) }}</p></div><div class="guide-step-actions"><button v-if="s.view" class="bz-btn" @click="$emit('open-view',s.view)">{{ $ui('Open workspace') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="copy(s.ask)">{{ copied && tx(s.ask).includes(copied) ? tx(['Copied','Copié']) : tx(['Copy the request','Copier la demande']) }}</button></div></li>

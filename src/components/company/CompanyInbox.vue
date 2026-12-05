@@ -1,10 +1,10 @@
 <template>
   <section class="inbox-workspace company-screen" data-i18n-skip>
-    <nav v-if="!workflowMode" class="intake-tabs"><button class="bz-btn" :aria-pressed="!intakeOpen" @click="intakeOpen=false">{{ ui('Review queue') }}</button><button class="bz-btn" :aria-pressed="intakeOpen" @click="intakeOpen=true">{{ i18n.state.locale==='fr'?'Fichiers et emails':ui('Files & email') }}<span v-if="intakeReviewCount" class="bz-metric intake-count">{{ intakeReviewCount }}</span></button></nav>
+    <nav v-if="!workflowMode" class="intake-tabs" data-tour="inbox-tabs"><button v-tip="ui('Ce que l’équipe vous demande de valider avant d’agir : envois, dépenses, documents lus.')" class="bz-btn" data-tour="inbox-queue" :aria-pressed="!intakeOpen" @click="intakeOpen=false">{{ ui('Review queue') }}</button><button v-tip="{ text: ui('Les fichiers et les emails que vous confiez à l’équipe, et ce qu’elle en a tiré.'), badge: intakeReviewCount ? ui('{count} lecture(s) à vérifier', { count: intakeReviewCount }) : '' }" class="bz-btn" data-tour="inbox-files" :aria-pressed="intakeOpen" @click="intakeOpen=true">{{ i18n.state.locale==='fr'?'Fichiers et emails':ui('Files & email') }}<span v-if="intakeReviewCount" class="bz-metric intake-count">{{ intakeReviewCount }}</span></button></nav>
     <p v-if="intakeError" class="inbox-error" role="alert">{{ ui(intakeError) }}</p>
     <CompanyIntake v-if="intakeOpen" :key="charter.id" :company-id="charter.id" :open-source-id="intakeSource" @open-tools="$emit('open-tools')" />
     <template v-else>
-    <header class="inbox-toolbar">
+    <header class="inbox-toolbar" data-tour="approvals-queue-count">
       <span class="inbox-toolbar__count"
         ><b class="bz-metric">{{ pendingCount }}</b
         >{{ ui("Awaiting review") }}</span
@@ -12,7 +12,7 @@
       <p v-if="workflowMode" class="inbox-purpose">{{ ui('Review saved results and requests for permission. Your workflow waits for your decision.') }}</p>
       <button v-else class="bz-btn bz-btn--primary" @click="intakeOpen=true"><span class="material-symbols-outlined">upload_file</span>{{ ui('Import document') }}</button>
     </header>
-    <div class="inbox-layout" :class="{ 'is-empty': !hasQueueContent }">
+    <div class="inbox-layout" data-tour="approvals-queue-layout" :class="{ 'is-empty': !hasQueueContent }">
       <aside v-if="hasQueueContent" class="inbox-queue" :aria-label="ui('Review queue')">
         <div class="inbox-queue__filters">
           <label class="inbox-search"
@@ -313,6 +313,7 @@
   </section>
 </template>
 <script setup>
+import { vTip } from "../../services/company/guide/tooltip.js";
 import "./company-design.css";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import CompanyIntake from "./CompanyIntake.vue";
@@ -339,7 +340,7 @@ const props = defineProps({
 });
 defineEmits(["review", "open-tools", "open-operational-record", "open-view", "open-workflow-result"]);
 const workflowMode = computed(() => !!props.charter.workspace?.executionWorkflowId);
-const ui = (text) => operationText(text, i18n.state.locale);
+const ui = (text, params) => operationText(text, i18n.state.locale, params);
 const intakeReviewCount=ref(0), intakeError=ref("");
 async function refreshIntakeCount(){
  if(workflowMode.value){intakeReviewCount.value=0;intakeError.value='';return;}

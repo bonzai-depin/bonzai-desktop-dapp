@@ -1,0 +1,137 @@
+// The owner is never lost: every view a team can show says what it is for and has a tour, and a
+// tour can only point at elements that exist and only ask for navigation.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { workspaceViews, maintenanceViews, workspaceNavigation } from "../src/services/company/workspaceNavigation.js";
+import { VIEW_DESCRIPTIONS } from "../src/services/company/guide/viewGuide.js";
+import { VIEW_TOURS, NAVIGATION_TOUR_ID, tourOf, tourKey, teamTours, localizedTour, tourLabels } from "../src/services/company/guide/tours/index.js";
+import { cardPosition, spotlight } from "../src/services/company/guide/tour.js";
+import { tipPosition, tipContent } from "../src/services/company/guide/tooltip.js";
+import { fadeOf } from "../src/services/company/guide/scrollRow.js";
+import { tourState, setTourState } from "../src/services/company/guide/tourMemory.js";
+import { operationText } from "../src/i18n/operations.js";
+
+const vueFiles = (dir) => readdirSync(dir).flatMap((name) => { const path = join(dir, name); return statSync(path).isDirectory() ? vueFiles(path) : name.endsWith(".vue") ? [path] : []; });
+const templates = vueFiles("src/components").map((path) => readFileSync(path, "utf8")).join("\n");
+// Anchors written in a template: fixed names, and names built per item of a list ("view-" + key).
+const fixed = new Set([...templates.matchAll(/[^:]data-tour="([a-z0-9-]+)"/g)].map((m) => m[1]));
+const built = [...templates.matchAll(/:data-tour="[`']([a-z0-9-]+-)(?:\$\{|['`]\s*\+)/g)].map((m) => m[1]);
+const anchored = (target) => fixed.has(target) || built.some((prefix) => target.startsWith(prefix) && target.length > prefix.length);
+const everyTour = [tourOf(NAVIGATION_TOUR_ID), ...Object.keys(VIEW_TOURS).map((id) => tourOf(id, { label: id }))];
+
+test("every view a team can show has a description and a tour", () => {
+  for (const view of [...workspaceViews, ...maintenanceViews]) {
+    assert.ok(VIEW_DESCRIPTIONS[view.key], `"${view.key}" does not say what it is for`);
+    assert.ok(VIEW_TOURS[view.key]?.steps?.length, `"${view.key}" has no guided tour`);
+  }
+  for (const id of ["market", "domain"]) assert.ok(VIEW_TOURS[id]?.steps?.length, `"${id}" has no guided tour`);
+});
+
+test("a tour has three to six steps, each with a title and a sentence short enough to read on a card", () => {
+  for (const tour of everyTour) {
+    assert.ok(tour.title !== undefined && tour.intro, `${tour.id}: a tour with none of its elements on screen still says what the view is for`);
+    assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${tour.id} has ${tour.steps.length} steps`);
+    for (const step of tour.steps) {
+      assert.ok(step.title && step.title.length <= 40, `${tour.id}/${step.target}: title "${step.title}"`);
+      assert.ok(step.text && step.text.length <= 200, `${tour.id}/${step.target}: text of ${step.text?.length} characters`);
+    }
+  }
+});
+
+test("every step points at an element that exists in a component: renaming one cannot silently break a tour", () => {
+  for (const tour of everyTour) for (const step of tour.steps) assert.ok(anchored(step.target), `${tour.id}: no element carries data-tour="${step.target}"`);
+});
+
+test("a tour only ever asks for navigation: a click step is a tab, a sub-tab or a panel opener", () => {
+  const navigation = /^(view-[a-z-]+|inbox-(queue|files)|[a-z-]+-tab-[a-z0-9-]+|[a-z-]+-open-[a-z0-9-]+)$/;
+  for (const tour of everyTour) for (const step of tour.steps.filter((s) => s.click)) assert.match(step.target, navigation, `${tour.id}: "${step.target}" is asked to be clicked`);
+});
+
+test("each team type is offered the navigation tour first, then one tour per view it shows", () => {
+  for (const channels of [[{ view: "gmao" }], [{ view: "studio" }], [{ key: "purchasing-room", view: "purchasing" }], [{ view: "grants" }], [{ view: "tenders" }], [{ key: "pipeline", view: "sales" }], [{ key: "support", view: "issues", label: "Support", icon: "support_agent" }], []]) {
+    const views = workspaceNavigation(channels), tours = teamTours(views);
+    assert.equal(tours[0].id, NAVIGATION_TOUR_ID);
+    assert.equal(new Set(tours.map((t) => t.id)).size, tours.length);
+    for (const view of views) assert.ok(tours.some((t) => t.view?.key === view.key || t.id === tourKey(view)), `no tour for "${view.key}"`);
+  }
+});
+
+test("tours, descriptions and the engine's buttons are written in the seven languages", () => {
+  const sources = new Set([...Object.values(VIEW_DESCRIPTIONS), ...everyTour.flatMap((t) => [t.intro, ...t.steps.flatMap((s) => [s.title, s.text])])]);
+  for (const key of ["previous", "next", "done", "close", "step", "click"]) assert.ok(tourLabels("fr")[key]);
+  // Read as the app reads them. A word that is the same in two languages is named here, so a
+  // sentence left in French cannot pass for one.
+  const same = { en: ["Clients", "Stock"], es: ["Stock"] };
+  const missing = [];
+  for (const source of sources) {
+    for (const locale of ["en", "zh", "ko", "ja", "es", "ru"]) {
+      const text = operationText(source, locale);
+      if (!text || (text === source && !same[locale]?.includes(source))) missing.push(`${locale}: ${source}`);
+      else if (!["en", "es"].includes(locale) && text === operationText(source, "en")) missing.push(`${locale}: ${source}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+  assert.notEqual(localizedTour(tourOf(NAVIGATION_TOUR_ID), "en").steps[0].title, tourOf(NAVIGATION_TOUR_ID).steps[0].title);
+});
+
+test("the card stands beside what it shows, inside the window, and in the middle when it shows nothing", () => {
+  const view = { width: 1000, height: 700 }, card = { width: 340, height: 160 };
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  assert.deepEqual(cardPosition(rect(100, 100, 200, 40), card, view), { left: 30, top: 152, side: "below" });
+  assert.equal(cardPosition(rect(100, 600, 200, 60), card, view).side, "above");
+  assert.equal(cardPosition(rect(0, 0, 500, 700), card, view).side, "right");
+  assert.equal(cardPosition(rect(500, 0, 500, 700), card, view).side, "left");
+  assert.deepEqual(cardPosition(null, card, view), { left: 330, top: 270, side: "centre" });
+  for (const target of [rect(980, 10, 20, 20), rect(0, 680, 20, 20), rect(0, 0, 1000, 700)]) {
+    const at = cardPosition(target, card, view);
+    assert.ok(at.left >= 0 && at.top >= 0 && at.left + card.width <= view.width && at.top + card.height <= view.height, JSON.stringify(at));
+  }
+});
+
+test("an element taller than the window is lit from its top, and the card stands under what is lit", () => {
+  const view = { width: 1000, height: 700 }, card = { width: 340, height: 160 };
+  const tall = { left: 20, top: 100, right: 980, bottom: 2400, width: 960, height: 2300 };
+  const hole = spotlight(tall, card, view);
+  assert.deepEqual([hole.top, hole.bottom], [94, 516]);
+  const at = cardPosition({ ...hole, width: hole.right - hole.left, height: hole.bottom - hole.top }, card, view);
+  assert.equal(at.side, "below");
+  assert.ok(at.top >= hole.bottom && at.top + card.height <= view.height);
+  // An ordinary element is lit whole.
+  assert.deepEqual(spotlight({ left: 20, top: 100, right: 220, bottom: 140 }, card, view), { left: 14, top: 94, right: 226, bottom: 146 });
+});
+
+test("a tooltip goes under its control, or over it when there is no room below", () => {
+  const view = { width: 800, height: 600 }, size = { width: 200, height: 60 };
+  assert.deepEqual(tipPosition({ left: 100, top: 10, width: 80, height: 30, bottom: 40 }, size, view), { top: 48, left: 40 });
+  assert.equal(tipPosition({ left: 100, top: 560, width: 80, height: 30, bottom: 590 }, size, view).top, 492);
+  assert.equal(tipPosition({ left: 780, top: 10, width: 20, height: 30, bottom: 40 }, size, view).left, 592);
+  assert.equal(tipContent(""), null);
+  assert.deepEqual(tipContent("Texte"), { name: "", text: "Texte", badge: "" });
+});
+
+test("a row of tabs says on which side it hides something", () => {
+  assert.equal(fadeOf({ scrollLeft: 0, scrollWidth: 500, clientWidth: 500 }), "none");
+  assert.equal(fadeOf({ scrollLeft: 0, scrollWidth: 900, clientWidth: 500 }), "end");
+  assert.equal(fadeOf({ scrollLeft: 200, scrollWidth: 900, clientWidth: 500 }), "both");
+  assert.equal(fadeOf({ scrollLeft: 400, scrollWidth: 900, clientWidth: 500 }), "start");
+});
+
+test("what was seen is kept per team and per tour, and declining an invitation does not unsee a tour", () => {
+  const data = new Map(), storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  assert.equal(tourState("a", "today", storage), "");
+  setTourState("a", "today", "dismissed", storage);
+  assert.equal(tourState("a", "today", storage), "dismissed");
+  setTourState("a", "today", "seen", storage);
+  setTourState("a", "today", "dismissed", storage);
+  assert.equal(tourState("a", "today", storage), "seen");
+  assert.equal(tourState("b", "today", storage), "", "another team starts fresh");
+  assert.equal(tourState("a", "schedule", storage), "");
+  setTourState("a", "x", "anything", storage);
+  assert.equal(tourState("a", "x", storage), "");
+  // A storage that fails changes nothing and breaks nothing.
+  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  setTourState("a", "today", "seen", broken);
+  assert.equal(tourState("a", "today", broken), "");
+});

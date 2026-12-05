@@ -2,9 +2,9 @@
   <div class="connectors company-screen" data-i18n-skip>
     <p v-if="toolsError" class="conn-auth__error" role="alert">{{ toolsError }}</p>
     <!-- Health overview -->
-    <CompanyMetricStrip v-if="state.connectors?.length" :items="healthMetrics" @select="item=>healthFilter=healthFilter===item.id?'':item.id" />
+    <CompanyMetricStrip v-if="state.connectors?.length" data-tour="connectors-health" :items="healthMetrics" @select="item=>healthFilter=healthFilter===item.id?'':item.id" />
     <!-- Pending list — connectors the template needs but aren't installed -->
-    <div v-if="pendingNeeds.length" class="conn-pending">
+    <div v-if="pendingNeeds.length" class="conn-pending" data-tour="connectors-suggested">
       <div class="conn-section-head">
         <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Suggested for this team') }}</h3>
 
@@ -24,7 +24,7 @@
     </div>
 
     <!-- Existing list -->
-    <section v-if="state.connectors?.length" class="conn-section">
+    <section v-if="state.connectors?.length" class="conn-section" data-tour="connectors-list">
       <div class="conn-section-head">
         <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Connections') }}</h3>
 
@@ -80,13 +80,13 @@
     <!-- Catalog — the full set users can add ad-hoc -->
     <div class="conn-section-head conn-catalog-head">
       <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Available tools') }}</h3>
-      <label class="tools-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="toolQuery" :placeholder="$ui('Search tools')" :aria-label="$ui('Search tools')" /></label>
+      <label class="tools-search" data-tour="connectors-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="toolQuery" :placeholder="$ui('Search tools')" :aria-label="$ui('Search tools')" /></label>
     </div>
-    <div class="tools-categories" :aria-label="$ui('Tool categories')">
+    <div class="tools-categories" data-tour="connectors-categories" :aria-label="$ui('Tool categories')">
       <button v-for="group in toolGroups" :key="group.id" type="button" :aria-pressed="toolCategory === group.id" @click="toolCategory = group.id">{{ $ui(group.label) }}</button>
     </div>
     <p v-if="!filteredCatalog.length" class="empty">{{ $ui('No tools match your search.') }}</p>
-    <div class="conn-catalog">
+    <div class="conn-catalog" data-tour="connectors-catalog">
       <button
         v-for="opt in filteredCatalog"
         :key="opt.kind"

@@ -1,11 +1,11 @@
 <template>
   <section class="worker-panel">
-    <header class="agent-market-heading"><div><p class="bz-eyebrow">{{ $ui('Specialists for your team') }}</p><h3 class="bz-h2">{{ $ui('Expertise You Can Hire') }}</h3></div><div class="worker-actions"><button class="bz-btn bz-btn--ghost" @click="offering = true">{{ $ui('Offer My Agent') }}</button><button class="bz-btn bz-btn--primary" :disabled="busy" @click="refresh"><span class="material-symbols-outlined" aria-hidden="true">radar</span>{{ $ui('Find agents') }}</button></div></header>
+    <header class="agent-market-heading"><div><p class="bz-eyebrow">{{ $ui('Specialists for your team') }}</p><h3 class="bz-h2">{{ $ui('Expertise You Can Hire') }}</h3></div><div class="worker-actions" data-tour="market-actions"><button class="bz-btn bz-btn--ghost" @click="offering = true">{{ $ui('Offer My Agent') }}</button><button class="bz-btn bz-btn--primary" :disabled="busy" @click="refresh"><span class="material-symbols-outlined" aria-hidden="true">radar</span>{{ $ui('Find agents') }}</button></div></header>
     <p class="bz-meta">{{ $ui('Hire access to original models, specialist knowledge and licensed content. Pay per approved job; local teammates remain free.') }}</p>
     <p v-if="error" role="alert" class="worker-error">{{ error }}</p>
     <p v-if="notice" role="status" class="bz-meta">{{ $ui(notice) }}</p>
-    <label v-if="workers.length" class="market-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="query" :placeholder="$ui('Find expertise, models or content')" :aria-label="$ui('Find expertise, models or content')" /></label>
-    <div v-if="!workers.length" class="market-empty"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span><h4 class="bz-h3">{{ $ui('Find Your Next Specialist') }}</h4><p>{{ $ui('Connect in Consumer or Provider mode, then find agents. Only verified offers from connected peers appear here.') }}</p></div>
+    <label v-if="workers.length" class="market-search" data-tour="market-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="query" :placeholder="$ui('Find expertise, models or content')" :aria-label="$ui('Find expertise, models or content')" /></label>
+    <div v-if="!workers.length" class="market-empty" data-tour="market-empty"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span><h4 class="bz-h3">{{ $ui('Find Your Next Specialist') }}</h4><p>{{ $ui('Connect in Consumer or Provider mode, then find agents. Only verified offers from connected peers appear here.') }}</p></div>
     <p v-else-if="!filteredWorkers.length" class="bz-meta">{{ $ui('No services match your search.') }}</p>
     <div class="worker-grid">
       <button v-for="worker in filteredWorkers" :key="worker.key + worker.peerId" class="worker-choice" :class="{ selected: selected?.key === worker.key && selected?.peerId === worker.peerId }" :aria-pressed="selected?.key === worker.key && selected?.peerId === worker.peerId" @click="selected = worker; ticket = null">
@@ -47,7 +47,7 @@
         <button v-if="run.status === 'completed'" class="bz-btn bz-btn--ghost bz-btn--sm" @click="copyDelivery(run)">{{ $ui('Copy delivery evidence') }}</button>
       </article>
     </details>
-    <details class="worker-owner worker-advanced"><summary>{{ $ui('Advanced provider controls') }}</summary>
+    <details class="worker-owner worker-advanced" data-tour="market-provider"><summary>{{ $ui('Advanced provider controls') }}</summary>
       <label>{{ $ui('Smart agent') }}<select v-model="agentId"><option value="">{{ $t('common.select') }}</option><option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }}</option></select></label>
       <template v-if="agent">
         <div class="worker-scopes"><label v-for="cap in allowedCaps" :key="cap"><input v-model="scopes" type="checkbox" role="switch" :value="cap" />{{ cap }}</label></div>

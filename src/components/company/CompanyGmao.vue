@@ -16,7 +16,7 @@
         <span class="material-symbols-outlined" aria-hidden="true">add</span>{{ ui("Nouvelle intervention") }}</button>
     </header>
     <div v-if="integrated && !reviewQueue && !['clients', 'settings'].includes(view)" class="ops-page-toolbar">
-      <label><span class="material-symbols-outlined" aria-hidden="true">domain</span>
+      <label data-tour="today-client-filter"><span class="material-symbols-outlined" aria-hidden="true">domain</span>
         <select v-model="clientId" :aria-label="ui('Filtrer par client')">
           <option value="">{{ ui('Tous les clients') }}</option>
           <option v-for="client in data.clients" :key="client.id" :value="client.id">{{ client.name }}</option>
@@ -24,7 +24,7 @@
       </label>
       <span v-if="view === 'today'" class="ops-subtitle">{{ todayLabel }}</span>
       <div class="ops-page-toolbar__actions">
-        <button v-if="['today', 'planning', 'interventions'].includes(view)" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="edit('workOrder')"><span class="material-symbols-outlined" aria-hidden="true">add</span>{{ ui('Nouvelle intervention') }}</button>
+        <button v-if="['today', 'planning', 'interventions'].includes(view)" data-tour="work-orders-new" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="edit('workOrder')"><span class="material-symbols-outlined" aria-hidden="true">add</span>{{ ui('Nouvelle intervention') }}</button>
       </div>
     </div>
     <div v-if="!reviewQueue && !integrated" class="ops-context">
@@ -85,6 +85,7 @@
           @visible="guided = $event"
         />
         <CompanyMaintenanceBrief
+          data-tour="today-brief"
           :guided="guided && !clientId"
           @prepare-quote="(id, finding) => edit('quote', { workOrderId: id, finding: finding || null })"
           :company-id="store.state.activeId"
@@ -120,7 +121,7 @@
         <CompanyEquipmentManuals v-if="!clientId" :company-id="store.state.activeId" />
         <CompanyFluidForms v-if="!clientId" :company-id="store.state.activeId" />
         <div class="ops-section-head ops-divider"><div><p class="ops-overline">{{ ui("EN DÉTAIL") }}</p><h3>{{ ui("Les dossiers derrière le point du jour") }}</h3></div></div>
-        <div class="ops-metrics">
+        <div class="ops-metrics" data-tour="today-metrics">
           <button
             v-for="m in metrics"
             :key="m.label"
@@ -137,7 +138,7 @@
           </button>
         </div>
         <div class="ops-cockpit">
-          <section>
+          <section data-tour="today-actions">
             <div class="ops-section-head">
               <div>
                 <p class="ops-overline">{{ ui("PROCHAINES ACTIONS") }}</p>
@@ -208,7 +209,7 @@
               >
             </button>
           </section>
-          <aside class="ops-day">
+          <aside class="ops-day" data-tour="today-agenda">
             <div class="ops-section-head">
               <h3>{{ ui("À l’agenda") }}</h3>
               <button
@@ -274,7 +275,7 @@
         </div>
       </template>
       <template v-else-if="view === 'interventions'">
-        <div class="ops-toolbar">
+        <div class="ops-toolbar" data-tour="work-orders-filters">
           <label class="ops-search"
             ><span class="material-symbols-outlined" aria-hidden="true"
               >search</span
@@ -295,6 +296,7 @@
             <option value="corrective">{{ ui("Correctif") }}</option></select
           ><button
             class="bz-btn bz-btn--ghost"
+            data-tour="work-orders-register"
             :disabled="busy"
             @click="
               act(() => store.exportGmaoWeeklyRegister(), ui('Registre exporté.'))
@@ -304,7 +306,7 @@
               >download</span
             >{{ ui("Registre") }}</button>
         </div>
-        <div class="ops-table-wrap">
+        <div class="ops-table-wrap" data-tour="work-orders-table">
           <table class="ops-table">
             <thead>
               <tr>
@@ -368,8 +370,8 @@
         </button>
       </template>
       <template v-else-if="view === 'planning'">
-        <CompanyRoutePlanner :company-id="store.state.activeId || gmao.companyId" :orders="orders" />
-        <div class="ops-toolbar">
+        <CompanyRoutePlanner data-tour="schedule-route-planner" :company-id="store.state.activeId || gmao.companyId" :orders="orders" />
+        <div class="ops-toolbar" data-tour="schedule-toolbar">
           <div class="ops-month">
             <button
               class="bz-btn bz-btn--ghost"
@@ -415,7 +417,7 @@
               >event_repeat</span
             >{{ ui("Préparer les 90 prochains jours") }}</button>
         </div>
-        <div class="ops-legend">
+        <div class="ops-legend" data-tour="schedule-legend">
           <span v-for="s in legend" :key="s.code" :class="'process-' + s.code"
             ><i></i>{{ s.label }}</span
           >
@@ -423,6 +425,7 @@
         <div
           v-if="planMode !== 'list'"
           class="ops-calendar"
+          data-tour="schedule-calendar"
           role="grid"
           :aria-label="monthLabel"
         >
@@ -488,7 +491,7 @@
           <h3>{{ ui("À planifier") }}<span class="bz-metric">{{ unplanned.length }}</span>
           </h3>
         </div>
-        <div class="ops-unscheduled">
+        <div class="ops-unscheduled" data-tour="schedule-unplanned">
           <button
             v-for="w in unplanned"
             :key="w.id"
@@ -505,11 +508,11 @@
         </div>
       </template>
       <template v-else-if="view === 'clients'">
-        <div class="ops-section-head">
+        <div class="ops-section-head" data-tour="clients-add">
           <span class="ops-directory-count"><b class="bz-metric">{{ visibleClients.length }}</b> {{ ui('Clients') }}</span>
           <button class="bz-btn bz-btn--primary" @click="edit('client')">{{ ui("Ajouter un client") }}</button>
         </div>
-        <div class="ops-client-grid">
+        <div class="ops-client-grid" data-tour="clients-list">
           <article v-for="c in visibleClients" :key="c.id" class="ops-client">
             <div class="ops-client-head">
               <span class="ops-monogram">{{
@@ -612,7 +615,7 @@
             </button>
           </article>
         </div>
-        <div v-if="!visibleClients.length" class="ops-empty">
+        <div v-if="!visibleClients.length" class="ops-empty" data-tour="clients-empty">
           <span class="material-symbols-outlined" aria-hidden="true"
             >domain_add</span
           >
@@ -632,17 +635,17 @@
         </div>
       </template>
       <template v-else-if="view === 'purchasing'">
-        <div class="ops-section-head">
+        <div class="ops-section-head" data-tour="parts-heading">
           <div>
             <p class="ops-overline">{{ ui("APPROVISIONNEMENT") }}</p>
             <h3>{{ ui("Demandes de pièces") }}</h3>
           </div>
-          <button class="bz-btn bz-btn--ghost" @click="edit('supplier')">
+          <button class="bz-btn bz-btn--ghost" data-tour="parts-supplier" @click="edit('supplier')">
             <span class="material-symbols-outlined" aria-hidden="true"
               >add</span
             >{{ ui("Fournisseur") }}</button>
         </div>
-        <div class="ops-buy-board">
+        <div class="ops-buy-board" data-tour="parts-board">
           <section v-for="lane in purchaseLanes" :key="lane.id">
             <h4>
               {{ lane.label
@@ -764,8 +767,8 @@
           </button>
         </div>
       </template>
-      <CompanySiteAliases v-if="view === 'clients'" :company-id="store.state.activeId" :sites="data.sites" />
-      <CompanyPricingVersions v-if="view === 'clients'" :company-id="store.state.activeId" :contracts="data.serviceContracts" @changed="store.refreshActive()" />
+      <CompanySiteAliases v-if="view === 'clients'" data-tour="clients-site-names" :company-id="store.state.activeId" :sites="data.sites" />
+      <CompanyPricingVersions v-if="view === 'clients'" data-tour="clients-pricing" :company-id="store.state.activeId" :contracts="data.serviceContracts" @changed="store.refreshActive()" />
       <CompanyCasework v-if="view === 'documents' && !reviewQueue" :company-id="store.state.activeId" />
       <template v-if="view === 'documents' || reviewQueue">
         <div class="ops-section-head">
@@ -804,10 +807,11 @@
         <p v-if="!intake.length" class="ops-empty-text">{{ ui("Aucun document en attente.") }}</p>
       </template>
       <template v-else-if="view === 'settings'">
-      <CompanyMaintenanceAutomation :company-id="store.state.activeId" :clients="(data.clients || []).map((c) => ({ id: c.id, name: c.name }))" @changed="store.refreshActive()" />
-      <CompanyTeamRouting :store="store" />
-      <CompanyMaintenanceControls :company-id="store.state.activeId" @changed="store.refreshActive()" @open-work-order="id => open(data.workOrders.find(work => work.id === id))" @open-task="$emit('open-task', $event)" />
+      <CompanyMaintenanceAutomation data-tour="operations-settings-automation" :company-id="store.state.activeId" :clients="(data.clients || []).map((c) => ({ id: c.id, name: c.name }))" @changed="store.refreshActive()" />
+      <CompanyTeamRouting data-tour="operations-settings-routing" :store="store" />
+      <CompanyMaintenanceControls data-tour="operations-settings-controls" :company-id="store.state.activeId" @changed="store.refreshActive()" @open-work-order="id => open(data.workOrders.find(work => work.id === id))" @open-task="$emit('open-task', $event)" />
       <CompanyGmaoSettings
+        data-tour="operations-settings-reference"
         :gmao="data"
         :store="store"
         initial-view="assets"

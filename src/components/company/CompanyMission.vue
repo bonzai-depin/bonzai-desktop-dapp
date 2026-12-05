@@ -1,17 +1,17 @@
 <template>
   <div class="team-mission company-screen" data-i18n-skip>
     <form class="team-mission__editor" @submit.prevent="save">
-      <div class="team-mission__field">
+      <div class="team-mission__field" data-tour="mission-objective">
         <label for="team-master-mission">{{ $ui('Master mission') }}</label>
         <p id="mission-hint">{{ $ui('The objective used by the coordinator to plan the team’s work.') }}</p>
         <textarea id="team-master-mission" v-model="draft.mission" rows="7" required minlength="10" :disabled="saving" aria-describedby="mission-hint" />
       </div>
-      <div class="team-mission__field">
+      <div class="team-mission__field" data-tour="mission-instructions">
         <label for="team-standing-instructions">{{ $ui('Standing instructions') }}</label>
         <p id="instructions-hint">{{ $ui('Priorities, constraints and standards for every task.') }}</p>
         <textarea id="team-standing-instructions" v-model="draft.instructions" rows="5" :disabled="saving" aria-describedby="instructions-hint" />
       </div>
-      <footer>
+      <footer data-tour="mission-save">
         <button class="bz-btn bz-btn--primary" type="submit" :disabled="saving || !dirty || draft.mission.trim().length < 10"><span class="material-symbols-outlined" aria-hidden="true">check</span>{{ $ui(saving ? 'Saving…' : 'Save mission') }}</button>
         <button class="bz-btn bz-btn--ghost" type="button" :disabled="saving || !dirty" @click="reset">{{ $ui('Reset') }}</button>
         <span v-if="saved && !dirty" role="status">{{ $ui('Mission saved') }}</span>
@@ -19,7 +19,7 @@
       </footer>
       <p v-if="error" class="team-mission__error" role="alert">{{ error }}</p>
     </form>
-    <aside class="team-mission__outcomes">
+    <aside class="team-mission__outcomes" data-tour="mission-outcomes">
       <header><h2>{{ $ui('Active outcomes') }}</h2><span class="bz-metric">{{ activeGoals.length }}</span></header>
       <p v-if="!activeGoals.length">{{ $ui('No active outcomes. Add work in Backlog or brief the team in Chat.') }}</p>
       <ol v-else>

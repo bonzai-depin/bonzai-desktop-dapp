@@ -136,7 +136,7 @@ const markReviewed = (doc) =>
 <template>
   <div class="tenders company-screen" data-i18n-skip>
     <nav class="tenders__tabs" :aria-label="$t('publicTenders.title')">
-      <button v-for="[id, icon, count] in [['search', 'travel_explore', null], ['notices', 'bookmark', kept.length], ['responses', 'folder_open', state.responses.length]]" :key="id" type="button" :aria-pressed="tab === id" @click="tab = id">
+      <button v-for="[id, icon, count] in [['search', 'travel_explore', null], ['notices', 'bookmark', kept.length], ['responses', 'folder_open', state.responses.length]]" :key="id" type="button" :data-tour="`tenders-tab-${id}`" :aria-pressed="tab === id" @click="tab = id">
         <span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span>{{ $t(`publicTenders.tab.${id}`) }}<span v-if="count" class="bz-metric">{{ count }}</span>
       </button>
     </nav>
@@ -144,7 +144,7 @@ const markReviewed = (doc) =>
     <p v-if="!loaded && !error" class="tenders__muted" role="status">{{ $t('publicTenders.loading') }}</p>
 
     <section v-if="tab === 'search'" class="tenders__panel">
-      <form class="tenders__search" @submit.prevent="search(0)">
+      <form class="tenders__search" data-tour="tenders-search-form" @submit.prevent="search(0)">
         <label>{{ $t('publicTenders.keywords') }}<input v-model="form.keywords" maxlength="120" :placeholder="$t('publicTenders.keywordsHint')" required /></label>
         <label>{{ $t('publicTenders.departments') }}<input v-model="form.departments" maxlength="60" placeholder="75, 972" /></label>
         <label>{{ $t('publicTenders.type') }}
@@ -190,7 +190,7 @@ const markReviewed = (doc) =>
       </template>
     </section>
 
-    <section v-else-if="tab === 'notices'" class="tenders__panel">
+    <section v-else-if="tab === 'notices'" class="tenders__panel" data-tour="tenders-kept">
       <p v-if="loaded && !kept.length" class="tenders__empty">{{ $t('publicTenders.noticesEmpty') }}</p>
       <ul v-else class="tenders__list">
         <li v-for="notice in kept" :key="notice.id" class="tenders__card">
@@ -208,7 +208,7 @@ const markReviewed = (doc) =>
       </ul>
     </section>
 
-    <section v-else class="tenders__split">
+    <section v-else class="tenders__split" data-tour="tenders-responses">
       <aside>
         <p v-if="loaded && !state.responses.length" class="tenders__empty">{{ $t('publicTenders.responsesEmpty') }}</p>
         <button v-for="response in state.responses" :key="response.id" type="button" class="tenders__row" :aria-current="draft?.id === response.id" @click="select(response)">

@@ -5,6 +5,8 @@
       <button
         v-for="tab in tabs"
         :key="tab.id"
+        v-tip="tab.hint"
+        :data-tour="`operations-settings-tab-${tab.id}`"
         :class="{ selected: view === tab.id }"
         :aria-current="view === tab.id ? 'page' : undefined"
         @click="view = tab.id"
@@ -220,6 +222,7 @@
   </section>
 </template>
 <script setup>
+import { vTip } from "../../services/company/guide/tooltip.js";
 import "./company-design.css";
 import { readMaintenanceFile } from "../../services/company/maintenanceImport.js";
 import { readInventoryFile } from "../../services/company/inventoryImport.js";

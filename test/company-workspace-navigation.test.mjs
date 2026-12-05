@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceNavigation,workspaceSection,reviewCount,resolveWorkspaceDestination,maintenanceDestination} from '../src/services/company/workspaceNavigation.js';
+import {workspaceNavigation,workspaceSection,reviewCount,resolveWorkspaceDestination,maintenanceDestination,NAVIGATION_GROUPS,workspaceViews,maintenanceViews} from '../src/services/company/workspaceNavigation.js';
+import {VIEW_DESCRIPTIONS,viewDescription} from '../src/services/company/guide/viewGuide.js';
 import {buildWorkspaceBlueprint,hydrateWorkspaceChannels} from '../src/services/company/workspaceBlueprints.js';
 
 test('GMAO starts with the daily cockpit, schedule, work orders and clients as direct destinations',()=>{
@@ -73,21 +74,54 @@ test('Tools and Team settings are direct team controls, independent from operati
 });
 
 
-test('both settings destinations keep distinct accessible labels while using compact cogwheel controls', () => {
+test('the two settings are named apart, and neither is an unlabelled gear', () => {
  const views = workspaceNavigation([{ view: 'gmao' }]);
  const settings = views.filter(view => view.icon === 'settings');
- assert.deepEqual(settings.map(view => view.label), ['Operations settings', 'Team settings']);
- for (const item of settings) assert.equal(item.icon, 'settings');
- for (const item of settings) assert.equal(item.iconOnly, true);
+ assert.deepEqual(settings.map(view => [view.label, view.group]), [['Operations settings', 'help'], ['Team settings', 'team']]);
  assert.notEqual(settings[0].value, settings[1].value);
 });
 
-test('team commands remain named for accessibility while only Team has a visible label', () => {
- for (const channels of [[], [{ view: 'gmao' }]]) {
-  const commands = workspaceNavigation(channels).filter(view => view.utility);
-  assert.deepEqual(commands.filter(view => !view.iconOnly).map(view => view.label), ['Team']);
-  assert.ok(commands.every(view => view.label && view.icon));
- }
+// The owner must never be lost: the row reads in the order of a working day, in three groups,
+// every tab says its name, and a place is reached from one tab only.
+const TEAM_TYPES = {
+ maintenance: [{ view: 'gmao' }, { view: 'issues' }],
+ workflow: [{ view: 'studio' }],
+ purchasing: [{ key: 'purchasing-room', view: 'purchasing' }],
+ sales: [{ key: 'pipeline', view: 'sales' }],
+ grants: [{ view: 'grants' }],
+ tenders: [{ view: 'tenders' }],
+ domains: [{ key: 'support', view: 'issues', label: 'Support', icon: 'support_agent' }, { key: 'receivables', view: 'issues' }],
+ plain: [],
+};
+const EXPECTED = {
+ maintenance: { work: ['Today', 'Schedule', 'Work orders', 'Clients', 'Parts requests', 'Billing'], owner: ['Inbox', 'Results'], help: ['Getting started', 'Operations settings'] },
+ workflow: { work: ['Workflow'], owner: ['Review', 'Results'], help: ['Getting started'] },
+ purchasing: { work: ['Today', 'Purchasing'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+ sales: { work: ['Today', 'Customers & sales'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+ grants: { work: ['Today', 'Grant dossiers'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+ tenders: { work: ['Today', 'Public tenders'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+ domains: { work: ['Today', 'Support', 'Billing'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+ plain: { work: ['Today'], owner: ['Inbox', 'Results'], help: ['Getting started'] },
+};
+for (const [type, channels] of Object.entries(TEAM_TYPES)) test(`${type} team: work, then what waits for the owner, then help; the team in the dock`, () => {
+ const views = workspaceNavigation(channels);
+ const groups = Object.fromEntries(NAVIGATION_GROUPS.map(group => [group.key, views.filter(view => view.group === group.key).map(view => view.label)]));
+ const { team, ...row } = groups;
+ assert.deepEqual(row, EXPECTED[type]);
+ assert.deepEqual(team, type === 'workflow' ? ['Team', 'Backlog', 'Activity', 'Tools', 'Team settings'] : ['Team', 'Mission', 'Backlog', 'Chat', 'Activity', 'Tools', 'Team settings']);
+ // Groups come in order, never interleaved.
+ assert.deepEqual([...new Set(views.map(view => view.group))], NAVIGATION_GROUPS.map(group => group.key));
+ assert.ok(views.every(view => view.label && view.icon && view.group), 'every item shows an icon and a label');
+ assert.ok(!views.some(view => 'iconOnly' in view), 'no tab is icon-only');
+ assert.equal(new Set(views.map(view => view.key)).size, views.length);
+ const destinations = views.map(view => [view.value, view.focus || view.section].join(':'));
+ assert.equal(new Set(destinations).size, destinations.length, 'no destination appears twice: ' + destinations);
+ assert.ok(!views.some(view => view.value === 'market' || /market/i.test(view.label)), 'the agent market is reached from the header only');
+ for (const view of views) assert.ok(viewDescription(view), `${view.key} says what it is for`);
+});
+
+test('every view a team can show says what it is for', () => {
+ for (const view of [...workspaceViews, ...maintenanceViews]) assert.ok(VIEW_DESCRIPTIONS[view.key], `no description for "${view.key}"`);
 });
 
  test('business queues preserve their identity and do not expose unrelated customer billing', () => {

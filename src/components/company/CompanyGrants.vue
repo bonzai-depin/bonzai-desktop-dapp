@@ -1,4 +1,5 @@
 <script setup>
+import { vTip } from "../../services/company/guide/tooltip.js";
 import "./company-design.css";
 import CompanyMetricStrip from "./CompanyMetricStrip.vue";
 import { useCompanyDraft } from "../../services/company/viewDrafts.js";
@@ -204,8 +205,9 @@ async function reconcile() {
 </script>
 <template>
   <div class="grants-workspace company-screen" data-i18n-skip>
-    <nav class="grant-sections" :aria-label="$ui('Grant workspace')">
+    <nav class="grant-sections" data-tour="grants-sections" :aria-label="$ui('Grant workspace')">
       <button
+        :data-tour="`grants-tab-${id}`"
         v-for="[id, label, icon] in [
           ['dossiers', 'Applications', 'folder_open'],
           ['documents', 'Company documents', 'description'],
@@ -234,7 +236,7 @@ async function reconcile() {
         <span class="bz-metric">{{ filtered.length }}</span>
       </div>
       <div class="grant-split">
-        <aside>
+        <aside data-tour="grants-list">
           <div class="grant-list-head">
             <input
               v-model="query" @input="page=0" :aria-label="$ui('Search applications')"
@@ -280,7 +282,7 @@ async function reconcile() {
           </h2>
           <div v-if="draft.nextAction || draft.dueDate" class="grant-next-action"><span class="material-symbols-outlined" aria-hidden="true">event</span><div><span class="company-caption">{{ $ui('Next action') }}</span><p>{{ draft.nextAction || $ui('Follow-up') }}</p></div><time v-if="draft.dueDate">{{ draft.dueDate }}</time></div>
           <nav class="grant-detail-tabs" :aria-label="$ui('Application details')">
-            <button type="button" v-for="[id,label,icon] in [['info','Information','assignment'],['documents','Documents','description'],['followup','Follow-up','timeline'],...(draft.id ? [['portal','Submission portal','web']] : [])]" :key="id" :aria-pressed="detailTab===id" @click="detailTab=id"><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span>{{ $ui(label) }}</button>
+            <button type="button" v-for="[id,label,icon,tip] in [['info','Information','assignment','Le dispositif, les montants et les échéances du dossier.'],['documents','Documents','description','Les pièces du dossier : celles qui sont prêtes et celles qui manquent.'],['followup','Follow-up','timeline','Les étapes passées et la prochaine action à mener.'],...(draft.id ? [['portal','Submission portal','web','Le site où le dossier se dépose, ouvert ici pour le remplir.']] : [])]" :key="id" v-tip="$ui(tip)" :data-tour="`grant-tab-${id}`" :aria-pressed="detailTab===id" @click="detailTab=id"><span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span>{{ $ui(label) }}</button>
           </nav>
           <div v-show="detailTab === 'info'" class="grant-fields">
             <h3 class="grant-group-title">{{ $ui('Application details') }}</h3>
@@ -504,7 +506,7 @@ async function reconcile() {
         </div>
       </div>
     </template>
-    <section v-else-if="tab === 'documents'" class="grant-detail">
+    <section v-else-if="tab === 'documents'" class="grant-detail" data-tour="grants-company-documents">
       <h2 class="fira-sans-condensed-black-italic">
         {{ $ui("Company documents") }}
       </h2>

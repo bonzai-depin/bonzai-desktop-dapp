@@ -17,8 +17,6 @@
 .company-workspace .company-view-nav__team { display: flex; flex-wrap: nowrap; width: 100%; max-width: 100%; min-width: 0; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; scroll-padding: 8px; padding: 5px; }
 .company-workspace .company-view-nav__team { width: max-content; max-width: none; margin-left: 0; background: var(--bz-panel); border-radius: var(--bz-r-lg); }
 .company-workspace .company-view-nav button { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-size: 14px; font-weight: 450; border-radius: var(--bz-r); gap: 8px; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
-.company-workspace .company-view-nav button:is(.company-view-nav__icon, .company-view-nav__settings) { width: 40px; min-width: 40px; padding: 8px; }
-.company-workspace .company-view-nav button:is(.company-view-nav__icon, .company-view-nav__settings) .material-symbols-outlined { font-size: 21px; }
 @container company-navigation (max-width: 700px) {
   .company-workspace .company-view-nav { grid-template-columns: max-content max-content; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; scroll-padding: 8px; }
 }

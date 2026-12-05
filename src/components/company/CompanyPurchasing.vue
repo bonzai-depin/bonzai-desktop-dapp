@@ -9,10 +9,11 @@
     <p v-if="notice" class="buy-notice" role="status">{{ notice }}</p>
     <CompanyMetricStrip :items="purchaseMetrics" @select="item => { view = item.target; query=''; requestFilter=item.id==='approval'?'awaiting_approval':item.id==='requests'?'open':item.id==='stock'?'low':''; }" />
     <div class="buy-toolbar">
-      <nav :aria-label="ui('Purchasing sections', 'Rubriques achats')">
+      <nav data-tour="purchasing-sections" :aria-label="ui('Purchasing sections', 'Rubriques achats')">
         <button
           v-for="s in sections"
           :key="s.id"
+          :data-tour="`purchasing-tab-${s.id}`"
           :aria-current="view === s.id ? 'page' : undefined"
           @click="view = s.id; requestFilter=''"
         >
@@ -35,7 +36,7 @@
         <p class="buy-kicker">{{ ui("Purchasing & logistics", "Achats et logistique") }}</p>
         <h2>{{ sectionTitle }}</h2>
       </div>
-      <div class="buy-actions">
+      <div class="buy-actions" data-tour="purchasing-actions">
         <button class="bz-btn bz-btn--ghost" @click="view = 'reviews'">
           {{ ui("Reviews", "Revues") }}
           <span class="bz-metric">{{

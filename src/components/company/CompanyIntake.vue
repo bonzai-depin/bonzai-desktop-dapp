@@ -443,7 +443,7 @@ onUnmounted(() => {
           }}
         </p>
       </div>
-      <div class="intake-buttons">
+      <div class="intake-buttons" data-tour="approvals-files-import">
         <label>{{t('Import mode','Mode d’import')}}<select v-model="importMode"><option value="current">{{t('Current operations','Opérations courantes')}}</option><option value="historical">{{t('Historical records · review only','Reprise historique · vérification obligatoire')}}</option></select></label>
         <button class="bz-btn" :disabled="busy" @click="nativeBatch(true)">{{t('Import folder','Importer un dossier')}}</button>
         <button class="bz-btn" :disabled="busy" @click="nativeBatch(false)">{{t('Files / ZIP','Fichiers / ZIP')}}</button>
@@ -566,7 +566,7 @@ onUnmounted(() => {
       </button>
     </details>
     <div class="intake-layout">
-      <aside>
+      <aside data-tour="approvals-files-list">
         <input
           v-model="query"
           :placeholder="t('Find an import', 'Rechercher un import')"

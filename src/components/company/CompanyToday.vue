@@ -95,7 +95,7 @@ const statusLabel = (status) =>
 </script>
 <template>
   <section class="team-today company-screen" data-i18n-skip>
-    <div class="today-brief">
+    <div class="today-brief" data-tour="overview-brief">
       <div>
         <span class="company-caption">{{ $ui("Mission") }}</span>
         <p>{{ missionPreview }}</p>
@@ -115,11 +115,12 @@ const statusLabel = (status) =>
       </div>
     </div>
     <CompanyMetricStrip
+      data-tour="overview-metrics"
       :items="metrics"
       @select="(item) => $emit('open-view', item.target)"
     />
     <div class="today-columns">
-      <section class="today-work">
+      <section class="today-work" data-tour="overview-next-actions">
         <header class="company-section-title">
           <h2>{{ $ui("Next actions") }}</h2>
           <span class="company-caption"
@@ -179,7 +180,7 @@ const statusLabel = (status) =>
         </button>
       </section>
       <aside class="today-aside">
-        <section v-if="destinations.length">
+        <section v-if="destinations.length" data-tour="overview-workspaces">
           <header class="company-section-title">
             <h2>{{ $ui("Workspaces") }}</h2>
           </header>
@@ -198,7 +199,7 @@ const statusLabel = (status) =>
             >
           </button>
         </section>
-        <section>
+        <section data-tour="overview-recent">
           <header class="company-section-title">
             <h2>{{ $ui("Recent deliverables") }}</h2>
           </header>

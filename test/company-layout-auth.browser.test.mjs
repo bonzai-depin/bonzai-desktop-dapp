@@ -94,7 +94,8 @@ test('integrated company pages have one scroll owner, aligned actions and a usab
       await layout('chat', '.company-command');
       await nav.getByRole('button', { name: 'Activity', exact: true }).click();
       await layout('activity', '.company-execution-strip');
-      await nav.getByRole('button', { name: 'Agent Market', exact: true }).click();
+      // The market is no tab of the row: the header's hiring button opens it.
+      await page.locator('.company-hire').click();
       await layout('market', '.team-agent-market');
       await nav.getByRole('button', { name: 'Inbox', exact: true }).click();
       await layout('inbox', '.inbox-workspace');

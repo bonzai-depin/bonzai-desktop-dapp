@@ -7,17 +7,17 @@
       <button class="bz-btn bz-btn--primary" :disabled="busy || !siteIds[handoff.id]" @click="accept(handoff)">{{ t('Create intervention', 'Créer l’intervention') }}</button>
     </article>
     <template v-if="!incomingOnly">
-      <header class="sales-heading"><h3>{{ t('Customers & sales', 'Clients et ventes') }}</h3><button class="bz-btn bz-btn--primary" @click="edit(null)">{{ t('New customer case', 'Nouveau dossier client') }}</button></header>
-      <CompanyMetricStrip :items="salesMetrics" @select="item=>caseFilter=caseFilter===item.id?'':item.id" />
+      <header class="sales-heading" data-tour="sales-heading"><h3>{{ t('Customers & sales', 'Clients et ventes') }}</h3><button class="bz-btn bz-btn--primary" @click="edit(null)">{{ t('New customer case', 'Nouveau dossier client') }}</button></header>
+      <CompanyMetricStrip data-tour="sales-metrics" :items="salesMetrics" @select="item=>caseFilter=caseFilter===item.id?'':item.id" />
       <div class="sales-grid">
-        <aside>
+        <aside data-tour="sales-case-list">
          <label class="company-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="query" :placeholder="ui('Search customer cases')" :aria-label="ui('Search customer cases')" /></label>
          <div v-if="caseFilter" class="sales-filter"><span class="company-caption">{{ salesMetrics.find(m=>m.id===caseFilter)?.label }}</span><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="caseFilter=''">{{ ui('Clear filters') }}</button></div>
          <p v-if="!state.records.length" class="company-muted">{{ t('Start with an enquiry, renewal or customer feedback.', 'Commencez par une demande, un renouvellement ou un retour client.') }}</p>
          <p v-else-if="!filteredRecords.length" class="company-muted">{{ ui('No matching records.') }}</p>
          <button v-for="record in filteredRecords" :key="record.id" class="sales-card sales-select" :class="{selected:form?.id===record.id}" :aria-pressed="form?.id===record.id" @click="edit(record)"><strong>{{ record.title }}</strong><span>{{ record.customer }}</span><span class="sales-record-meta"><span>{{ stageName(record.stage) }}</span><small v-if="record.nextAt" :class="{'is-due':isDue(record)}">{{ t('Follow-up', 'Suivi') }} · {{ new Date(record.nextAt).toLocaleDateString(i18n.state.locale) }}</small></span></button>
         </aside>
-        <form v-if="form" class="sales-card" @submit.prevent="save">
+        <form v-if="form" class="sales-card" data-tour="sales-case-form" @submit.prevent="save">
           <header class="sales-record-head"><span class="company-caption">{{ form.customer || t('New prospect','Nouveau prospect') }}</span><h3>{{ form.title || t('New customer case','Nouveau dossier client') }}</h3></header>
           <ol class="sales-progress"><li v-for="stage in visibleStages" :key="stage" :class="{selected:form.stage===stage}">{{ stageName(stage) }}</li></ol>
           <fieldset class="sales-fields" :disabled="!!form.handoff">
@@ -32,7 +32,7 @@
           </fieldset>
           <button v-if="!form.handoff" class="bz-btn bz-btn--primary" :disabled="busy">{{ t('Save', 'Enregistrer') }}</button>
           <p v-else>{{ t('Scope shared with maintenance. Continue changes in the team chat.', 'Périmètre transmis à la maintenance. Poursuivez les échanges dans la discussion interéquipes.') }}</p>
-          <div v-if="form.id && form.stage==='accepted' && !form.handoff" class="sales-handoff">
+          <div v-if="form.id && form.stage==='accepted' && !form.handoff" class="sales-handoff" data-tour="sales-handoff">
             <label>{{ t('Receiving team', 'Équipe destinataire') }}<select v-model="targetId" @change="targetRole='' "><option value="">{{ t('Select team', 'Choisir une équipe') }}</option><option v-for="team in state.teams" :key="team.id" :value="team.id">{{ team.name }}</option></select></label>
             <label>{{ t('Receiving member', 'Membre destinataire') }}<select v-model="targetRole"><option v-for="role in targetRoles" :key="role" :value="role">{{ roleLabel(role) }}</option></select></label>
             <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !targetRole" @click="handoff">{{ t('Share accepted work', 'Transmettre les travaux acceptés') }}</button>

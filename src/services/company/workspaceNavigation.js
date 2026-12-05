@@ -116,6 +116,13 @@ export function reviewCount(state = {}) {
     + pendingNotifications(gmao.notifications).length;
 }
 
+/** The groups of the navigation, in order: three in the view row, the last in the team dock. */
+export const NAVIGATION_GROUPS = Object.freeze([
+  { key: 'work', label: 'Travail de l’équipe' },
+  { key: 'owner', label: 'Ce qui vous attend' },
+  { key: 'help', label: 'Aide et réglages' },
+  { key: 'team', label: 'L’équipe' },
+]);
 export function workspaceNavigation(channels, state = {}, charter = {}) {
   const workflow = channels.some(item => (item.view || item.value) === 'studio');
   const maintenance = channels.some(item => (item.view || item.value) === 'gmao');
@@ -124,11 +131,14 @@ export function workspaceNavigation(channels, state = {}, charter = {}) {
     ...(workflow ? { label: 'Review', icon: 'fact_check' } : {}),
     badge: workflow ? workflowReviewApprovals(state, charter).length + workflowReviewTasks(state, charter).length : reviewCount(state) };
   const teamViews = (workflow ? ['org', 'issues', 'activity', 'connectors', 'charter'] : ['org', 'mission', 'issues', 'command', 'activity', 'connectors', 'charter']).map(value => ({
-    ...viewByValue(value), section: value, utility: true, iconOnly: value !== 'org',
+    ...viewByValue(value), section: value, utility: true,
   }));
-  const settings = { ...(maintenance ? maintenanceDestination('settings') : viewByValue('charter')), key: 'settings', label: 'Operations settings', section: 'settings', iconOnly: true };
+  const settings = { ...(maintenance ? maintenanceDestination('settings') : viewByValue('charter')), key: 'settings', label: 'Operations settings', section: 'settings' };
   const deliverables = { ...viewByValue('deliverables'), section: 'deliverables' };
-  return [
+  // The order of a working day, in groups a person can see: the team's work, then what waits for
+  // the owner, then help and settings; the dock holds the team behind the work. Every item has an
+  // icon and a label, and no destination appears twice.
+  const work = [
     ...(!maintenance && !channels.some(c => (c.view || c.value) === 'studio') ? [{...viewByValue('overview'),section:'overview'}] : []),
     ...(workflow ? [{ ...viewByValue('studio'), section: 'studio' }] : []),
     ...(channels.some(c=>['revenue','pipeline'].includes(c.key)||c.view==='sales') ? [{...viewByValue('sales'),section:'sales'}] : []),
@@ -138,6 +148,8 @@ export function workspaceNavigation(channels, state = {}, charter = {}) {
     ...(purchasing ? [{ ...viewByValue('purchasing'), section: 'purchasing' }] : []),
     ...(!maintenance && !purchasing ? domainWorkspaceViews(channels).map(view => ({ ...view, badge: (state.issues || []).filter(issue => workInDomain(issue, view.key) && !['done', 'cancelled'].includes(issue.status)).length || null })) : []),
     ...(supportsBilling(channels) ? [{ ...viewByValue('billing'), section: 'billing' }] : []),
-    inbox, deliverables, { ...viewByValue('getting-started'), section: 'getting-started' }, ...(maintenance ? [settings] : []), ...teamViews,
   ];
+  const help = [{ ...viewByValue('getting-started'), section: 'getting-started' }, ...(maintenance ? [settings] : [])];
+  const grouped = (group, views) => views.map(view => ({ ...view, group }));
+  return [...grouped('work', work), ...grouped('owner', [inbox, deliverables]), ...grouped('help', help), ...grouped('team', teamViews)];
 }

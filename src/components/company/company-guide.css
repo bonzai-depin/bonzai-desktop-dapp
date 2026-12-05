@@ -23,6 +23,31 @@
 .bz-tip__text { color: var(--bz-fg-mid); }
 .bz-tip__badge { color: var(--bz-fg); font-size: var(--bz-size-meta); }
 
+/* ── A row of tabs that scrolls instead of wrapping ──────────────────────── */
+[data-fade] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--bz-border-strong) transparent; }
+[data-fade="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+[data-fade="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+[data-fade="both"] { mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+
+/* ── View row: three groups, in the order of a working day ───────────────── */
+.company-screen.company-workspace .company-view-nav__operations { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; width: 100%; min-width: 0; padding: 4px 0; }
+.company-screen.company-workspace .company-view-nav__group { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 4px; }
+.company-screen.company-workspace .company-view-nav__group + .company-view-nav__group { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--bz-border); }
+/* Help and settings sit at the far end when the row has room. */
+.company-screen.company-workspace .company-view-nav__group--help { margin-left: auto; }
+.company-screen.company-workspace .company-view-nav__group--owner + .company-view-nav__group--help { margin-left: auto; }
+
+/* ── Dock: the team behind the work ──────────────────────────────────────── */
+.company-workspace .company-view-nav__team.is-compact button:not([aria-current="page"]) .company-view-nav__label { display: none; }
+.company-workspace .company-view-nav__team.is-compact button:not([aria-current="page"]) { width: 42px; min-width: 42px; padding: 8px; }
+
+/* ── Team toolbar ────────────────────────────────────────────────────────── */
+.company-screen.company-tab .company-team-nav { flex-wrap: nowrap; }
+.company-screen.company-tab .company-team-nav > * { flex: 0 0 auto; }
+.company-screen.company-tab .company-team-nav__teams { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: var(--bz-space-2); min-width: 0; padding: 2px; }
+.company-screen.company-tab .company-team-nav__teams > * { flex: 0 0 auto; }
+.company-screen.company-tab .company-team-nav__state { cursor: default; padding: 4px 10px; border: 1px solid var(--bz-border); border-radius: 999px; background: var(--bz-panel); color: var(--bz-fg-mid); font: 400 var(--bz-size-meta)/1.3 var(--bz-font-body); white-space: nowrap; }
+.company-screen.company-tab .company-team-nav__state:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* ── Guided tour ─────────────────────────────────────────────────────────── */
 .bz-tour { position: fixed; inset: 0; z-index: var(--bz-z-modal); pointer-events: none; }

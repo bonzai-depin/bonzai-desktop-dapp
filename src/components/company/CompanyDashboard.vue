@@ -1,21 +1,18 @@
 <template>
   <div ref="workspaceRoot" class="dash company-workspace company-screen" :class="{ 'dash--fullscreen': isFullscreen }">
     <div class="company-navigation">
-    <div class="team-command-veil" :class="{ 'is-visible': hoveredCommand }" :style="teamVeilStyle" aria-hidden="true">
-      <span class="team-command-veil__label fira-sans-condensed-black-italic">{{ $ui(hoveredCommand || '') }}</span>
-    </div>
-
     <nav class="company-view-nav" :aria-label="$ui('Team workspace')" data-i18n-skip>
-      <div class="company-view-nav__operations" role="group" :aria-label="$ui('Operations')">
-        <button v-for="view in primaryViews.filter(view => !view.utility)" :key="view.key" type="button" :class="{ 'company-view-nav__settings': view.iconOnly }" :aria-label="view.iconOnly ? $ui(view.label) : undefined" :title="view.iconOnly ? $ui(view.label) : undefined" :aria-current="activeSection === view.section ? 'page' : undefined" @click="openChannel(view)">
-          <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span v-if="!view.iconOnly">{{ $ui(view.label) }}</span><span v-if="view.badge" class="bz-metric">{{ view.badge }}</span>
-        </button>
-      <button type="button" class="company-market-link" :aria-current="active === 'market' ? 'page' : undefined" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Agent Market') }}</button>
+      <div v-scroll-row class="company-view-nav__operations" data-tour="nav-row">
+        <div v-for="group in rowGroups" :key="group.key" class="company-view-nav__group" :class="`company-view-nav__group--${group.key}`" role="group" :aria-label="$ui(group.label)" :data-tour="`nav-${group.key}`">
+          <button v-for="view in group.views" :key="view.key" v-tip="tabTip(view)" type="button" :data-tour="`view-${view.key}`" :aria-current="activeSection === view.section ? 'page' : undefined" @click="openChannel(view)">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span>{{ $ui(view.label) }}</span><span v-if="view.badge" class="bz-metric">{{ view.badge }}</span>
+          </button>
+        </div>
       </div>
       <div class="team-dock-band" :style="teamBandStyle" aria-hidden="true"></div>
-      <div class="company-view-nav__team" :style="teamDockStyle" @mouseenter="showCommandLabel('Team')" @mouseleave="hoveredCommand = ''" role="group" :aria-label="$ui('Team views')">
-        <button v-for="view in primaryViews.filter(view => view.utility)" @mouseenter="showCommandLabel(view.label)" :key="view.key" type="button" :class="{ 'company-view-nav__icon': view.iconOnly }" :aria-label="view.iconOnly ? $ui(view.label) : undefined" :aria-current="activeSection === view.section ? 'page' : undefined" @click="hoveredCommand = ''; openChannel(view)">
-          <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span v-if="!view.iconOnly">{{ $ui(view.label) }}</span>
+      <div ref="teamDock" class="company-view-nav__team" :class="{ 'is-compact': dockCompact }" :style="teamDockStyle" role="group" :aria-label="$ui('Team views')" data-tour="nav-team">
+        <button v-for="view in primaryViews.filter(view => view.utility)" :key="view.key" v-tip="tabTip(view)" type="button" :data-tour="`view-${view.key}`" :aria-label="$ui(view.label)" :aria-current="activeSection === view.section ? 'page' : undefined" @click="openChannel(view)">
+          <span class="material-symbols-outlined" aria-hidden="true">{{ view.icon }}</span><span class="company-view-nav__label">{{ $ui(view.label) }}</span>
         </button>
       </div>
     </nav>
@@ -29,14 +26,25 @@
         </div>
       </div>
       <CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen">
-        <button v-if="active !== 'market'" type="button" class="bz-btn bz-btn--ghost company-hire" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a Smart Agent') }}</button>
+        <button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button>
+        <button v-if="active !== 'market'" v-tip="$ui('Recrutez un agent pour un rôle de l’équipe, ou proposez le vôtre.')" type="button" class="bz-btn bz-btn--ghost company-hire" data-tour="team-hire" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a Smart Agent') }}</button>
         <template v-if="active === 'charter'">
-          <button type="button" class="bz-iconbtn" :title="$ui('Export team')" :aria-label="$ui('Export team')" @click="exportCompany"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>
-          <button type="button" class="bz-iconbtn bz-iconbtn--danger" :title="$ui('Delete team')" :aria-label="$ui('Delete team')" @click="$emit('delete-company')"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+          <button v-tip="{ name: $ui('Export team'), text: $ui('Enregistre l’équipe dans un fichier, pour la sauvegarder ou l’installer ailleurs.') }" type="button" class="bz-iconbtn" :aria-label="$ui('Export team')" @click="exportCompany"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>
+          <button v-tip="{ name: $ui('Delete team'), text: $ui('Supprime l’équipe et ses données de cet appareil. Une confirmation vous est demandée.') }" type="button" class="bz-iconbtn bz-iconbtn--danger" :aria-label="$ui('Delete team')" @click="$emit('delete-company')"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
         </template>
       </CompanyTeamStatus>
     </header>
 
+
+    <!-- An invitation in the page, never an overlay: the tour opens only when asked. -->
+    <div v-if="tourInvite" class="company-tour-invite" role="note" data-i18n-skip>
+      <span>{{ tourInvite.id === 'navigation' ? $ui('Bienvenue dans cette équipe. Une visite guidée vous montre comment vous y déplacer.') : $ui('Première fois sur cet écran ? Une visite guidée vous le présente en quelques étapes.') }}</span>
+      <div class="company-tour-invite__actions">
+        <button type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="runTour(tourInvite.id)">{{ $ui('Commencer') }}</button>
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="postponeTour(tourInvite.id)">{{ $ui('Plus tard') }}</button>
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="dismissTour(tourInvite.id)">{{ $ui('Ne plus proposer') }}</button>
+      </div>
+    </div>
 
     <div v-if="charter.demoMode" class="bz-notice bz-notice--warning company-sample-notice" role="status">
       <span><strong>{{ $ui('Sample team') }}</strong> · {{ $ui('Its activity is scripted. Files you import are analysed as in any team.') }}</span>
@@ -81,11 +89,11 @@
       <section class="dash-body">
       <CompanySales v-if="active === 'gmao' && gmaoView === 'today'" :key="charter.id + '-handoffs'" :company-id="charter.id" incoming-only :sites="state.gmao?.sites || []" @open-work-order="openOperationalWorkOrder" />
       <CompanyTeamDossiers v-if="['billing', 'sales'].includes(active)" :key="charter.id + '-dossiers-' + active" :company-id="charter.id" />
-      <CompanyMission v-show="active === 'mission'" :charter="charter" :goals="state.goals" :store="store" @open-view="openChannelByKey" />
+      <CompanyMission v-show="active === 'mission'" data-tour="mission-view" :charter="charter" :goals="state.goals" :store="store" @open-view="openChannelByKey" />
       <!-- Interactive production owns in-progress inputs, streams and media.
            Mount it only when opened, then retain it while browsing this team. -->
       <div v-if="studioOpened" v-show="active === 'studio'"><CompanyWorkflowStudio ref="workflowStudio" class="company-production" :charter="charter" :state="state" @open-view="openChannelByKey" @refresh="$emit('reload')">
-        <template #controls><CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen" /></template>
+        <template #controls><CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen"><button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button></CompanyTeamStatus></template>
         <template #requirements>
           <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
         </template>
@@ -125,16 +133,16 @@
       <div v-else-if="active === 'gmao' && !state.gmaoRefreshError" class="panel empty">{{ $ui("Initialisation du référentiel GMAO…") }}</div>
 
       <div v-else-if="active === 'market'" class="team-agent-market">
-        <AgentWorkersPanel :company-id="charter.id" @request-agent-action="requestAgentJobAction" />
-        <SmartAgentJobsPanel :company-id="charter.id" :charter="charter" @request-agent-action="requestAgentJobAction" />
+        <AgentWorkersPanel :company-id="charter.id" data-tour="market-offers" @request-agent-action="requestAgentJobAction" />
+        <SmartAgentJobsPanel :company-id="charter.id" :charter="charter" data-tour="market-jobs" @request-agent-action="requestAgentJobAction" />
       </div>
       <!-- ─── Workflow team ─── -->
       <div v-else-if="active === 'org'" class="team-members">
         <div class="section-head section-head--stack">
           <div>
-            <span class="team-section-count"><b class="bz-metric">{{ filledRoles.length }}</b> {{ $ui('Members') }}</span>
+            <span class="team-section-count" data-tour="org-count"><b class="bz-metric">{{ filledRoles.length }}</b> {{ $ui('Members') }}</span>
           </div>
-          <div class="section-head__actions">
+          <div class="section-head__actions" data-tour="org-actions">
           <button class="bz-btn bz-btn--primary" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a Smart Agent') }}</button>
           <button
             class="bz-btn bz-btn--primary"
@@ -144,8 +152,8 @@
             <span class="material-symbols-outlined" aria-hidden="true">person_add</span>{{ $ui("Add teammate") }}</button>
           </div>
         </div>
-        <CompanyHiredSpecialists :company-id="charter.id" @open-market="active = 'market'" />
-        <div v-if="filledRoles.length" class="org-grid">
+        <CompanyHiredSpecialists :company-id="charter.id" data-tour="org-specialists" @open-market="active = 'market'" />
+        <div v-if="filledRoles.length" class="org-grid" data-tour="org-members">
           <div
             v-for="roleKey in filledRoles"
             :key="roleKey"
@@ -232,8 +240,8 @@
 
       <!-- ─── Goals & Issues — work primitives, grouped by goal ─── -->
       <div v-else-if="active === 'issues'" class="team-backlog">
-        <p v-if="currentChannel?.description" class="company-muted work-domain-brief">{{ $ui(currentChannel.description) }}</p>
-        <div class="goals-head">
+        <p v-if="currentChannel?.description" class="company-muted work-domain-brief" data-tour="domain-brief">{{ $ui(currentChannel.description) }}</p>
+        <div class="goals-head" data-tour="issues-head">
           <div>
             <span class="team-section-count"><b class="bz-metric">{{ workStatusCount('all') }}</b> {{ $ui('Work items') }}</span>
           </div>
@@ -256,9 +264,9 @@
           </div>
         </div>
 
-        <CompanyPlanning :charter="charter" :goals="filteredGoals" @changed="store.refreshActive()" />
-        <label class="company-search work-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="workQuery" :aria-label="$ui('Search work')" :placeholder="$ui('Search work')" /></label>
-        <div class="work-status-tabs" aria-label="Work status filter">
+        <CompanyPlanning :charter="charter" :goals="filteredGoals" data-tour="issues-planning" @changed="store.refreshActive()" />
+        <label class="company-search work-search" data-tour="issues-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="workQuery" :aria-label="$ui('Search work')" :placeholder="$ui('Search work')" /></label>
+        <div class="work-status-tabs" aria-label="Work status filter" data-tour="issues-filters">
           <button
             v-for="filter in workStatusFilters"
             :key="filter.id"
@@ -276,7 +284,7 @@
           <button class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="showEarlierPlanning" @click="showEarlierPlanning = !showEarlierPlanning; clearWorkFilters()"><span class="material-symbols-outlined" aria-hidden="true">history</span>{{ $ui(showEarlierPlanning ? 'Back to requested work' : 'Earlier automatic planning') }}<span class="bz-metric">{{ earlierPlanningItems.length }}</span></button>
           <p v-if="showEarlierPlanning">{{ $ui('These earlier planner-created items are kept for reference. They will not run automatically.') }}</p>
         </div>
-        <div v-if="todoWorkItems.length" class="work-todo-list" aria-label="Team work list">
+        <div v-if="todoWorkItems.length" class="work-todo-list" aria-label="Team work list" data-tour="issues-list">
           <article
             v-for="item in todoWorkItems"
             :key="item.id"
@@ -403,13 +411,13 @@
 
       <!-- ─── Results / catalog ─── -->
       <div v-else-if="active === 'deliverables'" class="company-deliverables">
-        <nav class="company-modes" :aria-label="$ui('Result type')"><button v-for="section in deliverableSections" :key="section.key" :aria-pressed="deliverableSection===section.key" @click="deliverableSection=section.key"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ $ui(section.label) }}<span v-if="section.key==='work'" class="bz-metric">{{ completedWorkRows.length }}</span><span v-if="section.key==='assets'" class="bz-metric">{{ catalogRows.length }}</span></button></nav>
+        <nav class="company-modes" :aria-label="$ui('Result type')" data-tour="deliverables-tabs"><button v-for="section in deliverableSections" :key="section.key" :data-tour="`deliverables-tab-${section.key}`" :aria-pressed="deliverableSection===section.key" @click="deliverableSection=section.key"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ $ui(section.label) }}<span v-if="section.key==='work'" class="bz-metric">{{ completedWorkRows.length }}</span><span v-if="section.key==='assets'" class="bz-metric">{{ catalogRows.length }}</span></button></nav>
         <template v-if="deliverableSection==='work'">
         <div v-if="completedWorkRows.length" class="section-head section-head--stack">
           <span class="team-section-count"><b class="bz-metric">{{ completedWorkRows.length }}</b> {{ $ui('Completed work') }}</span>
 
         </div>
-        <section v-if="completedWorkRows.length" class="result-work">
+        <section v-if="completedWorkRows.length" class="result-work" data-tour="deliverables-history">
           <h3>{{ $ui("Task history") }}</h3>
           <article v-for="row in completedWorkRows" :key="row.id" class="result-work__row" :class="{ 'is-open': expandedWorkResults.has(row.id) }">
             <button type="button" class="result-work__summary" @click="toggleWorkResult(row.id)">
@@ -451,7 +459,7 @@
         </template>
         <CompanyOperationalFiles v-if="deliverableSection==='documents'" :key="charter.id" :company-id="charter.id" @open-record="openOperationalRecord" />
         <p v-if="deliverableSection==='assets' && state.catalogError" class="result-library-error" role="alert">{{ $ui(state.catalogError) }} <button class="bz-btn bz-btn--ghost" @click="store.refreshActive()">{{ $ui('Retry') }}</button></p>
-        <CompanyDeliverableLibrary v-if="deliverableSection==='assets'" :key="charter.id" :rows="catalogRows" :issues="state.issues" :load-error="state.catalogError" :has-records="deliverableSections.some(section => section.key === 'documents')" @open-records="deliverableSection = 'documents'" :role-name="roleDisplayName" :copy="copyDeliverable" :download="downloadDeliverable" :format-money="fmtMoney" @open-task="openResultTask" @start-task="newTeamTask" />
+        <CompanyDeliverableLibrary v-if="deliverableSection==='assets'" :key="charter.id" data-tour="deliverables-library" :rows="catalogRows" :issues="state.issues" :load-error="state.catalogError" :has-records="deliverableSections.some(section => section.key === 'documents')" @open-records="deliverableSection = 'documents'" :role-name="roleDisplayName" :copy="copyDeliverable" :download="downloadDeliverable" :format-money="fmtMoney" @open-task="openResultTask" @start-task="newTeamTask" />
 
 
       </div>
@@ -637,8 +645,8 @@
       <div v-else-if="active === 'charter'" class="company-team-settings">
         <p v-if="exportMessage" role="status">{{ exportMessage }}</p>
         <div class="company-settings-layout">
-          <nav class="company-settings-nav" :aria-label="$ui('Team settings categories')" data-i18n-skip>
-            <button v-for="section in teamSettingsSections" :key="section.id" type="button" :aria-current="teamSettingsSection === section.id ? 'page' : undefined" @click="teamSettingsSection = section.id"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ $ui(section.label) }}</button>
+          <nav class="company-settings-nav" :aria-label="$ui('Team settings categories')" data-i18n-skip data-tour="charter-nav">
+            <button v-for="section in teamSettingsSections" :key="section.id" type="button" :data-tour="`charter-tab-${section.id}`" :aria-current="teamSettingsSection === section.id ? 'page' : undefined" @click="teamSettingsSection = section.id"><span class="material-symbols-outlined" aria-hidden="true">{{ section.icon }}</span>{{ $ui(section.label) }}</button>
           </nav>
           <div class="company-settings-content">
         <div class="charter-studio">
@@ -819,7 +827,7 @@
           </section>
         </div>
 
-        <div class="charter-actions">
+        <div class="charter-actions" data-tour="charter-actions">
           <button
             class="bz-btn bz-btn--primary"
             :class="{ 'is-loading': charterBusy }"
@@ -1186,7 +1194,7 @@ import DownloadRequirement from "../DownloadRequirement.vue";
 import { cancelLocalDownloads } from "../../services/downloadCancellation.js";
 import "./company-design.css";
 import { actionDisplayName } from "../../services/company/actionLabels.js";
-import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick, provide } from "vue";
 import companyStore from "../../stores/companyStore.js";
 import { DEFAULT_COMPANIONS, listAllLLMs } from "../../skills/flagship.js";
 import { SKILL_MANIFESTS } from "../../services/company/skillManifests.js";
@@ -1201,7 +1209,13 @@ import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
 import CompanyLiveFeed from "./CompanyLiveFeed.vue";
-import { domainWorkspaceViews, workInDomain, workspaceNavigation, workspaceViews, workspaceSection, maintenanceDestination, resolveWorkspaceDestination } from "../../services/company/workspaceNavigation.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
+import { vScrollRow } from "../../services/company/guide/scrollRow.js";
+import { viewTip } from "../../services/company/guide/viewGuide.js";
+import { startTour } from "../../services/company/guide/tour.js";
+import { teamTours, tourOf, localizedTour, tourLabels } from "../../services/company/guide/tours/index.js";
+import { tourState, setTourState, onTourMemoryChange } from "../../services/company/guide/tourMemory.js";
+import { NAVIGATION_GROUPS, domainWorkspaceViews, workInDomain, workspaceNavigation, workspaceViews, workspaceSection, maintenanceDestination, resolveWorkspaceDestination } from "../../services/company/workspaceNavigation.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyGoalRoom from "./CompanyGoalRoom.vue";
 import CompanyPlanning from "./CompanyPlanning.vue";
@@ -1234,6 +1248,7 @@ import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../service
 
 export default {
   name: "CompanyDashboard",
+  directives: { tip: vTip, scrollRow: vScrollRow },
   components: {
     CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyToday, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
@@ -1247,11 +1262,17 @@ export default {
   setup(props) {
     const workspaceRoot = ref(null);
     const teamDockStyle = ref({});
-    const teamVeilStyle = ref({});
     // The strip the floating dock stands on: what scrolls there fades out under it, and is never read through it.
     const teamBandStyle = ref({});
-    const hoveredCommand = ref('');
-    const showCommandLabel = label => { positionTeamDock(); hoveredCommand.value = label; };
+    // The dock names every view when there is room; when there is not, only the current one.
+    const teamDock = ref(null);
+    const dockCompact = ref(false);
+    const fitTeamDock = async () => {
+      dockCompact.value = false;
+      await nextTick();
+      const dock = teamDock.value;
+      if (dock) dockCompact.value = dock.scrollWidth > dock.clientWidth + 1;
+    };
     let dockObserver;
     const positionTeamDock = () => {
       const bounds = workspaceRoot.value?.getBoundingClientRect();
@@ -1259,12 +1280,10 @@ export default {
       const viewport = workspaceRoot.value.closest('.bz-main__workspace')?.getBoundingClientRect();
       const frame = viewport || {left:bounds.left, top:0, right:bounds.right, bottom:window.innerHeight};
       const x = Math.max(0, frame.left), y = Math.max(0, frame.top);
-      teamVeilStyle.value = {left:x+'px', top:y+'px',
-        width:Math.max(0, Math.min(window.innerWidth,frame.right)-x)+'px',
-        height:Math.max(0, Math.min(window.innerHeight,frame.bottom)-y)+'px'};
-      teamBandStyle.value = {left:x+'px', width:teamVeilStyle.value.width};
+      teamBandStyle.value = {left:x+'px', width:Math.max(0, Math.min(window.innerWidth,frame.right)-x)+'px'};
       const left = Math.max(16, bounds.left);
       teamDockStyle.value = {left: left + 'px', maxWidth: Math.max(160, Math.min(bounds.width, window.innerWidth - left - 20)) + 'px'};
+      void fitTeamDock();
     };
     onMounted(() => {
       dockObserver = new ResizeObserver(positionTeamDock);
@@ -1996,9 +2015,50 @@ export default {
     })));
     const hasMaintenance = computed(() => subtabs.value.some(view => view.value === 'gmao'));
     const primaryViews = computed(() => workspaceNavigation(subtabs.value, displayState.value, props.charter));
+    const rowGroups = computed(() => NAVIGATION_GROUPS.filter(group => group.key !== 'team')
+      .map(group => ({ ...group, views: primaryViews.value.filter(view => view.group === group.key) })).filter(group => group.views.length));
+    const tabTip = view => viewTip(view, i18n.state.locale);
+
+    // ── Guided tours ──────────────────────────────────────────────────────
+    const tourTick = ref(0);
+    const postponed = reactive(new Set());
+    const stopTourMemory = onTourMemoryChange(() => { tourTick.value++; });
+    let runningTour = null;
+    const touring = ref(false);
+    onUnmounted(() => { stopTourMemory(); runningTour?.close(); });
+    const tours = computed(() => teamTours(primaryViews.value));
+    const seenTour = id => { void tourTick.value; return tourState(props.charter.id, id); };
+    // The tour of the screen being looked at.
+    const currentTour = computed(() => {
+      if (active.value === 'market') return tourOf('market', { label: 'Agent Market' });
+      const view = primaryViews.value.find(item => item.section === activeSection.value);
+      return (view && tours.value.find(tour => tour.view?.key === view.key)) || null;
+    });
+    // The first opening of a team invites the navigation tour; then each screen, once, its own.
+    const tourInvite = computed(() => {
+      const candidate = !seenTour('navigation') ? tours.value[0] : currentTour.value;
+      return !touring.value && candidate && !seenTour(candidate.id) && !postponed.has(candidate.id) ? candidate : null;
+    });
+    async function runTour(id) {
+      const tour = id === 'market' ? tourOf('market', { label: 'Agent Market' }) : tours.value.find(item => item.id === id);
+      if (!tour) return;
+      runningTour?.close();
+      if (id === 'market') active.value = 'market';
+      else if (tour.view && tour.view.section !== activeSection.value) openChannel(tour.view);
+      // The screen has to be drawn before its elements can be shown.
+      await nextTick();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      setTourState(props.charter.id, id, 'seen');
+      touring.value = true;
+      runningTour = startTour(localizedTour(tour, i18n.state.locale), { labels: tourLabels(i18n.state.locale), onEnd: () => { runningTour = null; touring.value = false; } });
+    }
+    const postponeTour = id => { postponed.add(id); };
+    const dismissTour = id => { setTourState(props.charter.id, id, 'dismissed'); };
+    provide('companyTours', { tours, seen: seenTour, run: runTour });
     const domainViews = computed(() => domainWorkspaceViews(subtabs.value));
     const selectedDomain = computed(() => active.value === 'issues' ? domainViews.value.find(view => view.key === activeChannel.value) : null);
     const activeSection = computed(() => selectedDomain.value?.key || workspaceSection(active.value, gmaoView.value, hasMaintenance.value));
+    watch(() => [i18n.state.locale, activeSection.value, primaryViews.value.length], () => { void fitTeamDock(); }, { flush: 'post' });
     const currentChannel = computed(() => (active.value === 'market' ? {icon:'person_search',label:'Agent Market'} : null) || selectedDomain.value || (active.value === 'gmao' ? maintenanceDestination(gmaoView.value)
       : primaryViews.value.find(view => view.value === active.value) || workspaceViews.find(view => view.value === active.value) || workspaceViews[0]));
     function openChannel(channel) {
@@ -2523,7 +2583,7 @@ export default {
     }
 
     return {
-      workspaceRoot, teamDockStyle, teamVeilStyle, teamBandStyle, hoveredCommand, showCommandLabel,
+      workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, rowGroups, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
       inboxReview, inboxWorkspace, openCompanyIntake, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
@@ -5526,24 +5586,9 @@ code {
 </style>
 
 <style src="./company-workspace.css"></style>
+<style src="./company-guide.css"></style>
 
 <style scoped>
-.team-command-veil {
- position:fixed;z-index:39;display:grid;place-items:center;pointer-events:none;
- opacity:0;backdrop-filter:blur(0);-webkit-backdrop-filter:blur(0);
- background:transparent;transition:opacity 220ms ease,backdrop-filter 280ms ease,background 280ms ease;
-}
-.team-command-veil.is-visible {
- opacity:1;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
- background:color-mix(in srgb,var(--bz-canvas) 55%,transparent);
-}
-.team-command-veil__label {
- color:var(--bz-fg);font-size:clamp(30px,4vw,64px);line-height:1.15;
- text-align:center;padding:24px;max-width:90%;overflow-wrap:anywhere;
- transform:translateY(8px);transition:transform 220ms ease;
-}
-.team-command-veil.is-visible .team-command-veil__label{transform:translateY(0)}
-@media(prefers-reduced-motion:reduce){.team-command-veil,.team-command-veil__label{transition:none}}
 .company-workspace .company-view-nav__team {
  position:fixed;bottom:24px;z-index:40;margin:0;width:max-content;
  flex-wrap:nowrap;overflow-x:auto;box-sizing:border-box;padding:8px;gap:4px;

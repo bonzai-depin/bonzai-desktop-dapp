@@ -1,7 +1,7 @@
 <template>
   <section class="workflow-studio" :aria-busy="loading">
       <header class="workflow-studio__brief bz-page-header">
-        <div class="workflow-studio__identity">
+        <div class="workflow-studio__identity" data-tour="studio-identity">
           <span class="workflow-studio__mark bz-title-icon material-symbols-outlined" aria-hidden="true">{{ presentation.icon || 'auto_awesome' }}</span>
           <div>
             <h1 class="bz-h1 fira-sans-condensed-black-italic">{{ presentation.catalogTitle || skill?.name || charter.businessContext?.businessType || charter.name }}</h1>
@@ -10,7 +10,7 @@
         </div>
         <div class="workflow-studio__actions">
           <slot name="controls" />
-          <button class="bz-btn bz-btn--primary" :disabled="loading || !!error || !skill || !roleKey" @click="showTask = true">
+          <button class="bz-btn bz-btn--primary" data-tour="studio-new-task" :disabled="loading || !!error || !skill || !roleKey" @click="showTask = true">
             <span class="material-symbols-outlined" aria-hidden="true">add</span>{{ $ui('New task') }}
           </button>
         </div>
@@ -27,7 +27,7 @@
       <span class="material-symbols-outlined" aria-hidden="true">hourglass_empty</span>{{ $ui('Loading workflow') }}…
     </div>
     <template v-else-if="skill">
-      <div v-if="!activeHandoff" class="workflow-studio__overview">
+      <div v-if="!activeHandoff" class="workflow-studio__overview" data-tour="studio-stages">
         <ol class="workflow-studio__journey" :aria-label="$ui('Workflow stages')">
           <li v-for="(step, index) in journey" :key="step.label">
             <span class="workflow-studio__step-number bz-metric">{{ index + 1 }}</span>
@@ -44,7 +44,7 @@
 
       <button v-if="activeHandoff" type="button" class="workflow-studio__switcher" :aria-expanded="showWorkspace" aria-controls="workflow-task-list" @click="showWorkspace = !showWorkspace"><span class="material-symbols-outlined" aria-hidden="true">{{ showWorkspace ? 'expand_less' : 'expand_more' }}</span>{{ $ui('Task list and worker') }}<span class="bz-metric">{{ openTasks.length }}</span></button>
       <div v-show="!activeHandoff || showWorkspace" id="workflow-task-list" class="workflow-studio__workspace" :class="{ 'has-runtime': activeHandoff }">
-        <section class="workflow-studio__work" :aria-label="$ui('Work in progress')">
+        <section class="workflow-studio__work" data-tour="studio-work" :aria-label="$ui('Work in progress')">
           <div class="workflow-studio__section-head">
             <h3>{{ activeHandoff ? $ui('Current task') : $ui('Work in progress') }}</h3>
             <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="$emit('open-view', 'issues')">{{ $ui('All tasks') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
@@ -66,7 +66,7 @@
         </section>
 
         <aside class="workflow-studio__aside">
-          <section class="workflow-studio__worker">
+          <section class="workflow-studio__worker" data-tour="studio-worker">
             <h3>{{ $ui('Assigned worker') }}</h3>
             <div v-if="selectedWorker" class="workflow-studio__person">
               <img v-if="selectedWorker.avatar" :src="selectedWorker.avatar" alt="" />
@@ -77,7 +77,7 @@
             <p v-else>{{ $ui('Assign a smart agent to the team before creating a task.') }}</p>
             <button v-if="!workers.length" class="bz-btn bz-btn--ghost bz-btn--sm" @click="$emit('open-view', 'org')">{{ $ui('Assign a worker') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           </section>
-          <section class="workflow-studio__results">
+          <section class="workflow-studio__results" data-tour="studio-results">
             <div class="workflow-studio__section-head"><h3>{{ $ui('Saved results') }}</h3><span class="bz-metric">{{ deliverables.length }}</span></div>
             <ul v-if="deliverables.length"><li v-for="item in deliverables.slice(0, 3)" :key="item.id"><span class="material-symbols-outlined" aria-hidden="true">{{ resultIcon(item) }}</span><span>{{ item.title || item.prompt || $ui('Saved result') }}</span></li></ul>
             <p v-else>{{ $ui('Your generated files will appear in Results, ready to preview, download and review.') }}</p>

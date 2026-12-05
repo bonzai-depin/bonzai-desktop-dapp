@@ -1,9 +1,9 @@
 <template>
   <div class="live company-screen" :class="{ 'is-compact': compact, 'is-horizontal': horizontal }">
     <div class="live__head">
-      <label v-if="!compact" class="live__member-filter"><span>{{ $ui('Member') }}</span><select v-model="memberFilter" :aria-label="$ui('Filter by member')"><option value="">{{ $ui('All members') }}</option><option v-for="role in memberRoles" :key="role" :value="role">{{ roleDisplayName(role) }}</option></select></label>
+      <label v-if="!compact" class="live__member-filter" data-tour="activity-member-filter"><span>{{ $ui('Member') }}</span><select v-model="memberFilter" :aria-label="$ui('Filter by member')"><option value="">{{ $ui('All members') }}</option><option v-for="role in memberRoles" :key="role" :value="role">{{ roleDisplayName(role) }}</option></select></label>
       <span v-else class="fira-sans-condensed-black-italic">{{ $ui('Activity') }}</span>
-      <label v-if="!compact" class="company-search live-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="query" :aria-label="$ui('Search activity')" :placeholder="$ui('Search activity')" /></label>
+      <label v-if="!compact" class="company-search live-search" data-tour="activity-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="query" :aria-label="$ui('Search activity')" :placeholder="$ui('Search activity')" /></label>
       <div class="live__head-right">
         <div class="live__stats">
           <span class="live__count fira-sans-condensed-black-italic">{{ filtered.length }}</span>
@@ -13,7 +13,7 @@
             {{ recentRate }} <small>/ min</small>
           </span>
         </div>
-        <button v-if="!compact" type="button" class="bz-btn bz-btn--sm bz-btn--ghost" :disabled="!filtered.length" @click="$emit('export-audit')">
+        <button v-if="!compact" type="button" class="bz-btn bz-btn--sm bz-btn--ghost" data-tour="activity-export" :disabled="!filtered.length" @click="$emit('export-audit')">
           <span class="material-symbols-outlined" aria-hidden="true">verified_user</span>
           {{ $ui('Export audit trail') }}
         </button>
@@ -22,7 +22,7 @@
     <p v-if="exportMessage && !compact" class="live__export-status" role="status">{{ exportMessage }}</p>
 
     <!-- Filter chips -->
-    <div v-if="!compact" class="live__filters">
+    <div v-if="!compact" class="live__filters" data-tour="activity-filters">
       <button
         v-for="f in filters"
         :key="f.id"
@@ -37,7 +37,7 @@
     </div>
 
     <!-- Feed -->
-    <div class="live__stream" ref="stream">
+    <div class="live__stream" ref="stream" data-tour="activity-stream">
       <!-- In-flight streams: rendered above the audit log so the live
            "thinking" cards appear at the top of the feed and update as
            tokens arrive. They disappear when the stream ends; the

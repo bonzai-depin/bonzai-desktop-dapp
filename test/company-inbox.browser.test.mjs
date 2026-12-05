@@ -56,22 +56,19 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
   await nav.getByRole('button',{name:'Today',exact:true}).click();
   assert.equal(await page.getByRole('heading',{name:'Today',exact:true}).count(),1,'Today opens the operational cockpit');
   assert.equal(await nav.getByRole('button',{name:'Today',exact:true}).getAttribute('aria-current'),'page');
-  for (const label of ['Operations settings','Team settings']) {
-    const button = nav.getByRole('button', { name: label, exact: true });
-    assert.equal((await button.innerText()).trim(), 'settings', 'settings uses a cogwheel with an accessible label');
-    assert.equal(await button.getAttribute('aria-label'), label);
-  }
+  // Two settings exist; each is a labelled tab, so they are told apart without hovering.
+  assert.match((await nav.getByRole('button', { name: 'Operations settings' }).innerText()).trim(), /Operations settings$/);
   const teamCommands = page.locator('.company-view-nav__team');
-  assert.equal(await teamCommands.locator('button > span:not(.material-symbols-outlined)').count(), 1);
-  assert.equal((await teamCommands.locator('button > span:not(.material-symbols-outlined)').innerText()).trim(), 'Team');
-  for (const label of ['Mission','Backlog','Chat','Activity','Tools','Team settings']) {
-    assert.equal(await teamCommands.getByRole('button', { name: label, exact: true }).getAttribute('aria-label'), label);
+  for (const label of ['Team','Mission','Backlog','Chat','Activity','Tools','Team settings']) {
+    const button = teamCommands.getByRole('button', { name: label, exact: true });
+    assert.equal(await button.getAttribute('aria-label'), label);
+    assert.equal((await button.locator('.company-view-nav__label').textContent()).trim(), label, 'every dock tab carries its name');
   }
   for (const locale of ['en','fr']) for (const width of [1793,1280,800,390]) {
     await page.evaluate(locale => window.fixture.i18n.setLocale(locale), locale);
     await page.setViewportSize({ width, height: 1000 });
     for (const group of ['.company-view-nav__operations','.company-view-nav__team']) {
-      const bounds = await page.locator(group + ' > button').evaluateAll(buttons => buttons.map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }));
+      const bounds = await page.locator(group + ' button').evaluateAll(buttons => buttons.map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }));
       const tops = bounds.map(rect => Math.round(rect.top));
       assert.equal(new Set(tops).size, 1, `${locale}/${width}: each navigation group occupies one stable row: ${JSON.stringify(bounds)}`);
     }

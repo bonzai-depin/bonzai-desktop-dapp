@@ -6,7 +6,7 @@
           <span class="status-dot" :class="charter.status === 'active' ? 'status-active' : 'status-paused'"></span>
           {{ workingLabel }}
         </span>
-        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="teamComposer.start()">{{ $ui('Request another team') }}</button>
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" data-tour="command-other-team" @click="teamComposer.start()">{{ $ui('Request another team') }}</button>
       </header>
       <CompanyTeamExchanges ref="teamComposer" compose-only :company-id="charter.id" :teams="state.companies || []" @changed="loadTeamMessages" />
       <p v-if="teamError" class="goal-composer__error" role="alert">{{ teamError }} <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="loadTeamMessages">{{ $ui('Retry') }}</button></p>
@@ -24,7 +24,7 @@
         @download="downloadMissingModels"
       />
 
-      <div ref="timeline" class="goal-room__timeline" aria-live="polite" @scroll="onTimelineScroll">
+      <div ref="timeline" class="goal-room__timeline" data-tour="command-timeline" aria-live="polite" @scroll="onTimelineScroll">
         <button v-if="allConversation.length > messageLimit" class="bz-btn bz-btn--ghost bz-btn--sm" @click="messageLimit += 50">{{ $ui('Earlier messages') }}</button>
         <div v-if="!conversation.length && !ownerQuestions.length" class="goal-room__welcome">
           <span class="material-symbols-outlined" aria-hidden="true">forum</span>
@@ -131,7 +131,7 @@
         <button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="draft = suggestion">{{ suggestion }}</button>
       </div>
 
-      <form class="goal-composer" @submit.prevent="submit">
+      <form class="goal-composer" data-tour="command-composer" @submit.prevent="submit">
         <div v-if="replyThread" class="goal-composer__reply"><span data-i18n-skip>{{ replyThread.subject }} · {{ replyThread.source_team_name }} → {{ replyThread.target_team_name }}</span><button type="button" class="bz-iconbtn bz-iconbtn--sm" :aria-label="$ui('Cancel reply')" @click="replyThreadId = ''"><span class="material-symbols-outlined">close</span></button></div>
         <p v-if="submitError" class="goal-composer__error" role="alert">{{ submitError }}</p>
         <textarea
@@ -154,7 +154,7 @@
     </section>
 
     <aside class="goal-room__context" aria-label="Goal room context">
-      <section class="goal-room__attention">
+      <section class="goal-room__attention" data-tour="command-attention">
         <div class="goal-room__section-head">
           <h3>Needs you</h3>
           <button v-if="approvals.length" @click="$emit('open-view', 'approvals')">View all</button>
@@ -172,7 +172,7 @@
         <p v-else class="goal-room__clear">No decisions waiting.</p>
       </section>
 
-      <section class="goal-room__outcomes">
+      <section class="goal-room__outcomes" data-tour="command-progress">
         <div class="goal-room__section-head"><h3>{{ $ui('Progress') }}</h3></div>
         <dl>
           <div><dt>Active goals</dt><dd>{{ state.goalCounts?.active || 0 }}</dd></div>
@@ -182,7 +182,7 @@
         </dl>
       </section>
 
-      <section class="goal-room__team">
+      <section class="goal-room__team" data-tour="command-team">
         <div class="goal-room__section-head"><h3>{{ $ui('Team') }}</h3><button @click="$emit('open-view', 'org')">Manage</button></div>
         <ul>
           <li v-for="member in team.slice(0, 6)" :key="member.key">

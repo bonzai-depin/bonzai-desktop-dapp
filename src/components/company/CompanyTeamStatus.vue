@@ -1,13 +1,14 @@
 <template>
   <div class="company-team-status" :aria-label="$ui('Workspace status')">
-    <span class="company-team-status__health" :title="$ui(health.detail)"><i :class="`is-${health.level}`"></i>{{ $ui(health.label) }}</span>
+    <span v-tip="$ui(health.detail)" class="company-team-status__health" tabindex="0" data-tour="team-health"><i :class="`is-${health.level}`"></i>{{ $ui(health.label) }}</span>
     <span class="company-team-status__members"><b class="bz-metric">{{ members }}</b> {{ $ui(members === 1 ? 'member' : 'members') }}</span>
-    <button type="button" class="bz-iconbtn" :title="$ui(playing ? 'Pause automation' : 'Resume automation')" :aria-label="$ui(playing ? 'Pause automation' : 'Resume automation')" @click="$emit('toggle-execution')"><span class="material-symbols-outlined" aria-hidden="true">{{ playing ? 'pause' : 'play_arrow' }}</span></button>
+    <button v-tip="{ name: $ui(playing ? 'Pause automation' : 'Resume automation'), text: $ui(playing ? 'L’équipe travaille. Mettez-la en pause pour qu’elle n’exécute plus rien.' : 'L’équipe est en pause : rien ne s’exécute. Appuyez pour qu’elle reprenne le travail.') }" type="button" class="bz-iconbtn" data-tour="team-play" :aria-label="$ui(playing ? 'Pause automation' : 'Resume automation')" @click="$emit('toggle-execution')"><span class="material-symbols-outlined" aria-hidden="true">{{ playing ? 'pause' : 'play_arrow' }}</span></button>
     <slot />
-    <button type="button" class="bz-iconbtn" :title="$ui(fullscreen ? 'Exit full screen' : 'Full screen')" :aria-label="$ui(fullscreen ? 'Exit full screen' : 'Full screen')" @click="$emit('toggle-fullscreen')"><span class="material-symbols-outlined" aria-hidden="true">{{ fullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span></button>
+    <button v-tip="{ name: $ui(fullscreen ? 'Exit full screen' : 'Full screen') }" type="button" class="bz-iconbtn" :aria-label="$ui(fullscreen ? 'Exit full screen' : 'Full screen')" @click="$emit('toggle-fullscreen')"><span class="material-symbols-outlined" aria-hidden="true">{{ fullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span></button>
   </div>
 </template>
 <script setup>
+import { vTip } from "../../services/company/guide/tooltip.js";
 defineProps({ health: { type: Object, required: true }, members: Number, playing: Boolean, fullscreen: Boolean });
 defineEmits(['toggle-execution', 'toggle-fullscreen']);
 </script>

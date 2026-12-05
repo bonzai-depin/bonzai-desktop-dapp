@@ -1,10 +1,11 @@
 <template>
   <section class="billing company-screen" data-i18n-skip>
     <div class="billing-toolbar">
-      <div class="billing-modes">
+      <div class="billing-modes" data-tour="billing-modes">
         <button
           v-for="item in modes"
           :key="item[0]"
+          :data-tour="`billing-tab-${item[0]}`"
           :aria-pressed="mode === item[0]"
           @click="
             mode = item[0];
@@ -39,9 +40,9 @@
     </div>
     <template v-else>
       <CompanyMetricStrip v-if="mode === 'invoices'" :items="billingMetrics" @select="item => filter = filter === item.id ? '' : item.id" />
-      <CompanyAccountingExport v-if="mode === 'invoices'" :company-id="companyId" :refresh-key="(data.invoices || []).map((i) => i.status + i.revision).join()" />
+      <CompanyAccountingExport v-if="mode === 'invoices'" data-tour="billing-accounting" :company-id="companyId" :refresh-key="(data.invoices || []).map((i) => i.status + i.revision).join()" />
       <div class="billing-layout">
-        <aside class="billing-list">
+        <aside class="billing-list" data-tour="billing-list">
           <label class="billing-search"
             ><span class="material-symbols-outlined" aria-hidden="true"
               >search</span
