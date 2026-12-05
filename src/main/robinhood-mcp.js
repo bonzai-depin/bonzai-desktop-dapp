@@ -2,18 +2,13 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { classifyBrokerageTool, explainBrokerageTool, callsWithoutConfirmation } from "../shared/brokerageTools.js";
 
 const MCP_URL = new URL("https://agent.robinhood.com/mcp/trading");
 const STORE_KEY = "robinhood-mcp";
-const MUTATION_PATTERN = /\b(place|submit|execute|cancel|replace|modify|update|create|delete|buy|sell|order)\b/i;
-const REVIEW_PATTERN = /\b(review|preview|simulate|quote|validate)\b/i;
 
-export const classifyRobinhoodTool = (name = "") => {
-  const normalized = String(name).replace(/[_./:-]+/g, " ");
-  if (REVIEW_PATTERN.test(normalized)) return "review";
-  if (MUTATION_PATTERN.test(normalized)) return "mutation";
-  return "read";
-};
+/** Kept under its first name for callers; the rule lives in `shared/brokerageTools.js`. */
+export const classifyRobinhoodTool = (name = "", annotations) => classifyBrokerageTool(name, annotations);
 
 export class RobinhoodMcpManager {
   constructor({ store, safeStorage, shell, onState }) {
@@ -35,7 +30,7 @@ export class RobinhoodMcpManager {
   publicState() {
     return {
       ...this.state,
-      tools: this.state.tools.map(({ name, description, classification }) => ({ name, description, classification })),
+      tools: this.state.tools.map(({ name, description, classification, reason, word }) => ({ name, description, classification, reason, word })),
     };
   }
 
@@ -130,14 +125,16 @@ export class RobinhoodMcpManager {
   async openSession() {
     await this.client.connect(this.transport);
     const result = await this.client.listTools();
-    const tools = (result.tools || []).map((tool) => ({ ...tool, classification: classifyRobinhoodTool(tool.name) }));
+    const tools = (result.tools || []).map((tool) => ({ ...tool, ...explainBrokerageTool(tool) }));
     this.emit({ status: "connected", tools, error: null });
   }
 
   async callTool({ name, arguments: args = {}, approved = false }) {
     const tool = this.state.tools.find((entry) => entry.name === name);
     if (!tool) throw new Error("Robinhood tool is unavailable or its schema changed");
-    if (tool.classification === "mutation" && !approved) {
+    // Classed again at the moment of the call, from the name and hints the server listed: only a
+    // known read or review goes without the person's confirmation, given for this one call.
+    if (!callsWithoutConfirmation(explainBrokerageTool(tool).classification) && approved !== true) {
       throw new Error("A fresh confirmation is required for this Robinhood action");
     }
     return this.client.callTool({ name, arguments: args });

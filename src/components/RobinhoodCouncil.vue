@@ -25,7 +25,7 @@
           <p class="bz-eyebrow">Controlled execution</p>
           <h2 class="bz-h2">Prepare the next action</h2>
         </div>
-        <span>{{ selectedTool?.classification || "Read" }}</span>
+        <span>{{ selectedTool ? brokerageClassLabel(selectedTool.classification) : "No capability selected" }}</span>
       </div>
 
       <div class="rh__execution-grid">
@@ -40,6 +40,17 @@
             </select>
           </label>
           <p v-if="selectedTool?.description" class="rh__tool-description">{{ selectedTool.description }}</p>
+          <p v-if="selectedTool" class="rh__tool-class" :class="{ 'is-change': requiresApproval }" data-tour="rh-tool-class">
+            <strong>{{ brokerageClassLabel(selectedTool.classification) }}.</strong> {{ brokerageClassReason(selectedTool) }}
+          </p>
+          <details v-if="state.tools.length" class="rh__classes">
+            <summary>How each capability is treated ({{ state.tools.length }})</summary>
+            <ul>
+              <li v-for="tool in state.tools" :key="tool.name" :class="{ 'is-change': !callsWithoutConfirmation(tool.classification) }">
+                <span>{{ humanize(tool.name) }}</span><strong>{{ brokerageClassLabel(tool.classification) }}</strong><small>{{ brokerageClassReason(tool) }}</small>
+              </li>
+            </ul>
+          </details>
 
           <label>
             Parameters
@@ -93,6 +104,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { brokerageClassLabel, brokerageClassReason, callsWithoutConfirmation } from "../shared/brokerageTools.js";
 
 const props = defineProps({
   locked: { type: Boolean, default: false },
@@ -110,7 +122,8 @@ const desktopAvailable = Boolean(window.electronAPI?.robinhood);
 let unsubscribe;
 
 const selectedTool = computed(() => state.tools.find((tool) => tool.name === selectedToolName.value));
-const requiresApproval = computed(() => selectedTool.value?.classification === "mutation");
+// Anything not known to be a read or a review needs the confirmation, as the main process enforces.
+const requiresApproval = computed(() => !!selectedTool.value && !callsWithoutConfirmation(selectedTool.value.classification));
 const statusLabel = computed(() => ({
   disconnected: "Not connected",
   connecting: "Connecting",
@@ -122,7 +135,7 @@ const policyLabel = computed(() => {
   if (props.locked) return "Companion token required";
   if (!selectedTool.value) return "Select a capability";
   if (requiresApproval.value) return approved.value ? "Approved for one execution" : "Fresh approval required";
-  return selectedTool.value.classification === "review" ? "Review only" : "Read only";
+  return brokerageClassLabel(selectedTool.value.classification);
 });
 const canExecute = computed(() =>
   state.status === "connected" &&
@@ -197,6 +210,14 @@ onUnmounted(() => unsubscribe?.());
 </script>
 
 <style scoped>
+.rh__tool-class{margin:0 0 var(--bz-space-4);padding:var(--bz-space-2) var(--bz-space-3);border:1px solid var(--bz-border);border-radius:var(--bz-radius-sm);font-size:var(--bz-type-label);line-height:var(--bz-leading-label);color:var(--bz-fg)}
+.rh__tool-class.is-change,.rh__classes li.is-change strong{border-color:var(--bz-warning,var(--bz-border));color:var(--bz-fg)}
+.rh__classes{margin:0 0 var(--bz-space-4);font-size:var(--bz-type-label);line-height:var(--bz-leading-label)}
+.rh__classes summary{cursor:pointer;color:var(--bz-fg-mid)}
+.rh__classes ul{display:grid;gap:var(--bz-space-2);margin:var(--bz-space-2) 0 0;padding:0;list-style:none}
+.rh__classes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--bz-space-3)}
+.rh__classes li strong{font-weight:var(--bz-weight-strong)}
+.rh__classes li small{grid-column:1/-1;color:var(--bz-fg-mid);font-size:var(--bz-type-meta);line-height:var(--bz-leading-meta)}
 .rh{height:100%;overflow:auto;padding:var(--bz-space-6);color:var(--bz-fg);background:var(--bz-canvas)}
 .rh__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--bz-space-3);padding-bottom:var(--bz-space-5);border-bottom:1px solid var(--bz-border)}
 .rh__status{display:flex;align-items:center;gap:8px;color:var(--bz-fg-mid);font-size:12px}.rh__status i{width:7px;height:7px;border-radius:50%;background:var(--bz-fg-low)}.rh__status.is-connected i{background:var(--bz-emerald-500)}
