@@ -34,6 +34,7 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 - An amount keeps the tax basis its sentence gave. A deposit, a range or a second figure never replaces an offer's amount: the team asks which figure is meant.
 - In a restored copy, earlier decisions are history. Approval that was earned is earned again.
 - Money, publication, deletion and anything sent outside always wait for the owner. Approval that is earned covers internal, reversible work only.
+- A team that keeps records about people or companies runs on this device, whatever the app's network mode. Using the providers the owner selected is that team's own switch, off until they turn it on, and it says what will be sent. A media team follows the app's network mode. A result made elsewhere says where it was made and what was sent.
 - A missing model is a download requirement. A step that could not run is never shown as a result.
 
 ## The teams
@@ -524,7 +525,7 @@ Missing in all seven:
   3. One shot cannot be redone with a changed direction: inputs are frozen for the task.
   4. Cuts fall every 10 seconds whatever the music does.
   5. No shared character reference across shots; no lip sync.
-- **Market.** Buy: rendering the shots from a provider with a larger machine, proposed when the estimate on this device exceeds what the owner accepts; the storyboard and soundtrack stay here. Sell: the same service from a device that can render.
+- **Market.** Buy: rendering the shots from a provider with a larger machine, as one job, proposed when the time measured on this device puts the production past the owner's limit; the frames and motion prompts of the shots leave, the soundtrack stays here. Sell: the same service from a device that can render.
 - **Default.** 512×288 is a draft; delivered means 720p or more through the existing enhancer. The estimated time, from seconds per shot measured on this device, is shown before the owner approves. Sung performance (lip sync) is out of scope and the screen says so. An owner who brings a song confirms they may use it.
 
 ### Anime Studio (`manga-to-anime`)
@@ -576,7 +577,7 @@ Missing in all seven:
   3. Real time only: no pass over the whole file without playing it.
   4. No editing of text or timing; no line-length or reading-speed limits.
   5. One sentence per frame with no memory of who or what was on screen before.
-- **Market.** Buy: speech captions from a provider, proposed until a local speech model exists, with the audio leaving the device only on the owner's approval. Sell: none.
+- **Market.** None today. Speech captions cannot be bought: no speech capability exists on either side of a job and a request cannot carry the audio. Sell: none.
 - **Default.** Scope stays visual description until a local speech model exists. Labels that promise a speech transcript are corrected.
 
 ### Finger Frame Director (`finger-frame-director`)
@@ -815,32 +816,49 @@ What they share:
 
 ## Where the job market serves an outcome
 
-The agent job market is how the product earns: a settled job pays its provider and a share to the treasury and to holders ([Smart Agent workers](SMART_AGENT_WORKERS.md)). Local work stays free. The entries above name a market use only where one of two things is true.
+The agent job market is how the product earns: a settled job pays its provider and a share to the treasury and to holders ([Smart Agent workers](SMART_AGENT_WORKERS.md)). Local work stays free. The entries above name a market use only where one of two things is true: the team buys what this device cannot do, or it sells what it delivers reliably.
+
+**What a paid job is today.**
+
+- A direct hire. A job names one provider agent and exists from the moment it is funded; nobody can post a need and wait for answers (`src/contracts/BonzaiJobEscrow.sol`).
+- Paid in the provider agent's own token, at the price the provider posted or an amount the buyer types. No code estimates a price.
+- One capability call per job (text, image, speech creation, music, video, image analysis, 3D, skill, fine-tune, workflow, assets), in a request of at most 2 MiB, run once (`src/services/agentWorkerProtocol.js:5,34`, `src/main/agentWorkerHost.js:75`).
+- Checked by hashes only. Nothing proves which model ran, how long it took or how good the result is.
+- Every paid step needs a connected wallet, and the escrow addresses are unset by default. Where the market is not configured, no team proposes anything from it.
 
 **A team buys what this device cannot do.**
 
-| Team | What it buys | When it is proposed | What leaves the device |
-| --- | --- | --- | --- |
-| Music video, anime | Rendering of the shots on a larger machine | The time estimate here exceeds what the owner accepts | The storyboard frames and prompts; the soundtrack stays |
-| Video captioning | Speech captions | Until a local speech model exists | The audio, on the owner's approval of that file |
-| Any team | A run on a model this device cannot load | The work names a model listed under Download Required that does not fit | Only what the proposal lists, line by line |
+| Team | What it buys | When it is proposed | What leaves the device | Missing today |
+| --- | --- | --- | --- | --- |
+| Music video, anime | Rendering of a production's shots on a larger machine, as one job | The time measured on this device at the same settings puts the production past the owner's limit (one hour unless they say otherwise) | Each shot's frame and motion prompt, listed by name and size; the soundtrack stays | A time from measured runs, the limit, one job for several shots, a returned clip put back in its shot and checked for length and size |
+
+Not possible yet, and said so instead of proposed:
+
+- **Speech captions** (video captioning). No speech capability exists on either side of a job, and a request cannot carry the audio: 2 MiB is about half a minute of sound. It needs a speech capability and inputs sent in parts.
+- **A paid run on a named model.** A paid job cannot name its model. A model that does not fit this device is shown as such, with the smaller version that does fit; it is not listed as a download.
 
 **A team sells what it delivers reliably.** A team may offer its result once its "Delivered when" test passes with nobody watching, ten times in a row on the owner's own material.
 
 | Team | What it sells | What stands in the way today |
 | --- | --- | --- |
-| Podcast studio | "An episode from your notes", at a fixed price | Loudness, length within 10%, the owner's approval before delivery |
-| Music video, anime | Rendering for a device that cannot | A measured time and quality per shot |
-| Live streaming | Paid viewer requests | The stub refuses; approval before air and the session record come first |
+| Podcast studio | "An episode from your notes", at a fixed price | Loudness and length checks; the count of passes; a fixed-price offer for a workflow (an offer needs tokenized assets and excludes workflows, `src/services/agentServiceOffer.js:9-33`); a production that can run for a job |
+| Music video, anime | Rendering for a device that cannot | A measured time per shot. No measure of quality exists, so none is claimed |
+| Live streaming | Paid viewer requests | The stub refuses; the escrow needs a buyer with a wallet in the app, which a viewer in a chat is not |
+
+A delivery to a buyer is something sent outside: the owner approves each one, with the checks in front of them.
 
 **Teams that neither buy nor sell, and why.**
 
 - French paperwork: keeping accounts or advising for others is reserved to regulated professions.
-- Market research teams: they inform their owner and advise nobody.
+- Market research teams: they inform their owner and advise nobody. Their workflows cannot be granted to a worker.
 - Maintenance, sales, purchasing, grants, tenders, back office, short stays: they sell the owner's work, not agent work, and their customers' records stay on the device.
+
+**Where it shows.** In the team's brief, and in the studio of a media team while a production runs, at the moment of need. A team has no market tab. Hiring a specialist sits in the organisation view, beside the roles; what a team offers and has earned sits with its outcome.
 
 Rules for every proposal:
 
-- It appears in the team's brief at the moment of need, written from the team's records: the work, the reason the device cannot do it, the price, what would leave.
+- It is written from the team's records: the work, the measured reason the device cannot do it, the provider, the price exactly as the provider posted it in its token, and each thing that would leave, by name and size.
+- Approving a proposal records the decision. The wallet step that funds it is the owner's own and comes after; without a wallet the proposal says so and the team carries on here.
 - Paying for what the device can do free is never proposed.
 - Funding, accepting, listing and buying tokens wait for the owner each time. A wallet is never required to use a team.
+- A result that comes back from a provider is received, not delivered: code checks it and it waits for the owner like any other result.
