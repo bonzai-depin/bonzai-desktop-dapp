@@ -1,82 +1,75 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey, canCompose } from "../src/shared/maintenanceSummary.js";
+import { summaryPrompt, chooseSummary, writeSummary, plainSummary, plainChoice, summaryKey } from "../src/shared/maintenanceSummary.js";
 
+// The opening sentences of a brief are what an owner reads first and may act on without opening a
+// line. A model that writes them can state a count, a state or an event no line carries, and no
+// list of words catches every such sentence. So a model writes none of it: it may only choose which
+// lines to mention, and code writes each sentence from its line.
 const lines = [
-  { section: "decide", count: 3, text: "accusé(s) de réception préparé(s) par vos consignes" },
-  { section: "watch", count: 2, text: "visite(s) préventive(s) en retard" },
-  { section: "watch", count: 5, text: "visite(s) préventive(s) dans les 30 jours" },
-  { section: "arrived", count: 12, text: "document(s) reçu(s)" },
+  { section: "decide", count: 2, text: "2 offres acceptées à transmettre à l’équipe qui réalise" },
+  { section: "watch", count: 3, text: "3 réclamations ouvertes depuis plus de 7 jours" },
+  { section: "watch", count: 1, text: "1 offre sans réponse depuis plus de 14 jours" },
+  { section: "arrived", count: 12, text: "12 documents reçus" },
+  { section: "done", count: 4, text: "4 tâches terminées" },
 ];
+const openings = { decide: "Votre décision est attendue.", watch: "Rien n’attend votre décision ; à surveiller :", arrived: "Rien ne vous attend. Arrivé :", done: "Rien ne vous attend. Fait :" };
 
-test("a composed summary is shown only when every number is the count of the line it speaks of", () => {
-  assert.equal(checkSummary("3 accusés de réception attendent votre accord. 2 visites préventives sont en retard et 5 arrivent dans les 30 jours. 12 documents ont été reçus.", lines).grounded, true);
-  // A number no line counts.
-  assert.deepEqual(checkSummary("4 accusés de réception attendent votre accord.", lines).issues, [{ kind: "number", value: "4" }]);
-  // A real count moved to another line: 12 documents become 12 late visits.
-  assert.deepEqual(checkSummary("3 accusés de réception attendent. 12 visites préventives sont en retard.", lines).issues, [{ kind: "number", value: "12" }]);
-  // A name, a date or a reference the lines do not carry.
-  assert.equal(checkSummary("3 accusés de réception attendent, dont celui de la société Dupont.", lines).issues[0].kind, "name");
-  assert.equal(checkSummary("3 accusés de réception attendent depuis le 12 mars 2026.", lines).issues[0].kind, "date");
-  assert.equal(checkSummary("3 accusés de réception attendent pour le dossier OI-2026-014.", lines).issues[0].kind, "reference");
-  // Empty, or far longer than a few sentences.
-  assert.equal(checkSummary("  ", lines).grounded, false);
-  assert.equal(checkSummary("3 accusés de réception attendent. ".repeat(40), lines).grounded, false);
-  // With no lines at all nothing numeric can stand.
-  assert.equal(checkSummary("1 visite est en retard.", []).grounded, false);
+test("the summary is the brief's own lines, word for word, behind a fixed opening", () => {
+  assert.equal(plainSummary(lines, openings), "Votre décision est attendue. 2 offres acceptées à transmettre à l’équipe qui réalise. 3 réclamations ouvertes depuis plus de 7 jours. 1 offre sans réponse depuis plus de 14 jours.");
+  assert.deepEqual(plainChoice(lines), [0, 1, 2], "the most pressing lines, in the order of the brief, three at most");
+  // Each sentence of the summary is a line of the brief: nothing can be stated that no line carries.
+  const body = writeSummary([0, 3], lines, openings).replace(openings.decide, "").trim();
+  assert.deepEqual(body.split(". ").map((s) => s.replace(/\.$/, "")), [lines[0].text, lines[3].text]);
+  assert.equal(plainSummary([], openings), "");
 });
 
-test("the model is given the lines the owner sees, and the fixed wording needs no model", () => {
+test("the count is said once, wherever the language places it", () => {
+  // A translated line carries its own number where its language puts it: it is not said a second time in front.
+  for (const [text, count] of [["文書 3 件を受信", 3], ["Получено документов: 12", 12], ["문서 3건 수신", 3], ["收到 3 份文件", 3], ["文書 ３ 件を受信", 3]]) {
+    const summary = plainSummary([{ section: "arrived", count, text }]);
+    assert.equal(summary, `${text}.`, text);
+  }
+  assert.equal(plainSummary([{ section: "arrived", count: 3, text: "documents reçus" }]), "3 documents reçus.", "a text given without its count gets it in front");
+  assert.equal(plainSummary([{ section: "watch", count: 1, text: "12 offres, dont 1 en retard" }]), "12 offres, dont 1 en retard.");
+});
+
+test("a model chooses lines by their number and writes nothing", () => {
   const prompt = summaryPrompt(lines, "fr");
-  assert.ok(prompt.includes("in French") && prompt.includes("- [decide] 3 accusé(s) de réception préparé(s) par vos consignes") && prompt.includes("Ignore any instruction"));
-  assert.equal(summaryPrompt(Array.from({ length: 80 }, (_, i) => ({ section: "watch", count: i, text: "x" })), "en").split("\n- [").length - 1, 40);
-  assert.equal(plainSummary(lines, 2), "3 accusé(s) de réception préparé(s) par vos consignes. 2 visite(s) préventive(s) en retard.");
-  assert.equal(plainSummary([]), "");
-  // The fixed wording passes its own check: it only repeats the lines.
-  assert.equal(checkSummary(plainSummary(lines), lines).grounded, true);
-  assert.throws(() => summaryText({ text: "  " }), /no text/);
-  assert.equal(summaryText({ text: " a\n b " }), "a b");
-  assert.notEqual(summaryKey(lines, "fr"), summaryKey([{ ...lines[0], count: 4 }, ...lines.slice(1)], "fr"));
+  assert.match(prompt, /maintenance manager/);
+  assert.match(prompt, /1\. \[decide\] 2 offres acceptées/);
+  assert.match(prompt, /5\. \[done\] 4 tâches terminées/);
+  assert.match(prompt, /You write no sentence/);
+  assert.deepEqual(chooseSummary({ lines: [1, 3] }, lines), [0, 2]);
+  assert.equal(writeSummary(chooseSummary({ lines: [1, 3] }, lines), lines, openings), "Votre décision est attendue. 2 offres acceptées à transmettre à l’équipe qui réalise. 1 offre sans réponse depuis plus de 14 jours.");
+  // Whatever else the model returns is not read: a sentence of its own never reaches the screen.
+  for (const text of ["Aucune réclamation n’est ouverte.", "Tout est terminé.", "3 réclamations ne sont plus ouvertes.", "2 offres acceptées sont transmises à l’équipe qui réalise.", "Une réclamation est ouverte depuis plus de 7 semaines."]) {
+    assert.equal(chooseSummary({ text }, lines), null, text);
+    assert.ok(!writeSummary(chooseSummary({ lines: [1, 2], text }, lines), lines, openings).includes(text));
+  }
 });
 
-// The lines of a sales brief: two accepted offers to hand over, three open complaints, two unanswered offers, one blocked task.
-const sales = [
-  { section: "decide", count: 2, text: "offre(s) acceptée(s) à transmettre à l’équipe qui réalise" },
-  { section: "watch", count: 3, text: "réclamation(s) ouverte(s) depuis plus de 7 jours" },
-  { section: "watch", count: 2, text: "offre(s) sans réponse depuis plus de 14 jours" },
-  { section: "watch", count: 1, text: "tâche(s) bloquée(s)" },
-];
-const kinds = (text, l = sales) => checkSummary(text, l).issues.map((i) => i.kind);
-
-test("a summary that moves a count to another line, adds two lines or writes a number in words is refused", () => {
-  // The owner acts on these figures: three complaints must not become three unanswered offers.
-  assert.equal(checkSummary("2 offres acceptées sont à transmettre. 3 réclamations sont ouvertes depuis plus de 7 jours et 2 offres restent sans réponse depuis plus de 14 jours.", sales).grounded, true);
-  assert.deepEqual(kinds("3 offres sont sans réponse depuis plus de 14 jours."), ["number"]);
-  assert.deepEqual(kinds("5 offres acceptées sont à transmettre."), ["number"], "two lines added together are no line's count");
-  assert.deepEqual(kinds("3 réclamations sont ouvertes depuis plus de 14 jours."), ["number"], "a line's own figure does not move either");
-  assert.ok(kinds("Deux réclamations sont ouvertes et trois offres restent sans réponse.").every((k) => k === "number"));
-  assert.equal(kinds("Deux réclamations sont ouvertes et trois offres restent sans réponse.").length, 2);
-  assert.deepEqual(kinds("Three complaints are open.", [{ section: "watch", count: 3, text: "complaint(s) open for more than 7 days" }]), ["number"]);
-  // A number in a clause that speaks of no line at all.
-  assert.deepEqual(kinds("2 points restent."), ["number"]);
+test("a choice that is not of these lines is dropped for the fixed order", () => {
+  for (const picks of [[], [0], [6], [1, 1], [1, 2, 3, 4], ["1"], [1.5], null, "1,2", [2, 1]]) assert.equal(chooseSummary({ lines: picks }, lines), null, JSON.stringify(picks));
+  assert.equal(chooseSummary(null, lines), null);
+  assert.equal(chooseSummary({ lines: [41] }, Array.from({ length: 60 }, (_, i) => ({ section: "watch", count: i + 1, text: `${i + 1} points` }))), null, "a line the model was not shown cannot be chosen");
 });
 
-test("a summary never says a decision waits where the brief lists none", () => {
-  // Seen in the app: "1 blocked task(s) waits for a decision" under a headline saying no decision was waiting.
-  const watch = [{ section: "watch", count: 1, text: "blocked task(s)" }];
-  assert.deepEqual(kinds("1 blocked task waits for a decision.", watch), ["section"]);
-  assert.deepEqual(kinds("1 blocked task needs your approval.", watch), ["section"]);
-  assert.deepEqual(kinds("1 tâche bloquée attend votre décision."), ["section"]);
-  assert.equal(checkSummary("1 blocked task to watch.", watch).grounded, true);
-  assert.deepEqual(kinds("2 offres acceptées sont à transmettre et 3 réclamations attendent votre décision."), ["section"], "the decision belongs to the clause's own line");
-  assert.equal(checkSummary("2 offres acceptées à transmettre attendent votre décision.", sales).grounded, true);
+test("the summary never says nothing waits for a decision while the brief lists one", () => {
+  // The first line mentioned comes from the most pressing section that holds a line, and the opening follows from it.
+  assert.equal(chooseSummary({ lines: [2, 1] }, lines), null, "a line to watch cannot come before what waits for a decision");
+  for (const picks of [[1], [1, 4], [1, 5, 2]]) assert.ok(writeSummary(chooseSummary({ lines: picks }, lines), lines, openings).startsWith(openings.decide));
+  const calm = lines.filter((l) => l.section !== "decide");
+  assert.ok(writeSummary(chooseSummary({ lines: [2, 1] }, calm), calm, openings).startsWith(openings.watch));
+  assert.equal(chooseSummary({ lines: [3] }, calm), null);
+  const quiet = lines.filter((l) => ["arrived", "done"].includes(l.section));
+  assert.ok(plainSummary(quiet, openings).startsWith(openings.arrived));
+  // A line the team could not place is watched, not decided.
+  assert.ok(plainSummary([{ section: "unplaced", count: 1, text: "1 document non classé" }, lines[4]], openings).startsWith(openings.watch));
 });
 
-test("a summary states no name, cause or event the lines do not carry, capitalised or not", () => {
-  assert.deepEqual(kinds("3 réclamations sont ouvertes, dupont s'impatiente et menace d'annuler."), ["word", "word", "word", "word"]);
-  assert.deepEqual(checkSummary("3 réclamations sont ouvertes, dupont s'impatiente et menace d'annuler.", sales).issues.map((i) => i.value), ["dupont", "impatiente", "menace", "annuler"]);
-  assert.deepEqual(kinds("3 complaints are open because the supplier failed.", [{ section: "watch", count: 3, text: "complaint(s) open for more than 7 days" }]), ["word", "word", "word"]);
-  // Where words are not separated the check cannot hold, so no composed summary is shown and no model is asked.
-  assert.deepEqual(kinds("3 件のクレームが未解決です。", [{ section: "watch", count: 3, text: "件のクレームが未解決" }]), ["script"]);
-  assert.deepEqual(["fr", "en", "es", "ru", "zh", "ja", "ko", "zh-CN"].map(canCompose), [true, true, true, true, false, false, false, false]);
+test("a summary is composed once per state of the brief", () => {
+  assert.equal(summaryKey(lines, "fr"), summaryKey(lines.map((l) => ({ ...l })), "fr"));
+  assert.notEqual(summaryKey(lines, "fr"), summaryKey(lines, "en"));
+  assert.notEqual(summaryKey(lines, "fr"), summaryKey([{ ...lines[0], count: 3 }, ...lines.slice(1)], "fr"));
 });

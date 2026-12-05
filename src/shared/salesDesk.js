@@ -171,7 +171,7 @@ export function readCase(text, { clients = [], customers = [], corrections = [],
   if (sent && !money) questions.push({ field: "amountCents", code: "amount" });
   return { domain: "sales", kind: "case", text: words, fields, questions };
 }
-// ── A sentence about a case the team already follows ─────────────────────────
+// ── The guards: what keeps a decision from being read as made ────────────────
 /** The sentence folded for matching, keeping where each folded character stands in the owner's own words. */
 function folded(text) {
   const src = String(text ?? ""), at = [];
@@ -199,14 +199,14 @@ const SUPPOSED = /(?:\b(?:si|if|whether|unless|sauf si|a condition|au cas ou|in 
 const AUX = "(?:\\b(?:a|ont|as|has|have|had|est|sont|is|was)\\s+(?:(?:bien|enfin|finalement|deja|donc|just|now|finally|already)\\s+)?)?";
 const DECIDED = {
   accepted: new RegExp(`${AUX}\\b(?:accept(?:e|ee|es|ees|ent|ed|s)|sign(?:e|ee|es|ees|ent|ed|s)|valid(?:e|ee|es|ees|ent)|approved?s?|donne(?:nt)? (?:son|leur) accord|(?:goes|went|going) ahead|commande (?:confirmee|ferme|passee|recue|signee)|order (?:confirmed|placed|received)|(?:bon de commande|purchase order) (?:recu|signe|received|signed)|(?:recu|received|got) (?:(?:le|un|the|a|their|son|leur) )?(?:bon de commande|purchase order))\\b`, "g"),
-  lost: new RegExp(`${AUX}\\b(?:refus(?:e|ee|es|ees|ent|ed|es)|declin(?:e|ee|es|ees|ent|ed|es)|rejet(?:e|ee|es|ees|ent)|rejected|rejects|turn(?:ed|s) (?:it |us |the \\w+ |our \\w+ )?down|abandonn(?:e|ee|es|ent)|perdue?s?|lost|(?:went|goes|going) with (?:another|a competitor|someone else)|(?:a |ont )?choisi (?:un autre|une autre|la concurrence|un concurrent|quelqu'un d'autre)|chose (?:another|a competitor|someone else)|annul(?:e|ee|ent) (?:le|la|sa|son|leur) (?:commande|projet|demande)|cancell?ed (?:the|their|his|her) (?:order|project|request))\\b`, "g"),
+  lost: new RegExp(`${AUX}\\b(?:refus(?:e|ee|es|ees|ent|ed|es)|declin(?:e|ee|es|ees|ent|ed|es)|rejet(?:e|ee|es|ees|ent)|rejected|rejects|turn(?:ed|s) (?:it |us |the \\w+ |our \\w+ )?down|abandonn(?:e|ee|es|ent)|perdue?s?|lost|(?:went|goes|going) with (?:another|a competitor|someone else)|(?:a |ont )?choisi (?:un autre|une autre|la concurrence|un concurrent|quelqu'un d'autre)|chose (?:another|a competitor|someone else)|annul(?:e|ee|ent) (?:le|la|sa|son|leur) (?:commande|projet|demande)|cancell?ed (?:the|their|his|her) (?:order|project|request)|signe (?:chez|avec) (?:un concurrent|la concurrence|un autre|quelqu'un d'autre)|signed with (?:a competitor|another|someone else)|accepte (?:un autre|une autre) (?:devis|offre|proposition)|accepted another (?:quote|offer|proposal)|(?:s'est|se sont) retractee?s?|backed out|pulled out|changed (?:his|her|their) mind)\\b`, "g"),
 };
 // Refusals French and English say with a negation: read before the negation guard, which would discard them.
-const DECLINED = /\b(?:ne donne(?:nt)? pas suite|n'(?:a|ont) pas donne suite|ne (?:souhaite|veut|veulent|souhaitent) (?:pas|plus) (?:donner suite|poursuivre|continuer)|n'(?:est|sont) (?:pas|plus) interessee?s?|(?:not|no longer) interested|(?:not|isn't|aren't|won't be) going ahead|won't go ahead|will not go ahead|sans suite)\b/g;
-const SENT = /\b(?:devis|offre|proposition|quote|proposal|offer|estimate)\s+(?:deja\s+)?(?:envoye|transmis|remis|sent|submitted)e?s?\b/g;
+const DECLINED = /\b(?:ne donne(?:nt)? pas suite|n'(?:a|ont) pas donne suite|ne (?:souhaite|veut|veulent|souhaitent) (?:pas|plus) (?:donner suite|poursuivre|continuer)|n'(?:est|sont) (?:pas|plus) interessee?s?|(?:not|no longer) interested|(?:not|isn't|aren't|won't be) going ahead|won't go ahead|will not go ahead|sans suite|ne signer(?:a|ont) pas|ne v(?:a|ont) pas signer|won't sign|will not sign|(?:a|ont) dit non|said no)\b/g;
 // What a customer accepts or refuses when it is not the offer itself.
 const OTHER_OBJECT = /\b(?:rendez-vous|rdv|visite|reunion|entretien|meeting|visit|demo|demonstration|invitation|delai|report|echantillon|sample|appointment)\b/;
-const THE_OFFER = /\b(?:devis|offre|proposition|prix|tarif|contrat|commande|bon|quote|offer|proposal|price|contract|order|estimate|deal|renouvellement|renewal)\b/;
+const THE_OFFER = /\b(?:devis|offre|proposition|prix|tarif|contrat|commande|bon pour accord|quote|offer|proposal|price|contract|order|estimate|deal|renouvellement|renewal)\b/;
+const ELSEWHERE = /^\s*(?:(?:chez|avec|with|at)\s+(?:un concurrent|la concurrence|un autre|quelqu'un d'autre|a competitor|another|someone else)|(?:un autre|une autre|another)\s)/;
 /** Every place the sentence states the decision for `stage`, each as `{ index, end }`, once the guards have spoken. */
 function decisionsIn(t, stage) {
   const out = [];
@@ -219,6 +219,8 @@ function decisionsIn(t, stage) {
     if (t[m.index + t.slice(m.index).search(/[.!?\n]|$/)] === "?") continue; // a question states nothing
     // "a accepté de recevoir", "refused to pay", "a accepté un rendez-vous": something else than the offer.
     if (/^\s*(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(after)) continue;
+    // "a signé chez un concurrent", "accepted another quote": the acceptance went elsewhere, which is a refusal of ours.
+    if (stage === "accepted" && ELSEWHERE.test(after)) continue;
     const other = after.search(OTHER_OBJECT), offer = after.search(THE_OFFER);
     if (other >= 0 && (offer < 0 || other < offer)) continue;
     out.push({ index: m.index, end: m.index + m[0].length });
@@ -226,81 +228,217 @@ function decisionsIn(t, stage) {
   if (stage === "lost") for (const m of t.matchAll(DECLINED)) if (!SUPPOSED.test(t.slice(sentenceStart(t, m.index), m.index))) out.push({ index: m.index, end: m.index + m[0].length });
   return out.sort((a, b) => a.index - b.index);
 }
-const hasDecisionWord = (t) => /\b(?:accept|sign|valid|approv|refus|declin|rejet|reject|turn\w* down|bon de commande|purchase order)/.test(t);
+// Any word that may carry a customer's decision. Without a model to read the sentence, its presence is enough to ask the owner rather than read.
+const hasDecisionWord = (t) => /\b(?:accept|acept|sign|valid|approuv|approv|refus|declin|rejet|reject|turn\w* down|bon de commande|purchase order|commande|order\b|accord|agree|d'accord|oui\b|yes\b|non\b|\bno\b|ok\b|gagn|won\b|perdu|lost\b|annul|cancel|retract|backed out|concurren|competitor|confirm)/.test(t);
 
-// Proof of the customer's decision: a purchase order, a signed quote, or a written or spoken message that is placed (a day, a sender, a channel).
-const DATE = "(?:(?:le |the )?\\d{1,2}(?:er|st|nd|rd|th)?(?:[/.]\\d{1,2}(?:[/.]\\d{2,4})?| [a-z]{3,9}(?: \\d{4})?)|[a-z]{3,9} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?|hier|yesterday|today|aujourd'hui|ce matin|this morning)";
-const PROOFS = [
-  new RegExp(`\\b(?:bon de commande|purchase order)(?: (?:n[o°]? ?)?[a-z]{0,4}[- ]?\\d[\\w/-]*)?(?: (?:du|date du|dated|of|on|recu le|received on) ${DATE})?`, "g"),
-  /\b(?:bc|po)[- ]?\d[\w-]*/g,
-  new RegExp(`\\b(?:(?:devis|offre|proposition|quote|estimate|proposal|contrat|contract) (?:contre)?(?:signee?s?|signed)|(?:counter)?signed (?:quote|estimate|proposal|contract))(?: (?:du|le|on|of|dated) ${DATE})?`, "g"),
-  new RegExp(`\\b(?:e-?mail|mail|courriel|courrier|lettre|letter|sms|texto|message)(?: (?:ecrit|written))? (?:(?:du|date du|dated|on|of|recu le|received on|sent on|envoye le) ${DATE}|(?:de|from|du client|from the customer)\\b[^,.;?!]{0,40})`, "g"),
-  new RegExp(`\\b(?:par|by|via) (?:e-?mail|mail|courriel|courrier|lettre|letter|sms|texto|message ecrit|ecrit|telephone|phone)\\b(?: (?:du|le|on|of) ${DATE})?`, "g"),
-  /\bin writing\b/g,
-  new RegExp(`\\b(?:appel(?: telephonique)?|coup de fil|phone call|call) (?:(?:du|de ce|on|of) ${DATE}|(?:d'hier|ce matin|hier|today|yesterday|this morning)\\b|(?:de|from) \\p{L}[^,.;?!]{0,40})`, "gu"),
-];
-const NO_PROOF = /(?:\b(?:annule\w*|cancell?ed|attendu\w*|attend\w*|await\w*|wait\w*|en attente|pending|pas|sans|without|no|not|aucune?|manque\w*|missing|a venir|to come|promis\w*|promised|sera|will)\b|\bn'|n't\b)/;
-/** The proof this sentence gives, in the owner's own words: every piece, in the order written. */
-function proofIn(f) {
-  const hits = [];
-  for (const re of PROOFS) for (const m of f.t.matchAll(re)) {
-    const { start, end } = clauseAt(f.t, m.index);
-    if (!NO_PROOF.test(f.t.slice(start, end))) hits.push([m.index, m.index + m[0].length]);
-  }
-  hits.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-  const merged = [];
-  for (const h of hits) { const last = merged[merged.length - 1]; if (last && h[0] <= last[1]) last[1] = Math.max(last[1], h[1]); else merged.push([...h]); }
-  return merged.map(([a, b]) => f.span(a, b)).filter(Boolean).join(" ; ");
-}
-/** The capitalised name standing right before the verb: "Durand a accepté". */
-function subjectBefore(words, f, index) {
-  const m = f.span(0, index).match(/(\p{Lu}[\p{L}\p{N}&'’.-]*(?:\s+\p{Lu}[\p{L}\p{N}&'’.-]*){0,4})\s*$/u);
-  return m ? m[1] : "";
-}
+// What the words around a proof say when it is not in hand: cancelled, awaited, promised, to follow, absent.
+const NO_PROOF = /(?:\b(?:annule\w*|cancell?ed|attendu\w*|attend\w*|await\w*|wait\w*|en attente|pending|pas|sans|without|no|not|aucune?|manque\w*|missing|a venir|to come|promis\w*|promised|sera|will|suivra|suivront|a suivre|to follow|expected|doit|doivent|must|a confirmer|to be confirmed|to confirm|rien|nothing)\b|\bn'|n't\b)/;
+// The states an offer can be in for each change a sentence may propose.
 const MOVES = { proposal: ["enquiry", "qualified"], accepted: ["enquiry", "qualified", "proposal"], lost: ["enquiry", "qualified", "proposal"] };
+// ── A sentence read by the model, held to the sentence by code ───────────────
+// Words that keep a decision from being read as made, beyond the guards above. They decide nothing: each only turns a proposal into a question.
+const HEDGED = /\b(?:rien|nothing|nobody|personne|no one|presque|almost|nearly|hasnt|havent|didnt|doesnt|wont|isnt|demain|tomorrow|aurai(?:t|ent)|crois|croit|croyons|think|thinks|believe|believes|parait|semble|apparently|seems|supposedly|verifier|verifie|verifiez|check|sous reserve|subject to|in principle|en principe|provided|pourvu|as soon as|une fois|faire signer|en interne|internally)\b|\bpour qu'|\bdes qu'|^\s*get\b/;
+// The sentence asks: "Est-ce que Dupont a signé", "Has Dupont signed", "Dupont a-t-il accepté".
+const ASKED = /^\s*(?:est-ce qu\w*|est ce qu\w*|has|have|had|did|does|do|is|are|was|were)\b|-t-(?:il|elle|on|ils|elles)\b|\?/;
+// Someone other than the customer acts: "J'ai validé le devis", "we approved". What we received or won is the customer's doing.
+const FIRST_PERSON = /(?:\b(?:je|nous|on|i|we)\b|\bj')/;
+const OURS = /\b(?:won|gagne|gagnee?s?|remporte|recu|recue?s?|received|got)\b/;
+// A complaint, thanks or a request states what a customer asks for or thinks, whatever words it uses ("il a perdu la télécommande").
+const REQUESTS = /\b(?:reclamation|plainte|se plaint|complain\w*|mecontent\w*|remerci\w*|thanks?|demande (?:un|une|le|la|des|du)\b|asks? for|wants? an?\b|needs? an?\b|would like)/;
+// What follows the verb is its object: a decision about "nos excuses", "the NDA", "le créneau" is not one about the offer.
+const OBJECT = /^\s*(?:(?:nos|notre|le|la|les|un|une|des|du|the|a|an|my|our|mon|ma|mes|son|sa|ses|leur|leurs|their|his|her|its|this|that|ce|cet|cette|ces)\s+|l')\p{L}/u;
+const DEPOSIT = /\b(?:acompte|arrhes|avance|deposit|down payment|part payment|versement)\b/;
+const escape = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The folded sentence with every given name blanked, so that "Pas-de-Calais Habitat", "Non Stop Services" or "Lost & Found" never read as a guard word. */
+function withoutNames(f, names) {
+  let t = f.t;
+  for (const name of [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)) {
+    const n = folded(name).t.trim();
+    if (n.length >= 2) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(n)}(?![\\p{L}\\p{N}])`, "gu"), (m) => "_".repeat(m.length));
+  }
+  return t;
+}
+/** As `clauseAt`, and also cut at "et" and "and": "n'a pas hésité et a signé" denies nothing of the signature. */
+function clauseOf(t, index) {
+  const cut = /[,;:.!?()\n]|\s(?:mais|but|however|pourtant|cependant|puis|then|et|and)\s/g;
+  let start = 0, end = t.length, m;
+  while ((m = cut.exec(t))) { if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
+  return { start, end };
+}
 /**
- * Reads a sentence that moves a case the team already follows toward its end: the offer was sent,
- * the customer accepted, the customer declined. A decision is read only when the sentence states it
- * as made: a denial, a condition, an expectation or a question is not a decision. The proof of the
- * decision is taken from this sentence or asked, never from an earlier note and never invented.
- * Returns the proposed change, `{ kind: "none", reason }` when the sentence speaks of a decision
- * the team cannot apply, or null when it is not about a followed case at all.
+ * Why the words at `[index,end)` cannot be taken as a decision made, or null. Every guard that
+ * reads the sentence by patterns sits here as a veto: none of them decides, each can only refuse.
+ * `refusal` says the model read a refusal, which French and English often state with a negation.
  */
-export function readUpdate(text, { records = [], now = Date.now() } = {}) {
-  const words = String(text ?? "").replace(/\s+/g, " ").trim(), f = folded(words), t = f.t;
+function heldBack(t, index, end, refusal = false) {
+  const { start } = clauseOf(t, index), stop = clauseOf(t, Math.max(index, end - 1)).end;
+  const upTo = t.slice(start, end), after = t.slice(end, stop), sentence = t.slice(sentenceStart(t, index), stop), span = t.slice(index, end);
+  const said = refusal && [...t.matchAll(DECLINED)].some((m) => m.index < stop && m.index + m[0].length > start);
+  if (!said && (NEGATED.test(upTo) || /^\s*(?:pas|jamais|not|plus|rien|nothing)\b/.test(after))) return "denied";
+  if (!said && UNSURE.test(upTo)) return "expected";
+  if (SUPPOSED.test(sentence) || /\b(?:sous reserve|subject to|in principle|en principe|provided|pourvu)\b/.test(after)) return "conditional";
+  if (HEDGED.test(sentence)) return "hearsay";
+  if (ASKED.test(t.slice(sentenceStart(t, index), index + t.slice(index).search(/[.!\n]|$/)))) return "asked";
+  if (FIRST_PERSON.test(t.slice(start, index)) && !OURS.test(span)) return "other_party";
+  if (/^\s*(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(after)) return "other_object";
+  const other = (span + after).search(OTHER_OBJECT), offer = (span + after).search(THE_OFFER);
+  if (other >= 0 && (offer < 0 || other < offer)) return "other_object";
+  if (OBJECT.test(after) && !THE_OFFER.test(span + after)) return "other_object";
+  if (REQUESTS.test(t)) return "other_object";
+  return null;
+}
+/** A span of the owner's words as a position in the folded sentence, or null. */
+const placeOf = (f, span) => { const n = folded(span).t.trim(), at = n ? f.t.indexOf(n) : -1; return at < 0 ? null : { index: at, end: at + n.length }; };
+const sameName = (a, b) => fold(a).trim() === fold(b).trim();
+/**
+ * Reads a sentence for the sales team. `reading` is the model's reading once `checkReading` held
+ * its spans to the sentence, or null when no model read it. Returns the list of what the team has
+ * understood, one entry per customer the sentence speaks of, or null when the sentence is not the
+ * sales team's. Each entry is one of:
+ *
+ * - `{ kind: "case" | "update", fields, questions }`: a proposal, shown and confirmed before anything is saved;
+ * - `{ kind: "ask", customer, quote, stated }`: the owner is asked whether that customer accepted, refused or has not decided;
+ * - `{ kind: "none", reason }`: nothing changes, and why.
+ *
+ * A decision is proposed only when the model reads it as made by the customer about the offer,
+ * every span stands in the sentence, no guard pattern fires in its clause and the patterns do not
+ * read the opposite there. The patterns veto; they decide nothing. Proof announced or denied is
+ * never recorded, and an amount that is a deposit never becomes the offer's amount. Without a
+ * reading the patterns may only open a new case from a sentence that holds no decision word.
+ * `decided` is the owner's own answer to the question: `{ customer, stage }`.
+ */
+export function readSentence(text, { reading = null, records = [], clients = [], customers = [], corrections = [], now = Date.now(), decided = null, fresh = false } = {}) {
+  const words = String(text ?? "").replace(/\s+/g, " ").trim(), f = folded(words);
   const deals = records.filter((r) => ["opportunity", "renewal"].includes(r.type));
-  const accepted = decisionsIn(t, "accepted"), lost = decisionsIn(t, "lost"), sent = [...t.matchAll(SENT)].map((m) => ({ index: m.index, end: m.index + m[0].length }));
-  const decided = accepted.length || lost.length;
-  const everyone = [...new Set(deals.map((r) => r.customer))].map((name) => ({ name }));
-  if (!decided && !sent.length) {
-    // "Dupont n'a pas encore signé": the sentence speaks of a decision and states none.
-    const about = hasDecisionWord(t) && named(words, everyone);
-    return about ? { domain: "sales", kind: "none", reason: "no_decision", customer: about.name } : null;
+  const everyone = [...new Set(deals.map((r) => r.customer))];
+  const able = (stage) => deals.filter((r) => !r.handoff && MOVES[stage].includes(r.stage));
+  const told = [reading?.customer, ...(reading?.decisions || []).map((d) => d.customer)].filter(Boolean);
+  const t = withoutNames(f, [...everyone, ...clients.map((c) => c.name), ...customers, ...told]);
+  // The customer the model named, matched to a followed customer by its whole name, or the words as written.
+  const known = (span, names) => (span ? names.find((n) => sameName(n, span)) || named(span, names.map((name) => ({ name })))?.name || null : null);
+  const mentioned = (names) => named(words, names.map((name) => ({ name })))?.name || null;
+
+  const proposal = (name, stage, stageField) => {
+    const cases = able(stage).filter((r) => sameName(r.customer, name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
+    fields.recordId = one ? field(one.id, "only") : field("", "missing");
+    if (!one) questions.push({ field: "recordId", code: "which" });
+    fields.stage = stageField;
+    if (stage !== "lost") {
+      const a = reading?.amount, at = a ? placeOf(f, a.span) : null, clause = at ? clauseOf(t, at.index) : null;
+      // The offer's amount is the one the model read as such, parsed here from its own words; a deposit never is.
+      const money = a?.of === "offer" && clause && !DEPOSIT.test(t.slice(clause.start, clause.end)) ? amountIn(a.span) : null;
+      fields.amountCents = money ? field(money.cents, "sentence", money.quote) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
+      if (fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
+    }
+    if (stage !== "proposal") {
+      const proof = proofsInHand().join(" ; ");
+      fields.evidenceReference = proof ? field(proof, "sentence", proof) : field("", "missing");
+      if (!proof) questions.push({ field: "evidenceReference", code: "proof" });
+    }
+    return { domain: "sales", kind: "update", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
+  };
+  // Proof the model read as in hand, unless the words around it say it is still to come or absent.
+  const proofsInHand = () => (reading?.proofs || []).filter((p) => {
+    if (p.status !== "in_hand") return false;
+    const at = placeOf(f, p.span);
+    if (!at) return false;
+    // "je n'ai que le mail" restricts, it does not deny; "no 2231" is a number.
+    const { start, end } = clauseOf(t, at.index), clause = t.slice(start, Math.max(end, at.end)).replace(/\bn'(?:ai|a|as|avons|avez|ont) que\b/g, " ").replace(/\bn[o°]\.? ?(?=\d)/g, " ");
+    if (NO_PROOF.test(clause) || /^\s*[:–-]?\s*(?:non|no|none|aucune?|pas)\b/.test(t.slice(at.end))) return false;
+    // How our offer was sent, or a call of ours, says nothing of what the customer decided.
+    const before = t.slice(start, at.index), span = t.slice(at.index, at.end);
+    return !/(?:envoy|sent|transmis|remis|adress)\w*\s*$/.test(before) && !/\b(?:mon|ma|mes|notre|nos|my|our)\b/.test(`${before.split(/\s+/).slice(-2).join(" ")} ${span}`);
+  }).map((p) => p.span);
+
+  if (decided) {
+    // The owner answered the question: the state is theirs, the rest is still read from the sentence.
+    const stage = decided.stage === "accepted" ? "accepted" : decided.stage === "lost" ? "lost" : null;
+    const name = known(decided.customer, [...new Set(deals.map((r) => r.customer))]);
+    if (!stage) return [{ domain: "sales", kind: "none", reason: "kept", customer: name || "" }];
+    if (!name || !able(stage).some((r) => sameName(r.customer, name))) return [{ domain: "sales", kind: "none", reason: "no_case", stage, customer: name || String(decided.customer || "") }];
+    return [proposal(name, stage, field(stage, "owner"))];
   }
-  // The two decisions in one sentence are not chosen between: the owner says which.
-  const stage = accepted.length && lost.length ? "" : accepted.length ? "accepted" : lost.length ? "lost" : "proposal";
-  const moves = stage ? MOVES[stage] : MOVES.accepted;
-  const able = deals.filter((r) => !r.handoff && moves.includes(r.stage));
-  const who = named(words, [...new Set(able.map((r) => r.customer))].map((name) => ({ name })));
-  if (!who) return decided ? { domain: "sales", kind: "none", reason: "no_case", stage: stage || "accepted", customer: named(words, everyone)?.name || spokenName(words) || subjectBefore(words, f, [...accepted, ...lost][0].index) } : null;
-  const cases = able.filter((r) => fold(r.customer) === fold(who.name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
-  fields.recordId = one ? field(one.id, "only") : field("", "missing");
-  if (!one) questions.push({ field: "recordId", code: "which" });
-  const hit = (stage === "accepted" ? accepted : stage === "lost" ? lost : sent)[0];
-  fields.stage = stage ? field(stage, "sentence", f.span(hit.index, hit.end)) : field("", "missing");
-  if (!stage) questions.push({ field: "stage", code: "decision" });
-  if (stage !== "lost") {
-    const money = amountIn(words);
-    fields.amountCents = money ? field(money.cents, "sentence", money.quote) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
-    if (stage && fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
+
+  const freshCase = () => {
+    const base = readCase(words, { clients, customers, corrections, now });
+    if (!reading) return base;
+    // With a reading, each value is the model's own span, parsed here; what it did not read is missing, not guessed.
+    const fields = { ...base.fields }, questions = base.questions.filter((q) => !["customer", "amountCents"].includes(q.field));
+    const said = reading.customer || reading.decisions[0]?.customer || null;
+    const learned = said && corrections.find((c) => c.field === "customer" && sameName(c.heard, said));
+    const onFile = said && clients.find((c) => sameName(c.name, said)), earlier = said && customers.find((n) => sameName(n, said));
+    if (learned) fields.customer = field(learned.meant, "correction", learned.heard);
+    else if (onFile) fields.customer = field(onFile.name, "file");
+    else if (earlier) fields.customer = field(earlier, "history");
+    else if (said) fields.customer = field(said, "sentence", said);
+    else if (!["file", "history", "correction"].includes(base.fields.customer.source.kind)) { fields.customer = field("", "missing"); questions.unshift({ field: "customer", code: "who" }); }
+    const file = clients.find((c) => sameName(c.name, fields.customer.value));
+    fields.clientId = field(file?.id || null, file ? "file" : "rule");
+    if (reading.caseType) fields.type = field(reading.caseType, "sentence", base.fields.type.source.quote);
+    const feedback = ["complaint", "satisfaction"].includes(fields.type.value);
+    const money = !feedback && reading.amount?.of === "offer" ? amountIn(reading.amount.span) : null;
+    fields.amountCents = money ? field(money.cents, "sentence", money.quote) : field(null, "missing");
+    const sent = !feedback && reading.offerSent;
+    fields.stage = sent && money ? field("proposal", "sentence", reading.offerSent) : field("enquiry", "rule");
+    if (sent && !money) questions.push({ field: "amountCents", code: "amount" });
+    const day = reading.followUp ? daysIn(reading.followUp.span, now)[0] : null;
+    fields.nextAt = day ? { value: day.at, source: { kind: "sentence", quote: reading.followUp.span, ...(day.ambiguous ? { note: "day_first" } : {}) } } : field(null, "missing");
+    return { ...base, fields, questions };
+  };
+  if (fresh) return [freshCase()];
+
+  if (!reading) {
+    // No model has read the sentence. A decision word is never read by patterns alone: the owner is asked.
+    if (hasDecisionWord(t) || t.search(DECLINED) >= 0 || /\b(?:go(?:es|ing)?|went) ahead\b/.test(t)) {
+      const name = mentioned([...new Set([...able("accepted"), ...able("lost")].map((r) => r.customer))]);
+      if (name) return [{ domain: "sales", kind: "ask", customer: name, quote: "", stated: null }];
+      return mentioned(everyone) || looksLikeCase(words, { clients, customers, corrections }) ? [{ domain: "sales", kind: "unread" }] : null;
+    }
+    return looksLikeCase(words, { clients, customers, corrections }) ? [readCase(words, { clients, customers, corrections, now })] : null;
   }
-  if (stage !== "proposal") {
-    const proof = proofIn(f);
-    fields.evidenceReference = proof ? field(proof, "sentence", proof) : field("", "missing");
-    if (!proof) questions.push({ field: "evidenceReference", code: "proof" });
+
+  const out = [], asked = new Set();
+  const ask = (name, d, stated) => { if (!asked.has(fold(name))) { asked.add(fold(name)); out.push({ domain: "sales", kind: "ask", customer: name, quote: d?.span || "", stated: stated || null }); } };
+  const followed = [...new Set([...able("accepted"), ...able("lost")].map((r) => r.customer))];
+  // One reading per customer: two decisions read for the same customer are not chosen between.
+  const byCustomer = new Map();
+  for (const d of reading.decisions) {
+    const name = known(d.customer || reading.customer, everyone) || (reading.decisions.length === 1 ? mentioned(followed) : null) || d.customer || reading.customer || "";
+    byCustomer.set(fold(name), [...(byCustomer.get(fold(name)) || []), { ...d, name }]);
   }
-  return { domain: "sales", kind: "update", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
+  for (const group of byCustomer.values()) {
+    const d = group[0], name = d.name, stage = d.decision === "accepted" ? "accepted" : "lost";
+    const open = followed.some((n) => sameName(n, name));
+    if (!open) {
+      // No offer of this customer can move: a decision read as made is said to have no case, anything else changes nothing.
+      if (name || d.stated === "made") out.push({ domain: "sales", kind: "none", reason: d.stated === "made" ? "no_case" : "no_decision", stage, customer: name });
+      continue;
+    }
+    if (group.some((x) => x.decision !== d.decision)) { ask(name, d, "both"); continue; }
+    const at = d.span ? placeOf(f, d.span) : null;
+    // A customer the model named in words that are not the sentence's: the reading is not held, whoever the sentence names.
+    if (d.stated !== "made" || !at || d.renamed) { ask(name, d, d.stated === "made" ? null : d.stated); continue; }
+    const veto = heldBack(t, at.index, at.end, stage === "lost"), { start } = clauseOf(t, at.index), stop = clauseOf(t, Math.max(at.index, at.end - 1)).end;
+    const opposite = decisionsIn(t, stage === "accepted" ? "lost" : "accepted").some((x) => x.index >= start && x.index < stop);
+    if (veto || opposite) { ask(name, d, veto || "both"); continue; }
+    if (!able(stage).some((r) => sameName(r.customer, name))) { out.push({ domain: "sales", kind: "none", reason: "no_case", stage, customer: name }); continue; }
+    out.push(proposal(name, stage, field(stage, "sentence", d.span)));
+  }
+  if (out.length) return out;
+
+  // No decision was read. Where the patterns read one for a customer whose offer is open, the two signals disagree and the owner is asked.
+  const name = known(reading.customer, everyone) || mentioned(everyone);
+  if (reading.kind !== "new_case" && name && followed.some((n) => sameName(n, name))) {
+    if (decisionsIn(t, "accepted").length || decisionsIn(t, "lost").length) return [{ domain: "sales", kind: "ask", customer: name, quote: "", stated: null }];
+  }
+  if (reading.kind === "case_change" && reading.offerSent && name) {
+    const at = placeOf(f, reading.offerSent), cases = able("proposal").filter((r) => sameName(r.customer, name));
+    if (cases.length && at && !NEGATED.test(t.slice(clauseOf(t, at.index).start, at.end))) return [proposal(name, "proposal", field("proposal", "sentence", reading.offerSent))];
+  }
+  if (reading.kind === "new_case" || (reading.kind === "case_change" && reading.offerSent)) return [freshCase()];
+  if (reading.kind === "case_change") return [{ domain: "sales", kind: "none", reason: "no_decision", customer: name || reading.customer || "" }];
+  return null;
 }
 /**
  * The case as it stands once a confirmed update is applied. A missing amount keeps the recorded

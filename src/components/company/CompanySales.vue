@@ -58,6 +58,7 @@ import CompanyProposal from './CompanyProposal.vue';
 import './company-brief.css';
 import * as team from '../../services/company/teamBrief.js';
 import {formatRoleTitle} from '../../services/company/presentation.js';
+import {nothingText} from '../../services/company/teamCopy.js';
 import {operationText,operationError} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
 const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
@@ -68,7 +69,7 @@ useCompanyDraft(() => props.companyId + (props.incomingOnly ? ':sales-incoming' 
 const query=ref(''),caseFilter=ref('');
 // A new case starts from a sentence: the team reads it, shows where each value came from, and the owner confirms or corrects.
 const telling=ref(false),said=ref(''),heard=ref(null);
-async function read(){if(busy.value)return;busy.value=true;error.value='';try{heard.value=await team.understand(props.companyId,{text:said.value,as:'record'});}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
+async function read(){if(busy.value)return;busy.value=true;error.value='';try{const r=await team.understand(props.companyId,{text:said.value,as:'record'});/* An order to pay, send, publish or delete is refused here as on the brief: it is never opened as a case. */if(r.kind==='proposal')heard.value=r;else error.value=nothingText((source,params)=>operationText(source,i18n.state.locale,params),r).head;}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
 async function file(fields){await act(async()=>{const done=await team.fileProposal(props.companyId,{domain:'sales',fields,proposed:heard.value.proposal.fields,text:heard.value.text,confirmed:true});heard.value=null;said.value='';telling.value=false;await load();const saved=state.value.records.find(r=>r.id===done.ref.id);if(saved)edit(saved);});}
 const isDue=r=>r.nextAt && r.nextAt<=Date.now() && !['lost','closed'].includes(r.stage);
 const filteredRecords=computed(()=>state.value.records.filter(r=>(!caseFilter.value || (caseFilter.value==='followup'?isDue(r):caseFilter.value==='active'?!['closed','lost'].includes(r.stage):r.stage===caseFilter.value)) && [r.title,r.customer,r.scope].some(v=>String(v||'').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))));

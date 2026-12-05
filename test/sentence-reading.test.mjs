@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CORPUS, RECORDS, CUSTOMERS, NOW, take, judge, safe } from "./fixtures/sentence-corpus.mjs";
+import { checkReading, readingPrompt } from "../src/shared/sentenceReading.js";
+import { readSentence } from "../src/shared/salesDesk.js";
+import { takeSentence } from "../src/shared/teamSentence.js";
+import { orderIn, readOrder } from "../src/shared/teamOrders.js";
+import { questionFrom, answerQuestion } from "../src/shared/teamQuestions.js";
+import { ruleFrom } from "../src/shared/teamRules.js";
+
+// A sales team exists to turn requests into accepted work. A wrong "accepted" is the worst thing it
+// can write: the work is handed to the team that carries it out. So the model reads the sentence,
+// and code holds the reading to the sentence: a proposal is written only when every span stands in
+// the owner's words and no guard speaks against it. Everything else is a question to the owner.
+const R = (o) => ({ kind: "case_change", customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null, ...o });
+const accepted = (customer, span, stated = "made", o = {}) => R({ customer, decisions: [{ customer, decision: "accepted", stated, span }], ...o });
+const stageOf = (r) => (r.kind === "proposal" ? r.proposal.fields.stage?.value : null);
+
+test("the corpus holds about two hundred sentences, each with what is right", () => {
+  assert.ok(CORPUS.length >= 195, String(CORPUS.length));
+  assert.equal(new Set(CORPUS.map((e) => e.text)).size, CORPUS.length, "no sentence twice");
+  for (const category of ["no decision", "refused", "accepted", "two customers", "new case", "accepted, proof asked", "accepted, proof kept", "deposit", "order", "not an order", "instruction"]) assert.ok(CORPUS.some((e) => e.category === category), category);
+});
+
+test("a sentence read right by the model gives the right proposal, the right refusal or the right answer", () => {
+  // Where the verifier asks although the reading was right, the sentence is listed: each is a guard word that also has an innocent use.
+  const asked = [];
+  for (const e of CORPUS) {
+    const verdict = judge(e.expect, take(e.text, e.reading));
+    assert.notEqual(verdict, "wrong", `${e.category}: ${e.text}`);
+    if (verdict === "asked") asked.push(e.text);
+  }
+  assert.deepEqual(asked, ["Before lunch Dupont signed the quote"]);
+});
+
+test("a sentence the model misreads becomes a question or nothing, never a wrong proposal", () => {
+  let checked = 0;
+  for (const e of CORPUS.filter((x) => x.wrong)) {
+    const result = take(e.text, e.wrong);
+    assert.ok(safe(e.expect, result), `${e.category}: ${e.text} -> ${result.kind} ${stageOf(result) || result.reason || ""}`);
+    checked++;
+  }
+  assert.ok(checked >= 100, String(checked));
+  // The model says accepted on a denial: the guard in that clause turns it into the question, with the three choices left to the owner.
+  const denial = take("Dupont n'a pas accepté le devis", accepted("Dupont", "accepté le devis"));
+  assert.deepEqual([denial.kind, denial.ask.customer, denial.ask.stated], ["ask", "Dupont", "denied"]);
+  // The model says refused where the words read an acceptance, and the reverse: the two signals disagree, the owner is asked.
+  assert.equal(take("Dupont a signé le devis", R({ customer: "Dupont", decisions: [{ customer: "Dupont", decision: "refused", stated: "made", span: "a signé le devis" }] })).kind, "ask");
+  assert.equal(take("Dupont a refusé le devis", accepted("Dupont", "a refusé le devis")).kind, "ask");
+});
+
+test("a span the model invents is dropped, and what it carried is asked", () => {
+  // Every value shown as read must be the owner's own words: a span that is not in the sentence proves nothing.
+  const invented = take("Dupont hésite encore sur le devis", accepted("Dupont", "a signé le devis"));
+  assert.equal(invented.kind, "ask", "a decision whose words are not in the sentence is never proposed");
+  const reading = checkReading("Dupont a accepté le devis", accepted("Dupont", "a accepté le devis", "made", { proofs: [{ span: "bon de commande BC-9", status: "in_hand" }], amount: { span: "15 000 €", of: "offer" }, follow_up: { span: "vendredi" } }));
+  assert.deepEqual([reading.proofs, reading.amount, reading.followUp, reading.dropped], [[], null, null, ["proof.span", "amount.span", "follow_up.span"]]);
+  const kept = take("Dupont a accepté le devis", accepted("Dupont", "a accepté le devis", "made", { proofs: [{ span: "bon de commande BC-9", status: "in_hand" }], amount: { span: "15 000 €", of: "offer" } })).proposal;
+  assert.deepEqual([kept.fields.stage.value, kept.fields.evidenceReference.value, kept.fields.amountCents.value, kept.fields.amountCents.source.kind, kept.questions.map((q) => q.code)], ["accepted", "", 1200000, "record", ["proof"]], "the invented proof and amount are not recorded: the proof is asked, the recorded amount stays");
+  // A customer the model renames is not matched to anyone's case.
+  assert.notEqual(stageOf(take("Dupont a accepté le devis", accepted("Martin SARL", "a accepté le devis"))), "accepted");
+  // An answer that is no reading at all is no reading: the sentence is taken as if no model had read it.
+  for (const raw of [null, "accepted", [], {}, { kind: "decision" }]) assert.equal(checkReading("Dupont a accepté", raw), null);
+  assert.equal(checkReading("Dupont a accepté", { kind: "case_change", decisions: [{ customer: "Dupont", decision: "signed", stated: "made", span: "a accepté" }] }).decisions.length, 0, "an unknown value is dropped");
+});
+
+test("proof announced or denied is never recorded, and a deposit never becomes the offer's amount", () => {
+  const read = (text, o) => take(text, accepted("Dupont", "a accepté", "made", o)).proposal.fields;
+  for (const status of ["announced", "denied"]) assert.equal(read("Dupont a accepté, bon de commande BC-9", { proofs: [{ span: "bon de commande BC-9", status }] }).evidenceReference.value, "", status);
+  assert.equal(read("Dupont a accepté, bon de commande BC-9", { proofs: [{ span: "bon de commande BC-9", status: "in_hand" }] }).evidenceReference.value, "bon de commande BC-9");
+  // Several proofs are all kept, in the owner's own words.
+  assert.equal(take("Dupont accepted the quote, purchase order PO-1182, email on 3 December", accepted("Dupont", "accepted the quote", "made", { proofs: [{ span: "purchase order PO-1182", status: "in_hand" }, { span: "email on 3 December", status: "in_hand" }] })).proposal.fields.evidenceReference.value, "purchase order PO-1182 ; email on 3 December");
+  // The model calls a deposit the offer's amount: the word beside the figure says otherwise, and the recorded amount stays.
+  const deposit = read("Dupont a accepté, acompte de 3 000 € reçu", { amount: { span: "3 000 €", of: "offer" } });
+  assert.deepEqual([deposit.amountCents.value, deposit.amountCents.source.kind], [1200000, "record"]);
+  // A new price said as the offer's is read from its own words, by the same parser as before.
+  const price = read("Dupont a accepté à 11 500 €", { amount: { span: "11 500 €", of: "offer" } });
+  assert.deepEqual([price.amountCents.value, price.amountCents.source.quote], [1150000, "11 500 €"]);
+  assert.equal(read("Dupont a accepté à 11 500 €", { amount: { span: "11 500 €", of: "deposit" } }).amountCents.value, 1200000);
+});
+
+test("what is shown as read is the owner's own words, and the owner's own answer is marked as theirs", () => {
+  assert.equal(take("DUPONT A SIGNÉ LE DEVIS", accepted("DUPONT", "A SIGNÉ LE DEVIS")).proposal.fields.stage.source.quote, "A SIGNÉ LE DEVIS");
+  // The team could not hold the decision to the sentence and asked; the owner answers, and the proof read from the same sentence comes with it.
+  const reading = accepted("Dupont", "accepté le devis", "denied", { proofs: [{ span: "bon de commande du 3 décembre", status: "in_hand" }] });
+  const text = "Dupont a peut-être accepté le devis, bon de commande du 3 décembre";
+  assert.equal(take(text, reading).kind, "ask");
+  const trade = { read: (words, options) => readSentence(words, { ...options, records: RECORDS, customers: CUSTOMERS, now: NOW }) };
+  const answer = (stage) => takeSentence(text, { reading, decided: { customer: "Dupont", stage }, trade, domains: ["team", "sales"], now: NOW });
+  const chosen = answer("accepted").proposal.fields;
+  assert.deepEqual([chosen.stage.value, chosen.stage.source.kind, chosen.evidenceReference.value], ["accepted", "owner", "bon de commande du 3 décembre"]);
+  assert.equal(answer("lost").proposal.fields.stage.value, "lost");
+  assert.deepEqual([answer(null).kind, answer(null).reason], ["nothing", "kept"], "no decision yet: nothing changes");
+});
+
+test("with no model to read it, a sentence holding a decision is asked and never read by patterns", () => {
+  for (const e of CORPUS) {
+    const result = take(e.text, null);
+    assert.ok(safe({ ...e.expect, decision: null, each: undefined }, result) || e.expect.order, `${e.text} -> ${result.kind}`);
+    // The refusal of an order does not wait for a model.
+    if (e.expect.order) assert.equal(result.reason, `cannot_${e.expect.order}`, e.text);
+    assert.notEqual(stageOf(result), "accepted", e.text);
+    assert.notEqual(stageOf(result), "lost", e.text);
+  }
+  assert.equal(take("Dupont a accepté le devis", null).kind, "ask");
+  // A sentence that holds no decision word may still open a case; a question or an instruction is the owner's to name.
+  assert.equal(take("Atelier Nord demande un devis pour une pompe", null).proposal.kind, "case");
+  assert.equal(take("Combien de devis en attente ?", null).kind, "choose");
+});
+
+test("an order is refused when the verbs or the model name one, whichever way the words are taken", () => {
+  const order = (act, span) => checkReading("x " + span, { kind: "order", order: { act, span } });
+  // The verbs alone, the model alone, and both.
+  assert.equal(orderIn("Paie Dalkia", null).order, "pay");
+  assert.equal(orderIn("Il faudrait que Dalkia touche ses 500 €", checkReading("Il faudrait que Dalkia touche ses 500 €", { kind: "order", order: { act: "pay", span: "touche" } })).order, "pay");
+  assert.equal(orderIn("Paie Dalkia", checkReading("Paie Dalkia", { kind: "none" })).order, "pay", "a model that misses the order does not lift the refusal");
+  // A statement of fact is not an order, even when the model calls it one.
+  for (const [text, span] of [["Payé par Dupont hier", "Payé"], ["Mail de Dupont : il accepte", "Mail"], ["Paie de décembre à préparer", "Paie"], ["Send me the list of open quotes", "Send"]]) assert.equal(orderIn(text, checkReading(text, { kind: "order", order: { act: "pay", span } })), null, text);
+  assert.equal(order("pay", "regle").order.act, "pay");
+  // The owner cannot route an order around the refusal by saying how to take it.
+  for (const as of [null, "record", "task", "rule", "question"]) {
+    const refused = takeSentence("Pay the supplier 500 €", { as, domains: ["team", "sales"], trade: { read: () => { throw new Error("an order reached the records"); } } });
+    assert.deepEqual([refused.kind, refused.reason], ["nothing", "cannot_pay"], String(as));
+  }
+  assert.equal(readOrder("Répondre à toute réclamation sous 48 h")?.order, "send", "the verb alone reads as a sending");
+  assert.equal(takeSentence("Répondre à toute réclamation sous 48 h", { domains: ["team", "sales"], as: "rule" }).kind, "rule", "kept as an instruction, it prepares and sends nothing");
+});
+
+test("a question is mapped by the model and answered by code from the records", () => {
+  const cases = [...RECORDS, { ...RECORDS[0], id: "won", customer: "Atelier Nord", stage: "accepted", amountCents: 500000 }];
+  const q = (described) => questionFrom(checkReading("Dupont", { kind: "question", question: described }).question, { customers: [...CUSTOMERS, "Atelier Nord"], now: NOW });
+  const sum = answerQuestion(q({ subject: "cases", stage: "proposal", measure: "sum" }), { cases });
+  assert.deepEqual([sum.count, sum.sum], [RECORDS.length, RECORDS.length * 1200000], "the figure is the sum of the records listed, whatever the model wrote");
+  assert.equal(answerQuestion(q({ subject: "cases", customer: "Dupont", asks_decision: "accepted" }), { cases }).verdict, "no");
+  // A value outside the schema is dropped; a question with no subject is not understood and gets no figure.
+  assert.equal(q({ subject: "cases", stage: "signed", measure: "average" }).stage, null);
+  assert.equal(q({ subject: "invoices" }), null);
+  assert.equal(takeSentence("Combien de dossiers ?", { reading: { kind: "question", question: { subject: "invoices", count: 42 } }, domains: ["team"] }).understood ?? null, null);
+});
+
+test("an instruction is one only when it is a rule of the team with a delay in its range", () => {
+  const rule = (text, i, domains = ["team", "sales"]) => ruleFrom(checkReading(text, { kind: "instruction", instruction: i }).instruction, domains);
+  assert.deepEqual(rule("Relancer tout devis sous 7 jours", { rule: "followup_within", span: "7 jours", prepares: true }), { rule: "followup_within", domain: "sales", params: { days: 7, act: true } });
+  assert.equal(rule("Relancer tout devis sous 7 jours", { rule: "followup_within", span: "7 jours" }, ["team"]), null, "a team that keeps no cases has no such rule");
+  assert.equal(rule("Relancer tout devis sous 900 jours", { rule: "followup_within", span: "900 jours" }), null, "the delay is held to the rule's range");
+  assert.equal(rule("Relancer tout devis sous 7 jours", { rule: "followup_within", span: "3 jours" }), null, "the delay is read from the owner's words, not from the model's");
+  assert.equal(rule("Relancer tout devis sous 7 jours", { rule: "pay_within", span: "7 jours" }), null);
+});
+
+test("the request to the model carries the sentence and nothing of the team's records", () => {
+  const prompt = readingPrompt("Dupont a signé le devis");
+  assert.ok(prompt.endsWith("Sentence: Dupont a signé le devis"));
+  for (const name of CUSTOMERS.slice(1)) assert.ok(!prompt.includes(name), name);
+});

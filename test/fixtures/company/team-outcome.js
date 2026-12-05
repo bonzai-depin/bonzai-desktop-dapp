@@ -5,7 +5,10 @@ import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as goals from "../../../src/main/db/repos/goals.js";
-import { brief, understand, file } from "../../../src/main/db/repos/teamBrief.js";
+import { brief, understand as understandWith, file } from "../../../src/main/db/repos/teamBrief.js";
+import { standIn } from "./stand-in-reader.js";
+// Every sentence is read as in the app: a reading first (here the stand-in for the local model), then the repository, which holds it to the sentence.
+const understand = (id, o) => understandWith(id, { reading: standIn(o.text), ...o });
 import { brief as maintenanceBrief } from "../../../src/main/db/repos/gmaoBrief.js";
 import * as teamSales from "../../../src/main/db/repos/teamSales.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
@@ -78,7 +81,7 @@ const waitingTake = b.sections.watch.find((l) => l.code === "handed_not_taken");
 assert.deepEqual([waitingTake.count, waitingTake.refs[0].handover, waitingTake.refs[0].targetTeamId], [1, "handed", "maintenance"]);
 // The receiving team is told, under what it has to decide, with what was accepted, for whom, for how much and on what proof.
 let theirs = maintenanceBrief("maintenance", { now: now + 4 * DAY }).sections.decide.find((l) => l.code === "work_received");
-assert.deepEqual([theirs.count, theirs.refs[0].type, theirs.refs[0].customer, theirs.refs[0].amountCents, theirs.refs[0].proof, theirs.refs[0].team], [1, "handover", "Atelier Nord", 1850000, "bon de commande BC-2231", "ventes"]);
+assert.deepEqual([theirs.count, theirs.refs[0].type, theirs.refs[0].customer, theirs.refs[0].amountCents, theirs.refs[0].proof, theirs.refs[0].team], [1, "handover", "Atelier Nord", 1850000, "bon de commande BC-2231 reçu ce matin", "ventes"]);
 assert.throws(() => sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, confirmed: true }), /Choose the site/);
 const order = sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, siteId: site.id, confirmed: true });
 assert.ok(order.workOrderId && order.workOrderNumber);
@@ -117,8 +120,19 @@ assert.deepEqual([o.lost.count, o.waiting.count], [1, 0]);
 say("Hôtel du Parc demande un devis pour une chambre froide").done();
 say("Offre envoyée à Hôtel du Parc, 9 000 €").done();
 const before = sales.snapshot("ventes").records.length;
-let none = understand("ventes", { text: "Hôtel du Parc n'a pas encore accepté le devis", now });
-assert.deepEqual([none.kind, none.reason, none.params.customer], ["nothing", "no_decision", "Hôtel du Parc"]);
+// The team does not suppose: it asks whether the customer accepted, refused or has not decided, and each answer is the owner's.
+const denied = "Hôtel du Parc n'a pas encore accepté le devis";
+let none = understand("ventes", { text: denied, now });
+assert.deepEqual([none.kind, none.ask.customer], ["ask", "Hôtel du Parc"]);
+assert.deepEqual([understand("ventes", { text: denied, decided: { customer: "Hôtel du Parc", stage: null }, now }).reason], ["kept"], "not yet decided: nothing changes");
+const chosen = understand("ventes", { text: denied, decided: { customer: "Hôtel du Parc", stage: "accepted" }, now }).proposal;
+assert.deepEqual([chosen.fields.stage.value, chosen.fields.stage.source.kind, chosen.questions.map((q) => q.code)], ["accepted", "owner", ["proof"]], "the owner's answer is marked as theirs, and the proof is still asked");
+// A model that reads the denial as an acceptance changes nothing: the guard in that clause turns the proposal into the same question.
+assert.equal(understandWith("ventes", { text: denied, now, reading: { kind: "case_change", customer: "Hôtel du Parc", decisions: [{ customer: "Hôtel du Parc", decision: "accepted", stated: "made", span: "accepté le devis" }] } }).kind, "ask");
+// With no model to read it, a sentence holding a decision word is asked too, and one holding none may open a case.
+assert.equal(understandWith("ventes", { text: "Hôtel du Parc a accepté le devis", now }).kind, "ask");
+assert.equal(understandWith("ventes", { text: "Laverie Colbert demande un devis pour un sèche-linge", now }).proposal.kind, "case");
+assert.equal(understandWith("ventes", { text: "Combien de devis en attente ?", now }).kind, "choose", "anything else is the owner's to say how to take");
 none = understand("ventes", { text: "Durand a accepté le devis, bon de commande BC-9", now });
 assert.deepEqual([none.kind, none.reason, none.params.customer], ["nothing", "no_case", "Durand"]);
 // When the owner says it is a new case after all, it is read as one.
@@ -133,6 +147,11 @@ for (const [text, reason] of [["Pay the supplier 500 €", "cannot_pay"], ["Send
   assert.deepEqual([refused.kind, refused.reason], ["nothing", reason], text);
 }
 assert.equal(understand("support-orders", { text: "Publie le communiqué sur LinkedIn", now }).reason, "cannot_publish", "the refusal holds for every team");
+// The refusal holds whichever way the owner asks the words to be taken, and when only the model reads an order.
+for (const as of ["record", "task", "rule", "question"]) assert.equal(understand("ventes", { text: "Pay the supplier 500 €", as, now }).reason, "cannot_pay", as);
+assert.equal(understandWith("ventes", { text: "Il faudrait que Dalkia touche ses 500 € aujourd'hui", now, reading: { kind: "order", order: { act: "pay", span: "touche", to: "Dalkia" } } }).reason, "cannot_pay");
+// An instruction to keep is not an order: it prepares, and nothing leaves without the owner.
+assert.equal(understandWith("ventes", { text: "Envoyer la relance de chaque devis sous 7 jours", now, reading: { kind: "instruction", instruction: { rule: "followup_within", span: "7 jours", prepares: false } } }).kind, "rule");
 assert.equal(sales.snapshot("ventes").records.length, before);
 // A sentence naming a customer with nothing to move opens a new case as before.
 assert.equal(understand("ventes", { text: "Devis envoyé à Garage Martin pour une borne, 3 200 €", now }).proposal.kind, "case");

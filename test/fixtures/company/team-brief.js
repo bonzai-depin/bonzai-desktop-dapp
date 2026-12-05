@@ -5,7 +5,10 @@ import * as issues from "../../../src/main/db/repos/issues.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
-import { brief, markSeen, understand, file } from "../../../src/main/db/repos/teamBrief.js";
+import { brief, markSeen, understand as understandWith, file } from "../../../src/main/db/repos/teamBrief.js";
+import { standIn } from "./stand-in-reader.js";
+// Every sentence is read as in the app: a reading first (here the stand-in for the local model), then the repository, which holds it to the sentence.
+const understand = (id, o) => understandWith(id, { reading: standIn(o.text), ...o });
 import * as teamSales from "../../../src/main/db/repos/teamSales.js";
 import { salesNotice } from "../../../src/shared/salesDesk.js";
 import { checkGrounding } from "../../../src/shared/grounding.js";

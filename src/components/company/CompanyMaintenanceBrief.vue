@@ -10,7 +10,9 @@ import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
 import { summaryPrompt } from "../../shared/maintenanceSummary.js";
-import { countParts } from "../../services/company/teamCopy.js";
+import { countParts, nothingText } from "../../services/company/teamCopy.js";
+import { orderIn } from "../../shared/teamOrders.js";
+import { readingPrompt, checkReading } from "../../shared/sentenceReading.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -338,15 +340,31 @@ const readback = computed(() => (answer.value?.understood?.kind === "query" ? qu
 // the team's own task loop, and this view only follows it.
 const command = ref(null);
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
-function prepareCommand() {
+// An order to pay, send, publish or delete is never handed to an agent: the verbs are read at once,
+// and a loaded local model reads the sentence too. Either signal refuses, as on every team's brief.
+let commandSerial = 0;
+const refusal = (text, reading = null) => { const order = orderIn(text, reading); return order ? nothingText(ui, { reason: `cannot_${order.order}`, params: {} }) : null; };
+async function prepareCommand() {
   if (!question.value.trim() || busy.value) return;
   error.value = "";
   answer.value = null;
-  const routed = routeCommand(question.value, props.roles);
-  command.value = { text: question.value.replace(/\s+/g, " ").trim(), role: routed.role || "", matched: routed.matched };
+  const text = question.value.replace(/\s+/g, " ").trim(), routed = routeCommand(question.value, props.roles), mine = ++commandSerial;
+  command.value = { text, role: routed.role || "", matched: routed.matched, refused: refusal(text), reading: null, read: false };
+  if (command.value.refused) return;
+  try {
+    if ((await window.electronAPI?.openRouter?.status?.())?.active) return;
+    const { _completeJSON } = await import("../../services/company/dispatcher.js");
+    const { json } = await _completeJSON(readingPrompt(text), { temperature: 0, maxTokens: 500, enableThinking: false, json: true });
+    if (mine !== commandSerial || !command.value) return;
+    command.value.reading = checkReading(text, json);
+    command.value.refused = refusal(text, command.value.reading);
+  } catch { /* no model: the verbs alone were read */ }
+  finally { if (mine === commandSerial && command.value) command.value.read = true; }
 }
 async function handOver() {
   if (busy.value || !command.value) return;
+  command.value.refused = refusal(command.value.text, command.value.reading);
+  if (command.value.refused) return;
   busy.value = true;
   error.value = "";
   try {
@@ -435,11 +453,9 @@ async function decide(l, decision) {
     <div v-if="written?.text" class="brief-written" :aria-busy="composing">
       <p>{{ written.text }}</p>
       <p class="brief-sub">
-        <template v-if="written.by === 'model'">{{ ui("Rédigé par le modèle à partir des lignes ci-dessous ; chaque chiffre a été vérifié contre sa ligne.") }} <button class="brief-link" @click="keepPlain">{{ ui("Texte de base") }}</button></template>
-        <template v-else-if="composing">{{ ui("Rédaction en cours…") }}</template>
-        <template v-else-if="written.late">{{ ui("Le résumé rédigé n’est pas encore prêt : le texte de base est affiché, et sera remplacé si la rédaction aboutit.") }}</template>
-        <template v-else-if="written.refused">{{ ui("Le texte rédigé par le modèle citait autre chose que ces lignes : il a été écarté.") }}</template>
-        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Rédiger avec le modèle") }}</button>
+        <template v-if="written.by === 'model'">{{ ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
+        <template v-else-if="composing">{{ ui("Choix de l’ordre en cours…") }}</template>
+        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Laisser le modèle choisir l’ordre") }}</button>
       </p>
     </div>
     <form class="brief-ask" @submit.prevent="ask()">
@@ -448,7 +464,14 @@ async function decide(l, decision) {
       <button class="bz-btn" :disabled="busy || !question.trim()">{{ ui("Demander") }}</button>
       <button v-if="roles.length" type="button" class="bz-btn bz-btn--primary" :disabled="busy || !question.trim()" @click="prepareCommand">{{ ui("Confier à l’équipe") }}</button>
     </form>
-    <article v-if="command" class="brief-line open brief-command">
+    <article v-if="command?.refused" class="brief-line open brief-nothing" data-tour="brief-nothing">
+      <div class="brief-line__body">
+        <p class="brief-command__text">{{ command.refused.head }}</p>
+        <p class="brief-sub">{{ command.refused.next }}</p>
+        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="command = null">{{ ui("Fermer") }}</button></div>
+      </div>
+    </article>
+    <article v-else-if="command" class="brief-line open brief-command">
       <div class="brief-line__body">
         <p class="brief-sub">{{ ui("L’équipe recevra cette tâche, mot pour mot :") }}</p>
         <p class="brief-command__text">{{ command.text }}</p>

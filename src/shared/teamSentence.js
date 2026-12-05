@@ -1,0 +1,64 @@
+import { parseRule, looksStanding, ruleFrom } from "./teamRules.js";
+import { orderIn } from "./teamOrders.js";
+import { checkReading } from "./sentenceReading.js";
+import { looksLikeQuestion, readQuestion, answerQuestion, questionFrom } from "./teamQuestions.js";
+
+/**
+ * What a team does with one sentence its owner typed. The local model reads the sentence; this
+ * function holds the reading to the sentence and alone decides what is shown back. It writes
+ * nothing: every result is something the owner confirms, answers or closes.
+ *
+ * `reading` is the model's raw answer, or null when no model read the sentence. `as` is the owner's
+ * word on how to take it ("question", "record", "rule", "task"), `decided` their answer to "accepted,
+ * refused or not yet". `domains` are the team's rule domains; `trade` is its typed records' reader
+ * (`{ read(words, options) }`, returning what `salesDesk.readSentence` returns) or null; `data()`
+ * gives the records a question is answered from.
+ *
+ * Returns one of: `rule`, `answer`, `proposal`, `ask` (the owner says what the customer decided),
+ * `choose` (the owner says how to take the words), `task` (work to hand over, on confirmation) or
+ * `nothing` with its reason. A sentence about several customers carries the others in `rest`.
+ */
+export function takeSentence(text, { reading: raw = null, as = null, decided = null, now = Date.now(), domains = ["team"], trade = null, data = () => ({ tasks: [], cases: [], customers: [] }) } = {}) {
+  const words = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
+  if (!words) throw new Error("Write a question, an instruction or what happened.");
+  const nothing = (reason, params = {}) => ({ kind: "nothing", text: words, reason, params });
+  // The model's reading arrives like any other input: it is held to the sentence here before anything uses it.
+  const reading = checkReading(words, raw);
+  const rule = parseRule(words, domains), described = reading?.kind === "instruction" ? ruleFrom(reading.instruction, domains) : null;
+  const standingRule = rule && looksStanding(words) && !looksLikeQuestion(words) ? rule : null;
+  // An order to pay, send, publish or delete is refused here, whichever way the owner asks the words to be taken:
+  // before any reading could file it, keep it or hand it to an agent. An instruction to keep prepares; it does not act.
+  const order = orderIn(words, reading, { keeps: !!(standingRule || described) });
+  if (order) return nothing(`cannot_${order.order}`, { quote: order.quote });
+  if (as === "task") return { kind: "task", text: words };
+  // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
+  if (as === "rule") return rule || described ? { kind: "rule", text: words, rule: rule || described } : nothing("no_rule");
+  // The model maps a question to the fixed schema; every figure of the answer is computed from the records.
+  const answer = () => {
+    const d = data(), context = { customers: d.customers, now, hasCases: !!trade };
+    const q = (reading?.kind === "question" && questionFrom(reading.question, context)) || readQuestion(words, context);
+    return q ? { kind: "answer", text: words, ...answerQuestion(q, d) } : { kind: "answer", text: words, understood: null };
+  };
+  if (as === "question") return answer();
+  // What the team's own trade reads: one entry per customer the sentence speaks of, the first shown, the rest after it.
+  const tradeReads = (options) => {
+    const results = trade ? trade.read(words, options) : null;
+    if (!results?.length) return null;
+    const [first, ...rest] = results.map((r) =>
+      r.kind === "none" ? nothing(r.reason, { customer: r.customer || "", stage: r.stage || "" })
+        : r.kind === "ask" ? { kind: "ask", text: words, ask: { domain: r.domain, customer: r.customer, quote: r.quote || "", stated: r.stated || null } }
+          : r.kind === "unread" ? { kind: "choose", text: words }
+            : { kind: "proposal", text: words, proposal: r });
+    return rest.length ? { ...first, rest } : first;
+  };
+  if (decided) return tradeReads({ reading, decided }) || nothing("kept");
+  if (as === "record") return tradeReads({ reading, fresh: true }) || { kind: "choose", text: words };
+  // No model has read the sentence: the patterns may open a new case from a sentence that holds no
+  // decision word, and a decision is asked of the owner. Anything else is theirs to say how to take.
+  if (!reading) return (looksLikeQuestion(words) || standingRule ? null : tradeReads({})) || { kind: "choose", text: words };
+  // An instruction is kept only when it is one of this team's rules, with a delay in the rule's range; any other is work to hand over, shown as such.
+  if (reading.kind === "instruction" && (described || standingRule)) return { kind: "rule", text: words, rule: described || standingRule };
+  if (reading.kind === "question") return answer();
+  if (["new_case", "case_change"].includes(reading.kind) || reading.decisions.length) { const read = tradeReads({ reading }); if (read) return read; }
+  return { kind: "task", text: words };
+}

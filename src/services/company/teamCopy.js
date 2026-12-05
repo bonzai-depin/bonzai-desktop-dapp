@@ -89,6 +89,7 @@ export function sourceLabel(ui, source = {}) {
       rule: ui("Valeur par défaut"),
       record: ui("Déjà dans le dossier"),
       only: ui("Le seul dossier de ce client qui peut passer à cet état"),
+      owner: ui("Choisi par vous"),
       missing: ui("Non trouvé dans votre phrase"),
     }[source.kind] || ""
   );
@@ -225,6 +226,7 @@ export function nothingText(ui, heard) {
       no_case: p.customer
         ? { head: lost ? ui("L’équipe lit un refus, mais ne suit aucune offre en cours au nom de « {customer} ».", p) : ui("L’équipe lit un accord, mais ne suit aucune offre en cours au nom de « {customer} ».", p), next: ui("Vérifiez le nom, ou ouvrez d’abord le dossier de ce client.") }
         : { head: lost ? ui("L’équipe lit un refus, mais ne reconnaît aucun client dont une offre est en cours.") : ui("L’équipe lit un accord, mais ne reconnaît aucun client dont une offre est en cours."), next: ui("Nommez le client comme dans son dossier.") },
+      kept: { head: p.customer ? ui("Rien n’est changé dans le dossier de {customer}.", p) : ui("Cette phrase n’a rien changé."), next: "" },
       no_rule: { head: ui("L’équipe ne lit pas de consigne dans cette phrase : rien n’est retenu."), next: ui("Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours ».") },
       cannot_pay: { head: ui("L’équipe ne paie rien : aucun paiement ne part de l’application."), next: ui("Le paiement est le vôtre, depuis votre banque. L’équipe peut préparer ce qui le justifie si vous lui confiez ce travail.") },
       cannot_send: { head: ui("L’équipe n’envoie rien hors de l’application."), next: ui("L’envoi est le vôtre, depuis votre messagerie. L’équipe peut préparer le texte si vous lui confiez ce travail.") },

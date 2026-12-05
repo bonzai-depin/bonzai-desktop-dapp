@@ -3,9 +3,7 @@ import * as intake from "./companyIntake.js";
 import * as standing from "./teamStanding.js";
 import * as trades from "./teamTrades.js";
 import { TEAM_ACTIONS } from "../../../shared/teamRules.js";
-import { parseRule, looksStanding } from "../../../shared/teamRules.js";
-import { readOrder } from "../../../shared/teamOrders.js";
-import { looksLikeQuestion, readQuestion, answerQuestion } from "../../../shared/teamQuestions.js";
+import { takeSentence } from "../../../shared/teamSentence.js";
 
 const DAY = 86400000;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
@@ -126,29 +124,13 @@ export function markSeen(companyId, now = Date.now()) {
  * read back, a question answered from the records, a proposed record of the team's trade with the
  * source of each value, or (when nothing else reads) a task to hand to the team. Nothing is written.
  */
-export function understand(companyId, { text, as = null, now = Date.now() } = {}) {
-  const words = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
-  if (!words) throw new Error("Write a question, an instruction or what happened.");
+export function understand(companyId, { text, as = null, now = Date.now(), reading = null, decided = null } = {}) {
   const domains = standing.domains(companyId), trade = domains.find((d) => standing.handlers[d]);
-  // An order to pay, send, publish or delete is refused here, before any reading could file it or hand it to an agent.
-  const order = as ? null : readOrder(words);
-  if (order) return { kind: "nothing", text: words, reason: `cannot_${order.order}`, params: { quote: order.quote } };
-  const rule = parseRule(words, domains);
-  // A rule is kept only from a sentence that speaks in general; a question is never one, and neither is one case's own delay.
-  if ((!as && rule && looksStanding(words) && !looksLikeQuestion(words)) || (as === "rule" && rule)) return { kind: "rule", text: words, rule };
-  // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
-  if (as === "rule") return { kind: "nothing", text: words, reason: "no_rule", params: {} };
-  const data = () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) });
-  if (as === "question" || (!as && looksLikeQuestion(words))) {
-    const d = data(), q = readQuestion(words, { customers: d.customers, now, hasCases: !!trade });
-    return q ? { kind: "answer", text: words, ...answerQuestion(q, d) } : { kind: "answer", text: words, understood: null };
-  }
-  if (trade && (as === "record" || (!as && standing.handlers[trade].reads(companyId, words, standing.corrections(companyId, trade))))) {
-    const proposal = standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now, { fresh: as === "record" });
-    if (proposal.kind === "none") return { kind: "nothing", text: words, reason: proposal.reason, params: { customer: proposal.customer || "", stage: proposal.stage || "" } };
-    return { kind: "proposal", text: words, proposal };
-  }
-  return { kind: "task", text: words };
+  return takeSentence(text, {
+    reading, as, decided, now, domains,
+    trade: trade ? { read: (words, options) => standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now, options) } : null,
+    data: () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) }),
+  });
 }
 
 /**

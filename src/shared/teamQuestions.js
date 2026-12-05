@@ -41,7 +41,24 @@ const PERIODS = [
   ["year", /(cette annee|this year|12 derniers mois|last 12 months)/, (now) => now - 365 * DAY],
 ];
 /** Whether a sentence asks something: a question mark, or a word that opens a question or a list. */
-export const looksLikeQuestion = (text) => /\?\s*$/.test(String(text)) || /^\s*(combien|quels?|quelles?|qui|ou en|liste|montre|affiche|how many|how much|which|what|who|list|show)\b/.test(fold(text));
+export const looksLikeQuestion = (text) => /\?\s*$/.test(String(text)) || /^\s*(combien|quels?|quelles?|qui|ou en|liste|montre|affiche|envoie-moi|envoyez-moi|donne-moi|donnez-moi|how many|how much|which|what|who|list|show|send me|give me)(?![\p{L}\p{N}])/u.test(fold(text));
+/**
+ * The question as the model described it (`sentenceReading.checkReading`), held to the same fixed
+ * schema `readQuestion` fills: an unknown value was already dropped, a customer is one the team
+ * knows or the words as written (which then match no record), and the period is computed here.
+ * The model gives no figure: `answerQuestion` computes every one from the records.
+ */
+export function questionFrom(described, { customers = [], now = Date.now(), hasCases = true } = {}) {
+  if (!described?.subject || (described.subject === "cases" && !hasCases)) return null;
+  const period = PERIODS.find(([name]) => name === described.period);
+  const q = { subject: described.subject, period: period?.[0] || null, since: period ? period[2](now) : null, customer: null };
+  if (q.subject === "tasks") return { ...q, state: described.taskState || null, measure: "count" };
+  if (described.customer) q.customer = customers.find((name) => fold(name).trim() === fold(described.customer).trim()) || described.customer;
+  Object.assign(q, { type: described.caseType || null, stage: described.stage || null, open: described.open === true, measure: described.measure === "sum" ? "sum" : "count" });
+  const ask = { accepted: "accepted", refused: "lost" }[described.asksDecision];
+  if (ask && q.customer) Object.assign(q, { ask, stage: null, type: null, open: false, measure: "count", since: null, period: null });
+  return q;
+}
 /**
  * Reads a question into `{ subject, type, stage, state, open, since, period, customer, measure }`,
  * or null when no subject is named. `customers` are the names the team knows.

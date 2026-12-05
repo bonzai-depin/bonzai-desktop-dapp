@@ -105,7 +105,7 @@
         <CompanyGoalRoom :charter="charter" :state="state" @open-view="openChannelByKey" @open-maintenance="openChannelByKey" @open-result="openWorkResult" />
       </div>
 
-      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
+      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
       <CompanyLiveFeed v-else-if="active === 'activity'" :charter="charter" :state="state" :export-message="auditExportMessage" @export-audit="exportAuditTrail" @open-view="openChannelByKey" @open-result="openWorkResult" />
       <CompanyGettingStarted v-else-if="active === 'getting-started'" :key="charter.id" :charter="charter" :views="primaryViews" :state="state" @open-view="openChannelByKey" />
       <CompanySales v-else-if="active === 'sales'" :key="charter.id" :company-id="charter.id" />

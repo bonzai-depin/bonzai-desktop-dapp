@@ -32,7 +32,9 @@ const fromInput = (row, text) => {
   return v;
 };
 const filled = (row) => !!String(values.value[row.key] ?? "").trim();
-watch(() => props.proposal, (p) => { values.value = Object.fromEntries(proposalSchema(ui, p).map((row) => [row.key, toInput(row, p.fields[row.key]?.value)])); editing.value = ""; answering.value = ""; }, { immediate: true });
+// A row that only shows once another value is chosen (the proof, once the state is a decision) still starts from what was read.
+const LATER = [{ key: "amountCents", type: "money" }, { key: "evidenceReference", type: "text" }];
+watch(() => props.proposal, (p) => { values.value = Object.fromEntries([...LATER.filter((row) => p.fields[row.key]), ...proposalSchema(ui, p)].map((row) => [row.key, toInput(row, p.fields[row.key]?.value)])); editing.value = ""; answering.value = ""; }, { immediate: true });
 const changed = (row) => values.value[row.key] !== toInput(row, props.proposal.fields[row.key]?.value);
 const shown = (row) => {
   const v = values.value[row.key];

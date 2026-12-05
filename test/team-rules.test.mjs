@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { earnable, goesAlone, offered, unchangedStreak, UNCHANGED } from "../src/shared/earnedRule.js";
 import { ACTION_STREAK, TEAM_ACTIONS, looksStanding, normalizeRule, parseRule, wordNumber } from "../src/shared/teamRules.js";
-import { breaksRule, looksLikeCase, plannedFollowup, readCase, readUpdate, updateInput, salesNotice, salesNotices } from "../src/shared/salesDesk.js";
+import { breaksRule, looksLikeCase, plannedFollowup, readCase, updateInput, salesNotice, salesNotices } from "../src/shared/salesDesk.js";
 import { readOrder } from "../src/shared/teamOrders.js";
 import { answerQuestion, looksLikeQuestion, readQuestion } from "../src/shared/teamQuestions.js";
 
@@ -141,63 +141,9 @@ test("a question is answered by counting records, which are listed as the eviden
 
 // ── The customer's decision ──────────────────────────────────────────────────
 const offer = (customer, extra = {}) => ({ id: customer, type: "opportunity", stage: "proposal", customer, title: "Trois climatiseurs", amountCents: 1200000, evidenceReference: "DEV-2026-041", revision: 3, ...extra });
-const followed = [offer("Dupont"), offer("Atelier Nord")];
-const decision = (text, records = followed) => readUpdate(text, { records, now: NOW });
-
-test("an offer is never recorded as accepted on a sentence that denies, supposes or awaits the acceptance", () => {
-  // A wrong "accepted" is the worst error a sales team can make: accepted work is what it exists for,
-  // and it is handed to the team that carries it out.
-  for (const text of [
-    "Dupont has not accepted the quote yet", "Dupont n'a pas accepté le devis", "Dupont n’a pas encore signé", "Dupont never signed our quote", "Dupont hasn't signed",
-    "Si Dupont a accepté le devis, prévenir l'équipe", "If Dupont accepted the quote, tell the team", "Dupont va signer demain", "Dupont devrait accepter cette semaine", "Dupont will sign on Friday", "On attend que Dupont signe",
-    "Dupont a accepté de recevoir notre devis révisé", "Dupont accepted to review our quote", "Dupont a accepté un rendez-vous jeudi", "Dupont a-t-il signé ?", "Did Dupont accept the quote?",
-  ]) {
-    const read = decision(text);
-    assert.deepEqual([read?.kind, read?.reason, read?.customer], ["none", "no_decision", "Dupont"], text);
-  }
-  // Said as made, it is read, in French and in English, with or without the offer named.
-  for (const text of ["Dupont a accepté le devis", "Dupont a signé", "Dupont accepte notre offre", "Dupont accepted the quote", "Dupont has signed", "Bon de commande reçu de Dupont", "Dupont n'était pas sûr, mais a finalement signé"]) assert.equal(decision(text)?.fields?.stage.value, "accepted", text);
-});
-
-test("a refusal is read as a refusal, and a sentence saying both asks which", () => {
-  for (const text of ["Dupont a refusé le devis, bon de commande annulé", "Dupont a refusé le devis, trop cher, mail du 4 décembre", "Dupont ne donne pas suite", "Dupont is not interested", "Dupont turned us down", "Dupont went with a competitor"]) assert.equal(decision(text)?.fields?.stage.value, "lost", text);
-  assert.equal(decision("Dupont n'a pas refusé")?.kind, "none");
-  assert.equal(decision("Dupont a refusé de payer l'acompte")?.kind, "none", "refusing something else is not refusing the offer");
-  const both = decision("Dupont a refusé la première offre mais a accepté la seconde par mail du 2 décembre");
-  assert.deepEqual([both.fields.stage.value, both.questions.map((q) => q.code)], ["", ["decision"]], "the team does not choose between an acceptance and a refusal");
-  // A decision about a customer the team follows no offer for is said, not filed as a new case.
-  assert.deepEqual([decision("Durand a accepté le devis").kind, decision("Durand a accepté le devis").reason, decision("Durand a accepté le devis").customer], ["none", "no_case", "Durand"]);
-  assert.equal(decision("Garage Durand SARL a refusé notre offre par mail du 3/12").customer, "Garage Durand SARL");
-  assert.equal(decision("Dupont demande un devis pour une climatisation"), null, "a new request is still a new case");
-});
-
-test("what is shown as read is the owner's own words, whole", () => {
-  // The owner checks a reading against what he wrote: a quote cut across a name, or without its accents, cannot be checked.
-  assert.equal(decision("Dupont accepted the quote").fields.stage.source.quote, "accepted");
-  assert.equal(decision("Dupont a accepté le devis").fields.stage.source.quote, "a accepté");
-  assert.equal(decision("DUPONT A SIGNÉ LE DEVIS").fields.stage.source.quote, "A SIGNÉ");
-  const sent = readUpdate("Devis envoyé à Dupont, 12 000 €", { records: [offer("Dupont", { stage: "enquiry" })], now: NOW });
-  assert.deepEqual([sent.fields.stage.value, sent.fields.stage.source.quote], ["proposal", "Devis envoyé"]);
-  const fresh = readCase("Réclamation de Dupont : devis envoyé à tort, 300 €", { now: NOW });
-  assert.equal(fresh.fields.type.source.quote, "Réclamation");
-  assert.equal(readCase("Devis envoyé à Atelier Nord pour une pompe à chaleur, 18 500 €", { now: NOW }).fields.stage.source.quote, "Devis envoyé");
-  // The end of the name is not the start of the verb.
-  assert.equal(decision("Dupont accepte le devis").fields.stage.source.quote, "accepte");
-});
-
-test("the proof of the customer's decision comes from this sentence, or is asked", () => {
-  // Proof is what lets the owner hold a customer to an accepted quote; a word that merely resembles it is no proof.
-  for (const text of ["Dupont a accepté le devis, commande de 3 climatiseurs", "Dupont accepted, the email campaign starts Monday", "Dupont a signé après l'appel d'offres", "Dupont a accepté, bon de commande à venir", "Dupont a accepté, pas de bon de commande", "Dupont a refusé le devis, bon de commande annulé", "Dupont a accepté"]) {
-    const read = decision(text);
-    assert.deepEqual([read.fields.evidenceReference.value, read.questions.map((q) => q.code)], ["", ["proof"]], text);
-  }
-  const all = decision("Dupont accepted the quote, purchase order PO-1182, email on 3 December");
-  assert.equal(all.fields.evidenceReference.value, "purchase order PO-1182 ; email on 3 December", "every proof the sentence gives is kept");
-  assert.deepEqual(all.questions, []);
-  assert.equal(decision("Dupont a accepté le devis, bon de commande BC-2231 du 3 décembre").fields.evidenceReference.value, "bon de commande BC-2231 du 3 décembre");
-  assert.equal(decision("Dupont a signé hier, devis signé du 4 décembre").fields.evidenceReference.value, "devis signé du 4 décembre");
-  assert.equal(decision("Dupont accepte le devis par téléphone").fields.evidenceReference.value, "par téléphone");
-  assert.equal(decision("Dupont ne donne pas suite, mail du 4/12").fields.evidenceReference.value, "mail du 4/12");
+// What a sentence says of a customer's decision is read by the model and held to the sentence by code:
+// test/sentence-reading.test.mjs runs the verifier over the corpus. Here, what a confirmed proposal writes.
+test("the proof of the customer's decision is the one confirmed now, never a reference the case carried", () => {
   // The quote number the case already carried is not the customer's decision.
   const record = offer("Dupont");
   assert.equal(updateInput(record, { stage: "accepted", amountCents: 1200000, evidenceReference: "" }).evidenceReference, "", "an earlier reference never stands as proof");

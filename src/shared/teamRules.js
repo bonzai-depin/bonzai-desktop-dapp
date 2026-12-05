@@ -85,6 +85,22 @@ export function parseRule(text, domains = ["team"]) {
     return null;
   }
 }
+/**
+ * The instruction as the model described it (`sentenceReading.checkReading`), held to the rules
+ * this team has: the kind must be one of them, the delay is parsed here from the words the model
+ * pointed at, and `normalizeRule` holds it to the rule's range. Null when any of it fails.
+ */
+export function ruleFrom(described, domains = ["team"]) {
+  const spec = TEAM_RULES[described?.rule];
+  if (!spec || !domains.includes(spec.domain) || !described.span) return null;
+  const days = amount(fold(described.span));
+  if (!days) return null;
+  try {
+    return normalizeRule({ rule: described.rule, params: { days, act: described.prepares === true } });
+  } catch {
+    return null;
+  }
+}
 // The verb that tells the team to prepare the action, as a verb: "proposition" and "proposal" are nouns of the trade.
 const ACTS = /\b(?:prepar(?:e|er|es|ez|ons)|propos(?:e|er|es|ez|ons)|draft|redig(?:e|er|es|ez)|write|ecri(?:s|t|re|vez))\b/;
 /**

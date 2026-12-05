@@ -2,7 +2,7 @@ import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
 import { groundingFacts } from "../../../shared/grounding.js";
-import { lastContact, salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
+import { lastContact, salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readSentence, caseInput, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
 
 /**
  * The sales team behind the shared brief: what its cases show, what its standing instructions
@@ -79,17 +79,15 @@ export function perform(companyId, action, by) {
 export function undo(companyId, action) {
   sales.planFollowup(companyId, { id: action.recordId, nextAt: action.result?.previous ?? null, expected: action.result?.nextAt });
 }
-/** A sentence read into a proposed case, with where each value came from. */
-export function read(companyId, text, corrections, now, { fresh = false } = {}) {
+/**
+ * A sentence read for this team: `reading` is the model's checked reading or null, `decided` the
+ * owner's own answer to "accepted, refused or not yet", `fresh` their word that it is a new case.
+ * Returns what `salesDesk.readSentence` returns: proposals, questions for the owner, or nothing.
+ */
+export function read(companyId, text, corrections, now, { fresh = false, reading = null, decided = null } = {}) {
   const snap = sales.snapshot(companyId);
-  // A sentence about a case already followed moves that case; anything else opens a new one.
-  // A decision the sentence denies, supposes or attaches to no followed case changes nothing and is said so.
-  // When the owner says it is a new case, it is read as one.
-  const update = fresh ? null : readUpdate(text, { records: snap.records, now });
-  if (update) return update;
-  return readCase(text, { clients: snap.clients, customers: [...new Set(snap.records.map((r) => r.customer))], corrections, now });
+  return readSentence(text, { reading, decided, fresh, records: snap.records, clients: snap.clients, customers: [...new Set(snap.records.map((r) => r.customer))], corrections, now });
 }
-export const reads = (companyId, text, corrections = []) => { const snap = sales.snapshot(companyId); return !!readUpdate(text, { records: snap.records }) || looksLikeCase(text, { clients: snap.clients, customers: snap.records.map((r) => r.customer), corrections }); };
 /** Files a confirmed proposal as a case, keeping the owner's sentence as its origin. */
 export function file(companyId, fields, text) {
   if (fields.recordId) {

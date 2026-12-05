@@ -7,6 +7,9 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import * as team from "../../services/company/teamBrief.js";
 import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
+import { useTeamModels } from "../../services/company/teamModels.js";
+import { readingPrompt } from "../../shared/sentenceReading.js";
+import DownloadRequirement from "../DownloadRequirement.vue";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
 import { TEAM_RULES } from "../../shared/teamRules.js";
@@ -30,6 +33,8 @@ const props = defineProps({
   roles: { type: Array, default: () => [] },
   teamPaused: { type: Boolean, default: false },
   createTask: { type: Function, default: null },
+  // The model keys of the team's roles: one that is not on this device is listed as a download requirement.
+  models: { type: Array, default: () => [] },
 });
 const emit = defineEmits(["open-view", "open-result", "changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
@@ -53,7 +58,7 @@ async function load() {
     if (mine === serial) loading.value = false;
   }
 }
-watch(() => props.companyId, () => { brief.value = null; opened.value = ""; heard.value = null; load(); });
+watch(() => props.companyId, () => { brief.value = null; opened.value = ""; heard.value = null; queue.value = []; load(); });
 // Several records can change in one gesture, each on its own channel: the brief is read again once, after they settle.
 let settle = 0;
 const later = () => { clearTimeout(settle); settle = setTimeout(load, 250); };
@@ -96,26 +101,64 @@ async function run(fn, done) {
 }
 
 // ── One field: what the owner says is read, shown back, and only then acted on ──
-const said = ref(""), heard = ref(null), role = ref("");
+const said = ref(""), heard = ref(null), role = ref(""), queue = ref([]);
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(cents / 100);
-async function read(as = null) {
-  const text = (heard.value && as ? heard.value.text : said.value).trim();
-  if (!text || busy.value) return;
-  busy.value = true;
-  error.value = "";
+// The local model reads the sentence; the main process holds the reading to the sentence and alone
+// writes what is proposed. With a remote model configured nothing is sent unless the owner asks.
+// With no model to read, the box says so in one line and the owner says how to take the words.
+const readingNow = ref(false), noModel = ref(false), remoteReader = ref(false);
+const models = useTeamModels(() => props.models);
+let readSerial = 0, lastRead = { text: "", json: null };
+const lastReadByModel = ref(false);
+async function modelReading(text, asked) {
   try {
-    heard.value = as === "task" ? { kind: "task", text } : await team.understand(props.companyId, { text, as });
+    remoteReader.value = !!(await window.electronAPI?.openRouter?.status?.())?.active;
+    if (remoteReader.value && !asked) return null;
+    const { _completeJSON } = await import("../../services/company/dispatcher.js");
+    const { json } = await _completeJSON(readingPrompt(text), { temperature: 0, maxTokens: 500, enableThinking: false, json: true });
+    noModel.value = false;
+    return json && typeof json === "object" ? json : null;
+  } catch {
+    noModel.value = !remoteReader.value;
+    if (noModel.value) models.check().catch(() => {});
+    return null;
+  }
+}
+async function read(as = null, { asked = false, decided = null, again = false } = {}) {
+  const text = (heard.value && (as || decided || asked || again) ? heard.value.text : said.value).trim();
+  if (!text || busy.value) return;
+  const mine = ++readSerial;
+  error.value = "";
+  readingNow.value = true;
+  try {
+    // One reading per sentence: taking the same words another way does not ask the model again.
+    if (lastRead.text !== text || asked || again) { const json = await modelReading(text, asked); if (mine !== readSerial) return; lastRead = { text, json }; lastReadByModel.value = !!json; }
+    const result = await team.understand(props.companyId, { text, as, reading: lastRead.json, decided });
+    if (mine !== readSerial) return;
+    // A sentence about two customers is taken one customer at a time.
+    if (!decided) queue.value = (result.rest || []).map((r) => ({ ...r, text }));
+    heard.value = result;
     // What the team understood is brought into view, clear of the dock, wherever the page was scrolled.
     nextTick(() => document.querySelector(".brief-proposal, .brief-nothing, .brief-rule, .brief-answer, .brief-command")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     if (heard.value.kind === "task") role.value = props.roles.includes("CEO") ? "CEO" : props.roles[0] || "";
     if (heard.value.kind === "rule") heard.value.act = !!heard.value.rule.params.act;
-  } catch (e) { error.value = operationError(e, i18n.state.locale); }
-  finally { busy.value = false; }
+  } catch (e) { if (mine === readSerial) error.value = operationError(e, i18n.state.locale); }
+  finally { if (mine === readSerial) readingNow.value = false; }
 }
-const done = (text) => { heard.value = null; said.value = ""; return text; };
+/** Closes what is shown: the next customer of the same sentence comes, or the box empties. */
+const close = () => { heard.value = queue.value.shift() || null; if (!heard.value) lastRead = { text: "", json: null }; };
+const done = (text) => { close(); if (!heard.value) said.value = ""; return text; };
+// The owner's own answer when the team could not hold a decision to the sentence.
+function decide(stage) {
+  const customer = heard.value.ask.customer;
+  if (!stage) { notice.value = ui("Rien n’est changé dans le dossier de {customer}.", { customer }); close(); return; }
+  read(null, { decided: { customer, stage } });
+}
+// An order the team does not carry out is said once; it is not offered again as a record, an instruction or work.
+const refusedOrder = computed(() => heard.value?.kind === "nothing" && String(heard.value.reason).startsWith("cannot_"));
 // Other ways to take the same words, offered when the first reading was not what the owner meant.
-const otherReadings = computed(() => [["question", ui("C’est une question")], ...(hasTrade.value ? [["record", ui("C’est un nouveau dossier client")]] : []), ["rule", ui("C’est une consigne à garder")], ["task", ui("C’est un travail à confier")]].filter(([key]) => key !== ({ answer: "question", proposal: "record" }[heard.value?.kind] || heard.value?.kind)));
+const otherReadings = computed(() => (refusedOrder.value ? [] : [["question", ui("C’est une question")], ...(hasTrade.value ? [["record", ui("C’est un nouveau dossier client")]] : []), ["rule", ui("C’est une consigne à garder")], ["task", ui("C’est un travail à confier")]].filter(([key]) => key !== ({ answer: "question", proposal: "record" }[heard.value?.kind] || heard.value?.kind))));
 const keepRule = () => run(() => team.saveRule(props.companyId, { rule: heard.value.rule.rule, params: { ...heard.value.rule.params, act: heard.value.act }, sentence: heard.value.text, approvedBy: owner.value, confirmed: true }), () => done(ui("Consigne enregistrée. Elle s’applique dès maintenant.")));
 const fileProposal = (fields) => run(() => team.fileProposal(props.companyId, { domain: heard.value.proposal.domain, fields, proposed: heard.value.proposal.fields, text: heard.value.text, confirmed: true }), (r) => done(r?.learned?.length ? ui("Dossier enregistré. Votre correction est retenue pour la prochaine fois.") : ui("Dossier enregistré.")));
 async function handOver() {
@@ -125,6 +168,9 @@ async function handOver() {
   try {
     if (!props.createTask) throw new Error("Restart BonzAI to hand work to the team.");
     const words = heard.value.text;
+    // The words are read once more where the task is created: an order to pay, send, publish or delete is never handed to an agent.
+    const again = await team.understand(props.companyId, { text: words, as: "task", reading: lastRead.text === words ? lastRead.json : null });
+    if (again.kind !== "task") { heard.value = again; queue.value = []; return; }
     // The task is the owner's own words, unchanged, carried out by the team's existing task loop.
     await props.createTask({ title: words.length > 120 ? `${words.slice(0, 117)}…` : words, description: words, assigneeRole: role.value, priority: "normal", createdBy: "user", labels: [COMMAND_LABEL] });
     notice.value = done(ui("Confié à {role}. Le suivi s’affiche ci-dessous.", { role: roleName(role.value) }));
@@ -241,11 +287,9 @@ const examples = computed(() => (hasTrade.value
     <div v-if="written?.text" class="brief-written" :aria-busy="composing">
       <p>{{ written.text }}</p>
       <p class="brief-sub">
-        <template v-if="written.by === 'model'">{{ ui("Rédigé par le modèle à partir des lignes ci-dessous ; chaque chiffre a été vérifié contre sa ligne.") }} <button class="brief-link" @click="keepPlain">{{ ui("Texte de base") }}</button></template>
-        <template v-else-if="composing">{{ ui("Rédaction en cours…") }}</template>
-        <template v-else-if="written.late">{{ ui("Le résumé rédigé n’est pas encore prêt : le texte de base est affiché, et sera remplacé si la rédaction aboutit.") }}</template>
-        <template v-else-if="written.refused">{{ ui("Le texte rédigé par le modèle citait autre chose que ces lignes : il a été écarté.") }}</template>
-        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Rédiger avec le modèle") }}</button>
+        <template v-if="written.by === 'model'">{{ ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
+        <template v-else-if="composing">{{ ui("Choix de l’ordre en cours…") }}</template>
+        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Laisser le modèle choisir l’ordre") }}</button>
       </p>
     </div>
     <form class="brief-ask" data-tour="overview-ask" @submit.prevent="read()">
@@ -253,10 +297,37 @@ const examples = computed(() => (hasTrade.value
         <input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
       <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
     </form>
+    <p v-if="readingNow" class="brief-sub brief-reading" role="status">{{ ui("Lecture…") }}</p>
+    <template v-else-if="noModel">
+      <p class="brief-sub brief-nomodel" data-tour="brief-nomodel">{{ ui("L’équipe lit vos phrases une fois le modèle de texte chargé. En attendant, dites-lui comment prendre la vôtre.") }} <button v-if="heard" class="brief-link" :disabled="busy" @click="read(null, { again: true })">{{ ui("Relire") }}</button></p>
+      <DownloadRequirement v-if="models.missing.value.length" category="language" :items="models.missing.value.map((m) => ({ name: m.filename }))" :active="models.active.value" cancellable :cancelling="models.cancelling.value" :tasks="models.missing.value.map((m) => ({ filename: m.filename, status: models.downloading[m.key] != null ? 'downloading' : 'pending', progress: models.downloading[m.key] || 0 }))" :progress="models.progress.value" :error="models.error.value" @download="models.download" @cancel="models.cancel" />
+    </template>
+    <p v-else-if="remoteReader && heard && !lastReadByModel" class="brief-sub">{{ ui("Un modèle distant est configuré : votre phrase ne lui est pas envoyée sans votre demande.") }} <button class="brief-link" :disabled="busy" @click="read(null, { asked: true })">{{ ui("Lire avec le modèle") }}</button></p>
     <p v-if="!heard && brief?.empty" class="brief-sub">{{ ui("Par exemple :") }} <template v-for="(e, i) in examples" :key="e"><button class="brief-link" @click="said = e">{{ e }}</button><template v-if="i < examples.length - 1"> · </template></template>
       <template v-if="!['fr', 'en'].includes(String(i18n.state.locale).slice(0, 2))"><br />{{ ui("Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.") }}</template></p>
 
-    <CompanyProposal v-if="heard?.kind === 'proposal'" :proposal="heard.proposal" :busy="busy" @confirm="fileProposal" @cancel="heard = null" />
+    <CompanyProposal v-if="heard?.kind === 'proposal'" :proposal="heard.proposal" :busy="busy" @confirm="fileProposal" @cancel="close" />
+    <article v-else-if="heard?.kind === 'ask'" class="brief-line open brief-nothing brief-decision" data-tour="brief-decision">
+      <div class="brief-line__body">
+        <p class="brief-command__text">{{ ui("{customer} a-t-il accepté ou refusé votre offre ?", { customer: heard.ask.customer }) }}</p>
+        <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }} {{ ui("L’équipe n’y lit pas une décision ferme du client sur l’offre : elle vous le demande plutôt que de le supposer.") }}</p>
+        <div class="brief-actions">
+          <button class="bz-btn" :disabled="busy" @click="decide('accepted')">{{ ui("Accepté") }}</button>
+          <button class="bz-btn" :disabled="busy" @click="decide('lost')">{{ ui("Refusé") }}</button>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="decide(null)">{{ ui("Pas encore de décision") }}</button>
+        </div>
+      </div>
+    </article>
+    <article v-else-if="heard?.kind === 'choose'" class="brief-line open brief-nothing brief-choose">
+      <div class="brief-line__body">
+        <p class="brief-command__text">{{ ui("Comment l’équipe doit-elle prendre cette phrase ?") }}</p>
+        <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }}</p>
+        <div class="brief-actions">
+          <button v-for="[key, label] in otherReadings" :key="key" class="bz-btn" :disabled="busy" @click="read(key)">{{ label }}</button>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="close">{{ ui("Annuler") }}</button>
+        </div>
+      </div>
+    </article>
     <article v-else-if="heard?.kind === 'rule'" class="brief-line open brief-rule">
       <div class="brief-line__body">
         <p class="brief-sub">{{ ui("Consigne comprise ainsi :") }}</p>
@@ -265,7 +336,7 @@ const examples = computed(() => (hasTrade.value
         <label class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
         <div class="brief-actions">
           <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim()" @click="keepRule">{{ ui("Garder cette consigne") }}</button>
-          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="heard = null">{{ ui("Annuler") }}</button>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="close">{{ ui("Annuler") }}</button>
         </div>
       </div>
     </article>
@@ -287,14 +358,14 @@ const examples = computed(() => (hasTrade.value
           <p v-if="heard.count > heard.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: heard.refs.length, count: heard.count }) }}</p>
         </template>
         <p v-else>{{ hasTrade ? ui("Question non comprise. Nommez ce que vous cherchez (dossiers, devis, réclamations, tâches), un état, une période ou un client.") : ui("Question non comprise. Nommez ce que vous cherchez (tâches), un état (bloquées, en cours, terminées) ou une période.") }} {{ ui("Aucun chiffre n’est donné.") }}</p>
-        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="heard = null">{{ ui("Fermer") }}</button></div>
+        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="close">{{ ui("Fermer") }}</button></div>
       </div>
     </article>
     <article v-else-if="heard?.kind === 'nothing'" class="brief-line open brief-nothing" data-tour="brief-nothing">
       <div class="brief-line__body">
         <p class="brief-command__text">{{ nothingText(ui, heard).head }}</p>
         <p v-if="nothingText(ui, heard).next" class="brief-sub">{{ nothingText(ui, heard).next }}</p>
-        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="heard = null">{{ ui("Fermer") }}</button></div>
+        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="close">{{ ui("Fermer") }}</button></div>
       </div>
     </article>
     <article v-else-if="heard?.kind === 'task'" class="brief-line open brief-command">
@@ -306,11 +377,11 @@ const examples = computed(() => (hasTrade.value
         <p class="brief-sub">{{ teamPaused ? ui("L’équipe est en pause : la tâche attendra sa reprise.") : ui("Tout envoi à un client et toute action extérieure attendront votre accord.") }}</p>
         <div class="brief-actions">
           <button class="bz-btn bz-btn--primary" :disabled="busy || !role" @click="handOver">{{ ui("Confier") }}</button>
-          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="heard = null">{{ ui("Annuler") }}</button>
+          <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="close">{{ ui("Annuler") }}</button>
         </div>
       </div>
     </article>
-    <p v-if="heard" class="brief-sub brief-kinds">{{ ui("Ce n’est pas ce que vous vouliez dire ?") }} <button v-for="[key, label] in otherReadings" :key="key" class="brief-link" :disabled="busy" @click="read(key)">{{ label }}</button></p>
+    <p v-if="heard && heard.kind !== 'choose' && otherReadings.length" class="brief-sub brief-kinds">{{ ui("Ce n’est pas ce que vous vouliez dire ?") }} <button v-for="[key, label] in otherReadings" :key="key" class="brief-link" :disabled="busy" @click="read(key)">{{ label }}</button></p>
 
     <p v-if="error" class="brief-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button v-tip="ui('Fermer le message')" :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
