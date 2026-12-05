@@ -72,6 +72,15 @@ Accepted work that was not handed over is the first blocker of a sales team. Its
 
 The other direction starts in maintenance. A technician's finding that calls for a quote is listed on the maintenance brief under "to decide" (`gmaoQuoteDrafts.waiting`). When the owner also runs a team that keeps customer cases, the finding can be proposed to it on one named click (`gmaoQuoteDrafts.proposeToSales`, reachable from the screen only, never by an agent's action): a case opens there as an enquiry with the client, the site, the finding's own words and what the technician said the follow-up needs. No amount is set. The case keeps its origin (`origin.kind = "finding"`, the team and the dossier) and the sales brief shows it under what arrived. The work order stays in maintenance and the finding is not proposed again unless a newer one is filed; both teams keep the trace with the owner's name. Once the customer accepts, the work comes back through the hand-over above.
 
+One dossier is one sales case (`findingCases.js` reads where the case stands, each time; nothing is copied back):
+
+- Only a running team whose workspace has the sales view is offered (`salesTeams`): not a paused, archived or dissolved one, nor a team that once recorded a complaint.
+- While the case is followed, the finding is not offered again and `createQuote` on the dossier is refused: one fault, one price, set in the case. The maintenance brief lists the dossier under "to watch" (`findings_at_sales`) with the case's state: not priced, priced with the amount, accepted with the amount.
+- What is filed later on the same dossier is offered as an addition to that case, whatever the visit day it reports: "newer" is what the case does not hold yet (the action's `seen` records). `proposeToSales` then adds the words to the case's scope (`companySales.addFinding`), dated; stage, price and proof stay as the salesperson left them.
+- A case lost, deleted, or held by an archived or dissolved team puts the finding back under "to decide", saying why.
+- Accepted work goes back to the work order the finding was made on. `handoff` refuses another team while that work order stands, the sales brief offers only the team that made the finding (`backTo`), and taking it on links the same work order (`sameOrder`): no second one, no site to choose. The maintenance brief then says it once under "done" (`findings_sold`) with the amount.
+- A case opened from a finding is not a customer's request: the instruction "answer within N days" (`answer_within`) leaves it alone, so no acknowledgement is prepared for a customer who asked nothing.
+
 The receiving team's brief counts the work first under "to decide" (`work_received`), with the customer, the amount, the proof and the request as the sales team recorded them. Its owner chooses a site, or has the site and its client created under the customer's name on the same click, and the work order is created. The sales brief then shows the offer as taken on, with the work order number.
 
 ## Earned approval

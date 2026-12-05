@@ -134,6 +134,8 @@ function sentence(l) {
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
       quote_approvals: ui("{count} accord(s) de client sur devis, à accepter", p),
       quotes_to_prepare: ui("{count} constat(s) de technicien à chiffrer", p),
+      findings_at_sales: ui("{count} constat(s) proposé(s) à l’équipe qui vend, sans réponse du client", p),
+      findings_sold: ui("{count} constat(s) vendu(s) : travaux repris sur leur intervention", p),
       work_received: ui("{count} travaux acceptés par un client, transmis par une autre équipe : à prendre en charge", p),
       reports_proposed: ui("{count} rapport(s) mensuel(s) prêt(s) pour vos clients", p),
       reports_published: ui("{count} rapport(s) mensuel(s) publié(s) sur la page du client", p),
@@ -191,14 +193,24 @@ const standingReport = (r, enabled) => run(() => gmao.reports(props.companyId, "
 const declineWeek = () => run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
 const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
 // A finding that calls for a quote: start the ordinary quote on that dossier, or set it aside by name.
+// Where a finding proposed to the sales team stands, read from its case there.
+const caseState = (r) => {
+  const v = { team: r.team, amount: r.amountCents != null ? money(r.amountCents) : "" };
+  if (r.stage === "accepted") return r.handed ? ui("Accepté par le client pour {amount} · transmis par {team}", v) : ui("Accepté par le client pour {amount} · {team} ne vous a pas encore transmis les travaux", v);
+  if (r.stage === "proposal") return ui("Chiffré {amount} par {team} · le client n’a pas répondu", v);
+  return ui("Chez {team} · pas encore chiffré", v);
+};
+// Why a finding once proposed to the sales team is in front of the owner again, or what is new on it.
+const salesNote = (r) => ({ lost: ui("Le dossier ouvert chez {team} est perdu : ce constat attend de nouveau votre décision.", r.sales), gone: ui("{team} ne suit plus ce dossier : ce constat attend de nouveau votre décision.", r.sales),
+  open: ui("Classé depuis la proposition à {team} : à ajouter à son dossier client, qui garde son prix.", r.sales) })[r.sales?.state] || "";
 const findingState = (f) => [f.finding === "fault" && ui("défaut constaté"), f.outcome === "out_of_service" ? ui("laissé hors service") : f.outcome === "degraded" ? ui("laissé en fonctionnement dégradé") : ""].filter(Boolean).join(" · ");
 const dismissQuote = (r) => run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
 // When the owner also has a team that keeps customer cases, the finding can go there as a case instead: selling is that team's work.
 const salesTeams = ref([]), salesTarget = ref({});
 const hasQuoteFindings = computed(() => !!brief.value?.sections?.decide?.some((l) => l.code === "quotes_to_prepare"));
 watch(hasQuoteFindings, async (yes) => { if (yes) try { salesTeams.value = await gmao.quoteFindingTeams(props.companyId); } catch { salesTeams.value = []; } }, { immediate: true });
-const salesTeamFor = (r) => (salesTeams.value.length === 1 ? salesTeams.value[0] : salesTeams.value.find((t) => t.id === salesTarget.value[r.workOrderId]));
-const proposeToSales = (r) => run(() => gmao.proposeFindingToSales(props.companyId, { workOrderId: r.workOrderId, targetTeamId: salesTeamFor(r).id, decidedBy: owner.value, confirmed: true }),
+const salesTeamFor = (r) => (r.sales?.state === "open" ? { id: r.sales.teamId, name: r.sales.team } : salesTeams.value.length === 1 ? salesTeams.value[0] : salesTeams.value.find((t) => t.id === salesTarget.value[r.workOrderId]));
+const proposeToSales = (r) => run(() => gmao.proposeFindingToSales(props.companyId, { workOrderId: r.workOrderId, targetTeamId: salesTeamFor(r).id, decidedBy: owner.value, confirmed: true }), r.sales?.state === "open" ? () => ui("Constat ajouté au dossier de {team}.", r.sales) :
   (x) => ui("Constat proposé à {team} : un dossier client y est ouvert avec les mots du technicien. Aucun montant n’est fixé.", { team: x.team }));
 // Accepted work handed over by another team becomes a work order here, on a site of this team; nothing is carried out before.
 const handoverSites = ref({});
@@ -206,7 +218,7 @@ const takeOn = (r, createSite = false) => run(async () => {
   const done = await gmao.takeOnHandoff(props.companyId, { conversationId: r.id, ...(createSite ? { createSite: true } : { siteId: handoverSites.value[r.id] }), confirmed: true });
   emit("open-order", done.workOrderId);
   return done;
-}, (done) => (done?.workOrderNumber ? ui("Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.", { number: done.workOrderNumber }) : ui("Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.")));
+}, (done) => (done?.sameOrder ? ui("Travaux repris sur l’intervention {number}. L’équipe qui les a vendus les voit pris en charge.", { number: done.workOrderNumber || "" }) : done?.workOrderNumber ? ui("Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.", { number: done.workOrderNumber }) : ui("Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.")));
 async function run(fn, done) {
   if (busy.value) return;
   busy.value = true;
@@ -588,6 +600,7 @@ async function decide(l, decision) {
               <button class="brief-ref" @click="openRef(r)">
                 <strong>{{ r.label }}</strong>
                 <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
+                <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
                 <small v-else-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>
@@ -606,7 +619,11 @@ async function decide(l, decision) {
                   <div><dt>{{ ui("Preuve de la décision du client") }}</dt><dd>{{ r.proof || ui("Non renseigné") }}</dd></div>
                   <div><dt>{{ ui("Demande") }}</dt><dd>{{ r.scope }}</dd></div>
                 </dl>
-                <template v-if="sites.length">
+                <template v-if="r.workOrderId">
+                  <small>{{ ui("Ces travaux viennent d’un constat de cette équipe : ils reprennent sur l’intervention où il a été fait. Aucune seconde intervention n’est créée.") }}</small>
+                  <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="takeOn(r)">{{ ui("Reprendre sur l’intervention {number}", { number: r.workOrderNumber || "" }) }}</button></div>
+                </template>
+                <template v-else-if="sites.length">
                   <label class="brief-field"><span>{{ ui("Site où les travaux sont réalisés") }}</span>
                     <select v-model="handoverSites[r.id]"><option :value="undefined" disabled>{{ ui("Choisir un site") }}</option><option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
                   <div class="brief-actions">
@@ -629,13 +646,17 @@ async function decide(l, decision) {
                     <small>{{ f.by ? ui("Constat du {date} par {name}, classé au dossier", { date: f.on || "", name: f.by }) : ui("Constat du {date}, classé au dossier", { date: f.on || "" }) }}</small>
                   </li>
                 </ul>
-                <small>{{ ui("Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.") }}</small>
+                <small v-if="salesNote(r)">{{ salesNote(r) }}</small>
+                <small v-if="r.sales?.state !== 'open'">{{ ui("Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.") }}</small>
                 <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
+                  <button v-if="r.sales?.state !== 'open'" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="dismissQuote(r)">{{ ui("Pas de devis pour ce constat") }}</button>
                 </div>
-                <div v-if="salesTeams.length" class="brief-actions">
+                <div v-if="r.sales?.state === 'open'" class="brief-actions">
+                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" v-tip="ui('Ajoute ce constat au dossier client déjà ouvert pour cette intervention. Aucun second dossier n’est créé.')" @click="proposeToSales(r)">{{ ui("Ajouter au dossier de {team}", r.sales) }}</button>
+                </div>
+                <div v-else-if="salesTeams.length" class="brief-actions">
                   <label v-if="salesTeams.length > 1" class="brief-field">{{ ui("Équipe qui vend") }}
                     <select v-model="salesTarget[r.workOrderId]"><option :value="undefined" disabled>{{ ui("Choisir une équipe") }}</option><option v-for="t in salesTeams" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
                   <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim() || !salesTeamFor(r)" v-tip="ui('Ouvre un dossier client dans cette équipe, avec le constat et ce que le technicien prévoit. Le dossier d’intervention reste ici.')" @click="proposeToSales(r)">

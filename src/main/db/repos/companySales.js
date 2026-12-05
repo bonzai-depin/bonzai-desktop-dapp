@@ -7,6 +7,7 @@ import * as teams from './teamCommunication.js';
 import * as gmao from './gmao.js';
 import * as gmaoOps from './gmaoOperations.js';
 import { recordLinkedOutcome } from './teamDossiers.js';
+import { orderOf } from './findingCases.js';
 const db = () => get().db;
 const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at});
 function company(id) { if (!db().prepare('SELECT id FROM companies WHERE id=?').get(id)) throw new Error('Team not found.'); }
@@ -31,9 +32,9 @@ export function takesWork(id) {
 }
 const fold=v=>String(v??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 /** A work order as it stands in the team that created it: null once deleted or cancelled. */
-const liveWork=(teamId,workId)=>{const w=workId&&db().prepare('SELECT id,status,work_order_number FROM gmao_work_orders WHERE id=? AND company_id=?').get(workId,teamId);return w&&w.status!=='cancelled'?w:null;};
+function liveWork(teamId,workId){const w=workId&&db().prepare('SELECT id,status,work_order_number FROM gmao_work_orders WHERE id=? AND company_id=?').get(workId,teamId);return w&&w.status!=='cancelled'?w:null;}
 /** Whether a hand-over still has someone at the other end: the receiving team and the conversation that carries it both exist. */
-const receiverGone=h=>!db().prepare('SELECT 1 FROM companies WHERE id=?').get(h.targetTeamId)||!db().prepare('SELECT 1 FROM team_threads WHERE id=?').get(h.conversationId);
+function receiverGone(h){return !db().prepare('SELECT 1 FROM companies WHERE id=?').get(h.targetTeamId)||!db().prepare('SELECT 1 FROM team_threads WHERE id=?').get(h.conversationId);}
 /**
  * A case as the brief and the outcome read it: a hand-over is looked at where it went. `handoff.gone` when the receiving
  * team was dissolved before it took the work on, `handoff.workOrderGone` when the work order it created was cancelled or
@@ -64,7 +65,8 @@ export function received(id) {
   const key=JSON.parse(t.context||'{}').salesId; if(!key) return [];
   const source=decode(db().prepare('SELECT * FROM company_sales_records WHERE company_id=? AND id=?').get(t.source_company_id,key));
   if(!source || source.handoff?.conversationId!==t.id || liveWork(id,source.handoff.workOrderId)) return [];
-  return [{id:t.id,team:t.source_team_name,subject:t.subject,customer:source.customer,scope:source.scope,amountCents:source.amountCents??null,evidenceReference:source.evidenceReference||'',handedAt:t.created_at}];
+  const back=originOrder(source);
+  return [{id:t.id,team:t.source_team_name,subject:t.subject,customer:source.customer,scope:source.scope,amountCents:source.amountCents??null,evidenceReference:source.evidenceReference||'',handedAt:t.created_at,...(back?.teamId===id?{workOrderId:back.id,workOrderNumber:back.work_order_number||null}:{})}];
  });
 }
 export function snapshot(id) {
@@ -98,6 +100,24 @@ function save(id,input,from) { return db().transaction(()=>{
 })(); }
 // Where a case came from, when it was read from the owner's sentence: the words, kept as evidence.
 const origin = o => ({kind:String(o?.kind||'sentence').slice(0,40),text:String(o?.text||'').slice(0,4000),...(o?.team?{team:String(o.team).slice(0,160),teamId:String(o.teamId||'').slice(0,80),reference:String(o.reference||'').slice(0,160)}:{}),at:Date.now()});
+/**
+ * Adds what a technician filed since to the case opened from their dossier: the words go at the end of the scope, dated.
+ * The stage, the price and the proof stay as the salesperson left them. Reached only from the owner's click in the team that made the finding.
+ */
+export function addFinding(id,key,text) { return db().transaction(()=>{
+ const sale=read(id,key);
+ if(sale.origin?.kind!=='finding') throw new Error('This case was not opened from a finding.');
+ if(sale.handoff||['lost','closed'].includes(sale.stage)) throw new Error('This case is no longer followed here.');
+ return put(id,{...sale,scope:`${sale.scope}\n${required(text,'Finding')}`.slice(0,20000),history:[...(sale.history||[]),{stage:sale.stage,at:Date.now(),evidenceReference:sale.evidenceReference||'',findingAdded:true}]},sale);
+})(); }
+/** The dossier a case opened from a finding goes back to once accepted: the work order the finding was made on, in the team that made it, while it stands. */
+function originOrder(sale) {
+ if(sale.origin?.kind!=='finding') return null;
+ const work=liveWork(sale.origin.teamId,orderOf(sale.origin.teamId,sale.id));
+ return work&&work.status!=='completed'?{teamId:sale.origin.teamId,...work}:null;
+}
+/** The team accepted work on this case goes back to, when it was opened from a finding whose work order still stands and that team still carries work out. */
+export const returnsTo=sale=>{const back=originOrder(sale);return back&&takesWork(back.teamId)?back.teamId:null;};
 /** Sets or clears the next follow-up date and nothing else: the one change a standing instruction may make by itself. */
 export function planFollowup(id,{id:key,nextAt,expected}) { return db().transaction(()=>{
  const sale=read(id,key);
@@ -123,6 +143,9 @@ export function handoff(id,input) { return db().transaction(()=>{
  if(input.confirmed!==true)throw new Error('Confirm sharing the accepted scope.');
  // Accepted work goes to a team that can take it on: one that keeps work orders.
  if(!takesWork(input.targetTeamId))throw new Error('This team keeps no work orders and cannot take accepted work on.');
+ // Work accepted on a technician's finding goes back to the dossier the finding was made on: that team already has the work order.
+ const back=originOrder(sale);
+ if(back && back.teamId!==input.targetTeamId && takesWork(back.teamId))throw new Error('This work comes from a finding: it goes back to the team that made it.');
  const thread=teams.request(id,{targetTeamId:input.targetTeamId,targetRole:input.targetRole,subject:sale.title.slice(0,200),body:`Accepted customer work / Travaux acceptés\n${sale.customer}\n${sale.scope}\nEUR ${sale.amountCents/100}\nEvidence / Justificatif: ${sale.evidenceReference}\nUse sales.acceptHandoff with this conversation ID and a site owned by the receiving team.`,requestKey:`sales:${sale.id}:${sale.revision}`});
  db().prepare('UPDATE team_threads SET context=? WHERE id=?').run(JSON.stringify({salesId:sale.id}),thread.id);
  return put(id,{...sale,handoff:{conversationId:thread.id,targetTeamId:input.targetTeamId}},sale);
@@ -140,6 +163,15 @@ function accept(id,input) { return db().transaction(()=>{
  // Taken on already: the same work order is given back, with its number. One cancelled or deleted since is not one: the work is taken on again.
  const existing=liveWork(id,source.handoff.workOrderId);
  if(existing) return {workOrderId:existing.id,workOrderNumber:source.handoff.workOrderNumber||existing.work_order_number||null};
+ // Accepted on a finding of this team: the work order the finding was made on carries the work. No second one is created.
+ const back=originOrder(source);
+ if(back?.teamId===id) {
+  const number=back.work_order_number||null;
+  put(thread.source_company_id,{...source,handoff:{...source.handoff,workOrderId:back.id,workOrderNumber:number,takenAt:Date.now(),sameOrder:true}},source);
+  audit.append(id,{kind:'gmao',action:'gmao.acceptedWorkReturned',status:'executed',note:`${source.customer} · ${source.title}`.slice(0,500),workOrderId:back.id});
+  teams.reply(id,{conversationId:thread.id,body:`Work goes back to its work order / Travaux repris sur l’intervention d’origine: ${number || back.id}`,requestKey:`sales-work:${source.id}:${back.id}`});
+  return {workOrderId:back.id,workOrderNumber:number,sameOrder:true};
+ }
  let siteId=input.siteId;
  if(!siteId && input.createSite===true) {
   const name=String(source.customer||'').trim().slice(0,160);

@@ -13,7 +13,7 @@ export const domain = "sales";
 const db = () => get().db;
 const records = (companyId) => sales.snapshot(companyId).records;
 const company = (companyId) => providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
-export const ref = (r) => ({ type: "case", id: r.id, revision: r.revision, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null, handover: handoverState(r), targetTeamId: r.handoff?.targetTeamId || null, workOrderNumber: r.handoff?.workOrderNumber || null, ...(r.origin?.kind === "finding" ? { from: { team: r.origin.team, reference: r.origin.reference } } : {}) });
+export const ref = (r) => ({ type: "case", id: r.id, revision: r.revision, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null, handover: handoverState(r), targetTeamId: r.handoff?.targetTeamId || null, workOrderNumber: r.handoff?.workOrderNumber || null, ...(r.origin?.kind === "finding" ? { from: { team: r.origin.team, reference: r.origin.reference }, ...(r.stage === "accepted" && !r.handoff && sales.returnsTo(r) ? { backTo: sales.returnsTo(r) } : {}) } : {}) });
 
 /** Whether this team keeps customer cases: its workspace has the sales view, or cases already exist. */
 export function applies(companyId, charter) {

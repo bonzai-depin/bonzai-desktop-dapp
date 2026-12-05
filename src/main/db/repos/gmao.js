@@ -1,6 +1,7 @@
 /** Local-first HVAC GMAO repository. Main process only. */
 
 
+import * as findingCases from "./findingCases.js";
 import { orderName } from "../../../services/company/notificationPresentation.js";
 import * as casework from './gmaoCasework.js';
 import { normalizeLocation, parseCoordinates } from '../../../shared/siteTravel.js';
@@ -1884,6 +1885,10 @@ export function createQuote(companyId, workOrderId, input = {}) {
   const { db } = get();
   const workOrder = getWorkOrder(companyId, workOrderId);
   if (!workOrder) throw new Error("Ordre de travail introuvable.");
+  // One fault, one price: while the sales team follows the case opened from this dossier's finding, the price is set there.
+  const sold = findingCases.openFor(companyId, workOrderId);
+  if (sold)
+    throw new Error(`Ce dossier est chiffré par l’équipe ${sold.team} : le prix se fixe dans son dossier client.`);
   const contract = bootstrap(companyId);
   const now = Date.now();
   const asset = workOrder.assetId

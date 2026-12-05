@@ -208,7 +208,7 @@ async function loadPeers() {
 }
 watch(hasTrade, loadPeers);
 const share = (r) => run(() => {
-  const peer = peers.value.find((t) => t.id === targets.value[r.id]);
+  const peer = peers.value.find((t) => t.id === (r.backTo || targets.value[r.id]));
   return window.electronAPI.db.companySales.handoff(props.companyId, { id: r.id, revision: r.revision, targetTeamId: peer.id, targetRole: peer.roles.includes("CEO") ? "CEO" : peer.roles[0], confirmed: true });
 }, ui("Travaux transmis. Ils comptent comme livrés quand l’équipe choisie a créé son intervention : elle les trouve sous « À décider »."));
 const peerName = (id) => peers.value.find((t) => t.id === id)?.name || ui("l’équipe qui réalise");
@@ -496,7 +496,11 @@ const examples = computed(() => (hasTrade.value
                 </button>
                 <p v-if="l.code === 'handed_not_taken'" class="brief-sub brief-action">{{ ui("Ouvrez l’équipe {team} : ces travaux y attendent sous « À décider », jusqu’à la création de l’intervention.", { team: peerName(r.targetTeamId) }) }}</p>
                 <div v-if="l.code === 'accepted_to_hand_over'" class="brief-action">
-                  <template v-if="peers.length">
+                  <template v-if="r.backTo && peers.some((t) => t.id === r.backTo)">
+                    <p class="brief-sub">{{ ui("Ces travaux viennent d’un constat de {team} : ils retournent sur l’intervention où il a été fait, avec le montant et la preuve de l’accord.", { team: peerName(r.backTo) }) }}</p>
+                    <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy" @click="share(r)">{{ ui("Transmettre à {team}", { team: peerName(r.backTo) }) }}</button></div>
+                  </template>
+                  <template v-else-if="peers.length">
                     <label class="brief-field"><span>{{ ui("Équipe qui réalise") }}</span>
                       <select v-model="targets[r.id]"><option :value="undefined" disabled>{{ ui("Choisir une équipe") }}</option><option v-for="t in peers" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
                     <p class="brief-sub">{{ ui("L’équipe choisie reçoit le client, la demande, le montant et la preuve de l’accord. Elle crée l’intervention de son côté.") }}</p>

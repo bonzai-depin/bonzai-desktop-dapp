@@ -10,6 +10,7 @@ import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import { brief as teamBrief } from "../../../src/main/db/repos/teamBrief.js";
+import { breaksRule } from "../../../src/shared/salesDesk.js";
 
 const { db } = get();
 const id = "quotes", now = Date.parse("2026-11-18T09:00:00Z");
@@ -114,7 +115,75 @@ assert.equal(sales.snapshot("ventes").records.length, 1);
 // Both teams keep the trace, with the owner's name.
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.quoteFromFinding' AND status='handed'").get(id).n, 1);
 assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id='ventes' AND action='sales.caseFromFinding'").get().n, 1);
-// A newer finding on the same dossier asks again, as it does after a finding was set aside.
-confirm(file(third, [{ ...fault, nextAction: "Fuite aggravée : remplacement sous huit jours" }], "2026-11-25"));
-assert.equal(quotes.waiting(id).length, 1);
+
+// ── One dossier, one sales case ──
+// A salesperson who finds two cases for one fault prices it twice, and a customer who never asked
+// anything must not be told "we received your request". What follows is read back from the case.
+const stage = (teamId, caseId, more) => { const r = sales.snapshot(teamId).records.find((x) => x.id === caseId); return sales.saveRecord(teamId, { ...r, ...more }); };
+// The customer asked nothing: an instruction to answer requests within a day leaves this case alone.
+const answer = { rule: "answer_within", params: { days: 1 } };
+assert.equal(breaksRule(answer, opened, Date.now() + 3 * 86400000), false, "a finding is not a customer's request");
+assert.equal(breaksRule(answer, { ...opened, origin: { kind: "sentence", text: "x" } }, Date.now() + 3 * 86400000), true);
+// Only a running team whose workspace has the sales view is offered: not a paused or archived one, nor a team that once recorded a complaint.
+for (const [key, status] of [["ventes-pause", "paused"], ["ventes-archive", "archived"]])
+  companies.save({ ...makeCharter({ name: key, mission: "Sell" }), id: key, name: key, status, roles: { CEO: { companion: "a" } }, workspace: { profile: "revenue", channels: [{ key: "pipeline", view: "sales" }] } });
+sales.saveRecord("helpdesk", { type: "complaint", stage: "enquiry", title: "Bruit", customer: "ACME", scope: "Le client se plaint du bruit." });
+assert.deepEqual(quotes.salesTeams(id), [{ id: "ventes", name: "Ventes Froid" }]);
+assert.throws(() => quotes.proposeToSales(id, { ...ask, targetTeamId: "ventes-pause" }), /not found/);
+// While the case is followed, the price is set there and nowhere else.
+assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/);
+// The maintenance team reads the case back: not priced yet.
+const atSales = () => brief(id, { now: Date.now() }).sections.watch.find((l) => l.code === "findings_at_sales")?.refs.map((r) => [r.workOrderId, r.team, r.stage, r.amountCents]);
+assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "enquiry", null]]);
+// A report for an earlier visit, filed after the proposal, is newer on file: it is offered, to add to the same case.
+confirm(file(third, [{ ...fault, label: "Vanne V3V-1", nextAction: "Vanne grippée : à remplacer avec le compresseur" }], "2026-11-19"));
+const [more] = quotes.waiting(id);
+assert.deepEqual([more.workOrderId, more.sales.state, more.sales.caseId, more.findings.map((f) => f.label)], [third.id, "open", handed.caseId, ["Vanne V3V-1"]], "only what was filed since, for the case already open");
+const added = quotes.proposeToSales(id, { ...ask, targetTeamId: undefined });
+assert.deepEqual([added.caseId, added.added], [handed.caseId, true]);
+assert.equal(sales.snapshot("ventes").records.length, 1, "no second case for the same dossier");
+const grown = sales.snapshot("ventes").records[0];
+assert.match(grown.scope, /Groupe froid GF-1 : Remplacer le compresseur/);
+assert.match(grown.scope, /2026-11-19 · Vanne V3V-1 : Vanne grippée/);
+assert.equal(grown.stage, "enquiry");
+assert.deepEqual(quotes.waiting(id), []);
+// Priced, then accepted: maintenance sees each state with the amount.
+stage("ventes", handed.caseId, { stage: "proposal", amountCents: 480000 });
+assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "proposal", 480000]]);
+const won = stage("ventes", handed.caseId, { stage: "accepted", amountCents: 480000, evidenceReference: "Bon pour accord du 02/12" });
+assert.deepEqual(atSales(), [[third.id, "Ventes Froid", "accepted", 480000]]);
+// Accepted work goes back to the dossier the finding was made on: the team that made it, and its work order.
+companies.save({ ...makeCharter({ name: "Atelier Froid", mission: "Maintain client sites" }), id, name: "Atelier Froid", status: "active", roles: { CEO: { companion: "a" } }, workspace: { channels: [{ key: "maintenance", view: "gmao" }] } });
+companies.save({ ...makeCharter({ name: "Autre atelier", mission: "Maintain" }), id: "autre", name: "Autre atelier", status: "active", roles: { CEO: { companion: "a" } }, workspace: { channels: [{ key: "maintenance", view: "gmao" }] } });
+assert.equal(teamBrief("ventes", { now: Date.now() }).sections.decide.find((l) => l.code === "accepted_to_hand_over").refs[0].backTo, id);
+assert.throws(() => sales.handoff("ventes", { id: won.id, revision: won.revision, targetTeamId: "autre", targetRole: "CEO", confirmed: true }), /goes back to the team that made it/);
+const shared = sales.handoff("ventes", { id: won.id, revision: won.revision, targetTeamId: id, targetRole: "CEO", confirmed: true });
+const [incoming] = sales.received(id);
+assert.deepEqual([incoming.workOrderId, incoming.amountCents], [third.id, 480000]);
+const ordersBefore = db.prepare("SELECT count(*) n FROM gmao_work_orders WHERE company_id=?").get(id).n;
+const taken = sales.takeOnHandoff(id, { conversationId: shared.handoff.conversationId, confirmed: true });
+assert.deepEqual([taken.workOrderId, taken.sameOrder], [third.id, true], "the work order the finding was made on carries the work");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_work_orders WHERE company_id=?").get(id).n, ordersBefore, "no second work order");
+assert.deepEqual(sales.received(id), []);
+assert.equal(atSales(), undefined);
+assert.deepEqual(brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "findings_sold").refs.map((r) => [r.workOrderId, r.amountCents]), [[third.id, 480000]]);
+assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/, "one fault, one price");
+
+// A case lost puts the finding back in front of the owner, who may propose it again or set it aside.
+const fourth = gmao.createWorkOrder(id, { siteId: north.id, title: "Condenseur encrassé" });
+db.prepare("UPDATE gmao_work_orders SET assignee_human='A. Martin' WHERE id=?").run(fourth.id);
+confirm(file(fourth, [{ ...fault, label: "Condenseur C-2", nextAction: "Nettoyage chimique à prévoir" }], "2026-11-26"));
+const first = quotes.proposeToSales(id, { ...ask, workOrderId: fourth.id });
+assert.equal(quotes.waiting(id).length, 0);
+stage("ventes", first.caseId, { stage: "lost", evidenceReference: "Refus par courriel du 03/12" });
+assert.deepEqual(quotes.waiting(id).map((x) => [x.workOrderId, x.sales.state, x.findings.length]), [[fourth.id, "lost", 1]]);
+assert.equal(lines()[0].refs[0].sales.state, "lost");
+const second = quotes.proposeToSales(id, { ...ask, workOrderId: fourth.id });
+assert.notEqual(second.caseId, first.caseId);
+assert.equal(quotes.waiting(id).length, 0);
+// A case nobody can follow any more (deleted, or its team archived) does the same; setting the finding aside then holds.
+db.prepare("DELETE FROM company_sales_records WHERE id=?").run(second.caseId);
+assert.deepEqual(quotes.waiting(id).map((x) => x.sales.state), ["gone"]);
+gmao.createQuote(id, fourth.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 });
+assert.deepEqual(quotes.waiting(id), []);
 console.log("Quote findings passed");

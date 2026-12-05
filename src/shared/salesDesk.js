@@ -625,7 +625,8 @@ export function breaksRule(rule, record, now) {
   // An instruction that speaks of offers above or below an amount leaves the others alone.
   if (!open(record) || record.handoff || !amountCovered(rule.params, record.amountCents)) return false;
   if (rule.rule === "followup_within") return record.stage === "proposal" && now >= delayAfter(rule.params, lastContact(record));
-  if (rule.rule === "answer_within") return record.stage === "enquiry" && !(record.messages || []).length && now >= delayAfter(rule.params, openedAt(record));
+  // A case opened from a technician's finding is not a customer's request: the customer asked nothing, and nothing is owed them yet.
+  if (rule.rule === "answer_within") return record.origin?.kind !== "finding" && record.stage === "enquiry" && !(record.messages || []).length && now >= delayAfter(rule.params, openedAt(record));
   // A date of next follow-up is owed while the customer has not decided; an accepted case is carried out, not followed up.
   if (rule.rule === "next_date_within") return !record.nextAt && ["enquiry", "qualified", "proposal"].includes(record.stage);
   return false;

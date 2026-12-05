@@ -40,7 +40,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
 
   // Accepted work another team handed over is the first thing to decide: until a work order exists, nobody carries it out.
   if (!clientId)
-    sections.decide.push(...line("work_received", received(companyId), {}, (h) => ({ type: "handover", id: h.id, label: `${h.customer} · ${h.subject}`.slice(0, 160), team: h.team, customer: h.customer, scope: String(h.scope || "").slice(0, 600), amountCents: h.amountCents, proof: h.evidenceReference, handedAt: h.handedAt })));
+    sections.decide.push(...line("work_received", received(companyId), {}, (h) => ({ type: "handover", id: h.id, label: `${h.customer} · ${h.subject}`.slice(0, 160), team: h.team, ...(h.workOrderId ? { workOrderId: h.workOrderId, workOrderNumber: h.workOrderNumber } : {}), customer: h.customer, scope: String(h.scope || "").slice(0, 600), amountCents: h.amountCents, proof: h.evidenceReference, handedAt: h.handedAt })));
 
   // ── What came in ───────────────────────────────────────────────────────────
   // Imports are the team's, not one client's: a client filter leaves them out rather than guess.
@@ -110,7 +110,12 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   sections.decide.push(...line("reports_proposed", reports.filter((r) => !r.published), {}, reportRef));
   sections.done.push(...line("reports_published", reports.filter((r) => r.published && r.decidedAt >= since), {}, reportRef));
   // Findings on file that call for a quote on a dossier that has none: the owner starts it, or sets it aside.
-  sections.decide.push(...line("quotes_to_prepare", quoteDrafts.waiting(companyId, { clientId }), {}, (q) => ({ type: "quote_needed", id: q.workOrderId, workOrderId: q.workOrderId, label: q.label, site: q.site, findings: q.findings })));
+  sections.decide.push(...line("quotes_to_prepare", quoteDrafts.waiting(companyId, { clientId }), {}, (q) => ({ type: "quote_needed", id: q.workOrderId, workOrderId: q.workOrderId, label: q.label, site: q.site, findings: q.findings, ...(q.sales ? { sales: q.sales } : {}) })));
+  // A finding proposed to the sales team is read back from its case: not yet priced, priced, or accepted and waiting to come back.
+  const sold = quoteDrafts.atSales(companyId, { clientId }), soldRef = (c) => ({ type: "finding_case", id: c.workOrderId, workOrderId: c.workOrderId, label: c.label, team: c.team, stage: c.stage, amountCents: c.amountCents, handed: c.handed });
+  sections.watch.push(...line("findings_at_sales", sold.filter((c) => !c.takenOn && c.stage !== "closed"), {}, soldRef));
+  // Accepted and back on the dossier the finding was made on: the price the customer agreed to is said here, once.
+  sections.done.push(...line("findings_sold", sold.filter((c) => c.takenOn && c.takenAt >= since), {}, soldRef));
   // A client agreed to a quote on its page: the quote is accepted only when the owner accepts that agreement.
   sections.decide.push(...line("quote_approvals", quoteApprovals.waiting(companyId, { clientId }), {}, (a) => ({ type: "quote_approval", id: a.id, workOrderId: a.workOrderId, clientId: a.clientId, label: a.label, signer: a.signer, givenAt: a.givenAt, totalCents: a.totalCents, changed: a.changed, untrusted: true })));
   // What clients submitted through a link allowed to: nothing happens until the owner decides.
