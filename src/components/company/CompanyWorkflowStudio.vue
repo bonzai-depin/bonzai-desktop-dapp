@@ -210,6 +210,9 @@ defineExpose({ focusTask, newTask() { if (skill.value && roleKey.value) showTask
 .workflow-studio h1, .workflow-studio h3, .workflow-studio h4, .workflow-studio p { margin: 0; }
 .workflow-studio button { max-width: 100%; }
 .workflow-studio__brief { display: flex; align-items: start; justify-content: space-between; gap: var(--bz-space-5); }
+/* The grid's gap already separates the header; with the task switcher under it, the switcher's own rule is the one line between them. */
+.workflow-studio > .workflow-studio__brief { margin-bottom: 0; }
+.workflow-studio:has(> .workflow-studio__switcher) > .workflow-studio__brief { padding-bottom: 0; border-bottom: 0; }
 .workflow-studio__identity { display: flex; align-items: start; gap: var(--bz-space-4); min-width: 0; }
 .workflow-studio__identity > div { min-width: 0; }
 .workflow-studio__mark { display: grid; place-items: center; flex: 0 0 48px; width: 48px; height: 48px; border-radius: var(--bz-r); background: var(--bz-accent-soft); color: var(--bz-accent); font-size: 26px; }

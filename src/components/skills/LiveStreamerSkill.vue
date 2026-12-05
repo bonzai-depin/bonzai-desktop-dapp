@@ -470,7 +470,8 @@
     </div>
 
     <!-- ═══ STICKY PiP PREVIEW (bottom-right) ═══ -->
-    <div class="pip-container mb-5 pr-5" :class="{ 'is-active': isLive || lastOutput || currentGeneration }">
+    <!-- Shown once there is something to follow while scrolling; offline, the monitor above already says so and an empty box only covers the page. -->
+    <div v-if="isLive || lastOutput || currentGeneration" class="pip-container mb-5 pr-5 is-active">
       <div class="pip-display">
         <div class="pip-bg" :style="previewBgStyle">
           <div class="pip-overlay"></div>
