@@ -29,5 +29,9 @@ export function setTourState(teamId, tourId, state, storage = store()) {
   try { storage.setItem(KEY, JSON.stringify(all)); } catch { /* the invitation simply comes back */ }
   for (const fn of listeners) fn();
 }
+// "Later" lasts until the app is closed: kept in memory only, so the invitation does not return each time the screen is reopened.
+const later = new Set();
+export function postponeTour(teamId, tourId) { later.add(`${teamId}:${tourId}`); for (const fn of listeners) fn(); }
+export const isPostponed = (teamId, tourId) => later.has(`${teamId}:${tourId}`);
 /** Calls `fn` whenever a state changes; returns the function that stops it. */
 export function onTourMemoryChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }

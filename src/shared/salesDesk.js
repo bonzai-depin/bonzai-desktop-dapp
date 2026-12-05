@@ -381,6 +381,8 @@ export function salesOutcome(records, now = Date.now()) {
     ...salesNotices(records, now).filter((n) => n.code !== "accepted_not_shared").sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)).map((n) => ({ code: n.code, count: n.records.length }))];
   return {
     domain: "sales", days: OUTCOME_DAYS,
+    // No case yet: the brief says what to bring first instead of counting nothing.
+    first: !records.length,
     won: { count: won.length, cents: sum(won), handed: won.filter((r) => r.handoff).length, taken: won.filter((r) => r.handoff?.workOrderId).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
     complaints: { open: records.filter((r) => r.type === "complaint" && open(r)).length, closed: records.filter((r) => r.type === "complaint" && r.stage === "closed" && stageSince(r) >= from).length },
     blockers,

@@ -4508,7 +4508,27 @@
     "L’équipe ne lit pas de consigne dans cette phrase : rien n’est retenu.": "cmms_429473897",
     "The team reads no instruction in this sentence: nothing is kept.": "cmms_429473897",
     "Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours ».": "cmms_7bc8daa3b",
-    "An instruction says what to do and by when, for every case: “Follow up every quote within 7 days”.": "cmms_7bc8daa3b"
+    "An instruction says what to do and by when, for every case: “Follow up every quote within 7 days”.": "cmms_7bc8daa3b",
+    "La première ligne dit où l’équipe en est de ce pour quoi elle existe. Puis ce qui est arrivé, ce qu’elle a fait et ce qui vous attend. Chaque chiffre vient de vos dossiers.": "cmms_ee4061ee5",
+    "The first line says where the team stands against what it exists for. Then what came in, what it did and what waits for you. Every figure comes from your records.": "cmms_ee4061ee5",
+    "Aucun dossier client n’est encore suivi ici.": "cmms_6799a89bf",
+    "No customer case is followed here yet.": "cmms_6799a89bf",
+    "Écrivez ci-dessous la première demande d’un client, en une phrase : l’équipe en fait un dossier que vous confirmez.": "cmms_2d3b02ad3",
+    "Write a customer’s first request below, in one sentence: the team makes it a case that you confirm.": "cmms_2d3b02ad3",
+    "Cette équipe n’a encore rien reçu de vous.": "cmms_9a99b077b",
+    "This team has received nothing from you yet.": "cmms_9a99b077b",
+    "Donnez-lui un premier objectif, ou confiez-lui un premier travail dans la phrase ci-dessous.": "cmms_0eeae2925",
+    "Give it a first goal, or hand it a first piece of work in the sentence below.": "cmms_0eeae2925",
+    "Sur les 30 derniers jours": "cmms_b8eb2db3c",
+    "Over the last 30 days": "cmms_b8eb2db3c",
+    "Écrivez en une phrase ce qu’un client a demandé : l’équipe en fait un dossier et montre ce qu’elle a compris avant d’enregistrer. Dites la décision du client avec sa preuve quand elle arrive. Le travail accepté est transmis à l’équipe qui le réalise.": "cmms_1719857c2",
+    "Write what a customer asked in one sentence: the team reads it into a case and shows what it understood before saving. Say the customer’s decision with its proof when it comes. Accepted work is handed to the team that carries it out.": "cmms_1719857c2",
+    "Arrêtée après plusieurs échecs": "cmms_15f1ac7b0",
+    "Stopped after repeated failures": "cmms_15f1ac7b0",
+    "La dernière exécution a échoué": "cmms_631595dd2",
+    "Last run failed": "cmms_631595dd2",
+    "État d’exécution indisponible": "cmms_72c4b88a0",
+    "Execution status unavailable": "cmms_72c4b88a0"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7400,7 +7420,17 @@
     "cmms_f6918834e": "This handoff is no longer active.",
     "cmms_b62e89af6": "Choose the site where the work is carried out.",
     "cmms_429473897": "The team reads no instruction in this sentence: nothing is kept.",
-    "cmms_7bc8daa3b": "An instruction says what to do and by when, for every case: “Follow up every quote within 7 days”."
+    "cmms_7bc8daa3b": "An instruction says what to do and by when, for every case: “Follow up every quote within 7 days”.",
+    "cmms_ee4061ee5": "The first line says where the team stands against what it exists for. Then what came in, what it did and what waits for you. Every figure comes from your records.",
+    "cmms_6799a89bf": "No customer case is followed here yet.",
+    "cmms_2d3b02ad3": "Write a customer’s first request below, in one sentence: the team makes it a case that you confirm.",
+    "cmms_9a99b077b": "This team has received nothing from you yet.",
+    "cmms_0eeae2925": "Give it a first goal, or hand it a first piece of work in the sentence below.",
+    "cmms_b8eb2db3c": "Over the last 30 days",
+    "cmms_1719857c2": "Write what a customer asked in one sentence: the team reads it into a case and shows what it understood before saving. Say the customer’s decision with its proof when it comes. Accepted work is handed to the team that carries it out.",
+    "cmms_15f1ac7b0": "Stopped after repeated failures",
+    "cmms_631595dd2": "Last run failed",
+    "cmms_72c4b88a0": "Execution status unavailable"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10292,6 +10322,16 @@
     "cmms_f6918834e": "Cette transmission n’est plus active.",
     "cmms_b62e89af6": "Choisissez le site où le travail est réalisé.",
     "cmms_429473897": "L’équipe ne lit pas de consigne dans cette phrase : rien n’est retenu.",
-    "cmms_7bc8daa3b": "Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours »."
+    "cmms_7bc8daa3b": "Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours ».",
+    "cmms_ee4061ee5": "La première ligne dit où l’équipe en est de ce pour quoi elle existe. Puis ce qui est arrivé, ce qu’elle a fait et ce qui vous attend. Chaque chiffre vient de vos dossiers.",
+    "cmms_6799a89bf": "Aucun dossier client n’est encore suivi ici.",
+    "cmms_2d3b02ad3": "Écrivez ci-dessous la première demande d’un client, en une phrase : l’équipe en fait un dossier que vous confirmez.",
+    "cmms_9a99b077b": "Cette équipe n’a encore rien reçu de vous.",
+    "cmms_0eeae2925": "Donnez-lui un premier objectif, ou confiez-lui un premier travail dans la phrase ci-dessous.",
+    "cmms_b8eb2db3c": "Sur les 30 derniers jours",
+    "cmms_1719857c2": "Écrivez en une phrase ce qu’un client a demandé : l’équipe en fait un dossier et montre ce qu’elle a compris avant d’enregistrer. Dites la décision du client avec sa preuve quand elle arrive. Le travail accepté est transmis à l’équipe qui le réalise.",
+    "cmms_15f1ac7b0": "Arrêtée après plusieurs échecs",
+    "cmms_631595dd2": "La dernière exécution a échoué",
+    "cmms_72c4b88a0": "État d’exécution indisponible"
   }
 }

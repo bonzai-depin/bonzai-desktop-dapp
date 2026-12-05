@@ -3,7 +3,7 @@ export default {
   // CompanyBrief.vue
   "overview": {
     steps: [
-      { target: "overview-brief", title: "Le point du jour", text: "Quelques phrases sur ce qui est arrivé, ce que l’équipe a fait et ce qui vous attend. Chaque chiffre vient de vos dossiers." },
+      { target: "overview-brief", title: "Le point du jour", text: "La première ligne dit où l’équipe en est de ce pour quoi elle existe. Puis ce qui est arrivé, ce qu’elle a fait et ce qui vous attend. Chaque chiffre vient de vos dossiers." },
       { target: "overview-ask", title: "Dites-le en une phrase", text: "Écrivez ce qui est arrivé, une question, une consigne ou un travail à confier. L’équipe montre ce qu’elle a compris avant de rien enregistrer." },
       { target: "overview-lines", title: "Chaque ligne s’ouvre sur ses dossiers", text: "Une ligne est un compte. Ouvrez-la pour voir les dossiers comptés et prendre sur place les décisions qui vous reviennent." },
       { target: "overview-standing", title: "Vos consignes", text: "Les consignes que vous avez données, ce qui se fait sans vous demander et vos corrections retenues. Tout se retire ici." },

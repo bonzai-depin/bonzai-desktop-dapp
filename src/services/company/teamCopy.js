@@ -123,6 +123,7 @@ export function outcomeText(ui, o, money) {
   if (!o) return {};
   if (o.domain === "sales") {
     const won = o.won.count;
+    if (o.first) return { head: ui("Aucun dossier client n’est encore suivi ici."), next: ui("Écrivez ci-dessous la première demande d’un client, en une phrase : l’équipe en fait un dossier que vous confirmez."), first: true };
     return {
       head: won ? ui("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", { count: won, days: o.days, amount: money(o.won.cents) }) : ui("Aucune offre acceptée depuis {days} jours.", { days: o.days }),
       // Delivered is counted where the receiving team has created its work order; a hand-over still waiting is said apart.
@@ -138,6 +139,7 @@ export function outcomeText(ui, o, money) {
       ].filter(Boolean).join(" "),
     };
   }
+  if (o.first) return { head: ui("Cette équipe n’a encore rien reçu de vous."), next: ui("Donnez-lui un premier objectif, ou confiez-lui un premier travail dans la phrase ci-dessous."), needsGoal: true, first: true };
   if (o.goals.none) return { head: ui("Aucun objectif n’est fixé pour cette équipe."), next: ui("Sans objectif, rien dans ses dossiers ne dit si elle livre ce pour quoi elle existe."), needsGoal: true };
   return {
     head: ui("{met} objectif(s) atteint(s) en {days} jours, {active} en cours.", { met: o.goals.met, days: o.days, active: o.goals.active }),

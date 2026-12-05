@@ -210,6 +210,8 @@ assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared:
 standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
 // What the owner dismissed is not prepared again for the same state of the case, and any edit of the case yields one proposal, not two.
 assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
+// The change comes after the decision: the decision is set a second back, so the test does not hang on both falling in one millisecond.
+db.prepare("UPDATE company_team_actions SET decided_at=decided_at-1000 WHERE company_id='sales' AND record_id=?").run(byHandB7.id);
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée" });
 assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks again");
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée encore" });
@@ -285,3 +287,16 @@ goalsRepo.cancel("counted", goalsRepo.create("counted", { title: "Objectif aband
 assert.equal(brief("counted", { now }).outcome.goals.none, true);
 // Asked to keep a sentence as an instruction that no rule reads: it is said, and no task is created from it.
 assert.deepEqual([understand("counted", { text: "Bonjour à tous", as: "rule", now }).kind, understand("counted", { text: "Bonjour à tous", as: "rule", now }).reason], ["nothing", "no_rule"]);
+
+// ── A team minutes old says what to bring first, instead of counting nothing ──
+team("newborn", "support");
+assert.equal(brief("newborn", { now }).outcome.first, true);
+issues.create("newborn", { title: "Premier travail", assigneeRole: "CEO", createdBy: "user" });
+assert.equal(brief("newborn", { now }).outcome.first, false, "once something was asked, the brief counts");
+team("newborn-sales", "revenue");
+assert.equal(brief("newborn-sales", { now }).outcome.first, true);
+sales.saveRecord("newborn-sales", { type: "opportunity", stage: "enquiry", title: "Devis", customer: "Client Un", scope: "Devis" });
+assert.equal(brief("newborn-sales", { now }).outcome.first, false);
+// The window is named for what it is: the 30-day cap is not "since your last visit".
+db.prepare("INSERT INTO gmao_brief_views(company_id,seen_at,previous_seen_at) VALUES(?,?,NULL) ON CONFLICT(company_id) DO UPDATE SET seen_at=excluded.seen_at").run("newborn", now - 90 * DAY);
+assert.equal(brief("newborn", { now }).capped, true);

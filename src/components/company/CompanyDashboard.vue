@@ -1217,7 +1217,7 @@ import OverflowMenu from "./OverflowMenu.vue";
 import { viewTip } from "../../services/company/guide/viewGuide.js";
 import { startTour } from "../../services/company/guide/tour.js";
 import { teamTours, tourOf, localizedTour, tourLabels } from "../../services/company/guide/tours/index.js";
-import { tourState, setTourState, onTourMemoryChange } from "../../services/company/guide/tourMemory.js";
+import { tourState, setTourState, onTourMemoryChange, isPostponed, postponeTour as postponeTourFor } from "../../services/company/guide/tourMemory.js";
 import { NAVIGATION_GROUPS, rowLeavingOrder, domainWorkspaceViews, workInDomain, workspaceNavigation, workspaceViews, workspaceSection, maintenanceDestination, resolveWorkspaceDestination } from "../../services/company/workspaceNavigation.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyGoalRoom from "./CompanyGoalRoom.vue";
@@ -2048,7 +2048,6 @@ export default {
 
     // ── Guided tours ──────────────────────────────────────────────────────
     const tourTick = ref(0);
-    const postponed = reactive(new Set());
     const stopTourMemory = onTourMemoryChange(() => { tourTick.value++; });
     let runningTour = null;
     const touring = ref(false);
@@ -2064,7 +2063,7 @@ export default {
     // The first opening of a team invites the navigation tour; then each screen, once, its own.
     const tourInvite = computed(() => {
       const candidate = !seenTour('navigation') ? tours.value[0] : currentTour.value;
-      return !touring.value && candidate && !seenTour(candidate.id) && !postponed.has(candidate.id) ? candidate : null;
+      return !touring.value && candidate && !seenTour(candidate.id) && !isPostponed(props.charter.id, candidate.id) ? candidate : null;
     });
     async function runTour(id) {
       const tour = id === 'market' ? tourOf('market', { label: 'Agent Market' }) : tours.value.find(item => item.id === id);
@@ -2079,7 +2078,7 @@ export default {
       touring.value = true;
       runningTour = startTour(localizedTour(tour, i18n.state.locale), { labels: tourLabels(i18n.state.locale), onEnd: () => { runningTour = null; touring.value = false; } });
     }
-    const postponeTour = id => { postponed.add(id); };
+    const postponeTour = id => { postponeTourFor(props.charter.id, id); };
     const dismissTour = id => { setTourState(props.charter.id, id, 'dismissed'); };
     provide('companyTours', { tours, seen: seenTour, run: runTour });
     const domainViews = computed(() => domainWorkspaceViews(subtabs.value));
@@ -2181,7 +2180,8 @@ export default {
       if (id !== previous?.[0]) gmaoClientId.value = '';
       const welcomeKey = `bonzai:workflow-welcome:${id}`;
       const firstVisit = !localStorage.getItem(welcomeKey);
-      openChannelByKey(view || (firstVisit ? 'getting-started' : ''));
+      // A new team opens on its brief like any other day: the brief itself says what to bring first.
+      openChannelByKey(view || '');
       if (firstVisit) localStorage.setItem(welcomeKey, 'seen');
       if (resultId) expandedWorkResults.add(resultId);
     }, { immediate: true });

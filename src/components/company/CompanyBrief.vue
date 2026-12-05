@@ -67,7 +67,7 @@ const sentence = (l) => lineSentence(ui, l);
 const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.params?.rule || l.params?.type || ""}:${l.params?.reason || ""}`;
 const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
-const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
+const windowLabel = computed(() => (brief.value?.capped ? ui("Sur les 30 derniers jours") : brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
 const parts = (l) => countParts(sentence(l), l.count);
 const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines);
@@ -215,7 +215,7 @@ const examples = computed(() => (hasTrade.value
           <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
           <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong>{{ ui("Ce qui bloque :") }}</strong>
             <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>
-          <p class="brief-sub">
+          <p v-if="!standingText.first" class="brief-sub">
             {{ brief.empty ? ui("Rien à signaler.") : waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
             <template v-if="total('watch')">{{ ui("{count} point(s) à surveiller.", { count: total("watch") }) }}</template>
             · {{ windowLabel }} · {{ ui("Chaque chiffre s’ouvre sur les dossiers qu’il compte.") }}

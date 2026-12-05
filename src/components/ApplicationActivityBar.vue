@@ -105,9 +105,14 @@ const rows = computed(()=>{
   for(const team of teams.value){
     const snap=snapshots.value[team.id]; const stream=streams.find(s=>s.companyId===team.id);
     const health=snap?.health?.level;
-    const status=teamError.value||companyStore.state.runtimeError||['error','warning'].includes(health)?'attention':stream||health==='running'?'running':snap?.approvals?'attention':'monitoring';
-    if(team.status!=='active' && status==='monitoring') continue;
-    operations.push({id:`team:${team.id}`,teamId:team.id,approvals:snap?.approvals||0,title:team.name,location:'Team',status,stage:teamError.value?'Execution status unavailable':stream?.action?actionDisplayName(stream.action):snap?.approvals?'Awaiting review':status==='running'?'Working':status==='attention'?'Needs attention':'Play mode · waiting for work',updatedAt:0});
+    const unhealthy=['error','warning'].includes(health);
+    // A paused team runs nothing: its last failure asks for nothing, and only a decision waiting for the owner lists it.
+    const paused=team.status!=='active';
+    const status=teamError.value||companyStore.state.runtimeError||(unhealthy&&!paused)?'attention':stream||health==='running'?'running':snap?.approvals?'attention':'monitoring';
+    if(paused && status==='monitoring') continue;
+    // Every team under "Needs attention" says why: what failed, or what waits for a decision.
+    const reason=unhealthy&&!paused?(snap?.health?.detail||null):null;
+    operations.push({id:`team:${team.id}`,teamId:team.id,approvals:snap?.approvals||0,title:team.name,location:'Team',status,stage:teamError.value||companyStore.state.runtimeError?'Execution status unavailable':stream?.action?actionDisplayName(stream.action):snap?.approvals?'Awaiting review':status==='running'?'Working':status==='attention'?(health==='error'?'Stopped after repeated failures':reason?'Last run failed':'Execution status unavailable'):'Play mode · waiting for work',error:status==='attention'?reason:null,updatedAt:0});
   }
   if (heartbeat.value) operations.push(heartbeat.value);
   if(skills.runningSkill && !skills.isGeneratingAutonomous) operations.push({id:'workflow:active',title:skills.runningSkill.name,location:'Workflow',stage:skills.runningStatus,status:'running',mode:'agent',updatedAt:0});

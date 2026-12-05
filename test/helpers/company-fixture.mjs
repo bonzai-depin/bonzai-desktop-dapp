@@ -13,7 +13,11 @@ const require = createRequire(import.meta.url);
  * that took every migration, runs it in a plain Node process, and expects its last line.
  */
 export async function runFixture(entry, passed, { connection = "test/fixtures/company/connection.js" } = {}) {
-  const folder = fs.mkdtempSync(path.join(process.cwd(), ".company-tests-"));
+  // Built where Node still resolves the project's packages, and where nothing is ever tracked: a run that is
+  // killed leaves no folder in the repository root. (The system temp folder cannot resolve the external packages.)
+  const cache = path.join(process.cwd(), "node_modules", ".cache");
+  fs.mkdirSync(cache, { recursive: true });
+  const folder = fs.mkdtempSync(path.join(cache, "company-tests-"));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "bonzai-company-fixture-"));
   try {
     const outfile = path.join(folder, "integration.mjs");

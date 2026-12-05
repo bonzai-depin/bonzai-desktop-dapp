@@ -86,7 +86,7 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   // ── Where the team stands against what it exists for ───────────────────────
   const trade = domains.find((d) => standing.handlers[d]?.outcome);
   const outcome = trade ? standing.handlers[trade].outcome(companyId, { now }) : teamOutcome(companyId, now, sections);
-  return { generatedAt: now, since, seenAt, domains, outcome, sections, empty: Object.values(sections).every((x) => !x.length) };
+  return { generatedAt: now, since, seenAt, capped: !!seenAt && seenAt < since, domains, outcome, sections, empty: Object.values(sections).every((x) => !x.length) };
 }
 
 /**
@@ -102,6 +102,8 @@ function teamOutcome(companyId, now, sections) {
   const count = (code) => [...sections.decide, ...sections.watch].filter((l) => l.code === code).reduce((n, l) => n + l.count, 0);
   return {
     domain: "team", days: 30,
+    // Nothing asked yet, no goal and no task: the brief says what to give the team first.
+    first: !rows.length && !db.prepare("SELECT 1 FROM issues WHERE company_id=? LIMIT 1").get(companyId),
     goals: { active: active.length, met: rows.filter((g) => g.status === "completed" && (g.completed_at || 0) >= now - 30 * DAY).length, late: active.filter((g) => g.deadline_at && g.deadline_at < now).length, none: !rows.length },
     blockers: ["questions_waiting", "approvals_waiting", "tasks_blocked", "tasks_overdue", "tools_failing"].map((code) => ({ code, count: count(code) })).filter((b) => b.count),
   };
