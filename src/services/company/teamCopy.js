@@ -54,6 +54,7 @@ export function lineSentence(ui, l) {
       followups_due: ui("{count} relance(s) à faire : la date de suivi est passée", p),
       offers_unanswered: ui("{count} offre(s) sans réponse depuis plus de 14 jours", p),
       complaints_open: ui("{count} réclamation(s) ouverte(s) depuis plus de 7 jours", p),
+      handed_not_taken: ui("{count} offre(s) transmise(s) que l’équipe qui réalise n’a pas encore prise(s) en charge", p),
       accepted_not_shared: ui("{count} offre(s) acceptée(s) non transmise(s) depuis plus de 3 jours", p),
       duplicate_cases: ui("{count} dossier(s) probablement en double : même client, même objet", p),
     }[l.code] || `${l.count} ${l.code}`
@@ -123,7 +124,12 @@ export function outcomeText(ui, o, money) {
     const won = o.won.count;
     return {
       head: won ? ui("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", { count: won, days: o.days, amount: money(o.won.cents) }) : ui("Aucune offre acceptée depuis {days} jours.", { days: o.days }),
-      tail: !won ? "" : o.won.handed === won ? ui("Toutes sont transmises à l’équipe qui réalise.") : ui("{handed} sur {count} transmise(s) à l’équipe qui réalise.", { handed: o.won.handed, count: won }),
+      // Delivered is counted where the receiving team has created its work order; a hand-over still waiting is said apart.
+      tail: !won ? "" : [
+        o.won.taken === won ? ui("Toutes sont prises en charge par l’équipe qui réalise.") : ui("{taken} sur {count} prise(s) en charge par l’équipe qui réalise.", { taken: o.won.taken, count: won }),
+        o.won.handed > o.won.taken ? ui("{count} transmise(s), pas encore prise(s) en charge.", { count: o.won.handed - o.won.taken }) : "",
+        won > o.won.handed ? ui("{count} à transmettre.", { count: won - o.won.handed }) : "",
+      ].filter(Boolean).join(" "),
       next: [
         o.waiting.count ? ui("{count} offre(s) attendent la réponse du client, pour {amount}.", { count: o.waiting.count, amount: money(o.waiting.cents) }) : ui("Aucune offre n’attend de réponse."),
         o.lost.count ? ui("{count} offre(s) perdue(s).", { count: o.lost.count }) : "",

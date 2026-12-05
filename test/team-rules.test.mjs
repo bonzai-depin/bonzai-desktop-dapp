@@ -178,6 +178,9 @@ test("what is shown as read is the owner's own words, whole", () => {
   assert.equal(decision("DUPONT A SIGNÉ LE DEVIS").fields.stage.source.quote, "A SIGNÉ");
   const sent = readUpdate("Devis envoyé à Dupont, 12 000 €", { records: [offer("Dupont", { stage: "enquiry" })], now: NOW });
   assert.deepEqual([sent.fields.stage.value, sent.fields.stage.source.quote], ["proposal", "Devis envoyé"]);
+  const fresh = readCase("Réclamation de Dupont : devis envoyé à tort, 300 €", { now: NOW });
+  assert.equal(fresh.fields.type.source.quote, "Réclamation");
+  assert.equal(readCase("Devis envoyé à Atelier Nord pour une pompe à chaleur, 18 500 €", { now: NOW }).fields.stage.source.quote, "Devis envoyé");
   // The end of the name is not the start of the verb.
   assert.equal(decision("Dupont accepte le devis").fields.stage.source.quote, "accepte");
 });

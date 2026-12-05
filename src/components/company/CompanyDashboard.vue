@@ -90,7 +90,6 @@
     <div class="company-dashboard-shell">
       <!-- ════════════ Sub-tab body ════════════ -->
       <section class="dash-body">
-      <CompanySales v-if="active === 'gmao' && gmaoView === 'today'" :key="charter.id + '-handoffs'" :company-id="charter.id" incoming-only :sites="state.gmao?.sites || []" @open-work-order="openOperationalWorkOrder" />
       <CompanyTeamDossiers v-if="['billing', 'sales'].includes(active)" :key="charter.id + '-dossiers-' + active" :company-id="charter.id" />
       <CompanyMission v-show="active === 'mission'" data-tour="mission-view" :charter="charter" :goals="state.goals" :store="store" @open-view="openChannelByKey" />
       <!-- Interactive production owns in-progress inputs, streams and media.

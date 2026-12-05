@@ -146,13 +146,14 @@ function openLine(code) {
 // Accepted work reaches its outcome when the team that carries it out has it: handed over here, on the owner's click.
 const peers = ref([]), targets = ref({});
 async function loadPeers() {
-  try { peers.value = hasTrade.value ? (await window.electronAPI.db.companySales.snapshot(props.companyId)).teams || [] : []; } catch { peers.value = []; }
+  try { peers.value = hasTrade.value ? ((await window.electronAPI.db.companySales.snapshot(props.companyId)).teams || []).filter((t) => t.takesWork) : []; } catch { peers.value = []; }
 }
 watch(hasTrade, loadPeers);
 const share = (r) => run(() => {
   const peer = peers.value.find((t) => t.id === targets.value[r.id]);
   return window.electronAPI.db.companySales.handoff(props.companyId, { id: r.id, revision: r.revision, targetTeamId: peer.id, targetRole: peer.roles.includes("CEO") ? "CEO" : peer.roles[0], confirmed: true });
-}, ui("Travaux transmis. L’équipe choisie les voit dans ses demandes reçues."));
+}, ui("Travaux transmis. Ils comptent comme livrés quand l’équipe choisie a créé son intervention : elle les trouve sous « À décider »."));
+const peerName = (id) => peers.value.find((t) => t.id === id)?.name || ui("l’équipe qui réalise");
 const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors" };
 function openRef(r) {
   if (r.type === "task") emit("open-result", r.id);
@@ -369,7 +370,10 @@ const examples = computed(() => (hasTrade.value
                   <small v-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>
                   <small v-if="r.nextAt">{{ ui("Suivi") }} · {{ day(r.nextAt) }}</small>
+                  <small v-if="r.handover === 'taken'">{{ ui("Pris en charge par {team} · intervention {number}", { team: peerName(r.targetTeamId), number: r.workOrderNumber || "" }) }}</small>
+                  <small v-else-if="r.handover === 'handed'">{{ ui("Transmis à {team} · pas encore d’intervention", { team: peerName(r.targetTeamId) }) }}</small>
                 </button>
+                <p v-if="l.code === 'handed_not_taken'" class="brief-sub brief-action">{{ ui("Ouvrez l’équipe {team} : ces travaux y attendent sous « À décider », jusqu’à la création de l’intervention.", { team: peerName(r.targetTeamId) }) }}</p>
                 <div v-if="l.code === 'accepted_to_hand_over'" class="brief-action">
                   <template v-if="peers.length">
                     <label class="brief-field"><span>{{ ui("Équipe qui réalise") }}</span>
@@ -377,7 +381,7 @@ const examples = computed(() => (hasTrade.value
                     <p class="brief-sub">{{ ui("L’équipe choisie reçoit le client, la demande, le montant et la preuve de l’accord. Elle crée l’intervention de son côté.") }}</p>
                     <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !targets[r.id]" @click="share(r)">{{ ui("Transmettre les travaux acceptés") }}</button></div>
                   </template>
-                  <p v-else class="brief-sub">{{ ui("Aucune autre équipe n’existe pour réaliser ces travaux : créez-la, puis transmettez-les ici.") }}</p>
+                  <p v-else class="brief-sub">{{ ui("Aucune de vos équipes ne tient d’interventions : créez une équipe Maintenance, puis transmettez-lui ces travaux ici.") }}</p>
                 </div>
               </li>
             </ul>

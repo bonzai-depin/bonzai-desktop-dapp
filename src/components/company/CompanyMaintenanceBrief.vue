@@ -126,6 +126,7 @@ function sentence(l) {
         announce: ui("{count} annonce(s) de visite préparée(s) par vos consignes", p), followup_offer: ui("{count} proposition(s) de suite à adresser au client", p) }[l.params.kind],
       quote_approvals: ui("{count} accord(s) de client sur devis, à accepter", p),
       quotes_to_prepare: ui("{count} constat(s) de technicien à chiffrer", p),
+      work_received: ui("{count} travaux acceptés par un client, transmis par une autre équipe : à prendre en charge", p),
       reports_proposed: ui("{count} rapport(s) mensuel(s) prêt(s) pour vos clients", p),
       reports_published: ui("{count} rapport(s) mensuel(s) publié(s) sur la page du client", p),
       week_proposed: ui("{count} intervention(s) proposée(s) pour la semaine du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
@@ -184,6 +185,13 @@ const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed:
 // A finding that calls for a quote: start the ordinary quote on that dossier, or set it aside by name.
 const findingState = (f) => [f.finding === "fault" && ui("défaut constaté"), f.outcome === "out_of_service" ? ui("laissé hors service") : f.outcome === "degraded" ? ui("laissé en fonctionnement dégradé") : ""].filter(Boolean).join(" · ");
 const dismissQuote = (r) => run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
+// Accepted work handed over by another team becomes a work order here, on a site of this team; nothing is carried out before.
+const handoverSites = ref({});
+const takeOn = (r, createSite = false) => run(async () => {
+  const done = await window.electronAPI.db.companySales.acceptHandoff(props.companyId, { conversationId: r.id, ...(createSite ? { createSite: true } : { siteId: handoverSites.value[r.id] }), confirmed: true });
+  emit("open-order", done.workOrderId);
+  return done;
+}, (done) => ui("Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.", { number: done?.workOrderNumber || "" }));
 async function run(fn, done) {
   if (busy.value) return;
   busy.value = true;
@@ -548,6 +556,27 @@ async function decide(l, decision) {
               <div v-if="r.type === 'field_report'" class="brief-action">
                 <small>{{ ui("Rien n’est classé avant votre lecture : la visite, les pièces et les photos rejoignent le dossier quand vous le confirmez.") }}</small>
                 <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" @click="emit('open-report', r.sourceId)">{{ ui("Lire ce compte rendu") }}</button></div>
+              </div>
+              <div v-if="r.type === 'handover'" class="brief-action" data-tour="brief-handover">
+                <dl class="brief-facts">
+                  <div><dt>{{ ui("Transmis par") }}</dt><dd>{{ r.team }}</dd></div>
+                  <div><dt>{{ ui("Client") }}</dt><dd>{{ r.customer }}</dd></div>
+                  <div v-if="r.amountCents != null"><dt>{{ ui("Montant hors taxes") }}</dt><dd>{{ money(r.amountCents) }}</dd></div>
+                  <div><dt>{{ ui("Preuve de la décision du client") }}</dt><dd>{{ r.proof || ui("Non renseigné") }}</dd></div>
+                  <div><dt>{{ ui("Demande") }}</dt><dd>{{ r.scope }}</dd></div>
+                </dl>
+                <template v-if="sites.length">
+                  <label class="brief-field"><span>{{ ui("Site où les travaux sont réalisés") }}</span>
+                    <select v-model="handoverSites[r.id]"><option :value="undefined" disabled>{{ ui("Choisir un site") }}</option><option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
+                  <div class="brief-actions">
+                    <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !handoverSites[r.id]" @click="takeOn(r)">{{ ui("Créer l’intervention") }}</button>
+                    <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="takeOn(r, true)">{{ ui("Créer le site « {name} » et l’intervention", { name: r.customer }) }}</button>
+                  </div>
+                </template>
+                <template v-else>
+                  <small>{{ ui("Cette équipe n’a encore aucun site. Le site et son client peuvent être créés au nom de « {name} » ; vous les complétez ensuite.", { name: r.customer }) }}</small>
+                  <div class="brief-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="takeOn(r, true)">{{ ui("Créer le site « {name} » et l’intervention", { name: r.customer }) }}</button></div>
+                </template>
               </div>
               <div v-if="r.type === 'quote_needed'" class="brief-action">
                 <ul class="brief-findings">

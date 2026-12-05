@@ -6,6 +6,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as goals from "../../../src/main/db/repos/goals.js";
 import { brief, understand, file } from "../../../src/main/db/repos/teamBrief.js";
+import { brief as maintenanceBrief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
@@ -63,11 +64,43 @@ assert.equal(line.refs[0].revision, won.revision, "the line carries what the han
 
 // 4. The owner hands the work over from that line; the maintenance team turns it into a work order.
 assert.throws(() => sales.handoff("ventes", { id: won.id, revision: won.revision, targetTeamId: "maintenance", targetRole: "CEO" }), /Confirm/, "sharing with another team is the owner's explicit act");
+assert.throws(() => sales.handoff("ventes", { id: won.id, revision: won.revision, targetTeamId: "support-orders", targetRole: "CEO", confirmed: true }), /no work orders/, "accepted work only goes to a team that can take it on");
+assert.deepEqual(sales.snapshot("ventes").teams.filter((t) => t.takesWork).map((t) => t.id), ["maintenance"]);
 const handed = sales.handoff("ventes", { id: won.id, revision: line.refs[0].revision, targetTeamId: "maintenance", targetRole: "CEO", confirmed: true });
-const order = sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, siteId: site.id, confirmed: true });
-assert.ok(order.workOrderId);
+
+// 5. Handed over is not delivered. Seen in the app on 2026-12-05: the headline said all was handed to the team carrying it out
+// while that team had no work order. The work counts when the receiving team has created its work order.
 b = brief("ventes", { now: now + 4 * DAY });
-assert.deepEqual([b.outcome.won.count, b.outcome.won.handed, b.outcome.blockers.length], [1, 1, 0], "the outcome is reached and nothing stands in the way");
+assert.deepEqual([b.outcome.won.count, b.outcome.won.handed, b.outcome.won.taken, b.outcome.delivered], [1, 1, 0, false]);
+assert.deepEqual(b.outcome.blockers.map((x) => x.code), ["handed_not_taken"], "what stands in the way is said until the work order exists");
+const waitingTake = b.sections.watch.find((l) => l.code === "handed_not_taken");
+assert.deepEqual([waitingTake.count, waitingTake.refs[0].handover, waitingTake.refs[0].targetTeamId], [1, "handed", "maintenance"]);
+// The receiving team is told, under what it has to decide, with what was accepted, for whom, for how much and on what proof.
+let theirs = maintenanceBrief("maintenance", { now: now + 4 * DAY }).sections.decide.find((l) => l.code === "work_received");
+assert.deepEqual([theirs.count, theirs.refs[0].type, theirs.refs[0].customer, theirs.refs[0].amountCents, theirs.refs[0].proof, theirs.refs[0].team], [1, "handover", "Atelier Nord", 1850000, "bon de commande BC-2231", "ventes"]);
+assert.throws(() => sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, confirmed: true }), /Choose the site/);
+const order = sales.acceptHandoff("maintenance", { conversationId: handed.handoff.conversationId, siteId: site.id, confirmed: true });
+assert.ok(order.workOrderId && order.workOrderNumber);
+assert.equal(maintenanceBrief("maintenance", { now: now + 4 * DAY }).sections.decide.find((l) => l.code === "work_received"), undefined, "once taken on, nothing is left to decide");
+b = brief("ventes", { now: now + 4 * DAY });
+assert.deepEqual([b.outcome.won.count, b.outcome.won.handed, b.outcome.won.taken, b.outcome.blockers.length, b.outcome.delivered], [1, 1, 1, 0, true], "the outcome is reached: the team doing the work has taken it on");
+const taken = brief("ventes", { now: now + 4 * DAY, since: now - DAY }).sections.done.find((l) => l.code === "cases_won").refs[0];
+assert.deepEqual([taken.handover, taken.workOrderNumber], ["taken", order.workOrderNumber], "the sales team sees which work order carries its accepted offer");
+
+// A receiving team with no site yet is not a dead end: the site and its client are created for the customer on the owner's click.
+team("atelier", [{ key: "gmao", view: "gmao" }]);
+say("Brasserie du Port demande un devis pour une hotte").done();
+say("Offre envoyée à Brasserie du Port, 7 400 €").done();
+const second = say("Brasserie du Port a accepté le devis, devis signé du 2 décembre").done().ref;
+const secondSale = sales.snapshot("ventes").records.find((r) => r.id === second.id);
+const sent = sales.handoff("ventes", { id: secondSale.id, revision: secondSale.revision, targetTeamId: "atelier", targetRole: "CEO", confirmed: true });
+const sitesOf = (id) => db.prepare("SELECT name FROM gmao_sites WHERE company_id=?").all(id).map((x) => x.name);
+assert.deepEqual(sitesOf("atelier"), []);
+const made = sales.acceptHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true });
+assert.deepEqual(sitesOf("atelier"), ["Brasserie du Port"]);
+assert.ok(made.workOrderId);
+assert.deepEqual(sales.acceptHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true }).workOrderId, made.workOrderId, "asking twice creates one work order and one site");
+assert.equal(sitesOf("atelier").length, 1);
 
 // A lost offer is said in a sentence too, with its proof, and counts against the outcome.
 say("Clinique des Tilleuls demande un devis pour deux groupes froids").done();

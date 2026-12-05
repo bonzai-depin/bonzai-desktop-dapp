@@ -39,7 +39,7 @@
           <button v-if="!form.handoff" class="bz-btn bz-btn--primary" :disabled="busy">{{ t('Save', 'Enregistrer') }}</button>
           <p v-else>{{ t('Scope shared with maintenance. Continue changes in the team chat.', 'Périmètre transmis à la maintenance. Poursuivez les échanges dans la discussion interéquipes.') }}</p>
           <div v-if="form.id && form.stage==='accepted' && !form.handoff" class="sales-handoff" data-tour="sales-handoff">
-            <label>{{ t('Receiving team', 'Équipe destinataire') }}<select v-model="targetId" @change="targetRole='' "><option value="">{{ t('Select team', 'Choisir une équipe') }}</option><option v-for="team in state.teams" :key="team.id" :value="team.id">{{ team.name }}</option></select></label>
+            <label>{{ t('Receiving team', 'Équipe destinataire') }}<select v-model="targetId" @change="targetRole='' "><option value="">{{ t('Select team', 'Choisir une équipe') }}</option><option v-for="team in state.teams.filter(t=>t.takesWork)" :key="team.id" :value="team.id">{{ team.name }}</option></select></label>
             <label>{{ t('Receiving member', 'Membre destinataire') }}<select v-model="targetRole"><option v-for="role in targetRoles" :key="role" :value="role">{{ roleLabel(role) }}</option></select></label>
             <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !targetRole" @click="handoff">{{ t('Share accepted work', 'Transmettre les travaux acceptés') }}</button>
           </div>

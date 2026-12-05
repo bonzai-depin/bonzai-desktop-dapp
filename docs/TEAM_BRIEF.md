@@ -53,7 +53,11 @@ A prepared text is fixed wording over the record (`salesDesk.salesNotice`). The 
 
 ## From accepted to delivered
 
-Accepted work that was not handed over is the first blocker of a sales team. Its line offers the hand-over in place: the owner picks the receiving team and confirms, through the same `companySales.handoff` the sales screen uses. The receiving team accepts it into a work order on its side.
+A sales team's outcome is counted where the receiving team has created its work order, not where the owner clicked. An accepted offer is in one of three states (`salesDesk.handoverState`): to hand over; handed over, not yet taken on; taken on, with the work order number. The headline says how many are taken on, how many wait in the receiving team and how many are still to hand over. `outcome.delivered` is the test of the team's entry in [Team outcomes](TEAM_OUTCOMES.md).
+
+Accepted work that was not handed over is the first blocker of a sales team. Its line offers the hand-over in place: the owner picks the receiving team and confirms, through the same `companySales.handoff` the sales screen uses. Only a team that keeps work orders can receive it (`companySales.takesWork`). Work handed over and not yet taken on is the next blocker, listed under "to watch" until the work order exists.
+
+The receiving team's brief counts the work first under "to decide" (`work_received`), with the customer, the amount, the proof and the request as the sales team recorded them. Its owner chooses a site, or has the site and its client created under the customer's name on the same click, and the work order is created. The sales brief then shows the offer as taken on, with the work order number.
 
 ## Earned approval
 

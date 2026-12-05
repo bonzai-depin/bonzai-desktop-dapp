@@ -9,6 +9,7 @@ import { CARRIED_OUT_SQL } from "../../../shared/maintenanceWeek.js";
 import * as clientReports from "./gmaoClientReports.js";
 import * as quoteDrafts from "./gmaoQuoteDrafts.js";
 import * as quoteApprovals from "./gmaoQuoteApprovals.js";
+import { received } from "./companySales.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -36,6 +37,10 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   const orderRef = (w) => ({ type: "work_order", id: w.id, label: `${w.client_oi_number || w.work_order_number} · ${w.title}`.slice(0, 160) });
   const line = (code, rows, params = {}, ref = orderRef) => (rows.length ? [{ code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
   const sections = { arrived: [], done: [], decide: [], unplaced: [], watch: [] };
+
+  // Accepted work another team handed over is the first thing to decide: until a work order exists, nobody carries it out.
+  if (!clientId)
+    sections.decide.push(...line("work_received", received(companyId), {}, (h) => ({ type: "handover", id: h.id, label: `${h.customer} · ${h.subject}`.slice(0, 160), team: h.team, customer: h.customer, scope: String(h.scope || "").slice(0, 600), amountCents: h.amountCents, proof: h.evidenceReference, handedAt: h.handedAt })));
 
   // ── What came in ───────────────────────────────────────────────────────────
   // Imports are the team's, not one client's: a client filter leaves them out rather than guess.

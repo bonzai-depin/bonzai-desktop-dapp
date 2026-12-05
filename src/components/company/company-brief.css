@@ -68,7 +68,7 @@
 .brief-item > .brief-actions { padding: 0 12px 8px; }
 .brief-request { display: grid; gap: 8px; padding: 0 12px 12px; }
 .brief-request label, .brief-field { display: grid; gap: 4px; font-size: 13px; color: var(--bz-fg-mid); }
-.brief-request select, .brief-command select, .brief-request input, .brief-field input { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
+.brief-request select, .brief-command select, .brief-request input, .brief-field input, .brief-field select, .brief-proposal__question select { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
 .brief-request small { color: var(--bz-fg-mid); }
 .brief-action { display: grid; gap: 8px; padding: 0 12px 12px; min-width: 0; }
 .brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
@@ -79,7 +79,12 @@
 .brief-ready .material-symbols-outlined, .brief-warn .material-symbols-outlined { font-size: 18px; flex: none; }
 .brief-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 .brief-check input { accent-color: var(--bz-accent); width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
-.brief-request select, .brief-command select, .brief-request input, .brief-field input { box-sizing: border-box; }
+.brief-request select, .brief-command select, .brief-request input, .brief-field input, .brief-field select, .brief-proposal__question select { box-sizing: border-box; }
+.brief-facts { display: grid; gap: var(--bz-space-2); margin: 0; }
+.brief-facts > div { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: var(--bz-space-3); }
+.brief-facts dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.brief-facts dd { margin: 0; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); overflow-wrap: anywhere; white-space: pre-line; }
+@media (max-width: 640px) { .brief-facts > div { grid-template-columns: 1fr; gap: 0; } }
 /* A request is decided in place: its form is never cut by the list's scroll area. */
 .brief-line__body ul:has(.brief-request), .brief-line__body ul:has(.brief-action) { max-height: none; overflow: visible; }
 .brief-actions .bz-btn { width: auto; flex: none; }

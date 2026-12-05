@@ -108,14 +108,16 @@ export function looksLikeCase(text, { clients = [], customers = [], corrections 
 export function readCase(text, { clients = [], customers = [], corrections = [], now = Date.now() } = {}) {
   const words = String(text ?? "").replace(/\s+/g, " ").trim();
   if (!words) throw new Error("Write what the customer asked for.");
-  const t = fold(words), fields = {}, questions = [];
+  const f = folded(words), t = f.t, fields = {}, questions = [];
+  // What is shown as read is the owner's own words, accents included.
+  const said_ = (m) => (m ? f.span(m.index, m.index + m[0].length) : undefined);
   const cue = TYPE_CUES.map(([type, re]) => [type, t.match(re)]).find(([, m]) => m);
-  fields.type = cue && cue[0] !== "opportunity" ? field(cue[0], "sentence", cue[1][0]) : field("opportunity", cue ? "sentence" : "rule", cue?.[1][0]);
+  fields.type = cue && cue[0] !== "opportunity" ? field(cue[0], "sentence", said_(cue[1])) : field("opportunity", cue ? "sentence" : "rule", said_(cue?.[1]));
   const feedback = ["complaint", "satisfaction"].includes(fields.type.value);
   const money = feedback ? null : amountIn(words);
   fields.amountCents = money ? field(money.cents, "sentence", money.quote) : field(null, "missing");
   const sent = !feedback && t.match(/(devis|offre|proposition|quote|proposal|offer)\s+(deja\s+)?(envoye|transmis|remis|sent|submitted)e?s?/);
-  fields.stage = sent && money ? field("proposal", "sentence", sent[0]) : field("enquiry", "rule");
+  fields.stage = sent && money ? field("proposal", "sentence", said_(sent)) : field("enquiry", "rule");
   // The customer: what the owner corrected before wins, then a customer on file, then an earlier case, then the sentence's own words.
   const learned = named(words, corrections.filter((c) => c.field === "customer").map((c) => ({ name: c.heard, meant: c.meant })));
   const known = named(words, clients), earlier = named(words, customers.map((name) => ({ name })));
@@ -321,10 +323,15 @@ export const OUTCOME_DAYS = 30;
  * A sales team exists to turn requests into accepted work that reaches whoever carries it out, and
  * to settle complaints. This reads that from the cases: what was accepted in the last 30 days and
  * how much of it was handed over, what is still waiting for the customer, and what stands in the
- * way, most costly first. Every figure is a count or a sum of the cases returned with it.
+ * way, most costly first. Work counts as delivered when the receiving team has created its work
+ * order, not when the owner handed it over. Every figure is a count or a sum of the cases returned with it.
  */
 /** Accepted work no team carries out yet: the last step between an accepted offer and its outcome. */
 export const toHandOver = (records) => records.filter((r) => r.stage === "accepted" && !r.handoff && ["opportunity", "renewal"].includes(r.type));
+/** Accepted work handed over that the receiving team has not turned into a work order: handed is not delivered. */
+export const notTakenOn = (records) => records.filter((r) => r.stage === "accepted" && r.handoff && !r.handoff.workOrderId);
+/** Where an accepted offer stands on its way to whoever carries it out. */
+export const handoverState = (r) => (r.stage !== "accepted" ? null : r.handoff?.workOrderId ? "taken" : r.handoff ? "handed" : "to_hand");
 export function salesOutcome(records, now = Date.now()) {
   const from = now - OUTCOME_DAYS * DAY, sum = (rows) => rows.reduce((n, r) => n + (Number.isSafeInteger(r.amountCents) ? r.amountCents : 0), 0);
   const deal = (r) => ["opportunity", "renewal"].includes(r.type);
@@ -333,14 +340,18 @@ export function salesOutcome(records, now = Date.now()) {
   const lost = records.filter((r) => deal(r) && r.stage === "lost" && stageSince(r) >= from);
   const order = ["accepted_not_shared", "complaints_open", "offers_unanswered", "followups_due", "duplicate_cases"];
   // Accepted work that nobody carries out yet is in the way from the first day; the notice of lateness adds nothing to it.
-  const toHand = toHandOver(records);
-  const blockers = [...(toHand.length ? [{ code: "accepted_to_hand_over", count: toHand.length }] : []),
+  const toHand = toHandOver(records), waitingTake = notTakenOn(records);
+  const complaintsLate = records.filter((r) => r.type === "complaint" && open(r) && now - openedAt(r) >= OPEN_COMPLAINT_DAYS * DAY).length;
+  const blockers = [...(toHand.length ? [{ code: "accepted_to_hand_over", count: toHand.length }] : []), ...(waitingTake.length ? [{ code: "handed_not_taken", count: waitingTake.length }] : []),
     ...salesNotices(records, now).filter((n) => n.code !== "accepted_not_shared").sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)).map((n) => ({ code: n.code, count: n.records.length }))];
   return {
     domain: "sales", days: OUTCOME_DAYS,
-    won: { count: won.length, cents: sum(won), handed: won.filter((r) => r.handoff).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
+    won: { count: won.length, cents: sum(won), handed: won.filter((r) => r.handoff).length, taken: won.filter((r) => r.handoff?.workOrderId).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
     complaints: { open: records.filter((r) => r.type === "complaint" && open(r)).length, closed: records.filter((r) => r.type === "complaint" && r.stage === "closed" && stageSince(r) >= from).length },
     blockers,
+    // Delivered, as the team's entry in docs/TEAM_OUTCOMES.md tests it: every offer accepted in the period holds an amount,
+    // the proof of the customer's decision and a hand-over whose receiving team created its work order, and no complaint is open past 7 days.
+    delivered: won.length > 0 && won.every((r) => Number.isSafeInteger(r.amountCents) && String(r.evidenceReference || "").trim() && r.handoff?.workOrderId) && !complaintsLate,
   };
 }
 

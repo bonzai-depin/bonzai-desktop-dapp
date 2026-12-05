@@ -5,6 +5,7 @@ import * as issues from './issues.js';
 import * as audit from './audit.js';
 import * as teams from './teamCommunication.js';
 import * as gmao from './gmao.js';
+import * as gmaoOps from './gmaoOperations.js';
 import { recordLinkedOutcome } from './teamDossiers.js';
 const db = () => get().db;
 const decode = r => r && ({...JSON.parse(r.data),id:r.id,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at});
@@ -20,11 +21,29 @@ function put(id,value,old) {
  return read(id,key);
 }
 const required=(v,label)=>{const s=String(v||'').trim();if(!s || s.length>20000)throw new Error(`${label} is required (maximum 20,000 characters).`);return s;};
+/** Whether a team can turn accepted work into a work order: it keeps work orders, by its template, its workspace or the sites it already has. */
+export function takesWork(id) {
+ const row=db().prepare('SELECT charter FROM companies WHERE id=?').get(id); if(!row) return false;
+ const charter=JSON.parse(row.charter||'{}');
+ return charter.template?.id==='hvac_residential' || (charter.workspace?.channels||[]).some(c=>c.view==='gmao') || !!db().prepare('SELECT 1 FROM gmao_sites WHERE company_id=? LIMIT 1').get(id);
+}
+/**
+ * Accepted work another team handed to this one, not yet turned into a work order: what was
+ * accepted, for whom, for how much and on what proof, as the sales team recorded it.
+ */
+export function received(id) {
+ return db().prepare('SELECT id,source_company_id,source_team_name,subject,context,created_at FROM team_threads WHERE target_company_id=? ORDER BY created_at').all(id).flatMap(t=>{
+  const key=JSON.parse(t.context||'{}').salesId; if(!key) return [];
+  const source=decode(db().prepare('SELECT * FROM company_sales_records WHERE company_id=? AND id=?').get(t.source_company_id,key));
+  if(!source || source.handoff?.conversationId!==t.id || source.handoff.workOrderId) return [];
+  return [{id:t.id,team:t.source_team_name,subject:t.subject,customer:source.customer,scope:source.scope,amountCents:source.amountCents??null,evidenceReference:source.evidenceReference||'',handedAt:t.created_at}];
+ });
+}
 export function snapshot(id) {
  company(id);
  return {clients:db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=? ORDER BY name').all(id),records:db().prepare('SELECT * FROM company_sales_records WHERE company_id=? ORDER BY updated_at DESC').all(id).map(decode),
- incoming:db().prepare('SELECT id,source_team_name,subject,context FROM team_threads WHERE target_company_id=?').all(id).filter(t=>{const key=JSON.parse(t.context).salesId; if(!key)return false;const source=db().prepare('SELECT data FROM company_sales_records WHERE id=?').get(key);return source && !JSON.parse(source.data).handoff?.workOrderId;}).map(t=>({id:t.id,team:t.source_team_name,subject:t.subject})),
- teams:teams.directory(id)};
+ incoming:received(id),
+ teams:teams.directory(id).map(t=>({...t,takesWork:takesWork(t.id)}))};
 }
 export function saveRecord(id,input) { return db().transaction(()=>{
  const old=input.id?read(id,input.id):null;
@@ -65,6 +84,8 @@ export function handoff(id,input) { return db().transaction(()=>{
  if(input.revision!==sale.revision)throw new Error('Record changed.');
  if(sale.stage!=='accepted'||!['opportunity','renewal'].includes(sale.type))throw new Error('Record customer acceptance before handing work to maintenance.');
  if(input.confirmed!==true)throw new Error('Confirm sharing the accepted scope.');
+ // Accepted work goes to a team that can take it on: one that keeps work orders.
+ if(!takesWork(input.targetTeamId))throw new Error('This team keeps no work orders and cannot take accepted work on.');
  const thread=teams.request(id,{targetTeamId:input.targetTeamId,targetRole:input.targetRole,subject:sale.title.slice(0,200),body:`Accepted customer work / Travaux acceptés\n${sale.customer}\n${sale.scope}\nEUR ${sale.amountCents/100}\nEvidence / Justificatif: ${sale.evidenceReference}\nUse sales.acceptHandoff with this conversation ID and a site owned by the receiving team.`,requestKey:`sales:${sale.id}:${sale.revision}`});
  db().prepare('UPDATE team_threads SET context=? WHERE id=?').run(JSON.stringify({salesId:sale.id}),thread.id);
  return put(id,{...sale,handoff:{conversationId:thread.id,targetTeamId:input.targetTeamId}},sale);
@@ -76,10 +97,18 @@ export function acceptHandoff(id,input) { return db().transaction(()=>{
  const source=read(thread.source_company_id,thread.context.salesId);
  if(source.handoff?.conversationId!==thread.id)throw new Error('This handoff is no longer active.');
  if(source.handoff.workOrderId) return {workOrderId:source.handoff.workOrderId};
- const work=gmao.createWorkOrder(id,{siteId:input.siteId,title:source.title,description:source.scope,type:'corrective'});
- put(thread.source_company_id,{...source,handoff:{...source.handoff,workOrderId:work.id}},source);
+ // With no site to choose, the receiving team's owner may have one created for this customer, on the same click.
+ let siteId=input.siteId;
+ if(!siteId && input.createSite===true) {
+  const name=String(source.customer||'').trim().slice(0,160);
+  const client=db().prepare('SELECT id FROM gmao_clients WHERE company_id=? AND lower(name)=lower(?)').get(id,name) || gmaoOps.saveClient(id,{name});
+  siteId=(db().prepare('SELECT id FROM gmao_sites WHERE company_id=? AND client_id=? AND lower(name)=lower(?)').get(id,client.id,name) || gmao.saveSite(id,{name,clientId:client.id})).id;
+ }
+ if(!siteId)throw new Error('Choose the site where the work is carried out.');
+ const work=gmao.createWorkOrder(id,{siteId,title:source.title,description:source.scope,type:'corrective'});
+ put(thread.source_company_id,{...source,handoff:{...source.handoff,workOrderId:work.id,workOrderNumber:work.workOrderNumber||work.work_order_number||null,takenAt:Date.now()}},source);
  teams.reply(id,{conversationId:thread.id,body:`Work order created / Intervention créée: ${work.workOrderNumber || work.id}`,requestKey:`sales-work:${source.id}`});
- return {workOrderId:work.id};
+ return {workOrderId:work.id,workOrderNumber:work.workOrderNumber||work.work_order_number||null,siteId};
 })(); }
 export function runReview(id, {now=Date.now()}={}) { return db().transaction(()=>{
  company(id);

@@ -2,7 +2,7 @@ import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
 import { groundingFacts } from "../../../shared/grounding.js";
-import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver } from "../../../shared/salesDesk.js";
+import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
 
 /**
  * The sales team behind the shared brief: what its cases show, what its standing instructions
@@ -13,7 +13,7 @@ export const domain = "sales";
 const db = () => get().db;
 const records = (companyId) => sales.snapshot(companyId).records;
 const company = (companyId) => providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
-export const ref = (r) => ({ type: "case", id: r.id, revision: r.revision, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null });
+export const ref = (r) => ({ type: "case", id: r.id, revision: r.revision, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null, handover: handoverState(r), targetTeamId: r.handoff?.targetTeamId || null, workOrderNumber: r.handoff?.workOrderNumber || null });
 
 /** Whether this team keeps customer cases: its workspace has the sales view, or cases already exist. */
 export function applies(companyId, charter) {
@@ -27,6 +27,8 @@ export function lines(companyId, { now, since }) {
   const push = (section, entry) => entry && out[section].push(entry);
   push("decide", line("accepted_to_hand_over", toHandOver(all)));
   push("arrived", line("cases_opened", all.filter((r) => openedAt(r) >= since)));
+  // Handed over is not delivered: the work waits until the receiving team has created its work order.
+  push("watch", line("handed_not_taken", notTakenOn(all)));
   for (const n of salesNotices(all, now)) push("watch", line(n.code, n.records));
   push("done", line("cases_won", all.filter((r) => r.stage === "accepted" && stageSince(r) >= since)));
   return out;
