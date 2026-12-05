@@ -23,9 +23,37 @@ function put(id,value,old) {
 const required=(v,label)=>{const s=String(v||'').trim();if(!s || s.length>20000)throw new Error(`${label} is required (maximum 20,000 characters).`);return s;};
 /** Whether a team can turn accepted work into a work order: it keeps work orders, by its template, its workspace or the sites it already has. */
 export function takesWork(id) {
- const row=db().prepare('SELECT charter FROM companies WHERE id=?').get(id); if(!row) return false;
+ const row=db().prepare('SELECT charter,status FROM companies WHERE id=?').get(id); if(!row) return false;
  const charter=JSON.parse(row.charter||'{}');
- return charter.template?.id==='hvac_residential' || (charter.workspace?.channels||[]).some(c=>c.view==='gmao') || !!db().prepare('SELECT 1 FROM gmao_sites WHERE company_id=? LIMIT 1').get(id);
+ // A team that is running and whose home is the maintenance brief: only there does received work have a line. A paused or
+ // archived team takes nothing on, and a sales team that happens to own a site is not a team that carries work out.
+ return (row.status||charter.status||'active')==='active' && (charter.template?.id==='hvac_residential' || (charter.workspace?.channels||[]).some(c=>c.view==='gmao'));
+}
+const fold=v=>String(v??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+/** A work order as it stands in the team that created it: null once deleted or cancelled. */
+const liveWork=(teamId,workId)=>{const w=workId&&db().prepare('SELECT id,status,work_order_number FROM gmao_work_orders WHERE id=? AND company_id=?').get(workId,teamId);return w&&w.status!=='cancelled'?w:null;};
+/** Whether a hand-over still has someone at the other end: the receiving team and the conversation that carries it both exist. */
+const receiverGone=h=>!db().prepare('SELECT 1 FROM companies WHERE id=?').get(h.targetTeamId)||!db().prepare('SELECT 1 FROM team_threads WHERE id=?').get(h.conversationId);
+/**
+ * A case as the brief and the outcome read it: a hand-over is looked at where it went. `handoff.gone` when the receiving
+ * team was dissolved before it took the work on, `handoff.workOrderGone` when the work order it created was cancelled or
+ * deleted since. Neither is stored: both are read each time.
+ */
+function live(r) {
+ const h=r.handoff; if(!h) return r;
+ const work=liveWork(h.targetTeamId,h.workOrderId);
+ if(work) return {...r,handoff:{...h,workOrderNumber:h.workOrderNumber||work.work_order_number||null}};
+ if(receiverGone(h)) return {...r,handoff:{...h,gone:true}};
+ return h.workOrderId?{...r,handoff:{...h,workOrderGone:true}}:r;
+}
+/** A code of three characters no site of this team uses yet, from the customer's name. */
+function freeTrigram(id,name) {
+ const taken=new Set(db().prepare('SELECT trigram FROM gmao_sites WHERE company_id=?').all(id).map(r=>r.trigram));
+ const plain=String(name).normalize('NFD').replace(/\p{M}/gu,'').toUpperCase(), letters=plain.replace(/[^A-Z0-9]/g,''), words=plain.split(/[^A-Z0-9]+/).filter(Boolean);
+ const tries=[letters.slice(0,3), words.length>1?words[0][0]+words[1].slice(0,2):'', words.length>1?words[0].slice(0,2)+words[1][0]:'', words.map(w=>w[0]).join('').slice(0,3)];
+ for(let i=1;i<letters.length-1;i++) tries.push(letters[0]+letters.slice(i,i+2));
+ for(let n=2;n<1000;n++) tries.push((letters.slice(0,2)||'S')+n);
+ return tries.find(t=>t.length>=2 && !taken.has(t));
 }
 /**
  * Accepted work another team handed to this one, not yet turned into a work order: what was
@@ -35,13 +63,13 @@ export function received(id) {
  return db().prepare('SELECT id,source_company_id,source_team_name,subject,context,created_at FROM team_threads WHERE target_company_id=? ORDER BY created_at').all(id).flatMap(t=>{
   const key=JSON.parse(t.context||'{}').salesId; if(!key) return [];
   const source=decode(db().prepare('SELECT * FROM company_sales_records WHERE company_id=? AND id=?').get(t.source_company_id,key));
-  if(!source || source.handoff?.conversationId!==t.id || source.handoff.workOrderId) return [];
+  if(!source || source.handoff?.conversationId!==t.id || liveWork(id,source.handoff.workOrderId)) return [];
   return [{id:t.id,team:t.source_team_name,subject:t.subject,customer:source.customer,scope:source.scope,amountCents:source.amountCents??null,evidenceReference:source.evidenceReference||'',handedAt:t.created_at}];
  });
 }
 export function snapshot(id) {
  company(id);
- return {clients:db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=? ORDER BY name').all(id),records:db().prepare('SELECT * FROM company_sales_records WHERE company_id=? ORDER BY updated_at DESC').all(id).map(decode),
+ return {clients:db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=? ORDER BY name').all(id),records:db().prepare('SELECT * FROM company_sales_records WHERE company_id=? ORDER BY updated_at DESC').all(id).map(decode).map(live),
  incoming:received(id),
  teams:teams.directory(id).map(t=>({...t,takesWork:takesWork(t.id)}))};
 }
@@ -54,7 +82,7 @@ export const saveFromFinding=(id,input,from)=>save(id,input,{kind:'finding',text
 function save(id,input,from) { return db().transaction(()=>{
  const old=input.id?read(id,input.id):null;
  if(old && input.revision!==old.revision) throw new Error('Record changed. Refresh before saving.');
- if(old?.handoff) throw new Error('Accepted scope has been handed off. Continue in the shared conversation.');
+ if(old?.handoff && !(receiverGone(old.handoff) && !liveWork(old.handoff.targetTeamId,old.handoff.workOrderId))) throw new Error('Accepted scope has been handed off. Continue in the shared conversation.');
  const client=input.clientId?db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=? AND id=?').get(id,input.clientId):null;
  if(input.clientId && !client)throw new Error('Customer not found in this team.');
  const stage=input.stage||'enquiry';
@@ -87,7 +115,9 @@ export function fileMessage(id,{id:key,kind,subject,text,by,grounded}) { return 
 export function linkTeamRequest(id,key,link) { const sale=read(id,key); return put(id,{...sale,teamRequest:{conversationId:link.conversationId,sourceTeam:link.sourceTeam,workOrderNumber:link.workOrderNumber}},sale); }
 export function handoff(id,input) { return db().transaction(()=>{
  const sale=read(id,input.id);
- if(sale.handoff) {if(sale.handoff.targetTeamId!==input.targetTeamId)throw new Error('Work was already shared with another team.');return sale;}
+ // A hand-over whose receiving team was dissolved before taking the work on reaches nobody: the work can be handed again.
+ const stale=sale.handoff && !liveWork(sale.handoff.targetTeamId,sale.handoff.workOrderId) && receiverGone(sale.handoff);
+ if(sale.handoff && !stale) {if(sale.handoff.targetTeamId!==input.targetTeamId)throw new Error('Work was already shared with another team.');return sale;}
  if(input.revision!==sale.revision)throw new Error('Record changed.');
  if(sale.stage!=='accepted'||!['opportunity','renewal'].includes(sale.type))throw new Error('Record customer acceptance before handing work to maintenance.');
  if(input.confirmed!==true)throw new Error('Confirm sharing the accepted scope.');
@@ -97,25 +127,32 @@ export function handoff(id,input) { return db().transaction(()=>{
  db().prepare('UPDATE team_threads SET context=? WHERE id=?').run(JSON.stringify({salesId:sale.id}),thread.id);
  return put(id,{...sale,handoff:{conversationId:thread.id,targetTeamId:input.targetTeamId}},sale);
 })(); }
-export function acceptHandoff(id,input) { return db().transaction(()=>{
+/** The receiving team turns accepted work into a work order on one of its sites. An agent's action reaches this; it never creates a site. */
+export const acceptHandoff=(id,input)=>accept(id,{...input,createSite:false});
+/** The same, on the owner's click in the receiving team's brief: with no site to choose, one is created for this customer. Not reachable by an agent's action. */
+export const takeOnHandoff=(id,input)=>accept(id,input);
+function accept(id,input) { return db().transaction(()=>{
  if(input.confirmed!==true)throw new Error('Confirm the site and accepted scope.');
  const thread=teams.read(id,input.conversationId);
  if(thread.target_company_id!==id)throw new Error('Only the receiving team can accept work.');
  const source=read(thread.source_company_id,thread.context.salesId);
  if(source.handoff?.conversationId!==thread.id)throw new Error('This handoff is no longer active.');
- if(source.handoff.workOrderId) return {workOrderId:source.handoff.workOrderId};
- // With no site to choose, the receiving team's owner may have one created for this customer, on the same click.
+ // Taken on already: the same work order is given back, with its number. One cancelled or deleted since is not one: the work is taken on again.
+ const existing=liveWork(id,source.handoff.workOrderId);
+ if(existing) return {workOrderId:existing.id,workOrderNumber:source.handoff.workOrderNumber||existing.work_order_number||null};
  let siteId=input.siteId;
  if(!siteId && input.createSite===true) {
   const name=String(source.customer||'').trim().slice(0,160);
-  const client=db().prepare('SELECT id FROM gmao_clients WHERE company_id=? AND lower(name)=lower(?)').get(id,name) || gmaoOps.saveClient(id,{name});
-  siteId=(db().prepare('SELECT id FROM gmao_sites WHERE company_id=? AND client_id=? AND lower(name)=lower(?)').get(id,client.id,name) || gmao.saveSite(id,{name,clientId:client.id})).id;
+  // The same customer whatever its capitals and accents: "HÔTEL DU PARC" is "Hôtel du Parc".
+  const client=db().prepare('SELECT id,name FROM gmao_clients WHERE company_id=?').all(id).find(c=>fold(c.name)===fold(name)) || gmaoOps.saveClient(id,{name});
+  siteId=(db().prepare('SELECT id,name FROM gmao_sites WHERE company_id=? AND client_id=?').all(id,client.id).find(x=>fold(x.name)===fold(name)) || gmao.saveSite(id,{name,clientId:client.id,trigram:freeTrigram(id,name)})).id;
  }
  if(!siteId)throw new Error('Choose the site where the work is carried out.');
  const work=gmao.createWorkOrder(id,{siteId,title:source.title,description:source.scope,type:'corrective'});
- put(thread.source_company_id,{...source,handoff:{...source.handoff,workOrderId:work.id,workOrderNumber:work.workOrderNumber||work.work_order_number||null,takenAt:Date.now()}},source);
- teams.reply(id,{conversationId:thread.id,body:`Work order created / Intervention créée: ${work.workOrderNumber || work.id}`,requestKey:`sales-work:${source.id}`});
- return {workOrderId:work.id,workOrderNumber:work.workOrderNumber||work.work_order_number||null,siteId};
+ const number=work.workOrderNumber||work.work_order_number||null;
+ put(thread.source_company_id,{...source,handoff:{...source.handoff,workOrderId:work.id,workOrderNumber:number,takenAt:Date.now()}},source);
+ teams.reply(id,{conversationId:thread.id,body:`Work order created / Intervention créée: ${number || work.id}`,requestKey:`sales-work:${source.id}:${work.id}`});
+ return {workOrderId:work.id,workOrderNumber:number,siteId};
 })(); }
 export function runReview(id, {now=Date.now()}={}) { return db().transaction(()=>{
  company(id);

@@ -330,7 +330,7 @@ export function salesNotices(records, now = Date.now()) {
   add("followups_due", live.filter((r) => r.nextAt && r.nextAt <= now));
   add("offers_unanswered", live.filter((r) => r.stage === "proposal" && now - lastContact(r) >= QUIET_OFFER_DAYS * DAY && !(r.nextAt > now)));
   add("complaints_open", live.filter((r) => r.type === "complaint" && now - openedAt(r) >= OPEN_COMPLAINT_DAYS * DAY));
-  add("accepted_not_shared", records.filter((r) => r.stage === "accepted" && !r.handoff && ["opportunity", "renewal"].includes(r.type) && now - stageSince(r) >= UNSHARED_DAYS * DAY));
+  add("accepted_not_shared", records.filter((r) => r.stage === "accepted" && !handedOver(r) && ["opportunity", "renewal"].includes(r.type) && now - stageSince(r) >= UNSHARED_DAYS * DAY));
   const seen = new Map();
   for (const r of live) { const k = `${fold(r.customer)}|${fold(r.title)}`; seen.set(k, [...(seen.get(k) || []), r]); }
   add("duplicate_cases", [...seen.values()].filter((g) => g.length > 1).flat());
@@ -362,11 +362,14 @@ export const OUTCOME_DAYS = 30;
  * order, not when the owner handed it over. Every figure is a count or a sum of the cases returned with it.
  */
 /** Accepted work no team carries out yet: the last step between an accepted offer and its outcome. */
-export const toHandOver = (records) => records.filter((r) => r.stage === "accepted" && !r.handoff && ["opportunity", "renewal"].includes(r.type));
+/** A hand-over that still reaches a team, and one whose work order exists and was not cancelled (`companySales.live` reads both where the work went). */
+export const handedOver = (r) => !!r.handoff && !r.handoff.gone;
+export const takenOn = (r) => handedOver(r) && !!r.handoff.workOrderId && !r.handoff.workOrderGone;
+export const toHandOver = (records) => records.filter((r) => r.stage === "accepted" && !handedOver(r) && ["opportunity", "renewal"].includes(r.type));
 /** Accepted work handed over that the receiving team has not turned into a work order: handed is not delivered. */
-export const notTakenOn = (records) => records.filter((r) => r.stage === "accepted" && r.handoff && !r.handoff.workOrderId);
+export const notTakenOn = (records) => records.filter((r) => r.stage === "accepted" && handedOver(r) && !takenOn(r));
 /** Where an accepted offer stands on its way to whoever carries it out. */
-export const handoverState = (r) => (r.stage !== "accepted" ? null : r.handoff?.workOrderId ? "taken" : r.handoff ? "handed" : "to_hand");
+export const handoverState = (r) => (r.stage !== "accepted" ? null : takenOn(r) ? "taken" : handedOver(r) ? "handed" : "to_hand");
 export function salesOutcome(records, now = Date.now()) {
   const from = now - OUTCOME_DAYS * DAY, sum = (rows) => rows.reduce((n, r) => n + (Number.isSafeInteger(r.amountCents) ? r.amountCents : 0), 0);
   const deal = (r) => ["opportunity", "renewal"].includes(r.type);
@@ -383,12 +386,12 @@ export function salesOutcome(records, now = Date.now()) {
     domain: "sales", days: OUTCOME_DAYS,
     // No case yet: the brief says what to bring first instead of counting nothing.
     first: !records.length,
-    won: { count: won.length, cents: sum(won), handed: won.filter((r) => r.handoff).length, taken: won.filter((r) => r.handoff?.workOrderId).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
+    won: { count: won.length, cents: sum(won), handed: won.filter(handedOver).length, taken: won.filter(takenOn).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
     complaints: { open: records.filter((r) => r.type === "complaint" && open(r)).length, closed: records.filter((r) => r.type === "complaint" && r.stage === "closed" && stageSince(r) >= from).length },
     blockers,
     // Delivered, as the team's entry in docs/TEAM_OUTCOMES.md tests it: every offer accepted in the period holds an amount,
     // the proof of the customer's decision and a hand-over whose receiving team created its work order, and no complaint is open past 7 days.
-    delivered: won.length > 0 && won.every((r) => Number.isSafeInteger(r.amountCents) && String(r.evidenceReference || "").trim() && r.handoff?.workOrderId) && !complaintsLate,
+    delivered: won.length > 0 && won.every((r) => Number.isSafeInteger(r.amountCents) && String(r.evidenceReference || "").trim() && takenOn(r)) && !complaintsLate,
   };
 }
 

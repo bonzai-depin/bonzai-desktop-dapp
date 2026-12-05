@@ -597,6 +597,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     return input && typeof input.enabled === "boolean" ? morningDigest.set(companyId, { enabled: input.enabled, locale: input.locale }) : morningDigest.get(companyId);
   });
   // A client report reaches its client only through that client's own page, once published.
+  // Taking accepted work on from the maintenance brief, with a site created for the customer when there is none: the owner's click only.
+  ipcMain.handle("db:gmao:takeOnHandoff", (_e, companyId, input) => { let out; try { out = companySales.takeOnHandoff(companyId, input || {}); return out; } finally { broadcast("db:gmao:changed", { companyId }); broadcast("db:teams:changed", {}); if (out) for (const t of get().db.prepare("SELECT source_company_id AS id FROM team_threads WHERE id=?").all(input?.conversationId)) { broadcast("db:companySales:changed", { companyId: t.id }); broadcast("db:team:changed", { companyId: t.id }); } } });
   ipcMain.handle("db:gmao:quoteFindingTeams", (_e, companyId) => gmaoQuoteDrafts.salesTeams(companyId));
   // The owner's click on the maintenance brief; never an agent's action. The case it opens changes the sales team's brief too.
   ipcMain.handle("db:gmao:proposeFindingToSales", (_e, companyId, input) => { let out; try { out = gmaoQuoteDrafts.proposeToSales(companyId, input || {}); return out; } finally { broadcast("db:gmao:changed", { companyId }); if (out) { broadcast("db:companySales:changed", { companyId: out.teamId }); broadcast("db:audit:changed", { companyId: out.teamId }); } } });

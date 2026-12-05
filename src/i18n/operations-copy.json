@@ -4656,7 +4656,14 @@
     "Confirmez avant de proposer ce constat à l’équipe qui vend.": "cmms_28167fb61",
     "Confirm before proposing this finding to the sales team.": "cmms_28167fb61",
     "Cette équipe ne tient pas de dossiers client.": "cmms_da284e1ed",
-    "This team keeps no customer cases.": "cmms_da284e1ed"
+    "This team keeps no customer cases.": "cmms_da284e1ed",
+    "Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.": "cmms_6440138cd",
+    "Work order created. The team that sold this work sees it taken on.": "cmms_6440138cd",
+    "Pris en charge par {team}": "cmms_614ddd99b",
+    "Taken on by {team}": "cmms_614ddd99b",
+    "Cette équipe ne tient pas d’interventions et ne peut pas prendre en charge des travaux acceptés.": "cmms_9f6dec826",
+    "Choisissez le site où les travaux sont réalisés.": "cmms_73111865c",
+    "Choose a site": "select_site_7ce2f"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -4821,7 +4828,7 @@
     "work_order_title_2d78b": "Work order title",
     "eg_air_conditioning_stopped_reception_2f0e6": "e.g. Air conditioning stopped · reception",
     "site_5b682": "Site",
-    "select_site_7ce2f": "Select site",
+    "select_site_7ce2f": "Choose a site",
     "equipment_0bd89": "Equipment",
     "not_specified_9ccfe": "Not specified",
     "client_work_order_reference_c655c": "Client work order reference",
@@ -7622,7 +7629,11 @@
     "cmms_a7375ced5": "Propose to the team that sells",
     "cmms_b135d6f13": "Finding from {team} · {reference}",
     "cmms_28167fb61": "Confirm before proposing this finding to the sales team.",
-    "cmms_da284e1ed": "This team keeps no customer cases."
+    "cmms_da284e1ed": "This team keeps no customer cases.",
+    "cmms_6440138cd": "Work order created. The team that sold this work sees it taken on.",
+    "cmms_614ddd99b": "Taken on by {team}",
+    "cmms_9f6dec826": "This team keeps no work orders and cannot take accepted work on.",
+    "cmms_73111865c": "Choose the site where the work is carried out."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10588,6 +10599,10 @@
     "cmms_a7375ced5": "Proposer à l’équipe qui vend",
     "cmms_b135d6f13": "Constat de {team} · {reference}",
     "cmms_28167fb61": "Confirmez avant de proposer ce constat à l’équipe qui vend.",
-    "cmms_da284e1ed": "Cette équipe ne tient pas de dossiers client."
+    "cmms_da284e1ed": "Cette équipe ne tient pas de dossiers client.",
+    "cmms_6440138cd": "Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.",
+    "cmms_614ddd99b": "Pris en charge par {team}",
+    "cmms_9f6dec826": "Cette équipe ne tient pas d’interventions et ne peut pas prendre en charge des travaux acceptés.",
+    "cmms_73111865c": "Choisissez le site où les travaux sont réalisés."
   }
 }

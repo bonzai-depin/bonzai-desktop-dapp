@@ -20,6 +20,8 @@ const team = (id, roles) =>
     name: id,
     status: "active",
     roles: Object.fromEntries(roles.map((r) => [r, { companion: `${id}-${r}`, companionName: r }])),
+    // Accepted work goes only to a team whose home is the maintenance view.
+    ...(id === "maintenance" ? { workspace: { profile: "hvac", channels: [{ key: "gmao", view: "gmao" }] } } : {}),
   });
 team("maintenance", ["CEO", "MaintenancePlanner"]);
 team("billing", ["CEO", "BillingController"]);

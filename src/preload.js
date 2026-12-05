@@ -377,6 +377,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
       availability: (companyId, method, input) => ipcRenderer.invoke("db:gmao:availability", companyId, method, input),
       digest: (companyId, input) => ipcRenderer.invoke("db:gmao:digest", companyId, input),
       dismissQuoteFinding: (companyId, input) => ipcRenderer.invoke("db:gmao:dismissQuoteFinding", companyId, input),
+      takeOnHandoff: (companyId, input) => ipcRenderer.invoke("db:gmao:takeOnHandoff", companyId, input),
       quoteFindingTeams: (companyId) => ipcRenderer.invoke("db:gmao:quoteFindingTeams", companyId),
       proposeFindingToSales: (companyId, input) => ipcRenderer.invoke("db:gmao:proposeFindingToSales", companyId, input),
       reports: (companyId, method, input) => ipcRenderer.invoke("db:gmao:reports", companyId, method, input),

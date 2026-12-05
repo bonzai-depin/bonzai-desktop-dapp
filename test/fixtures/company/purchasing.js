@@ -16,6 +16,8 @@ for (const id of ["buyer", "maintenance", "other"])
     name: id,
     status: "active",
     roles: { CEO: { companion: "a" }, PurchasingManager: { companion: "b" } },
+    // Accepted work goes only to a team whose home is the maintenance view.
+    ...(id === "maintenance" ? { workspace: { profile: "hvac", channels: [{ key: "gmao", view: "gmao" }] } } : {}),
   });
 const supplier = p.saveSupplier("buyer", {
   name: "Local supplier",

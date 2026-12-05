@@ -7,13 +7,14 @@ import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as goals from "../../../src/main/db/repos/goals.js";
 import { brief, understand, file } from "../../../src/main/db/repos/teamBrief.js";
 import { brief as maintenanceBrief } from "../../../src/main/db/repos/gmaoBrief.js";
+import * as teamSales from "../../../src/main/db/repos/teamSales.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
 const DAY = 86400000, now = Date.now();
 const team = (id, channels) => companies.save({ ...makeCharter({ name: id, mission: "Serve customers" }), id, name: id, status: "active", roles: { CEO: { companion: "a" } }, workspace: { profile: id, channels } });
 const values = (p) => Object.fromEntries(Object.entries(p.fields).map(([k, f]) => [k, f.value]));
-const say = (text, change = {}) => { const u = understand("ventes", { text, now }); assert.equal(u.kind, "proposal", text); return { u, done: () => file("ventes", { domain: "sales", fields: { ...values(u.proposal), ...change }, proposed: u.proposal.fields, text, confirmed: true }) }; };
+const say = (text, change = {}) => { const u = understand("ventes", { text, now }); assert.equal(u.kind, "proposal", text); return { u, done: () => { if (!u.proposal.fields.type && !u.proposal.fields.recordId?.value) throw new Error(`cannot file: ${text} ${JSON.stringify(u.proposal.questions)} ${JSON.stringify(u.proposal.cases)}`); return file("ventes", { domain: "sales", fields: { ...values(u.proposal), ...change }, proposed: u.proposal.fields, text, confirmed: true }); } }; };
 
 // A sales team exists to turn a request into accepted work that reaches the team carrying it out.
 // This walks one request from the owner's first sentence to a work order in the maintenance team,
@@ -96,10 +97,14 @@ const secondSale = sales.snapshot("ventes").records.find((r) => r.id === second.
 const sent = sales.handoff("ventes", { id: secondSale.id, revision: secondSale.revision, targetTeamId: "atelier", targetRole: "CEO", confirmed: true });
 const sitesOf = (id) => db.prepare("SELECT name FROM gmao_sites WHERE company_id=?").all(id).map((x) => x.name);
 assert.deepEqual(sitesOf("atelier"), []);
-const made = sales.acceptHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true });
+// Creating a client and a site is the owner's click: the action an agent can reach never does it.
+assert.throws(() => sales.acceptHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true }), /Choose the site/);
+assert.deepEqual(sitesOf("atelier"), []);
+const made = sales.takeOnHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true });
 assert.deepEqual(sitesOf("atelier"), ["Brasserie du Port"]);
 assert.ok(made.workOrderId);
-assert.deepEqual(sales.acceptHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true }).workOrderId, made.workOrderId, "asking twice creates one work order and one site");
+const again = sales.takeOnHandoff("atelier", { conversationId: sent.handoff.conversationId, createSite: true, confirmed: true });
+assert.deepEqual([again.workOrderId, again.workOrderNumber], [made.workOrderId, made.workOrderNumber], "asking twice creates one work order and one site, and gives its number back");
 assert.equal(sitesOf("atelier").length, 1);
 
 // A lost offer is said in a sentence too, with its proof, and counts against the outcome.
@@ -144,4 +149,50 @@ assert.deepEqual([o.domain, o.goals.none], ["team", true], "a team with no goal 
 goals.create("support", { title: "Répondre à chaque demande sous deux jours", deadlineAt: now - DAY });
 o = brief("support", { now }).outcome;
 assert.deepEqual([o.goals.none, o.goals.active, o.goals.late, o.goals.met], [false, 1, 1, 0]);
+
+// ── A hand-over is looked at where it went ───────────────────────────────────
+// Handed is not delivered, and neither is work whose order was cancelled or whose team is gone.
+const walk = (customer, target, amount = "5 000 €") => {
+  say(`${customer} demande un devis pour une pompe`).done();
+  say(`Offre envoyée à ${customer}, ${amount}`).done();
+  const id = say(`${customer} a accepté le devis, bon de commande du 4 décembre`).done().ref.id, r = () => sales.snapshot("ventes").records.find((x) => x.id === id);
+  return { id, r, sent: sales.handoff("ventes", { id, revision: r().revision, targetTeamId: target, targetRole: "CEO", confirmed: true }) };
+};
+const handoverOf = (id) => teamSales.ref(sales.snapshot("ventes").records.find((x) => x.id === id)).handover;
+// A second customer whose name starts with the same letters gets its own site: the site's code is derived free.
+const g1 = walk("Carrosserie Tivoli", "atelier"), g2 = walk("Carrosserie Tamaris", "atelier");
+sales.takeOnHandoff("atelier", { conversationId: g1.sent.handoff.conversationId, createSite: true, confirmed: true });
+const durand = sales.takeOnHandoff("atelier", { conversationId: g2.sent.handoff.conversationId, createSite: true, confirmed: true });
+assert.deepEqual(sitesOf("atelier").sort(), ["Brasserie du Port", "Carrosserie Tamaris", "Carrosserie Tivoli"]);
+// The same customer written with other capitals and accents is the same client, not a second one.
+for (const [onFile, written] of [["Hôtel Bellevue", "HÔTEL BELLEVUE"], ["Café Zénith", "Cafe Zenith"]]) {
+  const known = gmaoOps.saveClient("atelier", { name: onFile }), h = walk(written, "atelier");
+  sales.takeOnHandoff("atelier", { conversationId: h.sent.handoff.conversationId, createSite: true, confirmed: true });
+  assert.equal(db.prepare("SELECT client_id FROM gmao_sites WHERE company_id='atelier' AND name=?").get(written).client_id, known.id, `${written} is ${onFile}`);
+}
+// A work order cancelled afterwards no longer carries the offer: it is handed, not taken on, and can be taken on again.
+assert.equal(handoverOf(g2.id), "taken");
+db.prepare("UPDATE gmao_work_orders SET status='cancelled' WHERE id=?").run(durand.workOrderId);
+assert.equal(handoverOf(g2.id), "handed");
+assert.ok(sales.snapshot("atelier").incoming.some((x) => x.customer === "Carrosserie Tamaris"), "the receiving team sees it waiting again");
+const redone = sales.takeOnHandoff("atelier", { conversationId: g2.sent.handoff.conversationId, createSite: true, confirmed: true });
+assert.notEqual(redone.workOrderId, durand.workOrderId);
+assert.equal(handoverOf(g2.id), "taken");
+// A paused team takes nothing on, and a sales team that owns a site is not a team that carries work out.
+team("depannage", [{ key: "gmao", view: "gmao" }]);
+companies.setStatus("depannage", "paused");
+gmaoOps.saveClient("ventes", { name: "Vitrine" });
+team("ventes-sud", [{ key: "revenue", view: "sales" }]);
+gmao.saveSite("ventes-sud", { name: "Showroom", clientId: gmaoOps.saveClient("ventes-sud", { name: "Showroom" }).id });
+assert.deepEqual(sales.snapshot("ventes").teams.filter((t) => t.takesWork).map((t) => t.id).sort(), ["atelier", "maintenance"]);
+// The receiving team is dissolved before it takes the work on: the offer is to hand over again, and can be.
+team("ephemere", [{ key: "gmao", view: "gmao" }]);
+const lostTeam = walk("Laverie Centrale", "ephemere");
+assert.equal(handoverOf(lostTeam.id), "handed");
+companies.remove("ephemere");
+assert.equal(handoverOf(lostTeam.id), "to_hand");
+assert.ok(brief("ventes", { now }).sections.decide.find((l) => l.code === "accepted_to_hand_over").refs.some((x) => x.id === lostTeam.id));
+const rehanded = sales.handoff("ventes", { id: lostTeam.id, revision: lostTeam.r().revision, targetTeamId: "atelier", targetRole: "CEO", confirmed: true });
+assert.equal(rehanded.handoff.targetTeamId, "atelier");
+assert.equal(handoverOf(lostTeam.id), "handed");
 console.log("Team outcome passed");
