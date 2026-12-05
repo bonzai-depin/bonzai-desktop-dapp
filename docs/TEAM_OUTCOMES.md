@@ -26,6 +26,8 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 - The owner is asked only what the outcome needs. Whatever the team's records, the sentence or an earlier correction already say is proposed, with its source.
 - A sentence the owner writes is read by the local model and held to the owner's words by code: every value shown cites the exact words it came from, and a reading the code cannot confirm becomes one question, never a proposal. Word lists veto a reading; they do not make one.
 - A figure on screen is computed by code from records. A model may choose what to say first; it never writes a count, an amount or a state.
+- A day typed by a person is a calendar day and is compared as a day; it is never turned into an instant. A time that matters to the outcome (a tender deadline, the time on a platform's receipt) is typed in local time and judged as typed, not as the moment it was entered.
+- A headline says "delivered" only for what the entry's test covers in full; a part the records cannot show is named as not checked.
 - Money, publication, deletion and anything sent outside always wait for the owner. Approval that is earned covers internal, reversible work only.
 - A missing model is a download requirement. A step that could not run is never shown as a result.
 
@@ -77,7 +79,7 @@ How they run today:
   4. Field reports need the owner's device to be reachable and the owner's reading.
   5. No run with a real mailbox, SMS or calendar connector is recorded.
 - **Market.** None. Client sites, contacts and recordings stay on the device.
-- **Default.** The team prepares regulated documents and declares nothing. Households are out of scope, whatever the template's id says. A finding that needs a quote is proposed to the sales team as a case, on the owner's click. On-call is entered by the owner as a name and a period; until it is, a deadline outside working hours is shown as "nobody on duty", not as met.
+- **Default.** The team prepares regulated documents and declares nothing. Households are out of scope, whatever the template's id says. A finding that needs a quote is proposed to the sales team as a case, on the owner's click: one dossier is one case, a later finding is added to it, and the work once accepted goes back to the work order it came from. On-call is entered by the owner as a name and a period; until it is, a deadline outside working hours is shown as "nobody on duty", not as met.
 
 ### Sales & customer relations (`sales_team`)
 
@@ -110,7 +112,7 @@ How they run today:
   4. The legal payment term checked against each supplier invoice's due date.
   5. Currencies other than the euro.
 - **Market.** None.
-- **Default.** "On time" is the date promised to the asking team when the order was issued. A difference of at most one euro between invoice and order passes with a note; anything larger is an exception for the owner. Every message to a supplier waits for approval.
+- **Default.** "On time" is the day promised to the asking team when the order was issued: the day agreed if one was typed, else the arrival day known at issue, else the issue day plus the selected quote's lead time; it does not move afterwards. A receipt is dated by its delivery note, not by when it was typed. A difference of at most one euro between invoice and order passes with a note; anything larger is an exception for the owner. Every message to a supplier waits for approval.
 
 ### Grants and incentives (`government_grants`)
 
@@ -144,7 +146,7 @@ How they run today:
   4. The outcome computed from the responses, and a row in [Workflow acceptance](WORKFLOW_ACCEPTANCE.md).
   5. Sources beyond the bulletin: buyer profiles below the publication threshold, European notices.
 - **Market.** None. A watch costs nothing to run on the device.
-- **Default.** The watch is an instruction the owner keeps: saved searches run when the app is open, at most twice a day, each run shown in the brief as a network call. The team states the fit and what the company cannot yet prove; bidding or not is the owner's decision. Deposit stays the owner's act.
+- **Default.** The watch is an instruction the owner keeps: saved searches run when the app is open, at most twice a day, each run shown in the brief as a network call. The team states the fit and what the company cannot yet prove; bidding or not is the owner's decision. Deposit stays the owner's act, and it is judged on the date and time printed on the platform's receipt.
 
 ### Back-office jobs (`invoice`, `collections`, `payments`, `leads`, `report`)
 
