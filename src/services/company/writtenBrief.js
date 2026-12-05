@@ -1,13 +1,13 @@
 import { ref, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { withDraftWait } from "../../shared/draftWait.js";
-import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey } from "../../shared/briefSummary.js";
+import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey, canCompose } from "../../shared/briefSummary.js";
 
 /**
  * The few sentences at the top of a team's brief, for every team. The fixed wording is shown at
  * once. A loaded local model may then write them from the lines the owner already sees; its text
- * replaces the fixed wording only when every number is the count of a line it speaks of and no
- * name, date or reference foreign to the lines appears. With a remote model configured nothing is
+ * replaces the fixed wording only when it passes `checkSummary`: every number is its own line's,
+ * no decision is spoken of where none is listed, and no word foreign to the lines appears. With a remote model configured nothing is
  * sent unless the owner asks for it.
  *
  * `lines` is a ref of `[{ section, count, text }]`; `prompt` lets a team introduce its brief to the model.
@@ -18,8 +18,12 @@ export function useWrittenBrief(lines, { prompt = summaryPrompt } = {}) {
   async function compose(asked = false) {
     const now = lines.value, key = summaryKey(now, i18n.state.locale), mine = ++serial;
     if (!now.length) { written.value = null; return; }
+    // An earlier call still waiting on the model no longer speaks for the screen: it is not "writing" any more.
+    composing.value = false;
     if (composed.has(key)) { written.value = composed.get(key); return; }
     written.value = { text: plainSummary(now), by: "rules" };
+    // Where the check cannot hold, the fixed wording is the brief and no model is asked.
+    if (!canCompose(i18n.state.locale)) return;
     try {
       remoteModel.value = !!(await window.electronAPI?.openRouter?.status?.())?.active;
       if (remoteModel.value && !asked) return;

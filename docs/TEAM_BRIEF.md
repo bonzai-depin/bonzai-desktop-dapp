@@ -6,7 +6,14 @@ Every team that is not a maintenance team or a Smart Workflow opens on `CompanyB
 
 `teamBrief.brief(companyId, { now, since })` (`src/main/db/repos/teamBrief.js`) runs fixed queries and returns five sections: arrived, done, decide, unplaced, watch. A line is `{ code, count, params, refs }`: a count and the records counted. The screen builds each sentence from the line (`teamCopy.lineSentence`), and a line opens on its records. `since` is the owner's last visit (`gmao_brief_views`), or yesterday.
 
-The local model may reword the lines into a short paragraph. `briefSummary.checkSummary` keeps the paragraph only when every number in it is the count of a line it was given; otherwise the fixed wording stays. No line, count or record comes from a model.
+The local model may reword the lines into a short paragraph. `briefSummary.checkSummary` keeps the paragraph only when all of this holds; otherwise the fixed wording stays. No line, count or record comes from a model.
+
+- Every number is in digits and is the count, or a figure, of the line its own clause speaks of. A count moved to another line, two lines added together and a number written in words are refused.
+- A clause that speaks of a decision or an approval speaks of a line listed under "to decide".
+- Every word of four letters or more is a word of the lines or one of a fixed list of connecting words, so a name, a cause or an event the lines do not carry is refused, capitalised or not.
+- No name, date or reference foreign to the lines.
+
+In Chinese, Japanese and Korean, words are not separated and the third rule cannot be held: the fixed wording is always shown and no model is asked (`canCompose`). The maintenance brief uses the same check.
 
 ## The outcome leads
 

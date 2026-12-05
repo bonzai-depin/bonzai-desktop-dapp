@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey } from "../src/shared/maintenanceSummary.js";
+import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey, canCompose } from "../src/shared/maintenanceSummary.js";
 
 const lines = [
   { section: "decide", count: 3, text: "accusé(s) de réception préparé(s) par vos consignes" },
@@ -37,4 +37,46 @@ test("the model is given the lines the owner sees, and the fixed wording needs n
   assert.throws(() => summaryText({ text: "  " }), /no text/);
   assert.equal(summaryText({ text: " a\n b " }), "a b");
   assert.notEqual(summaryKey(lines, "fr"), summaryKey([{ ...lines[0], count: 4 }, ...lines.slice(1)], "fr"));
+});
+
+// The lines of a sales brief: two accepted offers to hand over, three open complaints, two unanswered offers, one blocked task.
+const sales = [
+  { section: "decide", count: 2, text: "offre(s) acceptée(s) à transmettre à l’équipe qui réalise" },
+  { section: "watch", count: 3, text: "réclamation(s) ouverte(s) depuis plus de 7 jours" },
+  { section: "watch", count: 2, text: "offre(s) sans réponse depuis plus de 14 jours" },
+  { section: "watch", count: 1, text: "tâche(s) bloquée(s)" },
+];
+const kinds = (text, l = sales) => checkSummary(text, l).issues.map((i) => i.kind);
+
+test("a summary that moves a count to another line, adds two lines or writes a number in words is refused", () => {
+  // The owner acts on these figures: three complaints must not become three unanswered offers.
+  assert.equal(checkSummary("2 offres acceptées sont à transmettre. 3 réclamations sont ouvertes depuis plus de 7 jours et 2 offres restent sans réponse depuis plus de 14 jours.", sales).grounded, true);
+  assert.deepEqual(kinds("3 offres sont sans réponse depuis plus de 14 jours."), ["number"]);
+  assert.deepEqual(kinds("5 offres acceptées sont à transmettre."), ["number"], "two lines added together are no line's count");
+  assert.deepEqual(kinds("3 réclamations sont ouvertes depuis plus de 14 jours."), ["number"], "a line's own figure does not move either");
+  assert.ok(kinds("Deux réclamations sont ouvertes et trois offres restent sans réponse.").every((k) => k === "number"));
+  assert.equal(kinds("Deux réclamations sont ouvertes et trois offres restent sans réponse.").length, 2);
+  assert.deepEqual(kinds("Three complaints are open.", [{ section: "watch", count: 3, text: "complaint(s) open for more than 7 days" }]), ["number"]);
+  // A number in a clause that speaks of no line at all.
+  assert.deepEqual(kinds("2 points restent."), ["number"]);
+});
+
+test("a summary never says a decision waits where the brief lists none", () => {
+  // Seen in the app: "1 blocked task(s) waits for a decision" under a headline saying no decision was waiting.
+  const watch = [{ section: "watch", count: 1, text: "blocked task(s)" }];
+  assert.deepEqual(kinds("1 blocked task waits for a decision.", watch), ["section"]);
+  assert.deepEqual(kinds("1 blocked task needs your approval.", watch), ["section"]);
+  assert.deepEqual(kinds("1 tâche bloquée attend votre décision."), ["section"]);
+  assert.equal(checkSummary("1 blocked task to watch.", watch).grounded, true);
+  assert.deepEqual(kinds("2 offres acceptées sont à transmettre et 3 réclamations attendent votre décision."), ["section"], "the decision belongs to the clause's own line");
+  assert.equal(checkSummary("2 offres acceptées à transmettre attendent votre décision.", sales).grounded, true);
+});
+
+test("a summary states no name, cause or event the lines do not carry, capitalised or not", () => {
+  assert.deepEqual(kinds("3 réclamations sont ouvertes, dupont s'impatiente et menace d'annuler."), ["word", "word", "word", "word"]);
+  assert.deepEqual(checkSummary("3 réclamations sont ouvertes, dupont s'impatiente et menace d'annuler.", sales).issues.map((i) => i.value), ["dupont", "impatiente", "menace", "annuler"]);
+  assert.deepEqual(kinds("3 complaints are open because the supplier failed.", [{ section: "watch", count: 3, text: "complaint(s) open for more than 7 days" }]), ["word", "word", "word"]);
+  // Where words are not separated the check cannot hold, so no composed summary is shown and no model is asked.
+  assert.deepEqual(kinds("3 件のクレームが未解決です。", [{ section: "watch", count: 3, text: "件のクレームが未解決" }]), ["script"]);
+  assert.deepEqual(["fr", "en", "es", "ru", "zh", "ja", "ko", "zh-CN"].map(canCompose), [true, true, true, true, false, false, false, false]);
 });
