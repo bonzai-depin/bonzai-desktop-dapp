@@ -59,7 +59,7 @@ test('personal workflow setup needs no business identity and keeps the promised 
     assert.equal(options.name, 'Meditation Forge');
     assert.deepEqual(options.initialGoals, []);
     assert.deepEqual(options.connectorKinds, []);
-    assert.equal(options.demoMode, false);
+    assert.notEqual(options.demoMode, true, 'a team created here never starts on sample work');
   } finally { await browser.close(); }
 });
 test('operational workflow setup still requires company context and preserves its domain', { skip: !url, timeout: 45000 }, async () => {

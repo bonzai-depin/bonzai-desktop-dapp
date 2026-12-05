@@ -67,7 +67,7 @@ test('Paperasse teams are selectable and require dossier context before creating
     const formed = await page.evaluate(() => window.formed);
     assert.equal(formed[0], 'paperasse_accounting');
     assert.equal(formed[1].fiscalRegime, 'IS / monthly VAT');
-    assert.equal(formed[2].demoMode, false);
+    assert.notEqual(formed[2].demoMode, true, 'a team created here never starts on sample work');
     assert.equal(formed[2].treasury.currency, 'EUR');
     assert.ok(formed[2].connectorKinds.includes('qonto'));
   } finally { await browser.close(); }

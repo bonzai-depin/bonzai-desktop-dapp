@@ -30,7 +30,7 @@ test('template browser has useful categories, scrolls independently and keeps se
   });
   await page.locator('.workflow-card').first().waitFor();
   await page.waitForFunction(()=>!document.querySelector('.catalog-loading'));
-  assert.equal(await page.locator('.template-categories button').count(),15);
+  assert.equal(await page.locator('.template-categories button').count(),16); // public tenders has its own category
   const count=await page.locator('.workflow-card').count();assert.ok(count>20);
   assert.equal(await page.getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
   await page.screenshot({path:'/tmp/bonzai-template-browser-all.png'});

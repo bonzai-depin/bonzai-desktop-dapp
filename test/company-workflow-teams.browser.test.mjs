@@ -82,7 +82,7 @@ test('workflow setup forms a production team without sample tasks or unrelated c
   assert.equal(template,'business_ops_team');
   assert.equal(answers.executionWorkflowId,'test-brief');
   assert.equal(answers.businessType,'Research studio');
-  assert.equal(overrides.demoMode,false);
+  assert.notEqual(overrides.demoMode,true,'a team created here never starts on sample work');
   assert.deepEqual(overrides.initialGoals,[]);
  }finally{await browser.close();}
 });

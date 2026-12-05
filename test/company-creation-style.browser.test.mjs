@@ -139,7 +139,7 @@ test('company entry screens preserve setup drafts and keyboard access across the
     await capture('purpose');
     const catalogBounds = await wizard.boundingBox();
     assert.ok(catalogBounds.width > (page.viewportSize().width - 80), 'template browsing uses the available screen width');
-    assert.equal(await wizard.locator('.workflow-card').count(), 31, 'all existing templates are discoverable without a hidden More button');
+    assert.equal(await wizard.locator('.workflow-card').count(), 32, 'all existing templates are discoverable without a hidden More button');
     await page.evaluate(() => window.creationFixture.i18n.setLocale('fr'));
     await wizard.locator('.template-search input').fill('cloture');
     assert.equal(await wizard.locator('.workflow-card').count(), 1);

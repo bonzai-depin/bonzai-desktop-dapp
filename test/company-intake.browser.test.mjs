@@ -187,14 +187,15 @@ test(
             },
           });
         } catch {}
-        let missingAttachment = false;
-        try {
-          await syncMailbox("team", mb, async () => ({ ok: true }), {
-            ...deps,
-            request: async (id, connector, input) => input.url.endsWith('/attachments/a')
-              ? {} : deps.request(id, connector, input),
-          });
-        } catch (error) { missingAttachment = /Attachment contents unavailable/.test(error.message); }
+        const afterFailure = checkpoints.length;
+        // An attachment whose contents cannot be read is flagged on its email for the owner;
+        // it must not stop the mailbox from ever advancing past that message.
+        await syncMailbox("team", mb, async () => ({ ok: true }), {
+          ...deps,
+          request: async (id, connector, input) => input.url.endsWith('/attachments/a')
+            ? {} : deps.request(id, connector, input),
+        });
+        const unreadableAttachment = { flagged: stored.get("one").error || "", advanced: checkpoints.length === afterFailure + 1 };
         let disabledMailbox = false;
         try {
           await syncMailbox("team", mb, async () => ({ ok: true }), {
@@ -252,8 +253,8 @@ test(
           next: next.cursor.page,
           lastSince: checkpoints[2].since,
           oldSince: mb.since,
-          noCheckpointOnFailure: before === checkpoints.length - 1,
-          missingAttachment, disabledMailbox,
+          noCheckpointOnFailure: before === afterFailure,
+          unreadableAttachment, disabledMailbox,
           html: stored.get("outlook-one").chunks.join(""),
         };
       });
@@ -263,7 +264,8 @@ test(
       assert.equal(mail.next, "page2");
       assert.ok(mail.lastSince > mail.oldSince);
       assert.equal(mail.noCheckpointOnFailure, true);
-      assert.equal(mail.missingAttachment, true);
+      assert.match(mail.unreadableAttachment.flagged, /Attachment not imported.*clients\.csv/);
+      assert.equal(mail.unreadableAttachment.advanced, true);
       assert.equal(mail.disabledMailbox, true);
       assert.doesNotMatch(mail.html, /must not run/);
       await page.evaluate(async () => {

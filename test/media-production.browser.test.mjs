@@ -38,7 +38,7 @@ test('each production wizard creates its dedicated specialist team without busin
     const teams=await page.evaluate(()=>savedTeams);
     assert.deepEqual(teams.map(args=>args[0]),ids);
     assert.deepEqual(teams.map(args=>args[1].executionWorkflowId),ids);
-    assert.ok(teams.every(args=>args[2].demoMode===false&&args[2].initialGoals.length===0));
+    assert.ok(teams.every(args=>args[2].demoMode!==true&&args[2].initialGoals.length===0));
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 });
