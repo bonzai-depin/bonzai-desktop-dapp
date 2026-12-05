@@ -53,9 +53,12 @@ async function load() {
   }
 }
 watch(() => props.companyId, () => { brief.value = null; opened.value = ""; heard.value = null; load(); });
-onMounted(() => { load(); stop = team.onBriefChanged(props.companyId, load); });
+// Several records can change in one gesture, each on its own channel: the brief is read again once, after they settle.
+let settle = 0;
+const later = () => { clearTimeout(settle); settle = setTimeout(load, 250); };
+onMounted(() => { load(); stop = team.onBriefChanged(props.companyId, later); });
 // Leaving the brief is having looked at it: the next one starts from here.
-onBeforeUnmount(() => { stop?.(); if (brief.value) team.briefSeen(props.companyId).catch(() => {}); });
+onBeforeUnmount(() => { clearTimeout(settle); stop?.(); if (brief.value) team.briefSeen(props.companyId).catch(() => {}); });
 defineExpose({ load });
 
 const SECTIONS = [["decide", "À décider", "rule"], ["watch", "À surveiller", "visibility"], ["unplaced", "Non classé", "help"], ["arrived", "Arrivé", "inbox"], ["done", "Fait par l’équipe", "task_alt"]];
@@ -181,8 +184,10 @@ async function reword(r) {
     // The reworded text is checked against the record before it is shown as ready.
     await team.setDraft(props.companyId, { id: r.id, text: rewordedText(json), drafter: "model" });
     delete drafts.value[r.id];
+    // A new text was not read yet: the "I have read this text" tick does not carry over to it.
+    delete readOk.value[r.id];
     await load();
-  } catch (e) { error.value = operationError(e, i18n.state.locale); }
+  } catch { error.value = ui("Reformulation impossible : chargez un modèle de texte, puis réessayez. Le texte proposé reste utilisable."); }
   finally { busy.value = false; }
 }
 const copy = async (r) => { try { await navigator.clipboard.writeText(drafts.value[r.id] ?? r.draft); notice.value = ui("Texte copié."); } catch { error.value = ui("La copie a échoué : sélectionnez le texte."); } };
@@ -202,7 +207,7 @@ const examples = computed(() => (hasTrade.value
     <header class="brief-head" data-tour="overview-brief">
       <div>
         <p class="brief-overline">{{ ui("POINT DU JOUR") }}</p>
-        <h3 v-if="!brief">{{ ui("Lecture de vos dossiers…") }}</h3>
+        <h3 v-if="!brief">{{ error ? ui("Le point du jour n’a pas pu être lu.") : ui("Lecture de vos dossiers…") }}</h3>
         <template v-else>
           <h3>{{ standingText.head }} <span v-if="standingText.tail">{{ standingText.tail }}</span></h3>
           <p v-if="standingText.next" class="brief-standing">{{ standingText.next }}</p>

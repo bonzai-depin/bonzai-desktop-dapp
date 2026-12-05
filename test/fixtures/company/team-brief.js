@@ -4,6 +4,7 @@ import * as companies from "../../../src/main/db/repos/companies.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, markSeen, understand, file } from "../../../src/main/db/repos/teamBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
@@ -167,6 +168,34 @@ assert.equal(sales.snapshot("sales").records.find((r) => r.id === lone.id).nextA
 assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false);
 assert.ok(audited("sales", "team.autonomy") >= 2);
 
+// Taking back an action the owner approvedB7 himself ends the standing approval too: the next one waits for him.
+standing.propose("sales", { now });
+for (let i = 0; i < 12; i++) { const w = standing.waiting("sales").find((a) => a.kind === "plan_followup") || (make(100 + i), standing.propose("sales", { now }), standing.waiting("sales").find((a) => a.kind === "plan_followup")); standing.decide("sales", { id: w.id, decision: "approve", confirmed: true, decidedBy: "Camille" }); }
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
+const byHandB7 = make(150);
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: false });
+standing.propose("sales", { now });
+const mineB7 = standing.waiting("sales").find((a) => a.recordId === byHandB7.id);
+const approvedB7 = standing.decide("sales", { id: mineB7.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
+standing.undo("sales", { id: approvedB7.id, confirmed: true, decidedBy: "Camille" });
+assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false, "an undo ends the permission whoever approvedB7 the action");
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 0, withdrawn: 0 }, "the date is proposed againB7 and waits; it is not applied alone");
+standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+// What the owner dismissed is not prepared againB7 for the same state of the case, and any edit of the case yields one proposal, not two.
+assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
+sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée" });
+assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks againB7");
+sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée encore" });
+assert.equal(standing.propose("sales", { now: Date.now() + 9 }).prepared, 0, "a second edit while a proposal waits adds none");
+assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
+standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+// A follow-up approvedB7 once is prepared againB7 when the offer goes quiet againB7: the instruction keeps working.
+standing.propose("sales", { now: now + 30 * DAY, locale: "fr" });
+const againB7 = brief("sales", { now: now + 30 * DAY }).sections.decide.find((l) => l.code === "actions_proposed" && l.params.kind === "followup");
+assert.equal(againB7?.refs.some((r) => r.recordId === offer.id), true, "one approved follow-up does not silence the instruction for that offer");
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+
 // ── "Since you last looked" ──────────────────────────────────────────────────
 markSeen("sales", now);
 const next = brief("sales", { now: now + 3 * DAY });
@@ -174,12 +203,33 @@ assert.equal(next.since, now);
 // Removing an instruction withdraws what it had prepared and not yet decided.
 make(23);
 standing.propose("sales", { now });
-assert.equal(standing.waiting("sales").length, 2);
+assert.equal(standing.waiting("sales").length, 1);
 const dateRule = standing.rules("sales").find((r) => r.rule === "next_date_within");
 assert.throws(() => standing.removeRule("sales", { id: dateRule.id }), /Confirm/);
 standing.removeRule("sales", { id: dateRule.id, confirmed: true });
-assert.equal(standing.propose("sales", { now }).withdrawn, 2);
+assert.equal(standing.propose("sales", { now }).withdrawn, 1);
 assert.equal(standing.waiting("sales").length, 0);
+
+// ── A restored copy starts with nothing going alone, and what was decided stays decided ──
+standing.saveRule("sales", { rule: "next_date_within", params: { days: 5, act: true }, confirmed: true, approvedBy: "Camille" });
+standing.propose("sales", { now });
+const waitingBefore = standing.waiting("sales").length;
+assert.ok(waitingBefore > 0);
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+// Earn the permission again in the original, to prove it does not travel.
+for (let i = 0; i < 10; i++) { make(200 + i); standing.propose("sales", { now }); const w = standing.waiting("sales")[0]; standing.decide("sales", { id: w.id, decision: "approve", confirmed: true, decidedBy: "Camille" }); }
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
+const copy = portability.importBundle(JSON.parse(JSON.stringify(portability.exportBundle("sales"))));
+assert.equal(standing.autonomy(copy.id).some((k) => k.enabled), false, "a standing approval is earned again in the copy");
+assert.deepEqual(standing.propose(copy.id, { now }), { prepared: 0, applied: 0, withdrawn: 0 }, "what the owner dismissed or approved is not asked again after a restore");
+// A long backlog does not flood the brief or freeze the app: a bounded number waits, the rest stay counted under the instruction.
+for (let i = 0; i < 60; i++) make(300 + i);
+const t0 = Date.now();
+standing.setAutonomy("sales", { kind: "plan_followup", enabled: false });
+assert.equal(standing.propose("sales", { now }).prepared, standing.MAX_WAITING);
+assert.equal(standing.waiting("sales").length, standing.MAX_WAITING);
+assert.ok(Date.now() - t0 < 2000);
+assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_breach" && l.params.rule === "next_date_within").count >= 60);
 
 // One team never reads another's records.
 assert.equal(brief("support", { now }).sections.watch.some((l) => l.refs.some((r) => r.type === "case")), false);

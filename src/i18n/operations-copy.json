@@ -4409,7 +4409,9 @@
     "Cette équipe n’a encore aucun site. Le site et son client peuvent être créés au nom de « {name} » ; vous les complétez ensuite.": "cmms_8e17cd823",
     "This team has no site yet. The site and its client can be created under the name “{name}”; you complete them afterwards.": "cmms_8e17cd823",
     "Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.": "cmms_9459a771c",
-    "Work order {number} created. The team that sold this work sees it taken on.": "cmms_9459a771c"
+    "Work order {number} created. The team that sold this work sees it taken on.": "cmms_9459a771c",
+    "Le point du jour n’a pas pu être lu.": "cmms_cbf9033cb",
+    "The daily brief could not be read.": "cmms_cbf9033cb"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7252,7 +7254,8 @@
     "cmms_2c4c6630d": "Create the work order",
     "cmms_16f6b104b": "Create the site “{name}” and the work order",
     "cmms_8e17cd823": "This team has no site yet. The site and its client can be created under the name “{name}”; you complete them afterwards.",
-    "cmms_9459a771c": "Work order {number} created. The team that sold this work sees it taken on."
+    "cmms_9459a771c": "Work order {number} created. The team that sold this work sees it taken on.",
+    "cmms_cbf9033cb": "The daily brief could not be read."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10095,6 +10098,7 @@
     "cmms_2c4c6630d": "Créer l’intervention",
     "cmms_16f6b104b": "Créer le site « {name} » et l’intervention",
     "cmms_8e17cd823": "Cette équipe n’a encore aucun site. Le site et son client peuvent être créés au nom de « {name} » ; vous les complétez ensuite.",
-    "cmms_9459a771c": "Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge."
+    "cmms_9459a771c": "Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.",
+    "cmms_cbf9033cb": "Le point du jour n’a pas pu être lu."
   }
 }

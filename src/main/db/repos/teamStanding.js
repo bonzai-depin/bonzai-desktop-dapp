@@ -15,6 +15,7 @@ import { checkGrounding } from "../../../shared/grounding.js";
  * is an agent action.
  */
 const HANDLERS = { sales: teamSales };
+export const MAX_WAITING = 20;
 const db = () => get().db;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
 const who = (value) => { const name = String(value || "").trim().slice(0, 120); if (!name) throw new Error("Name who approves this."); return name; };
@@ -39,7 +40,6 @@ export function saveRule(companyId, input = {}) {
   if (!domains(companyId).includes(rule.domain)) throw new Error("This team keeps no records that instruction speaks of.");
   if (input.confirmed !== true) throw new Error("Read the instruction back and confirm it.");
   const by = who(input.approvedBy), now = Date.now();
-  if (rule.params.act) rule.params.actAt = rule.params.actAt || now;
   const existing = db().prepare("SELECT id FROM company_team_rules WHERE company_id=? AND rule=? AND enabled=1").get(companyId, rule.rule);
   const id = existing?.id || randomUUID();
   if (existing) db().prepare("UPDATE company_team_rules SET params=?, sentence=?, approved_by=?, updated_at=? WHERE id=?").run(JSON.stringify(rule.params), String(input.sentence || "").slice(0, 500) || null, by, now, id);
@@ -49,7 +49,7 @@ export function saveRule(companyId, input = {}) {
 }
 export function removeRule(companyId, { id, confirmed } = {}) {
   const row = db().prepare("SELECT * FROM company_team_rules WHERE company_id=? AND id=?").get(companyId, id);
-  if (!row) throw new Error("Standing instruction not found.");
+  if (!row || !row.enabled) throw new Error("Standing instruction not found.");
   if (confirmed !== true) throw new Error("Confirm removing this instruction.");
   db().prepare("UPDATE company_team_rules SET enabled=0, updated_at=? WHERE id=?").run(Date.now(), id);
   audit.append(companyId, { kind: "team", action: "team.rule", status: "removed", note: row.rule });
@@ -107,8 +107,27 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
     const handler = HANDLERS[name], acting = all.filter((r) => r.domain === name);
     for (const waiting_ of db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? AND status='proposed'").all(companyId, name).map(view))
       if (!handler.stands(companyId, waiting_, acting, now)) { settle(companyId, { id: waiting_.id, kind: waiting_.kind, record_id: waiting_.recordId, grounded: waiting_.grounded }, { status: "withdrawn", decision: "withdrawn" }); withdrawn++; }
+    // The latest proposal of each subject, read once. A subject has one key, then `key#n` each time it is asked again.
+    const latest = new Map();
+    for (const r of db().prepare("SELECT id, kind, request_key, status, payload, decided_at FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY created_at, rowid").all(companyId, name)) {
+      const base = r.request_key.split("#")[0], entry = latest.get(base) || { n: 0 };
+      latest.set(base, { ...r, n: entry.n + 1 });
+    }
+    // At most this many proposals of a kind wait at once: turning an instruction on over a long backlog prepares the
+    // first ones, and the next as the owner decides. The rest stay counted under the instruction.
+    const open = {};
+    for (const r of latest.values()) if (r.status === "proposed") open[r.kind] = (open[r.kind] || 0) + 1;
     for (const c of handler.candidates(companyId, acting, now, locale)) {
-      if (db().prepare("SELECT 1 FROM company_team_actions WHERE company_id=? AND request_key=?").get(companyId, c.key)) continue;
+      const old = latest.get(c.key);
+      if (old?.status === "proposed") continue;
+      if ((open[c.kind] || 0) >= MAX_WAITING) continue;
+      open[c.kind] = (open[c.kind] || 0) + 1;
+      // What the owner decided stands for the state it answered: asked again only after a later contact or a later change of the record.
+      // A proposal withdrawn because its reason had gone is prepared again when the reason is back, and so is one the
+      // owner took back: it then waits for a decision, since taking back ended any standing approval of its kind.
+      if (old && !["withdrawn", "undone"].includes(old.status) && parse(old.payload, {}).state === c.state && (c.changedAt || 0) <= (old.decided_at || 0)) continue;
+      c.payload = { ...c.payload, state: c.state };
+      c.key = old ? `${c.key}#${old.n}` : c.key;
       const check = c.text != null ? checkGrounding(`${c.payload.subject}\n${c.text}`, c.facts) : { grounded: true, issues: [] };
       const id = randomUUID();
       db().prepare("INSERT INTO company_team_actions(id,company_id,domain,kind,request_key,record_id,rule_id,payload,draft,drafter,grounded,issues,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?)")
@@ -164,8 +183,8 @@ export function decide(companyId, input = {}) {
   })();
 }
 /**
- * Takes back what an internal action changed, as long as nobody changed it since. Undoing one that
- * went without asking also stops that kind from going without asking: the trust it rested on was wrong.
+ * Takes back what an internal action changed, as long as nobody changed it since. Undoing also
+ * stops that kind from going without asking, whoever approved the action: the trust it rested on was wrong.
  */
 export function undo(companyId, input = {}) {
   const r = row(companyId, input.id);
@@ -173,7 +192,8 @@ export function undo(companyId, input = {}) {
   if (r.status !== "done" || !TEAM_ACTIONS[r.kind]?.reversible) throw new Error("This action cannot be undone here: correct it where it lives.");
   return db().transaction(() => {
     HANDLERS[r.domain].undo(companyId, view(r));
-    if (r.decision === "auto") {
+    // Taking an action back says this kind was wrong once, whoever approved it: it waits for the owner again.
+    if (standing(companyId, r.kind)) {
       db().prepare("DELETE FROM company_team_autonomy WHERE company_id=? AND kind=?").run(companyId, r.kind);
       audit.append(companyId, { kind: "team", action: "team.autonomy", status: "disabled", note: r.kind, reason: "undo" });
     }

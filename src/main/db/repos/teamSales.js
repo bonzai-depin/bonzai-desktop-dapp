@@ -2,7 +2,7 @@ import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
 import { groundingFacts } from "../../../shared/grounding.js";
-import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
+import { lastContact, salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
 
 /**
  * The sales team behind the shared brief: what its cases show, what its standing instructions
@@ -39,22 +39,25 @@ export function findings(companyId, rules, now) {
   return rules.map((rule) => ({ rule, records: all.filter((r) => breaksRule(rule, r, now)) })).filter((f) => f.records.length);
 }
 /** Everything a text about this case may state, read from the case itself. */
-function factsFor(companyId, record) {
-  const names = db().prepare("SELECT data FROM company_sales_records WHERE company_id=?").all(companyId).map((r) => JSON.parse(r.data).customer).filter(Boolean);
+function factsFor(companyId, record, names = records(companyId).map((r) => r.customer).filter(Boolean), provider = company(companyId)) {
   const amount = record.amountCents != null ? [record.amountCents / 100, Math.trunc(record.amountCents / 100)] : [];
-  return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, company(companyId)], amounts: amount, vocabulary: names });
+  return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, provider], amounts: amount, vocabulary: names });
 }
 /** What the acting rules call for now: one candidate per case and kind. */
 export function candidates(companyId, rules, now, locale) {
-  const out = [];
-  for (const f of findings(companyId, rules.filter((r) => r.params.act), now))
-    for (const record of f.records) {
-      const kind = { followup_within: "followup", answer_within: "reply", next_date_within: "plan_followup" }[f.rule.rule];
-      // A case is asked about once per state: a new offer, or a later change, asks again.
-      const key = `sales:${kind}:${record.id}:${kind === "plan_followup" ? record.revision : stageSince(record)}`;
-      const base = { kind, key, recordId: record.id, ruleId: f.rule.id, payload: { label: ref(record).label, customer: record.customer, rule: { rule: f.rule.rule, params: f.rule.params }, expected: record.nextAt ?? null } };
+  const out = [], acting = rules.filter((r) => r.params.act);
+  if (!acting.length) return out;
+  // Read once for the whole pass: every case's text may name any customer of the team.
+  const all = records(companyId), names = all.map((r) => r.customer).filter(Boolean), provider = company(companyId);
+  for (const rule of acting)
+    for (const record of all) {
+      if (!breaksRule(rule, record, now)) continue;
+      const f = { rule }, kind = { followup_within: "followup", answer_within: "reply", next_date_within: "plan_followup" }[rule.rule];
+      // One proposal per case and kind. `state` is what the proposal answers: a later contact, or a later change of the case, asks again.
+      const key = `sales:${kind}:${record.id}`, state = kind === "plan_followup" ? 0 : lastContact(record);
+      const base = { kind, key, state, changedAt: record.updatedAt || 0, recordId: record.id, ruleId: f.rule.id, payload: { label: ref(record).label, customer: record.customer, rule: { rule: f.rule.rule, params: f.rule.params }, expected: record.nextAt ?? null } };
       if (kind === "plan_followup") out.push({ ...base, payload: { ...base.payload, nextAt: plannedFollowup(f.rule, record, now) } });
-      else { const text = salesNotice(kind, record, company(companyId), locale); out.push({ ...base, payload: { ...base.payload, subject: text.subject, locale }, text: text.text, facts: factsFor(companyId, record) }); }
+      else { const text = salesNotice(kind, record, provider, locale); out.push({ ...base, payload: { ...base.payload, subject: text.subject, locale }, text: text.text, facts: factsFor(companyId, record, names, provider) }); }
     }
   return out;
 }

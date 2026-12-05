@@ -158,6 +158,10 @@ export function importBundle(bundle, options = {}) {
       for (const original of source) {
         const row = structured(original, remap);
         if (table === 'audit_entries') { row.seq = null; row.prev_hash = null; row.hash = null; }
+        // A restored copy starts with nothing going without asking: standing approvals are earned again, in the copy.
+        if (table === 'company_team_autonomy') continue;
+        // A proposal's key names its record: it follows the record's new id, so what was decided stays decided.
+        if (table === 'company_team_actions') row.request_key = String(row.request_key || '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, key => ids.get(key) || key);
         if (table === 'company_sales_records') { const saved=parse(row.data); if(saved.handoff){saved.archivedHandoff=saved.handoff;delete saved.handoff;} row.data=JSON.stringify(saved); }
         if (table === 'purchasing_records' && row.kind === 'request') row.data = JSON.stringify(detachRestoredPurchasing(parse(row.data)));
         if (table === 'gmao_record_activity') {
