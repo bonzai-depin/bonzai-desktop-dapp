@@ -28,6 +28,11 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 - A figure on screen is computed by code from records. A model may choose what to say first; it never writes a count, an amount or a state.
 - A day typed by a person is a calendar day and is compared as a day; it is never turned into an instant. A time that matters to the outcome (a tender deadline, the time on a platform's receipt) is typed in local time and judged as typed, not as the moment it was entered.
 - A headline says "delivered" only for what the entry's test covers in full; a part the records cannot show is named as not checked.
+- A proposal that waits is checked again against the records when the owner approves it. If the case, the instruction or the day has changed since it was written, it is prepared again and the stale one is never filed or counted.
+- Setting a proposal aside, or undoing an action, holds for the state it was decided on. The team asks again when that state changes or when the instruction's own period has passed once more, and says when it was set aside.
+- An instruction is kept only as understood in full. Words the team could not read are named and nothing is saved; a condition is never dropped to make the instruction fit.
+- An amount keeps the tax basis its sentence gave. A deposit, a range or a second figure never replaces an offer's amount: the team asks which figure is meant.
+- In a restored copy, earlier decisions are history. Approval that was earned is earned again.
 - Money, publication, deletion and anything sent outside always wait for the owner. Approval that is earned covers internal, reversible work only.
 - A missing model is a download requirement. A step that could not run is never shown as a result.
 
