@@ -4,6 +4,7 @@ import { smartWorkflowSetupMessages } from './smartWorkflowSetupMessages.js';
 import { smartWorkflowWorkspaceMessages } from './smartWorkflowWorkspaceMessages.js';
 import { smartWorkflowResultsMessages } from './smartWorkflowResultsMessages.js';
 import { smartWorkflowDiscoveryMessages } from './smartWorkflowDiscoveryMessages.js';
+import { workflowScreenMessages } from './workflow-screens.js';
 import { activityMessages } from './activity.js';
 import { publicMarketPhrases } from './public-markets.js';
 import { teamReliabilityPhrases } from './team-reliability.js';
@@ -343,7 +344,7 @@ for (const [locale, values] of Object.entries(teamReliabilityPhrases)) Object.as
 
 for (const [locale, values] of Object.entries(activityMessages)) Object.assign(reviewedCatalogOverrides[locale] ||= {}, values);
 
-for (const catalog of [smartWorkflowResultsMessages, smartWorkflowDiscoveryMessages, smartWorkflowWorkspaceMessages, smartWorkflowSetupMessages, smartWorkflowOutcomeMessages]) {
+for (const catalog of [workflowScreenMessages, smartWorkflowResultsMessages, smartWorkflowDiscoveryMessages, smartWorkflowWorkspaceMessages, smartWorkflowSetupMessages, smartWorkflowOutcomeMessages]) {
   for (const [locale, messages] of Object.entries(catalog)) Object.assign(reviewedCatalogOverrides[locale] ||= {}, messages);
 }
 
