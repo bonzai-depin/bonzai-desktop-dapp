@@ -79,7 +79,7 @@ defineExpose({ load });
 
 const SECTIONS = [
   ["decide", "À décider", "rule"],
-  ["watch", "À surveiller", "visibility"],
+  ["watch", "Points à surveiller", "visibility"],
   ["unplaced", "Non classé", "help"],
   ["arrived", "Arrivé", "inbox"],
   ["done", "Fait par l’équipe", "task_alt"],

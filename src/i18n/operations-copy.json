@@ -4528,7 +4528,13 @@
     "La dernière exécution a échoué": "cmms_631595dd2",
     "Last run failed": "cmms_631595dd2",
     "État d’exécution indisponible": "cmms_72c4b88a0",
-    "Execution status unavailable": "cmms_72c4b88a0"
+    "Execution status unavailable": "cmms_72c4b88a0",
+    "Points à surveiller": "cmms_c16fb9ddc",
+    "To watch": "cmms_c16fb9ddc",
+    "Dire à l’équipe": "cmms_a6904bd4b",
+    "Tell the team": "cmms_a6904bd4b",
+    "Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.": "cmms_70b5cbe9a",
+    "Instructions, questions and cases are read in French or English for now.": "cmms_70b5cbe9a"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -6282,13 +6288,13 @@
     "cmms_85bfddf9a": "{count} follow-up [[count|one=offer|other=offers]] to send to the client",
     "cmms_3a68e3927": "Visit announcements",
     "cmms_fc78936b7": "Follow-up offers to the client",
-    "cmms_879277e05": "An offer following the finding of this dossier. It never leaves by itself.",
+    "cmms_879277e05": "An offer following the finding of this job. It is never sent on its own.",
     "cmms_1a1213d7d": "Visit planned on {date}. To be announced before {deadline}.",
     "cmms_ae55d1ffd": "Request acknowledged.",
     "cmms_8f5a65517": "Message approved.",
     "cmms_fe847a4c1": "The client has no address on record: the message waits in the outbox.",
     "cmms_ec167a664": "The message to {recipient} leaves by itself if the contract allows it; otherwise it waits in the outbox.",
-    "cmms_1a0d86c2f": "The message to {recipient} waits in the outbox: it never leaves by itself.",
+    "cmms_1a0d86c2f": "The message to {recipient} waits in the outbox: it is never sent on its own.",
     "cmms_9d6c2c949": "Rewording is not possible: load a text model, then try again. The proposed text can still be used.",
     "cmms_e20701284": "Basic wording restored.",
     "cmms_654f9cd79": "Rewording…",
@@ -7205,7 +7211,7 @@
     "cmms_ab9e1b600": "Have the action prepared",
     "cmms_7bb35cbb0": "Reworded by the model; every date, amount and name was checked against the case.",
     "cmms_9dd374989": "Every date, amount and name in this text comes from the case.",
-    "cmms_e326393e6": "This text states what the case does not carry:",
+    "cmms_e326393e6": "This text says things the case does not hold:",
     "cmms_93fad1165": "I have read this text and keep it as it is.",
     "cmms_08e0af0fb": "Approving files this text with the case. The app does not send it: you send it yourself.",
     "cmms_cd5316c9b": "Proposed next follow-up",
@@ -7218,7 +7224,7 @@
     "cmms_6a1ea1ca2": "Review in incoming documents",
     "cmms_910fef6ca": "Your instructions and what the team remembered",
     "cmms_c967694fb": "prepares the action",
-    "cmms_dc7735ec0": "Goes without asking you:",
+    "cmms_dc7735ec0": "Done without asking you:",
     "cmms_400ddd0cc": "Take it back",
     "cmms_02ff7ba3a": "“{heard}” reads as “{meant}”",
     "cmms_eefb218da": "Say it in a sentence: what happened, a question, an instruction, work to hand over…",
@@ -7233,8 +7239,8 @@
     "cmms_6b5a049a1": "Every offer sent is followed up within {days} [[days|one=day|other=days]].",
     "cmms_bf6bfb213": "Every new request or complaint gets an answer within {days} [[days|one=day|other=days]].",
     "cmms_acd420836": "Every open case carries a next follow-up date, {days} [[days|one=day|other=days]] after its last change.",
-    "cmms_aa7201d0c": "The team prepares the follow-up message; it waits for your reading and never leaves by itself.",
-    "cmms_4e5e1ff59": "The team prepares the acknowledgement; it waits for your reading and never leaves by itself.",
+    "cmms_aa7201d0c": "The team prepares the follow-up message. It waits for you to read it and is never sent on its own.",
+    "cmms_4e5e1ff59": "The team prepares the acknowledgement. It waits for you to read it and is never sent on its own.",
     "cmms_dd159f493": "The team proposes the follow-up date; you confirm it or change it.",
     "cmms_79365e8db": "Offer follow-ups",
     "cmms_6f908ebae": "Next follow-up dates",
@@ -7430,7 +7436,10 @@
     "cmms_1719857c2": "Write what a customer asked in one sentence: the team reads it into a case and shows what it understood before saving. Say the customer’s decision with its proof when it comes. Accepted work is handed to the team that carries it out.",
     "cmms_15f1ac7b0": "Stopped after repeated failures",
     "cmms_631595dd2": "Last run failed",
-    "cmms_72c4b88a0": "Execution status unavailable"
+    "cmms_72c4b88a0": "Execution status unavailable",
+    "cmms_c16fb9ddc": "To watch",
+    "cmms_a6904bd4b": "Tell the team",
+    "cmms_70b5cbe9a": "Instructions, questions and cases are read in French or English for now."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10332,6 +10341,9 @@
     "cmms_1719857c2": "Écrivez en une phrase ce qu’un client a demandé : l’équipe en fait un dossier et montre ce qu’elle a compris avant d’enregistrer. Dites la décision du client avec sa preuve quand elle arrive. Le travail accepté est transmis à l’équipe qui le réalise.",
     "cmms_15f1ac7b0": "Arrêtée après plusieurs échecs",
     "cmms_631595dd2": "La dernière exécution a échoué",
-    "cmms_72c4b88a0": "État d’exécution indisponible"
+    "cmms_72c4b88a0": "État d’exécution indisponible",
+    "cmms_c16fb9ddc": "Points à surveiller",
+    "cmms_a6904bd4b": "Dire à l’équipe",
+    "cmms_70b5cbe9a": "Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant."
   }
 }

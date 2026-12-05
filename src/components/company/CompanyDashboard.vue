@@ -5633,6 +5633,9 @@ code {
 }
 @media(max-width:720px){.company-workspace .team-dock-band{height:92px}}
 .company-workspace {padding-bottom:104px!important}
+/* Whatever is focused or scrolled into view stops above the dock, in every team view. */
+.bz-tab-shell:has(.company-workspace .company-view-nav__team) {scroll-padding-bottom:120px}
+.company-workspace :is(.brief-proposal,.brief-nothing,.brief-rule,.brief-answer,.brief-command) {scroll-margin-bottom:120px}
 @media(max-width:720px){.company-workspace .company-view-nav__team{bottom:16px;padding:6px}}
 </style>
 

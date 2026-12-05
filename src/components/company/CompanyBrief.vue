@@ -1,6 +1,6 @@
 <script setup>
 import "./company-brief.css";
-import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as team from "../../services/company/teamBrief.js";
@@ -61,7 +61,7 @@ onMounted(() => { load(); stop = team.onBriefChanged(props.companyId, later); })
 onBeforeUnmount(() => { clearTimeout(settle); stop?.(); if (brief.value) team.briefSeen(props.companyId).catch(() => {}); });
 defineExpose({ load });
 
-const SECTIONS = [["decide", "À décider", "rule"], ["watch", "À surveiller", "visibility"], ["unplaced", "Non classé", "help"], ["arrived", "Arrivé", "inbox"], ["done", "Fait par l’équipe", "task_alt"]];
+const SECTIONS = [["decide", "À décider", "rule"], ["watch", "Points à surveiller", "visibility"], ["unplaced", "Non classé", "help"], ["arrived", "Arrivé", "inbox"], ["done", "Fait par l’équipe", "task_alt"]];
 const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
 const sentence = (l) => lineSentence(ui, l);
 const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.params?.rule || l.params?.type || ""}:${l.params?.reason || ""}`;
@@ -105,6 +105,8 @@ async function read(as = null) {
   error.value = "";
   try {
     heard.value = as === "task" ? { kind: "task", text } : await team.understand(props.companyId, { text, as });
+    // What the team understood is brought into view, clear of the dock, wherever the page was scrolled.
+    nextTick(() => document.querySelector(".brief-proposal, .brief-nothing, .brief-rule, .brief-answer, .brief-command")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     if (heard.value.kind === "task") role.value = props.roles.includes("CEO") ? "CEO" : props.roles[0] || "";
     if (heard.value.kind === "rule") heard.value.act = !!heard.value.rule.params.act;
   } catch (e) { error.value = operationError(e, i18n.state.locale); }
@@ -240,9 +242,10 @@ const examples = computed(() => (hasTrade.value
     <form class="brief-ask" data-tour="overview-ask" @submit.prevent="read()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
         <input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
-      <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Envoyer") }}</button>
+      <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
     </form>
-    <p v-if="!heard && brief?.empty" class="brief-sub">{{ ui("Par exemple :") }} <template v-for="(e, i) in examples" :key="e"><button class="brief-link" @click="said = e">{{ e }}</button><template v-if="i < examples.length - 1"> · </template></template></p>
+    <p v-if="!heard && brief?.empty" class="brief-sub">{{ ui("Par exemple :") }} <template v-for="(e, i) in examples" :key="e"><button class="brief-link" @click="said = e">{{ e }}</button><template v-if="i < examples.length - 1"> · </template></template>
+      <template v-if="!['fr', 'en'].includes(String(i18n.state.locale).slice(0, 2))"><br />{{ ui("Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.") }}</template></p>
 
     <CompanyProposal v-if="heard?.kind === 'proposal'" :proposal="heard.proposal" :busy="busy" @confirm="fileProposal" @cancel="heard = null" />
     <article v-else-if="heard?.kind === 'rule'" class="brief-line open brief-rule">
