@@ -1,0 +1,24 @@
+/* Navigation, tooltips and guided tours of the team screens. Tokens only; both themes. */
+
+/* ── Tooltip ─────────────────────────────────────────────────────────────── */
+.bz-tip {
+  position: fixed;
+  box-sizing: border-box;
+  z-index: var(--bz-z-toast);
+  display: grid;
+  gap: 2px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border: 1px solid var(--bz-border-strong);
+  border-radius: var(--bz-r);
+  background: var(--bz-panel);
+  color: var(--bz-fg);
+  box-shadow: var(--bz-shadow-lg);
+  font: 400 13px/1.45 var(--bz-font-body);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.bz-tip[hidden] { display: none; }
+.bz-tip__name { font-weight: 600; }
+.bz-tip__text { color: var(--bz-fg-mid); }
+.bz-tip__badge { color: var(--bz-fg); font-size: var(--bz-size-meta); }
