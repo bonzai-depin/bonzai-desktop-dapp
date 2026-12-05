@@ -1,5 +1,5 @@
 <script setup>
-import { withDraftWait } from "../../shared/draftWait.js";
+import "./company-brief.css";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
@@ -8,7 +8,8 @@ import { estimateText } from "../../shared/fieldReport.js";
 import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
-import { summaryPrompt, checkSummary, summaryText, plainSummary, summaryKey } from "../../shared/maintenanceSummary.js";
+import { summaryPrompt } from "../../shared/maintenanceSummary.js";
+import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
@@ -285,41 +286,7 @@ const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "set
 // from the same lines, and its text replaces the fixed wording only if every number is a line's
 // count. With a remote model configured nothing is sent unless the owner asks for it.
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l).replace(/^\d+\s/, "") }))));
-const written = ref(null), composing = ref(false), remoteModel = ref(false), composed = new Map();
-let composeSerial = 0;
-async function compose(asked = false) {
-  const lines = summaryLines.value, key = summaryKey(lines, i18n.state.locale), mine = ++composeSerial;
-  if (!lines.length) { written.value = null; return; }
-  if (composed.has(key)) { written.value = composed.get(key); return; }
-  written.value = { text: plainSummary(lines), by: "rules" };
-  try {
-    remoteModel.value = !!(await window.electronAPI?.openRouter?.status?.())?.active;
-    if (remoteModel.value && !asked) return;
-    composing.value = true;
-    const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    // Past the bound the screen stops saying it is writing. It names no cause: a busy model, one still
-    // loading and none at all look the same from here.
-    const { json } = await withDraftWait(
-      () => _completeJSON(summaryPrompt(lines, i18n.state.locale), { temperature: 0.3, maxTokens: 400, enableThinking: false }),
-      () => { if (mine === composeSerial) { composing.value = false; written.value = { text: plainSummary(lines), by: "rules", late: true }; } },
-    );
-    const text = summaryText(json);
-    // A text that states anything the lines do not is dropped without a word: the fixed wording stays.
-    const result = checkSummary(text, lines).grounded ? { text, by: "model" } : { text: plainSummary(lines), by: "rules", refused: true };
-    composed.set(key, result);
-    if (composed.size > 20) composed.delete(composed.keys().next().value);
-    if (mine === composeSerial) written.value = result;
-  } catch {
-    // No model loaded: the fixed wording is the brief.
-  } finally {
-    if (mine === composeSerial) composing.value = false;
-  }
-}
-function keepPlain() {
-  written.value = { text: plainSummary(summaryLines.value), by: "rules", kept: true };
-  composed.set(summaryKey(summaryLines.value, i18n.state.locale), written.value);
-}
-watch(() => summaryKey(summaryLines.value, i18n.state.locale), () => compose(), { immediate: true });
+const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines, { prompt: summaryPrompt });
 // Questions: the wording selects a query over a fixed schema, by word patterns first. When those
 // do not read the question, a loaded model may describe it; its description is validated and run
 // in the main process like any other input, and no figure is ever taken from the model.
@@ -723,94 +690,3 @@ async function decide(l, decision) {
     </section>
   </section>
 </template>
-
-<style scoped>
-.brief { display: grid; gap: 24px; min-width: 0; }
-.brief-warn-text { color: var(--bz-fg); font-weight: 600; }
-.brief-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.brief-findings li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.brief-report { width: 100%; height: 420px; border: 1px solid var(--bz-border); border-radius: 8px; background: var(--bz-bg); }
-.brief-head { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
-.brief-head h3 { margin: 4px 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
-.brief-head h3 span { color: var(--bz-fg-mid); }
-.brief-overline { margin: 0; font-size: 12px; letter-spacing: 0.08em; color: var(--bz-fg-mid); }
-.brief-sub { margin: 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
-.brief-written { display: grid; gap: 4px; }
-.brief-line__body ul.brief-cited { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 14px; max-height: none; overflow: visible; }
-.brief-cited .brief-link { color: var(--bz-fg-mid); text-align: left; overflow-wrap: anywhere; }
-.brief-written > p:first-child { margin: 0; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; max-width: 72ch; }
-.brief-link { padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-decoration: underline; cursor: pointer; }
-.brief-link:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
-.brief-error { margin: 0; color: var(--bz-warning); }
-.brief-notice { margin: 0; display: flex; gap: 12px; justify-content: space-between; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); }
-.brief-notice button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; }
-.brief-empty { display: grid; gap: 12px; justify-items: start; padding: 24px; border: 1px dashed var(--bz-border); border-radius: 16px; }
-.brief-empty p { margin: 0; max-width: 60ch; }
-.brief-section { display: grid; gap: 8px; }
-.brief-section h4 { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; font-size: 14px; color: var(--bz-fg-mid); font-weight: 600; }
-.brief-line { border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); min-width: 0; }
-.brief-section--decide .brief-line { border-color: var(--bz-accent); }
-.brief-line__head { display: grid; grid-template-columns: minmax(40px, auto) 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 12px 16px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 48px; }
-.brief-line__head b { font-size: 20px; }
-.brief-line__head > span:nth-child(2) { overflow-wrap: anywhere; }
-.brief-line__head:focus-visible, .brief-ref:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: 12px; }
-.brief-line__body { display: grid; gap: 12px; padding: 0 16px 16px; }
-.brief-line__body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
-.brief-ref { display: grid; gap: 2px; width: 100%; padding: 8px 12px; background: none; border: 0; border-top: 1px solid var(--bz-border); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.brief-ref strong { font-weight: 600; overflow-wrap: anywhere; }
-.brief-ref small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
-.brief-evidence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.brief-decision { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--bz-border); }
-.brief-decision label { display: flex; gap: 8px; align-items: flex-start; }
-.brief-decision input { accent-color: var(--bz-accent); width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
-.brief-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.brief-ask { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.brief-ask__field { flex: 1 1 280px; display: flex; gap: 8px; align-items: center; padding: 0 12px; min-height: 44px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-panel); color: var(--bz-fg-mid); }
-.brief-ask__field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--bz-fg); font: inherit; min-height: 40px; }
-.brief-ask__field:focus-within { border-color: var(--bz-accent); }
-.brief-ask .bz-btn { width: auto; flex: none; }
-.brief-command__text, .brief-handed__summary { margin: 0; padding: 8px 12px; border-left: 3px solid var(--bz-accent); background: var(--bz-canvas); border-radius: var(--bz-r-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
-.brief-command .brief-line__body, .brief-handed .brief-line__body { padding-top: 16px; }
-.brief-command__role { display: grid; gap: 4px; font-size: 14px; color: var(--bz-fg-mid); max-width: 360px; }
-.brief-handed__head { margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.brief-handed__head strong { overflow-wrap: anywhere; flex: 1 1 240px; }
-.brief-handed.is-waiting .brief-handed__state, .brief-handed.is-blocked .brief-handed__state { border-color: var(--bz-accent); color: var(--bz-fg); }
-.brief-stages { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 13px; color: var(--bz-fg-mid); }
-.brief-stages li { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.brief-stages .material-symbols-outlined { font-size: 16px; }
-.brief-stages .is-done, .brief-stages .is-active, .brief-stages .is-waiting { color: var(--bz-fg); }
-.brief-stages .is-waiting .material-symbols-outlined, .brief-stages .is-active .material-symbols-outlined { color: var(--bz-accent); }
-.brief-stages small { flex-basis: 100%; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
-.brief-answer__figure { margin: 12px 0 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.brief-answer__figure b { font-size: 28px; }
-.brief-groups { border-collapse: collapse; font-size: 14px; max-width: 520px; width: 100%; }
-.brief-groups th, .brief-groups td { padding: 4px 8px 4px 0; text-align: left; border-bottom: 1px solid var(--bz-border); font-weight: 400; overflow-wrap: anywhere; }
-.brief-groups td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.brief-ref--plain { margin: 0; cursor: default; }
-.brief-ref span { color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
-.brief-chip { padding: 2px 8px; border: 1px solid var(--bz-border); border-radius: 8px; font-size: 13px; color: var(--bz-fg-mid); }
-.brief-hidden { display: flex; gap: 8px; align-items: flex-start; }
-.brief-item { display: grid; gap: 4px; }
-.brief-item > .brief-actions { padding: 0 12px 8px; }
-.brief-request { display: grid; gap: 8px; padding: 0 12px 12px; }
-.brief-request label, .brief-field { display: grid; gap: 4px; font-size: 13px; color: var(--bz-fg-mid); }
-.brief-request select, .brief-command select, .brief-request input, .brief-field input { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; max-width: 360px; width: 100%; }
-.brief-request small { color: var(--bz-fg-mid); }
-.brief-action { display: grid; gap: 8px; padding: 0 12px 12px; min-width: 0; }
-.brief-action small { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
-.brief-action textarea { font: inherit; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; width: 100%; max-width: 640px; box-sizing: border-box; resize: vertical; }
-.brief-action textarea:focus-visible, .brief-field input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
-.brief-ready, .brief-warn { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
-.brief-warn { color: var(--bz-warning); }
-.brief-ready .material-symbols-outlined, .brief-warn .material-symbols-outlined { font-size: 18px; flex: none; }
-.brief-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
-.brief-check input { accent-color: var(--bz-accent); width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
-.brief-request select, .brief-command select, .brief-request input, .brief-field input { box-sizing: border-box; }
-/* A request is decided in place: its form is never cut by the list's scroll area. */
-.brief-line__body ul:has(.brief-request), .brief-line__body ul:has(.brief-action) { max-height: none; overflow: visible; }
-.brief-actions .bz-btn { width: auto; flex: none; }
-@media (max-width: 640px) {
-  .brief-head h3 { font-size: 20px; }
-  .brief-actions .bz-btn { flex: 1 1 100%; }
-}
-</style>

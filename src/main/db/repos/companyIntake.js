@@ -1,4 +1,5 @@
 import { RECORDING_TYPES, heardText } from "../../../shared/callRecording.js";
+import { unchangedStreak } from "../../../shared/earnedRule.js";
 import { randomUUID, createHash } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
@@ -863,8 +864,7 @@ export function autonomy(id) {
     const decisions = db()
       .prepare("SELECT decision FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision IN ('owner_unchanged','owner_edited','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200")
       .all(id, kind);
-    const stop = decisions.findIndex((d) => d.decision !== "owner_unchanged"),
-      streak = stop === -1 ? decisions.length : stop;
+    const streak = unchangedStreak(decisions);
     const row = enabled.get(kind);
     const filed = db()
       .prepare("SELECT id, source_id, data, decided_at FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision='auto' AND status='applied' ORDER BY decided_at DESC LIMIT 50")

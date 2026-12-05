@@ -10,6 +10,7 @@ import { proposeSlot } from "../../../shared/maintenanceSlots.js";
 import * as availabilityRepo from "./gmaoAvailability.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
 import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
+import { unchangedStreak } from "../../../shared/earnedRule.js";
 
 /**
  * What a standing instruction prepares once the owner told it to act: an acknowledgement for a
@@ -320,8 +321,7 @@ export function undo(companyId, input = {}) {
 /** The owner's most recent decisions on a kind, newest first, until one was not "approved unchanged". */
 function streak(companyId, kind, clientId) {
   const decisions = db().prepare("SELECT decision FROM gmao_actions WHERE company_id=? AND kind=? AND (?='' OR client_id=?) AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind, clientId, clientId);
-  const stop = decisions.findIndex((d) => d.decision !== "owner_unchanged");
-  return stop === -1 ? decisions.length : stop;
+  return unchangedStreak(decisions);
 }
 /** How the owner decided each kind so far: approved as prepared, corrected, or turned down. */
 function record(companyId, kind) {
