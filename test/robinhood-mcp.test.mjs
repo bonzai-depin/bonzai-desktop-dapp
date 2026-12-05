@@ -17,7 +17,8 @@ test("keeps reviews separate from reads and execution", () => {
 test("a capability nobody recognises is treated as a change to the account", () => {
   // The broker's server decides which capabilities exist and what they are called. One that moves
   // money or closes a position under a name BonzAI has never seen must not run on a single click.
-  for (const name of ["transfer_funds", "withdraw_to_bank", "close_position", "exercise_option", "enable_margin", "liquidate", "ach_deposit", "toggle_drip", ""]) {
+  for (const name of ["transfer_funds", "withdraw_to_bank", "close_position", "exercise_option", "enable_margin", "liquidate", "ach_deposit"]) assert.equal(callsWithoutConfirmation(classifyRobinhoodTool(name)), false, name);
+  for (const name of ["rebalance_portfolio", "ach_sweep", "toggle_drip", "margin_upgrade", "roll_contract", ""]) {
     const seen = explainBrokerageTool({ name });
     assert.deepEqual([seen.classification, seen.reason], ["mutation", "unrecognised"], name);
     assert.equal(callsWithoutConfirmation(seen.classification), false);
@@ -28,6 +29,23 @@ test("a capability nobody recognises is treated as a change to the account", () 
   for (const name of ["positions_get_or_close", "account_view_reset", "margin_review"]) assert.equal(classifyRobinhoodTool(name), "mutation", name);
   for (const name of ["get_positions", "list_accounts", "search_instruments", "fetch_quote", "describe_account", "lookup_symbol", "getPortfolio", "view.history"]) assert.equal(classifyRobinhoodTool(name), "read", name);
   for (const name of ["preview_order", "review_order", "simulate_trade", "quote_option", "validate_order"]) assert.equal(classifyRobinhoodTool(name), "review", name);
+});
+
+test("a name that reads and acts is an account change", () => {
+  // A broker may name a capability "get_and_withdraw_cash": starting with a reading verb must not let money leave on one click.
+  for (const name of ["get_and_withdraw_cash", "lookup_then_send_wire", "fetchAccountAndDeposit", "view_close_position", "read_exercise_option", "get_then_liquidate", "list_and_enable_margin", "search_approve_transfer", "get_reset_password", "preview_and_transfer", "validate_then_wire"]) {
+    const seen = explainBrokerageTool({ name });
+    assert.deepEqual([seen.classification, seen.reason], ["mutation", "action_word"], name);
+    assert.equal(callsWithoutConfirmation(seen.classification), false);
+  }
+  // A reading verb followed by a word nobody has classed is not trusted either, and the console says which word.
+  for (const [name, word] of [["get_and_zap_funds", "and"], ["fetch_margin_upgrade", "margin"], ["list_beneficiary_payouts", "beneficiary"], ["preview_sweep", "sweep"], ["get_order", "order"], ["get_orders", "orders"]]) {
+    const seen = explainBrokerageTool({ name });
+    assert.equal(seen.classification, "mutation", name);
+    if (seen.reason === "unknown_word") { assert.equal(seen.word, word, name); assert.match(brokerageClassReason(seen), new RegExp(`does not know what “${word}” does.*confirmation every time`)); }
+  }
+  // What only reads keeps running without a confirmation.
+  for (const name of ["get_positions", "list_accounts", "get_account_balances", "get_option_chain", "fetch_quotes_by_symbols", "get_portfolio_history", "search_instruments", "getDividends"]) assert.equal(classifyRobinhoodTool(name), "read", name);
 });
 
 test("the broker's own hints can make a capability stricter and never looser", () => {
@@ -71,6 +89,8 @@ test("the console names each class the way the connector enforces it, and says w
   [label, why] = shown("place_order");
   assert.equal(label, "Account change"); assert.match(why, /contains “place”.*confirmation every time/);
   [label, why] = shown("transfer_funds");
+  assert.equal(label, "Account change"); assert.match(why, /contains “transfer”.*confirmation every time/);
+  [label, why] = shown("rebalance_portfolio");
   assert.equal(label, "Account change"); assert.match(why, /does not recognise.*change to your account.*confirmation every time/);
   [label, why] = shown("get_positions", { readOnlyHint: false });
   assert.equal(label, "Account change"); assert.match(why, /broker’s server marks it/);
