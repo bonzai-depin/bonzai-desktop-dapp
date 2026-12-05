@@ -77,7 +77,27 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
     const extra = standing.handlers[name].lines(companyId, { now, since });
     for (const section of Object.keys(sections)) sections[section].push(...(extra[section] || []));
   }
-  return { generatedAt: now, since, seenAt, domains, sections, empty: Object.values(sections).every((x) => !x.length) };
+  // ── Where the team stands against what it exists for ───────────────────────
+  const trade = domains.find((d) => standing.handlers[d]?.outcome);
+  const outcome = trade ? standing.handlers[trade].outcome(companyId, { now }) : teamOutcome(companyId, now, sections);
+  return { generatedAt: now, since, seenAt, domains, outcome, sections, empty: Object.values(sections).every((x) => !x.length) };
+}
+
+/**
+ * A team without typed records of its trade is measured on the goals its owner set: how many it
+ * holds, how many were confirmed met in the last 30 days, how many are late, and what holds the
+ * work up. A team with no goal at all says so: nothing in its records tells whether it delivers.
+ */
+function teamOutcome(companyId, now, sections) {
+  const { db } = get();
+  const rows = db.prepare("SELECT status, deadline_at, completed_at, json_extract(outcome,'$.status') AS met FROM goals WHERE company_id=?").all(companyId);
+  const active = rows.filter((g) => g.status === "active");
+  const count = (code) => [...sections.decide, ...sections.watch].filter((l) => l.code === code).reduce((n, l) => n + l.count, 0);
+  return {
+    domain: "team", days: 30,
+    goals: { active: active.length, met: rows.filter((g) => g.status === "completed" && (g.completed_at || 0) >= now - 30 * DAY).length, late: active.filter((g) => g.deadline_at && g.deadline_at < now).length, none: !rows.length },
+    blockers: ["questions_waiting", "approvals_waiting", "tasks_blocked", "tasks_overdue", "tools_failing"].map((code) => ({ code, count: count(code) })).filter((b) => b.count),
+  };
 }
 
 /** The owner has looked: the next brief starts from here. */

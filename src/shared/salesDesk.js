@@ -135,6 +135,51 @@ export function readCase(text, { clients = [], customers = [], corrections = [],
   if (sent && !money) questions.push({ field: "amountCents", code: "amount" });
   return { domain: "sales", kind: "case", text: words, fields, questions };
 }
+// ── A sentence about a case the team already follows ─────────────────────────
+const UPDATE_CUES = [
+  ["accepted", /(a accepte|ont accepte|accepte (le|la|notre|l.)|a signe|ont signe|signe (le|la|notre)|bon de commande|commande confirmee|a valide|donne son accord|accepted|has signed|signed (the|our)|purchase order|goes ahead|approved (the|our))/],
+  ["lost", /(a refuse|ont refuse|refuse (le|la|notre|l.)|decline|ne donne pas suite|a choisi un autre|est perdu|abandonne|declined|rejected|turned down|went with|is lost)/],
+  ["proposal", /(devis|offre|proposition|quote|proposal|offer)\s+(deja\s+)?(envoye|transmis|remis|sent|submitted)e?s?/],
+];
+const EVIDENCE = /((?:bon de commande|commande|purchase order|e-?mail|courriel|courrier|lettre|appel|call|letter)\b[^,.;]{0,80}|\b(?:BC|PO)[- ]?\d[\w-]*)/i;
+const MOVES = { proposal: ["enquiry", "qualified"], accepted: ["enquiry", "qualified", "proposal"], lost: ["enquiry", "qualified", "proposal"] };
+/**
+ * Reads a sentence that moves a case the team already follows toward its end: the offer was sent,
+ * the customer accepted, the customer declined. It applies only when the sentence names a customer
+ * with a case that can make that move; otherwise it returns null and the sentence is read as a new
+ * case. The proof of the customer's decision is taken from the sentence or asked, never invented.
+ */
+export function readUpdate(text, { records = [], now = Date.now() } = {}) {
+  const words = String(text ?? "").replace(/\s+/g, " ").trim(), t = fold(words);
+  const cue = UPDATE_CUES.map(([stage, re]) => [stage, t.match(re)]).find(([, m]) => m);
+  if (!cue) return null;
+  const [stage, hit] = cue;
+  const able = records.filter((r) => !r.handoff && ["opportunity", "renewal"].includes(r.type) && MOVES[stage].includes(r.stage));
+  const who = named(words, [...new Set(able.map((r) => r.customer))].map((name) => ({ name })));
+  if (!who) return null;
+  const cases = able.filter((r) => fold(r.customer) === fold(who.name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
+  fields.recordId = one ? field(one.id, "only") : field("", "missing");
+  if (!one) questions.push({ field: "recordId", code: "which" });
+  fields.stage = field(stage, "sentence", words.length === t.length ? words.slice(hit.index, hit.index + hit[0].length) : hit[0]); // the owner's own spelling when positions line up
+  if (stage !== "lost") {
+    const money = amountIn(words);
+    fields.amountCents = money ? field(money.cents, "sentence", money.quote) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
+    if (fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
+  }
+  if (stage !== "proposal") {
+    const proof = words.match(EVIDENCE);
+    fields.evidenceReference = proof ? field(proof[0].trim(), "sentence", proof[0].trim()) : field("", "missing");
+    if (!proof) questions.push({ field: "evidenceReference", code: "proof" });
+  }
+  return { domain: "sales", kind: "update", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
+}
+/** The case as it stands once a confirmed update is applied. A missing amount keeps the recorded one. */
+export const updateInput = (record, fields) => ({
+  ...record, stage: fields.stage, amountCents: fields.stage === "lost" ? record.amountCents ?? null : fields.amountCents ?? record.amountCents ?? null,
+  evidenceReference: fields.evidenceReference || record.evidenceReference || "", nextAt: ["accepted", "lost"].includes(fields.stage) ? null : record.nextAt ?? null,
+});
+
 /** The proposal's values as the record the repository saves. */
 export const caseInput = (fields) => ({
   type: fields.type, stage: fields.stage, title: fields.title, customer: fields.customer, clientId: fields.clientId || null, scope: fields.scope,
@@ -172,6 +217,35 @@ export function breaksRule(rule, record, now) {
 export function plannedFollowup(rule, record, now) {
   const base = Math.max(lastContact(record), record.updatedAt || 0) || now;
   return noon(Math.max(base + rule.params.days * DAY, now + DAY));
+}
+
+// ── Where the team stands against what it exists for ─────────────────────────
+export const OUTCOME_DAYS = 30;
+/**
+ * A sales team exists to turn requests into accepted work that reaches whoever carries it out, and
+ * to settle complaints. This reads that from the cases: what was accepted in the last 30 days and
+ * how much of it was handed over, what is still waiting for the customer, and what stands in the
+ * way, most costly first. Every figure is a count or a sum of the cases returned with it.
+ */
+/** Accepted work no team carries out yet: the last step between an accepted offer and its outcome. */
+export const toHandOver = (records) => records.filter((r) => r.stage === "accepted" && !r.handoff && ["opportunity", "renewal"].includes(r.type));
+export function salesOutcome(records, now = Date.now()) {
+  const from = now - OUTCOME_DAYS * DAY, sum = (rows) => rows.reduce((n, r) => n + (Number.isSafeInteger(r.amountCents) ? r.amountCents : 0), 0);
+  const deal = (r) => ["opportunity", "renewal"].includes(r.type);
+  const won = records.filter((r) => deal(r) && r.stage === "accepted" && stageSince(r) >= from);
+  const waiting = records.filter((r) => deal(r) && r.stage === "proposal" && !r.handoff);
+  const lost = records.filter((r) => deal(r) && r.stage === "lost" && stageSince(r) >= from);
+  const order = ["accepted_not_shared", "complaints_open", "offers_unanswered", "followups_due", "duplicate_cases"];
+  // Accepted work that nobody carries out yet is in the way from the first day; the notice of lateness adds nothing to it.
+  const toHand = toHandOver(records);
+  const blockers = [...(toHand.length ? [{ code: "accepted_to_hand_over", count: toHand.length }] : []),
+    ...salesNotices(records, now).filter((n) => n.code !== "accepted_not_shared").sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)).map((n) => ({ code: n.code, count: n.records.length }))];
+  return {
+    domain: "sales", days: OUTCOME_DAYS,
+    won: { count: won.length, cents: sum(won), handed: won.filter((r) => r.handoff).length }, waiting: { count: waiting.length, cents: sum(waiting) }, lost: { count: lost.length },
+    complaints: { open: records.filter((r) => r.type === "complaint" && open(r)).length, closed: records.filter((r) => r.type === "complaint" && r.stage === "closed" && stageSince(r) >= from).length },
+    blockers,
+  };
 }
 
 // ── The notices of the trade, as fixed wording over the record ───────────────

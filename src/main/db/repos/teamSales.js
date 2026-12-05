@@ -2,7 +2,7 @@ import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
 import { groundingFacts } from "../../../shared/grounding.js";
-import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase } from "../../../shared/salesDesk.js";
+import { salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readCase, caseInput, looksLikeCase, readUpdate, updateInput, salesOutcome, toHandOver } from "../../../shared/salesDesk.js";
 
 /**
  * The sales team behind the shared brief: what its cases show, what its standing instructions
@@ -13,7 +13,7 @@ export const domain = "sales";
 const db = () => get().db;
 const records = (companyId) => sales.snapshot(companyId).records;
 const company = (companyId) => providerName(db().prepare("SELECT name FROM companies WHERE id=?").get(companyId)?.name);
-export const ref = (r) => ({ type: "case", id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null });
+export const ref = (r) => ({ type: "case", id: r.id, revision: r.revision, label: `${r.customer} · ${r.title}`.slice(0, 160), stage: r.stage, nextAt: r.nextAt || null, amountCents: r.amountCents ?? null });
 
 /** Whether this team keeps customer cases: its workspace has the sales view, or cases already exist. */
 export function applies(companyId, charter) {
@@ -25,6 +25,7 @@ export function lines(companyId, { now, since }) {
   const all = records(companyId), out = { arrived: [], watch: [], done: [], decide: [] };
   const line = (code, rows, params = {}) => rows.length && { code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) };
   const push = (section, entry) => entry && out[section].push(entry);
+  push("decide", line("accepted_to_hand_over", toHandOver(all)));
   push("arrived", line("cases_opened", all.filter((r) => openedAt(r) >= since)));
   for (const n of salesNotices(all, now)) push("watch", line(n.code, n.records));
   push("done", line("cases_won", all.filter((r) => r.stage === "accepted" && stageSince(r) >= since)));
@@ -75,11 +76,20 @@ export function undo(companyId, action) {
 /** A sentence read into a proposed case, with where each value came from. */
 export function read(companyId, text, corrections, now) {
   const snap = sales.snapshot(companyId);
+  // A sentence about a case already followed moves that case; anything else opens a new one.
+  const update = readUpdate(text, { records: snap.records, now });
+  if (update) return update;
   return readCase(text, { clients: snap.clients, customers: [...new Set(snap.records.map((r) => r.customer))], corrections, now });
 }
-export const reads = (companyId, text, corrections = []) => { const snap = sales.snapshot(companyId); return looksLikeCase(text, { clients: snap.clients, customers: snap.records.map((r) => r.customer), corrections }); };
+export const reads = (companyId, text, corrections = []) => { const snap = sales.snapshot(companyId); return !!readUpdate(text, { records: snap.records }) || looksLikeCase(text, { clients: snap.clients, customers: snap.records.map((r) => r.customer), corrections }); };
 /** Files a confirmed proposal as a case, keeping the owner's sentence as its origin. */
 export function file(companyId, fields, text) {
+  if (fields.recordId) {
+    const old = records(companyId).find((r) => r.id === fields.recordId);
+    if (!old) throw new Error("Sales record not found.");
+    const saved = sales.saveRecord(companyId, updateInput(old, fields));
+    return { type: "case", id: saved.id, label: ref(saved).label, stage: saved.stage };
+  }
   const saved = sales.saveRecord(companyId, { ...caseInput(fields), origin: { kind: "sentence", text } });
   return { type: "case", id: saved.id, label: ref(saved).label };
 }
@@ -89,3 +99,5 @@ export function learn(proposed, fields) {
   return heard && meant && String(heard).trim().toLowerCase() !== String(meant).trim().toLowerCase() && proposed.customer.source.kind !== "missing" ? [{ field: "customer", heard: String(heard).trim(), meant: String(meant).trim() }] : [];
 }
 export const questionData = (companyId) => { const all = records(companyId); return { cases: all, customers: [...new Set(all.map((r) => r.customer))] }; };
+/** Where the team stands against what it exists for, read from its cases. */
+export const outcome = (companyId, { now }) => salesOutcome(records(companyId), now);

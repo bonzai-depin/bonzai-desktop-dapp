@@ -8,6 +8,15 @@ Every team that is not a maintenance team or a Smart Workflow opens on `CompanyB
 
 The local model may reword the lines into a short paragraph. `briefSummary.checkSummary` keeps the paragraph only when every number in it is the count of a line it was given; otherwise the fixed wording stays. No line, count or record comes from a model.
 
+## The outcome leads
+
+The brief opens on where the team stands against what it exists for, then what stands in the way, then the counts of what it did. `brief().outcome` carries it:
+
+- A team with a domain handler takes it from the handler's `outcome`. Sales (`salesDesk.salesOutcome`): offers accepted in the last 30 days and their amount, how many of them were handed to the team that carries the work out, offers waiting for the customer, offers lost, complaints open, and the blockers in order of cost (accepted work not handed over first).
+- Any other team is measured on its goals (`teamBrief.teamOutcome`): met in 30 days, in progress, late. A team with no goal says that nothing in its records tells whether it delivers, and offers to set one.
+
+Each blocker opens the line that counts it. The per-team outcomes, their tests and measures are defined in `docs/TEAM_OUTCOMES.md`.
+
 ## One sentence in
 
 The box at the top takes one sentence. `teamBrief.understand` reads it by fixed patterns, in French and English, and returns what it understood before anything is saved:
@@ -17,6 +26,7 @@ The box at the top takes one sentence. `teamBrief.understand` reads it by fixed 
 | Standing instruction | `shared/teamRules.js` `parseRule` | The rule read back as its own sentence, and whether it prepares its action |
 | Question | `shared/teamQuestions.js` | Nothing: the figure is the count or sum of the records listed under it |
 | Record of the team's trade | the domain handler's `read` (sales: `shared/salesDesk.js` `readCase`) | A proposal: each value with its source (the sentence, a customer on file, an earlier case, an earlier correction, a default), corrected in place; one question per fact that is truly missing |
+| Step of a case already followed | `salesDesk.readUpdate`: offer sent, accepted, declined, for a customer with a case that can make that move | The case, the new status, the amount and the proof of the customer's decision; only what is missing is asked |
 | Work to hand over | none | The sentence, word for word, and the role that receives it |
 
 A reading the owner did not mean can be switched to another kind. A sentence in another language is handed over as work; it is not read into a rule, a question or a record.
@@ -28,6 +38,10 @@ Correcting a proposed value before filing is remembered (`company_team_correctio
 A rule is a code and whole numbers (`TEAM_RULES`). `teamStanding.findings` lists the records that break it; the brief shows them under "watch". A rule that names an action prepares it only after the owner turned that on: `teamStanding.propose` writes one `company_team_actions` row per record (`request_key` keeps it from being prepared twice), and the brief shows it for decision.
 
 A prepared text is fixed wording over the record (`salesDesk.salesNotice`). The model may reword it; `grounding.checkGrounding` then compares every date, amount, time, reference and name against the record's facts, and a text that fails is shown with what it asserts and cannot be approved as it stands. Approving a customer text files it in the case. Nothing is sent: the application has no outbox for these teams.
+
+## From accepted to delivered
+
+Accepted work that was not handed over is the first blocker of a sales team. Its line offers the hand-over in place: the owner picks the receiving team and confirms, through the same `companySales.handoff` the sales screen uses. The receiving team accepts it into a work order on its side.
 
 ## Earned approval
 

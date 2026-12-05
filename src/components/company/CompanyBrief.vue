@@ -4,7 +4,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -137,6 +137,22 @@ const waiting = computed(() => total("decide"));
 
 // ── Lines open on their records; a decision that is the owner's is taken in place ──
 const toggle = (key) => { opened.value = opened.value === key ? "" : key; };
+// The brief opens on where the team stands against what it exists for; what it did comes after.
+const standingText = computed(() => outcomeText(ui, brief.value?.outcome, money));
+/** Opens the line that counts what stands in the way. */
+function openLine(code) {
+  for (const s of sections.value) { const l = s.lines.find((x) => x.code === code); if (l) { opened.value = lineKey(s.id, l); return; } }
+}
+// Accepted work reaches its outcome when the team that carries it out has it: handed over here, on the owner's click.
+const peers = ref([]), targets = ref({});
+async function loadPeers() {
+  try { peers.value = hasTrade.value ? (await window.electronAPI.db.companySales.snapshot(props.companyId)).teams || [] : []; } catch { peers.value = []; }
+}
+watch(hasTrade, loadPeers);
+const share = (r) => run(() => {
+  const peer = peers.value.find((t) => t.id === targets.value[r.id]);
+  return window.electronAPI.db.companySales.handoff(props.companyId, { id: r.id, revision: r.revision, targetTeamId: peer.id, targetRole: peer.roles.includes("CEO") ? "CEO" : peer.roles[0], confirmed: true });
+}, ui("Travaux transmis. L’équipe choisie les voit dans ses demandes reçues."));
 const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors" };
 function openRef(r) {
   if (r.type === "task") emit("open-result", r.id);
@@ -186,12 +202,18 @@ const examples = computed(() => (hasTrade.value
       <div>
         <p class="brief-overline">{{ ui("POINT DU JOUR") }}</p>
         <h3 v-if="!brief">{{ ui("Lecture de vos dossiers…") }}</h3>
-        <h3 v-else-if="brief.empty">{{ ui("Rien à signaler.") }}</h3>
-        <h3 v-else>
-          {{ waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
-          <span v-if="total('watch')">{{ ui("{count} point(s) à surveiller.", { count: total("watch") }) }}</span>
-        </h3>
-        <p class="brief-sub">{{ windowLabel }} · {{ ui("Chaque chiffre s’ouvre sur les dossiers qu’il compte.") }}</p>
+        <template v-else>
+          <h3>{{ standingText.head }} <span v-if="standingText.tail">{{ standingText.tail }}</span></h3>
+          <p v-if="standingText.next" class="brief-standing">{{ standingText.next }}</p>
+          <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
+          <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong>{{ ui("Ce qui bloque :") }}</strong>
+            <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>
+          <p class="brief-sub">
+            {{ brief.empty ? ui("Rien à signaler.") : waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
+            <template v-if="total('watch')">{{ ui("{count} point(s) à surveiller.", { count: total("watch") }) }}</template>
+            · {{ windowLabel }} · {{ ui("Chaque chiffre s’ouvre sur les dossiers qu’il compte.") }}
+          </p>
+        </template>
       </div>
       <div class="brief-actions">
         <button class="bz-btn" @click="emit('open-view', 'intake')"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>{{ ui("Importer des documents") }}</button>
@@ -341,6 +363,15 @@ const examples = computed(() => (hasTrade.value
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>
                   <small v-if="r.nextAt">{{ ui("Suivi") }} · {{ day(r.nextAt) }}</small>
                 </button>
+                <div v-if="l.code === 'accepted_to_hand_over'" class="brief-action">
+                  <template v-if="peers.length">
+                    <label class="brief-field"><span>{{ ui("Équipe qui réalise") }}</span>
+                      <select v-model="targets[r.id]"><option :value="undefined" disabled>{{ ui("Choisir une équipe") }}</option><option v-for="t in peers" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
+                    <p class="brief-sub">{{ ui("L’équipe choisie reçoit le client, la demande, le montant et la preuve de l’accord. Elle crée l’intervention de son côté.") }}</p>
+                    <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !targets[r.id]" @click="share(r)">{{ ui("Transmettre les travaux acceptés") }}</button></div>
+                  </template>
+                  <p v-else class="brief-sub">{{ ui("Aucune autre équipe n’existe pour réaliser ces travaux : créez-la, puis transmettez-les ici.") }}</p>
+                </div>
               </li>
             </ul>
             <p v-if="l.count > l.refs.length && !l.autonomy" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: l.count }) }}</p>

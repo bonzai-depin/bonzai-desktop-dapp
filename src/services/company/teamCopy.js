@@ -49,6 +49,7 @@ export function lineSentence(ui, l) {
       goals_overdue: ui("{count} objectif(s) en retard sur leur échéance", p),
       tools_failing: ui("{count} outil(s) connecté(s) en échec", p),
       cases_opened: ui("{count} dossier(s) client ouvert(s)", p),
+      accepted_to_hand_over: ui("{count} offre(s) acceptée(s) à transmettre à l’équipe qui réalise", p),
       cases_won: ui("{count} offre(s) acceptée(s)", p),
       followups_due: ui("{count} relance(s) à faire : la date de suivi est passée", p),
       offers_unanswered: ui("{count} offre(s) sans réponse depuis plus de 14 jours", p),
@@ -67,6 +68,8 @@ export function sourceLabel(ui, source = {}) {
       history: ui("Déjà vu dans un dossier précédent"),
       correction: ui("Vous aviez corrigé « {quote} » ainsi", source),
       rule: ui("Valeur par défaut"),
+      record: ui("Déjà dans le dossier"),
+      only: ui("Le seul dossier de ce client qui peut passer à cet état"),
       missing: ui("Non trouvé dans votre phrase"),
     }[source.kind] || ""
   );
@@ -86,6 +89,15 @@ export function questionChips(ui, u) {
  */
 export function proposalSchema(ui, proposal) {
   if (proposal?.domain !== "sales") return [];
+  if (proposal.kind === "update") {
+    const stage = proposal.fields.stage.value;
+    return [
+      { key: "recordId", label: ui("Dossier client"), type: "select", required: true, options: proposal.cases.map((c) => ({ value: c.id, label: c.label })), question: ui("De quel dossier s’agit-il ?") },
+      { key: "stage", label: ui("Nouvel état"), type: "select", options: ["proposal", "accepted", "lost"].map((value) => ({ value, label: ui(SALES_STAGE_LABELS[value]) })) },
+      ...(stage === "lost" ? [] : [{ key: "amountCents", label: ui("Montant hors taxes"), type: "money", required: true, question: ui("Quel est le montant hors taxes de l’offre envoyée ?") }]),
+      ...(stage === "proposal" ? [] : [{ key: "evidenceReference", label: ui("Preuve de la décision du client"), type: "text", required: true, question: ui("Quelle preuve garde-t-on de la décision du client : bon de commande, e-mail, appel ?") }]),
+    ];
+  }
   const options = (labels, keys) => keys.map((value) => ({ value, label: ui(labels[value]) }));
   const feedback = ["complaint", "satisfaction"].includes(proposal.fields.type?.value);
   return [
@@ -97,4 +109,30 @@ export function proposalSchema(ui, proposal) {
     { key: "nextAt", label: ui("Prochain suivi"), type: "date" },
     { key: "scope", label: ui("Demande"), type: "longtext", required: true },
   ];
+}
+
+/**
+ * Where the team stands against what it exists for, as the brief's first words. `head` is the
+ * outcome reached, `tail` what is left of it to deliver, `next` what is on its way. Every number is
+ * a count or a sum the brief carries.
+ */
+export function outcomeText(ui, o, money) {
+  if (!o) return {};
+  if (o.domain === "sales") {
+    const won = o.won.count;
+    return {
+      head: won ? ui("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", { count: won, days: o.days, amount: money(o.won.cents) }) : ui("Aucune offre acceptée depuis {days} jours.", { days: o.days }),
+      tail: !won ? "" : o.won.handed === won ? ui("Toutes sont transmises à l’équipe qui réalise.") : ui("{handed} sur {count} transmise(s) à l’équipe qui réalise.", { handed: o.won.handed, count: won }),
+      next: [
+        o.waiting.count ? ui("{count} offre(s) attendent la réponse du client, pour {amount}.", { count: o.waiting.count, amount: money(o.waiting.cents) }) : ui("Aucune offre n’attend de réponse."),
+        o.lost.count ? ui("{count} offre(s) perdue(s).", { count: o.lost.count }) : "",
+        o.complaints.open ? ui("{count} réclamation(s) à régler.", { count: o.complaints.open }) : "",
+      ].filter(Boolean).join(" "),
+    };
+  }
+  if (o.goals.none) return { head: ui("Aucun objectif n’est fixé pour cette équipe."), next: ui("Sans objectif, rien dans ses dossiers ne dit si elle livre ce pour quoi elle existe."), needsGoal: true };
+  return {
+    head: ui("{met} objectif(s) atteint(s) en {days} jours, {active} en cours.", { met: o.goals.met, days: o.days, active: o.goals.active }),
+    tail: o.goals.late ? ui("{count} en retard sur leur échéance.", { count: o.goals.late }) : "",
+  };
 }

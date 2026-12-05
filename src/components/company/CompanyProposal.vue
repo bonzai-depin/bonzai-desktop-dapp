@@ -59,7 +59,8 @@ function confirm() {
       <p class="brief-sub">{{ ui("Voici ce que l’équipe a compris. Rien n’est enregistré avant votre confirmation.") }}</p>
       <label v-if="open" class="brief-field brief-proposal__question">
         <strong>{{ open.question }}</strong>
-        <input v-model="values[open.key]" :type="open.type === 'money' ? 'number' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" />
+        <select v-if="open.type === 'select'" v-model="values[open.key]"><option value="" disabled>—</option><option v-for="o in open.options" :key="o.value" :value="o.value">{{ o.label }}</option></select>
+        <input v-else v-model="values[open.key]" :type="open.type === 'money' ? 'number' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" />
       </label>
       <dl class="brief-proposal__rows">
         <div v-for="row in rows" :key="row.key" class="brief-proposal__row" :class="{ 'is-missing': !shown(row) }">

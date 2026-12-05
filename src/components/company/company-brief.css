@@ -109,3 +109,6 @@
   .brief-proposal__row { grid-template-columns: 1fr auto; }
   .brief-proposal__row dt { grid-column: 1 / -1; }
 }
+.brief-standing { margin: 0; font-size: 16px; line-height: 1.5; color: var(--bz-fg); max-width: 72ch; }
+.brief-blockers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bz-space-1) var(--bz-space-3); margin: var(--bz-space-2) 0; font-size: 14px; line-height: 1.5; }
+.brief-blockers strong { font-weight: 600; }
