@@ -3,6 +3,7 @@ import "./company-brief.css";
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
 import * as team from "../../services/company/teamBrief.js";
 import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
@@ -304,7 +305,7 @@ const examples = computed(() => (hasTrade.value
     <p v-if="heard" class="brief-sub brief-kinds">{{ ui("Ce n’est pas ce que vous vouliez dire ?") }} <button v-for="[key, label] in otherReadings" :key="key" class="brief-link" :disabled="busy" @click="read(key)">{{ label }}</button></p>
 
     <p v-if="error" class="brief-error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
+    <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button v-tip="ui('Fermer le message')" :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
 
     <section v-if="handed.length" class="brief-section brief-section--handed">
       <h4><span class="material-symbols-outlined" aria-hidden="true">assignment_ind</span>{{ ui("Confié à l’équipe") }}</h4>
@@ -410,7 +411,7 @@ const examples = computed(() => (hasTrade.value
 
     <section v-if="standing.rules.length || alone.length || standing.corrections.length" class="brief-section" data-tour="overview-standing">
       <h4><span class="material-symbols-outlined" aria-hidden="true">gavel</span>{{ ui("Vos consignes et ce que l’équipe a retenu") }}</h4>
-      <ul class="brief-standing">
+      <ul class="brief-instructions">
         <li v-for="r in standing.rules" :key="r.id">
           <span>{{ ruleSentence(ui, r) }} <small v-if="r.params.act" class="brief-chip">{{ ui("prépare l’action") }}</small></span>
           <button class="brief-link" :disabled="busy" @click="removeRule(r)">{{ ui("Retirer") }}</button>

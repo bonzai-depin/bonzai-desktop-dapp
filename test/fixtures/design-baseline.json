@@ -1,8 +1,10 @@
 {
   "areas": {
     "teams": {
-      "fontSize": 905,
-      "spacing": 1936
+      "fontSize": 880,
+      "spacing": 1877,
+      "fontWeight": 137,
+      "lineHeight": 275
     },
     "3d": {
       "fontSize": 53,
@@ -17,5 +19,7 @@
       "spacing": 1931
     }
   },
-  "clean": []
+  "clean": [
+    "src/components/company/company-brief.css"
+  ]
 }

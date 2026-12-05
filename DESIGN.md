@@ -52,6 +52,8 @@ A style names a role. The role gives the size and the line height together.
 | Meta | `--bz-type-meta` (12) | `--bz-leading-meta` (1.4) | Dates, sources, counts beside a label |
 | Metric | `--bz-type-metric` (24), `--bz-type-metric-dense` (18) | `--bz-leading-metric` (1) | Figures in the brand face (`bz-metric`) |
 
+On team screens (`src/components/company/`) font weights and line heights are held by the same ratchet as sizes and spacing: `node scripts/check-design-scale.mjs` counts every `font-weight` and `line-height` not taken from a token, and the count only goes down. A stylesheet listed under `clean` in `test/fixtures/design-baseline.json` has none left and must stay so; `company-brief.css` is the first.
+
 Weights: `--bz-weight-regular` (400) for text, `--bz-weight-strong` (600) for the one emphasis level, `--bz-weight-light` (100) for display only. Fira Sans is bundled in the 100 and 400 cuts: 500 renders as 400, and 600 and above are drawn from the 400 cut, so intermediate weights do not exist. Running text is at most `--bz-measure` (72ch) wide.
 
 The older `--bz-size-*` and `--bz-line-*` tokens remain until each screen is moved to the roles. Do not use them, or a literal size, in new code.

@@ -8,24 +8,29 @@ const design = readFileSync(new URL("../DESIGN.md", import.meta.url), "utf8");
 
 test("a size or a gap written by hand is counted, one taken from the scale is not", () => {
   // The count is what the ratchet holds, so it must see every way a literal is written.
-  assert.deepEqual(measure(".a { font-size: 13px; padding: 6px 10px; gap: var(--bz-space-2); }"), { fontSize: 1, spacing: 1 });
-  assert.deepEqual(measure(".a { font-size: var(--bz-type-label); margin: 0 auto; padding: var(--bz-space-3) var(--bz-space-4); }"), { fontSize: 0, spacing: 0 });
-  assert.deepEqual(measure('<span style="font-size: 0.85rem; margin-top: 12px">x</span>'), { fontSize: 1, spacing: 1 });
-  assert.deepEqual(measure(".a { padding: calc(var(--bz-space-2) + 3px); }"), { fontSize: 0, spacing: 1 });
+  const sized = (text) => { const { fontSize, spacing } = measure(text); return { fontSize, spacing }; };
+  assert.deepEqual(sized(".a { font-size: 13px; padding: 6px 10px; gap: var(--bz-space-2); }"), { fontSize: 1, spacing: 1 });
+  assert.deepEqual(sized(".a { font-size: var(--bz-type-label); margin: 0 auto; padding: var(--bz-space-3) var(--bz-space-4); }"), { fontSize: 0, spacing: 0 });
+  assert.deepEqual(sized('<span style="font-size: 0.85rem; margin-top: 12px">x</span>'), { fontSize: 1, spacing: 1 });
+  assert.deepEqual(sized(".a { padding: calc(var(--bz-space-2) + 3px); }"), { fontSize: 0, spacing: 1 });
+  // A weight or a line height is a literal when it is a number or a keyword of its own, not when it is a role or inherited.
+  assert.deepEqual(measure(".a { font-weight: 450; line-height: 1.5; } .b { font-weight: bold; }"), { fontSize: 0, spacing: 0, fontWeight: 2, lineHeight: 1 });
+  assert.deepEqual(measure(".a { font-weight: var(--bz-weight-strong); line-height: var(--bz-leading-body); } .b { font-weight: inherit; line-height: normal; }"), { fontSize: 0, spacing: 0, fontWeight: 0, lineHeight: 0 });
   // A hairline is a border or an optical nudge, not spacing; a token's own definition is the scale itself.
-  assert.deepEqual(measure(".a { margin-top: 1px; padding: 0 2px; } :root { --bz-type-12: 12px; --bz-space-1: 4px; }"), { fontSize: 0, spacing: 0 });
-  assert.deepEqual(measure("/* font-size: 11px */ .a { color: red; }"), { fontSize: 0, spacing: 0 });
+  assert.deepEqual(sized(".a { margin-top: 1px; padding: 0 2px; } :root { --bz-type-12: 12px; --bz-space-1: 4px; }"), { fontSize: 0, spacing: 0 });
+  assert.deepEqual(sized("/* font-size: 11px */ .a { color: red; }"), { fontSize: 0, spacing: 0 });
 });
 
 test("hard-coded sizes and spacing only ever go down, area by area", () => {
   const { areas, files } = survey(), base = readBaseline();
-  for (const [area, now] of Object.entries(areas)) for (const kind of ["fontSize", "spacing"]) {
+  // Weights and line heights are held where the area has moved to the type roles (the team screens).
+  for (const [area, now] of Object.entries(areas)) for (const kind of Object.keys(now)) {
     const was = base.areas[area]?.[kind];
     assert.ok(now[kind] <= was, `${area}: ${now[kind]} hard-coded ${kind} values, ${was} allowed. Use the tokens in DESIGN.md ("Type scale", "Spacing").`);
     // A gain is kept: the allowance drops with the count, so the next change cannot spend it.
     assert.equal(now[kind], was, `${area}: ${kind} went down from ${was} to ${now[kind]}. Record it with: node scripts/check-design-scale.mjs --write`);
   }
-  for (const path of base.clean) assert.deepEqual(files[path], { fontSize: 0, spacing: 0 }, `${path} was brought onto the scale and must stay on it`);
+  for (const path of base.clean) assert.deepEqual(files[path], { fontSize: 0, spacing: 0, fontWeight: 0, lineHeight: 0 }, `${path} was brought onto the scale and must stay on it`);
 });
 
 test("the scale has a readable floor and the design guide lists every token of it", () => {
