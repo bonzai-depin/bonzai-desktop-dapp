@@ -4784,7 +4784,19 @@
     "Votre phrase donne plusieurs montants : lequel est celui de l’offre ?": "cmms_4d2fd7b5a",
     "Your sentence gives several amounts: which one is the offer’s?": "cmms_4d2fd7b5a",
     "{amount}, déjà dans le dossier": "cmms_e16163e0e",
-    "{amount}, already in the case": "cmms_e16163e0e"
+    "{amount}, already in the case": "cmms_e16163e0e",
+    "Les jours sont comptés du lundi au vendredi ; les jours fériés ne sont pas connus de l’application.": "cmms_767f6d4cd",
+    "Days are counted Monday to Friday; public holidays are not known to the application.": "cmms_767f6d4cd",
+    "Seuls les montants supérieurs à {amount} sont concernés.": "cmms_800a099a2",
+    "Only amounts above {amount} are concerned.": "cmms_800a099a2",
+    "Seuls les montants inférieurs à {amount} sont concernés.": "cmms_2f21fe84d",
+    "Only amounts below {amount} are concerned.": "cmms_2f21fe84d",
+    "L’équipe n’a pas su reprendre « {words} » dans une consigne : rien n’est retenu.": "cmms_190198d0c",
+    "The team could not take “{words}” into an instruction: nothing is kept.": "cmms_190198d0c",
+    "Donnez un seul délai, en heures, jours, semaines ou mois : « Relancer tout devis sous 7 jours ».": "cmms_84758245e",
+    "Give one delay, in hours, days, weeks or months: “Follow up every quote within 7 days”.": "cmms_84758245e",
+    "Délai lu : {days} j. Cette consigne accepte de {min} à {max} jours : rien n’est retenu.": "cmms_8211e81fd",
+    "Delay read: {days} d. This instruction takes {min} to {max} days: nothing is kept.": "cmms_8211e81fd"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7814,7 +7826,13 @@
     "cmms_a95f4fcd9": "“{quote}”: the weekday and the date do not fall on the same day.",
     "cmms_e170502ae": "The team could not read the day in “{quote}”.",
     "cmms_4d2fd7b5a": "Your sentence gives several amounts: which one is the offer’s?",
-    "cmms_e16163e0e": "{amount}, already in the case"
+    "cmms_e16163e0e": "{amount}, already in the case",
+    "cmms_767f6d4cd": "Days are counted Monday to Friday; public holidays are not known to the application.",
+    "cmms_800a099a2": "Only amounts above {amount} are concerned.",
+    "cmms_2f21fe84d": "Only amounts below {amount} are concerned.",
+    "cmms_190198d0c": "The team could not take “{words}” into an instruction: nothing is kept.",
+    "cmms_84758245e": "Give one delay, in hours, days, weeks or months: “Follow up every quote within 7 days”.",
+    "cmms_8211e81fd": "Delay read: {days} d. This instruction takes {min} to {max} days: nothing is kept."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10844,6 +10862,12 @@
     "cmms_a95f4fcd9": "« {quote} » : le jour de la semaine et la date ne tombent pas le même jour.",
     "cmms_e170502ae": "L’équipe n’a pas su lire le jour dans « {quote} ».",
     "cmms_4d2fd7b5a": "Votre phrase donne plusieurs montants : lequel est celui de l’offre ?",
-    "cmms_e16163e0e": "{amount}, déjà dans le dossier"
+    "cmms_e16163e0e": "{amount}, déjà dans le dossier",
+    "cmms_767f6d4cd": "Les jours sont comptés du lundi au vendredi ; les jours fériés ne sont pas connus de l’application.",
+    "cmms_800a099a2": "Seuls les montants supérieurs à {amount} sont concernés.",
+    "cmms_2f21fe84d": "Seuls les montants inférieurs à {amount} sont concernés.",
+    "cmms_190198d0c": "L’équipe n’a pas su reprendre « {words} » dans une consigne : rien n’est retenu.",
+    "cmms_84758245e": "Donnez un seul délai, en heures, jours, semaines ou mois : « Relancer tout devis sous 7 jours ».",
+    "cmms_8211e81fd": "Délai lu : {days} j. Cette consigne accepte de {min} à {max} jours : rien n’est retenu."
   }
 }

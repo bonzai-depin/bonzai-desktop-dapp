@@ -4,6 +4,8 @@
  * model interprets an instruction at run time. Maintenance keeps its own four rules in
  * `maintenancePolicies.js`; every other team's rules are listed here, by the domain they speak of.
  */
+import { amountsIn } from "./salesDesk.js";
+
 export const TEAM_RULES = Object.freeze({
   // Every team: a task in progress that nothing changed for N days is flagged.
   task_stalled: { domain: "team", unit: "days", min: 1, max: 90, action: null },
@@ -31,6 +33,14 @@ export function normalizeRule(input = {}) {
   const n = Number(input.params?.[spec.unit]);
   if (!Number.isInteger(n) || n < spec.min || n > spec.max) throw new Error(`Give a whole number of ${spec.unit} between ${spec.min} and ${spec.max}.`);
   const params = { [spec.unit]: n };
+  // Working days, and the amounts the instruction speaks of, are part of the rule: the checks count with them.
+  if (input.params?.working === true) params.working = true;
+  for (const key of ["minCents", "maxCents"]) {
+    const v = input.params?.[key];
+    if (v == null) continue;
+    if (!Number.isSafeInteger(v) || v <= 0 || !AMOUNT_RULES.includes(input.rule)) throw new Error("This instruction cannot carry that amount.");
+    params[key] = v;
+  }
   // An instruction only watches until the owner tells it to act; acting starts when it is told to.
   if (input.params?.act === true && spec.action) {
     params.act = true;
@@ -39,30 +49,67 @@ export function normalizeRule(input = {}) {
   return { rule: input.rule, domain: spec.domain, params };
 }
 
-const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
+// The rules that speak of records carrying an amount.
+const AMOUNT_RULES = ["followup_within", "next_date_within"];
 const UNITS = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14, quinze: 15, seize: 16,
   one: 1, two: 2, three: 3, four: 4, five: 5, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
-const TENS = { vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-const NUMBER_WORD = Object.keys({ ...UNITS, ...TENS }).sort((a, b) => b.length - a.length).join("|");
-/** A number written in words, whole: "quinze", "vingt-deux", "dix-sept", "twenty one". Null when a word is not a number. */
+const TENS = { vingt: 20, vingts: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const HUNDREDS = ["cent", "cents", "hundred"];
+const NUMBER_WORD = [...Object.keys({ ...UNITS, ...TENS }), ...HUNDREDS].sort((a, b) => b.length - a.length).join("|");
+/**
+ * A number written in words, whole, as French and English build it: "quinze", "vingt-deux",
+ * "dix-sept", "soixante-dix", "quatre-vingts", "quatre-vingt-dix", "cent vingt", "twenty one",
+ * "one hundred and twenty". Null when a word is not a number or the words build none ("vingt-vingt").
+ */
 export function wordNumber(text) {
-  let total = 0;
-  for (const w of String(text).split(/[\s-]+/).filter((x) => x && x !== "et" && x !== "and")) {
-    const n = UNITS[w] ?? TENS[w];
-    if (n == null) return null;
-    total += n;
+  const words = fold(text).split(/[\s-]+/).filter((x) => x && x !== "et" && x !== "and");
+  let total = 0, last = null, tail = 0;
+  for (const w of words) {
+    if (HUNDREDS.includes(w)) {
+      if (last === "tens" || last === "hundred" || (last === "unit" && !(total >= 1 && total <= 9))) return null;
+      total = (total || 1) * 100; last = "hundred"; tail = 0;
+    } else if (w in TENS) {
+      const n = TENS[w];
+      // "quatre-vingt": four twenties.
+      if (last === "unit" && tail === 4 && n === 20 && w.startsWith("vingt")) { total += 76; tail = 80; last = "tens"; continue; }
+      if (last === "unit" || last === "tens" || w === "vingts") return null;
+      total += n; tail = n; last = "tens";
+    } else if (w in UNITS) {
+      const n = UNITS[w];
+      if (last === "unit") {
+        // "dix-sept", "dix-huit", "dix-neuf".
+        if (!(tail === 10 && n >= 7 && n <= 9)) return null;
+        total += n; tail = 10 + n; continue;
+      }
+      // "soixante-dix" and "quatre-vingt-dix" take the teens; every other ten takes one to nine.
+      if (last === "tens" && n > (tail === 60 || tail === 80 ? 19 : 9)) return null;
+      total += n; tail = n; last = "unit";
+    } else return null;
   }
   return total || null;
 }
-function amount(t) {
-  const unit = "(h\\b|hours?|heures?|days?|jours?|j\\b|weeks?|semaines?)";
-  const m = t.match(new RegExp(`(?<![\\d.,/])(\\d{1,3})\\s*${unit}`)) || t.match(new RegExp(`(?<![\\p{L}-])((?:${NUMBER_WORD})(?:(?:-| et | and | )(?:${NUMBER_WORD}))*)\\s+${unit}`, "u"));
-  if (!m) return null;
-  const n = /^\d/.test(m[1]) ? Number(m[1]) : wordNumber(m[1]);
-  if (!n) return null;
-  if (/^(h|hour|heure)/.test(m[2])) return Math.max(1, Math.ceil(n / 24));
-  return /^(week|semaine)/.test(m[2]) ? n * 7 : n;
+const UNIT = "(h\\b|hours?|heures?|days?|jours?|j\\b|weeks?|semaines?|months?|mois)";
+const NUM = `(?:\\d{1,4}|(?:${NUMBER_WORD})(?:(?:-| et | and | )(?:${NUMBER_WORD}))*)`;
+/**
+ * Every delay the sentence gives, each as `{ days, working, quote }` or `{ unread, quote }` when its
+ * words could not be read whole: a range ("7 à 10 jours"), number words that build no number, a
+ * vague quantity ("quelques jours"), working hours. Hours are rounded up to days, a week is 7 days
+ * and a month 30.
+ */
+function delaysIn(t) {
+  const out = [];
+  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}\\d.,/-])(${NUM})(\\s*(?:a|-|–|to|ou|or)\\s*${NUM})?\\s*(working\\s+|business\\s+)?${UNIT}(\\s+(?:ouvres?|ouvrables?))?(?![\\p{L}])`, "gu"))) {
+    const quote = m[0].trim(), n = /^\d/.test(m[1]) ? Number(m[1]) : wordNumber(m[1]), unit = m[4], working = !!(m[3] || m[5]);
+    const days = n === 0 ? 0 : !n ? null : /^(h|hour|heure)/.test(unit) ? Math.max(1, Math.ceil(n / 24)) : /^(week|semaine)/.test(unit) ? n * 7 : /^(month|mois)/.test(unit) ? n * 30 : n;
+    if (m[2] || days == null || (working && !/^(day|jour|j$)/.test(unit))) out.push({ unread: true, quote, index: m.index });
+    else out.push({ days, working, quote, index: m.index });
+  }
+  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}])(?:quelques|plusieurs|several|a few|a couple of|some)\\s+${UNIT}(?![\\p{L}])`, "gu"))) out.push({ unread: true, quote: m[0].trim(), index: m.index });
+  return out;
 }
+const MORE = /(?:plus de|superieure?s? a|au-dessus de|au dela de|au-dela de|depassant|d'au moins|over|above|more than|greater than|exceeding|at least|>|≥)\s*$/;
+const LESS = /(?:moins de|inferieure?s? a|en dessous de|en-dessous de|d'au plus|under|below|less than|at most|<|≤)\s*$/;
 const PATTERNS = [
   ["task_stalled", (t) => /(tache|task|travail|travaux|work\b)/.test(t) && /(bloqu|stall|stuck|train|inactiv|sans (changement|nouvelle|avancee|suite)|no (change|progress|update)|n.avance)/.test(t)],
   ["next_date_within", (t) => /(date|prochain|next)/.test(t) && /(suivi|relance|follow)/.test(t) && /(chaque|tout|toujours|every|each|always)/.test(t)],
@@ -70,37 +117,59 @@ const PATTERNS = [
   ["answer_within", (t) => /(repon|answer|reply|respond|accus)/.test(t) && /(demande|enquiry|request|reclamation|plainte|complaint)/.test(t)],
 ];
 /**
- * Reads a sentence the owner typed into a rule, by fixed patterns in French and English, among the
- * rules of the domains this team has. It returns null rather than guess. Whatever it returns is
- * shown back as the rule's own sentence before anything is saved.
+ * Reads a sentence into one of this team's rules, by fixed code. `described` is the instruction as
+ * the model described it (`sentenceReading.checkReading`): it then names the kind, and the delay it
+ * points at must be one the sentence gives; without it the kind comes from word patterns. The
+ * delay, the working days and the amount condition are always read here, from the whole sentence.
+ *
+ * Returns `{ rule }`, `{ problem, kind }` when the sentence is an instruction that cannot be kept
+ * as written, or null when it reads as none. A problem is `{ code: "unread", words }` (words the
+ * team could not take into the rule: nothing is saved rather than a rule that says less than the
+ * sentence) or `{ code: "range", days, min, max }`.
  */
-export function parseRule(text, domains = ["team"]) {
-  const t = fold(text), days = amount(t);
-  if (!days) return null;
-  const hit = PATTERNS.find(([rule, test]) => domains.includes(TEAM_RULES[rule].domain) && test(t));
-  if (!hit) return null;
+export function readRule(text, domains = ["team"], described = null) {
+  const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  let kind = null;
+  if (described) {
+    const spec = TEAM_RULES[described.rule];
+    if (!spec || !domains.includes(spec.domain) || !described.span) return null;
+    kind = described.rule;
+  } else kind = PATTERNS.find(([rule, test]) => domains.includes(TEAM_RULES[rule].domain) && test(t))?.[0] || null;
+  if (!kind) return null;
+  const delays = delaysIn(t);
+  if (!delays.length) return null;
+  if (described && !delays.some((d) => fold(described.span).includes(d.quote) || d.quote.includes(fold(described.span).trim()))) return null;
+  const unread = (list) => ({ problem: { code: "unread", words: list.join(" … ") }, kind });
+  // The words are given back as the owner wrote them.
+  const written = (d) => (words.length === t.length ? words.slice(d.index, d.index + d.quote.length) : d.quote);
+  const off = delays.filter((d) => d.unread);
+  if (off.length) return unread(off.map(written));
+  if (delays.length > 1) return unread(delays.map(written));
+  // An amount is a condition only with its comparison: "de plus de 5 000 €".
+  const params = { days: delays[0].days, ...(delays[0].working ? { working: true } : {}) };
+  let rest = t.replace(delays[0].quote, " ");
+  for (const a of amountsIn(words)) {
+    const quote = fold(a.quote), at = rest.indexOf(quote), before = at < 0 ? "" : rest.slice(0, at);
+    const key = MORE.test(before) ? "minCents" : LESS.test(before) ? "maxCents" : null;
+    if (!key || key in params || !AMOUNT_RULES.includes(kind)) return unread([a.quote]);
+    params[key] = a.cents;
+    rest = rest.replace(quote, " ");
+  }
+  // Any other figure qualifies the instruction in a way no rule carries: "du lot 12".
+  const stray = rest.match(/(?:\p{L}+\s+)?\d[\d.,]*/u);
+  if (stray) return unread([words.length === t.length && t.indexOf(stray[0]) >= 0 ? words.slice(t.indexOf(stray[0]), t.indexOf(stray[0]) + stray[0].length).trim() : stray[0].trim()]);
+  const spec = TEAM_RULES[kind];
+  if (params.days < spec.min || params.days > spec.max) return { problem: { code: "range", days: params.days, min: spec.min, max: spec.max }, kind };
   try {
-    return normalizeRule({ rule: hit[0], params: { days, act: ACTS.test(t) } });
+    return { rule: normalizeRule({ rule: kind, params: { ...params, act: described ? described.prepares === true : ACTS.test(t) } }) };
   } catch {
     return null;
   }
 }
-/**
- * The instruction as the model described it (`sentenceReading.checkReading`), held to the rules
- * this team has: the kind must be one of them, the delay is parsed here from the words the model
- * pointed at, and `normalizeRule` holds it to the rule's range. Null when any of it fails.
- */
-export function ruleFrom(described, domains = ["team"]) {
-  const spec = TEAM_RULES[described?.rule];
-  if (!spec || !domains.includes(spec.domain) || !described.span) return null;
-  const days = amount(fold(described.span));
-  if (!days) return null;
-  try {
-    return normalizeRule({ rule: described.rule, params: { days, act: described.prepares === true } });
-  } catch {
-    return null;
-  }
-}
+/** The rule a sentence reads as by word patterns, or null: also when it cannot be kept as written. */
+export const parseRule = (text, domains = ["team"]) => readRule(text, domains)?.rule || null;
+/** The rule the model described, held to the sentence (`text`; the model's own span when no sentence is given), or null. */
+export const ruleFrom = (described, domains = ["team"], text = null) => (described ? readRule(text ?? described.span, domains, described)?.rule || null : null);
 // The verb that tells the team to prepare the action, as a verb: "proposition" and "proposal" are nouns of the trade.
 const ACTS = /\b(?:prepar(?:e|er|es|ez|ons)|propos(?:e|er|es|ez|ons)|draft|redig(?:e|er|es|ez)|write|ecri(?:s|t|re|vez))\b/;
 /**

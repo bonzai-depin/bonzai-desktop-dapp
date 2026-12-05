@@ -3,6 +3,7 @@ import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import * as teamSales from "./teamSales.js";
 import { TEAM_RULES, TEAM_ACTIONS, ACTION_STREAK, normalizeRule } from "../../../shared/teamRules.js";
+import { delayBefore } from "../../../shared/ruleDelays.js";
 import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/earnedRule.js";
 import { checkGrounding } from "../../../shared/grounding.js";
 
@@ -61,7 +62,7 @@ const STALL_STATES = "('in_progress')";
 export function findings(companyId, { now = Date.now() } = {}) {
   const all = rules(companyId), out = [];
   for (const rule of all.filter((r) => r.domain === "team" && r.rule === "task_stalled")) {
-    const rows = db().prepare(`SELECT id, title FROM issues WHERE company_id=? AND status IN ${STALL_STATES} AND updated_at<? ORDER BY updated_at LIMIT 200`).all(companyId, now - rule.params.days * 86400000);
+    const rows = db().prepare(`SELECT id, title FROM issues WHERE company_id=? AND status IN ${STALL_STATES} AND updated_at<? ORDER BY updated_at LIMIT 200`).all(companyId, delayBefore(rule.params, now));
     if (rows.length) out.push({ rule, refs: rows.map((i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160) })) });
   }
   for (const [name, handler] of Object.entries(HANDLERS)) {

@@ -1,4 +1,4 @@
-import { parseRule, looksStanding, ruleFrom } from "./teamRules.js";
+import { readRule, looksStanding } from "./teamRules.js";
 import { orderIn } from "./teamOrders.js";
 import { checkReading } from "./sentenceReading.js";
 import { looksLikeQuestion, readQuestion, answerQuestion, questionFrom } from "./teamQuestions.js";
@@ -24,15 +24,22 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   const nothing = (reason, params = {}) => ({ kind: "nothing", text: words, reason, params });
   // The model's reading arrives like any other input: it is held to the sentence here before anything uses it.
   const reading = checkReading(words, raw);
-  const rule = parseRule(words, domains), described = reading?.kind === "instruction" ? ruleFrom(reading.instruction, domains) : null;
-  const standingRule = rule && looksStanding(words) && !looksLikeQuestion(words) ? rule : null;
+  const byWords = readRule(words, domains), byModel = reading?.kind === "instruction" && reading.instruction ? readRule(words, domains, reading.instruction) : null;
+  const rule = byWords?.rule || null, described = byModel?.rule || null;
+  const standing = looksStanding(words) && !looksLikeQuestion(words);
+  const standingRule = rule && standing ? rule : null;
+  // An instruction the team cannot keep as written (a range, words it could not read, a delay out of the rule's range)
+  // is said, with the words: nothing is saved rather than a rule that says less than the sentence.
+  const trouble = byModel?.problem || (standing || as === "rule" ? byWords?.problem : null) || null;
+  const refusedRule = () => nothing(trouble.code === "range" ? "rule_range" : "rule_unread", trouble);
   // An order to pay, send, publish or delete is refused here, whichever way the owner asks the words to be taken:
   // before any reading could file it, keep it or hand it to an agent. An instruction to keep prepares; it does not act.
-  const order = orderIn(words, reading, { keeps: !!(standingRule || described) });
+  const order = orderIn(words, reading, { keeps: !!(standingRule || described || trouble) });
   if (order) return nothing(`cannot_${order.order}`, { quote: order.quote });
   if (as === "task") return { kind: "task", text: words };
   // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
-  if (as === "rule") return rule || described ? { kind: "rule", text: words, rule: rule || described } : nothing("no_rule");
+  if (as === "rule") return rule || described ? { kind: "rule", text: words, rule: rule || described } : trouble ? refusedRule() : nothing("no_rule");
+  if (trouble && !rule && !described && as !== "question" && as !== "record" && !decided && (reading ? reading.kind === "instruction" : true)) return refusedRule();
   // The model maps a question to the fixed schema; every figure of the answer is computed from the records.
   const answer = () => {
     const d = data(), context = { customers: d.customers, now, hasCases: !!trade };

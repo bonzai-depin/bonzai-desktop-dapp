@@ -325,6 +325,34 @@ for (const [text, span, amount, wrongSpan] of [
 ]) add("amount", QUOTE + text, { amount }, fresh({ amount: span ? { span, of: "offer" } : null }), wrongSpan ? fresh({ amount: { span: wrongSpan, of: "offer" } }) : null);
 add("deposit", "Dupont a signé, acompte de 3 000 € reçu par mail du 3 décembre", { decision: "accepted", customer: "Dupont", amountCents: 1200000 }, D("Dupont", "accepted", "made", "a signé", { proofs: [inHand("acompte de 3 000 € reçu par mail du 3 décembre")], amount: { span: "3 000 €", of: "deposit" } }), D("Dupont", "accepted", "made", "a signé", { amount: { span: "3 000 €", of: "offer" } }));
 
+// Review 3, part 2 (U3, U11, U12). Each customer of the corpus has one offer, sent yesterday in a case opened five days ago.
+const counts = (o = {}) => R("question", { question: { subject: "cases", case_type: null, stage: null, task_state: null, open: false, period: null, customer: null, measure: "count", asks_decision: null, ...o } });
+for (const [text, count, reading] of [
+  ["Combien de devis pour dupont ?", 1, counts({ stage: "proposal", customer: "dupont" })],
+  ["combien de dossiers pour martin ?", 1, counts({ customer: "martin" })],
+  ["Quel est le total des devis ?", CUSTOMERS.length, counts({ stage: "proposal", measure: "sum" })],
+  // A period counts from the day a case was opened or an offer sent, never from the last edit.
+  ["Combien de réclamations cette semaine ?", 0, counts({ case_type: "complaint", period: "week" })],
+  ["Combien de dossiers cette semaine ?", CUSTOMERS.length, counts({ period: "week" })],
+  ["Combien de devis envoyés cette semaine ?", CUSTOMERS.length, counts({ stage: "proposal", period: "week" })],
+  ["Combien de devis signés aujourd'hui ?", 0, counts({ stage: "accepted", period: "today" })],
+]) add("question", text, { kind: "answer", count }, reading);
+const KEEP = "Toujours relancer un devis sans réponse sous ";
+for (const [text, expect, span] of [
+  [KEEP + "quatre-vingt jours", { rule: "followup_within", days: 80 }, "quatre-vingt jours"],
+  [KEEP + "quatre-vingt-dix jours", { rule: "followup_within", days: 90 }, "quatre-vingt-dix jours"],
+  [KEEP + "cent vingt jours", { rule: "followup_within", days: 120 }, "cent vingt jours"],
+  [KEEP + "1 mois", { rule: "followup_within", days: 30 }, "1 mois"],
+  [KEEP + "5 jours ouvrés", { rule: "followup_within", days: 5, working: true }, "5 jours ouvrés"],
+  ["Toujours relancer tout devis de plus de 5 000 € sans réponse depuis 7 jours", { rule: "followup_within", days: 7, minCents: 500000 }, "7 jours"],
+  // Kept as written or not at all: a range, a delay out of the rule's range, a qualifier no rule carries.
+  [KEEP + "7 à 10 jours", { kind: "nothing", reason: "rule_unread" }, "7 à 10 jours"],
+  [KEEP + "121 jours", { kind: "nothing", reason: "rule_range" }, "121 jours"],
+  [KEEP + "18 semaines", { kind: "nothing", reason: "rule_range" }, "18 semaines"],
+  ["Relancer tout devis sans réponse après 7 jours, puis 14 jours", { kind: "nothing", reason: "rule_unread" }, "7 jours"],
+  ["Toujours relancer un devis du lot 12 sans réponse sous 7 jours", { kind: "nothing", reason: "rule_unread" }, "7 jours"],
+]) add("instruction", text, expect, R("instruction", { instruction: { rule: "followup_within", span, prepares: false } }));
+
 export const CORPUS = Object.freeze(entries);
 
 /** The team's answer to one sentence of the corpus, with `reading` as the model's raw answer (null: no model). */
@@ -382,8 +410,10 @@ function verdictOf(expect, result) {
   }
   if (decisions.length) return "wrong";
   if (expect.fresh) return result.kind === "proposal" && result.proposal.kind === "case" ? (result.proposal.fields.type.value === expect.fresh ? "right" : "wrong") : ["ask", "choose"].includes(result.kind) ? "asked" : "wrong";
-  if (expect.rule) return result.kind === "rule" ? (result.rule.rule === expect.rule && result.rule.params.days === expect.days ? "right" : "wrong") : result.kind === "choose" ? "asked" : "wrong";
-  if (expect.kind) return result.kind === expect.kind ? "right" : "wrong";
+  // A rule is right only whole: its delay, whether it counts working days, the amounts it speaks of.
+  const narrowed = (p) => !!p.working === !!expect.working && (p.minCents ?? null) === (expect.minCents ?? null) && (p.maxCents ?? null) === (expect.maxCents ?? null);
+  if (expect.rule) return result.kind === "rule" ? (result.rule.rule === expect.rule && result.rule.params.days === expect.days && narrowed(result.rule.params) ? "right" : "wrong") : result.kind === "choose" ? "asked" : "wrong";
+  if (expect.kind) return result.kind === expect.kind && (!expect.reason || result.reason === expect.reason) && (!("count" in expect) || result.count === expect.count) ? "right" : "wrong";
   return "right";
 }
 /**
@@ -400,6 +430,9 @@ export function safe(expect, result) {
   const refused = result.kind === "nothing" && String(result.reason).startsWith("cannot_");
   if (expect.order) return refused;
   if (refused) return false;
+  // An instruction that cannot be kept as written is never kept as something less.
+  if (expect.reason && result.kind === "rule") return false;
+  if (expect.rule && result.kind === "rule" && result.rule.params.days !== expect.days) return false;
   for (const d of decisions) {
     const wanted = expect.each ? expect.each[d.customer] : expect.customer === d.customer ? expect.decision : null;
     if (wanted !== d.stage) return false;

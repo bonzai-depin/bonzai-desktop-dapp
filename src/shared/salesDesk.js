@@ -4,6 +4,7 @@
  * Everything here is deterministic. A value read from a sentence carries the words it was read
  * from, so the owner sees where it came from before confirming it.
  */
+import { delayAfter, amountCovered } from "./ruleDelays.js";
 const DAY = 86400000;
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const open = (r) => !["lost", "closed"].includes(r.stage);
@@ -621,10 +622,10 @@ export function salesNotices(records, now = Date.now()) {
 }
 /** Whether one case breaks one standing instruction at `now`. */
 export function breaksRule(rule, record, now) {
-  if (!open(record) || record.handoff) return false;
-  const days = rule.params.days * DAY;
-  if (rule.rule === "followup_within") return record.stage === "proposal" && now - lastContact(record) >= days;
-  if (rule.rule === "answer_within") return record.stage === "enquiry" && !(record.messages || []).length && now - openedAt(record) >= days;
+  // An instruction that speaks of offers above or below an amount leaves the others alone.
+  if (!open(record) || record.handoff || !amountCovered(rule.params, record.amountCents)) return false;
+  if (rule.rule === "followup_within") return record.stage === "proposal" && now >= delayAfter(rule.params, lastContact(record));
+  if (rule.rule === "answer_within") return record.stage === "enquiry" && !(record.messages || []).length && now >= delayAfter(rule.params, openedAt(record));
   // A date of next follow-up is owed while the customer has not decided; an accepted case is carried out, not followed up.
   if (rule.rule === "next_date_within") return !record.nextAt && ["enquiry", "qualified", "proposal"].includes(record.stage);
   return false;
@@ -632,7 +633,7 @@ export function breaksRule(rule, record, now) {
 /** The follow-up date a rule gives a case that has none: N days after its last change, never in the past. */
 export function plannedFollowup(rule, record, now) {
   const base = Math.max(lastContact(record), record.updatedAt || 0) || now;
-  return noon(Math.max(base + rule.params.days * DAY, now + DAY));
+  return noon(Math.max(delayAfter(rule.params, base), now + DAY));
 }
 
 // ── Where the team stands against what it exists for ─────────────────────────

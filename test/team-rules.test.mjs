@@ -318,3 +318,68 @@ test("the brief's writes are the owner's alone: no agent action reaches them", a
   assert.match(ipc, /ipcMain\.handle\("db:team:brief"/);
   assert.doesNotMatch(ipc, /operationalRepos = \{[^}]*team(Brief|Standing)/);
 });
+
+test("an instruction is kept whole or not at all: number words, working days, an amount, a range", async () => {
+  const { readRule } = await import("../src/shared/teamRules.js");
+  const { delayAfter, delayBefore } = await import("../src/shared/ruleDelays.js");
+  const KEEP = "Toujours relancer un devis sans réponse sous ", D = ["team", "sales"];
+  // The business reason: "quatre-vingt jours" kept as 24 days would chase a customer eight weeks early.
+  assert.deepEqual(["quatre-vingt", "quatre-vingts", "soixante-dix", "quatre vingt dix", "quatre-vingt-dix-sept", "cent", "cent vingt", "one hundred and twenty", "dix-sept"].map(wordNumber), [80, 80, 70, 90, 97, 100, 120, 120, 17]);
+  assert.deepEqual(["vingt-vingt", "dix dix", "un un un", "trente vingt"].map(wordNumber), [null, null, null, null], "words that build no number are none");
+  for (const [words, days] of [["quatre-vingt jours", 80], ["cent vingt jours", 120], ["1 mois", 30], ["un mois", 30], ["2 semaines", 14], ["36 heures", 2]]) assert.equal(readRule(KEEP + words, D).rule.params.days, days, words);
+  // A range, two delays, a vague quantity or a qualifier no rule carries: nothing is kept, and the words are named as written.
+  for (const [text, words] of [[KEEP + "7 à 10 jours", "7 à 10 jours"], ["Relancer tout devis sans réponse après 7 jours, puis 14 jours", "7 jours … 14 jours"], [KEEP + "quelques jours", "quelques jours"], ["Toujours relancer un devis du lot 12 sans réponse sous 7 jours", "lot 12"], ["Toujours relancer un devis de 5 000 € sous 7 jours", "5 000 €"]]) {
+    assert.deepEqual(readRule(text, D).problem, { code: "unread", words }, text);
+    assert.equal(parseRule(text, D), null, text);
+  }
+  // Out of the rule's range: the range is said.
+  assert.deepEqual(readRule(KEEP + "121 jours", D).problem, { code: "range", days: 121, min: 1, max: 120 });
+  assert.deepEqual(readRule(KEEP + "18 semaines", D).problem, { code: "range", days: 126, min: 1, max: 120 });
+  assert.deepEqual(readRule("Signale toute tâche en cours sans changement depuis 91 jours").problem, { code: "range", days: 91, min: 1, max: 90 });
+  // Working days are Monday to Friday. NOW is Monday 7 December 2026: five working days after Thursday 3 is Thursday 10.
+  const working = readRule(KEEP + "5 jours ouvrés", D).rule;
+  assert.deepEqual(working.params, { days: 5, working: true });
+  assert.deepEqual(readRule("Chase every quote within 5 working days", D).rule.params, { days: 5, working: true });
+  const thursday = new Date(2026, 11, 3, 9).getTime();
+  assert.equal(new Date(delayAfter(working.params, thursday)).toDateString(), new Date(2026, 11, 10, 9).toDateString());
+  assert.equal(new Date(delayBefore(working.params, new Date(2026, 11, 10, 9).getTime())).toDateString(), new Date(thursday).toDateString());
+  const offer = (sentDaysAgo, amountCents) => ({ id: "o", type: "opportunity", stage: "proposal", customer: "Dupont", title: "PAC", amountCents, history: [{ stage: "proposal", at: NOW - sentDaysAgo * DAY }], createdAt: NOW - sentDaysAgo * DAY, updatedAt: NOW - sentDaysAgo * DAY });
+  // Sent on Monday 30 November: seven calendar days have passed, five working days have (Tue to Mon).
+  assert.equal(breaksRule(working, offer(7, 100000), NOW), true);
+  // Sent on Wednesday 2 December: five calendar days have passed, only three working days.
+  assert.equal(breaksRule(working, offer(5, 100000), NOW), false, "a weekend is not two working days");
+  assert.equal(breaksRule(normalizeRule({ rule: "followup_within", params: { days: 5 } }), offer(5, 100000), NOW), true);
+  // The amount condition is part of the rule: an offer under it, or with no amount, is left alone.
+  const above = readRule("Toujours relancer tout devis de plus de 5 000 € sans réponse depuis 7 jours", D).rule;
+  assert.deepEqual(above.params, { days: 7, minCents: 500000 });
+  assert.deepEqual([breaksRule(above, offer(8, 1200000), NOW), breaksRule(above, offer(8, 300000), NOW), breaksRule(above, offer(8, null), NOW)], [true, false, false]);
+  assert.throws(() => normalizeRule({ rule: "task_stalled", params: { days: 3, minCents: 500000 } }), "a rule about tasks carries no amount");
+});
+
+test("a question counts by the day a case was opened or an offer sent, and knows a customer typed without the capital", () => {
+  const rec = (id, customer, type, stages, amountCents, updatedDaysAgo) => ({ id, customer, type, title: id, stage: stages[stages.length - 1][0], amountCents, history: stages.map(([stage, d]) => ({ stage, at: NOW - d * DAY })), createdAt: NOW - stages[0][1] * DAY, updatedAt: NOW - updatedDaysAgo * DAY });
+  const cases = [
+    rec("A", "Dupont", "opportunity", [["enquiry", 40], ["proposal", 3]], 1200000, 3),
+    rec("B", "Dupont Clim", "opportunity", [["proposal", 20], ["accepted", 10]], 500000, 1),
+    rec("C", "Martin", "opportunity", [["proposal", 60], ["accepted", 40], ["accepted", 0.1]], 800000, 0.1),
+    rec("D", "Total", "opportunity", [["proposal", 20]], 300000, 20),
+    rec("E", "Martin", "complaint", [["enquiry", 9], ["enquiry", 1]], null, 1),
+    rec("G", "Durand", "opportunity", [["enquiry", 10], ["proposal", 2]], null, 2),
+    rec("H", "Petit", "opportunity", [["enquiry", 1]], null, 1),
+    rec("J", "Dupont", "opportunity", [["proposal", 6], ["accepted", 4]], 700000, 4),
+  ];
+  const customers = [...new Set(cases.map((r) => r.customer))];
+  const ids = (text) => answerQuestion(readQuestion(text, { customers, now: NOW, hasCases: true }), { cases, tasks: [] }).refs.map((r) => r.id).sort().join("");
+  assert.equal(ids("Combien de devis pour dupont ?"), "A", "the owner's own customer, typed fast, is not every customer");
+  assert.equal(ids("combien de dossiers pour martin ?"), "CE");
+  assert.equal(ids("Quel est le total des devis ?"), "ADG", "the word total is not the customer Total");
+  assert.equal(ids("How much is waiting in quotes for total?"), "D");
+  // E was opened nine days ago and edited yesterday; C was accepted forty days ago and edited today.
+  assert.equal(ids("Combien de réclamations cette semaine ?"), "");
+  assert.equal(ids("Combien de dossiers cette semaine ?"), "HJ");
+  assert.equal(ids("Combien de devis envoyés cette semaine ?"), "AGJ", "an offer sent this week counts as sent although the customer has accepted since");
+  assert.equal(ids("Combien de devis signés aujourd'hui ?"), "");
+  assert.equal(ids("Combien de devis acceptés ce mois ?"), "BJ");
+  const asks = (text) => answerQuestion(readQuestion(text, { customers, now: NOW, hasCases: true }), { cases, tasks: [] }).verdict;
+  assert.deepEqual([asks("Est-ce que Petit a accepté ?"), asks("Est-ce que Leroy a accepté ?"), asks("Dupont a-t-il accepté le devis ?")], ["no", "none", "yes"]);
+});

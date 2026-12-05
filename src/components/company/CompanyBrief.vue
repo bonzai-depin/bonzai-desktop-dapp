@@ -337,7 +337,7 @@ const examples = computed(() => (hasTrade.value
     <article v-else-if="heard?.kind === 'rule'" class="brief-line open brief-rule">
       <div class="brief-line__body">
         <p class="brief-sub">{{ ui("Consigne comprise ainsi :") }}</p>
-        <p class="brief-rule__sentence">{{ ruleSentence(ui, heard.rule) }}</p>
+        <p class="brief-rule__sentence">{{ ruleSentence(ui, heard.rule, money) }}</p>
         <label v-if="TEAM_RULES[heard.rule.rule].action" class="brief-check"><input v-model="heard.act" type="checkbox" /><span>{{ ruleAction(ui, heard.rule) }}</span></label>
         <label class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
         <div class="brief-actions">
@@ -450,7 +450,7 @@ const examples = computed(() => (hasTrade.value
             <ul v-else>
               <li v-for="r in l.refs" :key="r.id" class="brief-item">
                 <template v-if="r.type === 'action'">
-                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule) }}</small></button>
+                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small></button>
                   <div v-if="s.id === 'decide'" class="brief-action">
                     <template v-if="r.draft != null">
                       <small>{{ r.subject }}</small>
@@ -512,7 +512,7 @@ const examples = computed(() => (hasTrade.value
       <h4><span class="material-symbols-outlined" aria-hidden="true">gavel</span>{{ ui("Vos consignes et ce que l’équipe a retenu") }}</h4>
       <ul class="brief-instructions">
         <li v-for="r in standing.rules" :key="r.id">
-          <span>{{ ruleSentence(ui, r) }} <small v-if="r.params.act" class="brief-chip">{{ ui("prépare l’action") }}</small></span>
+          <span>{{ ruleSentence(ui, r, money) }} <small v-if="r.params.act" class="brief-chip">{{ ui("prépare l’action") }}</small></span>
           <button class="brief-link" :disabled="busy" @click="twice('rule:' + r.id, () => removeRule(r))">{{ armedLabel("rule:" + r.id, ui("Retirer")) }}</button>
         </li>
         <li v-for="k in alone" :key="k.kind">

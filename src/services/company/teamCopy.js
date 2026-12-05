@@ -3,16 +3,22 @@
  * operations catalog in the owner's language; French is the source.
  */
 /** A standing instruction read back as a sentence. */
-export function ruleSentence(ui, rule) {
+export function ruleSentence(ui, rule, money = (cents) => `${(cents / 100).toLocaleString()} €`) {
   const p = rule.params || rule;
-  return (
-    {
-      task_stalled: ui("Toute tâche en cours sans changement depuis {days} jour(s) est signalée.", p),
-      followup_within: ui("Toute offre envoyée est relancée sous {days} jour(s).", p),
-      answer_within: ui("Toute nouvelle demande ou réclamation reçoit une réponse sous {days} jour(s).", p),
-      next_date_within: ui("Tout dossier ouvert porte une date de prochain suivi, {days} jour(s) après son dernier changement.", p),
-    }[rule.rule] || rule.rule
-  );
+  const base = {
+    task_stalled: ui("Toute tâche en cours sans changement depuis {days} jour(s) est signalée.", p),
+    followup_within: ui("Toute offre envoyée est relancée sous {days} jour(s).", p),
+    answer_within: ui("Toute nouvelle demande ou réclamation reçoit une réponse sous {days} jour(s).", p),
+    next_date_within: ui("Tout dossier ouvert porte une date de prochain suivi, {days} jour(s) après son dernier changement.", p),
+  }[rule.rule];
+  if (!base) return rule.rule;
+  // What narrows the rule is read back with it: the owner confirms the whole of what the checks will count with.
+  return [
+    base,
+    p.working ? ui("Les jours sont comptés du lundi au vendredi ; les jours fériés ne sont pas connus de l’application.") : "",
+    p.minCents != null ? ui("Seuls les montants supérieurs à {amount} sont concernés.", { amount: money(p.minCents) }) : "",
+    p.maxCents != null ? ui("Seuls les montants inférieurs à {amount} sont concernés.", { amount: money(p.maxCents) }) : "",
+  ].filter(Boolean).join(" ");
 }
 /** What an acting instruction prepares, said before the owner turns it on. */
 export const ruleAction = (ui, rule) =>
@@ -304,6 +310,8 @@ export function nothingText(ui, heard) {
         : { head: lost ? ui("L’équipe lit un refus, mais ne reconnaît aucun client dont une offre est en cours.") : ui("L’équipe lit un accord, mais ne reconnaît aucun client dont une offre est en cours."), next: ui("Nommez le client comme dans son dossier.") },
       kept: { head: p.customer ? ui("Rien n’est changé dans le dossier de {customer}.", p) : ui("Cette phrase n’a rien changé."), next: "" },
       no_rule: { head: ui("L’équipe ne lit pas de consigne dans cette phrase : rien n’est retenu."), next: ui("Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours ».") },
+      rule_unread: { head: ui("L’équipe n’a pas su reprendre « {words} » dans une consigne : rien n’est retenu.", { words: heard.params?.words || "" }), next: ui("Donnez un seul délai, en heures, jours, semaines ou mois : « Relancer tout devis sous 7 jours ».") },
+      rule_range: { head: ui("Délai lu : {days} j. Cette consigne accepte de {min} à {max} jours : rien n’est retenu.", { days: heard.params?.days ?? "", min: heard.params?.min ?? "", max: heard.params?.max ?? "" }), next: "" },
       cannot_pay: { head: ui("L’équipe ne paie rien : aucun paiement ne part de l’application."), next: ui("Le paiement est le vôtre, depuis votre banque. L’équipe peut préparer ce qui le justifie si vous lui confiez ce travail.") },
       cannot_send: { head: ui("L’équipe n’envoie rien hors de l’application."), next: ui("L’envoi est le vôtre, depuis votre messagerie. L’équipe peut préparer le texte si vous lui confiez ce travail.") },
       cannot_publish: { head: ui("L’équipe ne publie rien."), next: ui("La publication est la vôtre. L’équipe peut préparer le contenu si vous lui confiez ce travail.") },
