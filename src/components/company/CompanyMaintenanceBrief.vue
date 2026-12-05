@@ -9,6 +9,7 @@ import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
 import { summaryPrompt } from "../../shared/maintenanceSummary.js";
+import { countParts } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -293,7 +294,8 @@ const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "set
 // The opening sentences. The fixed wording is shown at once; a local model may then compose them
 // from the same lines, and its text replaces the fixed wording only if every number is a line's
 // count. With a remote model configured nothing is sent unless the owner asks for it.
-const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l).replace(/^\d+\s/, "") }))));
+const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
+const parts = (l) => countParts(sentence(l), l.count);
 const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines, { prompt: summaryPrompt });
 // Questions: the wording selects a query over a fixed schema, by word patterns first. When those
 // do not read the question, a loaded model may describe it; its description is validated and run
@@ -524,9 +526,9 @@ async function decide(l, decision) {
     <section v-for="s in sections" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
       <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
       <article v-for="l in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }">
-        <button class="brief-line__head" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
-          <b class="bz-metric">{{ l.count }}</b>
-          <span>{{ sentence(l).replace(/^\d+\s/, "") }}</span>
+        <button class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
+          <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
+          <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
           <span class="material-symbols-outlined" aria-hidden="true">{{ opened === lineKey(s.id, l) ? "expand_less" : "expand_more" }}</span>
         </button>
         <div v-if="opened === lineKey(s.id, l)" class="brief-line__body">

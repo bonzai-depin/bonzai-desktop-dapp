@@ -154,10 +154,21 @@ export function nothingText(ui, heard) {
       no_case: p.customer
         ? { head: lost ? ui("L’équipe lit un refus, mais ne suit aucune offre en cours au nom de « {customer} ».", p) : ui("L’équipe lit un accord, mais ne suit aucune offre en cours au nom de « {customer} ».", p), next: ui("Vérifiez le nom, ou ouvrez d’abord le dossier de ce client.") }
         : { head: lost ? ui("L’équipe lit un refus, mais ne reconnaît aucun client dont une offre est en cours.") : ui("L’équipe lit un accord, mais ne reconnaît aucun client dont une offre est en cours."), next: ui("Nommez le client comme dans son dossier.") },
+      no_rule: { head: ui("L’équipe ne lit pas de consigne dans cette phrase : rien n’est retenu."), next: ui("Une consigne dit quoi faire et sous quel délai, pour tous les dossiers : « Relancer tout devis sous 7 jours ».") },
       cannot_pay: { head: ui("L’équipe ne paie rien : aucun paiement ne part de l’application."), next: ui("Le paiement est le vôtre, depuis votre banque. L’équipe peut préparer ce qui le justifie si vous lui confiez ce travail.") },
       cannot_send: { head: ui("L’équipe n’envoie rien hors de l’application."), next: ui("L’envoi est le vôtre, depuis votre messagerie. L’équipe peut préparer le texte si vous lui confiez ce travail.") },
       cannot_publish: { head: ui("L’équipe ne publie rien."), next: ui("La publication est la vôtre. L’équipe peut préparer le contenu si vous lui confiez ce travail.") },
       cannot_delete: { head: ui("Rien n’est supprimé depuis une phrase."), next: ui("Ouvrez l’enregistrement concerné : la suppression s’y fait par vous, avec confirmation.") },
     }[heard.reason] || { head: ui("Cette phrase n’a rien changé."), next: "" }
   );
+}
+
+/**
+ * Where a line's sentence puts its count. The translation places the number; the brief shows it large
+ * in front when the sentence opens with it, and emphasised in place when its language puts it elsewhere.
+ */
+export function countParts(sentence, count) {
+  const text = String(sentence ?? ""), m = text.match(new RegExp(`(?<!\\d)${Number(count)}(?!\\d)`));
+  if (!m) return { lead: false, found: false, before: text, after: "" };
+  return { lead: m.index === 0, found: true, before: text.slice(0, m.index), after: m.index === 0 ? text.slice(m[0].length).trimStart() : text.slice(m.index + m[0].length) };
 }

@@ -307,3 +307,49 @@ test("a date of next follow-up is owed only while the customer has not decided",
   const rule = normalizeRule({ rule: "next_date_within", params: { days: 5 } });
   assert.equal(breaksRule(rule, { type: "opportunity", stage: "accepted", nextAt: null, history: [{ at: NOW - 9 * DAY, stage: "accepted" }] }, NOW), false, "accepting an offer clears its date; that is not a missing date");
 });
+
+test("a counted line agrees with its number in each language, and the language places the number", async () => {
+  const { operationText: t } = await import("../src/i18n/operations.js");
+  const { countParts } = await import("../src/services/company/teamCopy.js");
+  const line = "{count} question(s) de l’équipe attendent votre réponse";
+  assert.equal(t(line, "en", { count: 1 }), "1 question from the team waits for your answer");
+  assert.equal(t(line, "en", { count: 3 }), "3 questions from the team wait for your answer");
+  assert.equal(t(line, "fr", { count: 1 }), "1 question de l’équipe attend votre réponse");
+  assert.equal(t(line, "fr", { count: 0 }), "0 question de l’équipe attend votre réponse", "French counts zero as one");
+  assert.equal(t(line, "es", { count: 2 }), "2 preguntas del equipo esperan su respuesta");
+  // Where the language does not open with the number, the brief keeps it in place instead of showing it twice.
+  for (const locale of ["ru", "ja", "ko", "zh"]) {
+    const text = t(line, locale, { count: 12 }), parts = countParts(text, 12);
+    assert.equal(parts.found, true, locale);
+    assert.equal(`${parts.before}12${parts.after}`, text, locale);
+    assert.doesNotMatch(text, /\(|\[\[/, locale);
+  }
+  assert.deepEqual(countParts("3 questions wait", 3), { lead: true, found: true, before: "", after: "questions wait" });
+  // No sentence that counts something still writes "(s)" in a language with plural forms.
+  const fs = await import("node:fs");
+  const copy = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-copy.json", import.meta.url))), locales = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-locales.json", import.meta.url)));
+  for (const [name, map] of [["en", copy.en], ["fr", copy.fr], ["es", locales.es]])
+    for (const [key, value] of Object.entries(map)) assert.doesNotMatch(value, /\{\w+\}[^{]*\((?:s|es|ies|x)\)/, `${name} ${key}`);
+});
+
+test("every refusal of the brief and of the sales desk reaches the owner in his language, without the transport's prefix", async () => {
+  const fs = await import("node:fs");
+  const { operationError } = await import("../src/i18n/operations.js");
+  const copy = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-copy.json", import.meta.url))), locales = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-locales.json", import.meta.url)));
+  const labels = ["Customer", "Customer decision evidence", "Scope / customer request", "Subject", "Message"];
+  let seen = 0;
+  for (const file of ["teamBrief", "teamStanding", "teamSales", "companySales", "gmaoBrief"]) {
+    const source = fs.readFileSync(new URL(`../src/main/db/repos/${file}.js`, import.meta.url), "utf8");
+    for (const m of source.matchAll(/throw new Error\((["'`])((?:(?!\1).)*)\1/g)) {
+      for (const message of m[2].includes("${label}") ? labels.map((l) => m[2].replace("${label}", l)) : [m[2]]) {
+        const key = copy.keys[message];
+        assert.ok(key, `${file}: no translation for “${message}”`);
+        assert.ok(copy.fr[key] && copy.fr[key] !== message, `${file}: French missing for “${message}”`);
+        for (const locale of ["zh", "ko", "ja", "es", "ru"]) assert.ok(locales[locale][key], `${file}: ${locale} missing for “${message}”`);
+        seen++;
+      }
+    }
+  }
+  assert.ok(seen > 40);
+  assert.equal(operationError(new Error("Error invoking remote method 'db:team:decide': Error: Confirm the decision."), "fr"), "Confirmez la décision.");
+});

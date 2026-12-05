@@ -58,7 +58,7 @@ import CompanyProposal from './CompanyProposal.vue';
 import './company-brief.css';
 import * as team from '../../services/company/teamBrief.js';
 import {formatRoleTitle} from '../../services/company/presentation.js';
-import {operationText} from '../../i18n/operations.js';
+import {operationText,operationError} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
 const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
 const ui=text=>operationText(text,i18n.state.locale);
@@ -68,7 +68,7 @@ useCompanyDraft(() => props.companyId + (props.incomingOnly ? ':sales-incoming' 
 const query=ref(''),caseFilter=ref('');
 // A new case starts from a sentence: the team reads it, shows where each value came from, and the owner confirms or corrects.
 const telling=ref(false),said=ref(''),heard=ref(null);
-async function read(){if(busy.value)return;busy.value=true;error.value='';try{heard.value=await team.understand(props.companyId,{text:said.value,as:'record'});}catch(e){error.value=e.message;}finally{busy.value=false;}}
+async function read(){if(busy.value)return;busy.value=true;error.value='';try{heard.value=await team.understand(props.companyId,{text:said.value,as:'record'});}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
 async function file(fields){await act(async()=>{const done=await team.fileProposal(props.companyId,{domain:'sales',fields,proposed:heard.value.proposal.fields,text:heard.value.text,confirmed:true});heard.value=null;said.value='';telling.value=false;await load();const saved=state.value.records.find(r=>r.id===done.ref.id);if(saved)edit(saved);});}
 const isDue=r=>r.nextAt && r.nextAt<=Date.now() && !['lost','closed'].includes(r.stage);
 const filteredRecords=computed(()=>state.value.records.filter(r=>(!caseFilter.value || (caseFilter.value==='followup'?isDue(r):caseFilter.value==='active'?!['closed','lost'].includes(r.stage):r.stage===caseFilter.value)) && [r.title,r.customer,r.scope].some(v=>String(v||'').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))));
@@ -84,9 +84,9 @@ const types=[['opportunity','Opportunity','Opportunité'],['renewal','Contract r
 const stageName=s=>({enquiry:t('Enquiry','Demande'),qualified:t('Qualified','Qualifié'),proposal:t('Proposal','Devis'),accepted:t('Accepted','Accepté'),lost:t('Lost','Perdu'),closed:t('Closed','Clôturé')})[s];
 const targetRoles=computed(()=>state.value.teams.find(t=>t.id===targetId.value)?.roles||[]);
 const roleLabel=role=>formatRoleTitle(role,i18n.state.locale);
-async function load(){try{state.value=await api().snapshot(props.companyId);}catch(e){error.value=e.message;}}
+async function load(){try{state.value=await api().snapshot(props.companyId);}catch(e){error.value=operationError(e,i18n.state.locale);}}
 function edit(r){form.value=r?JSON.parse(JSON.stringify(r)):{type:'opportunity',stage:'enquiry',title:'',customer:'',clientId:null,scope:'',evidenceReference:''};amount.value=r?.amountCents!=null?r.amountCents/100:'';followup.value=r?.nextAt?new Date(r.nextAt).toISOString().slice(0,10):'';}
-async function act(fn){if(busy.value)return;busy.value=true;error.value='';try{await fn();await load();}catch(e){error.value=e.message;}finally{busy.value=false;}}
+async function act(fn){if(busy.value)return;busy.value=true;error.value='';try{await fn();await load();}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
 async function save(){await act(async()=>{form.value=await api().saveRecord(props.companyId,{...JSON.parse(JSON.stringify(form.value)),amountCents:amount.value===''?null:Math.round(Number(amount.value)*100),nextAt:followup.value?new Date(followup.value+'T12:00:00').getTime():null});});}
 async function handoff(){await act(async()=>{form.value=await api().handoff(props.companyId,{id:form.value.id,revision:form.value.revision,targetTeamId:targetId.value,targetRole:targetRole.value,confirmed:true});});}
 async function accept(h){await act(async()=>{const result=await api().acceptHandoff(props.companyId,{conversationId:h.id,siteId:siteIds[h.id],confirmed:true});emit('open-work-order',result.workOrderId);});}

@@ -4,7 +4,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -68,7 +68,8 @@ const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.para
 const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
-const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l).replace(/^\d+\s/, "") }))));
+const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
+const parts = (l) => countParts(sentence(l), l.count);
 const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines);
 
 // The owner's name goes with every decision that is theirs; it is asked once and kept on this device.
@@ -321,9 +322,9 @@ const examples = computed(() => (hasTrade.value
       <section v-for="s in sections" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
         <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
         <article v-for="l in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }">
-          <button class="brief-line__head" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
-            <b class="bz-metric">{{ l.count }}</b>
-            <span>{{ sentence(l).replace(/^\d+\s/, "") }}</span>
+          <button class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
+            <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
+            <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
             <span class="material-symbols-outlined" aria-hidden="true">{{ opened === lineKey(s.id, l) ? "expand_less" : "expand_more" }}</span>
           </button>
           <div v-if="opened === lineKey(s.id, l)" class="brief-line__body">

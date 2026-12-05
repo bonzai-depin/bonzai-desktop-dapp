@@ -8,6 +8,21 @@ export function operationError(error, locale = 'en') {
   const message = String(error?.message || error || '').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
   return operationText(message, locale);
 }
+const pluralRules = new Map();
+/**
+ * A catalog string agrees with a number through `[[name|one=…|other=…]]`: the form is chosen by the
+ * language's own plural categories (Intl.PluralRules) for the value of `name`, and falls back to `other`.
+ * The translation places the number itself, with `{name}`, wherever its language puts it.
+ */
+function plural(text, locale, params) {
+  if (!text.includes("[[")) return text;
+  return text.replace(/\[\[(\w+)\|([^\]]+)\]\]/g, (_, name, forms) => {
+    const map = Object.fromEntries(forms.split("|").map((f) => [f.slice(0, f.indexOf("=")), f.slice(f.indexOf("=") + 1)]));
+    const n = Number(params[name]);
+    if (!pluralRules.has(locale)) { try { pluralRules.set(locale, new Intl.PluralRules(locale)); } catch { pluralRules.set(locale, new Intl.PluralRules("en")); } }
+    return map[Number.isFinite(n) ? pluralRules.get(locale).select(n) : "other"] ?? map.other ?? "";
+  });
+}
 // Explicit UI copy only. Never run this over business records or generated messages.
 export function operationText(source, locale = "en", params = {}) {
   const key = copy.keys[String(source).trim().replace(/\s+/g, " ")];
@@ -22,7 +37,7 @@ export function operationText(source, locale = "en", params = {}) {
           generated[locale]?.[en] ||
           en ||
           source;
-  return String(text).replace(
+  return plural(String(text), locale, params).replace(
     /\{([^}]+)\}/g,
     (_, key) => params[key] ?? `{${key}}`,
   );

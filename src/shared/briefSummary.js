@@ -37,6 +37,8 @@ const DECIDES = /\b(?:decision\w*|decid\w*|decis\w*|approv\w*|accord|aprob\w*)\b
 const NUMBER_WORD = /(?<![\p{L}])(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent|mille|two|three|four|five|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|hundred|thousand|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cien|ciento|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|сто)(?![\p{L}])/gu;
 const digits = (v) => (String(v ?? "").normalize("NFKC").match(/\d+/g) || []).map(Number);
 
+/** A line as it reads: its sentence, which places the count where its language puts it; a text given without its count gets it in front. */
+const said = (l) => (new RegExp(`(?<!\\d)${Number(l.count)}(?!\\d)`).test(String(l.text)) ? String(l.text) : `${l.count} ${l.text}`);
 /** `lines` are the brief's own lines: `[{ section, count, text }]`, `text` being the sentence shown on screen. */
 export function summaryPrompt(lines, locale = "en", brief = "the daily brief a small team gives its owner") {
   return [
@@ -49,7 +51,7 @@ export function summaryPrompt(lines, locale = "en", brief = "the daily brief a s
     'Return JSON only: {"text": "<the sentences>"}',
     "",
     "Lines:",
-    ...lines.slice(0, 40).map((l) => `- [${l.section}] ${l.count} ${String(l.text).replace(/\s+/g, " ").slice(0, 240)}`),
+    ...lines.slice(0, 40).map((l) => `- [${l.section}] ${said(l).replace(/\s+/g, " ").slice(0, 240)}`),
   ].join("\n");
 }
 
@@ -101,7 +103,7 @@ export function summaryText(json) {
 /** The fixed wording: the most pressing lines as they read on screen, at most `limit` of them. */
 export function plainSummary(lines, limit = 3) {
   const order = ["decide", "watch", "unplaced", "arrived", "done"];
-  return [...lines].sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section)).slice(0, limit).map((l) => `${l.count} ${String(l.text).trim().replace(/[.。]$/, "")}.`).join(" ");
+  return [...lines].sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section)).slice(0, limit).map((l) => `${said(l).trim().replace(/[.。]$/, "")}.`).join(" ");
 }
 
 /** A key that changes whenever a line or a count changes: a summary is composed once per state of the brief. */
