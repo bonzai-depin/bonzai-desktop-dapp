@@ -8,6 +8,8 @@ import * as technicians from "../../../src/main/db/repos/gmaoTechnicianLinks.js"
 import * as quotes from "../../../src/main/db/repos/gmaoQuoteDrafts.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import * as sales from "../../../src/main/db/repos/companySales.js";
+import { brief as teamBrief } from "../../../src/main/db/repos/teamBrief.js";
 
 const { db } = get();
 const id = "quotes", now = Date.parse("2026-11-18T09:00:00Z");
@@ -72,4 +74,47 @@ assert.equal(quotes.waiting(id)[0].findings.length, 2);
 gmao.createQuote(id, order.id, { partsCents: 120000, laborCents: 40000, travelCents: 5000, accessCents: 0 });
 assert.deepEqual([quotes.waiting(id), lines()], [[], []]);
 assert.equal(db.prepare("SELECT status FROM gmao_quotes WHERE work_order_id=?").get(order.id).status, "draft");
+
+// ── Selling is the sales team's work: a finding goes there as a case, on the owner's click ──
+// An owner who also runs a sales team does not have to retype what the technician found. The
+// finding opens a case there with its own words; the dossier stays in maintenance, no amount is
+// invented, and the finding is not put to the owner twice.
+companies.save({ ...makeCharter({ name: "Ventes Froid", mission: "Sell" }), id: "ventes", name: "Ventes Froid", status: "active", roles: { CEO: { companion: "a" } }, workspace: { profile: "revenue", channels: [{ key: "pipeline", view: "sales" }] } });
+companies.save({ ...makeCharter({ name: "Support", mission: "Help" }), id: "helpdesk", name: "Support", status: "active", roles: { CEO: { companion: "a" } } });
+assert.deepEqual(quotes.salesTeams(id), [{ id: "ventes", name: "Ventes Froid" }], "only a team that keeps customer cases can take a finding");
+const third = gmao.createWorkOrder(id, { siteId: north.id, title: "Bruit anormal en toiture" });
+db.prepare("UPDATE gmao_work_orders SET assignee_human='A. Martin' WHERE id=?").run(third.id);
+confirm(file(third, [fault], "2026-11-21"));
+const ask = { workOrderId: third.id, targetTeamId: "ventes", decidedBy: "Owner", confirmed: true, now };
+assert.throws(() => quotes.proposeToSales(id, { ...ask, decidedBy: "" }), /Name who approves/);
+assert.throws(() => quotes.proposeToSales(id, { ...ask, confirmed: undefined }), /Confirm/);
+assert.throws(() => quotes.proposeToSales(id, { ...ask, targetTeamId: "helpdesk" }), /no customer cases/);
+assert.throws(() => quotes.proposeToSales(id, { ...ask, targetTeamId: id }), /no customer cases/, "never to itself");
+assert.equal(sales.snapshot("ventes").records.length, 0, "a refusal writes nothing");
+const handed = quotes.proposeToSales(id, ask);
+assert.deepEqual([handed.teamId, handed.team], ["ventes", "Ventes Froid"]);
+const [opened] = sales.snapshot("ventes").records;
+assert.deepEqual([opened.id, opened.type, opened.stage, opened.customer, opened.amountCents], [handed.caseId, "opportunity", "enquiry", "ACME", null], "an enquiry for the client, with no amount: none is on record");
+// The technician's words, the site and what the follow-up needs reach the salesperson; nothing is reworded.
+assert.match(opened.scope, /SITE NORD/);
+assert.match(opened.scope, /Groupe froid GF-1 : Remplacer le compresseur, prévoir 4 h à deux/);
+assert.match(opened.scope, /8 h/);
+assert.match(opened.scope, /Compresseur scroll/);
+assert.doesNotMatch(opened.scope, /1200|120000/, "a price typed on the phone is still not kept");
+assert.deepEqual([opened.origin.kind, opened.origin.team, opened.origin.teamId], ["finding", "Atelier Froid", id]);
+// The sales team's brief shows the case as arrived, with where it came from.
+const arrived = teamBrief("ventes", { now: Date.now() }).sections.arrived.find((l) => l.code === "cases_opened");
+assert.equal(arrived.refs[0].from.team, "Atelier Froid");
+// The dossier stays in maintenance, untouched, and the finding is not proposed again.
+assert.equal(db.prepare("SELECT quote_status FROM gmao_work_orders WHERE id=?").get(third.id).quote_status, "not_required");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_quotes WHERE work_order_id=?").get(third.id).n, 0);
+assert.deepEqual([quotes.waiting(id), lines()], [[], []]);
+assert.throws(() => quotes.proposeToSales(id, ask), /not found/);
+assert.equal(sales.snapshot("ventes").records.length, 1);
+// Both teams keep the trace, with the owner's name.
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id=? AND action='gmao.quoteFromFinding' AND status='handed'").get(id).n, 1);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_entries WHERE company_id='ventes' AND action='sales.caseFromFinding'").get().n, 1);
+// A newer finding on the same dossier asks again, as it does after a finding was set aside.
+confirm(file(third, [{ ...fault, nextAction: "Fuite aggravée : remplacement sous huit jours" }], "2026-11-25"));
+assert.equal(quotes.waiting(id).length, 1);
 console.log("Quote findings passed");

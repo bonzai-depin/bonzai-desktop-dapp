@@ -4640,7 +4640,23 @@
     "{count} réponse(s) en préparation.": "cmms_53cdb4ffb",
     "{count} response in preparation.": "cmms_53cdb4ffb",
     "{count} avis retenu(s) sans réponse commencée.": "cmms_2a9b72e0b",
-    "{count} notice kept with no response started.": "cmms_2a9b72e0b"
+    "{count} notice kept with no response started.": "cmms_2a9b72e0b",
+    "Constat proposé à {team} : un dossier client y est ouvert avec les mots du technicien. Aucun montant n’est fixé.": "cmms_79b6dc19a",
+    "Finding proposed to {team}: a customer case is open there with the technician’s words. No amount is set.": "cmms_79b6dc19a",
+    "Équipe qui vend": "cmms_fac47651f",
+    "Team that sells": "cmms_fac47651f",
+    "Ouvre un dossier client dans cette équipe, avec le constat et ce que le technicien prévoit. Le dossier d’intervention reste ici.": "cmms_4f38bf7ca",
+    "Opens a customer case in that team, with the finding and what the technician expects. The work order stays here.": "cmms_4f38bf7ca",
+    "Proposer à {team}": "cmms_a3ff8e457",
+    "Propose to {team}": "cmms_a3ff8e457",
+    "Proposer à l’équipe qui vend": "cmms_a7375ced5",
+    "Propose to the team that sells": "cmms_a7375ced5",
+    "Constat de {team} · {reference}": "cmms_b135d6f13",
+    "Finding from {team} · {reference}": "cmms_b135d6f13",
+    "Confirmez avant de proposer ce constat à l’équipe qui vend.": "cmms_28167fb61",
+    "Confirm before proposing this finding to the sales team.": "cmms_28167fb61",
+    "Cette équipe ne tient pas de dossiers client.": "cmms_da284e1ed",
+    "This team keeps no customer cases.": "cmms_da284e1ed"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7598,7 +7614,15 @@
     "cmms_4ce6b9946": "Decisions received: {awarded} awarded, {lost} lost.",
     "cmms_ac7ae036b": "{count} [[count|one=response awaits|other=responses await]] the buyer’s decision.",
     "cmms_53cdb4ffb": "{count} [[count|one=response|other=responses]] in preparation.",
-    "cmms_2a9b72e0b": "{count} [[count|one=notice|other=notices]] kept with no response started."
+    "cmms_2a9b72e0b": "{count} [[count|one=notice|other=notices]] kept with no response started.",
+    "cmms_79b6dc19a": "Finding proposed to {team}: a customer case is open there with the technician’s words. No amount is set.",
+    "cmms_fac47651f": "Team that sells",
+    "cmms_4f38bf7ca": "Opens a customer case in that team, with the finding and what the technician expects. The work order stays here.",
+    "cmms_a3ff8e457": "Propose to {team}",
+    "cmms_a7375ced5": "Propose to the team that sells",
+    "cmms_b135d6f13": "Finding from {team} · {reference}",
+    "cmms_28167fb61": "Confirm before proposing this finding to the sales team.",
+    "cmms_da284e1ed": "This team keeps no customer cases."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10556,6 +10580,14 @@
     "cmms_4ce6b9946": "Décisions reçues : {awarded} [[awarded|one=attribuée|other=attribuées]], {lost} [[lost|one=perdue|other=perdues]].",
     "cmms_ac7ae036b": "{count} [[count|one=réponse attend|other=réponses attendent]] la décision de l’acheteur.",
     "cmms_53cdb4ffb": "{count} [[count|one=réponse|other=réponses]] en préparation.",
-    "cmms_2a9b72e0b": "{count} [[count|one=avis retenu|other=avis retenus]] sans réponse commencée."
+    "cmms_2a9b72e0b": "{count} [[count|one=avis retenu|other=avis retenus]] sans réponse commencée.",
+    "cmms_79b6dc19a": "Constat proposé à {team} : un dossier client y est ouvert avec les mots du technicien. Aucun montant n’est fixé.",
+    "cmms_fac47651f": "Équipe qui vend",
+    "cmms_4f38bf7ca": "Ouvre un dossier client dans cette équipe, avec le constat et ce que le technicien prévoit. Le dossier d’intervention reste ici.",
+    "cmms_a3ff8e457": "Proposer à {team}",
+    "cmms_a7375ced5": "Proposer à l’équipe qui vend",
+    "cmms_b135d6f13": "Constat de {team} · {reference}",
+    "cmms_28167fb61": "Confirmez avant de proposer ce constat à l’équipe qui vend.",
+    "cmms_da284e1ed": "Cette équipe ne tient pas de dossiers client."
   }
 }

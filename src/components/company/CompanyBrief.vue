@@ -392,6 +392,7 @@ const examples = computed(() => (hasTrade.value
                   <strong>{{ visibleText(r.label) }}</strong>
                   <small v-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>
+                  <small v-if="r.from">{{ ui("Constat de {team} · {reference}", r.from) }}</small>
                   <small v-if="r.nextAt">{{ ui("Suivi") }} · {{ day(r.nextAt) }}</small>
                   <small v-if="r.handover === 'taken'">{{ ui("Pris en charge par {team} · intervention {number}", { team: peerName(r.targetTeamId), number: r.workOrderNumber || "" }) }}</small>
                   <small v-else-if="r.handover === 'handed'">{{ ui("Transmis à {team} · pas encore d’intervention", { team: peerName(r.targetTeamId) }) }}</small>

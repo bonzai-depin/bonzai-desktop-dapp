@@ -1,6 +1,7 @@
 <script setup>
 import "./company-brief.css";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { intakeLabel } from "../../shared/companyIntake.js";
@@ -186,6 +187,13 @@ const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed:
 // A finding that calls for a quote: start the ordinary quote on that dossier, or set it aside by name.
 const findingState = (f) => [f.finding === "fault" && ui("défaut constaté"), f.outcome === "out_of_service" ? ui("laissé hors service") : f.outcome === "degraded" ? ui("laissé en fonctionnement dégradé") : ""].filter(Boolean).join(" · ");
 const dismissQuote = (r) => run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
+// When the owner also has a team that keeps customer cases, the finding can go there as a case instead: selling is that team's work.
+const salesTeams = ref([]), salesTarget = ref({});
+const hasQuoteFindings = computed(() => !!brief.value?.sections?.decide?.some((l) => l.code === "quotes_to_prepare"));
+watch(hasQuoteFindings, async (yes) => { if (yes) try { salesTeams.value = await gmao.quoteFindingTeams(props.companyId); } catch { salesTeams.value = []; } }, { immediate: true });
+const salesTeamFor = (r) => (salesTeams.value.length === 1 ? salesTeams.value[0] : salesTeams.value.find((t) => t.id === salesTarget.value[r.workOrderId]));
+const proposeToSales = (r) => run(() => gmao.proposeFindingToSales(props.companyId, { workOrderId: r.workOrderId, targetTeamId: salesTeamFor(r).id, decidedBy: owner.value, confirmed: true }),
+  (x) => ui("Constat proposé à {team} : un dossier client y est ouvert avec les mots du technicien. Aucun montant n’est fixé.", { team: x.team }));
 // Accepted work handed over by another team becomes a work order here, on a site of this team; nothing is carried out before.
 const handoverSites = ref({});
 const takeOn = (r, createSite = false) => run(async () => {
@@ -595,6 +603,12 @@ async function decide(l, decision) {
                 <div class="brief-actions">
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="dismissQuote(r)">{{ ui("Pas de devis pour ce constat") }}</button>
+                </div>
+                <div v-if="salesTeams.length" class="brief-actions">
+                  <label v-if="salesTeams.length > 1" class="brief-field">{{ ui("Équipe qui vend") }}
+                    <select v-model="salesTarget[r.workOrderId]"><option :value="undefined" disabled>{{ ui("Choisir une équipe") }}</option><option v-for="t in salesTeams" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
+                  <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim() || !salesTeamFor(r)" v-tip="ui('Ouvre un dossier client dans cette équipe, avec le constat et ce que le technicien prévoit. Le dossier d’intervention reste ici.')" @click="proposeToSales(r)">
+                    {{ salesTeams.length === 1 ? ui("Proposer à {team}", { team: salesTeams[0].name }) : ui("Proposer à l’équipe qui vend") }}</button>
                 </div>
               </div>
               <div v-if="r.type === 'report'" class="brief-action">

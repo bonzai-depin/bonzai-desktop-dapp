@@ -49,6 +49,8 @@ export function snapshot(id) {
 // reachable by an agent's action, so it never takes an origin from its input: an agent cannot label a case as the owner's words.
 export const saveRecord=(id,input)=>save(id,input,null);
 export const saveFromSentence=(id,input,text)=>save(id,input,{kind:'sentence',text});
+/** A case opened from another team's finding, on the owner's click there: the finding's words and where it was made are kept as its origin. Not reachable by an agent's action. */
+export const saveFromFinding=(id,input,from)=>save(id,input,{kind:'finding',text:from.text,team:from.team,teamId:from.teamId,reference:from.reference});
 function save(id,input,from) { return db().transaction(()=>{
  const old=input.id?read(id,input.id):null;
  if(old && input.revision!==old.revision) throw new Error('Record changed. Refresh before saving.');
@@ -67,7 +69,7 @@ function save(id,input,from) { return db().transaction(()=>{
  return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),...(old?.messages?{messages:old.messages}:{}),...((old?.origin||from)?{origin:old?.origin||origin(from)}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
 })(); }
 // Where a case came from, when it was read from the owner's sentence: the words, kept as evidence.
-const origin = o => ({kind:String(o?.kind||'sentence').slice(0,40),text:String(o?.text||'').slice(0,4000),at:Date.now()});
+const origin = o => ({kind:String(o?.kind||'sentence').slice(0,40),text:String(o?.text||'').slice(0,4000),...(o?.team?{team:String(o.team).slice(0,160),teamId:String(o.teamId||'').slice(0,80),reference:String(o.reference||'').slice(0,160)}:{}),at:Date.now()});
 /** Sets or clears the next follow-up date and nothing else: the one change a standing instruction may make by itself. */
 export function planFollowup(id,{id:key,nextAt,expected}) { return db().transaction(()=>{
  const sale=read(id,key);

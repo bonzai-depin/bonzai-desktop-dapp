@@ -69,6 +69,8 @@ export const digest = (companyId, input) => requireApi().digest(companyId, input
 export const setClientLinkApprovals = (companyId, linkId, input) => requireApi().setClientLinkApprovals(companyId, linkId, input);
 export const decideQuoteApproval = (companyId, input) => requireApi().decideQuoteApproval(companyId, input);
 export const dismissQuoteFinding = (companyId, input) => requireApi().dismissQuoteFinding(companyId, input);
+export const quoteFindingTeams = (companyId) => requireApi().quoteFindingTeams(companyId);
+export const proposeFindingToSales = (companyId, input) => requireApi().proposeFindingToSales(companyId, input);
 export const reports = (companyId, method, input) => requireApi().reports(companyId, method, input);
 export const prepareFollowup = (companyId, input) => requireApi().prepareFollowup(companyId, input);
 export const briefSeen = (companyId) => requireApi().briefSeen(companyId);

@@ -597,6 +597,9 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     return input && typeof input.enabled === "boolean" ? morningDigest.set(companyId, { enabled: input.enabled, locale: input.locale }) : morningDigest.get(companyId);
   });
   // A client report reaches its client only through that client's own page, once published.
+  ipcMain.handle("db:gmao:quoteFindingTeams", (_e, companyId) => gmaoQuoteDrafts.salesTeams(companyId));
+  // The owner's click on the maintenance brief; never an agent's action. The case it opens changes the sales team's brief too.
+  ipcMain.handle("db:gmao:proposeFindingToSales", (_e, companyId, input) => { let out; try { out = gmaoQuoteDrafts.proposeToSales(companyId, input || {}); return out; } finally { broadcast("db:gmao:changed", { companyId }); if (out) { broadcast("db:companySales:changed", { companyId: out.teamId }); broadcast("db:audit:changed", { companyId: out.teamId }); } } });
   ipcMain.handle("db:gmao:dismissQuoteFinding", (_e, companyId, input) => { try { return gmaoQuoteDrafts.dismiss(companyId, input || {}); } finally { broadcast("db:gmao:changed", { companyId }); } });
   ipcMain.handle("db:gmao:reports", (_e, companyId, method, input) => {
     if (!["list", "preview", "decide", "withdraw", "setStanding"].includes(method)) throw new Error("Unknown maintenance action.");
