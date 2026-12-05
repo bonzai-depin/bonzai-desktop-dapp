@@ -1,8 +1,8 @@
 {
   "name": "bonzai",
-  "productName": "BonzAI v4.1.0",
-  "version": "4.1.0",
-  "description": "BonzAI v4.1.0 \u2014 local-first AI creation, inference mesh, agentic companies, companions, games, and optional digital ownership.",
+  "productName": "BonzAI v4.2.0",
+  "version": "4.2.0",
+  "description": "BonzAI v4.2.0 \u2014 local-first AI creation, inference mesh, agentic companies, companions, games, and optional digital ownership.",
   "main": ".vite/build/main.js",
   "type": "module",
   "scripts": {
