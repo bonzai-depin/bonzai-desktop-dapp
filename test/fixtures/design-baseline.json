@@ -1,0 +1,21 @@
+{
+  "areas": {
+    "teams": {
+      "fontSize": 905,
+      "spacing": 1936
+    },
+    "3d": {
+      "fontSize": 53,
+      "spacing": 110
+    },
+    "foundation": {
+      "fontSize": 9,
+      "spacing": 12
+    },
+    "app": {
+      "fontSize": 1195,
+      "spacing": 1931
+    }
+  },
+  "clean": []
+}

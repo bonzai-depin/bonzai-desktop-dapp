@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { measure, survey, readBaseline } from "../scripts/check-design-scale.mjs";
+
+const tokens = readFileSync(new URL("../src/assets/tokens.css", import.meta.url), "utf8");
+const design = readFileSync(new URL("../DESIGN.md", import.meta.url), "utf8");
+
+test("a size or a gap written by hand is counted, one taken from the scale is not", () => {
+  // The count is what the ratchet holds, so it must see every way a literal is written.
+  assert.deepEqual(measure(".a { font-size: 13px; padding: 6px 10px; gap: var(--bz-space-2); }"), { fontSize: 1, spacing: 1 });
+  assert.deepEqual(measure(".a { font-size: var(--bz-type-label); margin: 0 auto; padding: var(--bz-space-3) var(--bz-space-4); }"), { fontSize: 0, spacing: 0 });
+  assert.deepEqual(measure('<span style="font-size: 0.85rem; margin-top: 12px">x</span>'), { fontSize: 1, spacing: 1 });
+  assert.deepEqual(measure(".a { padding: calc(var(--bz-space-2) + 3px); }"), { fontSize: 0, spacing: 1 });
+  // A hairline is a border or an optical nudge, not spacing; a token's own definition is the scale itself.
+  assert.deepEqual(measure(".a { margin-top: 1px; padding: 0 2px; } :root { --bz-type-12: 12px; --bz-space-1: 4px; }"), { fontSize: 0, spacing: 0 });
+  assert.deepEqual(measure("/* font-size: 11px */ .a { color: red; }"), { fontSize: 0, spacing: 0 });
+});
+
+test("hard-coded sizes and spacing only ever go down, area by area", () => {
+  const { areas, files } = survey(), base = readBaseline();
+  for (const [area, now] of Object.entries(areas)) for (const kind of ["fontSize", "spacing"]) {
+    const was = base.areas[area]?.[kind];
+    assert.ok(now[kind] <= was, `${area}: ${now[kind]} hard-coded ${kind} values, ${was} allowed. Use the tokens in DESIGN.md ("Type scale", "Spacing").`);
+    // A gain is kept: the allowance drops with the count, so the next change cannot spend it.
+    assert.equal(now[kind], was, `${area}: ${kind} went down from ${was} to ${now[kind]}. Record it with: node scripts/check-design-scale.mjs --write`);
+  }
+  for (const path of base.clean) assert.deepEqual(files[path], { fontSize: 0, spacing: 0 }, `${path} was brought onto the scale and must stay on it`);
+});
+
+test("the scale has a readable floor and the design guide lists every token of it", () => {
+  const steps = [...tokens.matchAll(/--bz-type-(\d+):\s*(\d+)px/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(steps.map(([name]) => name), [12, 13, 14, 16, 18, 20, 24, 28]);
+  for (const [name, px] of steps) assert.equal(name, px, "a step is named after its size");
+  // Text under 12px is not legible for everyone on a desktop screen: no step may sit below it.
+  assert.ok(Math.min(...steps.map(([, px]) => px)) >= 12);
+  const roles = [...tokens.matchAll(/--bz-type-([a-z-]+):\s*var\(--bz-type-(\d+)\)/g)];
+  assert.ok(roles.length >= 9);
+  for (const [, role, step] of roles) assert.ok(steps.some(([name]) => name === Number(step)), `${role} uses a step of the scale`);
+  const named = [...tokens.matchAll(/(--bz-(?:type|leading|weight)-[a-z0-9-]+|--bz-measure)\s*:/g)].map((m) => m[1]);
+  for (const name of new Set(named)) assert.ok(design.includes(`\`${name}\``), `${name} is documented in DESIGN.md`);
+  // Only two cuts of the text face are bundled: a weight ladder would promise what cannot be drawn.
+  assert.deepEqual([...tokens.matchAll(/--bz-weight-[a-z]+:\s*(\d+)/g)].map((m) => Number(m[1])), [100, 400, 600]);
+});

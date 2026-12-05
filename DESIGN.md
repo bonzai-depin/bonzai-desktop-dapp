@@ -23,6 +23,58 @@ Use semantic tokens instead of introducing view-specific color systems. A new to
 - Model names use their canonical display casing outside downloads. Downloads display lowercase category labels instead of model names or filenames; case-sensitive remote URLs remain unchanged.
 - Use normal letter spacing. Avoid all-caps paragraphs and oversized bold text in chat output.
 
+### Type scale
+
+Eight sizes, defined in `src/assets/tokens.css`. Nothing a person reads is set below 12px.
+
+| Token | Size |
+| --- | --- |
+| `--bz-type-12` | 12px |
+| `--bz-type-13` | 13px |
+| `--bz-type-14` | 14px |
+| `--bz-type-16` | 16px |
+| `--bz-type-18` | 18px |
+| `--bz-type-20` | 20px |
+| `--bz-type-24` | 24px |
+| `--bz-type-28` | 28px |
+
+A style names a role. The role gives the size and the line height together.
+
+| Role | Size token | Line height token | Use |
+| --- | --- | --- | --- |
+| View title | `--bz-type-view-title` (28) | `--bz-leading-view-title` (1.2) | The one title of a view |
+| Section title | `--bz-type-section-title` (20) | `--bz-leading-section-title` (1.3) | A group inside a view |
+| Item title | `--bz-type-item-title` (16) | `--bz-leading-item-title` (1.4) | A card, a row, a dialog heading |
+| Lead | `--bz-type-lead` (18) | `--bz-leading-lead` (1.5) | The first sentence a view opens on |
+| Reading | `--bz-type-reading` (16) | `--bz-leading-reading` (1.6) | Sentences meant to be read: a brief, a draft, a chat answer |
+| Body | `--bz-type-body` (14) | `--bz-leading-body` (1.55) | Default text and inputs |
+| Label | `--bz-type-label` (13) | `--bz-leading-label` (1.4) | Buttons, field labels, table headers, navigation |
+| Meta | `--bz-type-meta` (12) | `--bz-leading-meta` (1.4) | Dates, sources, counts beside a label |
+| Metric | `--bz-type-metric` (24), `--bz-type-metric-dense` (18) | `--bz-leading-metric` (1) | Figures in the brand face (`bz-metric`) |
+
+Weights: `--bz-weight-regular` (400) for text, `--bz-weight-strong` (600) for the one emphasis level, `--bz-weight-light` (100) for display only. Fira Sans is bundled in the 100 and 400 cuts: 500 renders as 400, and 600 and above are drawn from the 400 cut, so intermediate weights do not exist. Running text is at most `--bz-measure` (72ch) wide.
+
+The older `--bz-size-*` and `--bz-line-*` tokens remain until each screen is moved to the roles. Do not use them, or a literal size, in new code.
+
+### Spacing
+
+Spacing uses the `--bz-space-*` scale only.
+
+| Token | Size | Use |
+| --- | --- | --- |
+| `--bz-space-1` | 4px | Between an icon and its label; inside a chip |
+| `--bz-space-2` | 8px | Between controls in a row; a label and its field |
+| `--bz-space-3` | 12px | Padding of a compact control or row |
+| `--bz-space-4` | 16px | Padding of a card; between items of a list |
+| `--bz-space-5` | 24px | Between groups inside a section; the page gutter |
+| `--bz-space-6` | 32px | Between sections |
+| `--bz-space-7` | 48px | Around an empty state |
+| `--bz-space-8` | 64px | Page-level breathing room on wide screens |
+
+Related things sit closer than unrelated things: the gap inside a group is always smaller than the gap between groups. A 1px or 2px value for a border, an outline or an optical nudge is not spacing and stays literal.
+
+`npm run test:design` counts the hard-coded font sizes and spacing values per product area against `test/fixtures/design-baseline.json`. A count may only go down, and a file listed there as clean holds none.
+
 ## Color and contrast
 
 - Build every component from semantic foreground, surface, border, accent, success, warning, and danger roles.

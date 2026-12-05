@@ -1,0 +1,54 @@
+// Counts hard-coded font sizes and spacing values in the renderer's styles, per product area.
+// `node scripts/check-design-scale.mjs` prints the counts; `--write` records them as the baseline.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+export const BASELINE = join(root, "test/fixtures/design-baseline.json");
+/** Product areas, most specific first. A file belongs to the first that matches. */
+export const AREAS = [
+  ["teams", /^src\/components\/company\//],
+  ["3d", /^src\/components\/gen3d\//],
+  ["foundation", /^src\/assets\//],
+  ["app", /^src\//],
+];
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.(vue|css)$/.test(e.name) ? [join(dir, e.name)] : []));
+const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
+// A value is on the scale when every length in it comes from a token, or is none at all.
+const literalLength = /(?<![\w.-])\d*\.?\d+(px|rem|em|pt)\b/g;
+const free = (value) => value.replace(/var\([^()]*(\([^()]*\))?[^()]*\)/g, "").replace(/calc\(|\)/g, " ");
+/** Hard-coded font sizes and spacing values in one stylesheet or component. */
+export function measure(text) {
+  const source = stripComments(text);
+  let fontSize = 0, spacing = 0;
+  // A token's own definition is the scale, not a use of a literal.
+  for (const m of source.matchAll(/(?<![\w-])(font-size|padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|gap|row-gap|column-gap)\s*:\s*([^;}"\n]+)/g)) {
+    const lengths = free(m[2]).match(literalLength) || [];
+    if (m[1] === "font-size") { if (lengths.length || /^\s*(x+-)?(small|large|medium)/.test(m[2])) fontSize += 1; }
+    // 1px and 2px are borders and optical nudges, not spacing.
+    else if (lengths.some((l) => !/^(0|1|2)px$/.test(l))) spacing += 1;
+  }
+  return { fontSize, spacing };
+}
+export function survey() {
+  const areas = Object.fromEntries(AREAS.map(([name]) => [name, { fontSize: 0, spacing: 0 }])), files = {};
+  for (const file of walk(join(root, "src"))) {
+    const path = relative(root, file).split("\\").join("/"), count = measure(readFileSync(file, "utf8"));
+    const area = AREAS.find(([, re]) => re.test(path))[0];
+    areas[area].fontSize += count.fontSize; areas[area].spacing += count.spacing;
+    files[path] = count;
+  }
+  return { areas, files };
+}
+export const readBaseline = () => JSON.parse(readFileSync(BASELINE, "utf8"));
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { areas } = survey();
+  if (process.argv.includes("--write")) {
+    let clean = [];
+    try { clean = readBaseline().clean; } catch { /* first baseline */ }
+    writeFileSync(BASELINE, `${JSON.stringify({ areas, clean }, null, 2)}\n`);
+  }
+  console.table(areas);
+}

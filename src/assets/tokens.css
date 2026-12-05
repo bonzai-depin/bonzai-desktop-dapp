@@ -224,6 +224,42 @@ body {
   --bz-track-data:    -0.03em;
   --bz-track-tnum:    -0.02em;
 
+  /* ─── 10c. TYPE SCALE AND ROLES (v4.2) ──────────────────────────
+     One scale of eight sizes; nothing readable is set below 12px.
+     A style names a role, not a size: the role carries the size and
+     the line height together. DESIGN.md holds the table and the rules.
+     The older --bz-size-* names stay until each screen is moved; do
+     not use them in new code. */
+  --bz-type-12: 12px;
+  --bz-type-13: 13px;
+  --bz-type-14: 14px;
+  --bz-type-16: 16px;
+  --bz-type-18: 18px;
+  --bz-type-20: 20px;
+  --bz-type-24: 24px;
+  --bz-type-28: 28px;
+
+  --bz-type-view-title:     var(--bz-type-28);   --bz-leading-view-title:    1.2;
+  --bz-type-section-title:  var(--bz-type-20);   --bz-leading-section-title: 1.3;
+  --bz-type-item-title:     var(--bz-type-16);   --bz-leading-item-title:    1.4;
+  --bz-type-lead:           var(--bz-type-18);   --bz-leading-lead:          1.5;
+  --bz-type-reading:        var(--bz-type-16);   --bz-leading-reading:       1.6;
+  --bz-type-body:           var(--bz-type-14);   --bz-leading-body:          1.55;
+  --bz-type-label:          var(--bz-type-13);   --bz-leading-label:         1.4;
+  --bz-type-meta:           var(--bz-type-12);   --bz-leading-meta:          1.4;
+  --bz-type-metric:         var(--bz-type-24);   --bz-leading-metric:        1;
+  --bz-type-metric-dense:   var(--bz-type-18);
+
+  /* Weights. Fira Sans ships in two cuts here, 100 and 400: any weight
+     from 600 up is drawn by the browser from the 400 cut, and 500
+     renders as 400. So there is one emphasis weight, not a ladder. */
+  --bz-weight-light:   100;
+  --bz-weight-regular: 400;
+  --bz-weight-strong:  600;
+
+  /* Measure: the longest line of running text. */
+  --bz-measure: 72ch;
+
   /* ─── 11. MOTION ──────────────────────────────────────────────── */
   /* One language across the whole app. Six keyframes max. */
   --bz-dur-fast:    140ms;
