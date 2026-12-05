@@ -75,7 +75,8 @@ test("no deposit is recorded without the owner's approval of the exact package",
   // The file was replaced after approval: the receipt cannot be recorded against it.
   const receipt = { id: "rc", pieceType: "receipt", responseId: "r1", blob_id: "c".repeat(64), ext: "pdf" };
   assert.throws(() => recordDeposit(approved, [memo({ blob_id: "b".repeat(64) }), receipt], { revision: approved.revision, confirmed: true, recordedBy: "Owner", reference: "R", receiptDocumentId: "rc" }, NOW), /differs from the approved/);
-  assert.equal(recordDeposit(approved, [memo(), receipt], { revision: approved.revision, confirmed: true, recordedBy: "Owner", reference: "R", receiptDocumentId: "rc" }, NOW).stage, "deposited");
+  assert.equal(recordDeposit(approved, [memo(), receipt], { revision: approved.revision, confirmed: true, recordedBy: "Owner", reference: "R", receiptDocumentId: "rc", depositedAt: "2026-11-19T09:30:00Z" }, NOW).stage, "deposited");
+  assert.throws(() => recordDeposit(approved, [memo(), receipt], { revision: approved.revision, confirmed: true, recordedBy: "Owner", reference: "R", receiptDocumentId: "rc" }, NOW), /printed on the platform's receipt/);
 });
 
 test("the team can prepare a response but has no tool to approve or deposit it", () => {

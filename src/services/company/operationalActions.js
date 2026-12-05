@@ -21,6 +21,7 @@ const withId = new Set([
   "recordPayment",
   "preparePayment",
   "approveRequest",
+  "closeRequest",
   "issueOrder",
   "recordReceipt",
   "checkoutEquipment",
@@ -53,6 +54,8 @@ const excluded = new Set([
   "attachEvidence",
   // Legally binding or owner-only steps of a tender response. A person takes
   // them in the workspace; no role can request or perform them.
+  // Ending a purchase request is the owner's or the buyer's own act.
+  "closeRequest",
   "approvalPreview",
   "approveResponse",
   "recordDeposit",

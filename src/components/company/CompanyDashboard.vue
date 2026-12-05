@@ -105,7 +105,7 @@
         <CompanyGoalRoom :charter="charter" :state="state" @open-view="openChannelByKey" @open-maintenance="openChannelByKey" @open-result="openWorkResult" />
       </div>
 
-      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
+      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-record="openOperationalRecord" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
       <CompanyLiveFeed v-else-if="active === 'activity'" :charter="charter" :state="state" :export-message="auditExportMessage" @export-audit="exportAuditTrail" @open-view="openChannelByKey" @open-result="openWorkResult" />
       <CompanyGettingStarted v-else-if="active === 'getting-started'" :key="charter.id" :charter="charter" :views="primaryViews" :state="state" @open-view="openChannelByKey" />
       <CompanySales v-else-if="active === 'sales'" :key="charter.id" :company-id="charter.id" />
@@ -2146,9 +2146,10 @@ export default {
         } catch(error){exportMessage.value=error.message;}
         return;
       }
-      if (!target?.id || !['invoice', 'customerInvoice', 'workOrder', 'supplierInvoice', 'rfq', 'purchaseRequest', 'purchaseOrder', 'grant'].includes(target.kind)) return;
+      if (!target?.id || !['invoice', 'customerInvoice', 'workOrder', 'supplierInvoice', 'rfq', 'purchaseRequest', 'purchaseOrder', 'grant', 'tenderResponse'].includes(target.kind)) return;
       taskReview.value = null;
       if(target.kind==='grant'){await openChannelByKey('grants');await grantsWorkspace.value?.openRecord(target.id);return;}
+      if(target.kind==='tenderResponse'){await openChannelByKey('tenders');await nextTick();await tendersWorkspace.value?.openRecord(target.id);return;}
       if(target.kind==='workOrder'){await openOperationalWorkOrder(target.id);return;}
       active.value = ['invoice','customerInvoice'].includes(target.kind) ? 'billing' : 'purchasing';
       activeChannel.value = active.value;

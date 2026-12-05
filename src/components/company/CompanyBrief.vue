@@ -37,7 +37,7 @@ const props = defineProps({
   // The model keys of the team's roles: one that is not on this device is listed as a download requirement.
   models: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["open-view", "open-result", "changed"]);
+const emit = defineEmits(["open-view", "open-record", "open-result", "changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const brief = ref(null), loading = ref(false), error = ref(""), notice = ref(""), opened = ref(""), busy = ref(false);
 const standing = ref({ rules: [], autonomy: [], corrections: [] });
@@ -213,10 +213,17 @@ const share = (r) => run(() => {
 }, ui("Travaux transmis. Ils comptent comme livrés quand l’équipe choisie a créé son intervention : elle les trouve sous « À décider »."));
 const peerName = (id) => peers.value.find((t) => t.id === id)?.name || ui("l’équipe qui réalise");
 const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors", request: "purchasing", dossier: "grants", response: "tenders" };
+// A record listed under a figure opens on that record where its view can show one; elsewhere on the view that lists it.
+const RECORD = { request: "purchaseRequest", dossier: "grant", response: "tenderResponse" };
 function openRef(r) {
   if (r.type === "task") emit("open-result", r.id);
+  else if (RECORD[r.type]) emit("open-record", { kind: RECORD[r.type], id: r.id });
   else if (DESTINATION[r.type]) emit("open-view", DESTINATION[r.type]);
 }
+// Which proofs a closed request still lacks, by name.
+const PROOFS = { quote_evidence: "le justificatif du devis retenu", approval: "l’approbation nommée", order_number: "le numéro de commande", invoice: "la facture fournisseur rapprochée", payment: "la référence du paiement" };
+const missingText = (r) => (r.missing?.length ? ui("Il manque : {list}", { list: r.missing.map((m) => ui(PROOFS[m] || m)).join(", ") }) : "");
+const grouped = (n) => new Intl.NumberFormat(i18n.state.locale).format(n);
 const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" });
 const two = (n) => String(n).padStart(2, "0");
 const dateInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
@@ -361,7 +368,7 @@ const examples = computed(() => (hasTrade.value
           </p>
           <p class="brief-sub">{{ heard.sum != null ? ui("Ce montant est la somme des enregistrements listés ci-dessous.") : ui("Ce chiffre est le nombre d’enregistrements listés ci-dessous.") }}<template v-if="heard.unvalued"> {{ ui("{count} dossier(s) sans montant ne sont pas dans la somme.", { count: heard.unvalued }) }}</template></p>
           <ul><li v-for="r in heard.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button></li></ul>
-          <p v-if="heard.count > heard.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: heard.refs.length, count: heard.count }) }}</p>
+          <p v-if="heard.count > heard.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: heard.refs.length, count: grouped(heard.count) }) }}</p>
         </template>
         <p v-else>{{ hasTrade ? ui("Question non comprise. Nommez ce que vous cherchez (dossiers, devis, réclamations, tâches), un état, une période ou un client.") : ui("Question non comprise. Nommez ce que vous cherchez (tâches), un état (bloquées, en cours, terminées) ou une période.") }} {{ ui("Aucun chiffre n’est donné.") }}</p>
         <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="close">{{ ui("Fermer") }}</button></div>
@@ -436,7 +443,7 @@ const examples = computed(() => (hasTrade.value
               <div class="brief-actions"><button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim()" @click="enable(l)">{{ ui("Laisser faire sans demander") }}</button></div>
             </div>
             <template v-else-if="l.code === 'rule_breach'">
-              <ul><li v-for="r in l.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong></button></li></ul>
+              <ul><li v-for="r in l.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><small v-if="r.missing">{{ missingText(r) }}</small></button></li></ul>
               <div v-if="ruleOf(l)" class="brief-decision">
                 <template v-if="TEAM_RULES[l.params.rule].action && !l.params.act">
                   <p class="brief-sub">{{ ruleAction(ui, { rule: l.params.rule }) }}</p>
@@ -499,7 +506,7 @@ const examples = computed(() => (hasTrade.value
                 </div>
               </li>
             </ul>
-            <p v-if="l.count > l.refs.length && !l.autonomy" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: l.count }) }}</p>
+            <p v-if="l.count > l.refs.length && !l.autonomy" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: grouped(l.count) }) }}</p>
             <div v-if="['approvals_waiting', 'proposals_ready', 'proposals_held', 'documents_unread'].includes(l.code)" class="brief-actions">
               <button class="bz-btn bz-btn--primary" @click="emit('open-view', l.code === 'approvals_waiting' ? 'approvals' : 'intake')">{{ l.code === "approvals_waiting" ? ui("Décider dans la boîte de réception") : ui("Revoir dans les documents entrants") }}</button>
             </div>

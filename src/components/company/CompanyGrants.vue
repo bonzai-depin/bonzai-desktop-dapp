@@ -32,6 +32,8 @@ const state = ref({ dossiers: [], documents: [], events: [] }),
   documentOwner = ref(""),
   validUntil = ref("");
 useCompanyDraft(() => props.companyId + ':grants', {draft, savedDraft, tab, detailTab, evidence, evidenceDocumentId, payment, correction});
+// The two days the outcome compares are fixed once the dossier is with the administration.
+const daysLocked = computed(() => ["submitted", "instruction", "awarded", "settled", "rejected", "withdrawn"].includes(draft.value?.stage));
 const hasUnsavedChanges = computed(() => !!draft.value?.id && !!savedDraft.value && JSON.stringify(savedDraft.value) !== JSON.stringify(draft.value));
 async function openRecord(id) { await load(); const record=state.value.dossiers.find(d=>d.id===id); if(record) {tab.value='dossiers';select(record);} else error.value='Record not found in this team.'; }
 defineExpose({openRecord, openSection(section) { if (section === 'new') {tab.value='dossiers';create();} else if (section === 'documents') tab.value='documents'; else {tab.value='dossiers'; detailTab.value=section;} }});
@@ -124,6 +126,10 @@ function create() {
     workOrderReference: "",
     nextAction: "",
     dueDate: "",
+    offerAcceptedDay: "",
+    offerAcceptedSource: "",
+    quoteSignedDay: "",
+    quoteSignedSource: "",
     documentIds: [],
     stage: "qualification",
     estimatedCents: 0,
@@ -354,6 +360,13 @@ async function reconcile() {
             ><label
               >{{ $ui("Due date") }}<input v-model="draft.dueDate" type="date"
             /></label>
+            <template v-for="[day, source, label] in [['offerAcceptedDay', 'offerAcceptedSource', 'Offre de prime acceptée le'], ['quoteSignedDay', 'quoteSignedSource', 'Devis signé par le client le']]" :key="day">
+              <label v-tip="$ui('La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.')"
+                >{{ $ui(label) }}<input v-model="draft[day]" type="date" :disabled="daysLocked" /></label
+              ><label
+                >{{ $ui("Lu sur") }}<select v-model="draft[source]" :disabled="daysLocked || !draft[day]"><option value="">{{ $ui("Saisi sans pièce") }}</option><option v-for="doc in documents.filter((d) => !d.draft && draft.documentIds?.includes(d.id))" :key="doc.id" :value="doc.label">{{ doc.label }}</option></select></label
+              >
+            </template>
           </div>
           <div v-show="['info','followup'].includes(detailTab)" class="grant-amounts">
             <label

@@ -21,6 +21,7 @@ export const purchasing = Object.fromEntries(
     "addQuote",
     "selectQuote",
     "approveRequest",
+    "closeRequest",
     "issueOrder",
     "recordReceipt",
     "saveSupplierInvoice",

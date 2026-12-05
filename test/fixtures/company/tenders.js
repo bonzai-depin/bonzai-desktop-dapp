@@ -92,8 +92,15 @@ picked = [file("accuse.pdf", "%PDF-receipt")];
 const receipt = await workspace.attachDocument("bids", { responseId: response.id, pieceType: "receipt" });
 response = tendersRepo.recordById("bids", "response", response.id);
 assert.equal(response.stage, "approved", "evidence does not alter the approved package");
-response = workspace.recordDeposit("bids", { id: response.id, revision: response.revision, confirmed: true, recordedBy: "Owner", reference: "R-1", receiptDocumentId: receipt.id });
+// The response is judged on the time printed on the platform's receipt: no deposit is recorded without it, and it is kept as typed.
+assert.throws(() => workspace.recordDeposit("bids", { id: response.id, revision: response.revision, confirmed: true, recordedBy: "Owner", reference: "R-1", receiptDocumentId: receipt.id }), /printed on the platform's receipt/);
+assert.throws(() => workspace.recordDeposit("bids", { id: response.id, revision: response.revision, confirmed: true, recordedBy: "Owner", reference: "R-1", receiptDocumentId: receipt.id, depositedAt: new Date(Date.now() + 3600000).toISOString() }), /cannot be after now/);
+const printed = new Date(Date.now() - 20 * 3600000).toISOString();
+response = workspace.recordDeposit("bids", { id: response.id, revision: response.revision, confirmed: true, recordedBy: "Owner", reference: "R-1", receiptDocumentId: receipt.id, depositedAt: printed });
 assert.equal(response.stage, "deposited");
+assert.equal(response.deposit.depositedAt, printed, "recorded twenty hours later, the deposit keeps the receipt's time");
+assert.deepEqual(response.deposit.documents.map((d) => d.sha256), response.approval.manifest.documents.map((d) => d.sha256), "the deposit keeps the files of the approved manifest");
+assert.deepEqual(Object.keys(tendersRepo.snapshot("bids").counts).sort(), ["notices", "responses"]);
 assert.ok(actions().includes("tenders.recordDeposit"));
 assert.throws(() => workspace.saveResponse("bids", { ...response, lots: "Lot 3" }), /locked/);
 assert.equal(audit.verify("bids").ok, true, "external actions sit in the tamper-evident trail");
@@ -103,7 +110,7 @@ fs.rmSync(folder, { recursive: true, force: true });
 // platform's receipt before its deadline and the manifest the owner approved; the buyer's decision is still to come.
 {
   const { outcome } = tendersStanding(tendersRepo.snapshot("bids"));
-  assert.deepEqual(outcome.deposited, { count: 1, inTime: 1 });
+  assert.deepEqual(outcome.deposited, { count: 1, inTime: 1, asApproved: 1 });
   assert.equal(outcome.delivered, true);
   assert.equal(outcome.undecided.count, 1);
 }

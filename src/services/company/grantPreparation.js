@@ -1,3 +1,4 @@
+import { offerAcceptedDay, quoteSignedDay } from "../../shared/tradeOutcomes.js";
 /** Deterministic preparation, never an eligibility or submission certificate. */
 import { currentGrantDocument } from './grantDocuments.js';
 export function prepareGrant(dossier, documents, now = Date.now()) {
@@ -10,7 +11,7 @@ export function prepareGrant(dossier, documents, now = Date.now()) {
   if (!required.length) blockers.push('Define the required document types.');
   if (missing.length) blockers.push('Some required documents are missing.');
   if (!dossier.eligibilityReviewedAt) blockers.push('Eligibility needs human review.');
-  if (dossier.quoteSignedAt && dossier.offerAcceptedAt && dossier.quoteSignedAt < dossier.offerAcceptedAt) blockers.push('Quote predates the recorded offer acceptance; review chronology.');
+  if (quoteSignedDay(dossier) && offerAcceptedDay(dossier) && quoteSignedDay(dossier) < offerAcceptedDay(dossier)) blockers.push('Quote predates the recorded offer acceptance; review chronology.');
   return { documentIds: attached.map(d => d.id), blockers, missing, preparedAt: now,
     summary: [dossier.title, `Beneficiary: ${dossier.beneficiary}`, `Scheme: ${dossier.scheme || ''}`, `Territory: ${dossier.territory}`, `Installation: ${dossier.workOrderReference || ''}`, `Rule: ${dossier.ruleSource || ''} (${dossier.ruleVersion || ''})`].join('\n') };
 }

@@ -126,3 +126,6 @@ config/protocol.secrets.env
 
 # Generated from the release-pinned llama.cpp source by build:rpc
 src/server/scripts/
+
+# Build folders the company tests create beside node_modules and remove when they end.
+.company-tests-*/

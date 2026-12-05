@@ -64,6 +64,13 @@ export function lineSentence(ui, l) {
       accepted_not_shared: ui("{count} offre(s) acceptée(s) non transmise(s) depuis plus de 3 jours", p),
       duplicate_cases: ui("{count} dossier(s) probablement en double : même client, même objet", p),
       purchases_to_approve: ui("{count} achat(s) attendent l’accord d’un approbateur désigné", p),
+      purchases_to_order: ui("{count} achat(s) approuvé(s), à commander", p),
+      purchases_refused: ui("{count} achat(s) refusé(s) ou dont le devis a expiré : retenir un autre devis ou clore la demande", p),
+      requests_missing_proof: ui("{count} commande(s) reçue(s) à qui il manque une preuve", p),
+      grants_correction_overdue: ui("{count} dossier(s) d’aide dont la correction demandée a dépassé son échéance", p),
+      grants_days_missing: ui("{count} dossier(s) d’aide sans le jour d’accord de la prime ou de signature du devis", p),
+      tenders_no_deadline: ui("{count} réponse(s) en préparation sans date limite", p),
+      tenders_no_decision: ui("{count} réponse(s) déposée(s) depuis plus de 90 jours sans décision de l’acheteur enregistrée", p),
       invoices_to_pay: ui("{count} facture(s) fournisseur rapprochée(s), à payer depuis votre banque", p),
       orders_late: ui("{count} commande(s) non reçue(s) en entier à la date promise", p),
       invoices_differ: ui("{count} commande(s) dont la facture fournisseur diffère du bon de commande", p),
@@ -161,7 +168,7 @@ export function outcomeText(ui, o, money) {
       head: won ? ui("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", { count: won, days: o.days, amount: money(o.won.cents) }) : ui("Aucune offre acceptée depuis {days} jours.", { days: o.days }),
       // Delivered is counted where the receiving team has created its work order; a hand-over still waiting is said apart.
       tail: !won ? "" : [
-        o.won.taken === won ? ui("Toutes sont prises en charge par l’équipe qui réalise.") : ui("{taken} sur {count} prise(s) en charge par l’équipe qui réalise.", { taken: o.won.taken, count: won }),
+        ui("{taken} sur {count} prise(s) en charge par l’équipe qui réalise.", { taken: o.won.taken, count: won }),
         o.won.handed > o.won.taken ? ui("{count} transmise(s), pas encore prise(s) en charge.", { count: o.won.handed - o.won.taken }) : "",
         won > o.won.handed ? ui("{count} à transmettre.", { count: won - o.won.handed }) : "",
       ].filter(Boolean).join(" "),
@@ -180,12 +187,12 @@ export function outcomeText(ui, o, money) {
       head: r.count ? ui("{count} commande(s) reçue(s) en entier en {days} jours.", { count: r.count, days: o.days }) : ui("Aucune commande reçue en entier depuis {days} jours.", { days: o.days }),
       // "On time" is the day promised when the order was issued; an order with no promised day is said apart, never counted as on time.
       tail: !r.count ? "" : join([
-        r.onTime + r.late === 0 ? "" : r.onTime === r.count ? ui("Toutes à la date promise.") : ui("{onTime} sur {count} à la date promise.", { onTime: r.onTime, count: r.onTime + r.late }),
+        r.onTime + r.late === 0 ? "" : ui("{onTime} sur {count} à la date promise.", { onTime: r.onTime, count: r.onTime + r.late }),
         r.undated ? ui("{count} sans date promise.", { count: r.undated }) : "",
         o.leadDays != null ? ui("{count} jour(s) en moyenne entre la demande et la réception.", { count: o.leadDays }) : "",
       ]),
       next: join([
-        r.count ? (r.paid === r.count ? ui("Toutes sont payées, avec la référence du paiement.") : ui("{paid} sur {count} payée(s), avec la référence du paiement.", { paid: r.paid, count: r.count })) : "",
+        r.count ? ui("{paid} sur {count} payée(s), avec la référence du paiement.", { paid: r.paid, count: r.count }) : "",
         o.waiting.count ? ui("{count} commande(s) en attente de livraison.", { count: o.waiting.count }) : "",
         o.open.count ? ui("{count} demande(s) sans commande.", { count: o.open.count }) : "",
       ]),
@@ -199,6 +206,7 @@ export function outcomeText(ui, o, money) {
       head: o.settled.count ? ui("{count} prime(s) reçue(s) en {days} jours, pour {amount}.", { count: o.settled.count, days: o.days, amount: money(o.settled.cents) }) : ui("Aucune prime reçue depuis {days} jours.", { days: o.days }),
       next: join([
         o.filed.count ? ui("{count} dossier(s) déposé(s) sur la même période.", { count: o.filed.count }) : "",
+        (o.instructed?.count || 0) > o.filed.count ? ui("{count} dossier(s) en cours d’instruction.", { count: o.instructed.count }) : "",
         o.awarded.count ? ui("{count} prime(s) accordée(s) en attente de versement, pour {amount}.", { count: o.awarded.count, amount: money(o.awarded.cents) }) : "",
         o.preparing.count ? ui("{count} dossier(s) à préparer ou à déposer.", { count: o.preparing.count }) : "",
       ]) || ui("Aucun dossier en cours."),
@@ -211,8 +219,8 @@ export function outcomeText(ui, o, money) {
     return {
       head: d.count ? ui("{count} réponse(s) déposée(s) en {days} jours.", { count: d.count, days: o.days }) : ui("Aucune réponse déposée depuis {days} jours.", { days: o.days }),
       tail: !d.count ? "" : join([
-        d.inTime === d.count ? ui("Toutes avec le reçu de la plateforme, avant la date limite.") : ui("{inTime} sur {count} avec le reçu de la plateforme, avant la date limite.", { inTime: d.inTime, count: d.count }),
-        o.closestHours != null ? ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }) : "",
+        ui("{inTime} sur {count} avec le reçu de la plateforme, avant la date limite.", { inTime: d.inTime, count: d.count }),
+        closest(ui, o),
       ]),
       next: join([
         o.decided.awarded || o.decided.lost ? ui("Décisions reçues : {awarded} attribuée(s), {lost} perdue(s).", { awarded: o.decided.awarded, lost: o.decided.lost }) : "",
@@ -237,6 +245,8 @@ export function outcomeText(ui, o, money) {
  * promised), the parts of that whole. Every value is a field of the outcome; nothing is computed
  * here but the label. Returns null before the first record and when no goal is set.
  */
+// The closest a deposit came to its deadline: in minutes under an hour, so that thirty minutes never reads "0 hour".
+const closest = (ui, o) => (o.closestMinutes == null && o.closestHours == null ? "" : o.closestMinutes != null && o.closestMinutes < 60 ? ui("Au plus juste, {count} minute(s) avant la date limite.", { count: o.closestMinutes }) : ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }));
 export function outcomeFigures(ui, o, money) {
   if (!o || o.first) return null;
   const f = (count, label, { note = "", tone = "", detail = "" } = {}) => ({ count, label: ui(label, { count }), note, tone, detail });
@@ -259,7 +269,8 @@ export function outcomeFigures(ui, o, money) {
     return {
       days: o.days,
       figures: [
-        f(r.count, "commande(s) reçue(s) en entier", { tone: r.count ? "good" : "", detail: r.count && o.leadDays != null ? ui("{count} jour(s) en moyenne entre la demande et la réception.", { count: o.leadDays }) : "" }),
+        // "Received in full" is what the figure counts; whether each also holds every proof the outcome asks for is said beside it.
+        f(r.count, "commande(s) reçue(s) en entier", { tone: r.count ? "good" : "", detail: [r.count && o.leadDays != null ? ui("{count} jour(s) en moyenne entre la demande et la réception.", { count: o.leadDays }) : "", !r.count ? "" : r.proven === r.count ? ui("Chaque commande reçue a toutes ses preuves.") : ui("{count} sans toutes leurs preuves.", { count: r.count - r.proven })].filter(Boolean).join(" ") }),
         f(r.paid, "payée(s), avec la référence du paiement"),
         f(o.waiting.count, "commande(s) en attente de livraison"),
         f(o.open.count, "demande(s) sans commande"),
@@ -272,7 +283,8 @@ export function outcomeFigures(ui, o, money) {
       days: o.days,
       figures: [
         f(o.settled.count, "prime(s) reçue(s)", { note: o.settled.count ? money(o.settled.cents) : "", tone: o.settled.count ? "good" : "" }),
-        f(o.filed.count, "dossier(s) déposé(s)"),
+        // With the administration, whenever it was filed: a dossier filed six months ago is still in progress.
+        f(o.instructed?.count ?? o.filed.count, "dossier(s) déposé(s), en cours d’instruction"),
         f(o.awarded.count, "prime(s) accordée(s), en attente de versement", { note: o.awarded.count ? money(o.awarded.cents) : "" }),
         f(o.preparing.count, "dossier(s) à préparer ou à déposer"),
       ],
@@ -283,7 +295,7 @@ export function outcomeFigures(ui, o, money) {
     return {
       days: o.days,
       figures: [
-        f(d.count, "réponse(s) déposée(s)", { tone: d.count ? "good" : "", detail: d.count && o.closestHours != null ? ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }) : "" }),
+        f(d.count, "réponse(s) déposée(s)", { tone: d.count ? "good" : "", detail: [closest(ui, o), d.count && d.asApproved != null && d.count > d.asApproved ? ui("{count} déposée(s) avec d’autres fichiers que ceux approuvés.", { count: d.count - d.asApproved }) : ""].filter(Boolean).join(" ") }),
         f(o.decided.awarded, "marché(s) attribué(s)", { detail: o.decided.lost ? ui("{count} offre(s) perdue(s).", { count: o.decided.lost }) : "" }),
         f(o.undecided.count, "réponse(s) en attente de l’acheteur"),
         f(o.preparing.count, "réponse(s) en préparation"),

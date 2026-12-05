@@ -56,6 +56,7 @@ export const COMPANY_OPERATIONS = Object.freeze({
       "addQuote",
       "selectQuote",
       "approveRequest",
+      "closeRequest",
       "issueOrder",
       "recordReceipt",
       "saveSupplierInvoice",

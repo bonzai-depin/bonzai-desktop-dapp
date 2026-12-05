@@ -3,6 +3,8 @@ import "./company-design.css";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { TENDER_PIECES, TENDER_STAGES, deadlinePassed } from "../../services/company/tendersDomain.js";
+import { instantOf, localInput } from "../../shared/calendarDay.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
 
 const props = defineProps({ companyId: { type: String, required: true } });
 const tab = ref("search");
@@ -13,7 +15,10 @@ const results = ref(null), searching = ref(false), searchError = ref("");
 const draft = ref(null), preview = ref(null);
 const attach = ref({ pieceType: "technical", validUntil: "" });
 const reviewer = ref(""), approver = ref(""), approved = ref(false), exported = ref(null);
-const deposit = ref({ reference: "", recordedBy: "", receiptDocumentId: "", confirmed: false });
+const deposit = ref({ reference: "", recordedBy: "", receiptDocumentId: "", depositedLocal: "", confirmed: false });
+// A date and time typed here is local; it is stored as its instant and shown back local.
+const instant = (local) => { const t = instantOf(local); return t == null ? null : new Date(t).toISOString(); };
+const depositedAfterNow = computed(() => { const t = instantOf(deposit.value.depositedLocal); return t != null && t > Date.now() + 60000; });
 let unsubscribe;
 
 const api = () => {
@@ -52,7 +57,14 @@ onMounted(() => {
   } catch {}
 });
 onBeforeUnmount(() => unsubscribe?.());
-defineExpose({ openSection(section) { if (["search", "notices", "responses"].includes(section)) tab.value = section; } });
+// A response named elsewhere (a blocker of the brief) opens here on that response, once the team's records are loaded.
+async function openRecord(id) {
+  for (let i = 0; i < 40 && !loaded.value; i++) await new Promise((done) => setTimeout(done, 50));
+  const response = state.value.responses.find((r) => r.id === id);
+  tab.value = "responses";
+  if (response) await select(response);
+}
+defineExpose({ openRecord, openSection(section) { if (["search", "notices", "responses"].includes(section)) tab.value = section; } });
 
 const kept = computed(() => state.value.notices.filter((n) => !n.dismissed));
 const keptIds = computed(() => new Set(kept.value.map((n) => `${n.source}:${n.sourceId}`)));
@@ -85,11 +97,11 @@ const start = (notice) =>
   });
 
 async function select(response) {
-  draft.value = { ...plain(response), deadlineLocal: response.deadline ? new Date(response.deadline).toISOString().slice(0, 16) : "" };
+  draft.value = { ...plain(response), deadlineLocal: response.deadline ? localInput(Date.parse(response.deadline)) : "" };
   approver.value = "";
   approved.value = false;
   exported.value = null;
-  deposit.value = { reference: "", recordedBy: "", receiptDocumentId: "", confirmed: false };
+  deposit.value = { reference: "", recordedBy: "", receiptDocumentId: "", depositedLocal: "", confirmed: false };
   preview.value = null;
   try {
     preview.value = await api().approvalPreview(props.companyId, { id: response.id });
@@ -118,7 +130,7 @@ const act = (method, input = {}) =>
     if (result?.id === draft.value.id && result.stage) await select(result);
   }).then(() => { error.value = cleanError(error.value); });
 const save = () =>
-  act("saveResponse", { ...plain(draft.value), deadline: draft.value.deadlineLocal ? new Date(draft.value.deadlineLocal).toISOString() : null });
+  act("saveResponse", { ...plain(draft.value), deadline: instant(draft.value.deadlineLocal) });
 const attachDocument = (pieceType, responseId = draft.value.id) =>
   run(async () => {
     await api().attachDocument(props.companyId, { responseId, pieceType, validUntil: attach.value.validUntil || undefined });
@@ -308,9 +320,11 @@ const markReviewed = (doc) =>
             </select>
           </div>
           <label>{{ $t('publicTenders.receiptReference') }}<input v-model="deposit.reference" maxlength="120" /></label>
+          <label v-tip="$t('publicTenders.depositedAtTip')">{{ $t('publicTenders.depositedAt') }}<input v-model="deposit.depositedLocal" type="datetime-local" required :aria-invalid="depositedAfterNow" /></label>
+          <p v-if="depositedAfterNow" class="tenders__late" role="alert">{{ $t('publicTenders.depositedAfterNow') }}</p>
           <label>{{ $t('publicTenders.depositedBy') }}<input v-model="deposit.recordedBy" maxlength="120" /></label>
           <label class="tenders__check"><input v-model="deposit.confirmed" type="checkbox" />{{ $t('publicTenders.depositConfirm') }}</label>
-          <button class="bz-btn bz-btn--primary" type="button" :disabled="busy || !deposit.confirmed || !deposit.reference.trim() || !deposit.recordedBy.trim() || !deposit.receiptDocumentId" @click="act('recordDeposit', plain(deposit))">{{ $t('publicTenders.recordDeposit') }}</button>
+          <button class="bz-btn bz-btn--primary" type="button" :disabled="busy || !deposit.confirmed || !deposit.reference.trim() || !deposit.recordedBy.trim() || !deposit.receiptDocumentId || !deposit.depositedLocal || depositedAfterNow" @click="act('recordDeposit', { ...plain(deposit), depositedAt: instant(deposit.depositedLocal) })">{{ $t('publicTenders.recordDeposit') }}</button>
         </section>
 
         <section v-if="draft.deposit" class="tenders__approval">

@@ -31,9 +31,12 @@ function rows(companyId, kind, limit = 2000) {
     .all(companyId, kind, limit)
     .map(parse);
 }
+const count = (companyId, kind) => db().prepare("SELECT COUNT(*) AS n FROM company_tenders_records WHERE company_id=? AND kind=?").get(companyId, kind).n;
 export function snapshot(companyId) {
   assertCompany(companyId);
   return {
+    // What the team holds in all: the lists below stop at 2,000 rows, a count never does.
+    counts: { notices: count(companyId, "notice"), responses: count(companyId, "response") },
     notices: rows(companyId, "notice"),
     responses: rows(companyId, "response"),
     documents: rows(companyId, "document"),

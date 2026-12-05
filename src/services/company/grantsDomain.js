@@ -75,7 +75,16 @@ export function validateDossier(input, previous) {
   value.preparation = null; // Any edit invalidates the preparation snapshot.
   if (value.requiredDocumentTypes && (!Array.isArray(value.requiredDocumentTypes) || value.requiredDocumentTypes.some(t => typeof t !== 'string'))) throw new Error('Invalid required document types.');
   value.revision = (previous?.revision || 0) + 1;
-  for (const key of ["dueDate"])
+  // The day the premium offer was accepted and the day the customer signed the quote: calendar days, each with the
+  // document it was read on. The outcome rests on their order, so they are locked once the dossier is filed.
+  for (const key of ["offerAcceptedDay", "quoteSignedDay"]) {
+    const source = key.replace("Day", "Source");
+    value[key] = value[key] || null;
+    value[source] = value[key] ? String(value[source] || "").slice(0, 200) : "";
+    if (previous && GRANT_STAGES.indexOf(previous.stage) >= 3 && ((value[key] || null) !== (previous[key] || null) || (value[source] || "") !== (previous[source] || "")))
+      throw new Error("The offer and signature days are locked once the dossier is filed.");
+  }
+  for (const key of ["dueDate", "offerAcceptedDay", "quoteSignedDay"])
     if (
       value[key] &&
       (!/^\d{4}-\d{2}-\d{2}$/.test(value[key]) ||

@@ -5,6 +5,8 @@ import * as audit from "./audit.js";
 import * as issues from "./issues.js";
 import * as gmao from "./gmao.js";
 import * as teamCommunication from "./teamCommunication.js";
+import { dayOf, isDay, localDay, dayNoon } from "../../../shared/calendarDay.js";
+import { promisedFor, INVOICE_TOLERANCE_CENTS } from "../../../shared/tradeOutcomes.js";
 import { LOGISTICS_COSTS, LOGISTICS_STAGES, assessLogistics, logisticsWarningLabel } from "../../../shared/purchasingLogistics.js";
 
 const kinds = [
@@ -55,6 +57,12 @@ const positiveDate = (value) => {
   if (!Number.isFinite(n) || n <= 0)
     throw new Error("A valid date is required.");
   return n;
+};
+/** A day a person typed: kept as a calendar day, never as an instant. Accepts the day itself or what an older screen sent. */
+const typedDay = (value, label = "A valid day") => {
+  const day = dayOf(value);
+  if (!day) throw new Error(`${label} is required.`);
+  return day;
 };
 const confirmed = (input) => {
   if (input.confirmed !== true)
@@ -429,7 +437,9 @@ export const saveRequest = transaction((id, input = {}) => {
       items,
       description,
       technician: input.technician || "",
-      neededAt: input.neededAt ? positiveDate(input.neededAt) : null,
+      // The day the asking team needs the part: a calendar day. `neededAt` stays for what sorts by time.
+      neededDay: input.neededDay || input.neededAt ? typedDay(input.neededDay || input.neededAt, "A valid needed-by day") : null,
+      neededAt: input.neededDay ? dayNoon(typedDay(input.neededDay)) : input.neededAt ? positiveDate(input.neededAt) : null,
       photoRefs,
       status: "requested",
       selectedQuoteId: null,
@@ -510,6 +520,7 @@ export function receiveProcurement(
       issueId: thread.issue_id,
       workOrderId: wo.id,
       neededAt: wo.scheduled_at || null,
+      neededDay: dayOf(wo.scheduled_at),
       context: {
         workOrderNumber: wo.work_order_number,
         clientOiNumber: wo.client_oi_number,
@@ -696,6 +707,20 @@ function requiredApproval(id, r, q) {
     count: s.approvalCount || 1,
   };
 }
+/**
+ * Ends a request that will not be ordered: refused by an approver, its quote expired, or no longer
+ * needed. Only a person closes one, with the reason and their name; a request already ordered is
+ * never closed here.
+ */
+export const closeRequest = transaction((id, requestId, input = {}) => {
+  confirmed(input);
+  const r = read(id, "request", requestId);
+  if (!["requested", "awaiting_approval"].includes(r.status) || all(id, "order").some((o) => o.requestId === r.id))
+    throw new Error("Only a request with no order can be closed.");
+  const closed = put(id, "request", { ...r, status: "cancelled", closedReason: text(input.reason, "Reason"), closedBy: text(input.closedBy, "Closed by"), closedAt: now() }, r);
+  sourceUpdate(id, r, "cancelled", { reason: closed.closedReason });
+  return closed;
+});
 export const approveRequest = transaction((id, requestId, input = {}) => {
   confirmed(input);
   const r = read(id, "request", requestId);
@@ -882,6 +907,7 @@ export const issueOrder = transaction((id, requestId, input = {}) => {
       "SELECT value FROM purchasing_sequences WHERE company_id=? AND kind=?",
     )
     .get(id, sequenceKey).value;
+  const issuedAt = now();
   const order = put(id, "order", {
     requestId: r.id,
     quoteId: q.id,
@@ -896,9 +922,10 @@ export const issueOrder = transaction((id, requestId, input = {}) => {
     deliveryAddress: text(input.deliveryAddress, "Delivery address"),
     terms: text(input.terms, "Order terms"),
     approvals,
-    // The day promised to the asking team, kept as it stood when the order was issued: "on time" is measured against it.
-    promisedAt: logistics?.expectedAt || logistics?.requiredAt || r.neededAt || null,
-    issuedAt: now(),
+    // The day promised to the asking team, kept as it stood when the order was issued, with where it came from:
+    // "on time" is measured against it and it does not move afterwards.
+    ...promisedAtIssue(r, logistics, q, issuedAt),
+    issuedAt,
     status: "issued",
   });
   sourceUpdate(id, r, "ordered", {
@@ -914,6 +941,10 @@ export const issueOrder = transaction((id, requestId, input = {}) => {
   put(id, "request", { ...r, status: "ordered", orderId: order.id }, r);
   return order;
 });
+function promisedAtIssue(request, logistics, quote, issuedAt) {
+  const promised = promisedFor(request, { issuedAt }, quote, logistics);
+  return { promisedDay: promised.day, promisedSource: promised.source, promisedAt: dayNoon(promised.day) };
+}
 function receivedByLine(id, orderId) {
   const counts = {};
   for (const receipt of all(id, "receipt").filter((r) => r.orderId === orderId))
@@ -922,10 +953,17 @@ function receivedByLine(id, orderId) {
         (counts[line.requestLineId] || 0) + line.quantity;
   return counts;
 }
+function deliveryDay(input) {
+  if (input.receivedDay == null || input.receivedDay === "") return localDay(input.receivedAt ? positiveDate(input.receivedAt) : now());
+  if (!isDay(input.receivedDay)) throw new Error("Give the day on the delivery note.");
+  if (input.receivedDay > localDay(now())) throw new Error("The day on the delivery note cannot be after today.");
+  return input.receivedDay;
+}
 export const recordReceipt = transaction((id, orderId, input = {}) => {
   confirmed(input);
   const o = read(id, "order", orderId),
-    reference = text(input.reference, "Delivery receipt");
+    reference = text(input.reference, "Delivery receipt"),
+    receivedDay = deliveryDay(input);
   const previous = all(id, "receipt").find(
     (r) => r.orderId === o.id && r.reference === reference,
   );
@@ -955,6 +993,8 @@ export const recordReceipt = transaction((id, orderId, input = {}) => {
     evidenceReference: text(input.evidenceReference, "Delivery evidence"),
     receivedBy: text(input.receivedBy, "Received by"),
     receivedAt: input.receivedAt ? positiveDate(input.receivedAt) : now(),
+    // The day on the delivery note: what "received by the promised day" is judged on, not the moment it was typed.
+    receivedDay,
   });
   for (const l of lines)
     if (l.itemId)
@@ -1001,7 +1041,8 @@ export const recordReceipt = transaction((id, orderId, input = {}) => {
 function invoiceExceptions(id, order, total) {
   const received = receivedByLine(id, order.id),
     exceptions = [];
-  if (total !== order.totalCents)
+  // A difference of at most one euro is rounding: it passes, and the invoice keeps the difference as a note.
+  if (Math.abs(total - order.totalCents) > INVOICE_TOLERANCE_CENTS)
     exceptions.push("Invoice total differs from the order.");
   if (!order.items.every((l) => (received[l.requestLineId] || 0) >= l.quantity))
     exceptions.push("The order has not been fully received.");
@@ -1028,6 +1069,7 @@ export const saveSupplierInvoice = transaction((id, input = {}) => {
     evidenceReference: text(input.evidenceReference, "Invoice evidence"),
     dueAt: positiveDate(input.dueAt),
     exceptions,
+    differenceCents: total - o.totalCents,
     status: exceptions.length ? "disputed" : "matched",
   });
   retainSupplierInvoice(id,invoice,o);
@@ -1104,7 +1146,7 @@ export const recordPayment = transaction((id, invoiceId, input = {}) => {
     order = read(id, "order", invoice.orderId);
   const received = receivedByLine(id, order.id);
   if (
-    invoice.totalCents !== order.totalCents ||
+    Math.abs(invoice.totalCents - order.totalCents) > INVOICE_TOLERANCE_CENTS ||
     !order.items.every((l) => (received[l.requestLineId] || 0) >= l.quantity)
   )
     throw new Error(

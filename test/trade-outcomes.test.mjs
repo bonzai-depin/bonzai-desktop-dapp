@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { purchasingStanding, grantsStanding, tendersStanding } from "../src/shared/tradeOutcomes.js";
+import { purchasingStanding, grantsStanding, tendersStanding, approvalState, promisedFor } from "../src/shared/tradeOutcomes.js";
+import { localDay, addDays } from "../src/shared/calendarDay.js";
 
 // Each team exists for an outcome stated in docs/TEAM_OUTCOMES.md. These tests hold the brief's
 // computation to that statement: what counts as delivered, what is measured, and what stands in the way.
@@ -8,14 +9,16 @@ const DAY = 86400000, now = Date.parse("2026-12-04T10:00:00");
 const codes = (lines, section) => Object.fromEntries(lines[section].map((l) => [l.code, l.count]));
 
 // ── Purchasing: the right part arrives when promised, and the supplier is paid for what was ordered and received ──
-function purchase({ id = "r1", promised = now - 2 * DAY, received = now - 3 * DAY, invoice = "matched", paid = true, quoteEvidence = "quote.pdf", approver = "Manager" } = {}) {
-  const order = { id: `o-${id}`, requestId: id, number: `PO-2026-0000${id.slice(1)}`, totalCents: 48000, promisedAt: promised, approvals: approver ? [{ decision: "approved", approverName: approver }] : [] };
+// `promised` and `received` are calendar days counted from today: the day promised at issue and the day on the delivery note.
+const today = localDay(now), day = (n) => addDays(today, n);
+function purchase({ id = "r1", promised = -2, received = -3, invoice = "matched", paid = true, quoteEvidence = "quote.pdf", approver = "Manager" } = {}) {
+  const order = { id: `o-${id}`, requestId: id, quoteId: `q-${id}`, number: `PO-2026-0000${id.slice(1)}`, totalCents: 48000, ...(promised == null ? {} : { promisedDay: day(promised), promisedSource: "agreed" }), approvals: approver ? [{ decision: "approved", approverName: approver }] : [] };
   return {
-    requests: [{ id, title: `Pompe ${id}`, status: received ? "received" : "ordered", selectedQuoteId: `q-${id}`, createdAt: now - 10 * DAY }],
+    requests: [{ id, title: `Pompe ${id}`, status: received != null ? "received" : "ordered", selectedQuoteId: `q-${id}`, createdAt: now - 10 * DAY }],
     quotes: [{ id: `q-${id}`, evidenceReference: quoteEvidence, totalCents: 48000 }],
     orders: [order],
-    receipts: received ? [{ id: `b-${id}`, orderId: order.id, receivedAt: received }] : [],
-    invoices: invoice ? [{ id: `i-${id}`, orderId: order.id, totalCents: invoice === "differs" ? 48100 : 48000, status: invoice === "differs" ? "disputed" : paid ? "paid" : "matched" }] : [],
+    receipts: received != null ? [{ id: `b-${id}`, orderId: order.id, receivedAt: now + received * DAY, receivedDay: day(received) }] : [],
+    invoices: invoice ? [{ id: `i-${id}`, orderId: order.id, totalCents: invoice === "differs" ? 49000 : 48000, status: invoice === "differs" ? "disputed" : paid ? "paid" : "matched" }] : [],
     payments: invoice && paid ? [{ id: `p-${id}`, invoiceId: `i-${id}`, providerReference: "VIR-881" }] : [],
   };
 }
@@ -25,7 +28,7 @@ test("a purchase is delivered when it holds the quote's evidence, a named approv
   const { outcome, lines } = purchasingStanding(purchase(), now);
   assert.equal(outcome.domain, "purchasing");
   assert.equal(outcome.delivered, true);
-  assert.deepEqual(outcome.received, { count: 1, onTime: 1, late: 0, undated: 0, paid: 1 });
+  assert.deepEqual(outcome.received, { count: 1, onTime: 1, late: 0, undated: 0, paid: 1, proven: 1 });
   assert.equal(outcome.leadDays, 7, "days from the request to the receipt");
   assert.deepEqual(outcome.blockers, []);
   assert.deepEqual(codes(lines, "decide"), {});
@@ -34,41 +37,92 @@ test("a purchase is delivered when it holds the quote's evidence, a named approv
     assert.equal(purchasingStanding(purchase(missing), now).outcome.delivered, false, JSON.stringify(missing));
 });
 
-test("on time is the day promised when the order was issued, to the end of that day, and an order without a promised day is never counted on time", () => {
-  const sameDay = purchasingStanding(purchase({ promised: new Date(now - 3 * DAY).setHours(8, 0, 0, 0), received: new Date(now - 3 * DAY).setHours(17, 0, 0, 0) }), now).outcome.received;
-  assert.equal(sameDay.onTime, 1, "received in the afternoon of the promised day");
-  const late = purchasingStanding(purchase({ promised: now - 5 * DAY, received: now - 3 * DAY }), now).outcome.received;
+test("on time is the day promised when the order was issued, and every order has one", () => {
+  const sameDay = purchasingStanding(purchase({ promised: -3, received: -3 }), now).outcome.received;
+  assert.equal(sameDay.onTime, 1, "received on the promised day, at any hour");
+  const late = purchasingStanding(purchase({ promised: -5, received: -3 }), now).outcome.received;
   assert.deepEqual([late.onTime, late.late], [0, 1]);
+  // The promised day at issue: the day agreed with the asking team, else the arrival day logistics knew, else issue plus the quote's lead time.
+  const issuedAt = new Date(2026, 10, 30, 16).getTime();
+  assert.deepEqual(promisedFor({ neededDay: "2026-12-03" }, { issuedAt }, { leadDays: 4 }, { expectedAt: new Date(2026, 11, 8, 9).getTime() }), { day: "2026-12-03", source: "agreed" });
+  assert.deepEqual(promisedFor({}, { issuedAt }, { leadDays: 4 }, { expectedAt: new Date(2026, 11, 8, 9).getTime() }), { day: "2026-12-08", source: "logistics" });
+  assert.deepEqual(promisedFor({}, { issuedAt }, { leadDays: 4 }), { day: "2026-12-04", source: "lead_time" });
+  assert.deepEqual(promisedFor({ neededDay: "2026-12-03" }, { issuedAt, promisedDay: "2026-12-09", promisedSource: "logistics" }), { day: "2026-12-09", source: "logistics" }, "what was promised at issue does not move afterwards");
+  // An order issued before the promise was kept gets it by the same rule when read: it can be late like any other.
+  const old = purchase({ promised: null, received: null, invoice: null });
+  Object.assign(old.orders[0], { issuedAt: now - 9 * DAY });
+  old.quotes[0].leadDays = 3;
+  const read = purchasingStanding(old, now);
+  assert.deepEqual(read.lines.watch.map((l) => l.code), ["orders_late"], "no order is left without a promised day");
   const undated = purchasingStanding(purchase({ promised: null }), now).outcome.received;
-  assert.deepEqual([undated.onTime, undated.late, undated.undated], [0, 0, 1]);
-  // An order issued before the promise was kept falls back on the day the request needed the part.
-  const old = purchase({ promised: null });
-  old.requests[0].neededAt = now - 2 * DAY;
-  assert.equal(purchasingStanding(old, now).outcome.received.onTime, 1);
+  assert.deepEqual([undated.onTime, undated.late, undated.undated], [0, 0, 1], "with no quote lead time and no issue day, nothing is invented");
 });
 
-test("what stands between a purchasing team and its outcome is counted on the requests concerned", () => {
-  const waiting = purchase({ id: "r2", received: null, promised: now - DAY, invoice: null });
+test("only a request whose current revision still lacks an approval waits for an approver", () => {
+  const settings = { validatedAt: 7, approvalCount: 1, directionThresholdCents: 500000, approvers: [{ id: "a1", name: "Manager" }] };
+  const request = (id, extra = {}) => ({ id, title: id, status: "awaiting_approval", revision: 2, selectedQuoteId: `q-${id}`, createdAt: now - 5 * DAY, ...extra });
+  const quote = (id, extra = {}) => ({ id: `q-${id}`, revision: 1, totalCents: 48000, evidenceReference: "q.pdf", ...extra });
+  const decision = (id, decision, extra = {}) => ({ requestId: id, requestRevision: 2, quoteRevision: 1, policyValidatedAt: 7, approverId: "a1", approverName: "Manager", decision, ...extra });
+  const snap = {
+    settings,
+    requests: [request("waits"), request("approved"), request("refused"), request("expired"), request("stale")],
+    quotes: [quote("waits"), quote("approved"), quote("refused"), quote("expired", { validUntil: now - DAY }), quote("stale")],
+    // An approval given on an earlier revision of the request does not count for the current one.
+    approvals: [decision("approved", "approved"), decision("refused", "rejected"), decision("stale", "approved", { requestRevision: 1 })],
+    orders: [], receipts: [], invoices: [], payments: [],
+  };
+  const { lines, outcome } = purchasingStanding(snap, now);
+  const refs = (code) => lines.decide.find((l) => l.code === code)?.refs.map((r) => r.id).sort();
+  assert.deepEqual(refs("purchases_to_approve"), ["stale", "waits"]);
+  assert.deepEqual(refs("purchases_to_order"), ["approved"]);
+  assert.deepEqual(refs("purchases_refused"), ["expired", "refused"], "a refused request is said as refused: another quote is chosen or the request is closed");
+  assert.equal(outcome.open.count, 5);
+  // Closed by a person, it has an end: it leaves every count.
+  snap.requests.find((r) => r.id === "refused").status = "cancelled";
+  assert.deepEqual(purchasingStanding(snap, now).lines.decide.find((l) => l.code === "purchases_refused").refs.map((r) => r.id), ["expired"]);
+  assert.equal(approvalState(request("big"), quote("big", { totalCents: 900000 }), [decision("big", "approved")], settings, now), "waiting", "above the threshold the direction's approval is still owed");
+  assert.equal(approvalState(request("big"), quote("big", { totalCents: 900000 }), [decision("big", "approved", { direction: true })], settings, now), "approved");
+});
+
+test("what stands between a purchasing team and its outcome is counted on the requests concerned, each under one line", () => {
+  const waiting = purchase({ id: "r2", received: null, promised: -1, invoice: null });
   const toPay = purchase({ id: "r3", paid: false });
   const differs = purchase({ id: "r4", invoice: "differs", paid: false });
+  const unbilled = purchase({ id: "r7", invoice: null });
   const approve = { requests: [{ id: "r5", title: "Vanne", status: "awaiting_approval", createdAt: now - 3600000 }], quotes: [], orders: [], receipts: [], invoices: [], payments: [] };
   const cancelled = { ...approve, requests: [{ id: "r6", title: "Annulée", status: "cancelled", createdAt: now }] };
-  const { outcome, lines } = purchasingStanding(merge(purchase(), waiting, toPay, differs, approve, cancelled), now, now - DAY);
-  // Paying and approving are the owner's: they wait under "to decide". Lateness and a differing invoice are watched.
+  const { outcome, lines } = purchasingStanding(merge(purchase(), waiting, toPay, differs, unbilled, approve, cancelled), now, now - DAY);
+  // Paying and approving are the owner's: they wait under "to decide". Lateness, a differing invoice and a missing proof are watched.
   assert.deepEqual(codes(lines, "decide"), { purchases_to_approve: 1, invoices_to_pay: 1 });
-  assert.deepEqual(codes(lines, "watch"), { orders_late: 1, invoices_differ: 1 });
+  assert.deepEqual(codes(lines, "watch"), { orders_late: 1, invoices_differ: 1, requests_missing_proof: 1 });
   assert.deepEqual(lines.watch[0].refs.map((r) => r.id), ["r2"], "a figure opens on the requests it counts");
+  // Received in full with no supplier invoice: the line names the proofs that are missing.
+  assert.deepEqual(lines.watch.find((l) => l.code === "requests_missing_proof").refs.map((r) => [r.id, r.missing]), [["r7", ["invoice", "payment"]]]);
   assert.deepEqual(codes(lines, "arrived"), { requests_opened: 1 });
-  assert.deepEqual(outcome.blockers.map((b) => b.code), ["purchases_to_approve", "invoices_to_pay", "orders_late", "invoices_differ"]);
   assert.equal(outcome.delivered, false);
-  assert.deepEqual([outcome.waiting.count, outcome.open.count], [1, 1]);
+  assert.deepEqual([outcome.waiting.count, outcome.open.count, outcome.received.proven], [1, 1, 1]);
+  const ids = [...lines.decide, ...lines.watch].flatMap((l) => l.refs.map((r) => r.id));
+  assert.equal(new Set(ids).size, ids.length, "one record, one blocker");
   // A team with no request yet is told what to bring first instead of a row of zeros.
   assert.equal(purchasingStanding({ requests: [] }, now).outcome.first, true);
 });
 
+test("an invoice within one euro of its order is rounding, and a mistyped invoice stops blocking once the right one is matched", () => {
+  const rounding = purchase({ invoice: "differs", paid: false });
+  rounding.invoices[0].totalCents = 48100; // exactly one euro
+  assert.equal(codes(purchasingStanding(rounding, now).lines, "watch").invoices_differ, undefined);
+  rounding.invoices[0].totalCents = 48101;
+  assert.equal(codes(purchasingStanding(rounding, now).lines, "watch").invoices_differ, 1);
+  // First invoice mistyped and disputed, second one right, matched and paid: the order is complete and nothing blocks.
+  const corrected = purchase();
+  corrected.invoices.unshift({ id: "i-wrong", orderId: corrected.orders[0].id, totalCents: 84000, status: "disputed" });
+  const { outcome, lines } = purchasingStanding(corrected, now);
+  assert.deepEqual([outcome.delivered, outcome.blockers, codes(lines, "watch")], [true, [], {}]);
+});
+
 // ── Grants: a complete application filed in time, and the premium arrives and is matched to the bank ──
 const stage = (to, at, doc) => ({ to, at, evidence: "ref", evidenceDocumentId: doc || null });
-const dossier = (over = {}) => ({ id: "d1", title: "PAC air-eau", beneficiary: "Mme Robert", stage: "settled", awardedCents: 250000, receivedCents: 250000, offerAcceptedAt: "2026-06-01", quoteSignedAt: "2026-06-03",
+const dossier = (over = {}) => ({ id: "d1", title: "PAC air-eau", beneficiary: "Mme Robert", stage: "settled", awardedCents: 250000, receivedCents: 250000, offerAcceptedDay: "2026-06-01", quoteSignedDay: "2026-06-03",
   history: [stage("submitted", now - 60 * DAY, "receipt"), stage("awarded", now - 20 * DAY, "notice"), stage("settled", now - 2 * DAY, "bank")], ...over });
 
 test("a grant is delivered when settled with its receipt, notice and bank document, received in full, and agreed before the quote was signed", () => {
@@ -78,8 +132,8 @@ test("a grant is delivered when settled with its receipt, notice and bank docume
   assert.equal(outcome.filed.count, 1);
   const broken = [
     { receivedCents: 240000 },
-    { quoteSignedAt: "2026-05-20" }, // signed before the premium was agreed: the file is void
-    { offerAcceptedAt: null }, // the agreement is not dated: nothing shows it came first
+    { quoteSignedDay: "2026-05-20" }, // signed before the premium was agreed: the file is void
+    { offerAcceptedDay: null }, // the agreement is not dated: nothing shows it came first
     { history: [stage("submitted", now - 60 * DAY, null), stage("awarded", now - 20 * DAY, "notice"), stage("settled", now - 2 * DAY, "bank")] },
   ];
   for (const over of broken) assert.equal(grantsStanding({ dossiers: [dossier(over)] }, now).outcome.delivered, false, JSON.stringify(over));
@@ -88,37 +142,55 @@ test("a grant is delivered when settled with its receipt, notice and bank docume
 });
 
 test("a grants team sees the dossiers whose filing date is at risk, and what is awarded but not yet paid", () => {
-  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const dossiers = [
-    dossier({ id: "late", stage: "documents", dueDate: day(now - 3 * DAY), history: [] }),
-    dossier({ id: "soon", stage: "qualification", dueDate: day(now + 4 * DAY), history: [] }),
-    dossier({ id: "far", stage: "documents", dueDate: day(now + 40 * DAY), history: [] }),
-    dossier({ id: "ready", stage: "review", dueDate: day(now + 40 * DAY), history: [] }),
-    dossier({ id: "void", stage: "documents", offerAcceptedAt: "2026-06-10", quoteSignedAt: "2026-06-03", history: [] }),
+    dossier({ id: "late", stage: "documents", dueDate: day(-3), history: [] }),
+    dossier({ id: "soon", stage: "qualification", dueDate: day(4), history: [] }),
+    dossier({ id: "far", stage: "documents", dueDate: day(40), history: [] }),
+    dossier({ id: "ready", stage: "review", dueDate: day(40), history: [] }),
+    // In review and three days past its date: one record, one blocker, and the missed date is the urgent one.
+    dossier({ id: "ready-late", stage: "review", dueDate: day(-3), history: [] }),
+    dossier({ id: "void", stage: "documents", offerAcceptedDay: "2026-06-10", quoteSignedDay: "2026-06-03", history: [] }),
+    dossier({ id: "undated", stage: "documents", offerAcceptedDay: null, quoteSignedDay: null, history: [] }),
     dossier({ id: "due", stage: "awarded", awardedCents: 300000, receivedCents: 100000, history: [stage("submitted", now - 30 * DAY, "r"), stage("awarded", now - 5 * DAY, "n")] }),
-    dossier({ id: "filed-late", stage: "submitted", dueDate: day(now - 3 * DAY), history: [stage("submitted", now - 10 * DAY, "r")] }),
+    dossier({ id: "filed-late", stage: "submitted", dueDate: day(-3), history: [stage("submitted", now - 10 * DAY, "r")] }),
+    // The administration asked for a correction by a day that passed four days ago.
+    dossier({ id: "correction", stage: "submitted", dueDate: day(-4), corrections: [{ reference: "C-1", dueDate: day(-4) }], history: [stage("submitted", now - 30 * DAY, "r")] }),
+    // In instruction, filed 185 days ago: still in progress.
+    dossier({ id: "old", stage: "instruction", history: [stage("submitted", now - 185 * DAY, "r")] }),
   ];
   const { outcome, lines } = grantsStanding({ dossiers }, now);
   assert.deepEqual(codes(lines, "decide"), { grants_to_approve: 1 });
-  // A dossier already filed is never late, whatever its date says.
-  assert.deepEqual(codes(lines, "watch"), { grants_due_passed: 1, grants_due_soon: 1, grants_signed_before_agreed: 1 });
+  // A dossier already filed is never late for filing, whatever its date says; a correction past its day is.
+  assert.deepEqual(codes(lines, "watch"), { grants_signed_before_agreed: 1, grants_due_passed: 2, grants_correction_overdue: 1, grants_due_soon: 1, grants_days_missing: 1 });
+  const ids = [...lines.decide, ...lines.watch].flatMap((l) => l.refs.map((r) => r.id));
+  assert.equal(new Set(ids).size, ids.length, "one record, one blocker");
   assert.deepEqual(outcome.awarded, { count: 1, cents: 200000 });
-  assert.equal(outcome.preparing.count, 5);
+  assert.equal(outcome.preparing.count, 7);
+  assert.equal(outcome.instructed.count, 3, "filed and waiting for the administration, whenever it was filed");
   assert.equal(outcome.delivered, false);
+  // A team whose only dossier was filed six months ago has a dossier in progress.
+  const only = grantsStanding({ dossiers: [dossier({ id: "old", stage: "instruction", history: [stage("submitted", now - 185 * DAY, "r")] })] }, now).outcome;
+  assert.deepEqual([only.filed.count, only.instructed.count], [0, 1]);
 });
 
 // ── Public tenders: a complete file deposited before the deadline, and the result known ──
 const response = (over = {}) => ({ id: "t1", title: "Maintenance CVC des écoles", buyer: "Ville de Saint-Pierre", noticeId: "n1", stage: "deposited", deadline: new Date(now - 5 * DAY).toISOString(),
-  approval: { manifest: { documents: [{ id: "a" }] } }, deposit: { reference: "R-1", receiptDocumentId: "rc", depositedAt: new Date(now - 5 * DAY - 7 * 3600000).toISOString() }, ...over });
+  approval: { manifest: { documents: [{ id: "a", sha256: "aa" }] } }, deposit: { reference: "R-1", receiptDocumentId: "rc", depositedAt: new Date(now - 5 * DAY - 7 * 3600000).toISOString(), documents: [{ id: "a", sha256: "aa" }] }, ...over });
 
 test("a tender response is delivered when deposited with the platform's receipt before the deadline and the approved manifest", () => {
   const { outcome } = tendersStanding({ responses: [response()], notices: [] }, now);
   assert.equal(outcome.delivered, true);
-  assert.deepEqual(outcome.deposited, { count: 1, inTime: 1 });
+  assert.deepEqual(outcome.deposited, { count: 1, inTime: 1, asApproved: 1 });
   assert.equal(outcome.closestHours, 7, "hours between the deposit and the deadline");
   assert.equal(outcome.undecided.count, 1, "the buyer's decision is still to come");
   const after = response({ deposit: { reference: "R-1", receiptDocumentId: "rc", depositedAt: new Date(now - 5 * DAY + 60000).toISOString() } });
-  for (const r of [after, response({ deposit: { reference: "R-1", depositedAt: response().deposit.depositedAt } }), response({ approval: null })])
+  // Deposited with other files than the approved ones: the receipt is in time and the response is still not delivered.
+  const swapped = response({ deposit: { ...response().deposit, documents: [{ id: "a", sha256: "bb" }] } });
+  assert.deepEqual(tendersStanding({ responses: [swapped], notices: [] }, now).outcome.deposited, { count: 1, inTime: 1, asApproved: 0 });
+  // Thirty minutes before the deadline is thirty minutes, not zero hours.
+  const close = response({ deposit: { ...response().deposit, depositedAt: new Date(now - 5 * DAY - 30 * 60000).toISOString() } });
+  assert.equal(tendersStanding({ responses: [close], notices: [] }, now).outcome.closestMinutes, 30);
+  for (const r of [after, swapped, response({ deposit: { reference: "R-1", depositedAt: response().deposit.depositedAt } }), response({ approval: null })])
     assert.equal(tendersStanding({ responses: [r], notices: [] }, now).outcome.delivered, false);
   // The decision, once recorded, is counted.
   const won = response({ stage: "awarded", outcome: { result: "awarded", at: now - DAY } });
@@ -129,17 +201,27 @@ test("a tenders team sees what waits for its owner and which deadlines are close
   const at = (days) => new Date(now + days * DAY).toISOString();
   const responses = [
     response({ id: "review", stage: "review", deadline: at(20), deposit: null }),
+    // Approved and due in three days: it waits for the owner's deposit, and is listed there only.
     response({ id: "approved", stage: "approved", deadline: at(3), deposit: null }),
+    response({ id: "soon", stage: "preparing", deadline: at(3), deposit: null }),
     response({ id: "missed", stage: "preparing", deadline: at(-1), deposit: null }),
     response({ id: "withdrawn", stage: "withdrawn", deadline: at(-1), deposit: null }),
+    // No deadline is not a deadline passed: the response is in preparation, and the missing date is said.
+    response({ id: "open-ended", stage: "preparing", deadline: null, deposit: null }),
+    // Deposited 120 days ago and the buyer's decision is still not recorded.
+    response({ id: "silent", deadline: at(-119), deposit: { ...response().deposit, depositedAt: at(-120) } }),
   ];
-  const notices = [{ id: "n9", title: "Avis", deadline: at(15), savedAt: now - 3600000 }, { id: "gone", dismissed: true, savedAt: now }];
+  const notices = [{ id: "n9", title: "Avis", deadline: at(15), savedAt: now - 3600000 }, { id: "undated", title: "Avis sans date", deadline: null, savedAt: now - 9 * DAY }, { id: "gone", dismissed: true, savedAt: now }];
   const { outcome, lines } = tendersStanding({ responses, notices }, now, now - DAY);
   // Approval and deposit are the owner's acts: the team never takes them.
   assert.deepEqual(codes(lines, "decide"), { tenders_to_approve: 1, tenders_to_deposit: 1 });
-  assert.deepEqual(codes(lines, "watch"), { tenders_deadline_passed: 1, tenders_deadline_soon: 1 });
+  assert.deepEqual(codes(lines, "watch"), { tenders_deadline_passed: 1, tenders_deadline_soon: 1, tenders_no_deadline: 1, tenders_no_decision: 1 });
+  const ids = [...lines.decide, ...lines.watch].flatMap((l) => l.refs.map((r) => r.id));
+  assert.equal(new Set(ids).size, ids.length, "one record, one blocker");
   assert.deepEqual(codes(lines, "arrived"), { notices_kept: 1 });
-  assert.equal(outcome.kept.count, 1, "a notice kept with no response started");
-  assert.equal(outcome.preparing.count, 2);
+  assert.equal(outcome.kept.count, 2, "notices kept with no response started, with or without a deadline");
+  assert.equal(outcome.preparing.count, 4);
   assert.equal(tendersStanding({ responses: [], notices: [] }, now).outcome.first, true);
+  // What the team holds in all is counted by the database, not by the rows read.
+  assert.equal(tendersStanding({ responses: [], notices: [], counts: { notices: 2600, responses: 2300 } }, now).outcome.first, false);
 });

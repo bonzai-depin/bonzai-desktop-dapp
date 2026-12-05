@@ -341,6 +341,13 @@
               >
                 {{ ui("Record a decision", "Enregistrer une décision") }}
               </button>
+              <button
+                class="bz-btn bz-btn--ghost"
+                :title="ui('End this request when it was refused, its quote expired, or it is no longer needed.', 'Clore cette demande lorsqu’elle est refusée, que son devis a expiré ou qu’elle n’est plus nécessaire.')"
+                @click="open('close', selected)"
+              >
+                {{ ui("Close the request", "Clore la demande") }}
+              </button>
             </div>
             <p
               v-if="data.settings.directionThresholdCents == null"
@@ -1213,6 +1220,7 @@ import {
   saveEvidence,
 } from "../../services/company/purchasing.js";
 import GmaoDialog from "./GmaoDialog.vue";
+import { dayOf, localDay } from "../../shared/calendarDay.js";
 const props = defineProps({
   companyId: { type: String, required: true },
   initialView: { type: String, default: "requests" },
@@ -1522,6 +1530,7 @@ const modes = {
   technical: ["Technical review", "Vérification technique"],
   selectQuote: ["Select quotation", "Retenir une offre"],
   approval: ["Approval decision", "Décision de validation"],
+  close: ["Close the request", "Clore la demande"],
   order: ["Purchase order", "Bon de commande"],
   receipt: ["Delivery receipt", "Réception"],
   invoice: ["Supplier invoice", "Facture fournisseur"],
@@ -1571,8 +1580,9 @@ function open(mode, record = {}) {
       items: [{ label: "", quantity: 1 }],
       technicalConfirmed: false,
     });
-  if (mode === "request" && record.neededAt)
-    form.neededAt = new Date(record.neededAt).toISOString().slice(0, 10);
+  // The needed-by day is a calendar day: it is shown and sent as the day typed, in every time zone.
+  if (mode === "request") form.neededAt = record.neededDay || dayOf(record.neededAt) || "";
+  if (mode === "close") Object.assign(form, { reason: "", closedBy: "" });
   if (mode === "supplier")
     Object.assign(form, {
       ...record,
@@ -1604,6 +1614,7 @@ function open(mode, record = {}) {
       })),
     });
   if (mode === "receipt") {
+    form.receivedDay = localDay(Date.now());
     const totals = {};
     for (const r of data.value.receipts.filter((r) => r.orderId === record.id))
       for (const l of r.items)
@@ -1879,6 +1890,11 @@ const fields = computed(() => {
         ),
         f("recordedBy", "Recorded by", "Enregistré par"),
       ];
+    case "close":
+      return [
+        f("reason", "Reason", "Motif", "textarea", { wide: true }),
+        f("closedBy", "Closed by", "Clôturée par"),
+      ];
     case "order":
       return [
         f(
@@ -1899,6 +1915,8 @@ const fields = computed(() => {
           "Delivery note reference",
           "Référence du bon de livraison",
         ),
+        // "Received by the promised day" is judged on this day, not on when the receipt is typed.
+        f("receivedDay", "Day on the delivery note", "Jour du bon de livraison", "date"),
         f("receivedBy", "Received by", "Réceptionné par"),
         f(
           "evidenceReference",
@@ -2275,7 +2293,7 @@ async function save() {
   switch (mode) {
     case "request":
       method = "saveRequest";
-      args = [{ ...f, neededAt: when(f.neededAt) }];
+      args = [{ ...f, neededDay: f.neededAt || null, neededAt: null }];
       break;
     case "supplier":
       method = "saveSupplier";
@@ -2317,6 +2335,10 @@ async function save() {
       break;
     case "approval":
       method = "approveRequest";
+      args = [r.id, f];
+      break;
+    case "close":
+      method = "closeRequest";
       args = [r.id, f];
       break;
     case "order":

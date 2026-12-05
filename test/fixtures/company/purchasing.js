@@ -276,9 +276,13 @@ assert.equal(p.read("buyer", "invoice", invoice.id).status, "paid");
   const snap = p.snapshot("buyer"), mine = { ...snap, requests: snap.requests.filter((r) => r.id === request.id) };
   const { outcome, lines } = purchasingStanding(mine);
   assert.equal(outcome.delivered, true);
-  assert.deepEqual(outcome.received, { count: 1, onTime: 0, late: 0, undated: 1, paid: 1 }, "no day was promised for this order, so it is not counted on time");
+  // No day was agreed and logistics knew none: the order was promised for its issue day plus the quote's three days of lead time,
+  // and says so. It arrived the day it was issued, so it is on time.
+  const pad = (n) => String(n).padStart(2, "0"), dayAfter = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  assert.deepEqual([order.promisedDay, order.promisedSource], [dayAfter(order.issuedAt, 3), "lead_time"], "every order has a promised day from the moment it is issued, with where it came from");
+  assert.deepEqual(outcome.received, { count: 1, onTime: 1, late: 0, undated: 0, paid: 1, proven: 1 });
   assert.deepEqual(lines.decide, []);
-  assert.ok("promisedAt" in order, "an order keeps the day promised when it was issued");
+  assert.equal(p.read("buyer", "receipt", snap.receipts.find((r) => r.orderId === order.id).id).receivedDay, dayAfter(Date.now(), 0), "a receipt is dated by its delivery note, today when none is typed");
 }
 assert.equal(
   p.read("buyer", "payment_dossier", prepared.id).status,
@@ -835,3 +839,20 @@ const localClient=gmaoOps.saveClient('buyer',{name:'Canonical customer'});
 const linkedSale=sales.saveRecord('buyer',{title:'Linked customer',clientId:localClient.id,customer:'Ignored free text',type:'opportunity',stage:'enquiry',scope:'Service request'});
 assert.equal(linkedSale.customer,'Canonical customer');
 assert.throws(()=>sales.saveRecord('other',{...linkedSale,id:undefined}),/Customer not found/);
+
+// A request that will not be ordered has an end, given by a person with the reason: it leaves the team's counts.
+{
+  const refused = p.saveRequest('buyer', { title: 'Refused request', type: 'internal_equipment', neededDay: '2026-12-03', items: [{ label: 'Valve', quantity: 1 }] });
+  assert.deepEqual([refused.neededDay, new Date(refused.neededAt).getDate()], ['2026-12-03', 3], 'the needed-by day is kept as the day typed, in any time zone');
+  assert.throws(() => p.saveRequest('buyer', { title: 'Bad day', type: 'internal_equipment', neededDay: '2026-02-30', items: [{ label: 'Valve', quantity: 1 }] }), /needed-by day/);
+  assert.throws(() => p.closeRequest('buyer', refused.id, { confirmed: true, closedBy: 'Owner' }), /Reason/);
+  assert.throws(() => p.closeRequest('buyer', refused.id, { reason: 'Refused by the direction', closedBy: 'Owner' }), /confirm/i);
+  const closed = p.closeRequest('buyer', refused.id, { confirmed: true, reason: 'Refused by the direction', closedBy: 'Owner' });
+  assert.deepEqual([closed.status, closed.closedReason, closed.closedBy], ['cancelled', 'Refused by the direction', 'Owner']);
+  assert.throws(() => p.closeRequest('buyer', request.id, { confirmed: true, reason: 'Too late', closedBy: 'Owner' }), /no order/, 'a request already ordered is never closed here');
+  const standing = purchasingStanding(p.snapshot('buyer'));
+  assert.ok(![...standing.lines.decide, ...standing.lines.watch].some((l) => l.refs.some((r) => r.id === refused.id)), 'a closed request blocks nothing');
+  // A receipt dated after today is refused: the delivery note cannot be from tomorrow.
+  const tomorrow = new Date(Date.now() + 86400000), pad = (n) => String(n).padStart(2, '0');
+  assert.throws(() => p.recordReceipt('buyer', order.id, { reference: 'BL-future', receivedBy: 'T', evidenceReference: 'E', confirmed: true, receivedDay: `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`, items: [] }), /after today/);
+}

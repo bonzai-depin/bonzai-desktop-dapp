@@ -7,62 +7,112 @@
  * Each function returns `{ outcome, lines }`: the outcome leads the team's brief, the lines join
  * its sections (`decide`, `watch`, `arrived`, `done`) and are what a blocker opens on.
  */
+import { dayOf, localDay, addDays, daysBetween } from "./calendarDay.js";
+
 const DAY = 86400000;
 const SOON_DAYS = 7;
-const endOfDay = (ms) => { const d = new Date(ms); d.setHours(23, 59, 59, 999); return d.getTime(); };
 const said = (v) => !!String(v ?? "").trim();
 const build = (ref) => {
   const lines = { arrived: [], done: [], decide: [], watch: [] };
-  const push = (section, code, rows) => { if (rows.length) lines[section].push({ code, count: rows.length, params: {}, refs: rows.slice(0, 50).map(ref) }); };
+  // One record, one blocker: a record already listed under an earlier line of "decide" or "watch" is not listed again,
+  // so the order of the calls is the order of urgency.
+  const listed = new Set(), key = (row) => ref(row).id;
+  const push = (section, code, all) => {
+    const blocking = section === "decide" || section === "watch", rows = blocking ? all.filter((row) => !listed.has(key(row))) : all;
+    if (blocking) rows.forEach((row) => listed.add(key(row)));
+    if (rows.length) lines[section].push({ code, count: rows.length, params: {}, refs: rows.slice(0, 50).map(ref) });
+  };
   const blockers = () => [...lines.decide, ...lines.watch].map((l) => ({ code: l.code, count: l.count }));
   return { lines, push, blockers };
 };
 
 // ── Purchasing ───────────────────────────────────────────────────────────────
 export const PURCHASING_DAYS = 30;
-/** The day promised to the asking team when the order was issued; an order issued before that was kept falls back on the day the request needed the part. */
-export const promisedDay = (request, order) => order?.promisedAt ?? request?.neededAt ?? null;
+/** An invoice within one euro of its order is rounding: it passes, and keeps the difference as a note. */
+export const INVOICE_TOLERANCE_CENTS = 100;
+/**
+ * The day promised to the asking team when an order is issued, and where it comes from: the day
+ * agreed with the asking team if one was typed ("agreed"), else the arrival day logistics knew at
+ * issue ("logistics"), else the issue day plus the selected quote's lead time ("lead_time"). An
+ * order keeps what it was given at issue; one issued before that was kept gets it by the same rule.
+ */
+export function promisedFor(request, order, quote = null, logistics = null) {
+  if (order?.promisedDay) return { day: order.promisedDay, source: order.promisedSource || "agreed" };
+  const agreed = request?.neededDay || dayOf(request?.neededAt);
+  if (agreed) return { day: agreed, source: "agreed" };
+  const arrival = dayOf(logistics?.expectedAt || logistics?.requiredAt) || dayOf(order?.promisedAt);
+  if (arrival) return { day: arrival, source: "logistics" };
+  if (order?.issuedAt && Number.isFinite(Number(quote?.leadDays))) return { day: addDays(localDay(order.issuedAt), Math.ceil(Number(quote.leadDays))), source: "lead_time" };
+  return { day: null, source: null };
+}
+/**
+ * Where a request with a selected quote stands with its approvers, by the same test as issuing the
+ * order: "approved", "rejected" (an approver refused this revision), "expired" (the selected
+ * quote's validity has passed) or "waiting" (the current revision still lacks an approval).
+ */
+export function approvalState(request, quote, approvals = [], settings = {}, now = Date.now()) {
+  if (!quote) return "waiting";
+  if (quote.validUntil && quote.validUntil < now) return "expired";
+  const mine = approvals.filter((a) => a.requestId === request.id && a.requestRevision === request.revision && a.quoteRevision === quote.revision && (settings.validatedAt == null || a.policyValidatedAt === settings.validatedAt));
+  if (mine.some((a) => a.decision === "rejected")) return "rejected";
+  const approved = mine.filter((a) => a.decision === "approved");
+  const direction = ["tender", "contract"].includes(request.type) || (settings.directionThresholdCents != null && quote.totalCents >= settings.directionThresholdCents);
+  return new Set(approved.map((a) => a.approvalSeatId || a.approverId)).size >= (settings.approvalCount || 1) && (!direction || approved.some((a) => a.direction)) ? "approved" : "waiting";
+}
 /**
  * `snap` is `purchasing.snapshot()`. A request is closed when its order was received in full.
  * Delivered: every request closed in the period holds the selected quote with its evidence, a
  * named approval, a numbered order, receipts equal to the order, a supplier invoice matched to
- * both and a payment with its bank reference.
+ * both and a payment with its bank reference. Days are calendar days: a receipt counts on the day
+ * of its delivery note.
  */
 export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
-  const from = now - PURCHASING_DAYS * DAY, by = (rows, key) => rows.reduce((m, x) => m.set(x[key], [...(m.get(x[key]) || []), x]), new Map());
+  const today = localDay(now), from = addDays(today, -PURCHASING_DAYS), by = (rows, key) => rows.reduce((m, x) => m.set(x[key], [...(m.get(x[key]) || []), x]), new Map());
   const orders = new Map((snap.orders || []).map((o) => [o.requestId, o])), quotes = new Map((snap.quotes || []).map((q) => [q.id, q]));
   const receipts = by(snap.receipts || [], "orderId"), invoices = by(snap.invoices || [], "orderId"), payments = by(snap.payments || [], "invoiceId");
+  const plans = new Map((snap.logistics || []).map((p) => [p.requestId, p]));
   const all = (snap.requests || []).filter((r) => r.status !== "cancelled").map((request) => {
     const order = orders.get(request.id) || null, got = order ? receipts.get(order.id) || [] : [], bills = order ? invoices.get(order.id) || [] : [];
     const full = !!order && request.status === "received" && got.length > 0;
     const paid = bills.find((i) => (payments.get(i.id) || []).some((p) => said(p.providerReference)));
     const matched = bills.find((i) => ["matched", "paid"].includes(i.status));
-    const promisedAt = promisedDay(request, order), receivedAt = full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null;
-    const quote = quotes.get(request.selectedQuoteId);
+    const quote = quotes.get(request.selectedQuoteId) || null;
+    const promised = order ? promisedFor(request, order, quotes.get(order.quoteId) || quote, null) : { day: null, source: null };
+    const receivedDay = full ? got.map((x) => x.receivedDay || localDay(x.receivedAt || 0)).sort().pop() : null;
+    const approved = !!order && (order.approvals || []).some((a) => a.decision === "approved" && said(a.approverName));
+    // Each proof the outcome asks of a closed request, by name.
+    const missing = !full ? [] : [!quote || !said(quote.evidenceReference) ? "quote_evidence" : null, !approved ? "approval" : null, !said(order.number) ? "order_number" : null, !matched ? "invoice" : null, !paid ? "payment" : null].filter(Boolean);
     return {
-      request, order, full, receivedAt, promisedAt, paid: !!paid, matched: !!matched,
-      differs: bills.filter((i) => order && i.totalCents !== order.totalCents && i.status !== "paid"),
-      onTime: full && promisedAt != null ? receivedAt <= endOfDay(promisedAt) : null,
-      // Each proof the outcome asks of a closed request.
-      complete: full && !!quote && said(quote.evidenceReference) && (order.approvals || []).some((a) => a.decision === "approved" && said(a.approverName)) && said(order.number) && !!matched && !!paid,
+      request, order, full, receivedDay, receivedAt: full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null, promisedDay: promised.day, promisedSource: promised.source, paid: !!paid, matched: !!matched, missing,
+      approval: !order && request.status === "awaiting_approval" ? approvalState(request, quote, snap.approvals || [], snap.settings || {}, now) : null,
+      // A disputed invoice stops blocking once another invoice of the same order is matched or paid.
+      differs: matched ? [] : bills.filter((i) => i.status !== "paid" && Math.abs(i.totalCents - order.totalCents) > INVOICE_TOLERANCE_CENTS),
+      onTime: full && promised.day ? receivedDay <= promised.day : null,
+      complete: full && !missing.length,
     };
   });
-  const ref = (x) => ({ type: "request", id: x.request.id, label: [x.order?.number, x.request.title].filter(Boolean).join(" · ").slice(0, 160) });
+  const ref = (x) => ({ type: "request", id: x.request.id, label: [x.order?.number, x.request.title].filter(Boolean).join(" · ").slice(0, 160), ...(x.missing.length ? { missing: x.missing } : {}) });
   const { lines, push, blockers } = build(ref);
-  const closed = all.filter((x) => x.full && x.receivedAt >= from), waiting = all.filter((x) => x.order && !x.full);
-  push("decide", "purchases_to_approve", all.filter((x) => !x.order && x.request.status === "awaiting_approval"));
+  const closed = all.filter((x) => x.full && x.receivedDay >= from), waiting = all.filter((x) => x.order && !x.full);
+  // Only a request whose current revision still lacks an approval waits for an approver.
+  push("decide", "purchases_to_approve", all.filter((x) => x.approval === "waiting"));
+  push("decide", "purchases_to_order", all.filter((x) => x.approval === "approved"));
+  // Refused, or its quote has expired: another quote is selected or the request is closed.
+  push("decide", "purchases_refused", all.filter((x) => x.approval === "rejected" || x.approval === "expired"));
   // Paying is the owner's act, outside the application: a matched invoice waits for it.
   push("decide", "invoices_to_pay", all.filter((x) => x.full && x.matched && !x.paid));
-  push("watch", "orders_late", waiting.filter((x) => x.promisedAt != null && endOfDay(x.promisedAt) < now));
+  push("watch", "orders_late", waiting.filter((x) => x.promisedDay && x.promisedDay < today));
   push("watch", "invoices_differ", all.filter((x) => x.differs.length));
+  // Received in full and still short of a proof that no other line names: which one is said beside each.
+  push("watch", "requests_missing_proof", all.filter((x) => x.full && x.missing.length && !(x.matched && !x.paid && x.missing.length === 1) && !x.differs.length));
   push("arrived", "requests_opened", all.filter((x) => (x.request.createdAt || 0) >= since));
   push("done", "orders_received", all.filter((x) => x.full && x.receivedAt >= since));
-  const dated = closed.filter((x) => x.onTime != null), lead = closed.filter((x) => x.request.createdAt).map((x) => (x.receivedAt - x.request.createdAt) / DAY);
+  const dated = closed.filter((x) => x.onTime != null), lead = closed.filter((x) => x.request.createdAt).map((x) => Math.max(0, daysBetween(localDay(x.request.createdAt), x.receivedDay)));
   return {
     lines,
     outcome: {
       domain: "purchasing", days: PURCHASING_DAYS, first: !(snap.requests || []).length,
-      received: { count: closed.length, onTime: dated.filter((x) => x.onTime).length, late: dated.filter((x) => !x.onTime).length, undated: closed.length - dated.length, paid: closed.filter((x) => x.paid).length },
+      received: { count: closed.length, onTime: dated.filter((x) => x.onTime).length, late: dated.filter((x) => !x.onTime).length, undated: closed.length - dated.length, paid: closed.filter((x) => x.paid).length, proven: closed.filter((x) => x.complete).length },
       leadDays: lead.length ? Math.round(lead.reduce((a, b) => a + b, 0) / lead.length) : null,
       waiting: { count: waiting.length }, open: { count: all.filter((x) => !x.order).length },
       blockers: blockers(),
@@ -73,29 +123,37 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
 
 // ── Grants and incentives ────────────────────────────────────────────────────
 export const GRANTS_DAYS = 90;
-const GRANT_OVER = ["settled", "rejected", "withdrawn"], GRANT_BEFORE_FILING = ["qualification", "documents", "review"];
+const GRANT_OVER = ["settled", "rejected", "withdrawn"], GRANT_BEFORE_FILING = ["qualification", "documents", "review"], GRANT_FILED = ["submitted", "instruction"];
 const reached = (record, stage) => [...(record.history || [])].reverse().find((h) => h.to === stage) || null;
-const dueAt = (d) => (d.dueDate ? new Date(`${d.dueDate}T23:59:59`).getTime() : null);
+/** The day the premium offer was accepted, and the day the customer signed the quote: calendar days, as recorded in the dossier. */
+export const offerAcceptedDay = (d) => d.offerAcceptedDay || dayOf(d.offerAcceptedAt);
+export const quoteSignedDay = (d) => d.quoteSignedDay || dayOf(d.quoteSignedAt);
 /** The premium was agreed before the customer signed the quote: both days are recorded, in that order. */
-export const agreedBeforeSigning = (d) => !!d.offerAcceptedAt && !!d.quoteSignedAt && d.offerAcceptedAt <= d.quoteSignedAt;
+export const agreedBeforeSigning = (d) => !!offerAcceptedDay(d) && !!quoteSignedDay(d) && offerAcceptedDay(d) <= quoteSignedDay(d);
 /**
  * `snap` is `companyGrants.snapshot()`. Delivered: every dossier settled in the period holds a
  * submission receipt, a decision notice and a bank document, received at least what was awarded,
  * and shows the premium agreed before the quote was signed.
  */
 export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
-  const from = now - GRANTS_DAYS * DAY, all = snap.dossiers || [];
+  const from = now - GRANTS_DAYS * DAY, all = snap.dossiers || [], today = localDay(now), soon = addDays(today, SOON_DAYS);
   const ref = (d) => ({ type: "dossier", id: d.id, label: `${d.beneficiary} · ${d.title}`.slice(0, 160) });
   const { lines, push, blockers } = build(ref);
   const at = (d, stage) => reached(d, stage)?.at || 0, proof = (d, stage) => !!reached(d, stage)?.evidenceDocumentId;
   const unfiled = all.filter((d) => GRANT_BEFORE_FILING.includes(d.stage)), settled = all.filter((d) => d.stage === "settled" && at(d, "settled") >= from);
   const awarded = all.filter((d) => d.stage === "awarded"), filed = all.filter((d) => at(d, "submitted") >= from);
+  // With the administration, whatever the day it was filed: a dossier filed six months ago is still in progress.
+  const instructed = all.filter((d) => GRANT_FILED.includes(d.stage));
+  // A quote signed before the premium was agreed voids the file: it is said before anyone files it.
+  push("watch", "grants_signed_before_agreed", all.filter((d) => !GRANT_OVER.includes(d.stage) && quoteSignedDay(d) && offerAcceptedDay(d) && quoteSignedDay(d) < offerAcceptedDay(d)));
+  push("watch", "grants_due_passed", unfiled.filter((d) => d.dueDate && d.dueDate < today));
+  // The administration asked for a correction and its day has passed.
+  push("watch", "grants_correction_overdue", instructed.filter((d) => (d.corrections || []).length && d.dueDate && d.dueDate < today));
   // Filing is the owner's act on the portal: a dossier ready for approval waits for it.
   push("decide", "grants_to_approve", all.filter((d) => d.stage === "review"));
-  push("watch", "grants_due_passed", unfiled.filter((d) => dueAt(d) != null && dueAt(d) < now));
-  push("watch", "grants_due_soon", unfiled.filter((d) => dueAt(d) != null && dueAt(d) >= now && dueAt(d) <= now + SOON_DAYS * DAY));
-  // A quote signed before the premium was agreed voids the file: it is said before anyone files it.
-  push("watch", "grants_signed_before_agreed", all.filter((d) => !GRANT_OVER.includes(d.stage) && d.quoteSignedAt && d.offerAcceptedAt && d.quoteSignedAt < d.offerAcceptedAt));
+  push("watch", "grants_due_soon", unfiled.filter((d) => d.dueDate && d.dueDate >= today && d.dueDate <= soon));
+  // Without both days recorded, a settled premium can never be shown as agreed before the signature.
+  push("watch", "grants_days_missing", all.filter((d) => !["rejected", "withdrawn"].includes(d.stage) && (!offerAcceptedDay(d) || !quoteSignedDay(d))));
   push("done", "grants_filed", all.filter((d) => at(d, "submitted") >= since));
   push("done", "grants_settled", all.filter((d) => d.stage === "settled" && at(d, "settled") >= since));
   const sum = (rows, key) => rows.reduce((n, d) => n + (Number.isSafeInteger(d[key]) ? d[key] : 0), 0);
@@ -105,6 +163,7 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
       domain: "grants", days: GRANTS_DAYS, first: !all.length,
       settled: { count: settled.length, cents: sum(settled, "receivedCents"), dated: settled.filter(agreedBeforeSigning).length },
       filed: { count: filed.length },
+      instructed: { count: instructed.length },
       awarded: { count: awarded.length, cents: sum(awarded, "awardedCents") - sum(awarded, "receivedCents") },
       preparing: { count: unfiled.length },
       blockers: blockers(),
@@ -116,42 +175,56 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
 // ── Public tenders ───────────────────────────────────────────────────────────
 export const TENDERS_DAYS = 90;
 const TENDER_BEFORE_DEPOSIT = ["preparing", "review", "approved"];
-const time = (iso) => (iso ? Date.parse(iso) : null);
-/** Deposited in time: the buyer platform's receipt is attached and dated before the deadline. */
+const time = (iso) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? t : null; };
+/** Deposited in time: the buyer platform's receipt is attached and the time printed on it is before the deadline. */
 export const depositedInTime = (r) => !!r.deposit?.receiptDocumentId && time(r.deposit.depositedAt) != null && (time(r.deadline) == null || time(r.deposit.depositedAt) < time(r.deadline));
+/** The files deposited are the ones the owner approved: the deposit keeps the approved manifest's files, one for one. */
+export function depositedAsApproved(r) {
+  const approved = (r.approval?.manifest?.documents || []).map((d) => d.sha256 || d.id).sort();
+  if (!approved.length) return false;
+  if (!r.deposit?.documents) return true;
+  const sent = r.deposit.documents.map((d) => d.sha256 || d.id).sort();
+  return sent.length === approved.length && sent.every((x, i) => x === approved[i]);
+}
 /**
  * `snap` is `companyTenders.snapshot()`. Delivered: every response deposited in the period holds
  * the platform's receipt dated before the deadline and the manifest of files the owner approved.
- * The buyer's decision comes later and is counted apart.
+ * The buyer's decision comes later and is counted apart. A response or a notice with no deadline
+ * is still in progress: no deadline is not a deadline passed.
  */
 export function tendersStanding(snap, now = Date.now(), since = now - DAY) {
   const from = now - TENDERS_DAYS * DAY, all = snap.responses || [], notices = (snap.notices || []).filter((n) => !n.dismissed);
   const ref = (r) => ({ type: "response", id: r.id, label: `${r.buyer} · ${r.title}`.slice(0, 160) });
   const { lines, push, blockers } = build(ref);
-  const before = all.filter((r) => TENDER_BEFORE_DEPOSIT.includes(r.stage)), deadline = (r) => time(r.deadline);
+  const before = all.filter((r) => TENDER_BEFORE_DEPOSIT.includes(r.stage)), deadline = (r) => time(r.deadline), passed = (r) => deadline(r) != null && deadline(r) < now;
   const depositedAt = (r) => time(r.deposit?.depositedAt), deposited = all.filter((r) => r.deposit && depositedAt(r) >= from);
   const decided = all.filter((r) => ["awarded", "lost"].includes(r.outcome?.result) && (r.outcome.at || 0) >= from);
+  push("watch", "tenders_deadline_passed", before.filter(passed));
   // Approving the package and depositing it on the buyer's platform are the owner's acts.
-  push("decide", "tenders_to_approve", before.filter((r) => r.stage === "review" && !(deadline(r) < now)));
-  push("decide", "tenders_to_deposit", before.filter((r) => r.stage === "approved" && !(deadline(r) < now)));
-  push("watch", "tenders_deadline_passed", before.filter((r) => deadline(r) != null && deadline(r) < now));
+  push("decide", "tenders_to_approve", before.filter((r) => r.stage === "review"));
+  push("decide", "tenders_to_deposit", before.filter((r) => r.stage === "approved"));
   push("watch", "tenders_deadline_soon", before.filter((r) => deadline(r) != null && deadline(r) >= now && deadline(r) <= now + SOON_DAYS * DAY));
+  push("watch", "tenders_no_deadline", before.filter((r) => deadline(r) == null));
+  // Deposited longer ago than the period, and the buyer's decision is still not recorded.
+  push("watch", "tenders_no_decision", all.filter((r) => r.stage === "deposited" && depositedAt(r) != null && depositedAt(r) < from));
   push("arrived", "notices_kept", notices.filter((n) => (n.savedAt || 0) >= since));
   push("done", "tenders_deposited", all.filter((r) => r.deposit && depositedAt(r) >= since));
-  const margins = deposited.filter((r) => deadline(r) != null && depositedAt(r) < deadline(r)).map((r) => (deadline(r) - depositedAt(r)) / 3600000);
+  const margins = deposited.filter((r) => deadline(r) != null && depositedAt(r) < deadline(r)).map((r) => (deadline(r) - depositedAt(r)) / 60000);
+  const count = (key, rows) => (Number.isSafeInteger(snap.counts?.[key]) ? snap.counts[key] : rows.length);
   return {
     lines,
     outcome: {
-      domain: "tenders", days: TENDERS_DAYS, first: !all.length && !notices.length,
-      deposited: { count: deposited.length, inTime: deposited.filter(depositedInTime).length },
-      // The closest a deposit came to its deadline, in whole hours.
-      closestHours: margins.length ? Math.floor(Math.min(...margins)) : null,
+      domain: "tenders", days: TENDERS_DAYS, first: !count("responses", all) && !count("notices", notices),
+      deposited: { count: deposited.length, inTime: deposited.filter(depositedInTime).length, asApproved: deposited.filter(depositedAsApproved).length },
+      // The closest a deposit came to its deadline, in whole minutes.
+      closestMinutes: margins.length ? Math.floor(Math.min(...margins)) : null,
+      closestHours: margins.length ? Math.floor(Math.min(...margins) / 60) : null,
       decided: { awarded: decided.filter((r) => r.outcome.result === "awarded").length, lost: decided.filter((r) => r.outcome.result === "lost").length },
       undecided: { count: all.filter((r) => r.stage === "deposited").length },
-      preparing: { count: before.filter((r) => !(deadline(r) < now)).length },
-      kept: { count: notices.filter((n) => !all.some((r) => r.noticeId === n.id) && !(time(n.deadline) < now)).length },
+      preparing: { count: before.filter((r) => !passed(r)).length },
+      kept: { count: notices.filter((n) => !all.some((r) => r.noticeId === n.id) && !(time(n.deadline) != null && time(n.deadline) < now)).length },
       blockers: blockers(),
-      delivered: deposited.length > 0 && deposited.every((r) => depositedInTime(r) && (r.approval?.manifest?.documents || []).length > 0),
+      delivered: deposited.length > 0 && deposited.every((r) => depositedInTime(r) && depositedAsApproved(r)),
     },
   };
 }

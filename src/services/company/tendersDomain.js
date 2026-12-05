@@ -190,8 +190,13 @@ export function recordDeposit(response, documents, input, now = Date.now()) {
   required(input.reference, "Deposit receipt reference");
   const receipt = documents.find((d) => d.id === input.receiptDocumentId && d.pieceType === "receipt" && d.responseId === response.id && !d.draft);
   if (!receipt) throw new Error("Attach the deposit receipt issued by the buyer platform.");
+  // The response is judged on the date and time printed on the platform's receipt, never on when the deposit was typed here.
+  const depositedAt = isoDate(input.depositedAt);
+  if (!depositedAt) throw new Error("Give the date and time printed on the platform's receipt.");
+  if (Date.parse(depositedAt) > now + 60000) throw new Error("The time on the receipt cannot be after now.");
   return step(response, "deposited", now, `Receipt ${text(input.reference, 120)}.`, {
-    deposit: { reference: text(input.reference, 120), recordedBy: text(input.recordedBy, 120), depositedAt: isoDate(input.depositedAt) || new Date(now).toISOString(), receiptDocumentId: receipt.id, recordedAt: now },
+    // The files deposited are those of the approved manifest, checked equal just above: they are kept with the deposit.
+    deposit: { reference: text(input.reference, 120), recordedBy: text(input.recordedBy, 120), depositedAt, receiptDocumentId: receipt.id, recordedAt: now, documents: response.approval.manifest.documents.map((d) => ({ id: d.id, sha256: d.sha256 })) },
   });
 }
 
