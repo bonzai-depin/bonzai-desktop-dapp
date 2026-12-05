@@ -34,7 +34,6 @@ const rows = [
 ["Glasshouse Dawn","Aube dans la serre","Amanecer en el invernadero","温室の夜明け","온실의 새벽","温室晨曦","Рассвет в оранжерее"],
 ["Floating Lanterns","Lanternes flottantes","Faroles flotantes","浮かぶ灯籠","떠다니는 등불","漂浮天灯","Парящие фонарики"],
 ["Duration","Durée","Duración","長さ","길이","时长","Длительность"],
-["Reset","Réinitialiser","Restablecer","リセット","초기화","重置","Сбросить"],
 ["Immersive","Immersif","Inmersivo","没入","몰입","沉浸","Погружение"],
 ["Journey","Voyage","Viaje","旅","여정","旅程","Путешествие"],
 ["Choose","Choisir","Elegir","選択","선택","选择","Выбрать"],

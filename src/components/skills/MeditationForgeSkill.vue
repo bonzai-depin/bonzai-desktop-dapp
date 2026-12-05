@@ -1594,7 +1594,10 @@ Write only what the narrator should say, in short paragraphs. No headings, label
   color: var(--bz-fg-faint);
   cursor: pointer;
   transition: all 0.3s ease;
-  white-space: nowrap;
+  /* A translated scenario name is longer than the English one: it wraps inside its tile. */
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .category-selector input[type='radio'] + label.radio.category:hover {
