@@ -217,6 +217,74 @@ export function outcomeText(ui, o, money) {
   };
 }
 
+/**
+ * The same standing as `outcomeText`, as figures to read at a glance: a few counts with their label,
+ * and, where the outcome is a share of a whole (accepted work taken on, orders received when
+ * promised), the parts of that whole. Every value is a field of the outcome; nothing is computed
+ * here but the label. Returns null before the first record and when no goal is set.
+ */
+export function outcomeFigures(ui, o, money) {
+  if (!o || o.first) return null;
+  const f = (count, label, { note = "", tone = "", detail = "" } = {}) => ({ count, label: ui(label, { count }), note, tone, detail });
+  const whole = (parts) => { const kept = parts.filter((p) => p.count > 0); return kept.length && parts.reduce((n, p) => n + p.count, 0) > 0 ? kept : []; };
+  if (o.domain === "sales") {
+    const won = o.won.count;
+    return {
+      days: o.days,
+      figures: [
+        f(won, "offre(s) acceptée(s)", { note: won ? money(o.won.cents) : "", tone: won ? "good" : "" }),
+        f(o.waiting.count, "offre(s) en attente du client", { note: o.waiting.count ? money(o.waiting.cents) : "" }),
+        f(o.lost.count, "offre(s) perdue(s)"),
+        f(o.complaints.open, "réclamation(s) à régler", { tone: o.complaints.open ? "warn" : "" }),
+      ],
+      track: whole([f(o.won.taken, "prise(s) en charge", { tone: "good" }), f(o.won.handed - o.won.taken, "transmise(s), pas encore prise(s) en charge", { tone: "mid" }), f(won - o.won.handed, "à transmettre", { tone: "warn" })]),
+    };
+  }
+  if (o.domain === "purchasing") {
+    const r = o.received;
+    return {
+      days: o.days,
+      figures: [
+        f(r.count, "commande(s) reçue(s) en entier", { tone: r.count ? "good" : "", detail: r.count && o.leadDays != null ? ui("{count} jour(s) en moyenne entre la demande et la réception.", { count: o.leadDays }) : "" }),
+        f(r.paid, "payée(s), avec la référence du paiement"),
+        f(o.waiting.count, "commande(s) en attente de livraison"),
+        f(o.open.count, "demande(s) sans commande"),
+      ],
+      track: whole([f(r.onTime, "reçue(s) à la date promise", { tone: "good" }), f(r.late, "reçue(s) après la date promise", { tone: "warn" }), f(r.undated, "sans date promise", { tone: "mid" })]),
+    };
+  }
+  if (o.domain === "grants")
+    return {
+      days: o.days,
+      figures: [
+        f(o.settled.count, "prime(s) reçue(s)", { note: o.settled.count ? money(o.settled.cents) : "", tone: o.settled.count ? "good" : "" }),
+        f(o.filed.count, "dossier(s) déposé(s)"),
+        f(o.awarded.count, "prime(s) accordée(s), en attente de versement", { note: o.awarded.count ? money(o.awarded.cents) : "" }),
+        f(o.preparing.count, "dossier(s) à préparer ou à déposer"),
+      ],
+      track: [],
+    };
+  if (o.domain === "tenders") {
+    const d = o.deposited;
+    return {
+      days: o.days,
+      figures: [
+        f(d.count, "réponse(s) déposée(s)", { tone: d.count ? "good" : "", detail: d.count && o.closestHours != null ? ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }) : "" }),
+        f(o.decided.awarded, "marché(s) attribué(s)", { detail: o.decided.lost ? ui("{count} offre(s) perdue(s).", { count: o.decided.lost }) : "" }),
+        f(o.undecided.count, "réponse(s) en attente de l’acheteur"),
+        f(o.preparing.count, "réponse(s) en préparation"),
+      ],
+      track: whole([f(d.inTime, "avec le reçu de la plateforme, avant la date limite", { tone: "good" }), f(d.count - d.inTime, "sans reçu avant la date limite", { tone: "warn" })]),
+    };
+  }
+  if (!o.goals || o.goals.none) return null;
+  return {
+    days: o.days,
+    figures: [f(o.goals.met, "objectif(s) atteint(s)", { tone: o.goals.met ? "good" : "" }), f(o.goals.active, "objectif(s) en cours"), f(o.goals.late, "objectif(s) en retard", { tone: o.goals.late ? "warn" : "" })],
+    track: [],
+  };
+}
+
 /** Why a sentence changed nothing, and who does what it asked for. */
 export function nothingText(ui, heard) {
   const p = { customer: heard.params?.customer || "" }, lost = heard.params?.stage === "lost";

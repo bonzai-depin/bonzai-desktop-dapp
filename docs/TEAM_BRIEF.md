@@ -20,6 +20,8 @@ The brief opens on where the team stands against what it exists for, then what s
   - Before its first record, each says what to bring first and opens its own view.
 - Any other team is measured on its goals (`teamBrief.teamOutcome`): met in 30 days, in progress, late. A team with no goal says that nothing in its records tells whether it delivers, and offers to set one.
 
+On screen the standing is one sentence and a few figures side by side (`teamCopy.outcomeFigures`): each is a field of the outcome under its own label, and where the outcome is a share of a whole (accepted work taken on, orders received when promised, responses deposited with their receipt) the first figure shows its parts as a bar with a legend. Under the sentence box, a strip gives the count of each part of the brief; a click shows that part alone. Lines are rows, not boxes, and both briefs share the styles.
+
 Each blocker opens the line that counts it. The per-team outcomes, their tests and measures are defined in `docs/TEAM_OUTCOMES.md`.
 
 ## One sentence in

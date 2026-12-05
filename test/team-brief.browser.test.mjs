@@ -119,10 +119,15 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     });
     const head = page.locator(".brief-head, header").first();
     await page.getByText("2 commandes reçues en entier en 30 jours.").waitFor();
-    const top = (await head.innerText()).replace(/\s+/g, " ");
-    assert.match(top, /1 sur 2 à la date promise\./, "on time is counted against the day promised at ordering");
-    assert.match(top, /1 sur 2 payée, avec la référence du paiement\./);
-    assert.match(top, /1 commande en attente de livraison\./);
+    // The standing is read at a glance: each figure is a count of the outcome under its own label, and
+    // the orders received are split by the day promised at ordering.
+    const figure = async (label) => { const b = head.locator(".brief-figure").filter({ hasText: label }).locator("dd b"); await assert.doesNotReject(page.waitForFunction((el) => /^\d+$/.test(el.textContent), await b.elementHandle())); await page.waitForTimeout(700); return b.innerText(); };
+    assert.equal(await figure("commandes reçues en entier"), "2");
+    assert.equal(await figure("payée, avec la référence du paiement"), "1");
+    assert.equal(await figure("commande en attente de livraison"), "1");
+    const parts = (await head.locator(".brief-track__legend").innerText()).replace(/\s+/g, " ");
+    assert.match(parts, /1 reçue à la date promise/, "on time is counted against the day promised at ordering");
+    assert.match(parts, /1 reçue après la date promise/);
     // What stands in the way is named first, and opens on the request it counts.
     const blockers = page.locator(".brief-blockers");
     assert.match((await blockers.innerText()).replace(/\s+/g, " "), /1 facture fournisseur rapprochée, à payer depuis votre banque.*1 commande non reçue en entier à la date promise/);

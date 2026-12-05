@@ -4,8 +4,9 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue"
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
+import { vCount } from "../../services/company/countUp.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { useTeamModels } from "../../services/company/teamModels.js";
 import { readingPrompt } from "../../shared/sentenceReading.js";
@@ -192,9 +193,13 @@ const waiting = computed(() => total("decide"));
 const toggle = (key) => { opened.value = opened.value === key ? "" : key; };
 // The brief opens on where the team stands against what it exists for; what it did comes after.
 const standingText = computed(() => outcomeText(ui, brief.value?.outcome, money));
+const figures = computed(() => outcomeFigures(ui, brief.value?.outcome, money));
+// One part of the brief can be looked at alone; the same click brings the others back.
+const only = ref("");
+const shown = computed(() => (only.value && sections.value.some((s) => s.id === only.value) ? sections.value.filter((s) => s.id === only.value) : sections.value));
 /** Opens the line that counts what stands in the way. */
 function openLine(code) {
-  for (const s of sections.value) { const l = s.lines.find((x) => x.code === code); if (l) { opened.value = lineKey(s.id, l); return; } }
+  for (const s of sections.value) { const l = s.lines.find((x) => x.code === code); if (l) { if (only.value && only.value !== s.id) only.value = ""; opened.value = lineKey(s.id, l); return; } }
 }
 // Accepted work reaches its outcome when the team that carries it out has it: handed over here, on the owner's click.
 const peers = ref([]), targets = ref({});
@@ -262,37 +267,38 @@ const examples = computed(() => (hasTrade.value
 <template>
   <section class="brief company-screen" :aria-label="ui('Point du jour')" :aria-busy="loading" data-i18n-skip>
     <header class="brief-head" data-tour="overview-brief">
-      <div>
-        <p class="brief-overline">{{ ui("POINT DU JOUR") }}</p>
-        <h3 v-if="!brief">{{ error ? ui("Le point du jour n’a pas pu être lu.") : ui("Lecture de vos dossiers…") }}</h3>
-        <template v-else>
-          <h3>{{ standingText.head }} <span v-if="standingText.tail">{{ standingText.tail }}</span></h3>
-          <p v-if="standingText.next" class="brief-standing">{{ standingText.next }}</p>
-          <p v-if="standingText.action && standingText.first" class="brief-actions"><button class="bz-btn" @click="emit('open-view', standingText.action.view)">{{ standingText.action.label }}</button></p>
-          <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
-          <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong>{{ ui("Ce qui bloque :") }}</strong>
-            <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>
-          <p v-if="!standingText.first" class="brief-sub">
-            {{ brief.empty ? ui("Rien à signaler.") : waiting ? ui("{count} décision(s) vous attendent.", { count: waiting }) : ui("Aucune décision en attente.") }}
-            <template v-if="total('watch')">{{ ui("{count} point(s) à surveiller.", { count: total("watch") }) }}</template>
-            · {{ windowLabel }} · {{ ui("Chaque chiffre s’ouvre sur les dossiers qu’il compte.") }}
-          </p>
-        </template>
+      <div class="brief-head__top">
+        <p class="brief-overline">{{ ui("POINT DU JOUR") }}<template v-if="brief && !standingText.first"> · {{ windowLabel }}</template><template v-if="figures"> · {{ ui("Sur {days} jours", { days: figures.days }) }}</template></p>
+        <div class="brief-tools">
+          <button v-tip="ui('Importer des documents')" class="brief-tool" :aria-label="ui('Importer des documents')" @click="emit('open-view', 'intake')"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span></button>
+          <button v-tip="ui('Actualiser')" class="brief-tool" :aria-label="ui('Actualiser')" :disabled="loading" @click="load"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>
+        </div>
       </div>
-      <div class="brief-actions">
-        <button class="bz-btn" @click="emit('open-view', 'intake')"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>{{ ui("Importer des documents") }}</button>
-        <button class="bz-btn bz-btn--ghost" :disabled="loading" @click="load"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>{{ ui("Actualiser") }}</button>
-      </div>
+      <h3 v-if="!brief">{{ error ? ui("Le point du jour n’a pas pu être lu.") : ui("Lecture de vos dossiers…") }}</h3>
+      <template v-else>
+        <h3>{{ standingText.head }}</h3>
+        <!-- Without figures the standing is said in words; with them, each figure carries its own. -->
+        <p v-if="!figures && (standingText.next || standingText.tail)" class="brief-standing">{{ [standingText.tail, standingText.next].filter(Boolean).join(" ") }}</p>
+        <dl v-if="figures" class="brief-figures" :aria-label="ui('Où en est l’équipe')">
+          <div v-for="(f, i) in figures.figures" :key="f.label" class="brief-figure" :class="[f.count ? 'is-' + (f.tone || 'plain') : 'is-none', { 'brief-figure--whole': i === 0 && figures.track.length }]" :style="{ '--i': i }">
+            <dt>{{ f.label }}</dt>
+            <dd><b v-count="f.count" class="bz-metric">{{ f.count }}</b><span v-if="f.note" class="bz-metric">{{ f.note }}</span></dd>
+            <small v-if="f.detail">{{ f.detail }}</small>
+            <!-- The parts of the first figure: how much of it has reached the outcome. -->
+            <div v-if="i === 0 && figures.track.length" class="brief-track">
+              <div class="brief-track__bar" aria-hidden="true"><span v-for="(t, n) in figures.track" :key="t.label" :class="'is-' + t.tone" :style="{ flexGrow: t.count, '--i': n }" /></div>
+              <ul class="brief-track__legend"><li v-for="t in figures.track" :key="t.label" :class="'is-' + t.tone"><i aria-hidden="true" /><span><b class="bz-metric">{{ t.count }}</b> {{ t.label }}</span></li></ul>
+            </div>
+          </div>
+        </dl>
+        <p v-if="brief.empty && !standingText.first" class="brief-sub">{{ ui("Rien à signaler.") }}</p>
+        <p v-if="standingText.action && standingText.first" class="brief-actions"><button class="bz-btn" @click="emit('open-view', standingText.action.view)">{{ standingText.action.label }}</button></p>
+        <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
+        <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong><span class="material-symbols-outlined" aria-hidden="true">block</span>{{ ui("Ce qui bloque") }}</strong>
+          <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>
+      </template>
     </header>
-    <div v-if="written?.text" class="brief-written" :aria-busy="composing">
-      <p>{{ written.text }}</p>
-      <p class="brief-sub">
-        <template v-if="written.by === 'model'">{{ ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
-        <template v-else-if="composing">{{ ui("Choix de l’ordre en cours…") }}</template>
-        <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Laisser le modèle choisir l’ordre") }}</button>
-      </p>
-    </div>
-    <form class="brief-ask" data-tour="overview-ask" @submit.prevent="read()">
+    <form class="brief-ask" :class="{ 'is-reading': readingNow }" data-tour="overview-ask" @submit.prevent="read()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
         <input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
       <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
@@ -401,14 +407,27 @@ const examples = computed(() => (hasTrade.value
       </article>
     </section>
 
-    <div data-tour="overview-lines" class="brief">
-      <section v-for="s in sections" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
+    <div data-tour="overview-lines" class="brief-lines">
+      <div v-if="written?.text" class="brief-written" :aria-busy="composing">
+        <p>{{ written.text }}</p>
+        <p class="brief-sub">
+          <template v-if="written.by === 'model'">{{ ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
+          <template v-else-if="composing">{{ ui("Choix de l’ordre en cours…") }}</template>
+          <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Laisser le modèle choisir l’ordre") }}</button>
+        </p>
+      </div>
+      <nav v-if="sections.length > 1" class="brief-rail" :aria-label="ui('Parties du point du jour')">
+        <button v-for="s in sections" :key="s.id" v-tip="ui('N’afficher que cette partie. Cliquez de nouveau pour tout revoir.')" class="brief-rail__item" :class="['is-' + s.id, { active: only === s.id }]" :aria-pressed="only === s.id" @click="only = only === s.id ? '' : s.id">
+          <b v-count="total(s.id)" class="bz-metric">{{ total(s.id) }}</b><span>{{ ui(s.title) }}</span>
+        </button>
+      </nav>
+      <section v-for="s in shown" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
         <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
-        <article v-for="l in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }">
+        <article v-for="(l, i) in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }" :style="{ '--i': i }">
           <button class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
             <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
             <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
-            <span class="material-symbols-outlined" aria-hidden="true">{{ opened === lineKey(s.id, l) ? "expand_less" : "expand_more" }}</span>
+            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
           </button>
           <div v-if="opened === lineKey(s.id, l)" class="brief-line__body">
             <div v-if="l.autonomy" class="brief-decision">
