@@ -1,6 +1,7 @@
 import { get } from "../connection.js";
 import * as intake from "./companyIntake.js";
 import * as standing from "./teamStanding.js";
+import * as trades from "./teamTrades.js";
 import { TEAM_ACTIONS } from "../../../shared/teamRules.js";
 import { parseRule, looksStanding } from "../../../shared/teamRules.js";
 import { readOrder } from "../../../shared/teamOrders.js";
@@ -14,7 +15,8 @@ const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch
  * needs a decision, what could not be placed, and what is drifting. As in `gmaoBrief.js`, every
  * line is a count produced by a fixed query and carries the records behind it; no model writes or
  * computes anything here. Tasks, approvals, goals, documents and results exist for every team; a
- * team that keeps typed records (sales cases today) adds the lines of its trade.
+ * team that keeps typed records adds the lines of its trade: sales cases through its handler, purchasing,
+ * grants and public tenders through `teamTrades.js`.
  *
  * A line is `{ code, count, params, refs }`; the screen owns the wording in every language.
  */
@@ -85,7 +87,10 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   }
   // ── Where the team stands against what it exists for ───────────────────────
   const trade = domains.find((d) => standing.handlers[d]?.outcome);
-  const outcome = trade ? standing.handlers[trade].outcome(companyId, { now }) : teamOutcome(companyId, now, sections);
+  // A team that keeps purchasing, grant or tender records is measured on them; any other on the goals its owner set.
+  const kept = trade ? null : trades.standing(companyId, charter, { now, since });
+  if (kept) for (const section of Object.keys(kept.lines)) sections[section].push(...kept.lines[section]);
+  const outcome = trade ? standing.handlers[trade].outcome(companyId, { now }) : kept ? kept.outcome : teamOutcome(companyId, now, sections);
   return { generatedAt: now, since, seenAt, capped: !!seenAt && seenAt < since, domains, outcome, sections, empty: Object.values(sections).every((x) => !x.length) };
 }
 

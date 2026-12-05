@@ -10,6 +10,7 @@ import * as blobs from "../../../src/main/db/blobs.js";
 import { createTenderWorkspace } from "../../../src/main/connectors/publicTenders.js";
 import { createBoampClient } from "../../../src/main/connectors/boamp.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import { tendersStanding } from "../../../src/shared/tradeOutcomes.js";
 import { boampResponse } from "./boamp.mjs";
 
 for (const id of ["bids", "other"]) companies.save({ ...makeCharter({ name: id, mission: "Tenders" }), id, status: "paused" });
@@ -98,4 +99,12 @@ assert.throws(() => workspace.saveResponse("bids", { ...response, lots: "Lot 3" 
 assert.equal(audit.verify("bids").ok, true, "external actions sit in the tamper-evident trail");
 assert.equal(tendersRepo.snapshot("other").responses.length, 0);
 fs.rmSync(folder, { recursive: true, force: true });
+// The outcome the team exists for, read from the same records: one response deposited with the
+// platform's receipt before its deadline and the manifest the owner approved; the buyer's decision is still to come.
+{
+  const { outcome } = tendersStanding(tendersRepo.snapshot("bids"));
+  assert.deepEqual(outcome.deposited, { count: 1, inTime: 1 });
+  assert.equal(outcome.delivered, true);
+  assert.equal(outcome.undecided.count, 1);
+}
 console.log("tender response: search, draft, review, approval, export and receipt");

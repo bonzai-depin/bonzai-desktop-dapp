@@ -896,6 +896,8 @@ export const issueOrder = transaction((id, requestId, input = {}) => {
     deliveryAddress: text(input.deliveryAddress, "Delivery address"),
     terms: text(input.terms, "Order terms"),
     approvals,
+    // The day promised to the asking team, kept as it stood when the order was issued: "on time" is measured against it.
+    promisedAt: logistics?.expectedAt || logistics?.requiredAt || r.neededAt || null,
     issuedAt: now(),
     status: "issued",
   });

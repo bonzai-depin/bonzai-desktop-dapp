@@ -261,6 +261,17 @@ assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_br
 
 // One team never reads another's records.
 assert.equal(brief("support", { now }).sections.watch.some((l) => l.refs.some((r) => r.type === "case")), false);
+// ── A team that keeps purchasing, grant or tender records is measured on them ──
+// The card decides: such a team's brief leads with the outcome of its trade, and before its first
+// record says what to bring. A team of another kind is still measured on the goals its owner set.
+for (const [id, profile] of [["buying", "purchasing"], ["aides", "grants"], ["marches", "tenders"]]) {
+  team(id, profile);
+  const first = brief(id, { now });
+  assert.equal(first.outcome.domain, profile);
+  assert.equal(first.outcome.first, true);
+  assert.deepEqual(first.domains, ["team"], "these trades take no sentence: only the outcome and its lines are theirs");
+}
+assert.equal(brief("support", { now }).outcome.domain, "team");
 console.log("Team brief passed");
 
 // ── One thing in the way is said once, and a count is the count ──────────────

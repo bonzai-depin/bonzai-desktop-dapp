@@ -57,6 +57,24 @@ export function lineSentence(ui, l) {
       handed_not_taken: ui("{count} offre(s) transmise(s) que l’équipe qui réalise n’a pas encore prise(s) en charge", p),
       accepted_not_shared: ui("{count} offre(s) acceptée(s) non transmise(s) depuis plus de 3 jours", p),
       duplicate_cases: ui("{count} dossier(s) probablement en double : même client, même objet", p),
+      purchases_to_approve: ui("{count} achat(s) attendent l’accord d’un approbateur désigné", p),
+      invoices_to_pay: ui("{count} facture(s) fournisseur rapprochée(s), à payer depuis votre banque", p),
+      orders_late: ui("{count} commande(s) non reçue(s) en entier à la date promise", p),
+      invoices_differ: ui("{count} commande(s) dont la facture fournisseur diffère du bon de commande", p),
+      requests_opened: ui("{count} demande(s) d’achat ouverte(s)", p),
+      orders_received: ui("{count} commande(s) reçue(s) en entier", p),
+      grants_to_approve: ui("{count} dossier(s) d’aide prêt(s) à approuver et à déposer", p),
+      grants_due_passed: ui("{count} dossier(s) d’aide non déposé(s) dont l’échéance est passée", p),
+      grants_due_soon: ui("{count} dossier(s) d’aide à déposer sous 7 jours", p),
+      grants_signed_before_agreed: ui("{count} dossier(s) d’aide dont le devis est signé avant l’accord sur la prime", p),
+      grants_filed: ui("{count} dossier(s) d’aide déposé(s)", p),
+      grants_settled: ui("{count} prime(s) reçue(s) et rapprochée(s) à la banque", p),
+      tenders_to_approve: ui("{count} réponse(s) à relire et à approuver", p),
+      tenders_to_deposit: ui("{count} réponse(s) approuvée(s) à déposer sur la plateforme de l’acheteur", p),
+      tenders_deadline_passed: ui("{count} réponse(s) non déposée(s) dont la date limite est passée", p),
+      tenders_deadline_soon: ui("{count} réponse(s) à déposer sous 7 jours", p),
+      notices_kept: ui("{count} avis retenu(s)", p),
+      tenders_deposited: ui("{count} réponse(s) déposée(s)", p),
     }[l.code] || `${l.count} ${l.code}`
   );
 }
@@ -137,6 +155,57 @@ export function outcomeText(ui, o, money) {
         o.lost.count ? ui("{count} offre(s) perdue(s).", { count: o.lost.count }) : "",
         o.complaints.open ? ui("{count} réclamation(s) à régler.", { count: o.complaints.open }) : "",
       ].filter(Boolean).join(" "),
+    };
+  }
+  const join = (parts) => parts.filter(Boolean).join(" ");
+  if (o.domain === "purchasing") {
+    const r = o.received, open = { view: "purchasing", label: ui("Ouvrir les achats") };
+    if (o.first) return { head: ui("Aucune demande d’achat n’est encore suivie ici."), next: ui("Ouvrez la première dans les achats : la pièce, la quantité et le jour où il la faut."), action: open, first: true };
+    return {
+      head: r.count ? ui("{count} commande(s) reçue(s) en entier en {days} jours.", { count: r.count, days: o.days }) : ui("Aucune commande reçue en entier depuis {days} jours.", { days: o.days }),
+      // "On time" is the day promised when the order was issued; an order with no promised day is said apart, never counted as on time.
+      tail: !r.count ? "" : join([
+        r.onTime + r.late === 0 ? "" : r.onTime === r.count ? ui("Toutes à la date promise.") : ui("{onTime} sur {count} à la date promise.", { onTime: r.onTime, count: r.onTime + r.late }),
+        r.undated ? ui("{count} sans date promise.", { count: r.undated }) : "",
+        o.leadDays != null ? ui("{count} jour(s) en moyenne entre la demande et la réception.", { count: o.leadDays }) : "",
+      ]),
+      next: join([
+        r.count ? (r.paid === r.count ? ui("Toutes sont payées, avec la référence du paiement.") : ui("{paid} sur {count} payée(s), avec la référence du paiement.", { paid: r.paid, count: r.count })) : "",
+        o.waiting.count ? ui("{count} commande(s) en attente de livraison.", { count: o.waiting.count }) : "",
+        o.open.count ? ui("{count} demande(s) sans commande.", { count: o.open.count }) : "",
+      ]),
+      action: open,
+    };
+  }
+  if (o.domain === "grants") {
+    const open = { view: "grants", label: ui("Ouvrir les dossiers d’aide") };
+    if (o.first) return { head: ui("Aucun dossier d’aide n’est encore suivi ici."), next: ui("Ouvrez le premier dans les dossiers d’aide : le bénéficiaire, le territoire et l’installation."), action: open, first: true };
+    return {
+      head: o.settled.count ? ui("{count} prime(s) reçue(s) en {days} jours, pour {amount}.", { count: o.settled.count, days: o.days, amount: money(o.settled.cents) }) : ui("Aucune prime reçue depuis {days} jours.", { days: o.days }),
+      next: join([
+        o.filed.count ? ui("{count} dossier(s) déposé(s) sur la même période.", { count: o.filed.count }) : "",
+        o.awarded.count ? ui("{count} prime(s) accordée(s) en attente de versement, pour {amount}.", { count: o.awarded.count, amount: money(o.awarded.cents) }) : "",
+        o.preparing.count ? ui("{count} dossier(s) à préparer ou à déposer.", { count: o.preparing.count }) : "",
+      ]) || ui("Aucun dossier en cours."),
+      action: open,
+    };
+  }
+  if (o.domain === "tenders") {
+    const d = o.deposited, open = { view: "tenders", label: ui("Ouvrir les marchés publics") };
+    if (o.first) return { head: ui("Aucun avis de marché n’est encore retenu ici."), next: ui("Cherchez les avis publiés dans les marchés publics et gardez ceux auxquels vous pouvez répondre."), action: open, first: true };
+    return {
+      head: d.count ? ui("{count} réponse(s) déposée(s) en {days} jours.", { count: d.count, days: o.days }) : ui("Aucune réponse déposée depuis {days} jours.", { days: o.days }),
+      tail: !d.count ? "" : join([
+        d.inTime === d.count ? ui("Toutes avec le reçu de la plateforme, avant la date limite.") : ui("{inTime} sur {count} avec le reçu de la plateforme, avant la date limite.", { inTime: d.inTime, count: d.count }),
+        o.closestHours != null ? ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }) : "",
+      ]),
+      next: join([
+        o.decided.awarded || o.decided.lost ? ui("Décisions reçues : {awarded} attribuée(s), {lost} perdue(s).", { awarded: o.decided.awarded, lost: o.decided.lost }) : "",
+        o.undecided.count ? ui("{count} réponse(s) attendent la décision de l’acheteur.", { count: o.undecided.count }) : "",
+        o.preparing.count ? ui("{count} réponse(s) en préparation.", { count: o.preparing.count }) : "",
+        o.kept.count ? ui("{count} avis retenu(s) sans réponse commencée.", { count: o.kept.count }) : "",
+      ]),
+      action: open,
     };
   }
   if (o.first) return { head: ui("Cette équipe n’a encore rien reçu de vous."), next: ui("Donnez-lui un premier objectif, ou confiez-lui un premier travail dans la phrase ci-dessous."), needsGoal: true, first: true };

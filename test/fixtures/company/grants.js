@@ -6,6 +6,7 @@ import * as blobs from "../../../src/main/db/blobs.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { syncCompanyMemory } from "../../../src/main/db/repos/companyMemory.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import { grantsStanding } from "../../../src/shared/tradeOutcomes.js";
 import { get } from "./connection.js";
 for (const id of ["grants", "other"])
   companies.save({
@@ -78,6 +79,8 @@ const payment={id:awarded.id,revision:awarded.revision,transaction:{id:'BANK-1',
 awarded=grants.reconcilePayment('grants',payment);
 assert.equal(awarded.receivedCents,4000);
 assert.equal(awarded.stage,'awarded');
+// The brief counts what is awarded and not yet paid from the same records: 100 EUR awarded, 40 received.
+assert.deepEqual(grantsStanding({dossiers:[grants.recordById('grants','dossier',awarded.id)]}).outcome.awarded,{count:1,cents:6000});
 assert.throws(()=>grants.reconcilePayment('grants',{...payment,revision:awarded.revision}),/already/);
 assert.throws(()=>grants.reconcilePayment('other',payment),/match/);
 console.log('Import deduplication, preparation isolation and partial-payment evidence passed.');

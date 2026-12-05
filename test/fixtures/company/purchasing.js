@@ -8,6 +8,7 @@ import * as teams from "../../../src/main/db/repos/teamCommunication.js";
 import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import { purchasingStanding } from "../../../src/shared/tradeOutcomes.js";
 for (const id of ["buyer", "maintenance", "other"])
   companies.save({
     ...makeCharter({ name: id, mission: id }),
@@ -267,6 +268,16 @@ p.recordPayment("buyer", invoice.id, {
   settledAt: Date.now(),
 });
 assert.equal(p.read("buyer", "invoice", invoice.id).status, "paid");
+// The outcome the team exists for, computed from these same records: this request was received in
+// full, matched and paid with its bank reference, under a numbered order approved by named people.
+{
+  const snap = p.snapshot("buyer"), mine = { ...snap, requests: snap.requests.filter((r) => r.id === request.id) };
+  const { outcome, lines } = purchasingStanding(mine);
+  assert.equal(outcome.delivered, true);
+  assert.deepEqual(outcome.received, { count: 1, onTime: 0, late: 0, undated: 1, paid: 1 }, "no day was promised for this order, so it is not counted on time");
+  assert.deepEqual(lines.decide, []);
+  assert.ok("promisedAt" in order, "an order keeps the day promised when it was issued");
+}
 assert.equal(
   p.read("buyer", "payment_dossier", prepared.id).status,
   "settlement_recorded",

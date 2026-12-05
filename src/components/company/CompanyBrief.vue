@@ -161,7 +161,7 @@ const share = (r) => run(() => {
   return window.electronAPI.db.companySales.handoff(props.companyId, { id: r.id, revision: r.revision, targetTeamId: peer.id, targetRole: peer.roles.includes("CEO") ? "CEO" : peer.roles[0], confirmed: true });
 }, ui("Travaux transmis. Ils comptent comme livrés quand l’équipe choisie a créé son intervention : elle les trouve sous « À décider »."));
 const peerName = (id) => peers.value.find((t) => t.id === id)?.name || ui("l’équipe qui réalise");
-const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors" };
+const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors", request: "purchasing", dossier: "grants", response: "tenders" };
 function openRef(r) {
   if (r.type === "task") emit("open-result", r.id);
   else if (DESTINATION[r.type]) emit("open-view", DESTINATION[r.type]);
@@ -222,6 +222,7 @@ const examples = computed(() => (hasTrade.value
         <template v-else>
           <h3>{{ standingText.head }} <span v-if="standingText.tail">{{ standingText.tail }}</span></h3>
           <p v-if="standingText.next" class="brief-standing">{{ standingText.next }}</p>
+          <p v-if="standingText.action && standingText.first" class="brief-actions"><button class="bz-btn" @click="emit('open-view', standingText.action.view)">{{ standingText.action.label }}</button></p>
           <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
           <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong>{{ ui("Ce qui bloque :") }}</strong>
             <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>

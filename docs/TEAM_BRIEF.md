@@ -20,6 +20,11 @@ In Chinese, Japanese and Korean, words are not separated and the third rule cann
 The brief opens on where the team stands against what it exists for, then what stands in the way, then the counts of what it did. `brief().outcome` carries it:
 
 - A team with a domain handler takes it from the handler's `outcome`. Sales (`salesDesk.salesOutcome`): offers accepted in the last 30 days and their amount, how many of them were handed to the team that carries the work out, offers waiting for the customer, offers lost, complaints open, and the blockers in order of cost (accepted work not handed over first).
+- A purchasing, grants or public-tenders team is measured on the records of its trade (`src/shared/tradeOutcomes.js`, read through `teamTrades.js`). The card the team was created from decides (`charter.workspace.profile`), never records that happen to exist: a maintenance team also keeps purchase requests. These trades read no sentence, so `brief().domains` stays `["team"]`; they add an outcome and the lines its blockers open on.
+  - Purchasing, 30 days: orders received in full, how many by the day promised when the order was issued (`order.promisedAt`: the expected delivery, else the required date, else the day the request needed the part; an order with none is said apart and never counted on time), average days from request to receipt, how many are paid with a bank reference. To decide: purchases waiting for a named approver, matched invoices to pay. To watch: orders late on their promise, invoices that differ from the order.
+  - Grants, 90 days: premiums received and their amount, dossiers filed, premiums awarded and not yet paid. To decide: dossiers ready to approve and file. To watch: unfiled dossiers past or within seven days of their due date, and a quote signed before the premium was agreed.
+  - Public tenders, 90 days: responses deposited, how many with the platform's receipt before the deadline, the closest margin in hours, decisions received, responses still waiting for the buyer. To decide: responses to approve, approved responses to deposit. To watch: undeposited responses past or within seven days of their deadline.
+  - Before its first record, each says what to bring first and opens its own view.
 - Any other team is measured on its goals (`teamBrief.teamOutcome`): met in 30 days, in progress, late. A team with no goal says that nothing in its records tells whether it delivers, and offers to set one.
 
 Each blocker opens the line that counts it. The per-team outcomes, their tests and measures are defined in `docs/TEAM_OUTCOMES.md`.
@@ -87,6 +92,8 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 ## Limits
 
 - Sentences are read by patterns in French and English only.
-- Sales is the only domain handler. Purchasing, billing, grants and tenders have the generic brief.
+- Sales is the only domain handler: the only trade a sentence is read into. Purchasing, grants and tenders have their outcome and lines computed, and their records are still entered in their own views. Billing has the generic brief.
+- A grant dossier's `offerAcceptedAt` and `quoteSignedAt` are read by the outcome but no screen records them yet, so no grant counts as delivered until they are entered.
+- The one-euro tolerance between a supplier invoice and its order (TEAM_OUTCOMES, purchasing default) is not applied: any difference is still a dispute.
 - Team creation and Smart Workflow teams do not use the brief yet.
 - Filing a document proposal automatically remains a maintenance feature.

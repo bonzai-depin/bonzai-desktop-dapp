@@ -78,3 +78,62 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// A purchasing team keeps records and reads no sentence about them: its brief must still open on
+// what it exists for (parts received when promised, paid for what was ordered and received), with
+// what stands in the way one click from the requests concerned, in the owner's language.
+test("a purchasing team's brief leads with its outcome, and each blocker opens on its requests", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      // The real computation over records shaped as the purchasing repository keeps them.
+      const { purchasingStanding } = await import("/src/shared/tradeOutcomes.js");
+      i18n.setLocale("fr");
+      window.__i18n = i18n;
+      const now = Date.now(), DAY = 86400000, opened = (window.__opened = []);
+      const one = (id, title, over = {}) => ({ id, title, status: "received", selectedQuoteId: `q${id}`, createdAt: now - 9 * DAY, ...over });
+      const order = (id, promisedAt) => ({ id: `o${id}`, requestId: id, number: `PO-2026-0000${id}`, totalCents: 48000, promisedAt, approvals: [{ decision: "approved", approverName: "Mme Hoarau" }] });
+      const snap = {
+        requests: [one("1", "Compresseur scroll"), one("2", "Vanne quatre voies"), one("3", "Carte de régulation", { status: "ordered" })],
+        quotes: ["1", "2", "3"].map((id) => ({ id: `q${id}`, evidenceReference: "devis.pdf" })),
+        orders: [order("1", now - 2 * DAY), order("2", now - 6 * DAY), order("3", now - DAY)],
+        receipts: [{ orderId: "o1", receivedAt: now - 3 * DAY }, { orderId: "o2", receivedAt: now - 4 * DAY }],
+        invoices: [{ id: "i1", orderId: "o1", totalCents: 48000, status: "paid" }, { id: "i2", orderId: "o2", totalCents: 48000, status: "matched" }],
+        payments: [{ invoiceId: "i1", providerReference: "VIR-2211" }],
+      };
+      const { outcome, lines } = purchasingStanding(snap, now, now - DAY);
+      const methods = { brief: () => ({ generatedAt: now, since: now - DAY, seenAt: null, capped: false, domains: ["team"], empty: false, outcome, sections: { arrived: [], done: [], unplaced: [], ...lines } }), rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}) };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone(methods[method](input)), onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "buying", tasks: [], roles: ["CEO"], onOpenView: (view) => opened.push(view) }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const head = page.locator(".brief-head, header").first();
+    await page.getByText("2 commandes reçues en entier en 30 jours.").waitFor();
+    const top = (await head.innerText()).replace(/\s+/g, " ");
+    assert.match(top, /1 sur 2 à la date promise\./, "on time is counted against the day promised at ordering");
+    assert.match(top, /1 sur 2 payée, avec la référence du paiement\./);
+    assert.match(top, /1 commande en attente de livraison\./);
+    // What stands in the way is named first, and opens on the request it counts.
+    const blockers = page.locator(".brief-blockers");
+    assert.match((await blockers.innerText()).replace(/\s+/g, " "), /1 facture fournisseur rapprochée, à payer depuis votre banque.*1 commande non reçue en entier à la date promise/);
+    await blockers.getByRole("button", { name: /commande non reçue/ }).click();
+    await page.getByRole("button", { name: /PO-2026-00003 · Carte de régulation/ }).click();
+    assert.deepEqual(await page.evaluate(() => window.__opened), ["purchasing"], "a request opens in the purchasing view");
+    // Kept for a person to look at, when asked: the brief at a desktop and at a constrained width.
+    if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/purchasing-brief-${width}.png`, fullPage: true }); }
+    // The same brief in a language that puts the count last.
+    await page.evaluate(() => window.__i18n.setLocale("ru"));
+    await page.getByText("За 30 дней получено полностью заказов: 2.").waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
