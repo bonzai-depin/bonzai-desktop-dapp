@@ -2,6 +2,7 @@ import { operationText } from "./operations.js"
 import { levelEditorMessages } from './level-editor.js'
 import { teamExchangeMessages } from "./team-exchanges.js"
 import { rcWorkflowMessages } from './rc-workflows.js'
+import { liveStreamMessages } from './live-stream.js'
 import { rcShellMessages } from './rc-shell.js'
 import { computed, inject, reactive } from 'vue'
 import { messages, supportedLocales } from './messages.js'
@@ -14,7 +15,7 @@ import { meshDeviceMessages } from './mesh.js'
 import { publicMarketMessages } from './public-markets.js'
 
 for (const locale of supportedLocales.map(item => item.code)) {
-  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale] }
+  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...liveStreamMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale] }
 }
 
 const STORAGE_KEY = 'bonzai.locale'

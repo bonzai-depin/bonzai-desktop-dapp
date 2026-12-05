@@ -1,5 +1,6 @@
 import { teamExchangeMessages } from "../src/i18n/team-exchanges.js"
 import { rcWorkflowMessages } from '../src/i18n/rc-workflows.js'
+import { liveStreamMessages } from '../src/i18n/live-stream.js'
 import { rcShellMessages } from '../src/i18n/rc-shell.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,6 +24,7 @@ const catalogs = Object.fromEntries(supportedLocales.map(({ code }) => [code, {
   ...featureMessages[code],
   ...rcShellMessages[code],
   ...rcWorkflowMessages[code],
+  ...liveStreamMessages[code],
   ...rcLicenseMessages[code],
   ...rcTrainingMessages[code],
   ...connectionMessages[code],

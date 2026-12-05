@@ -15,11 +15,12 @@
       "spacing": 12
     },
     "app": {
-      "fontSize": 1195,
-      "spacing": 1931
+      "fontSize": 1156,
+      "spacing": 1904
     }
   },
   "clean": [
-    "src/components/company/company-brief.css"
+    "src/components/company/company-brief.css",
+    "src/components/skills/LiveStreamerSkill.vue"
   ]
 }

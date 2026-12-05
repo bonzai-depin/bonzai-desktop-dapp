@@ -1,551 +1,324 @@
 <template>
-  <div class="live-streamer-skill">
-    <div class="broadcast-wall">
-      <div class="broadcast-monitor">
-        <div class="broadcast-monitor-bg" :style="previewBgStyle"></div>
-        <div class="broadcast-monitor-overlay"></div>
-        <div class="broadcast-monitor-body">
-          <span class="broadcast-state-dot" :class="{ 'is-live': isLive }"></span>
-          <strong>{{ isLive ? 'LIVE' : 'OFFLINE' }}</strong>
-          <span>{{ currentGeneration?.type || lastOutput?.type || 'standby' }}</span>
-        </div>
-      </div>
-      <div class="broadcast-wall-metrics">
-        <div><span>Queue</span><strong>{{ queue.length }}</strong></div>
-        <div><span>Chat</span><strong>{{ chatConnected ? chatPlatform : 'Off' }}</strong></div>
-        <div><span>OBS</span><strong>{{ obsConnected ? 'Linked' : 'Off' }}</strong></div>
-        <div><span>Revenue</span><strong>{{ stats.revenue }}</strong></div>
-      </div>
-    </div>
-
-    <!-- Tab Selector (radio pill style) -->
-    <div class="broadcast-command-deck skill-panel">
-      <div class="columns">
-        <div class="column is-12">
-          <span class="category-selector">
-            <template v-for="tab in tabs" :key="tab.id">
-              <input
-                type="radio"
-                name="live_tab"
-                :id="'live_tab_' + tab.id"
-                :value="tab.id"
-                :checked="activeTab === tab.id"
-                @change="activeTab = tab.id"
-              />
-              <label :for="'live_tab_' + tab.id" class="radio category">
-                <span class="material-symbols-outlined" style="font-size: 18px">{{ tab.icon }}</span>
-                {{ tab.label }}
-              </label>
-            </template>
-          </span>
-        </div>
-      </div>
-
-      <!-- Connection Status -->
-      <div class="bz-card-shell config-card mt-5 has-text-left" :class="{ 'is-live': isLive }">
-        <div class="columns is-mobile is-vcentered">
-          <div class="column is-narrow">
-            <span class="material-symbols-outlined" style="font-size: 24px">
-              {{ isLive ? 'sensors' : 'sensors_off' }}
-            </span>
-          </div>
-          <div class="column">
-            <h4 class="fira-sans-condensed-black-italic is-size-5 mb-1">
-              {{ isLive ? 'LIVE' : 'Offline' }}
-            </h4>
-            <div class="tags">
-              <span class="skill-chip" :class="chatConnected ? 'skill-chip--success' : 'skill-chip--muted'">
-                <span class="material-symbols-outlined" style="font-size: 14px">forum</span>
-                {{ chatConnected ? chatPlatform : 'Chat' }}
-              </span>
-              <span class="skill-chip" :class="obsConnected ? 'skill-chip--success' : 'skill-chip--muted'">
-                <span class="material-symbols-outlined" style="font-size: 14px">cast</span>
-                OBS
-              </span>
-              <span class="skill-chip">
-                <span class="material-symbols-outlined" style="font-size: 14px">queue</span>
-                {{ queue.length }} queued
-              </span>
-            </div>
+  <!-- Every label comes from the catalog (`liveStream.*`): the phrase bridge for older screens stays out. -->
+  <div class="stream" data-i18n-skip>
+    <!-- Where the stream stands: the picture on air, the state, the figures, the controls. -->
+    <section class="stream-head">
+      <figure ref="monitorEl" class="stream-monitor" :aria-label="$t('liveStream.preview')">
+        <div class="stream-screen">
+          <img v-if="lastOutput?.type === 'image' && lastOutput.data" :src="getImageSrc(lastOutput.data)" alt="" />
+          <div v-else class="stream-screen__idle">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ screenIcon }}</span>
+            <span>{{ lastOutput ? typeLabel(lastOutput.type) : $t('liveStream.previewIdle') }}</span>
           </div>
         </div>
-      </div>
-    </div>
+        <figcaption v-if="lastOutput">
+          <span>{{ $t('liveStream.previewLatest') }}</span>
+          <strong>{{ lastOutput.user }}</strong>
+          <span>{{ platformName(lastOutput.platform) }}</span>
+        </figcaption>
+      </figure>
 
-
-    <!-- Controls -->
-    <div class="broadcast-control-strip skill-panel mt-5">
-      <div class="columns is-vcentered is-centered">
-        <div class="column is-narrow">
-          <div class="buttons is-centered">
-            <button
-              v-if="!isLive"
-              class="bz-btn bz-btn--agent-cta bz-btn--lg"
-              :disabled="chatConnecting"
-              :class="{ 'bz-btn--running': chatConnecting }"
-              @click="connectChat"
-            >
-              <span class="material-symbols-outlined">play_arrow</span>
-              Go Live
+      <div class="stream-status">
+        <div class="stream-status__text">
+          <p class="stream-state" :class="`is-${streamState}`" role="status">
+            <span class="stream-state__dot" aria-hidden="true"></span>
+            <strong>{{ stateLabel }}</strong>
+          </p>
+          <p class="stream-now">
+            <span v-if="currentGeneration" class="material-symbols-outlined stream-spin" aria-hidden="true">progress_activity</span>
+            <span>{{ nowText }}</span>
+          </p>
+          <ul class="stream-links">
+            <li :class="{ 'is-on': chatConnected }">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ chatConnected ? 'check_circle' : 'forum' }}</span>
+              <span>{{ $t('liveStream.linkChat') }}</span>
+              <strong>{{ chatConnected ? platformName(chatPlatform) : $t('liveStream.linkOff') }}</strong>
+            </li>
+            <li :class="{ 'is-on': obsConnected }">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ obsConnected ? 'check_circle' : 'cast' }}</span>
+              <span>{{ $t('liveStream.linkObs') }}</span>
+              <strong>{{ obsConnected ? $t('liveStream.linkOn') : $t('liveStream.linkOff') }}</strong>
+            </li>
+          </ul>
+        </div>
+        <div class="stream-actions">
+          <button v-if="!isLive" type="button" class="bz-btn bz-btn--primary" :disabled="chatConnecting" :aria-busy="chatConnecting" @click="connectChat">
+            <span class="material-symbols-outlined" :class="{ 'stream-spin': chatConnecting }" aria-hidden="true">{{ chatConnecting ? 'progress_activity' : 'sensors' }}</span>
+            {{ chatConnecting ? $t('liveStream.connecting') : $t('liveStream.goLive') }}
+          </button>
+          <template v-else>
+            <button type="button" class="bz-btn bz-btn--primary" @click="togglePause">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ isPaused ? 'play_arrow' : 'pause' }}</span>
+              {{ isPaused ? $t('liveStream.resume') : $t('liveStream.pause') }}
             </button>
-            <template v-else>
-              <button
-                class="bz-btn bz-btn--lg"
-                :class="isPaused ? 'bz-btn--agent-cta' : 'bz-btn--agent-cta'"
-                @click="togglePause"
-              >
-                <span class="material-symbols-outlined">{{ isPaused ? 'play_arrow' : 'pause' }}</span>
-                {{ isPaused ? 'Resume' : 'Pause' }}
-              </button>
-              <button class="bz-btn bz-btn--ghost bz-btn--lg" @click="skipCurrent" :disabled="!currentGeneration">
-                <span class="material-symbols-outlined">skip_next</span>
-                Skip
-              </button>
-              <button class="bz-btn bz-btn--destructive bz-btn--lg" @click="disconnectChat">
-                <span class="material-symbols-outlined">stop</span>
-                End Stream
-              </button>
-            </template>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ═══ SETUP TAB ═══ -->
-    <div v-if="activeTab === 'setup'" class="broadcast-tab-panel broadcast-setup skill-panel mt-4 has-text-left">
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        Chat Platform
-      </h2>
-      <span class="category-selector">
-        <template v-for="p in platforms" :key="p.id">
-          <input
-            type="radio"
-            name="chat_platform"
-            :id="'platform_' + p.id"
-            :value="p.id"
-            :checked="chatPlatform === p.id"
-            :disabled="p.unavailable || chatConnected"
-            @change="chatPlatform = p.id"
-          />
-          <label :for="'platform_' + p.id" class="radio category">
-            <span class="material-symbols-outlined" style="font-size: 18px">{{ p.icon }}</span>
-            {{ p.label }}
-          </label>
-        </template>
-      </span>
-
-      <!-- Twitch -->
-      <div v-if="chatPlatform === 'twitch'" class="bz-card-shell config-card mt-5 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">Twitch Configuration</h4>
-        <div class="field">
-          <label class="label has-text-white">Channel Name</label>
-          <div class="control has-icons-left">
-            <input v-model="twitchChannel" type="text" class="skill-input" placeholder="your_channel" />
-            <span class="icon is-left"><span class="material-symbols-outlined">tag</span></span>
-          </div>
-        </div>
-        <div class="field">
-          <label class="label has-text-white">OAuth Token</label>
-          <div class="control has-icons-left">
-            <input v-model="twitchToken" type="password" class="skill-input" placeholder="oauth:xxxxxxxxx" />
-            <span class="icon is-left"><span class="material-symbols-outlined">key</span></span>
-          </div>
-          <p class="help">Get your token from <a href="https://twitchapps.com/tmi/" target="_blank" class="has-text-info">twitchapps.com/tmi</a></p>
+            <button v-tip="$t('liveStream.skipTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="!currentGeneration" @click="skipCurrent">
+              <span class="material-symbols-outlined" aria-hidden="true">skip_next</span>
+              {{ $t('liveStream.skip') }}
+            </button>
+            <button type="button" class="bz-btn bz-btn--destructive" @click="disconnectChat">
+              <span class="material-symbols-outlined" aria-hidden="true">stop</span>
+              {{ $t('liveStream.endStream') }}
+            </button>
+          </template>
         </div>
       </div>
 
-      <!-- YouTube -->
-      <div v-if="chatPlatform === 'youtube'" class="bz-card-shell config-card mt-5 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">YouTube Configuration</h4>
-        <div class="field">
-          <label class="label has-text-white">Live Stream ID</label>
-          <div class="control has-icons-left">
-            <input v-model="youtubeStreamId" type="text" class="skill-input" placeholder="Video ID" />
-            <span class="icon is-left"><span class="material-symbols-outlined">live_tv</span></span>
-          </div>
+      <dl class="stream-figures">
+        <div v-for="(figure, index) in figures" :key="figure.key" class="stream-figure" :style="{ '--i': index }">
+          <dd><b class="bz-metric">{{ figure.value }}</b><span v-if="figure.unit">{{ figure.unit }}</span></dd>
+          <dt>{{ $t(figure.key) }}</dt>
+        </div>
+      </dl>
+
+      <div v-if="activePoll" class="stream-poll" role="group" :aria-label="pollTitle">
+        <p class="stream-poll__title"><span class="material-symbols-outlined" aria-hidden="true">ballot</span>{{ pollTitle }}</p>
+        <div v-for="option in pollOptions" :key="option.letter" class="stream-poll__option">
+          <span class="stream-poll__name"><b>{{ option.letter }}</b>{{ option.text }}</span>
+          <b class="bz-metric">{{ option.votes }}</b>
+          <span class="stream-poll__track" aria-hidden="true"><span :style="{ width: option.percent + '%' }"></span></span>
         </div>
       </div>
+    </section>
 
-      <!-- Discord -->
-      <div v-if="chatPlatform === 'discord'" class="bz-card-shell config-card mt-5 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">Discord Configuration</h4>
-        <div class="field">
-          <label class="label has-text-white">Bot Token</label>
-          <div class="control has-icons-left">
-            <input v-model="discordToken" type="password" class="skill-input" placeholder="Bot token" />
-            <span class="icon is-left"><span class="material-symbols-outlined">smart_toy</span></span>
-          </div>
-        </div>
-        <div class="field">
-          <label class="label has-text-white">Channel ID</label>
-          <div class="control has-icons-left">
-            <input v-model="discordChannelId" type="text" class="skill-input" placeholder="Channel ID" />
-            <span class="icon is-left"><span class="material-symbols-outlined">tag</span></span>
-          </div>
-        </div>
-      </div>
+    <!-- What just happened, said once where the eye already is. -->
+    <Transition name="stream-fade">
+      <p v-if="statusMessage" class="stream-notice" :class="`is-${statusType}`" role="status">
+        <span class="material-symbols-outlined" aria-hidden="true">{{ statusType === 'success' ? 'check_circle' : statusType === 'error' ? 'error' : 'info' }}</span>
+        <span>{{ statusMessage }}</span>
+      </p>
+    </Transition>
 
-      <!-- TikTok -->
-      <div v-if="chatPlatform === 'tiktok'" class="bz-card-shell config-card mt-5 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">TikTok Live Configuration</h4>
-        <div class="field">
-          <label class="label has-text-white">TikTok Username</label>
-          <div class="control has-icons-left">
-            <input v-model="tiktokUsername" type="text" class="skill-input" placeholder="@your_username" />
-            <span class="icon is-left"><span class="material-symbols-outlined">person</span></span>
-          </div>
-          <p class="help">Your TikTok username (without @). You must be live for BonzAI to connect.</p>
-        </div>
-      </div>
-
-      <!-- Kick -->
-      <div v-if="chatPlatform === 'kick'" class="bz-card-shell config-card mt-5 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">Kick Configuration</h4>
-        <div class="field">
-          <label class="label has-text-white">Channel Slug</label>
-          <div class="control has-icons-left">
-            <input v-model="kickChannel" type="text" class="skill-input" placeholder="your_channel" />
-            <span class="icon is-left"><span class="material-symbols-outlined">tag</span></span>
-          </div>
-        </div>
-      </div>
-
-      <hr />
-
-      <!-- OBS -->
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        OBS Studio
-      </h2>
-      <div class="bz-card-shell config-card has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-4 mb-3">WebSocket Connection</h4>
-        <div class="field">
-          <label class="label has-text-white">URL</label>
-          <div class="control has-icons-left">
-            <input v-model="obsUrl" type="text" class="skill-input" placeholder="ws://127.0.0.1:4455" />
-            <span class="icon is-left"><span class="material-symbols-outlined">dns</span></span>
-          </div>
-        </div>
-        <div class="field">
-          <label class="label has-text-white">Password</label>
-          <div class="control has-icons-left">
-            <input v-model="obsPassword" type="password" class="skill-input" placeholder="Optional" />
-            <span class="icon is-left"><span class="material-symbols-outlined">password</span></span>
-          </div>
-        </div>
-        <button
-          class="bz-btn bz-btn--agent-cta mt-3"
-          @click="connectOBS"
-          :disabled="obsConnecting"
-          :class="{ 'bz-btn--running': obsConnecting }"
-        >
-          <span class="material-symbols-outlined">cast_connected</span>
-          {{ obsConnected ? 'Reconnect' : 'Connect OBS' }}
-        </button>
-      </div>
-
-      <!-- Source Mapping -->
-      <div v-if="obsConnected" class="bz-card-shell config-card mt-4 has-text-left">
-        <h4 class="fira-sans-condensed-black-italic is-size-5 mb-3">Source Mapping</h4>
-        <p class="help mb-3">Map generation types to OBS source names.</p>
-        <div v-for="mapping in sourceMappings" :key="mapping.type" class="field is-horizontal mb-2">
-          <div class="field-label is-normal" style="flex: 0 0 130px">
-            <label class="label has-text-white" style="font-size: 13px">
-              <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle">{{ mapping.icon }}</span>
-              {{ mapping.label }}
-            </label>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <input v-model="mapping.sourceName" type="text" class="skill-input skill-input--sm" :placeholder="'OBS source for ' + mapping.label" />
-              </div>
+    <!-- The picture follows the page once the monitor has scrolled away. -->
+    <Transition name="stream-fade">
+      <div v-if="pipShown" class="stream-pip">
+        <div class="stream-pip__box">
+          <div class="stream-screen">
+            <img v-if="lastOutput?.type === 'image' && lastOutput.data" :src="getImageSrc(lastOutput.data)" alt="" />
+            <div v-else class="stream-screen__idle">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ screenIcon }}</span>
             </div>
           </div>
+          <p class="stream-pip__meta">
+            <span class="stream-state" :class="`is-${streamState}`"><span class="stream-state__dot" aria-hidden="true"></span><strong>{{ stateLabel }}</strong></span>
+            <span v-if="currentGeneration" class="stream-pip__now">{{ nowText }}</span>
+            <span v-else-if="lastOutput" class="stream-pip__now">{{ lastOutput.user }}</span>
+          </p>
+          <p v-if="activePoll" class="stream-pip__meta">
+            <span class="stream-pip__now">{{ pollTitle }}</span>
+            <b class="bz-metric">{{ activePoll.votesA }} – {{ activePoll.votesB }}</b>
+          </p>
         </div>
       </div>
-    </div>
+    </Transition>
 
-    <!-- ═══ QUEUE TAB ═══ -->
-    <div v-if="activeTab === 'queue'" class="broadcast-tab-panel broadcast-queue skill-panel mt-4 has-text-left">
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        Generation Queue
-        <span class="skill-chip ml-3" style="vertical-align: middle">{{ queue.length }}</span>
-      </h2>
-
-      <div v-if="queue.length === 0" class="skill-card has-text-centered">
-        <span class="material-symbols-outlined" style="font-size: 48px; opacity: 0.15">hourglass_empty</span>
-        <p class="has-text-grey mt-2">Queue is empty</p>
-      </div>
-
-      <div v-for="(item, index) in queue" :key="item.id" class="queue-card">
-        <div class="queue-card-left">
-          <span class="queue-pos fira-sans-condensed-black-italic">#{{ index + 1 }}</span>
-          <span class="platform-badge" :class="item.platform">{{ item.platform }}</span>
-          <strong class="has-text-white">{{ item.user }}</strong>
-          <span class="skill-chip ml-2">{{ item.type }}</span>
-        </div>
-        <div class="queue-card-prompt">{{ item.prompt }}</div>
-        <BzCloseButton size="sm" aria-label="Remove" @click="removeFromQueue(index)" />
-      </div>
-
-      <button v-if="queue.length > 0" class="bz-btn bz-btn--destructive mt-4" @click="clearQueue">
-        <span class="material-symbols-outlined">delete_sweep</span>
-        Clear Queue
+    <div class="stream-rail" role="tablist" :aria-label="$t('liveStream.sections')" @keydown="onTabKey">
+      <button
+        v-for="tab in tabs"
+        :id="`stream-tab-${tab.id}`"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        class="stream-rail__item"
+        :class="{ active: activeTab === tab.id }"
+        :aria-selected="activeTab === tab.id"
+        :aria-controls="`stream-panel-${tab.id}`"
+        :tabindex="activeTab === tab.id ? 0 : -1"
+        @click="activeTab = tab.id"
+      >
+        <b v-if="tab.id === 'queue'" class="bz-metric">{{ queue.length }}</b>
+        {{ $t(tab.labelKey) }}
       </button>
     </div>
 
-    <!-- ═══ MODERATION TAB ═══ -->
-    <div v-if="activeTab === 'moderation'" class="broadcast-tab-panel broadcast-moderation skill-panel mt-4 has-text-left">
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        Content Moderation
-      </h2>
-
-      <!-- NSFW Filter -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Sensitive keyword filter</h3>
-      <p class="help">Blocks explicit keywords in requests. This does not inspect generated images or replace stream moderation.</p>
-      <span class="category-selector" style="grid-template-columns: repeat(2, 1fr); max-width: 300px">
-        <input type="radio" name="nsfw" id="nsfw_on" :checked="nsfwFilter" @change="nsfwFilter = true" />
-        <label for="nsfw_on" class="radio category">
-          <span class="material-symbols-outlined" style="font-size: 18px">shield</span>
-          Enabled
-        </label>
-        <input type="radio" name="nsfw" id="nsfw_off" :checked="!nsfwFilter" @change="nsfwFilter = false" />
-        <label for="nsfw_off" class="radio category">
-          <span class="material-symbols-outlined" style="font-size: 18px">shield_lock</span>
-          Disabled
-        </label>
-      </span>
-
-      <hr />
-
-      <!-- Cooldown -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Per-User Cooldown</h3>
-      <div class="field has-addons">
-        <div class="control">
-          <input v-model.number="cooldownSeconds" type="number" class="skill-input" min="0" max="600" style="width: 100px" />
+    <!-- Connections -->
+    <div v-if="activeTab === 'setup'" id="stream-panel-setup" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-setup">
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.chatPlatform') }}</h3>
+        <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.chatPlatform')">
+          <template v-for="p in platforms" :key="p.id">
+            <input :id="`stream_platform_${p.id}`" v-model="chatPlatform" type="radio" name="stream_platform" :value="p.id" :disabled="p.unavailable || chatConnected" />
+            <label :for="`stream_platform_${p.id}`">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ p.icon }}</span>
+              <span>{{ p.label }}</span>
+              <small v-if="p.unavailable">{{ $t('liveStream.unavailable') }}</small>
+            </label>
+          </template>
         </div>
-        <div class="control">
-          <a class="skill-unit">seconds</a>
+        <div v-for="field in platformFields" :key="field.model" class="stream-field">
+          <label :for="`stream_${field.model}`">{{ $t(field.labelKey) }}</label>
+          <input :id="`stream_${field.model}`" v-model="fieldModels[field.model].value" :type="field.secret ? 'password' : 'text'" class="stream-input" :placeholder="field.placeholderKey ? $t(field.placeholderKey) : field.placeholder" autocomplete="off" spellcheck="false" />
+          <small v-if="field.model === 'twitchToken'">{{ tokenHelp[0] }}<a href="https://twitchapps.com/tmi/" target="_blank" rel="noopener">twitchapps.com/tmi</a>{{ tokenHelp[1] }}</small>
+          <small v-else-if="field.helpKey">{{ $t(field.helpKey) }}</small>
         </div>
-      </div>
+      </section>
 
-      <hr />
-
-      <!-- Keyword Blocklist -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Keyword Blocklist</h3>
-      <textarea v-model="blocklist" class="textarea config-input" rows="4" placeholder="One blocked word or phrase per line"></textarea>
-
-      <hr />
-
-      <!-- Banned Users -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Banned Users</h3>
-      <div v-if="bannedUsers.length === 0" class="help">No banned users</div>
-      <div class="tags">
-        <span v-for="(user, i) in bannedUsers" :key="user" class="skill-chip skill-chip--danger">
-          {{ user }}
-          <button class="delete bz-btn--sm" @click="bannedUsers.splice(i, 1)"></button>
-        </span>
-      </div>
-      <div class="field has-addons mt-3">
-        <div class="control">
-          <input v-model="banInput" type="text" class="skill-input" placeholder="@username" @keyup.enter="banUser" />
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.obsTitle') }}</h3>
+        <div class="stream-field">
+          <label for="stream_obs_url">{{ $t('liveStream.obsUrl') }}</label>
+          <input id="stream_obs_url" v-model="obsUrl" type="text" class="stream-input" placeholder="ws://127.0.0.1:4455" autocomplete="off" spellcheck="false" />
         </div>
-        <div class="control">
-          <button class="bz-btn bz-btn--destructive" @click="banUser">Ban</button>
+        <div class="stream-field">
+          <label for="stream_obs_password">{{ $t('liveStream.obsPassword') }}</label>
+          <input id="stream_obs_password" v-model="obsPassword" type="password" class="stream-input" :placeholder="$t('liveStream.optional')" autocomplete="off" />
         </div>
-      </div>
-    </div>
-
-    <!-- ═══ SETTINGS TAB ═══ -->
-    <div v-if="activeTab === 'settings'" class="broadcast-tab-panel broadcast-settings skill-panel mt-4 has-text-left">
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        Stream Settings
-      </h2>
-
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Stream Companion</h3>
-      <p class="help">Companion moderation and chat replies are not available yet. Use the queue controls and keyword filters below.</p>
-      <hr />
-
-      <!-- Poll Duration -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Poll Duration</h3>
-      <div class="field has-addons">
-        <div class="control">
-          <input v-model.number="pollDuration" type="number" class="skill-input" min="10" max="300" style="width: 100px" />
+        <div class="stream-row">
+          <button type="button" class="bz-btn" :disabled="obsConnecting" :aria-busy="obsConnecting" @click="connectOBS">
+            <span class="material-symbols-outlined" :class="{ 'stream-spin': obsConnecting }" aria-hidden="true">{{ obsConnecting ? 'progress_activity' : 'cast_connected' }}</span>
+            {{ obsConnected ? $t('liveStream.reconnectObs') : $t('liveStream.connectObs') }}
+          </button>
         </div>
-        <div class="control">
-          <a class="skill-unit">seconds</a>
-        </div>
-      </div>
-
-      <hr />
-
-      <!-- Max Queue -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Max Queue Size</h3>
-      <div class="field has-addons">
-        <div class="control">
-          <input v-model.number="maxQueueSize" type="number" class="skill-input" min="1" max="100" style="width: 100px" />
-        </div>
-        <div class="control">
-          <a class="skill-unit">prompts</a>
-        </div>
-      </div>
-
-      <hr />
-
-      <!-- Monetization -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Fan Payments</h3>
-      <span class="category-selector" style="grid-template-columns: repeat(2, 1fr); max-width: 300px">
-        <input type="radio" name="monetization" id="monetization_free" :checked="!monetizationEnabled" @change="monetizationEnabled = false" />
-        <label for="monetization_free" class="radio category">Free</label>
-        <input type="radio" name="monetization" id="monetization_paid" :checked="monetizationEnabled" disabled />
-        <label for="monetization_paid" class="radio category">Paid · unavailable</label>
-      </span>
-
-      <p class="help mt-3">{{ $ui('Paid requests are not available. Select Free to accept audience requests.') }}</p>
-
-      <hr />
-
-      <!-- Content Types -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mb-3">Enabled Content Types</h3>
-      <span class="category-selector">
-        <template v-for="ct in contentTypes" :key="ct.id">
-          <input
-            type="checkbox"
-            :id="'ct_' + ct.id"
-            :checked="enabledTypes.includes(ct.id)"
-            @change="toggleContentType(ct.id)"
-          />
-          <label :for="'ct_' + ct.id" class="radio category">
-            <span class="material-symbols-outlined" style="font-size: 18px">{{ ct.icon }}</span>
-            {{ ct.label }}
-          </label>
+        <template v-if="obsConnected">
+          <h4>{{ $t('liveStream.sourceMapping') }}</h4>
+          <p class="stream-help">{{ $t('liveStream.sourceMappingHelp') }}</p>
+          <div v-for="mapping in sourceMappings" :key="mapping.type" class="stream-line stream-line--field">
+            <label :for="`stream_source_${mapping.type}`"><span class="material-symbols-outlined" aria-hidden="true">{{ mapping.icon }}</span>{{ typeLabel(mapping.type) }}</label>
+            <input :id="`stream_source_${mapping.type}`" v-model="mapping.sourceName" type="text" class="stream-input" :placeholder="$t('liveStream.sourcePlaceholder')" autocomplete="off" spellcheck="false" />
+          </div>
         </template>
-      </span>
+      </section>
     </div>
 
-    <!-- ═══ STATS TAB ═══ -->
-    <div v-if="activeTab === 'stats'" class="broadcast-tab-panel broadcast-stats skill-panel mt-4 has-text-left">
-      <h2 class="fira-sans-condensed-black-italic is-size-3 has-text-white mb-4">
-        Stream Statistics
-      </h2>
-
-      <div class="columns is-multiline">
-        <div class="column is-3-desktop is-6-mobile" v-for="stat in statCards" :key="stat.label">
-          <div class="skill-card has-text-centered">
-            <p class="fira-sans-condensed-black-italic is-size-2" :class="stat.color">{{ stat.value }}</p>
-            <p class="is-size-7 has-text-grey" style="text-transform: uppercase; letter-spacing: 1px">{{ stat.label }}</p>
-          </div>
-        </div>
+    <!-- Queue -->
+    <div v-if="activeTab === 'queue'" id="stream-panel-queue" class="stream-panel" role="tabpanel" aria-labelledby="stream-tab-queue">
+      <div v-if="!queue.length && !currentGeneration" class="stream-empty">
+        <span class="material-symbols-outlined" aria-hidden="true">hourglass_empty</span>
+        <strong>{{ $t('liveStream.queueEmpty') }}</strong>
+        <p>{{ $t('liveStream.queueHelp', commandExamples) }}</p>
       </div>
-
-      <!-- Generation Breakdown -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mt-5 mb-3">
-        Generation Breakdown
-      </h3>
-      <table class="skill-table skill-fullwidth">
-        <tbody>
-          <tr v-for="ct in contentTypes" :key="ct.id" style="border-color: rgba(255,255,255,0.06)">
-            <td style="color: rgba(255,255,255,0.6)">
-              <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle">{{ ct.icon }}</span>
-              {{ ct.label }}
-            </td>
-            <td class="has-text-right fira-sans-condensed-black-italic has-text-white">{{ stats.byType[ct.id] || 0 }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <!-- Activity Log -->
-      <h3 class="fira-sans-condensed-black-italic is-size-5 has-text-white mt-5 mb-3">
-        Recent Activity
-      </h3>
-      <div v-if="activityLog.length === 0" class="help">No activity yet</div>
-      <div class="activity-log">
-        <div v-for="entry in activityLog.slice(-20).reverse()" :key="entry.id" class="activity-row">
-          <span class="has-text-grey" style="font-size: 11px; min-width: 65px">{{ formatTime(entry.timestamp) }}</span>
-          <span class="platform-badge" :class="entry.platform">{{ entry.platform }}</span>
-          <strong class="has-text-white" style="font-size: 13px">{{ entry.user }}</strong>
-          <span class="has-text-grey-light" style="font-size: 13px">{{ entry.action }}</span>
-        </div>
+      <ol v-else class="stream-list">
+        <li v-if="currentGeneration" class="stream-line stream-line--request is-current">
+          <span class="material-symbols-outlined stream-spin" aria-hidden="true">progress_activity</span>
+          <span class="stream-line__who"><strong>{{ currentGeneration.user }}</strong><small>{{ $t('liveStream.queueNow') }} · {{ typeLabel(currentGeneration.type) }}</small></span>
+          <span class="stream-line__text">{{ currentGeneration.prompt }}</span>
+        </li>
+        <li v-for="(item, index) in queue" :key="item.id" class="stream-line stream-line--request">
+          <b class="bz-metric">{{ index + 1 }}</b>
+          <span class="stream-line__who"><strong>{{ item.user }}</strong><small>{{ platformName(item.platform) }} · {{ typeLabel(item.type) }}</small></span>
+          <span class="stream-line__text">{{ item.prompt }}</span>
+          <button v-tip="$t('liveStream.queueRemove')" type="button" class="stream-tool" :aria-label="$t('liveStream.queueRemove')" @click="removeFromQueue(index)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+        </li>
+      </ol>
+      <div v-if="queue.length" class="stream-row">
+        <button type="button" class="bz-btn bz-btn--destructive" @click="clearQueue">
+          <span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>
+          {{ $t('liveStream.queueClear') }}
+        </button>
       </div>
     </div>
 
-    <!-- ═══ STICKY PiP PREVIEW (bottom-right) ═══ -->
-    <!-- Shown once there is something to follow while scrolling; offline, the monitor above already says so and an empty box only covers the page. -->
-    <div v-if="isLive || lastOutput || currentGeneration" class="pip-container mb-5 pr-5 is-active">
-      <div class="pip-display">
-        <div class="pip-bg" :style="previewBgStyle">
-          <div class="pip-overlay"></div>
+    <!-- Moderation -->
+    <div v-if="activeTab === 'moderation'" id="stream-panel-moderation" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-moderation">
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.filterTitle') }}</h3>
+        <button type="button" class="stream-switch" role="switch" :aria-checked="nsfwFilter" @click="nsfwFilter = !nsfwFilter">
+          <span class="stream-switch__track" aria-hidden="true"><span></span></span>
+          <span>{{ $t('liveStream.filterSwitch') }}</span>
+        </button>
+        <p class="stream-help">{{ $t('liveStream.filterHelp') }}</p>
+        <div class="stream-field">
+          <label for="stream_blocklist">{{ $t('liveStream.blocklist') }}</label>
+          <textarea id="stream_blocklist" v-model="blocklist" class="stream-input stream-input--area" rows="4" :placeholder="$t('liveStream.blocklistPlaceholder')"></textarea>
         </div>
-        <div class="pip-content">
-          <!-- Idle -->
-          <div v-if="!lastOutput && !currentGeneration" class="pip-idle">
-            <span class="material-symbols-outlined" style="font-size: 36px; color: rgba(255,255,255,0.2)">live_tv</span>
-          </div>
-          <!-- Generating -->
-          <div v-else-if="currentGeneration" class="pip-idle">
-            <span class="material-symbols-outlined rotating" style="font-size: 28px; color: white">progress_activity</span>
-            <p style="font-size: 10px; color: rgba(255,255,255,0.6); margin-top: 4px">{{ currentGeneration.type }}</p>
-          </div>
-          <!-- Image -->
-          <img v-else-if="lastOutput?.type === 'image'" :src="lastOutput.data" alt="" class="pip-image" />
-          <!-- Media -->
-          <div v-else class="pip-idle">
-            <span class="material-symbols-outlined" style="font-size: 28px; color: var(--bz-fg-low)">
-              {{ lastOutput?.type === 'audio' ? 'headphones' : lastOutput?.type === 'music' ? 'music_note' : 'movie' }}
-            </span>
-          </div>
+      </section>
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.viewers') }}</h3>
+        <div class="stream-field">
+          <label for="stream_cooldown">{{ $t('liveStream.cooldown') }}</label>
+          <span class="stream-number"><input id="stream_cooldown" v-model.number="cooldownSeconds" type="number" class="stream-input" min="0" max="600" /><span>{{ $t('liveStream.seconds') }}</span></span>
         </div>
-        <!-- Live badge -->
-        <div v-if="isLive" class="pip-live-badge">
-          <span class="pip-live-dot"></span> LIVE
+        <h4>{{ $t('liveStream.banned') }}</h4>
+        <p v-if="!bannedUsers.length" class="stream-help">{{ $t('liveStream.bannedNone') }}</p>
+        <ul v-else class="stream-chips">
+          <li v-for="(user, i) in bannedUsers" :key="user">
+            <span>{{ user }}</span>
+            <button v-tip="$t('liveStream.unban', { user })" type="button" :aria-label="$t('liveStream.unban', { user })" @click="bannedUsers.splice(i, 1)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+          </li>
+        </ul>
+        <div class="stream-field">
+          <label for="stream_ban">{{ $t('liveStream.banField') }}</label>
+          <span class="stream-number">
+            <input id="stream_ban" v-model="banInput" type="text" class="stream-input" :placeholder="$t('liveStream.banPlaceholder')" autocomplete="off" spellcheck="false" @keyup.enter="banUser" />
+            <button type="button" class="bz-btn bz-btn--destructive" :disabled="!banInput.trim()" @click="banUser">{{ $t('liveStream.ban') }}</button>
+          </span>
         </div>
-        <!-- Attribution -->
-        <div v-if="lastOutput" class="pip-attribution">
-          <span class="platform-badge" :class="lastOutput.platform" style="font-size: 8px; padding: 1px 5px">{{ lastOutput.platform }}</span>
-          <span style="font-size: 10px; color: rgba(255,255,255,0.6)">{{ lastOutput.user }}</span>
-        </div>
-      </div>
-
-      <!-- Poll (below PiP) -->
-      <div v-if="activePoll" class="pip-poll">
-        <div class="poll-header fira-sans-condensed-black-italic">
-          <span class="material-symbols-outlined" style="font-size: 14px">ballot</span>
-          {{ activePoll.remaining }}s
-        </div>
-        <div class="poll-option">
-          <div class="poll-fill" :style="{ width: pollPercentA + '%' }"></div>
-          <span class="poll-text">A: {{ activePoll.optionA }}</span>
-          <span class="poll-count">{{ activePoll.votesA }}</span>
-        </div>
-        <div class="poll-option option-b">
-          <div class="poll-fill fill-b" :style="{ width: pollPercentB + '%' }"></div>
-          <span class="poll-text">B: {{ activePoll.optionB }}</span>
-          <span class="poll-count">{{ activePoll.votesB }}</span>
-        </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Status Toast -->
-    <Transition name="fade">
-      <div v-if="statusMessage" class="stream-toast" :class="statusType">
-        <span class="material-symbols-outlined" style="font-size: 16px">
-          {{ statusType === 'success' ? 'check_circle' : statusType === 'error' ? 'error' : 'info' }}
-        </span>
-        {{ statusMessage }}
-      </div>
-    </Transition>
+    <!-- Settings -->
+    <div v-if="activeTab === 'settings'" id="stream-panel-settings" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-settings">
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.contentTypes') }}</h3>
+        <div class="stream-choices" role="group" :aria-label="$t('liveStream.contentTypes')">
+          <template v-for="ct in contentTypes" :key="ct.id">
+            <input :id="`stream_type_${ct.id}`" type="checkbox" :checked="enabledTypes.includes(ct.id)" @change="toggleContentType(ct.id)" />
+            <label :for="`stream_type_${ct.id}`">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ enabledTypes.includes(ct.id) ? 'check' : ct.icon }}</span>
+              <span>{{ typeLabel(ct.id) }}</span>
+            </label>
+          </template>
+        </div>
+        <div class="stream-field">
+          <label for="stream_max_queue">{{ $t('liveStream.maxQueue') }}</label>
+          <span class="stream-number"><input id="stream_max_queue" v-model.number="maxQueueSize" type="number" class="stream-input" min="1" max="100" /><span>{{ $t('liveStream.requests') }}</span></span>
+        </div>
+        <div class="stream-field">
+          <label for="stream_poll">{{ $t('liveStream.pollDuration') }}</label>
+          <span class="stream-number"><input id="stream_poll" v-model.number="pollDuration" type="number" class="stream-input" min="10" max="300" /><span>{{ $t('liveStream.seconds') }}</span></span>
+        </div>
+      </section>
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.payments') }}</h3>
+        <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.payments')">
+          <input id="stream_payments_free" type="radio" name="stream_payments" :checked="!monetizationEnabled" @change="monetizationEnabled = false" />
+          <label for="stream_payments_free"><span>{{ $t('liveStream.free') }}</span></label>
+          <input id="stream_payments_paid" type="radio" name="stream_payments" :checked="monetizationEnabled" disabled />
+          <label for="stream_payments_paid"><span>{{ $t('liveStream.paid') }}</span><small>{{ $t('liveStream.unavailable') }}</small></label>
+        </div>
+        <p class="stream-help">{{ $t('liveStream.paidHelp') }}</p>
+        <h4>{{ $t('liveStream.companion') }}</h4>
+        <p class="stream-help">{{ $t('liveStream.companionHelp') }}</p>
+      </section>
+    </div>
+
+    <!-- Activity -->
+    <div v-if="activeTab === 'stats'" id="stream-panel-stats" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-stats">
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.activity') }}</h3>
+        <p v-if="!activityLog.length" class="stream-help">{{ $t('liveStream.activityNone') }}</p>
+        <ol v-else class="stream-list stream-list--log">
+          <li v-for="entry in activityLog.slice(-20).reverse()" :key="entry.id" class="stream-line stream-line--log">
+            <time>{{ formatTime(entry.timestamp) }}</time>
+            <span class="stream-line__who"><strong>{{ entry.user === 'system' ? $t('liveStream.logSystem') : entry.user }}</strong><small>{{ platformName(entry.platform) }}</small></span>
+            <span class="stream-line__text">{{ logText(entry) }}</span>
+          </li>
+        </ol>
+      </section>
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.breakdown') }}</h3>
+        <ul class="stream-list">
+          <li v-for="ct in contentTypes" :key="ct.id" class="stream-line stream-line--count">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ ct.icon }}</span>
+            <span>{{ typeLabel(ct.id) }}</span>
+            <b class="bz-metric">{{ stats.byType[ct.id] || 0 }}</b>
+          </li>
+        </ul>
+      </section>
+    </div>
   </div>
 </template>
 
 <script>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
-import BzCloseButton from '../BzCloseButton.vue';
+import { i18n } from '../../i18n/index.js';
+import { vTip } from '../../services/company/guide/tooltip.js';
 
 const API_BASE = window.electronAPI?.env?.API_BASE || `http://127.0.0.1:${window.BONZAI_SERVER_PORT || 65000}`;
+const TYPE_KEYS = { image: 'liveStream.typeImage', audio: 'liveStream.typeAudio', music: 'liveStream.typeMusic', video: 'liveStream.typeVideo' };
 
 export default {
   name: 'LiveStreamerSkill',
-  components: { BzCloseButton },
+  directives: { tip: vTip },
   props: {
     skill: { type: Object, default: null },
     modelAvailable: { type: [Function, Boolean], default: true },
@@ -554,13 +327,22 @@ export default {
   setup(props, { emit }) {
     // ═══ TABS ═══
     const tabs = [
-      { id: 'setup', label: 'Setup', icon: 'settings' },
-      { id: 'queue', label: 'Queue', icon: 'queue' },
-      { id: 'moderation', label: 'Moderation', icon: 'shield' },
-      { id: 'settings', label: 'Settings', icon: 'tune' },
-      { id: 'stats', label: 'Stats', icon: 'bar_chart' },
+      { id: 'setup', labelKey: 'liveStream.tabSetup' },
+      { id: 'queue', labelKey: 'liveStream.tabQueue' },
+      { id: 'moderation', labelKey: 'liveStream.tabModeration' },
+      { id: 'settings', labelKey: 'liveStream.tabSettings' },
+      { id: 'stats', labelKey: 'liveStream.tabStats' },
     ];
     const activeTab = ref('setup');
+    // A tab list is one stop for the Tab key; the arrows move inside it.
+    function onTabKey(event) {
+      const index = tabs.findIndex(tab => tab.id === activeTab.value);
+      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+      if (next == null) return;
+      event.preventDefault();
+      activeTab.value = tabs[(next + tabs.length) % tabs.length].id;
+      requestAnimationFrame(() => document.getElementById(`stream-tab-${activeTab.value}`)?.focus());
+    }
 
     // ═══ CONNECTION STATE ═══
     const chatPlatform = ref('twitch');
@@ -581,19 +363,43 @@ export default {
 
     const platforms = [
       { id: 'twitch', label: 'Twitch', icon: 'live_tv' },
-      { id: 'youtube', label: 'YouTube · unavailable', icon: 'smart_display', unavailable: true },
+      { id: 'youtube', label: 'YouTube', icon: 'smart_display', unavailable: true },
       { id: 'tiktok', label: 'TikTok', icon: 'music_video' },
-      { id: 'kick', label: 'Kick · unavailable', icon: 'sports_esports', unavailable: true },
-      { id: 'discord', label: 'Discord · unavailable', icon: 'forum', unavailable: true },
+      { id: 'kick', label: 'Kick', icon: 'sports_esports', unavailable: true },
+      { id: 'discord', label: 'Discord', icon: 'forum', unavailable: true },
     ];
     const tiktokUsername = ref('');
+    // What each platform asks for, as rows of one form.
+    const fieldModels = { twitchChannel, twitchToken, youtubeStreamId, discordToken, discordChannelId, tiktokUsername, kickChannel };
+    const PLATFORM_FIELDS = {
+      twitch: [
+        { model: 'twitchChannel', labelKey: 'liveStream.channelName', placeholderKey: 'liveStream.channelPlaceholder' },
+        { model: 'twitchToken', labelKey: 'liveStream.oauthToken', placeholder: 'oauth:…', secret: true },
+      ],
+      youtube: [{ model: 'youtubeStreamId', labelKey: 'liveStream.streamId' }],
+      discord: [
+        { model: 'discordToken', labelKey: 'liveStream.botToken', secret: true },
+        { model: 'discordChannelId', labelKey: 'liveStream.channelId' },
+      ],
+      tiktok: [{ model: 'tiktokUsername', labelKey: 'liveStream.tiktokUsername', placeholderKey: 'liveStream.usernamePlaceholder', helpKey: 'liveStream.tiktokHelp' }],
+      kick: [{ model: 'kickChannel', labelKey: 'liveStream.channelSlug', placeholderKey: 'liveStream.channelPlaceholder' }],
+    };
+    const platformFields = computed(() => PLATFORM_FIELDS[chatPlatform.value] || []);
+    // The sentence around the link, in the order its language puts it.
+    const tokenHelp = computed(() => i18n.t('liveStream.tokenHelp').split('{link}'));
+    function platformName(id) {
+      if (id === 'obs') return i18n.t('liveStream.linkObs');
+      if (id === 'system') return i18n.t('liveStream.logSystem');
+      return platforms.find(platform => platform.id === id)?.label || id;
+    }
+    function typeLabel(type) { return TYPE_KEYS[type] ? i18n.t(TYPE_KEYS[type]) : type; }
 
     // ═══ OBS SOURCE MAPPING ═══
     const sourceMappings = reactive([
-      { type: 'image', label: 'Image', icon: 'image', sourceName: '' },
-      { type: 'audio', label: 'Speech', icon: 'record_voice_over', sourceName: '' },
-      { type: 'music', label: 'Music', icon: 'music_note', sourceName: '' },
-      { type: 'video', label: 'Video', icon: 'movie', sourceName: '' },
+      { type: 'image', icon: 'image', sourceName: '' },
+      { type: 'audio', icon: 'record_voice_over', sourceName: '' },
+      { type: 'music', icon: 'music_note', sourceName: '' },
+      { type: 'video', icon: 'movie', sourceName: '' },
     ]);
 
     // ═══ QUEUE ═══
@@ -601,6 +407,7 @@ export default {
     const currentGeneration = ref(null);
     const lastOutput = ref(null);
     const isPaused = ref(false);
+    const commandExamples = { draw: '!bonzai draw …', say: '!bonzai say …', song: '!bonzai song …', clip: '!bonzai clip …' };
 
     // ═══ POLL ═══
     const activePoll = ref(null);
@@ -611,6 +418,11 @@ export default {
       return total === 0 ? 50 : Math.round((activePoll.value.votesA / total) * 100);
     });
     const pollPercentB = computed(() => activePoll.value ? 100 - pollPercentA.value : 0);
+    const pollTitle = computed(() => activePoll.value ? i18n.t('liveStream.pollLeft', { seconds: activePoll.value.remaining }) : '');
+    const pollOptions = computed(() => activePoll.value ? [
+      { letter: 'A', text: activePoll.value.optionA, votes: activePoll.value.votesA, percent: pollPercentA.value },
+      { letter: 'B', text: activePoll.value.optionB, votes: activePoll.value.votesB, percent: pollPercentB.value },
+    ] : []);
 
     // ═══ MODERATION ═══
     const cooldownSeconds = ref(30);
@@ -687,8 +499,8 @@ export default {
     // Never charge two transfers or silently process paid requests for free.
     async function chargeFan(user, platform) {
       if (!monetizationEnabled.value) return true;
-      logActivity(user, platform, 'Paid requests are unavailable. Switch to free mode to continue.');
-      showStatus('Paid requests are unavailable. Switch to free mode to continue.', 'error');
+      logActivity(user, platform, 'liveStream.noticePaid');
+      showStatus(i18n.t('liveStream.noticePaid'), 'error');
       return false;
     }
 
@@ -696,10 +508,10 @@ export default {
     const companionEnabled = computed(() => !!selectedCompanionId.value);
     const maxQueueSize = ref(20);
     const contentTypes = [
-      { id: 'image', label: 'Image', icon: 'image' },
-      { id: 'audio', label: 'Speech', icon: 'record_voice_over' },
-      { id: 'music', label: 'Music', icon: 'music_note' },
-      { id: 'video', label: 'Video', icon: 'movie' },
+      { id: 'image', icon: 'image' },
+      { id: 'audio', icon: 'record_voice_over' },
+      { id: 'music', icon: 'music_note' },
+      { id: 'video', icon: 'movie' },
     ];
     const enabledTypes = ref(['image', 'audio', 'music', 'video']);
     watch(enabledTypes, types => emit('model-requirements-change', {
@@ -715,20 +527,26 @@ export default {
     // ═══ STATS ═══
     const stats = reactive({ totalGenerations: 0, uniqueViewers: 0, mints: 0, revenue: '0', byType: {} });
     const activityLog = ref([]);
-    const statCards = computed(() => [
-      { label: 'Generations', value: stats.totalGenerations, color: 'has-text-white' },
-      { label: 'Unique Viewers', value: stats.uniqueViewers, color: 'has-text-info' },
-      { label: 'Pending requests', value: queue.value.length, color: 'has-text-success' },
-      { label: 'Generation revenue', value: stats.revenue + ' USDC', color: 'has-text-warning' },
+    const figures = computed(() => [
+      { key: 'liveStream.figureQueue', value: queue.value.length },
+      { key: 'liveStream.figureGenerations', value: stats.totalGenerations },
+      { key: 'liveStream.figureViewers', value: stats.uniqueViewers },
+      { key: 'liveStream.figureRevenue', value: stats.revenue, unit: 'USDC' },
     ]);
 
     // ═══ DISPLAY ═══
-    const previewBgStyle = computed(() => {
-      if (lastOutput.value?.type === 'image' && lastOutput.value?.data) {
-        return { backgroundImage: `url(${getImageSrc(lastOutput.value.data)})`, backgroundSize: 'cover', backgroundPosition: 'center' };
-      }
-      return {};
+    const streamState = computed(() => !isLive.value ? 'offline' : isPaused.value ? 'paused' : 'live');
+    const stateLabel = computed(() => i18n.t({ offline: 'liveStream.stateOffline', paused: 'liveStream.statePaused', live: 'liveStream.stateLive' }[streamState.value]));
+    const nowText = computed(() => {
+      if (currentGeneration.value) return i18n.t('liveStream.nowGenerating', { type: typeLabel(currentGeneration.value.type), user: currentGeneration.value.user });
+      return i18n.t({ offline: 'liveStream.nowOffline', paused: 'liveStream.nowPaused', live: 'liveStream.nowWaiting' }[streamState.value]);
     });
+    const screenIcon = computed(() => ({ audio: 'headphones', music: 'music_note', video: 'movie', image: 'image' })[lastOutput.value?.type] || 'live_tv');
+    // The small picture is for when the monitor is out of sight; beside it, it would only repeat it.
+    const monitorEl = ref(null);
+    const monitorVisible = ref(true);
+    let monitorObserver = null;
+    const pipShown = computed(() => !monitorVisible.value && (isLive.value || !!lastOutput.value || !!currentGeneration.value));
 
     // ═══ STATUS ═══
     const statusMessage = ref('');
@@ -746,10 +564,11 @@ export default {
 
     async function connectChat() {
       chatConnecting.value = true;
-      emit('status-update', `Connecting to ${chatPlatform.value}...`);
+      const platform = platformName(chatPlatform.value);
+      emit('status-update', i18n.t('liveStream.noticeConnecting', { platform }));
       try {
         if (chatPlatform.value === 'twitch') {
-          if (!twitchChannel.value || !twitchToken.value) { showStatus('Enter channel name and OAuth token', 'error'); return; }
+          if (!twitchChannel.value || !twitchToken.value) { activeTab.value = 'setup'; showStatus(i18n.t('liveStream.noticeTwitchFields'), 'error'); return; }
           const tmi = await import('tmi.js');
           chatClient = new tmi.default.Client({
             channels: [twitchChannel.value],
@@ -763,32 +582,32 @@ export default {
 
         } else if (chatPlatform.value === 'tiktok') {
           const username = tiktokUsername.value.replace('@', '').trim();
-          if (!username) { showStatus('Enter your TikTok username', 'error'); return; }
+          if (!username) { activeTab.value = 'setup'; showStatus(i18n.t('liveStream.noticeTiktokField'), 'error'); return; }
           const { WebcastPushConnection } = await import('tiktok-live-connector');
           chatClient = new WebcastPushConnection(username);
           chatClient.on('chat', (data) => {
             handleChatMessage(data.uniqueId || data.nickname, data.comment, 'tiktok', String(data.uniqueId || '').toLowerCase() === username.toLowerCase());
           });
           chatClient.on('gift', (data) => {
-            logActivity(data.uniqueId || data.nickname, 'tiktok', `sent ${data.giftName} x${data.repeatCount}`);
+            logActivity(data.uniqueId || data.nickname, 'tiktok', 'liveStream.logGift', { gift: data.giftName, count: data.repeatCount });
           });
           chatClient.on('disconnected', () => {
             chatConnected.value = false;
             isLive.value = false;
-            showStatus('TikTok Live disconnected', 'info');
+            showStatus(i18n.t('liveStream.noticeDisconnected', { platform: 'TikTok' }), 'info');
           });
           await chatClient.connect();
 
         } else {
-          showStatus(`${chatPlatform.value} integration coming soon`, 'info');
+          showStatus(i18n.t('liveStream.noticeSoon', { platform }), 'info');
           return;
         }
         chatConnected.value = true;
         isLive.value = true;
         isPaused.value = false;
         processQueue();
-        showStatus(`Connected to ${chatPlatform.value}!`, 'success');
-        logActivity('system', chatPlatform.value, `Connected to ${chatPlatform.value}`);
+        showStatus(i18n.t('liveStream.noticeConnected', { platform }), 'success');
+        logActivity('system', chatPlatform.value, 'liveStream.logConnected', { platform });
         saveConfig();
       } catch (err) {
         showStatus(err.message, 'error');
@@ -808,7 +627,7 @@ export default {
       chatClient = null;
       chatConnected.value = false;
       isLive.value = false;
-      showStatus('Stream ended', 'info');
+      showStatus(i18n.t('liveStream.noticeEnded'), 'info');
     }
 
     // ═══ OBS CONNECTION ═══
@@ -820,11 +639,11 @@ export default {
         obsWs = new OBSWebSocket();
         await obsWs.connect(obsUrl.value, obsPassword.value || undefined);
         obsConnected.value = true;
-        showStatus('Connected to OBS Studio!', 'success');
-        logActivity('system', 'obs', 'Connected to OBS Studio');
+        showStatus(i18n.t('liveStream.noticeConnected', { platform: 'OBS Studio' }), 'success');
+        logActivity('system', 'obs', 'liveStream.logConnected', { platform: 'OBS Studio' });
         saveConfig();
       } catch (err) {
-        showStatus(`OBS: ${err.message}`, 'error');
+        showStatus(i18n.t('liveStream.noticeObsError', { message: err.message }), 'error');
       } finally {
         obsConnecting.value = false;
       }
@@ -850,15 +669,15 @@ export default {
         if (parts.length === 2) startPoll(parts[0].trim(), parts[1].trim(), user, platform);
         return;
       }
-      if (msg === '!level' || msg === '!mint') { logActivity(user, platform, 'This command is not available in live streaming.'); return; }
+      if (msg === '!level' || msg === '!mint') { logActivity(user, platform, 'liveStream.logCommandUnavailable'); return; }
 
       // Balance check — fans manage wallets at bonzai.sh/link
       if (msg === '!balance' || msg === '!link' || msg === '!wallet') {
         const wallet = getFanWallet(user, platform);
         if (wallet?.address) {
-          logActivity(user, platform, `wallet: ${wallet.address.slice(0, 10)}...`);
+          logActivity(user, platform, 'liveStream.logWallet', { address: wallet.address.slice(0, 10) });
         } else {
-          logActivity(user, platform, 'no wallet — visit bonzai.sh/link');
+          logActivity(user, platform, 'liveStream.logNoWallet');
         }
         return;
       }
@@ -889,14 +708,14 @@ export default {
       if (!paid) return;
 
       queue.value.push({ id: Date.now() + Math.random(), user, platform, type, prompt, timestamp: Date.now() });
-      logActivity(user, platform, `queued ${type}: "${prompt.slice(0, 50)}"`);
+      logActivity(user, platform, 'liveStream.logQueued', { type, prompt: prompt.slice(0, 50) });
       if (!viewerSet.has(user.toLowerCase())) { viewerSet.add(user.toLowerCase()); stats.uniqueViewers = viewerSet.size; }
       processQueue();
     }
 
     function handleStreamerCommand(cmd) {
-      if (cmd === 'pause') { isPaused.value = true; showStatus('Paused', 'info'); }
-      else if (cmd === 'resume') { isPaused.value = false; showStatus('Resumed', 'success'); processQueue(); }
+      if (cmd === 'pause') { isPaused.value = true; showStatus(i18n.t('liveStream.noticePaused'), 'info'); }
+      else if (cmd === 'resume') { isPaused.value = false; showStatus(i18n.t('liveStream.noticeResumed'), 'success'); processQueue(); }
       else if (cmd === 'skip') skipCurrent();
       else if (cmd.startsWith('ban ')) bannedUsers.value.push(cmd.slice(4).replace('@', '').toLowerCase());
       else if (cmd.startsWith('cooldown ')) cooldownSeconds.value = parseInt(cmd.slice(9)) || 30;
@@ -910,14 +729,14 @@ export default {
       const item = queue.value.shift();
       currentGeneration.value = item;
       try {
-        emit('status-update', `Generating ${item.type} for ${item.user}...`);
+        emit('status-update', `${i18n.t('liveStream.nowGenerating', { type: typeLabel(item.type), user: item.user })}…`);
         let result = null;
         if (item.type === 'image') result = await generateImage(item.prompt);
         else if (item.type === 'audio') result = await generateAudio(item.prompt);
         else if (item.type === 'music') result = await generateMusic(item.prompt);
         else if (item.type === 'video') result = await generateVideo(item.prompt);
 
-        if (!result) throw new Error('The model returned no media.');
+        if (!result) throw new Error(i18n.t('liveStream.errorNoMedia'));
         if (item.discarded || !isLive.value) return;
         if (result) {
           lastOutput.value = { id: item.id, type: item.type, data: result, user: item.user, platform: item.platform, prompt: item.prompt };
@@ -925,10 +744,10 @@ export default {
           if (obsConnected.value) await pushToOBS(item.type, result);
           stats.totalGenerations++;
           stats.byType[item.type] = (stats.byType[item.type] || 0) + 1;
-          logActivity(item.user, item.platform, `generated ${item.type}`);
+          logActivity(item.user, item.platform, 'liveStream.logGenerated', { type: item.type });
         }
       } catch (err) {
-        logActivity(item.user, item.platform, `failed: ${err.message}`);
+        logActivity(item.user, item.platform, 'liveStream.logFailed', { message: err.message });
       } finally {
         currentGeneration.value = null;
         isProcessing = false;
@@ -941,14 +760,14 @@ export default {
     async function requestMedia(endpoint, body, type) {
       const res = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json();
-      if (res.status === 202) throw new Error('Required models are not ready. Download them before retrying this request.');
+      if (res.status === 202) throw new Error(i18n.t('liveStream.errorModels'));
       if (!res.ok || data.error || data.success === false) throw new Error(data.error || `${type}: ${res.status}`);
       if (data[`${type}_path`]) return data[`${type}_path`];
       if (data[`${type}_base64`]) {
         const mime = { image: 'image/png', audio: 'audio/wav', video: 'video/mp4' }[type];
         return `data:${mime};base64,${data[`${type}_base64`].replace(/^data:[^,]+,/, '')}`;
       }
-      throw new Error(`The ${type} model returned no media.`);
+      throw new Error(i18n.t('liveStream.errorNoMedia'));
     }
     async function generateImage(prompt) {
       return requestMedia('/image/turbo', { prompt, width: 1024, height: 1024 }, 'image');
@@ -976,12 +795,12 @@ export default {
           const mime = data.slice(5, data.indexOf(';'));
           const ext = { 'image/png': 'png', 'audio/wav': 'wav', 'video/mp4': 'mp4' }[mime];
           const saved = ext && await window.electronAPI?.db?.blobs?.write(data.split(',')[1], ext, { source: 'stream', mimeType: mime });
-          if (!saved?.path) throw new Error('The media could not be prepared for OBS.');
+          if (!saved?.path) throw new Error(i18n.t('liveStream.errorObsPrepare'));
           data = saved.path;
         }
         if (type === 'image') await obsWs.call('SetInputSettings', { inputName: mapping.sourceName, inputSettings: { file: data } });
         else if (['audio', 'music', 'video'].includes(type)) await obsWs.call('SetInputSettings', { inputName: mapping.sourceName, inputSettings: { local_file: data, is_local_file: true } });
-      } catch (err) { showStatus(`Media saved, but OBS was not updated: ${err.message}`, 'error'); logActivity('system', 'obs', `Delivery failed: ${err.message}`); }
+      } catch (err) { showStatus(i18n.t('liveStream.noticeObsDelivery', { message: err.message }), 'error'); logActivity('system', 'obs', 'liveStream.logObsFailed', { message: err.message }); }
     }
 
     // ═══ POLL ═══
@@ -989,15 +808,15 @@ export default {
     function startPoll(optionA, optionB, user, platform) {
       if (activePoll.value) return;
       activePoll.value = { optionA, optionB, votesA: 0, votesB: 0, remaining: pollDuration.value, startedBy: user };
-      logActivity(user, platform, `started poll: "${optionA}" vs "${optionB}"`);
+      logActivity(user, platform, 'liveStream.logPollStarted', { a: optionA, b: optionB });
       pollTimer = setInterval(() => {
         if (!activePoll.value) { clearInterval(pollTimer); return; }
         activePoll.value.remaining--;
         if (activePoll.value.remaining <= 0) {
           clearInterval(pollTimer);
           const winner = activePoll.value.votesA >= activePoll.value.votesB ? activePoll.value.optionA : activePoll.value.optionB;
-          logActivity('system', platform, `poll won: "${winner}"`);
-          queue.value.push({ id: Date.now(), user: `Poll (${user})`, platform, type: 'image', prompt: winner, timestamp: Date.now() });
+          logActivity('system', platform, 'liveStream.logPollWon', { option: winner });
+          queue.value.push({ id: Date.now(), user: i18n.t('liveStream.logPoll', { user }), platform, type: 'image', prompt: winner, timestamp: Date.now() });
           activePoll.value = null;
           processQueue();
         }
@@ -1005,14 +824,16 @@ export default {
     }
 
     // ═══ HELPERS ═══
-    function skipCurrent() { if (!currentGeneration.value) return; currentGeneration.value.discarded = true; showStatus('This result will be discarded. The next request starts when generation finishes.', 'info'); }
+    function skipCurrent() { if (!currentGeneration.value) return; currentGeneration.value.discarded = true; showStatus(i18n.t('liveStream.noticeSkip'), 'info'); }
     function togglePause() { isPaused.value = !isPaused.value; if (!isPaused.value) processQueue(); }
-    function clearQueue() { queue.value = []; showStatus('Queue cleared', 'info'); }
+    function clearQueue() { queue.value = []; showStatus(i18n.t('liveStream.noticeCleared'), 'info'); }
     function removeFromQueue(index) { queue.value.splice(index, 1); }
     function toggleContentType(id) { const idx = enabledTypes.value.indexOf(id); if (idx >= 0) enabledTypes.value.splice(idx, 1); else enabledTypes.value.push(id); }
     function banUser() { const u = banInput.value.trim().replace('@', '').toLowerCase(); if (u && !bannedUsers.value.includes(u)) { bannedUsers.value.push(u); banInput.value = ''; } }
-    function logActivity(user, platform, action) { activityLog.value.push({ id: Date.now() + Math.random(), user, platform, action, timestamp: Date.now() }); }
-    function formatTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+    // A line of the log keeps its catalog key, so it reads in the language of the screen, not of the moment it was written.
+    function logActivity(user, platform, key, params = {}) { activityLog.value.push({ id: Date.now() + Math.random(), user, platform, key, params, timestamp: Date.now() }); }
+    function logText(entry) { return i18n.t(entry.key, entry.params?.type ? { ...entry.params, type: typeLabel(entry.params.type) } : entry.params); }
+    function formatTime(ts) { return new Date(ts).toLocaleTimeString(i18n.state.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
 
     // ═══ PERSISTENCE ═══
     async function saveConfig() {
@@ -1034,13 +855,17 @@ export default {
         if (c.pollDuration) pollDuration.value = c.pollDuration;
         if (c.maxQueueSize) maxQueueSize.value = c.maxQueueSize;
         if (Array.isArray(c.enabledTypes)) enabledTypes.value = c.enabledTypes.filter(id => contentTypes.some(type => type.id === id));
-        if (c.monetizationEnabled === true) { monetizationEnabled.value = true; showStatus('Paid requests are unavailable. Switch to free mode to continue.', 'error'); }
+        if (c.monetizationEnabled === true) { monetizationEnabled.value = true; showStatus(i18n.t('liveStream.noticePaid'), 'error'); }
         if (c.generationPrices) Object.assign(generationPrices, c.generationPrices);
         if (c.sourceMappings) for (const s of c.sourceMappings) { const m = sourceMappings.find(x => x.type === s.type); if (m) m.sourceName = s.sourceName; }
       } catch { /* */ }
     }
 
     onMounted(async () => {
+      if (monitorEl.value && typeof IntersectionObserver === 'function') {
+        monitorObserver = new IntersectionObserver(([entry]) => { monitorVisible.value = entry.isIntersecting; }, { threshold: 0.2 });
+        monitorObserver.observe(monitorEl.value);
+      }
       loadCompanions();
       loadConfig();
       loadFanWallets();
@@ -1048,6 +873,7 @@ export default {
       if (savedWallet) streamerWallet.value = savedWallet;
     });
     onUnmounted(() => {
+      monitorObserver?.disconnect();
       isPaused.value = true;
       isLive.value = false;
       if (currentGeneration.value) currentGeneration.value.discarded = true;
@@ -1058,17 +884,19 @@ export default {
     });
 
     return {
-      tabs, activeTab,
+      tabs, activeTab, onTabKey,
       chatPlatform, chatConnected, chatConnecting, obsConnected, obsConnecting, isLive,
-      platforms, twitchChannel, twitchToken, tiktokUsername, youtubeStreamId, discordToken, discordChannelId, kickChannel,
+      platforms, platformFields, fieldModels, tokenHelp, platformName, typeLabel,
+      twitchChannel, twitchToken, tiktokUsername, youtubeStreamId, discordToken, discordChannelId, kickChannel,
       obsUrl, obsPassword, sourceMappings, connectChat, disconnectChat, connectOBS,
-      queue, currentGeneration, lastOutput, isPaused, skipCurrent, togglePause, clearQueue, removeFromQueue,
-      activePoll, pollDuration, pollPercentA, pollPercentB,
+      queue, currentGeneration, lastOutput, isPaused, skipCurrent, togglePause, clearQueue, removeFromQueue, commandExamples,
+      activePoll, pollDuration, pollPercentA, pollPercentB, pollTitle, pollOptions,
       cooldownSeconds, nsfwFilter, blocklist, bannedUsers, banInput, banUser,
       companions, selectedCompanionId, selectedCompanion, companionEnabled, getImageSrc,
       monetizationEnabled, generationPrices, streamerWallet, saveStreamerWallet,
       maxQueueSize, contentTypes, enabledTypes, toggleContentType,
-      stats, statCards, activityLog, formatTime, previewBgStyle,
+      stats, figures, activityLog, logText, formatTime,
+      streamState, stateLabel, nowText, screenIcon, monitorEl, pipShown,
       statusMessage, statusType,
     };
   },
@@ -1076,701 +904,197 @@ export default {
 </script>
 
 <style scoped>
-/* Design-system compatibility layer for migrated skill workflow surfaces. */
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r) !important;
-  color: var(--bz-fg);
-}
-.skill-panel + .skill-panel,
-.analysis-history .skill-panel + .skill-panel {
-  margin-top: var(--bz-space-5);
-}
-.skill-card {
-  padding: var(--bz-space-4);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon,
-.skill-name .material-symbols-outlined {
-  color: var(--bz-purple-300) !important;
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bz-space-1);
-  min-height: 24px;
-  padding: 2px var(--bz-space-2);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-canvas);
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-  line-height: 1.2;
-}
-.skill-chip--brand { background: var(--bz-purple-soft); border-color: var(--bz-border-brand); color: var(--bz-fg); }
-.skill-chip--success { background: var(--bz-emerald-soft); border-color: var(--bz-emerald-500); color: var(--bz-emerald-300); }
-.skill-chip--warning { background: var(--bz-warning-soft); border-color: var(--bz-warning); color: var(--bz-warning); }
-.skill-chip--info { background: var(--bz-info-soft); border-color: var(--bz-info); color: var(--bz-info); }
-.skill-chip--danger { background: var(--bz-danger-soft); border-color: var(--bz-danger); color: var(--bz-danger); }
-.skill-input,
-.config-input {
-  width: 100%;
-  height: 40px;
-  padding: 0 var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-input--sm { height: 32px; }
-.skill-input:focus,
-.config-input:focus {
-  outline: none;
-  border-color: var(--bz-border-brand);
-}
-.skill-textarea {
-  width: 100%;
-  min-height: 120px;
-  padding: var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-unit {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--bz-space-3);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-  color: var(--bz-fg-low);
-  pointer-events: none;
-}
-.skill-fullwidth { width: 100%; }
-.skill-progress {
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-canvas);
-}
-.skill-progress::-webkit-progress-value { background: var(--bz-gradient-brand); }
-.bz-btn--running { opacity: 0.72; }
+/* The playground reads as one page: a head that says where the stream stands, a strip of sections,
+   and rows under hairlines. Sizes, spacing and weights come from the roles in tokens.css. */
+.stream, .stream * { box-sizing: border-box; }
+.stream { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.stream :where(p, h3, h4, dl, dd, ul, ol, figure) { margin: 0; padding: 0; }
+.stream :where(ul, ol) { list-style: none; }
+.stream .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.stream .bz-btn { width: auto; flex: none; }
+.stream :is(.bz-btn, .stream-tool, .stream-switch, a):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-/* ═══ Category Selector (matches Meditation Forge) ═══ */
-.category-selector {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.5em;
-}
+/* Head */
+.stream-head { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.stream-monitor { grid-row: span 2; display: grid; gap: var(--bz-space-2); min-width: 0; }
+.stream-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.stream-screen img { display: block; width: 100%; height: 100%; object-fit: cover; animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; }
+.stream-screen__idle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); color: var(--bz-fg-low); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); text-align: center; }
+.stream-screen__idle .material-symbols-outlined { font-size: var(--bz-type-28); }
+.stream-monitor figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.stream-monitor figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 
-hr {
-  margin: 12px 0;
-  width: 100%;
-  border: none;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--bz-fg),
-    transparent
-  );
-}
+.stream-status { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-5); align-items: flex-start; justify-content: space-between; min-width: 0; }
+.stream-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; flex: 1 1 260px; }
+.stream-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --stream-tone: var(--bz-fg-low); }
+.stream-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); }
+.stream-state.is-live { --stream-tone: var(--bz-danger); }
+.stream-state.is-paused { --stream-tone: var(--bz-warning); }
+.stream-state__dot { position: relative; flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--stream-tone); }
+/* On air: a ring leaves the dot. It says the stream is running, and stops with it. */
+.stream-state.is-live .stream-state__dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--stream-tone); animation: stream-on-air 1.6s var(--bz-ease-out) infinite; }
+.stream-state.is-offline .stream-state__dot { background: none; border: 1px solid var(--stream-tone); }
+.stream-now { display: flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.stream-now .material-symbols-outlined { color: var(--bz-accent); }
+.stream-links { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-5); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.stream-links li { display: inline-flex; gap: var(--bz-space-2); align-items: center; min-width: 0; }
+.stream-links .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+.stream-links strong { font-weight: var(--bz-weight-regular); color: var(--bz-fg-low); }
+.stream-links .is-on strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
+.stream-links .is-on .material-symbols-outlined { color: var(--bz-success); }
+.stream-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
-@media (max-width: 768px) {
-  .category-selector { grid-template-columns: repeat(2, 1fr); }
-}
+/* Figures side by side, no frame around them. */
+.stream-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.stream-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.stream-figure:first-child { padding-left: 0; border-left: 0; }
+.stream-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
+.stream-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.stream-figure dd span { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.stream-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-.category-selector input[type='radio'],
-.category-selector input[type='checkbox'] {
-  display: none;
-}
+/* Poll */
+.stream-poll { grid-column: 1 / -1; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); max-width: 640px; }
+.stream-poll__title { display: flex; gap: var(--bz-space-2); align-items: center; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
+.stream-poll__title .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-accent); }
+.stream-poll__option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-1) var(--bz-space-3); align-items: baseline; }
+.stream-poll__name { display: flex; gap: var(--bz-space-2); min-width: 0; overflow-wrap: anywhere; }
+.stream-poll__name b { color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
+.stream-poll__option > .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); }
+.stream-poll__track { grid-column: 1 / -1; height: var(--bz-space-1); border-radius: var(--bz-r-sm); background: var(--bz-border); overflow: hidden; }
+.stream-poll__track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-base) var(--bz-ease-out); }
 
-.category-selector input[type='radio'] + label.radio.category,
-.category-selector input[type='checkbox'] + label.radio.category {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px;
-  font-family: 'Fira Sans', sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  background: transparent;
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 4px;
-  color: var(--bz-fg-faint);
-  cursor: pointer;
-  transition: all 0.3s ease;
-  white-space: nowrap;
-}
+/* Notice */
+.stream-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--stream-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.stream-notice .material-symbols-outlined { color: var(--stream-tone, var(--bz-info)); }
+.stream-notice.is-success { --stream-tone: var(--bz-success); }
+.stream-notice.is-error { --stream-tone: var(--bz-danger); }
 
-.category-selector input[type='radio'] + label.radio.category:hover,
-.category-selector input[type='checkbox'] + label.radio.category:hover {
-  background: var(--bz-danger-soft);
-  border-color: var(--bz-fg-low);
-  color: var(--bz-fg-mid);
-}
+/* The small picture: stays at the top of the page while the head is out of sight, takes no room. */
+.stream-pip { position: sticky; top: var(--bz-space-4); z-index: var(--bz-z-raised); height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
+.stream-pip__box { pointer-events: auto; width: 240px; height: max-content; display: grid; gap: var(--bz-space-2); padding: var(--bz-space-2); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r); background: var(--bz-card); box-shadow: var(--bz-elev-2); }
+.stream-pip__meta { display: flex; gap: var(--bz-space-2); align-items: baseline; justify-content: space-between; min-width: 0; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.stream-pip__meta .stream-state { align-items: center; }
+.stream-pip__meta .stream-state strong { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.stream-pip__now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-pip__meta .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
 
-.category-selector input[type='radio']:checked + label.radio.category,
-.category-selector input[type='checkbox']:checked + label.radio.category {
-  color: var(--bz-control-selected-fg);
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
+/* Sections as one strip; the count leads to the queue. */
+.stream-rail { display: flex; gap: var(--bz-space-1) var(--bz-space-5); flex-wrap: wrap; border-bottom: 1px solid var(--bz-border); }
+.stream-rail__item { position: relative; display: inline-flex; gap: var(--bz-space-2); align-items: baseline; padding: var(--bz-space-2) 0 var(--bz-space-3); background: none; border: 0; color: var(--bz-fg-mid); font: inherit; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); cursor: pointer; transition: color var(--bz-dur-fast) var(--bz-ease); }
+.stream-rail__item b { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-accent); }
+.stream-rail__item::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bz-accent); transform: scaleX(0); transform-origin: left center; transition: transform var(--bz-dur-base) var(--bz-ease-out); }
+.stream-rail__item:hover, .stream-rail__item.active { color: var(--bz-fg); }
+.stream-rail__item.active { font-weight: var(--bz-weight-strong); }
+.stream-rail__item.active::after { transform: scaleX(1); }
+.stream-rail__item:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
 
-/* ═══ Common Styles (matches Meditation Forge) ═══ */
-.skill-panel {
-  padding: 2em;
-  border: 1px solid var(--bz-border);
-  border-radius: 4px !important;
-}
+/* Panels */
+.stream-panel { display: grid; gap: var(--bz-space-5); min-width: 0; align-content: start; animation: stream-in var(--bz-dur-base) var(--bz-ease-out) both; }
+.stream-panel--split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); }
+.stream-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.stream-section h3 { padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.stream-section h4 { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.stream-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.stream-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 
-.skill-name {
-  font-size: 1.5rem;
-  margin: 0;
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
+/* Fields */
+.stream-field { display: grid; gap: var(--bz-space-1); min-width: 0; max-width: 520px; }
+.stream-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.stream-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.stream-field a { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
+.stream-input { width: 100%; min-width: 0; min-height: 40px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; }
+.stream-input::placeholder { color: var(--bz-fg-low); }
+.stream-input--area { resize: vertical; min-height: 96px; }
+.stream-number { display: flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.stream-number input[type="number"] { width: 104px; flex: none; font-variant-numeric: tabular-nums; }
 
-.skill-description {
-  color: var(--bz-fg-mid);
-  margin-bottom: 0.5em;
-  text-align: left;
-}
+/* A choice among a few: the real radio or checkbox keeps the keyboard, its label is what is seen. */
+.stream-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
+.stream-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.stream-choices label { display: inline-flex; gap: var(--bz-space-2); align-items: center; min-height: 36px; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.stream-choices label .material-symbols-outlined { font-size: var(--bz-type-18); }
+.stream-choices label small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-low); }
+.stream-choices label:hover { color: var(--bz-fg); border-color: var(--bz-fg-low); }
+.stream-choices input:checked + label { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
+.stream-choices input:checked + label small { color: inherit; }
+.stream-choices input:disabled + label { cursor: default; border-style: dashed; color: var(--bz-fg-low); }
+.stream-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-low); border-color: var(--bz-border-strong); }
+.stream-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-/* ═══ Sticky PiP (bottom-right) ═══ */
-.pip-container {
-  position: fixed;
-  bottom: 80px;
-  right: 20px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  opacity: 0.4;
-  transition: opacity 0.3s ease;
-}
+/* Switch */
+.stream-switch { display: inline-flex; gap: var(--bz-space-3); align-items: center; justify-self: start; padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; border-radius: var(--bz-r-sm); }
+.stream-switch__track { flex: none; width: 36px; height: 20px; padding: 2px; border-radius: var(--bz-r-pill); background: var(--bz-border-strong); transition: background var(--bz-dur-fast) var(--bz-ease); }
+.stream-switch__track span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bz-fg); transition: transform var(--bz-dur-fast) var(--bz-ease-out); }
+.stream-switch[aria-checked="true"] .stream-switch__track { background: var(--bz-accent); }
+.stream-switch[aria-checked="true"] .stream-switch__track span { transform: translateX(16px); background: var(--bz-on-accent); }
 
-.pip-container:hover,
-.pip-container.is-active {
-  opacity: 1;
-}
+/* Rows under hairlines */
+.stream-list { display: grid; }
+/* Rows start right under the hairline of their section, or of the strip of sections. */
+.stream-section .stream-list { margin-top: calc(-1 * var(--bz-space-4)); }
+.stream-panel > :is(.stream-list, .stream-empty):first-child { margin-top: calc(-1 * var(--bz-space-5)); }
+.stream-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); }
+.stream-line--request { grid-template-columns: var(--bz-space-6) minmax(120px, 200px) minmax(0, 1fr) auto; }
+.stream-line--request > .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg-low); }
+.stream-line--request.is-current > .material-symbols-outlined { color: var(--bz-accent); }
+.stream-line--log { grid-template-columns: auto minmax(100px, 160px) minmax(0, 1fr); align-items: baseline; }
+.stream-line--log time { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-low); font-variant-numeric: tabular-nums; }
+.stream-line--count { grid-template-columns: auto minmax(0, 1fr) auto; }
+.stream-line--count .material-symbols-outlined { color: var(--bz-fg-low); }
+.stream-line--count .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); }
+.stream-line--field { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); border-bottom: 0; padding: 0; }
+.stream-line--field label { display: inline-flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.stream-line--field label .material-symbols-outlined { font-size: var(--bz-type-18); }
+.stream-line__who { display: grid; min-width: 0; }
+.stream-line__who strong { font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.stream-line__who small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.stream-line__text { min-width: 0; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.stream-tool { display: inline-grid; place-items: center; width: 36px; height: 36px; background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.stream-tool:hover { background: var(--bz-panel); color: var(--bz-fg); }
 
-.pip-display {
-  position: relative;
-  width: 240px;
-  height: 160px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: linear-gradient(135deg, #1a0a1e 0%, #1e1030 50%, #0f1a3a 100%);
-  border: 1px solid var(--bz-border-strong);
-  box-shadow: 0 8px 32px var(--bz-scrim-deep);
-}
+/* Banned viewers */
+.stream-chips { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
+.stream-chips li { display: inline-flex; align-items: center; gap: var(--bz-space-1); padding-left: var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.stream-chips button { display: inline-grid; place-items: center; width: 32px; height: 32px; background: none; border: 0; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); cursor: pointer; }
+.stream-chips button:hover { color: var(--bz-fg); background: var(--bz-panel); }
+.stream-chips button:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: -2px; }
+.stream-chips .material-symbols-outlined { font-size: var(--bz-type-16); }
 
-.pip-bg {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  transition: background-image 0.5s ease;
-}
+/* Nothing to show yet: what is missing, and how it arrives. */
+.stream-empty { display: grid; gap: var(--bz-space-2); justify-items: start; padding: var(--bz-space-5) 0; border-bottom: 1px solid var(--bz-border); }
+.stream-empty .material-symbols-outlined { font-size: var(--bz-type-24); color: var(--bz-fg-low); }
+.stream-empty strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
+.stream-empty p { max-width: 72ch; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-.pip-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.5) 100%);
-}
+.stream-spin { animation: stream-turn 1s linear infinite; }
+.stream-fade-enter-active, .stream-fade-leave-active { transition: opacity var(--bz-dur-base) var(--bz-ease); }
+.stream-fade-enter-from, .stream-fade-leave-to { opacity: 0; }
+@keyframes stream-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes stream-turn { to { transform: rotate(360deg); } }
+@keyframes stream-on-air { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
 
-.pip-content {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+@container (max-width: 900px) {
+  .stream-panel--split { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5); }
+  .stream-head { grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: var(--bz-space-4) var(--bz-space-5); }
+  .stream-monitor { grid-row: auto; }
+  .stream-figures { grid-column: 1 / -1; }
+}
+@container (max-width: 620px) {
+  .stream-head { grid-template-columns: minmax(0, 1fr); }
+  .stream-monitor { max-width: 360px; }
+  .stream-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stream-figure { padding: 0 var(--bz-space-3); }
+  .stream-figure:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .stream-actions .bz-btn { flex: 1 1 auto; }
+  .stream-line--request { grid-template-columns: var(--bz-space-6) minmax(0, 1fr) auto; }
+  .stream-line--request .stream-line__text { grid-column: 2 / -1; grid-row: 2; }
+  .stream-line--log { grid-template-columns: auto minmax(0, 1fr); }
+  .stream-line--log .stream-line__text { grid-column: 1 / -1; }
+  .stream-line--field { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream-panel, .stream-figure, .stream-screen img, .stream-spin, .stream-state.is-live .stream-state__dot::after { animation: none; }
+  .stream-rail__item::after, .stream-poll__track span, .stream-switch__track span, .stream-fade-enter-active, .stream-fade-leave-active { transition: none; }
 }
-
-.pip-idle {
-  text-align: center;
-}
-
-.pip-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.pip-text {
-  padding: 12px;
-  font-size: 10px;
-  color: var(--bz-fg-mid);
-  line-height: 1.5;
-  overflow: hidden;
-}
-
-.pip-live-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(241, 70, 104, 0.9);
-  font-size: 10px;
-  font-weight: 800;
-  color: var(--bz-fg);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.pip-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: white;
-  animation: pip-blink 1.2s ease-in-out infinite;
-}
-
-@keyframes pip-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
-
-.pip-attribution {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: rgba(0,0,0,0.6);
-}
-
-/* PiP Poll */
-.pip-poll {
-  width: 240px;
-  background: rgba(0,0,0,0.8);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-
-/* ═══ Platform Badges ═══ */
-.platform-badge {
-  display: inline-block;
-  font-size: 10px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  text-transform: uppercase;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
-.platform-badge.twitch { background: rgba(145, 70, 255, 0.25); color: #bf94ff; }
-.platform-badge.youtube { background: rgba(255, 0, 0, 0.2); color: var(--bz-danger); }
-.platform-badge.tiktok { background: rgba(255, 0, 80, 0.2); color: #ff4081; }
-.platform-badge.kick { background: rgba(83, 252, 24, 0.2); color: #53fc18; }
-.platform-badge.discord { background: rgba(88, 101, 242, 0.25); color: #7289da; }
-.platform-badge.obs { background: rgba(255,255,255,0.1); color: var(--bz-fg-low); }
-.platform-badge.system { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.35); }
-
-/* ═══ Companion Selector ═══ */
-.companion-selector input[type='radio'] + label.radio.category {
-  justify-content: flex-start;
-  text-align: left;
-}
-
-/* ═══ Companion Avatars ═══ */
-.companion-avatar-mini {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  object-fit: cover;
-  margin-right: 4px;
-}
-
-.companion-avatar-preview {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid var(--bz-border-strong);
-  flex-shrink: 0;
-}
-
-/* ═══ Poll ═══ */
-.poll-header {
-  font-size: 12px;
-  color: var(--bz-warning);
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-}
-
-.poll-option {
-  position: relative;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(255,255,255,0.05);
-  margin-bottom: 4px;
-  display: flex;
-  justify-content: space-between;
-  overflow: hidden;
-}
-
-.poll-fill {
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  background: rgba(72, 199, 142, 0.2);
-  border-radius: 6px;
-  transition: width 0.3s;
-}
-
-.poll-fill.fill-b { background: rgba(62, 142, 208, 0.2); }
-
-.poll-text, .poll-count {
-  position: relative;
-  z-index: 1;
-  font-size: 12px;
-  color: var(--bz-fg-mid);
-}
-
-.poll-count { color: rgba(255,255,255,0.4); }
-
-/* ═══ Queue Cards ═══ */
-.queue-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 8px;
-  margin-bottom: 6px;
-}
-
-.queue-card-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.queue-pos { font-size: 13px; color: var(--bz-fg-faint); }
-
-.queue-card-prompt {
-  flex: 1;
-  font-size: 13px;
-  color: rgba(255,255,255,0.6);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ═══ Config Cards (transparent glass) ═══ */
-.config-card {
-  background: var(--bz-canvas) !important;
-  border: 1px solid var(--bz-border) !important;
-  color: var(--bz-fg-mid) !important;
-}
-
-.config-card.is-live {
-  border-color: var(--bz-emerald-soft) !important;
-  background: rgba(72, 199, 142, 0.06) !important;
-}
-
-.config-card h4 {
-  color: var(--bz-fg);
-}
-
-.config-card .label {
-  color: var(--bz-fg-mid) !important;
-  font-size: 13px;
-}
-
-.config-card .help {
-  color: var(--bz-fg-faint);
-}
-
-.config-card .help a {
-  color: var(--bz-info);
-}
-
-/* ═══ Config Inputs ═══ */
-.config-input {
-  background: var(--bz-card) !important;
-  border-color: var(--bz-border-strong) !important;
-  color: var(--bz-fg) !important;
-}
-
-.config-input:focus {
-  border-color: var(--bz-control-selected-border) !important;
-  box-shadow: 0 0 0 2px var(--bz-purple-soft) !important;
-}
-
-/* ═══ Activity Log ═══ */
-.activity-log {
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.activity-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-  border-bottom: 1px solid rgba(255,255,255,0.03);
-}
-
-.activity-log::-webkit-scrollbar { width: 4px; }
-.activity-log::-webkit-scrollbar-track { background: transparent; }
-.activity-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
-
-/* ═══ Toast ═══ */
-.stream-toast {
-  position: fixed;
-  bottom: 80px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 20px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  z-index: 9999;
-}
-
-.stream-toast.success { background: var(--bz-emerald-soft); border: 1px solid var(--bz-emerald-soft); color: var(--bz-emerald-500); }
-.stream-toast.error { background: var(--bz-danger-soft); border: 1px solid var(--bz-danger-soft); color: var(--bz-danger); }
-.stream-toast.info { background: rgba(62, 142, 208, 0.15); border: 1px solid rgba(62, 142, 208, 0.3); color: var(--bz-info); }
-
-/* ═══ Animations ═══ */
-.rotating { animation: bz-spin 1s linear infinite; }
-@keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-.fade-enter-active, .fade-leave-active { transition: opacity 0.25s ease; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-
-/* Agentic redesign: Broadcast Console */
-.broadcast-command-deck {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: grid;
-  gap: var(--bz-space-4);
-  padding: var(--bz-space-4);
-  background: color-mix(in srgb, var(--bz-panel) 86%, transparent);
-  backdrop-filter: blur(18px);
-}
-.broadcast-command-deck .columns,
-.broadcast-command-deck .column {
-  margin: 0;
-  padding: 0;
-}
-.broadcast-command-deck .category-selector {
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-}
-.broadcast-command-deck .config-card {
-  margin-top: var(--bz-space-4) !important;
-  border-color: var(--bz-border-strong);
-  background: var(--bz-canvas);
-}
-.broadcast-command-deck .config-card.is-live {
-  border-color: var(--bz-danger);
-  box-shadow: 0 0 0 1px rgba(241, 70, 104, 0.18);
-}
-.broadcast-control-strip {
-  margin-top: var(--bz-space-4) !important;
-  background: var(--bz-panel);
-}
-.broadcast-control-strip .columns,
-.broadcast-control-strip .column,
-.broadcast-control-strip .buttons {
-  margin: 0;
-  padding: 0;
-}
-.broadcast-control-strip .buttons {
-  justify-content: flex-end;
-}
-.broadcast-tab-panel {
-  background: var(--bz-panel);
-}
-.broadcast-setup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
-  gap: var(--bz-space-4);
-}
-.broadcast-setup > h2,
-.broadcast-setup > .category-selector,
-.broadcast-setup > .config-card,
-.broadcast-setup > hr {
-  grid-column: 1;
-}
-.broadcast-setup > h2:nth-of-type(2),
-.broadcast-setup > h2:nth-of-type(2) ~ .config-card {
-  grid-column: 2;
-}
-.broadcast-setup > hr {
-  display: none;
-}
-.broadcast-queue .queue-card,
-.broadcast-stats .activity-row {
-  border: 1px solid var(--bz-border);
-  background: var(--bz-canvas);
-}
-.broadcast-moderation,
-.broadcast-settings {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(260px, 1fr));
-  gap: var(--bz-space-4);
-}
-.broadcast-moderation > h2,
-.broadcast-settings > h2,
-.broadcast-settings > p,
-.broadcast-settings > .category-selector.companion-selector,
-.broadcast-settings > .config-card,
-.broadcast-settings > hr {
-  grid-column: 1 / -1;
-}
-.broadcast-moderation > hr,
-.broadcast-settings > hr {
-  display: none;
-}
-.broadcast-moderation > h3,
-.broadcast-settings > h3 {
-  margin: 0 !important;
-  padding-top: var(--bz-space-3);
-  border-top: 1px solid var(--bz-border);
-}
-.broadcast-stats .columns {
-  margin: 0;
-}
-.broadcast-stats .column {
-  padding: var(--bz-space-2);
-}
-@media (max-width: 1040px) {
-  .broadcast-setup,
-  .broadcast-moderation,
-  .broadcast-settings {
-    grid-template-columns: 1fr;
-  }
-  .broadcast-setup > h2:nth-of-type(2),
-  .broadcast-setup > h2:nth-of-type(2) ~ .config-card {
-    grid-column: 1;
-  }
-}
-
-
-/* Signature upgrade: broadcast wall */
-.broadcast-wall {
-  display: grid;
-  grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.1fr);
-  gap: var(--bz-space-4);
-}
-.broadcast-monitor {
-  position: relative;
-  min-height: clamp(220px, 32vh, 360px);
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-  overflow: hidden;
-  background: #050507;
-}
-.broadcast-monitor-bg,
-.broadcast-monitor-overlay {
-  position: absolute;
-  inset: 0;
-}
-.broadcast-monitor-bg {
-  background-size: cover;
-  background-position: center;
-  opacity: 0.65;
-}
-.broadcast-monitor-overlay {
-  background:
-    linear-gradient(180deg, rgba(0,0,0,0.1), rgba(0,0,0,0.72)),
-    radial-gradient(circle at 20% 20%, rgba(241,70,104,0.2), transparent 36%);
-}
-.broadcast-monitor-body {
-  position: relative;
-  z-index: 2;
-  height: 100%;
-  min-height: inherit;
-  padding: var(--bz-space-5);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  color: var(--bz-fg);
-}
-.broadcast-monitor-body strong { font-size: clamp(32px, 5vw, 64px); line-height: 0.95; }
-.broadcast-monitor-body > span:last-child { color: var(--bz-fg-mid); text-transform: uppercase; letter-spacing: 0.08em; }
-.broadcast-state-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  background: var(--bz-fg-faint);
-  margin-bottom: var(--bz-space-3);
-}
-.broadcast-state-dot.is-live { background: var(--bz-danger); box-shadow: 0 0 0 8px rgba(241,70,104,0.16); }
-.broadcast-wall-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--bz-space-3);
-}
-.broadcast-wall-metrics > div {
-  min-height: 112px;
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.broadcast-wall-metrics span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.broadcast-wall-metrics strong {
-  color: var(--bz-fg);
-  font-size: clamp(22px, 3vw, 36px);
-  line-height: 1;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 980px) {
-  .broadcast-wall { grid-template-columns: 1fr; }
-}
-
 </style>

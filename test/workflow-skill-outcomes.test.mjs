@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse, compileTemplate } from '@vue/compiler-sfc';
 import * as vue from 'vue';
+import { liveStreamMessages } from '../src/i18n/live-stream.js';
+
+// The playground's own catalog, in English: what a notice or a log line says is part of the outcome.
+const catalog = { liveStream: liveStreamMessages.en.liveStream };
+const i18n = { state: { locale: 'en' }, t: (key, params = {}) => String(key.split('.').reduce((value, part) => value?.[part], catalog) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
 
 // Exercise the real setup functions with device and network boundaries stubbed.
 // No inference, model loading, connection, download or wallet call reaches the app.
@@ -21,7 +26,7 @@ function loadSkill(name, { api = {}, fetch = async () => { throw Error('Unexpect
   const bindings = {
     ...vue, onMounted: () => {}, onUnmounted: () => {}, onBeforeUnmount: () => {}, watch: () => {},
     window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [],
-    BonzaiPulse: {}, VueMarkdown: {}, BzCloseButton: {}, MintModal: {}, uuid: () => 'scan-id',
+    BonzaiPulse: {}, VueMarkdown: {}, BzCloseButton: {}, MintModal: {}, uuid: () => 'scan-id', i18n, vTip: {},
     setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     setInterval: fn => { timers.push(fn); return timers.length; }, clearInterval: () => {},
     canStartGeneration: () => true, startGeneration: () => true, stopGeneration: () => {},

@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { liveStreamMessages } from "../src/i18n/live-stream.js";
+import { supportedLocales } from "../src/i18n/messages.js";
+
+const source = readFileSync(new URL("../src/components/skills/LiveStreamerSkill.vue", import.meta.url), "utf8");
+const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
+const style = source.slice(source.indexOf("<style"));
+const used = new Set([...source.matchAll(/['"`]liveStream\.([A-Za-z]+)['"`]/g)].map((m) => m[1]));
+
+test("the live streaming playground reads in the language of the screen, in all seven", () => {
+  // A streamer follows this screen while on air: a label left in English in a French or Japanese screen is a defect.
+  const keys = Object.keys(liveStreamMessages.en.liveStream);
+  for (const key of used) assert.ok(keys.includes(key), `liveStream.${key} is used by the playground and missing from the catalog`);
+  for (const key of keys) assert.ok(used.has(key), `liveStream.${key} is in the catalog and no longer used: remove it`);
+  for (const { code } of supportedLocales) for (const key of keys) assert.ok(String(liveStreamMessages[code]?.liveStream?.[key] || "").trim(), `${code}: liveStream.${key} is empty`);
+  // No sentence is written in the template itself: what is left between the tags is punctuation and one address.
+  const text = template
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<span[^>]*class="material-symbols-outlined[^>]*>[\s\S]*?<\/span>/g, "")
+    .replace(/\{\{[\s\S]*?\}\}/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace("twitchapps.com/tmi", "");
+  assert.equal(text.replace(/[\s–·]/g, ""), "", "text written in the template instead of the catalog");
+  // The phrase bridge of older screens must not translate this screen a second time ("Chat" would become a verb in French).
+  assert.ok(template.includes('<div class="stream" data-i18n-skip>'), "the phrase bridge is not kept out");
+});
+
+test("the playground shows no model name and draws from the design tokens only", () => {
+  // The model is chosen elsewhere; a missing one is listed as a download requirement by the workflow, not named here.
+  assert.equal(/\{\{[^}]*(model|skill)[^}]*\}\}/i.test(template), false, "a model or skill name is printed in the playground");
+  assert.equal(/\sstyle="/.test(template), false, "an inline style escapes the themes");
+  assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|gradient\(/.test(style), false, "a colour or a gradient written by hand");
+  assert.match(style, /prefers-reduced-motion: reduce/);
+});
+
+test("icon-only controls of the playground are named and explained", () => {
+  for (const [, tag] of template.matchAll(/(<button\b[^>]*>)\s*<span[^>]*class="material-symbols-outlined[^>]*>[^<]*<\/span>\s*<\/button>/g)) {
+    assert.match(tag, /aria-label=/, `no accessible name: ${tag}`);
+    assert.match(tag, /v-tip=/, `no tooltip: ${tag}`);
+  }
+});
