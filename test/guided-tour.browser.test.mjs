@@ -1,0 +1,184 @@
+// The tour engine and the tooltip on a fixture page, in a real browser: what a person meets.
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+
+const FILES = {
+  "/tokens.css": ["src/assets/tokens.css", "text/css"], "/themes.css": ["src/assets/themes.css", "text/css"], "/buttons.css": ["src/assets/buttons.css", "text/css"],
+  "/guide.css": ["src/components/company/company-guide.css", "text/css"],
+  "/tour.js": ["src/services/company/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/company/guide/tooltip.js", "text/javascript"],
+  "/memory.js": ["src/services/company/guide/tourMemory.js", "text/javascript"],
+};
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css">
+<style>body{margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg);font:14px sans-serif}nav{display:flex;gap:8px}section{margin-top:24px;padding:16px;border:1px solid var(--bz-border)}#far{margin-top:1600px}</style></head><body>
+<button id="launch">Visite guidée</button>
+<nav><button id="tab-a" data-tour="demo-tab-a">Liste</button><button id="tab-b" data-tour="demo-tab-b">Détail</button><button id="save" data-tour="demo-save">Enregistrer</button></nav>
+<section data-tour="demo-list">La liste des dossiers.</section>
+<section id="detail" data-tour="demo-detail" hidden>Le détail d’un dossier.</section>
+<section id="far" data-tour="demo-far">Tout en bas.</section>
+<script type="module">
+import { startTour, presentSteps } from "/tour.js";
+import { attachTip } from "/tooltip.js";
+import { tourState, setTourState } from "/memory.js";
+window.saved = 0; window.ended = [];
+document.getElementById("save").addEventListener("click", () => { window.saved++; });
+document.getElementById("tab-b").addEventListener("click", () => { document.getElementById("detail").hidden = false; });
+attachTip(document.getElementById("tab-a"), { name: "Liste", text: "Tous les dossiers.", badge: "2 éléments attendent votre validation" });
+const labels = { previous: "Précédent", next: "Suivant", done: "Terminer", close: "Fermer la visite", step: "Étape {n} sur {total}", click: "Cliquez sur l’élément en surbrillance, ou sur Suivant." };
+const tour = { id: "demo", title: "Dossiers", intro: "Les dossiers de l’équipe.", steps: [
+  { target: "demo-list", title: "La liste", text: "Chaque ligne est un dossier." },
+  { target: "demo-absent", title: "Jamais montré", text: "Son élément n’existe pas." },
+  { target: "demo-save", title: "Enregistrer", text: "Ce bouton enregistre." },
+  { target: "demo-tab-b", title: "Le détail", text: "Ouvrez l’onglet Détail.", click: true },
+  { target: "demo-detail", title: "Un dossier", text: "Ce que contient un dossier." },
+  { target: "demo-far", title: "En bas", text: "Le bas de la page." },
+] };
+window.run = (t = tour) => startTour(t, { labels, onEnd: (r) => { window.ended.push(r); setTourState("team", t.id, "seen"); } });
+window.empty = () => window.run({ id: "none", title: "Résultats", intro: "Ce que l’équipe a produit.", steps: [{ target: "nowhere", title: "x", text: "y" }] });
+window.state = (id) => tourState("team", id);
+window.present = () => presentSteps(tour).length;
+document.getElementById("launch").addEventListener("click", () => window.run());
+</script></body></html>`;
+
+async function site() {
+  const server = http.createServer(async (req, res) => {
+    const path = new URL(req.url, "http://x").pathname, file = FILES[path];
+    if (path === "/") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(PAGE); }
+    if (!file) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { "Content-Type": file[1] }); res.end(await readFile(file[0]));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((r) => server.close(r)) };
+}
+const box = (locator) => locator.boundingBox();
+const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+const within = (a, w, h) => a.x >= 0 && a.y >= 0 && a.x + a.width <= w + 0.5 && a.y + a.height <= h + 0.5;
+
+for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640]])
+  test(`a tour shows real elements one by one and never loses the person (${name})`, { timeout: 60000 }, async () => {
+    const web = await site(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+    try {
+      const page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" })).newPage(), errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(web.url);
+      const card = page.getByRole("dialog"), ring = page.locator(".bz-tour__ring");
+      const shows = async (target, title) => {
+        await card.getByRole("heading", { name: title, exact: true }).waitFor();
+        // Wait for the frame's position to settle, then: the card is whole in the window and beside its element.
+        await page.waitForFunction((t) => { const r = document.querySelector(".bz-tour__ring").getBoundingClientRect(), e = document.querySelector(`[data-tour="${t}"]`).getBoundingClientRect(); return Math.abs(r.left - Math.max(0, e.left - 6)) < 2 && Math.abs(r.top - Math.max(0, e.top - 6)) < 2 && e.top >= 0 && e.bottom <= innerHeight; }, target);
+        const c = await box(card), r = await box(ring);
+        assert.ok(within(c, width, height), `${title}: the card is inside the window ${JSON.stringify(c)}`);
+        assert.ok(apart(c, r), `${title}: the card does not cover what it shows ${JSON.stringify([c, r])}`);
+      };
+
+      await page.locator("#launch").click();
+      await shows("demo-list", "La liste");
+      assert.equal(await card.evaluate((el) => el === document.activeElement), true, "focus goes to the card");
+      // Four elements are on the page now (the detail is not yet); the absent one is not counted.
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 1 sur 4");
+      assert.equal(await card.getByRole("button", { name: "Précédent" }).count(), 0);
+
+      // Nothing behind the tour takes a click, not even the element being shown: a tour never writes.
+      await page.mouse.click(5, height - 5);
+      await page.getByRole("button", { name: "Suivant" }).click();
+      await shows("demo-save", "Enregistrer");
+      const save = await box(page.locator("#save"));
+      await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+      assert.equal(await page.evaluate(() => window.saved), 0, "a shown control that writes cannot be pressed from a tour");
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 2 sur 4", "the step whose element is absent was skipped");
+
+      // A step that asks for a click: the highlighted tab itself takes it, and the tour goes on.
+      await page.getByRole("button", { name: "Suivant" }).click();
+      await shows("demo-tab-b", "Le détail");
+      assert.match(await card.locator(".bz-tour__hint").innerText(), /Cliquez/);
+      const tab = await box(page.locator("#tab-b"));
+      await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
+      await shows("demo-detail", "Un dossier");
+      assert.equal(await card.locator(".bz-tour__count").innerText(), "Étape 4 sur 5", "what the click revealed joins the tour");
+
+      // Back, then "Next" passes the click step by itself, with the keyboard alone.
+      await page.getByRole("button", { name: "Précédent" }).click();
+      await shows("demo-tab-b", "Le détail");
+      await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.querySelector(".bz-tour__card").contains(document.activeElement)), true, "focus stays in the card");
+      await page.getByRole("button", { name: "Suivant" }).focus();
+      await page.keyboard.press("Enter");
+      await shows("demo-detail", "Un dossier");
+
+      // An element far down the page is brought into view, and the frame follows a scroll and a resize.
+      await page.getByRole("button", { name: "Suivant" }).click();
+      await shows("demo-far", "En bas");
+      await page.mouse.wheel(0, -120);
+      await shows("demo-far", "En bas");
+      await page.setViewportSize({ width: width - 40, height });
+      await shows("demo-far", "En bas");
+      await page.setViewportSize({ width, height });
+      assert.equal(await card.getByRole("button", { name: "Terminer" }).count(), 1);
+      await card.getByRole("button", { name: "Terminer" }).click();
+      await card.waitFor({ state: "detached" });
+      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: true }]);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "launch", "focus returns to the launcher");
+      // Seen is remembered on this device, per team and tour, and survives a reload.
+      await page.reload();
+      assert.deepEqual(await page.evaluate(() => [window.state("demo"), window.state("other")]), ["seen", ""]);
+
+      // Escape closes at any step.
+      await page.locator("#launch").click();
+      await shows("demo-list", "La liste");
+      await page.keyboard.press("Escape");
+      await card.waitFor({ state: "detached" });
+      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: false }]);
+
+      // No element of the tour on the page: one centred card says what the view is for.
+      await page.evaluate(() => { window.empty(); });
+      await card.getByRole("heading", { name: "Résultats", exact: true }).waitFor();
+      assert.equal(await card.locator(".bz-tour__text").innerText(), "Ce que l’équipe a produit.");
+      assert.equal(await ring.isVisible(), false, "it points at nothing rather than at the wrong thing");
+      const c = await box(card);
+      assert.ok(within(c, width, height) && Math.abs(c.x + c.width / 2 - width / 2) < 2);
+      await card.getByRole("button", { name: "Terminer" }).click();
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); await web.close(); }
+  });
+
+test("a tooltip names a control, says what it is for and what its badge counts", { timeout: 60000 }, async () => {
+  const web = await site(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    for (const scheme of ["dark", "light"]) {
+      const page = await (await browser.newContext({ viewport: { width: 900, height: 600 }, colorScheme: scheme })).newPage();
+      await page.goto(web.url);
+      await page.evaluate((s) => { document.documentElement.dataset.theme = s; document.documentElement.classList.add(s); }, scheme);
+      const tab = page.locator("#tab-a"), tip = page.getByRole("tooltip");
+      // On keyboard focus it is there at once; on hover, after a short delay.
+      await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+      await tip.waitFor({ timeout: 300 });
+      assert.equal(await tip.innerText(), "Liste\nTous les dossiers.\n2 éléments attendent votre validation");
+      assert.equal(await tab.getAttribute("aria-describedby"), "bz-tip");
+      assert.ok(apart(await box(tip), await box(tab)), "it never covers the control it describes");
+      // Readable on its own ground in both themes.
+      const contrast = await tip.evaluate((el) => {
+        const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const a = lum(getComputedStyle(el.querySelector(".bz-tip__text")).color), b = lum(getComputedStyle(el).backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      assert.ok(contrast >= 4.5, `${scheme}: muted tooltip text contrast ${contrast.toFixed(2)}`);
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "hidden" });
+      assert.equal(await tab.getAttribute("aria-describedby"), null);
+      await page.mouse.move(400, 400);
+      await tab.hover();
+      assert.equal(await tip.isVisible(), false, "not before the hover delay");
+      await tip.waitFor();
+      await page.mouse.wheel(0, 50);
+      await tip.waitFor({ state: "hidden" });
+      await tab.hover(); await page.mouse.move(400, 400); await tab.hover();
+      await tip.waitFor();
+      await page.mouse.down(); await page.mouse.up();
+      assert.equal(await tip.isVisible(), false, "a click dismisses it");
+      await page.close();
+    }
+  } finally { await browser.close(); await web.close(); }
+});
