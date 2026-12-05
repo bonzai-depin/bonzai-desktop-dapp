@@ -618,7 +618,7 @@ function requireRunning() {
  *   reasoning on/off without a server restart. Templates without the
  *   variable ignore it.
  */
-async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, toolChoice, seed, enableThinking }) {
+async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, toolChoice, seed, enableThinking, responseFormat }) {
   const port = requireRunning();
   const body = {
     messages,
@@ -629,6 +629,8 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
   if (stop) body.stop = stop;
   if (tools) body.tools = tools;
   if (toolChoice) body.tool_choice = toolChoice;
+  // A caller that parses the answer asks the server to hold it to JSON.
+  if (responseFormat) body.response_format = responseFormat;
   body.seed = freshGenerationSeed();
   Object.assign(body, thinkingRequest(enableThinking));
 

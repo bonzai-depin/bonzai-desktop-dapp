@@ -7046,6 +7046,8 @@ async function chat(_event, input) {
     maxTokens,
     seed,
     enableThinking: typeof input?.enableThinking === 'boolean' ? input.enableThinking : undefined,
+    // The only format a renderer may ask for: an answer that is one JSON object.
+    ...(input?.json === true ? { responseFormat: { type: "json_object" } } : {}),
   });
 
   const assistantMessage = result.choices?.[0]?.message?.content ?? "";

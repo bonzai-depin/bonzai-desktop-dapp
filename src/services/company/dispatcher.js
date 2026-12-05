@@ -1068,6 +1068,7 @@ export async function _completeJSON(prompt, opts = {}) {
     temperature: opts.temperature ?? 0.7,
     maxTokens: opts.maxTokens ?? 2048,
     enableThinking: opts.enableThinking ?? false,
+    ...(opts.json === true ? { json: true } : {}),
   }), timeoutMs, "chat");
   raw = typeof text === "string" ? text : text?.text ?? "";
   try {
