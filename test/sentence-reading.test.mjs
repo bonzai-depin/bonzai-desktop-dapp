@@ -47,6 +47,12 @@ test("a sentence the model misreads becomes a question or nothing, never a wrong
   // The model says refused where the words read an acceptance, and the reverse: the two signals disagree, the owner is asked.
   assert.equal(take("Dupont a signé le devis", R({ customer: "Dupont", decisions: [{ customer: "Dupont", decision: "refused", stated: "made", span: "a signé le devis" }] })).kind, "ask");
   assert.equal(take("Dupont a refusé le devis", accepted("Dupont", "a refusé le devis")).kind, "ask");
+  // Two readings the loaded model gave: the whole clause as its span, where what was accepted is to receive the quote; and a kept order beside the bank's refusal.
+  for (const span of ["a accepté", "a accepté de recevoir notre devis révisé"]) assert.equal(take("Dupont a accepté de recevoir notre devis révisé", accepted("Dupont", span)).kind, "ask", span);
+  assert.equal(take("La banque de Dupont a refusé le financement, Dupont maintient sa commande", accepted("Dupont", "maintient sa commande")).kind, "ask");
+  // Two customers, each with their own decision, are still read one after the other.
+  const two = take("Dupont a signé le devis, Martin a refusé le sien", R({ customer: "Dupont", decisions: [{ customer: "Dupont", decision: "accepted", stated: "made", span: "a signé le devis" }, { customer: "Martin", decision: "refused", stated: "made", span: "a refusé le sien" }] }));
+  assert.notEqual(two.kind, "ask");
 });
 
 test("a span the model invents is dropped, and what it carried is asked", () => {

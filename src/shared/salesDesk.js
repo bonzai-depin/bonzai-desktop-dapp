@@ -281,6 +281,8 @@ function heldBack(t, index, end, refusal = false) {
   if (ASKED.test(t.slice(sentenceStart(t, index), index + t.slice(index).search(/[.!\n]|$/)))) return "asked";
   if (FIRST_PERSON.test(t.slice(start, index)) && !OURS.test(span)) return "other_party";
   if (/^\s*(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(after)) return "other_object";
+  // The model may hand the whole clause as its span: "a accepté de recevoir notre devis" accepts receiving, not the offer.
+  if (!said && /\b(?:accept\p{L}*|agree\p{L}*|consent\p{L}*)\s+(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(span)) return "other_object";
   const other = (span + after).search(OTHER_OBJECT), offer = (span + after).search(THE_OFFER);
   if (other >= 0 && (offer < 0 || other < offer)) return "other_object";
   if (OBJECT.test(after) && !THE_OFFER.test(span + after)) return "other_object";
@@ -420,7 +422,8 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     // A customer the model named in words that are not the sentence's: the reading is not held, whoever the sentence names.
     if (d.stated !== "made" || !at || d.renamed) { ask(name, d, d.stated === "made" ? null : d.stated); continue; }
     const veto = heldBack(t, at.index, at.end, stage === "lost"), { start } = clauseOf(t, at.index), stop = clauseOf(t, Math.max(at.index, at.end - 1)).end;
-    const opposite = decisionsIn(t, stage === "accepted" ? "lost" : "accepted").some((x) => x.index >= start && x.index < stop);
+    // An acceptance is the costly mistake: with one customer in the sentence, a refusal read anywhere in it is a doubt ("the bank refused the financing, Dupont keeps the order").
+    const opposite = decisionsIn(t, stage === "accepted" ? "lost" : "accepted").some((x) => (stage === "accepted" && byCustomer.size === 1) || (x.index >= start && x.index < stop));
     if (veto || opposite) { ask(name, d, veto || "both"); continue; }
     if (!able(stage).some((r) => sameName(r.customer, name))) { out.push({ domain: "sales", kind: "none", reason: "no_case", stage, customer: name }); continue; }
     out.push(proposal(name, stage, field(stage, "sentence", d.span)));
