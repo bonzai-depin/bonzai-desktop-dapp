@@ -44,7 +44,7 @@ test("human evidence and purchasing cannot be silently approved by an agent", ()
   );
   assert.match(summary.fields.find((f) => f.label === "Montant").value, /120/);
   assert.equal(summary.fields.find((f) => f.label === "Bon de réception").value, "BL-42");
-  assert.equal(summary.fields.find((f) => f.label === "Articles").value, "Courroie · 3 demandé(s) · 1 reçu(s)");
+  assert.equal(summary.fields.find((f) => f.label === "Articles").value, "Courroie · 3 demandés · 1 reçu");
 });
 test("client scope and calendar preserve real dossiers at month boundaries", () => {
   const data = {
