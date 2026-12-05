@@ -87,15 +87,16 @@ export function questionChips(ui, u) {
  * How a proposal is laid out for confirmation: one row per value the owner can check, in the order
  * a person would say them. `question` is the one plain question asked when that value is missing.
  */
-export function proposalSchema(ui, proposal) {
+export function proposalSchema(ui, proposal, values = {}) {
   if (proposal?.domain !== "sales") return [];
   if (proposal.kind === "update") {
-    const stage = proposal.fields.stage.value;
+    // The rows follow the state as the owner has it now, so a corrected state asks for what it needs.
+    const stage = "stage" in values ? values.stage : proposal.fields.stage.value;
     return [
       { key: "recordId", label: ui("Dossier client"), type: "select", required: true, options: proposal.cases.map((c) => ({ value: c.id, label: c.label })), question: ui("De quel dossier s’agit-il ?") },
-      { key: "stage", label: ui("Nouvel état"), type: "select", options: ["proposal", "accepted", "lost"].map((value) => ({ value, label: ui(SALES_STAGE_LABELS[value]) })) },
+      { key: "stage", label: ui("Nouvel état"), type: "select", required: true, options: ["proposal", "accepted", "lost"].map((value) => ({ value, label: ui(SALES_STAGE_LABELS[value]) })), question: ui("La phrase dit à la fois un accord et un refus : lequel vaut pour ce dossier ?") },
       ...(stage === "lost" ? [] : [{ key: "amountCents", label: ui("Montant hors taxes"), type: "money", required: true, question: ui("Quel est le montant hors taxes de l’offre envoyée ?") }]),
-      ...(stage === "proposal" ? [] : [{ key: "evidenceReference", label: ui("Preuve de la décision du client"), type: "text", required: true, question: ui("Quelle preuve garde-t-on de la décision du client : bon de commande, e-mail, appel ?") }]),
+      ...(stage === "proposal" || !stage ? [] : [{ key: "evidenceReference", label: ui("Preuve de la décision du client"), type: "text", required: true, question: ui("Quelle preuve garde-t-on de la décision du client : devis signé, bon de commande, message écrit ?"), offer: { label: ui("Je n’ai que sa parole"), value: ui("Dit par le dirigeant, sans écrit du client") } }]),
     ];
   }
   const options = (labels, keys) => keys.map((value) => ({ value, label: ui(labels[value]) }));
@@ -135,4 +136,21 @@ export function outcomeText(ui, o, money) {
     head: ui("{met} objectif(s) atteint(s) en {days} jours, {active} en cours.", { met: o.goals.met, days: o.days, active: o.goals.active }),
     tail: o.goals.late ? ui("{count} en retard sur leur échéance.", { count: o.goals.late }) : "",
   };
+}
+
+/** Why a sentence changed nothing, and who does what it asked for. */
+export function nothingText(ui, heard) {
+  const p = { customer: heard.params?.customer || "" }, lost = heard.params?.stage === "lost";
+  return (
+    {
+      no_decision: { head: ui("Cette phrase ne dit pas que {customer} a accepté ou refusé : rien ne change dans son dossier.", p), next: ui("Quand la décision est prise, dites-la avec sa preuve : « {customer} a accepté le devis, bon de commande du 3 décembre ».", p) },
+      no_case: p.customer
+        ? { head: lost ? ui("L’équipe lit un refus, mais ne suit aucune offre en cours au nom de « {customer} ».", p) : ui("L’équipe lit un accord, mais ne suit aucune offre en cours au nom de « {customer} ».", p), next: ui("Vérifiez le nom, ou ouvrez d’abord le dossier de ce client.") }
+        : { head: lost ? ui("L’équipe lit un refus, mais ne reconnaît aucun client dont une offre est en cours.") : ui("L’équipe lit un accord, mais ne reconnaît aucun client dont une offre est en cours."), next: ui("Nommez le client comme dans son dossier.") },
+      cannot_pay: { head: ui("L’équipe ne paie rien : aucun paiement ne part de l’application."), next: ui("Le paiement est le vôtre, depuis votre banque. L’équipe peut préparer ce qui le justifie si vous lui confiez ce travail.") },
+      cannot_send: { head: ui("L’équipe n’envoie rien hors de l’application."), next: ui("L’envoi est le vôtre, depuis votre messagerie. L’équipe peut préparer le texte si vous lui confiez ce travail.") },
+      cannot_publish: { head: ui("L’équipe ne publie rien."), next: ui("La publication est la vôtre. L’équipe peut préparer le contenu si vous lui confiez ce travail.") },
+      cannot_delete: { head: ui("Rien n’est supprimé depuis une phrase."), next: ui("Ouvrez l’enregistrement concerné : la suppression s’y fait par vous, avec confirmation.") },
+    }[heard.reason] || { head: ui("Cette phrase n’a rien changé."), next: "" }
+  );
 }

@@ -16,7 +16,8 @@ const props = defineProps({
 });
 const emit = defineEmits(["confirm", "cancel"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
-const rows = computed(() => proposalSchema(ui, props.proposal));
+const values = ref({}), editing = ref(""), answering = ref("");
+const rows = computed(() => proposalSchema(ui, props.proposal, values.value));
 const two = (n) => String(n).padStart(2, "0");
 const toInput = (row, value) => {
   if (value == null || value === "") return "";
@@ -30,8 +31,8 @@ const fromInput = (row, text) => {
   if (row.type === "date") return v ? new Date(`${v}T12:00:00`).getTime() : null;
   return v;
 };
-const values = ref({}), editing = ref("");
-watch(() => props.proposal, (p) => { values.value = Object.fromEntries(rows.value.map((row) => [row.key, toInput(row, p.fields[row.key]?.value)])); editing.value = ""; }, { immediate: true });
+const filled = (row) => !!String(values.value[row.key] ?? "").trim();
+watch(() => props.proposal, (p) => { values.value = Object.fromEntries(proposalSchema(ui, p).map((row) => [row.key, toInput(row, p.fields[row.key]?.value)])); editing.value = ""; answering.value = ""; }, { immediate: true });
 const changed = (row) => values.value[row.key] !== toInput(row, props.proposal.fields[row.key]?.value);
 const shown = (row) => {
   const v = values.value[row.key];
@@ -43,8 +44,12 @@ const shown = (row) => {
 };
 // What is truly missing is asked, one question at a time; the rest is confirmed as read.
 const asked = computed(() => rows.value.filter((row) => row.question && props.proposal.questions.some((q) => q.field === row.key)));
-const open = computed(() => asked.value.find((row) => !String(values.value[row.key] ?? "").trim()));
-const incomplete = computed(() => rows.value.some((row) => (row.required || asked.value.includes(row)) && !String(values.value[row.key] ?? "").trim()));
+// What is asked is every required value that is empty, whether the sentence lacked it or a correction now calls for it.
+const missing = computed(() => rows.value.filter((row) => row.question && (row.required || asked.value.includes(row)) && !filled(row)));
+// The question stays on the value being typed until the owner leaves the field; only then does the next one come.
+const open = computed(() => rows.value.find((row) => row.key === answering.value) || missing.value[0]);
+const next = () => { answering.value = ""; };
+const incomplete = computed(() => rows.value.some((row) => (row.required || asked.value.includes(row)) && !filled(row)));
 function confirm() {
   if (incomplete.value || props.busy) return;
   const fields = Object.fromEntries(rows.value.map((row) => [row.key, fromInput(row, values.value[row.key])]));
@@ -59,8 +64,9 @@ function confirm() {
       <p class="brief-sub">{{ ui("Voici ce que l’équipe a compris. Rien n’est enregistré avant votre confirmation.") }}</p>
       <label v-if="open" class="brief-field brief-proposal__question">
         <strong>{{ open.question }}</strong>
-        <select v-if="open.type === 'select'" v-model="values[open.key]"><option value="" disabled>—</option><option v-for="o in open.options" :key="o.value" :value="o.value">{{ o.label }}</option></select>
-        <input v-else v-model="values[open.key]" :type="open.type === 'money' ? 'number' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" />
+        <select v-if="open.type === 'select'" v-model="values[open.key]" @change="next"><option value="" disabled>—</option><option v-for="o in open.options" :key="o.value" :value="o.value">{{ o.label }}</option></select>
+        <input v-else v-model="values[open.key]" :type="open.type === 'money' ? 'number' : 'text'" :min="open.type === 'money' ? 0 : undefined" :step="open.type === 'money' ? '0.01' : undefined" maxlength="200" @focus="answering = open.key" @blur="next" @keydown.enter.prevent="next" />
+        <button v-if="open.offer && !filled(open)" type="button" class="brief-link" @click="values[open.key] = open.offer.value; next()">{{ open.offer.label }}</button>
       </label>
       <dl class="brief-proposal__rows">
         <div v-for="row in rows" :key="row.key" class="brief-proposal__row" :class="{ 'is-missing': !shown(row) }">

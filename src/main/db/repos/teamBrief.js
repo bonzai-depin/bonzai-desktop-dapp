@@ -3,6 +3,7 @@ import * as intake from "./companyIntake.js";
 import * as standing from "./teamStanding.js";
 import { TEAM_ACTIONS } from "../../../shared/teamRules.js";
 import { parseRule, looksStanding } from "../../../shared/teamRules.js";
+import { readOrder } from "../../../shared/teamOrders.js";
 import { looksLikeQuestion, readQuestion, answerQuestion } from "../../../shared/teamQuestions.js";
 
 const DAY = 86400000;
@@ -116,6 +117,9 @@ export function understand(companyId, { text, as = null, now = Date.now() } = {}
   const words = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
   if (!words) throw new Error("Write a question, an instruction or what happened.");
   const domains = standing.domains(companyId), trade = domains.find((d) => standing.handlers[d]);
+  // An order to pay, send, publish or delete is refused here, before any reading could file it or hand it to an agent.
+  const order = as ? null : readOrder(words);
+  if (order) return { kind: "nothing", text: words, reason: `cannot_${order.order}`, params: { quote: order.quote } };
   const rule = parseRule(words, domains);
   if ((!as && rule && (looksStanding(words) || !looksLikeQuestion(words))) || (as === "rule" && rule)) return { kind: "rule", text: words, rule };
   const data = () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) });
@@ -124,7 +128,8 @@ export function understand(companyId, { text, as = null, now = Date.now() } = {}
     return q ? { kind: "answer", text: words, ...answerQuestion(q, d) } : { kind: "answer", text: words, understood: null };
   }
   if (trade && (as === "record" || (!as && standing.handlers[trade].reads(companyId, words, standing.corrections(companyId, trade))))) {
-    const proposal = standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now);
+    const proposal = standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now, { fresh: as === "record" });
+    if (proposal.kind === "none") return { kind: "nothing", text: words, reason: proposal.reason, params: { customer: proposal.customer || "", stage: proposal.stage || "" } };
     return { kind: "proposal", text: words, proposal };
   }
   return { kind: "task", text: words };

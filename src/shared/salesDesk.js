@@ -136,48 +136,144 @@ export function readCase(text, { clients = [], customers = [], corrections = [],
   return { domain: "sales", kind: "case", text: words, fields, questions };
 }
 // ── A sentence about a case the team already follows ─────────────────────────
-const UPDATE_CUES = [
-  ["accepted", /(a accepte|ont accepte|accepte (le|la|notre|l.)|a signe|ont signe|signe (le|la|notre)|bon de commande|commande confirmee|a valide|donne son accord|accepted|has signed|signed (the|our)|purchase order|goes ahead|approved (the|our))/],
-  ["lost", /(a refuse|ont refuse|refuse (le|la|notre|l.)|decline|ne donne pas suite|a choisi un autre|est perdu|abandonne|declined|rejected|turned down|went with|is lost)/],
-  ["proposal", /(devis|offre|proposition|quote|proposal|offer)\s+(deja\s+)?(envoye|transmis|remis|sent|submitted)e?s?/],
+/** The sentence folded for matching, keeping where each folded character stands in the owner's own words. */
+function folded(text) {
+  const src = String(text ?? ""), at = [];
+  let t = "";
+  for (let i = 0; i < src.length; ) {
+    const ch = String.fromCodePoint(src.codePointAt(i));
+    const f = ch.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
+    for (let k = 0; k < f.length; k++) { t += f[k]; at.push(i); }
+    i += ch.length;
+  }
+  at.push(src.length);
+  return { t, span: (start, end) => src.slice(at[start], at[end]).trim() };
+}
+/** The stretch of the sentence a word belongs to: between two marks of punctuation or a "but". */
+function clauseAt(t, index) {
+  const cut = /[,;:.!?()\n]|\s(?:mais|but|however|pourtant|cependant|puis|then)\s/g;
+  let start = 0, end = t.length, m;
+  while ((m = cut.exec(t))) { if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
+  return { start, end };
+}
+const sentenceStart = (t, index) => Math.max(t.lastIndexOf(".", index - 1), t.lastIndexOf("!", index - 1), t.lastIndexOf("?", index - 1), t.lastIndexOf("\n", index - 1)) + 1;
+const NEGATED = /(?:\b(?:ne|not|never|no|sans|without|pas|jamais|aucune?|ni|neither|nor|non|cannot)\b|\bn'|n't\b)/;
+const UNSURE = /\b(?:peut-etre|maybe|perhaps|probablement|probably|devrai(?:t|ent)|pourrai(?:t|ent)|should|might|may|would|could|va|vont|will|doit|doivent|must|espere|esperons|hopes?|hoping|attend|attends|attendons|attendre|waiting|awaiting|en attente|veut|veulent|souhaite|souhaitent|compte|comptent|pense|pensent|wants|plans|intends|going to|about to|sur le point|pret a|prete a|ready to|faut|faudrait|pour que|afin que|avant que|before|until|jusqu'a|quand|lorsque|when|des que|once)\b/;
+const SUPPOSED = /(?:\b(?:si|if|whether|unless|sauf si|a condition|au cas ou|in case)\b|\bs'ils?\b|\bs'elles?\b)/;
+const AUX = "(?:\\b(?:a|ont|as|has|have|had|est|sont|is|was)\\s+(?:(?:bien|enfin|finalement|deja|donc|just|now|finally|already)\\s+)?)?";
+const DECIDED = {
+  accepted: new RegExp(`${AUX}\\b(?:accept(?:e|ee|es|ees|ent|ed|s)|sign(?:e|ee|es|ees|ent|ed|s)|valid(?:e|ee|es|ees|ent)|approved?s?|donne(?:nt)? (?:son|leur) accord|(?:goes|went|going) ahead|commande (?:confirmee|ferme|passee|recue|signee)|order (?:confirmed|placed|received)|(?:bon de commande|purchase order) (?:recu|signe|received|signed)|(?:recu|received|got) (?:(?:le|un|the|a|their|son|leur) )?(?:bon de commande|purchase order))\\b`, "g"),
+  lost: new RegExp(`${AUX}\\b(?:refus(?:e|ee|es|ees|ent|ed|es)|declin(?:e|ee|es|ees|ent|ed|es)|rejet(?:e|ee|es|ees|ent)|rejected|rejects|turn(?:ed|s) (?:it |us |the \\w+ |our \\w+ )?down|abandonn(?:e|ee|es|ent)|perdue?s?|lost|(?:went|goes|going) with (?:another|a competitor|someone else)|(?:a |ont )?choisi (?:un autre|une autre|la concurrence|un concurrent|quelqu'un d'autre)|chose (?:another|a competitor|someone else)|annul(?:e|ee|ent) (?:le|la|sa|son|leur) (?:commande|projet|demande)|cancell?ed (?:the|their|his|her) (?:order|project|request))\\b`, "g"),
+};
+// Refusals French and English say with a negation: read before the negation guard, which would discard them.
+const DECLINED = /\b(?:ne donne(?:nt)? pas suite|n'(?:a|ont) pas donne suite|ne (?:souhaite|veut|veulent|souhaitent) (?:pas|plus) (?:donner suite|poursuivre|continuer)|n'(?:est|sont) (?:pas|plus) interessee?s?|(?:not|no longer) interested|(?:not|isn't|aren't|won't be) going ahead|won't go ahead|will not go ahead|sans suite)\b/g;
+const SENT = /\b(?:devis|offre|proposition|quote|proposal|offer|estimate)\s+(?:deja\s+)?(?:envoye|transmis|remis|sent|submitted)e?s?\b/g;
+// What a customer accepts or refuses when it is not the offer itself.
+const OTHER_OBJECT = /\b(?:rendez-vous|rdv|visite|reunion|entretien|meeting|visit|demo|demonstration|invitation|delai|report|echantillon|sample|appointment)\b/;
+const THE_OFFER = /\b(?:devis|offre|proposition|prix|tarif|contrat|commande|bon|quote|offer|proposal|price|contract|order|estimate|deal|renouvellement|renewal)\b/;
+/** Every place the sentence states the decision for `stage`, each as `{ index, end }`, once the guards have spoken. */
+function decisionsIn(t, stage) {
+  const out = [];
+  for (const m of t.matchAll(DECIDED[stage])) {
+    const { start, end } = clauseAt(t, m.index), before = t.slice(start, m.index), after = t.slice(m.index + m[0].length, end);
+    // "n'a pas accepté", "never signed", "accepte pas": the decision is denied.
+    if (NEGATED.test(before) || /^\s*(?:pas|jamais|not|plus)\b/.test(after)) continue;
+    // "va signer", "devrait accepter", "si X a accepté": the decision is expected or supposed, not made.
+    if (UNSURE.test(before) || SUPPOSED.test(t.slice(sentenceStart(t, m.index), m.index))) continue;
+    if (t[m.index + t.slice(m.index).search(/[.!?\n]|$/)] === "?") continue; // a question states nothing
+    // "a accepté de recevoir", "refused to pay", "a accepté un rendez-vous": something else than the offer.
+    if (/^\s*(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(after)) continue;
+    const other = after.search(OTHER_OBJECT), offer = after.search(THE_OFFER);
+    if (other >= 0 && (offer < 0 || other < offer)) continue;
+    out.push({ index: m.index, end: m.index + m[0].length });
+  }
+  if (stage === "lost") for (const m of t.matchAll(DECLINED)) if (!SUPPOSED.test(t.slice(sentenceStart(t, m.index), m.index))) out.push({ index: m.index, end: m.index + m[0].length });
+  return out.sort((a, b) => a.index - b.index);
+}
+const hasDecisionWord = (t) => /\b(?:accept|sign|valid|approv|refus|declin|rejet|reject|turn\w* down|bon de commande|purchase order)/.test(t);
+
+// Proof of the customer's decision: a purchase order, a signed quote, or a written or spoken message that is placed (a day, a sender, a channel).
+const DATE = "(?:(?:le |the )?\\d{1,2}(?:er|st|nd|rd|th)?(?:[/.]\\d{1,2}(?:[/.]\\d{2,4})?| [a-z]{3,9}(?: \\d{4})?)|[a-z]{3,9} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?|hier|yesterday|today|aujourd'hui|ce matin|this morning)";
+const PROOFS = [
+  new RegExp(`\\b(?:bon de commande|purchase order)(?: (?:n[o°]? ?)?[a-z]{0,4}[- ]?\\d[\\w/-]*)?(?: (?:du|date du|dated|of|on|recu le|received on) ${DATE})?`, "g"),
+  /\b(?:bc|po)[- ]?\d[\w-]*/g,
+  new RegExp(`\\b(?:(?:devis|offre|proposition|quote|estimate|proposal|contrat|contract) (?:contre)?(?:signee?s?|signed)|(?:counter)?signed (?:quote|estimate|proposal|contract))(?: (?:du|le|on|of|dated) ${DATE})?`, "g"),
+  new RegExp(`\\b(?:e-?mail|mail|courriel|courrier|lettre|letter|sms|texto|message)(?: (?:ecrit|written))? (?:(?:du|date du|dated|on|of|recu le|received on|sent on|envoye le) ${DATE}|(?:de|from|du client|from the customer)\\b[^,.;?!]{0,40})`, "g"),
+  new RegExp(`\\b(?:par|by|via) (?:e-?mail|mail|courriel|courrier|lettre|letter|sms|texto|message ecrit|ecrit|telephone|phone)\\b(?: (?:du|le|on|of) ${DATE})?`, "g"),
+  /\bin writing\b/g,
+  new RegExp(`\\b(?:appel(?: telephonique)?|coup de fil|phone call|call) (?:(?:du|de ce|on|of) ${DATE}|(?:d'hier|ce matin|hier|today|yesterday|this morning)\\b|(?:de|from) \\p{L}[^,.;?!]{0,40})`, "gu"),
 ];
-const EVIDENCE = /((?:bon de commande|commande|purchase order|e-?mail|courriel|courrier|lettre|appel|call|letter)\b[^,.;]{0,80}|\b(?:BC|PO)[- ]?\d[\w-]*)/i;
+const NO_PROOF = /(?:\b(?:annule\w*|cancell?ed|attendu\w*|attend\w*|await\w*|wait\w*|en attente|pending|pas|sans|without|no|not|aucune?|manque\w*|missing|a venir|to come|promis\w*|promised|sera|will)\b|\bn'|n't\b)/;
+/** The proof this sentence gives, in the owner's own words: every piece, in the order written. */
+function proofIn(f) {
+  const hits = [];
+  for (const re of PROOFS) for (const m of f.t.matchAll(re)) {
+    const { start, end } = clauseAt(f.t, m.index);
+    if (!NO_PROOF.test(f.t.slice(start, end))) hits.push([m.index, m.index + m[0].length]);
+  }
+  hits.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged = [];
+  for (const h of hits) { const last = merged[merged.length - 1]; if (last && h[0] <= last[1]) last[1] = Math.max(last[1], h[1]); else merged.push([...h]); }
+  return merged.map(([a, b]) => f.span(a, b)).filter(Boolean).join(" ; ");
+}
+/** The capitalised name standing right before the verb: "Durand a accepté". */
+function subjectBefore(words, f, index) {
+  const m = f.span(0, index).match(/(\p{Lu}[\p{L}\p{N}&'’.-]*(?:\s+\p{Lu}[\p{L}\p{N}&'’.-]*){0,4})\s*$/u);
+  return m ? m[1] : "";
+}
 const MOVES = { proposal: ["enquiry", "qualified"], accepted: ["enquiry", "qualified", "proposal"], lost: ["enquiry", "qualified", "proposal"] };
 /**
  * Reads a sentence that moves a case the team already follows toward its end: the offer was sent,
- * the customer accepted, the customer declined. It applies only when the sentence names a customer
- * with a case that can make that move; otherwise it returns null and the sentence is read as a new
- * case. The proof of the customer's decision is taken from the sentence or asked, never invented.
+ * the customer accepted, the customer declined. A decision is read only when the sentence states it
+ * as made: a denial, a condition, an expectation or a question is not a decision. The proof of the
+ * decision is taken from this sentence or asked, never from an earlier note and never invented.
+ * Returns the proposed change, `{ kind: "none", reason }` when the sentence speaks of a decision
+ * the team cannot apply, or null when it is not about a followed case at all.
  */
 export function readUpdate(text, { records = [], now = Date.now() } = {}) {
-  const words = String(text ?? "").replace(/\s+/g, " ").trim(), t = fold(words);
-  const cue = UPDATE_CUES.map(([stage, re]) => [stage, t.match(re)]).find(([, m]) => m);
-  if (!cue) return null;
-  const [stage, hit] = cue;
-  const able = records.filter((r) => !r.handoff && ["opportunity", "renewal"].includes(r.type) && MOVES[stage].includes(r.stage));
+  const words = String(text ?? "").replace(/\s+/g, " ").trim(), f = folded(words), t = f.t;
+  const deals = records.filter((r) => ["opportunity", "renewal"].includes(r.type));
+  const accepted = decisionsIn(t, "accepted"), lost = decisionsIn(t, "lost"), sent = [...t.matchAll(SENT)].map((m) => ({ index: m.index, end: m.index + m[0].length }));
+  const decided = accepted.length || lost.length;
+  const everyone = [...new Set(deals.map((r) => r.customer))].map((name) => ({ name }));
+  if (!decided && !sent.length) {
+    // "Dupont n'a pas encore signé": the sentence speaks of a decision and states none.
+    const about = hasDecisionWord(t) && named(words, everyone);
+    return about ? { domain: "sales", kind: "none", reason: "no_decision", customer: about.name } : null;
+  }
+  // The two decisions in one sentence are not chosen between: the owner says which.
+  const stage = accepted.length && lost.length ? "" : accepted.length ? "accepted" : lost.length ? "lost" : "proposal";
+  const moves = stage ? MOVES[stage] : MOVES.accepted;
+  const able = deals.filter((r) => !r.handoff && moves.includes(r.stage));
   const who = named(words, [...new Set(able.map((r) => r.customer))].map((name) => ({ name })));
-  if (!who) return null;
+  if (!who) return decided ? { domain: "sales", kind: "none", reason: "no_case", stage: stage || "accepted", customer: named(words, everyone)?.name || spokenName(words) || subjectBefore(words, f, [...accepted, ...lost][0].index) } : null;
   const cases = able.filter((r) => fold(r.customer) === fold(who.name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
   fields.recordId = one ? field(one.id, "only") : field("", "missing");
   if (!one) questions.push({ field: "recordId", code: "which" });
-  fields.stage = field(stage, "sentence", words.length === t.length ? words.slice(hit.index, hit.index + hit[0].length) : hit[0]); // the owner's own spelling when positions line up
+  const hit = (stage === "accepted" ? accepted : stage === "lost" ? lost : sent)[0];
+  fields.stage = stage ? field(stage, "sentence", f.span(hit.index, hit.end)) : field("", "missing");
+  if (!stage) questions.push({ field: "stage", code: "decision" });
   if (stage !== "lost") {
     const money = amountIn(words);
     fields.amountCents = money ? field(money.cents, "sentence", money.quote) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
-    if (fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
+    if (stage && fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
   }
   if (stage !== "proposal") {
-    const proof = words.match(EVIDENCE);
-    fields.evidenceReference = proof ? field(proof[0].trim(), "sentence", proof[0].trim()) : field("", "missing");
+    const proof = proofIn(f);
+    fields.evidenceReference = proof ? field(proof, "sentence", proof) : field("", "missing");
     if (!proof) questions.push({ field: "evidenceReference", code: "proof" });
   }
   return { domain: "sales", kind: "update", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
 }
-/** The case as it stands once a confirmed update is applied. A missing amount keeps the recorded one. */
+/**
+ * The case as it stands once a confirmed update is applied. A missing amount keeps the recorded
+ * one. The proof of a decision is the one confirmed now: a reference the case carried before (a
+ * quote number, a note) says nothing of what the customer decided.
+ */
 export const updateInput = (record, fields) => ({
   ...record, stage: fields.stage, amountCents: fields.stage === "lost" ? record.amountCents ?? null : fields.amountCents ?? record.amountCents ?? null,
-  evidenceReference: fields.evidenceReference || record.evidenceReference || "", nextAt: ["accepted", "lost"].includes(fields.stage) ? null : record.nextAt ?? null,
+  evidenceReference: ["accepted", "lost"].includes(fields.stage) ? String(fields.evidenceReference || "").trim() : record.evidenceReference || "", nextAt: ["accepted", "lost"].includes(fields.stage) ? null : record.nextAt ?? null,
 });
 
 /** The proposal's values as the record the repository saves. */

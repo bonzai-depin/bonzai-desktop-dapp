@@ -18,6 +18,7 @@ const say = (text, change = {}) => { const u = understand("ventes", { text, now 
 // This walks one request from the owner's first sentence to a work order in the maintenance team,
 // through sentences only, and reads the outcome on the brief at each step.
 team("ventes", [{ key: "revenue", view: "sales" }]);
+team("support-orders", [{ key: "inbox", view: "issues" }]);
 team("maintenance", [{ key: "gmao", view: "gmao" }]);
 const client = gmaoOps.saveClient("maintenance", { name: "Atelier Nord" });
 const site = gmao.saveSite("maintenance", { name: "Atelier Nord, Lille", trigram: "ATN", clientId: client.id });
@@ -74,6 +75,27 @@ say("Offre envoyée à Clinique des Tilleuls, 46 000 €").done();
 say("Clinique des Tilleuls a refusé notre offre, e-mail du 3 décembre").done();
 o = brief("ventes", { now }).outcome;
 assert.deepEqual([o.lost.count, o.waiting.count], [1, 0]);
+// A decision the sentence denies changes nothing, and is said so instead of opening a second case.
+say("Hôtel du Parc demande un devis pour une chambre froide").done();
+say("Offre envoyée à Hôtel du Parc, 9 000 €").done();
+const before = sales.snapshot("ventes").records.length;
+let none = understand("ventes", { text: "Hôtel du Parc n'a pas encore accepté le devis", now });
+assert.deepEqual([none.kind, none.reason, none.params.customer], ["nothing", "no_decision", "Hôtel du Parc"]);
+none = understand("ventes", { text: "Durand a accepté le devis, bon de commande BC-9", now });
+assert.deepEqual([none.kind, none.reason, none.params.customer], ["nothing", "no_case", "Durand"]);
+// When the owner says it is a new case after all, it is read as one.
+assert.equal(understand("ventes", { text: "Durand a accepté le devis, bon de commande BC-9", as: "record", now }).proposal.kind, "case");
+// An acceptance with no proof in the sentence asks for it; the reference the case carried is not offered in its place.
+const bare = understand("ventes", { text: "Hôtel du Parc a accepté le devis", now });
+assert.deepEqual([bare.proposal.fields.stage.value, bare.proposal.fields.evidenceReference.value, bare.proposal.questions.map((q) => q.code)], ["accepted", "", ["proof"]]);
+assert.throws(() => file("ventes", { domain: "sales", fields: values(bare.proposal), proposed: bare.proposal.fields, text: bare.text, confirmed: true }), /evidence/i, "no acceptance is filed without the proof of it");
+// An order to pay or to send is refused with its reason; nothing is filed and no task is created.
+for (const [text, reason] of [["Pay the supplier 500 €", "cannot_pay"], ["Send the quote to Hôtel du Parc by email", "cannot_send"], ["Supprime le dossier Hôtel du Parc", "cannot_delete"]]) {
+  const refused = understand("ventes", { text, now });
+  assert.deepEqual([refused.kind, refused.reason], ["nothing", reason], text);
+}
+assert.equal(understand("support-orders", { text: "Publie le communiqué sur LinkedIn", now }).reason, "cannot_publish", "the refusal holds for every team");
+assert.equal(sales.snapshot("ventes").records.length, before);
 // A sentence naming a customer with nothing to move opens a new case as before.
 assert.equal(understand("ventes", { text: "Devis envoyé à Garage Martin pour une borne, 3 200 €", now }).proposal.kind, "case");
 // Two open cases for one customer: the team asks which, and guesses neither.

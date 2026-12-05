@@ -4,7 +4,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText, operationError } from "../../i18n/operations.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, nothingText } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
@@ -263,6 +263,13 @@ const examples = computed(() => (hasTrade.value
           <p v-if="heard.count > heard.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: heard.refs.length, count: heard.count }) }}</p>
         </template>
         <p v-else>{{ hasTrade ? ui("Question non comprise. Nommez ce que vous cherchez (dossiers, devis, réclamations, tâches), un état, une période ou un client.") : ui("Question non comprise. Nommez ce que vous cherchez (tâches), un état (bloquées, en cours, terminées) ou une période.") }} {{ ui("Aucun chiffre n’est donné.") }}</p>
+        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="heard = null">{{ ui("Fermer") }}</button></div>
+      </div>
+    </article>
+    <article v-else-if="heard?.kind === 'nothing'" class="brief-line open brief-nothing" data-tour="brief-nothing">
+      <div class="brief-line__body">
+        <p class="brief-command__text">{{ nothingText(ui, heard).head }}</p>
+        <p v-if="nothingText(ui, heard).next" class="brief-sub">{{ nothingText(ui, heard).next }}</p>
         <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="heard = null">{{ ui("Fermer") }}</button></div>
       </div>
     </article>

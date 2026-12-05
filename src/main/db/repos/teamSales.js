@@ -74,10 +74,12 @@ export function undo(companyId, action) {
   sales.planFollowup(companyId, { id: action.recordId, nextAt: action.result?.previous ?? null, expected: action.result?.nextAt });
 }
 /** A sentence read into a proposed case, with where each value came from. */
-export function read(companyId, text, corrections, now) {
+export function read(companyId, text, corrections, now, { fresh = false } = {}) {
   const snap = sales.snapshot(companyId);
   // A sentence about a case already followed moves that case; anything else opens a new one.
-  const update = readUpdate(text, { records: snap.records, now });
+  // A decision the sentence denies, supposes or attaches to no followed case changes nothing and is said so.
+  // When the owner says it is a new case, it is read as one.
+  const update = fresh ? null : readUpdate(text, { records: snap.records, now });
   if (update) return update;
   return readCase(text, { clients: snap.clients, customers: [...new Set(snap.records.map((r) => r.customer))], corrections, now });
 }

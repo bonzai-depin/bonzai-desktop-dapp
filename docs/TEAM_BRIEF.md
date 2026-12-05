@@ -27,7 +27,12 @@ The box at the top takes one sentence. `teamBrief.understand` reads it by fixed 
 | Question | `shared/teamQuestions.js` | Nothing: the figure is the count or sum of the records listed under it |
 | Record of the team's trade | the domain handler's `read` (sales: `shared/salesDesk.js` `readCase`) | A proposal: each value with its source (the sentence, a customer on file, an earlier case, an earlier correction, a default), corrected in place; one question per fact that is truly missing |
 | Step of a case already followed | `salesDesk.readUpdate`: offer sent, accepted, declined, for a customer with a case that can make that move | The case, the new status, the amount and the proof of the customer's decision; only what is missing is asked |
+| Order to pay, send, publish or delete | `shared/teamOrders.js` `readOrder`, before every other reading, for every team | Nothing is filed or handed over: the screen says the team does not do it and that it is the owner's act |
 | Work to hand over | none | The sentence, word for word, and the role that receives it |
+
+A decision is read only when the sentence states it as made. A denial ("has not accepted yet"), a condition ("if Dupont accepted"), an expectation ("will sign"), a question, or an acceptance of something else ("accepted to receive our quote", "accepted a meeting") changes nothing: the screen says so and names the customer. A sentence that says both an acceptance and a refusal asks which. A decision about a customer with no open offer is said, not filed as a new case.
+
+The proof of a decision is read from this sentence only: a purchase order, a signed quote, or a message or call that is placed by a day, a sender or a channel. Every proof the sentence gives is kept, in the owner's words. A proof that is cancelled, awaited or denied is not one, and a reference the case carried before (a quote number) never stands in its place. When the sentence gives none, the owner is asked, and may answer that he only has the customer's word, which is recorded as such. What is shown as "read in your sentence" is the exact span of the sentence, matched on whole words.
 
 A reading the owner did not mean can be switched to another kind. A sentence in another language is handed over as work; it is not read into a rule, a question or a record.
 
