@@ -96,6 +96,7 @@ import {
   exportDataset as studioExportDataset,
 } from "./scripts/dataset-studio.js";
 import { RobinhoodMcpManager } from "./main/robinhood-mcp.js";
+import { applyProfile } from "./main/profile.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Globals / paths
@@ -103,6 +104,10 @@ import { RobinhoodMcpManager } from "./main/robinhood-mcp.js";
 // LLM runtime is llama-server subprocess (see services/llamaServer.manager.js).
 // Per-conversation chat history is held here since the subprocess is stateless
 // from call to call. Callers send single-turn inputs; we maintain history.
+// The profile folder is settled first: the lock below, the settings store and the database live in it.
+const desktopProfile = applyProfile(app);
+if (desktopProfile?.adoptedFrom) console.log(`[profile] brought over the profile of ${desktopProfile.adoptedFrom}`);
+if (desktopProfile?.pending) console.log(`[profile] working in the profile of ${desktopProfile.pending} where it is; it moves at a later start`);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 let chatHistory = []; // { role: "system" | "user" | "assistant", content: string }[]

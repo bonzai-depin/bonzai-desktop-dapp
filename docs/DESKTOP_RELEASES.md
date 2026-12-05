@@ -78,6 +78,20 @@ Continue until all four platform/backend jobs pass for that same commit, includi
 installer creation and artifact upload. Do not disable smoke tests to get a green
 run. Report build validation separately from signing, notarization and publication.
 
+## Profile folder
+
+Teams, history, settings and stored credentials live in `BonzAI Desktop` under the system's
+application-data folder, whatever the version. Preparing a release changes `version` in
+`package.json` and the lockfile only: `productName` stays `BonzAI`, because Electron derives the
+profile folder and the credential keychain entry from it.
+
+Releases before 4.2.0 used one folder per version (`BonzAI v4.1.0`), so each update started
+empty. The first start of a later version moves the newest of those folders to `BonzAI Desktop`
+and records in its `bonzai-profile.json` the app name the credentials were encrypted under. macOS
+and Linux key that encryption on the name, so `src/main/profile.js` starts Electron under it and
+restores the product name before any menu is built. A profile without that file, or renamed by
+hand, can no longer read its stored credentials.
+
 ## Publish
 
 Create/publish a release whose tag (with an optional `v` prefix) matches

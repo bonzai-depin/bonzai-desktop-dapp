@@ -12,10 +12,11 @@ test('v4 RC metadata and first-run experience stay aligned', () => {
   const lock = JSON.parse(read('package-lock.json'))
   const welcome = read('src/components/FirstRunWelcome.vue')
 
-  // The installer name, lockfile and manifest must describe the same v4 release.
+  // The lockfile and manifest must describe the same v4 release. The product name stays out of
+  // it: the profile folder follows that name, so a version in it hides the owner's teams at
+  // every update (test/profile-folder.test.mjs).
   assert.match(pkg.version, /^4\.\d+\.\d+(?:-rc\.\d+)?$/)
-  assert.ok(pkg.productName.startsWith('BonzAI'))
-  assert.ok(pkg.productName.includes(pkg.version.replace(/-rc\.\d+$/, '')))
+  assert.equal(pkg.productName, 'BonzAI')
   assert.equal(lock.version, pkg.version)
   // First run introduces the local mesh by letting the user link their devices.
   assert.match(welcome, /<MeshDevices\b/)
