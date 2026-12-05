@@ -3,6 +3,15 @@ import { levelEditorMessages } from './level-editor.js'
 import { teamExchangeMessages } from "./team-exchanges.js"
 import { rcWorkflowMessages } from './rc-workflows.js'
 import { liveStreamMessages } from './live-stream.js'
+import { robinhoodScreenMessages } from './screen-robinhood.js'
+import { polymarketScreenMessages } from './screen-polymarket.js'
+import { meditationScreenMessages } from './screen-meditation.js'
+import { captioningScreenMessages } from './screen-captioning.js'
+import { fingerFrameScreenMessages } from './screen-finger-frame.js'
+import { tcgScreenMessages } from './screen-tcg.js'
+import { massChatScreenMessages } from './screen-mass-chat.js'
+import { chartScreenMessages } from './screen-chart.js'
+import { productionScreenMessages } from './screen-production.js'
 import { rcShellMessages } from './rc-shell.js'
 import { computed, inject, reactive } from 'vue'
 import { messages, supportedLocales } from './messages.js'
@@ -15,7 +24,7 @@ import { meshDeviceMessages } from './mesh.js'
 import { publicMarketMessages } from './public-markets.js'
 
 for (const locale of supportedLocales.map(item => item.code)) {
-  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...liveStreamMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale] }
+  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...liveStreamMessages[locale], ...robinhoodScreenMessages[locale], ...polymarketScreenMessages[locale], ...meditationScreenMessages[locale], ...captioningScreenMessages[locale], ...fingerFrameScreenMessages[locale], ...tcgScreenMessages[locale], ...massChatScreenMessages[locale], ...chartScreenMessages[locale], ...productionScreenMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale] }
 }
 
 const STORAGE_KEY = 'bonzai.locale'
