@@ -24,6 +24,8 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 - A walk of a team ends at the delivered outcome, not at the last screen.
 - A break between first input and delivered outcome is fixed before anything is polished.
 - The owner is asked only what the outcome needs. Whatever the team's records, the sentence or an earlier correction already say is proposed, with its source.
+- A sentence the owner writes is read by the local model and held to the owner's words by code: every value shown cites the exact words it came from, and a reading the code cannot confirm becomes one question, never a proposal. Word lists veto a reading; they do not make one.
+- A figure on screen is computed by code from records. A model may choose what to say first; it never writes a count, an amount or a state.
 - Money, publication, deletion and anything sent outside always wait for the owner. Approval that is earned covers internal, reversible work only.
 - A missing model is a download requirement. A step that could not run is never shown as a result.
 
