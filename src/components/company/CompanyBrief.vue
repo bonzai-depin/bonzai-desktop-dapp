@@ -59,13 +59,13 @@ let settle = 0;
 const later = () => { clearTimeout(settle); settle = setTimeout(load, 250); };
 onMounted(() => { load(); stop = team.onBriefChanged(props.companyId, later); });
 // Leaving the brief is having looked at it: the next one starts from here.
-onBeforeUnmount(() => { clearTimeout(settle); stop?.(); if (brief.value) team.briefSeen(props.companyId).catch(() => {}); });
+onBeforeUnmount(() => { clearTimeout(settle); clearTimeout(disarm); stop?.(); if (brief.value) team.briefSeen(props.companyId).catch(() => {}); });
 defineExpose({ load });
 
 const SECTIONS = [["decide", "À décider", "rule"], ["watch", "Points à surveiller", "visibility"], ["unplaced", "Non classé", "help"], ["arrived", "Arrivé", "inbox"], ["done", "Fait par l’équipe", "task_alt"]];
 const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
 const sentence = (l) => lineSentence(ui, l);
-const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.params?.rule || l.params?.type || ""}:${l.params?.reason || ""}`;
+const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.params?.rule || l.params?.type || ""}:${l.params?.reason || ""}:${l.params?.nature || ""}:${l.params?.reader || ""}`;
 const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
 const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
 const windowLabel = computed(() => (brief.value?.capped ? ui("Sur les 30 derniers jours") : brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
@@ -172,6 +172,13 @@ const dateInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-$
 const drafts = ref({}), dates = ref({}), readOk = ref({});
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
 const issueLabel = (i) => ({ date: ui("date"), time: ui("heure"), number: ui("chiffre"), reference: ui("référence"), name: ui("nom") })[i.kind] || i.kind;
+// Taking something away asks twice: the first click arms the button, which then says "Confirm"; it disarms by itself.
+const armed = ref("");
+let disarm;
+const twice = (key, fn) => { if (armed.value !== key) { armed.value = key; clearTimeout(disarm); disarm = setTimeout(() => { armed.value = ""; }, 6000); return; } clearTimeout(disarm); armed.value = ""; return fn(); };
+const armedLabel = (key, label) => (armed.value === key ? ui("Confirmer") : label);
+// An emptied date is not the proposed date: approving needs a day.
+const dateCleared = (r) => r.draft == null && dates.value[r.id] === "";
 const decideAction = (r, decision) =>
   run(
     () => team.decide(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : undefined }),
@@ -365,19 +372,19 @@ const examples = computed(() => (hasTrade.value
                       <p class="brief-sub">{{ ui("Approuver range ce texte dans le dossier. L’application ne l’envoie pas : vous l’envoyez vous-même.") }}</p>
                     </template>
                     <template v-else>
-                      <label class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /></label>
+                      <label class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /><small v-if="dateCleared(r)" class="brief-warn-text">{{ ui("Choisissez un jour à venir.") }}</small></label>
                     </template>
                     <div class="brief-actions">
-                      <button class="bz-btn bz-btn--primary" :disabled="busy || (r.draft != null && !r.grounded && !typed(r) && !readOk[r.id])" @click="decideAction(r, 'approve')">{{ ui("Approuver") }}</button>
+                      <button class="bz-btn bz-btn--primary" :disabled="busy || dateCleared(r) || (r.draft != null && !r.grounded && !typed(r) && !readOk[r.id])" @click="decideAction(r, 'approve')">{{ ui("Approuver") }}</button>
                       <button v-if="r.draft != null" class="bz-btn" :disabled="busy" @click="reword(r)">{{ ui("Reformuler") }}</button>
                       <button v-if="r.draft != null" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
-                      <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="decideAction(r, 'dismiss')">{{ ui("Écarter") }}</button>
+                      <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="twice('dismiss:' + r.id, () => decideAction(r, 'dismiss'))">{{ armedLabel("dismiss:" + r.id, ui("Écarter")) }}</button>
                     </div>
                   </div>
                   <div v-else class="brief-actions">
                     <span v-if="r.decision === 'auto'" class="brief-chip">{{ ui("Fait sans vous demander") }}</span>
                     <span v-if="r.nextAt" class="brief-chip">{{ day(r.nextAt) }}</span>
-                    <button v-if="r.reversible" class="bz-btn bz-btn--ghost" :disabled="busy" @click="undoAction(r)">{{ ui("Annuler cette action") }}</button>
+                    <button v-if="r.reversible" class="bz-btn bz-btn--ghost" :disabled="busy" @click="twice('undo:' + r.id, () => undoAction(r))">{{ armedLabel("undo:" + r.id, ui("Annuler cette action")) }}</button>
                   </div>
                 </template>
                 <button v-else class="brief-ref" @click="openRef(r)">
@@ -414,7 +421,7 @@ const examples = computed(() => (hasTrade.value
       <ul class="brief-instructions">
         <li v-for="r in standing.rules" :key="r.id">
           <span>{{ ruleSentence(ui, r) }} <small v-if="r.params.act" class="brief-chip">{{ ui("prépare l’action") }}</small></span>
-          <button class="brief-link" :disabled="busy" @click="removeRule(r)">{{ ui("Retirer") }}</button>
+          <button class="brief-link" :disabled="busy" @click="twice('rule:' + r.id, () => removeRule(r))">{{ armedLabel("rule:" + r.id, ui("Retirer")) }}</button>
         </li>
         <li v-for="k in alone" :key="k.kind">
           <span>{{ ui("Se fait sans vous demander :") }} {{ actionKind(ui, k.kind) }}</span>
@@ -422,7 +429,7 @@ const examples = computed(() => (hasTrade.value
         </li>
         <li v-for="c in standing.corrections" :key="c.domain + c.field + c.heard">
           <span>{{ ui("« {heard} » se lit « {meant} »", c) }}</span>
-          <button class="brief-link" :disabled="busy" @click="forget(c)">{{ ui("Oublier") }}</button>
+          <button class="brief-link" :disabled="busy" @click="twice('forget:' + c.field + c.heard, () => forget(c))">{{ armedLabel("forget:" + c.field + c.heard, ui("Oublier")) }}</button>
         </li>
       </ul>
     </section>

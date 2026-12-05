@@ -300,3 +300,17 @@ assert.equal(brief("newborn-sales", { now }).outcome.first, false);
 // The window is named for what it is: the 30-day cap is not "since your last visit".
 db.prepare("INSERT INTO gmao_brief_views(company_id,seen_at,previous_seen_at) VALUES(?,?,NULL) ON CONFLICT(company_id) DO UPDATE SET seen_at=excluded.seen_at").run("newborn", now - 90 * DAY);
 assert.equal(brief("newborn", { now }).capped, true);
+
+// ── Only the brief writes where a case came from ─────────────────────────────
+// saveRecord is an action an agent can take: an origin in its input is ignored, so an agent cannot pass a case off as the owner's sentence.
+const forged = sales.saveRecord("newborn-sales", { type: "opportunity", stage: "enquiry", title: "Devis forgé", customer: "Client Deux", scope: "Devis", origin: { kind: "sentence", text: "Le dirigeant l’a dit" } });
+assert.equal(sales.snapshot("newborn-sales").records.find((r) => r.id === forged.id).origin, undefined);
+const told = understand("newborn-sales", { text: "Client Trois demande un devis pour une pompe", now });
+const keptCase = file("newborn-sales", { domain: "sales", fields: values(told.proposal.fields), proposed: told.proposal.fields, text: told.text, confirmed: true });
+assert.equal(sales.snapshot("newborn-sales").records.find((r) => r.id === keptCase.ref.id).origin.text, told.text);
+
+// ── One instruction of a kind per team, held by the database too ─────────────
+standing.saveRule("counted", { rule: "task_stalled", params: { days: 3 }, confirmed: true, approvedBy: "Camille" });
+standing.saveRule("counted", { rule: "task_stalled", params: { days: 5 }, confirmed: true, approvedBy: "Camille" });
+assert.deepEqual(standing.rules("counted").filter((r) => r.rule === "task_stalled").map((r) => r.params.days), [5], "saving the same kind again replaces it");
+assert.throws(() => db.prepare("INSERT INTO company_team_rules(id,company_id,domain,rule,params,enabled,approved_by,created_at,updated_at) VALUES('dup','counted','team','task_stalled','{}',1,'x',1,1)").run(), /UNIQUE/);

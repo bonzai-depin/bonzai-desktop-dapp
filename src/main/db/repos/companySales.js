@@ -45,7 +45,11 @@ export function snapshot(id) {
  incoming:received(id),
  teams:teams.directory(id).map(t=>({...t,takesWork:takesWork(t.id)}))};
 }
-export function saveRecord(id,input) { return db().transaction(()=>{
+// The origin of a case (the owner's own sentence) is written only by the brief, through saveFromSentence. saveRecord is also
+// reachable by an agent's action, so it never takes an origin from its input: an agent cannot label a case as the owner's words.
+export const saveRecord=(id,input)=>save(id,input,null);
+export const saveFromSentence=(id,input,text)=>save(id,input,{kind:'sentence',text});
+function save(id,input,from) { return db().transaction(()=>{
  const old=input.id?read(id,input.id):null;
  if(old && input.revision!==old.revision) throw new Error('Record changed. Refresh before saving.');
  if(old?.handoff) throw new Error('Accepted scope has been handed off. Continue in the shared conversation.');
@@ -60,7 +64,7 @@ export function saveRecord(id,input) { return db().transaction(()=>{
  const evidence=['accepted','lost','closed'].includes(stage)?required(input.evidenceReference,'Customer decision evidence'):String(input.evidenceReference||'').trim();
  const nextAt=input.nextAt?Number(input.nextAt):null;
  if(nextAt!==null && (!Number.isFinite(nextAt)||nextAt<=0)) throw new Error('Invalid follow-up date.');
- return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),...(old?.messages?{messages:old.messages}:{}),...((old?.origin||input.origin)?{origin:old?.origin||origin(input.origin)}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
+ return put(id,{type:input.type,stage,title:required(input.title,'Subject'),customer:required(client?.name||input.customer,'Customer'),clientId:client?.id||null,scope:required(input.scope,'Scope / customer request'),amountCents:input.amountCents??null,currency:'EUR',nextAt,evidenceReference:evidence,...(old?.teamRequest?{teamRequest:old.teamRequest}:{}),...(old?.messages?{messages:old.messages}:{}),...((old?.origin||from)?{origin:old?.origin||origin(from)}:{}),history:[...(old?.history||[]),{stage,at:Date.now(),evidenceReference:evidence}]},old);
 })(); }
 // Where a case came from, when it was read from the owner's sentence: the words, kept as evidence.
 const origin = o => ({kind:String(o?.kind||'sentence').slice(0,40),text:String(o?.text||'').slice(0,4000),at:Date.now()});

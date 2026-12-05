@@ -53,7 +53,7 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   const goals = read("id, title", "goals WHERE company_id=? AND status='active' AND json_extract(outcome,'$.status')='pending_review'", "ORDER BY updated_at DESC LIMIT 50", companyId);
   sections.decide.push(...line("goals_to_confirm", goals, (g) => ({ type: "goal", id: g.id, label: String(g.title).slice(0, 160) })));
   for (const g of intake.reviewGroups(companyId)) {
-    const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, reason: g.reason },
+    const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, reason: g.reason, nature: g.nature, reader: g.reader },
       refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })) };
     (g.held ? sections.unplaced : sections.decide).push(entry);
   }

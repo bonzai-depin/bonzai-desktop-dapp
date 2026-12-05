@@ -4534,7 +4534,9 @@
     "Dire à l’équipe": "cmms_a6904bd4b",
     "Tell the team": "cmms_a6904bd4b",
     "Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.": "cmms_70b5cbe9a",
-    "Instructions, questions and cases are read in French or English for now.": "cmms_70b5cbe9a"
+    "Instructions, questions and cases are read in French or English for now.": "cmms_70b5cbe9a",
+    "Confirmer": "cmms_80a664c8b",
+    "Confirm": "cmms_80a664c8b"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -7439,7 +7441,8 @@
     "cmms_72c4b88a0": "Execution status unavailable",
     "cmms_c16fb9ddc": "To watch",
     "cmms_a6904bd4b": "Tell the team",
-    "cmms_70b5cbe9a": "Instructions, questions and cases are read in French or English for now."
+    "cmms_70b5cbe9a": "Instructions, questions and cases are read in French or English for now.",
+    "cmms_80a664c8b": "Confirm"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -10344,6 +10347,7 @@
     "cmms_72c4b88a0": "État d’exécution indisponible",
     "cmms_c16fb9ddc": "Points à surveiller",
     "cmms_a6904bd4b": "Dire à l’équipe",
-    "cmms_70b5cbe9a": "Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant."
+    "cmms_70b5cbe9a": "Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.",
+    "cmms_80a664c8b": "Confirmer"
   }
 }

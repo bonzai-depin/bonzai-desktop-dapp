@@ -98,7 +98,7 @@ export function file(companyId, fields, text) {
     const saved = sales.saveRecord(companyId, updateInput(old, fields));
     return { type: "case", id: saved.id, label: ref(saved).label, stage: saved.stage };
   }
-  const saved = sales.saveRecord(companyId, { ...caseInput(fields), origin: { kind: "sentence", text } });
+  const saved = sales.saveFromSentence(companyId, caseInput(fields), text);
   return { type: "case", id: saved.id, label: ref(saved).label };
 }
 /** What a correction teaches: the words read for the customer, and the customer the owner meant. */
