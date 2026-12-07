@@ -19,6 +19,10 @@
  *
  * Options: --only "<category>", --limit N, --verbose (print every sentence not read right), --out file.json
  * Nothing is written to any team: the corpus brings its own records.
+ *
+ * The sentences are an owner's words about customers: they are read on this device only. A source
+ * that is not on this machine is refused, and the app's call is made local-only, so a provider
+ * selected in the app's network settings is never used.
  */
 import { writeFileSync } from "node:fs";
 import { CORPUS, take, judge } from "../test/fixtures/sentence-corpus.mjs";
@@ -27,7 +31,18 @@ import { readingPrompt, checkReading } from "../src/shared/sentenceReading.js";
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1] ?? ""; };
 const has = (name) => process.argv.includes(`--${name}`);
 const app = arg("app"), server = arg("server") || (app ? null : "http://127.0.0.1:3002");
-const OPTIONS = { temperature: 0, maxTokens: 500, enableThinking: false, json: true };
+const OPTIONS = { temperature: 0, maxTokens: 500, enableThinking: false, json: true, localOnly: true };
+
+/** True for an address on this machine. */
+function onThisDevice(address) {
+  try { return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(new URL(address).hostname); } catch { return false; }
+}
+for (const [flag, address] of [["--app", app], ["--server", server]]) {
+  if (address && !onThisDevice(address)) {
+    console.error(`${flag} ${address} is not on this device. The corpus is read by a local model only.`);
+    process.exit(2);
+  }
+}
 
 function parse(raw) {
   const text = String(raw ?? "").replace(/<think>[\s\S]*?<\/think>/g, ""), start = text.indexOf("{"), end = text.lastIndexOf("}");

@@ -17,6 +17,8 @@ export function useTeamModels(keys) {
     await Promise.all(wanted().map(async (s) => { available[s.filename] = await window.electronAPI.checkModel(s.filename); }));
   }
   const missing = computed(() => wanted().filter((s) => available[s.filename] === false));
+  // Files already on this device: the model can be loaded on the owner's click, nothing to download.
+  const present = computed(() => wanted().filter((s) => available[s.filename] === true));
   const active = computed(() => missing.value.some((s) => downloading[s.key] != null));
   const progress = computed(() => { const values = Object.values(downloading); return values.length ? values.reduce((sum, p) => sum + p, 0) / values.length : 0; });
   async function download() {
@@ -43,5 +45,5 @@ export function useTeamModels(keys) {
     try { await cancelLocalDownloads({ filenames: Object.keys(downloading).map((key) => spec(key)?.filename) }); } catch (e) { error.value = e.message; }
     finally { cancelling.value = false; }
   }
-  return { missing, active, progress, error, cancelling, downloading, check, download, cancel };
+  return { missing, present, active, progress, error, cancelling, downloading, check, download, cancel };
 }

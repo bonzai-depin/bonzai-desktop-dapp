@@ -618,7 +618,7 @@ function requireRunning() {
  *   reasoning on/off without a server restart. Templates without the
  *   variable ignore it.
  */
-async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, toolChoice, seed, enableThinking, responseFormat }) {
+async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, toolChoice, seed, enableThinking, responseFormat }, signal) {
   const port = requireRunning();
   const body = {
     messages,
@@ -641,6 +641,7 @@ async function chatUnmeasured({ messages, temperature, maxTokens, stop, tools, t
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       dispatcher: llamaFetchDispatcher,
+      signal,
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -903,13 +904,13 @@ async function countPromptTokensBody(messages) {
 }
 
 // Instrument at the runtime boundary so UI and worker callers share measurements.
-async function chatCoordinatedBody(options) {
+async function chatCoordinatedBody(options, signal) {
   const finish = beginPerformanceSample('llm/chat', { ...activeSpec, ...options, _distributed: !!activeSpec?.rpcPeers?.length }, activeSpec?.modelPath);
   try {
-    const result = await chatUnmeasured(options);
+    const result = await chatUnmeasured(options, signal);
     finish(result.choices?.length ? 'completed' : 'failed', completionMetrics({ usage: result.usage, timings: result.timings }));
     return result;
-  } catch (error) { finish('failed'); throw error; }
+  } catch (error) { finish(signal?.aborted ? 'cancelled' : 'failed'); throw error; }
 }
 async function chatStreamCoordinatedBody(options, onChunk, transport = {}) {
   const finish = beginPerformanceSample('llm/stream', { ...activeSpec, ...options, _distributed: !!activeSpec?.rpcPeers?.length }, activeSpec?.modelPath);
@@ -944,8 +945,9 @@ export function startModel(spec, options = {}) {
     return result;
   });
 }
-export function chat(options) {
-  return localInference.run('llm', async () => { await restoreSuspendedModel(); return chatCoordinatedBody(options); });
+// A caller may pass `signal`: cancelling it drops the request from the queue or stops the generation.
+export function chat({ signal, ...options }) {
+  return localInference.run('llm', async () => { await restoreSuspendedModel(); return chatCoordinatedBody(options, signal); }, { signal });
 }
 export function chatStream(options, onChunk, transport = {}) {
   return localInference.run('llm', async () => { await restoreSuspendedModel(); return chatStreamCoordinatedBody(options, onChunk, transport); }, { signal: transport.signal });

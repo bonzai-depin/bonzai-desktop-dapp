@@ -95,6 +95,7 @@
           :sites="(data.sites || []).map((site) => ({ id: site.id, name: site.name, clientId: site.clientId }))"
           :tasks="store.state.issues || []"
           :roles="Object.keys(team?.roles || {})"
+          :models="Object.values(team?.roles || {}).map((role) => role?.llm).filter(Boolean)"
           :team-paused="!!team && team.status !== 'active'"
           :create-task="store.createIssue"
           @open-review="$emit('open-review')"

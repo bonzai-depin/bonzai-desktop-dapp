@@ -1,5 +1,6 @@
 import { mediaCategory } from './main/openrouterMedia.js';
 import { createOpenRouter } from './main/openrouter.js';
+import { createChatRoute } from './main/chatRoute.js';
 import { createMediaProduction } from './main/mediaProduction.js';
 import { localInference, startInferenceBroker } from './services/localInferenceCoordinator.js';
 import { createScenarioRunner } from './main/performance/scenarioRunner.js';
@@ -4668,6 +4669,7 @@ localInference.subscribe(record => {
   }
 });
 ipcMain.handle("model-chat", chat);
+ipcMain.handle("model-chat-cancel", cancelChat);
 ipcMain.handle("model-chat-stream", chatStream);
 ipcMain.handle("zhc-chat-stream", chatStreamStateless);
 ipcMain.handle("usage:get-lifetime-tokens", getLifetimeTokenUsage);
@@ -6455,8 +6457,9 @@ function resolveModelName(filename) {
  *
  * @returns {{ ok: boolean, port?: number, filename?: string, error?: string }}
  */
-async function ensureModel(_event, modelOrKey) {
-  if (openRouter.active()) return { ok: true, remote: true, model: openRouter.status().model };
+async function ensureModel(_event, modelOrKey, options = {}) {
+  // A records team loads its model on this device even when the app is set to use a provider.
+  if (openRouter.active() && !options?.localOnly) return { ok: true, remote: true, model: openRouter.status().model };
   try {
     let spec = null;
 
@@ -7022,9 +7025,46 @@ function runLLMRequest(input, operation, signal) {
   }, { title: input?.taskLabel || 'Generating text', activityId: input?.activityId, signal, metadata: { prompt: typeof input === 'string' ? input : input?.message, model: selected?.name || selected?.filename, maxTokens: input?.maxTokens, temperature: input?.temperature, seed: input?.seed } });
 }
 
+// Whether a text request leaves this device: one rule, here, for every caller. A request that names
+// its team is held to that team's rule (records teams stay on this device unless their switch is on).
+const chatRoute = createChatRoute({
+  active: () => openRouter.active(),
+  teamOf: (id) => {
+    const row = getWorkerDatabase().db.prepare("SELECT template_id AS templateId, charter FROM companies WHERE id = ?").get(id);
+    if (!row) return null;
+    let charter = {};
+    try { charter = JSON.parse(row.charter || "{}") || {}; } catch { charter = {}; }
+    return { templateId: row.templateId, charter };
+  },
+});
+
+// A request the renderer may cancel carries `cancelId`; cancelling stops it in the queue or mid-generation.
+const _chatCancels = new Map();
+function chatCancelSignal(event, input) {
+  const id = input && typeof input === "object" ? input.cancelId : null;
+  if (!id) return { signal: undefined, done: () => {} };
+  const key = `${event?.sender?.id}:${id}`;
+  let ctrl = _chatCancels.get(key);
+  if (!ctrl) { ctrl = new AbortController(); _chatCancels.set(key, ctrl); }
+  return { signal: ctrl.signal, done: () => { if (_chatCancels.get(key) === ctrl) _chatCancels.delete(key); } };
+}
+function cancelChat(event, id) {
+  const ctrl = _chatCancels.get(`${event?.sender?.id}:${id}`);
+  if (!ctrl) return false;
+  ctrl.abort();
+  return true;
+}
+
 async function chat(_event, input) {
-  if (openRouter.active() && !input?.localOnly) return remoteChat(_event, input);
-  if (!localInference.ownsDevice()) return runLLMRequest(input, () => chat(_event, { ...(typeof input === 'string' ? { message: input } : input), localOnly: true }));
+  const route = chatRoute(input);
+  if (route.remote) return route.answer(await remoteChat(_event, input));
+  const cancel = chatCancelSignal(_event, input);
+  try { return await localChat(_event, input, cancel.signal); } finally { cancel.done(); }
+}
+
+async function localChat(_event, input, signal) {
+  if (signal?.aborted) throw new Error("Reading cancelled");
+  if (!localInference.ownsDevice()) return runLLMRequest(input, () => localChat(_event, { ...(typeof input === 'string' ? { message: input } : input), localOnly: true }, signal), signal);
   if (!llamaServer.isRunning()) {
     const ready = await ensureLocalLLMReady();
     if (!ready) throw new Error("Model not loaded");
@@ -7045,6 +7085,7 @@ async function chat(_event, input) {
     temperature,
     maxTokens,
     seed,
+    signal,
     enableThinking: typeof input?.enableThinking === 'boolean' ? input.enableThinking : undefined,
     // The only format a renderer may ask for: an answer that is one JSON object.
     ...(input?.json === true ? { responseFormat: { type: "json_object" } } : {}),
@@ -7118,7 +7159,7 @@ async function runQueuedStream(event, input, operation) {
 }
 
 async function chatStreamStateless(event, input, requestController) {
-  if (!requestController && openRouter.active() && !input?.localOnly) return remoteChat(event, { ...input, isolated: true }, true);
+  if (!requestController && chatRoute(input).remote) return remoteChat(event, { ...input, isolated: true }, true);
   if (!localInference.ownsDevice()) return runQueuedStream(event, input, ctrl => chatStreamStateless(event, input, ctrl));
   if (!llamaServer.isRunning()) {
     const ready = await ensureLocalLLMReady();
@@ -7169,7 +7210,7 @@ async function chatStreamStateless(event, input, requestController) {
 }
 
 async function chatStream(event, input, requestController) {
-  if (!requestController && openRouter.active() && !input?.localOnly) return remoteChat(event, input, true);
+  if (!requestController && chatRoute(input).remote) return remoteChat(event, input, true);
   if (!localInference.ownsDevice()) return runQueuedStream(event, input, ctrl => chatStream(event, input, ctrl));
   if (!llamaServer.isRunning()) {
     const ready = await ensureLocalLLMReady();

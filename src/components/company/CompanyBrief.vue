@@ -8,9 +8,8 @@ import { vCount } from "../../services/company/countUp.js";
 import * as team from "../../services/company/teamBrief.js";
 import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, outcomeMeasures, nothingText, countParts, markedCount, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
-import { useTeamModels } from "../../services/company/teamModels.js";
-import { readingPrompt } from "../../shared/sentenceReading.js";
-import DownloadRequirement from "../DownloadRequirement.vue";
+import { useSentenceReader, isNoModel } from "../../services/company/sentenceReader.js";
+import CompanyReaderState from "./CompanyReaderState.vue";
 import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
 import { TEAM_RULES } from "../../shared/teamRules.js";
@@ -80,7 +79,7 @@ const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
 const windowLabel = computed(() => (brief.value?.capped ? ui("Sur les 30 derniers jours") : brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
 const parts = (l) => countParts(sentence({ ...l, count: markedCount(l.count) }), l.count); // the count is emphasised where the translation put it
-const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines);
+const { written, composing, keepPlain } = useWrittenBrief(summaryLines, { team: () => props.companyId });
 
 // The owner's name goes with every decision that is theirs; it is asked once and kept on this device.
 const owner = ref("");
@@ -112,37 +111,26 @@ const said = ref(""), heard = ref(null), role = ref(""), queue = ref([]), whose 
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(cents / 100);
 // The local model reads the sentence; the main process holds the reading to the sentence and alone
-// writes what is proposed. With a remote model configured nothing is sent unless the owner asks.
-// With no model to read, the box says so in one line and the owner says how to take the words.
-const readingNow = ref(false), noModel = ref(false), remoteReader = ref(false);
-const models = useTeamModels(() => props.models);
-let readSerial = 0, lastRead = { text: "", json: null };
-const lastReadByModel = ref(false);
-async function modelReading(text, asked) {
-  try {
-    remoteReader.value = !!(await window.electronAPI?.openRouter?.status?.())?.active;
-    if (remoteReader.value && !asked) return null;
-    const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    const { json } = await _completeJSON(readingPrompt(text), { temperature: 0, maxTokens: 500, enableThinking: false, json: true });
-    noModel.value = false;
-    return json && typeof json === "object" ? json : null;
-  } catch {
-    noModel.value = !remoteReader.value;
-    if (noModel.value) models.check().catch(() => {});
-    return null;
-  }
-}
-async function read(as = null, { asked = false, decided = null, again = false } = {}) {
-  const text = (heard.value && (as || decided || asked || again) ? heard.value.text : said.value).trim();
+// writes what is proposed. Whether the sentence may leave this device is the team's rule, held in the
+// main process: a records team's words stay here unless its switch is on. With no model loaded the
+// fixed patterns read alone and the owner says how to take the words; a reading that failed is tried
+// again, never replaced by the patterns.
+const reader = useSentenceReader(() => props.companyId, { models: () => props.models });
+const readingNow = computed(() => ["reading", "slow"].includes(reader.state.value));
+let readSerial = 0;
+async function read(as = null, { decided = null, again = false } = {}) {
+  const fromHeard = !!(heard.value && (as || decided || again));
+  const text = (fromHeard ? heard.value.text : said.value).trim();
   if (!text || busy.value) return;
   const mine = ++readSerial;
   error.value = "";
-  readingNow.value = true;
+  // A late answer never speaks for a sentence the owner has since replaced in the field.
+  const current = () => mine === readSerial && (fromHeard || said.value.trim() === text);
   try {
-    // One reading per sentence: taking the same words another way does not ask the model again.
-    if (lastRead.text !== text || asked || again) { const json = await modelReading(text, asked); if (mine !== readSerial) return; lastRead = { text, json }; lastReadByModel.value = !!json; }
-    const result = await team.understand(props.companyId, { text, as, reading: lastRead.json, decided });
-    if (mine !== readSerial) return;
+    const got = await reader.read(text, { again });
+    if (!current() || !["read", "none"].includes(got.status)) return;
+    const result = await team.understand(props.companyId, { text, as, reading: got.json, decided });
+    if (!current()) return;
     // A sentence about two customers is taken one customer at a time.
     if (!decided) queue.value = (result.rest || []).map((r) => ({ ...r, text }));
     heard.value = result;
@@ -151,11 +139,13 @@ async function read(as = null, { asked = false, decided = null, again = false } 
     if (heard.value.kind === "task") role.value = props.roles.includes("CEO") ? "CEO" : props.roles[0] || "";
     if (heard.value.kind === "rule") heard.value.act = !!heard.value.rule.params.act;
   } catch (e) { if (mine === readSerial) error.value = operationError(e, i18n.state.locale); }
-  finally { if (mine === readSerial) readingNow.value = false; }
 }
+// After a failure or a model loaded on the owner's click, the same words are read again.
+const readAgain = () => read(null, { again: true });
 /** Closes what is shown: the next customer of the same sentence comes, or the box empties. */
-const close = () => { heard.value = queue.value.shift() || null; if (!heard.value) lastRead = { text: "", json: null }; };
-const done = (text) => { close(); if (!heard.value) said.value = ""; return text; };
+const close = () => { heard.value = queue.value.shift() || null; if (!heard.value) reader.forget(); };
+// The field empties only if it still holds the sentence just dealt with: a newer one the owner typed stays.
+const done = (text) => { const dealt = String(heard.value?.text || "").trim(); close(); if (!heard.value && said.value.trim() === dealt) said.value = ""; return text; };
 // The owner's own answer when the team could not hold a decision to the sentence.
 function decide(stage) {
   // A decision read without its customer: the owner says whose it is before saying what it is.
@@ -186,7 +176,7 @@ async function handOver() {
     if (!props.createTask) throw new Error("Restart BonzAI to hand work to the team.");
     const words = heard.value.text;
     // The words are read once more where the task is created: an order to pay, send, publish or delete is never handed to an agent.
-    const again = await team.understand(props.companyId, { text: words, as: "task", reading: lastRead.text === words ? lastRead.json : null });
+    const again = await team.understand(props.companyId, { text: words, as: "task", reading: reader.keptFor(words) });
     if (again.kind !== "task") { heard.value = again; queue.value = []; return; }
     // The task is the owner's own words, unchanged, carried out by the team's existing task loop.
     await props.createTask({ title: words.length > 120 ? `${words.slice(0, 117)}…` : words, description: words, assigneeRole: role.value, priority: "normal", createdBy: "user", labels: [COMMAND_LABEL] });
@@ -269,14 +259,16 @@ async function reword(r) {
   error.value = "";
   try {
     const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    const { json } = await _completeJSON(rewordPrompt(drafts.value[r.id] ?? r.draft, "a company"), { temperature: 0.4, maxTokens: 700, enableThinking: false });
+    const { json, where } = await _completeJSON(rewordPrompt(drafts.value[r.id] ?? r.draft, "a company"), { temperature: 0.4, maxTokens: 700, enableThinking: false, team: props.companyId, sends: "draft" });
     // The reworded text is checked against the record before it is shown as ready.
     await team.setDraft(props.companyId, { id: r.id, text: rewordedText(json), drafter: "model" });
     delete drafts.value[r.id];
     // A new text was not read yet: the "I have read this text" tick does not carry over to it.
     delete readOk.value[r.id];
+    // A text reworded off this device says where, and that the message was sent there.
+    if (where) notice.value = ui("Reformulé par {provider} : le texte du message y a été envoyé.", { provider: where.provider });
     await load();
-  } catch { error.value = ui("Reformulation impossible : chargez un modèle de texte, puis réessayez. Le texte proposé reste utilisable."); }
+  } catch (e) { error.value = isNoModel(e) ? ui("Reformulation impossible : chargez un modèle de texte, puis réessayez. Le texte proposé reste utilisable.") : ui("La reformulation n’a pas abouti. Le texte proposé reste utilisable."); }
   finally { busy.value = false; }
 }
 const copy = async (r) => { try { await navigator.clipboard.writeText(drafts.value[r.id] ?? r.draft); notice.value = ui("Texte copié."); } catch { error.value = ui("La copie a échoué : sélectionnez le texte."); } };
@@ -337,12 +329,7 @@ const examples = computed(() => (hasTrade.value
         <input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
       <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
     </form>
-    <p v-if="readingNow" class="brief-sub brief-reading" role="status">{{ ui("Lecture…") }}</p>
-    <template v-else-if="noModel">
-      <p class="brief-sub brief-nomodel" data-tour="brief-nomodel">{{ ui("L’équipe lit vos phrases une fois le modèle de texte chargé. En attendant, dites-lui comment prendre la vôtre.") }} <button v-if="heard" class="brief-link" :disabled="busy" @click="read(null, { again: true })">{{ ui("Relire") }}</button></p>
-      <DownloadRequirement v-if="models.missing.value.length" category="language" :items="models.missing.value.map((m) => ({ name: m.filename }))" :active="models.active.value" cancellable :cancelling="models.cancelling.value" :tasks="models.missing.value.map((m) => ({ filename: m.filename, status: models.downloading[m.key] != null ? 'downloading' : 'pending', progress: models.downloading[m.key] || 0 }))" :progress="models.progress.value" :error="models.error.value" @download="models.download" @cancel="models.cancel" />
-    </template>
-    <p v-else-if="remoteReader && heard && !lastReadByModel" class="brief-sub">{{ ui("Un modèle distant est configuré : votre phrase ne lui est pas envoyée sans votre demande.") }} <button class="brief-link" :disabled="busy" @click="read(null, { asked: true })">{{ ui("Lire avec le modèle") }}</button></p>
+    <CompanyReaderState :reader="reader" :again="!!heard" :waiting="ui('L’équipe lit vos phrases une fois le modèle de texte chargé. En attendant, dites-lui comment prendre la vôtre.')" @retry="readAgain" />
     <p v-if="!heard && brief?.empty" class="brief-sub">{{ ui("Par exemple :") }} <template v-for="(e, i) in examples" :key="e"><button class="brief-link" @click="said = e">{{ e }}</button><template v-if="i < examples.length - 1"> · </template></template>
       <template v-if="!['fr', 'en'].includes(String(i18n.state.locale).slice(0, 2))"><br />{{ ui("Les consignes, les questions et les dossiers se lisent en français ou en anglais pour l’instant.") }}</template></p>
 
@@ -461,9 +448,8 @@ const examples = computed(() => (hasTrade.value
       <div v-if="written?.text" class="brief-written" :aria-busy="composing">
         <p>{{ written.text }}</p>
         <p class="brief-sub">
-          <template v-if="written.by === 'model'">{{ ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
+          <template v-if="written.by === 'model'">{{ written.where ? ui("{provider} a choisi l’ordre ; les lignes du point du jour y ont été envoyées. Chaque phrase et chaque chiffre est une ligne ci-dessous.", { provider: written.where.provider }) : ui("Le modèle a choisi l’ordre ; chaque phrase et chaque chiffre est une ligne ci-dessous.") }} <button class="brief-link" @click="keepPlain">{{ ui("Ordre de base") }}</button></template>
           <template v-else-if="composing">{{ ui("Choix de l’ordre en cours…") }}</template>
-          <button v-else-if="remoteModel && !written.kept" class="brief-link" @click="compose(true)">{{ ui("Laisser le modèle choisir l’ordre") }}</button>
         </p>
       </div>
       <nav v-if="sections.length > 1" class="brief-rail" :aria-label="ui('Parties du point du jour')">

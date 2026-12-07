@@ -55,3 +55,47 @@ test("the maintenance team takes nothing to do before the model's reading is bac
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// A reading that failed is not a reading that found nothing: nothing is handed over, and the owner
+// tries again.
+test("a failed reading of the maintenance team's instruction hands nothing over and is tried again", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), created = (window.__created = []), pending = (window.__pending = []);
+      const api = new Proxy({
+        brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] }, empty: true }),
+        onChanged: () => () => {},
+      }, { get: (target, key) => target[key] ?? (async () => ({})) });
+      window.electronAPI = { db: { gmao: api }, cancelChat: async () => true, chat: (prompt, opts) => new Promise((resolve, reject) => pending.push({ prompt, opts, resolve, reject })) };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance", roles: ["CEO", "Technician"], createTask: async (task) => { created.push(task); } }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const confirm = page.locator(".brief-command").getByRole("button", { name: "Confier", exact: true });
+    await page.getByLabel("Question ou consigne pour l’équipe").fill("Prépare les visites du site nord");
+    await page.getByRole("button", { name: "Confier à l’équipe", exact: true }).click();
+    await page.waitForFunction(() => window.__pending.length === 1);
+    assert.equal(await page.evaluate(() => window.__pending[0].opts.team), "maintenance");
+    await page.evaluate(() => window.__pending[0].resolve('{"kind": "no'));
+    await page.locator(".brief-command").getByText("La lecture n’a pas abouti ; rien n’a été retenu de cette phrase.").waitFor();
+    assert.equal(await confirm.isDisabled(), true, "a failed reading is not a reading that found no order");
+    await page.locator(".brief-command").getByRole("button", { name: "Réessayer", exact: true }).click();
+    await page.waitForFunction(() => window.__pending.length === 2);
+    await page.evaluate(() => window.__pending[1].resolve('{"kind": "none"}'));
+    await page.waitForFunction(() => !document.querySelector(".brief-command .brief-reading, .brief-command .brief-failed"));
+    await confirm.click();
+    await page.waitForFunction(() => window.__created.length === 1);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

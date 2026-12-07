@@ -112,6 +112,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
     onChanged: cb => { const h = (_event, state) => cb(state); ipcRenderer.on('openrouter:changed', h); return () => ipcRenderer.removeListener('openrouter:changed', h); },
   },
   chat: (userMessage, options = {}) => ipcRenderer.invoke("model-chat", { message: userMessage, ...options }),
+  // Stops a request sent with `cancelId`, waiting or generating; another caller's request is never touched.
+  cancelChat: (cancelId) => ipcRenderer.invoke("model-chat-cancel", cancelId),
   resetChat: () => ipcRenderer.invoke("model-reset-chat"),
   setSystemPrompt: (prompt) => ipcRenderer.invoke("model-set-system-prompt", prompt),
   chatStream: (userMessage, options = {}) => ipcRenderer.invoke("model-chat-stream", { message: userMessage, ...options }),
@@ -146,7 +148,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    *
    * Returns { ok, port?, filename?, cached?, error? }.
    */
-  ensureModel: (modelOrKey) => ipcRenderer.invoke("model-ensure", modelOrKey),
+  ensureModel: (modelOrKey, options) => ipcRenderer.invoke("model-ensure", modelOrKey, options),
 
   /**
    * Local data layer (better-sqlite3 + Drizzle). Renderer-side service

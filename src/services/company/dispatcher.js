@@ -928,6 +928,11 @@ function _withTimeout(promise, ms, label) {
  * callers can both act on the parsed plan AND log the raw response to
  * the audit log. Throws on parse failure — and attaches `err.raw` +
  * `err.durationMs` so the caller can still log what was actually said.
+ *
+ * A call made for a team names it (`team`: the team id) and what it carries (`sends`): the main
+ * process alone decides whether it may leave this device under that team's rule. An answer made
+ * elsewhere comes back with `where` ({ provider, pipeline, sent }); one made here has none.
+ * `cancelId` lets the caller stop the request with `electronAPI.cancelChat`.
  */
 export async function _completeJSON(prompt, opts = {}) {
   const t0 = Date.now();
@@ -966,7 +971,7 @@ export async function _completeJSON(prompt, opts = {}) {
   // PARALLEL mode: try the multi-instance pool. If unavailable (older
   // builds without the pool IPC, or insufficient memory budget), the
   // pool throws and we fall through to single-instance.
-  if (!(await window.electronAPI?.openRouter?.status?.())?.active && opts.executionMode?.llm?.mode === "parallel" && opts.llmModel
+  if (!opts.team && !(await window.electronAPI?.openRouter?.status?.())?.active && opts.executionMode?.llm?.mode === "parallel" && opts.llmModel
       && typeof window.electronAPI?.poolChat === "function") {
     try {
       const res = await _withTimeout(window.electronAPI.poolChat({
@@ -1008,6 +1013,7 @@ export async function _completeJSON(prompt, opts = {}) {
   // bus so the live feed shows the response materializing in real time.
   // Otherwise fall back to the non-streaming `chat` IPC.
   const wantStream =
+    !opts.team &&
     opts.streamContext &&
     typeof window.electronAPI?.zhcChatStream === "function" &&
     typeof window.electronAPI?.onZhcChatToken === "function";
@@ -1069,10 +1075,13 @@ export async function _completeJSON(prompt, opts = {}) {
     maxTokens: opts.maxTokens ?? 2048,
     enableThinking: opts.enableThinking ?? false,
     ...(opts.json === true ? { json: true } : {}),
+    ...(opts.team ? { team: String(opts.team), sends: opts.sends } : {}),
+    ...(opts.cancelId ? { cancelId: opts.cancelId } : {}),
   }), timeoutMs, "chat");
   raw = typeof text === "string" ? text : text?.text ?? "";
+  const where = typeof text === "object" && text?.where ? text.where : null;
   try {
-    return { json: _extractJSON(raw), raw, durationMs: Date.now() - t0 };
+    return { json: _extractJSON(raw), raw, durationMs: Date.now() - t0, ...(where ? { where } : {}) };
   } catch (err) {
     err.raw = raw;
     err.durationMs = Date.now() - t0;

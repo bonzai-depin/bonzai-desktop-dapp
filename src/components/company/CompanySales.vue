@@ -13,6 +13,7 @@
         <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui('Lire') }}</button>
         <button type="button" class="bz-btn bz-btn--ghost" @click="telling=false;edit(null)">{{ ui('Remplir la fiche à la main') }}</button>
       </form>
+      <CompanyReaderState v-if="telling && !heard" :reader="reader" :waiting="ui('Sans modèle de texte chargé, l’équipe lit votre phrase avec ses règles fixes ; vérifiez chaque valeur proposée.')" @retry="read" />
       <CompanyProposal v-if="heard" class="sales-tell" :proposal="heard.proposal" :busy="busy" @confirm="file" @cancel="heard=null" />
       <CompanyMetricStrip data-tour="sales-metrics" :items="salesMetrics" @select="item=>caseFilter=caseFilter===item.id?'':item.id" />
       <div class="sales-grid">
@@ -55,21 +56,37 @@ import { useCompanyDraft } from "../../services/company/viewDrafts.js";
 import {ref,reactive,computed,onMounted,onUnmounted} from 'vue';
 import CompanyMetricStrip from './CompanyMetricStrip.vue';
 import CompanyProposal from './CompanyProposal.vue';
+import CompanyReaderState from './CompanyReaderState.vue';
+import {useSentenceReader} from '../../services/company/sentenceReader.js';
 import './company-brief.css';
 import * as team from '../../services/company/teamBrief.js';
 import {formatRoleTitle} from '../../services/company/presentation.js';
 import {nothingText} from '../../services/company/teamCopy.js';
 import {operationText,operationError} from '../../i18n/operations.js';
 import {i18n} from '../../i18n/index.js';
-const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
+const props=defineProps({companyId:String,incomingOnly:Boolean,sites:{type:Array,default:()=>[]},models:{type:Array,default:()=>[]}}), emit=defineEmits(['open-work-order']);
 const ui=text=>operationText(text,i18n.state.locale);
 const t=(en,fr)=>i18n.state.locale.startsWith('fr')?fr:operationText(en,i18n.state.locale);
 const state=ref({records:[],incoming:[],teams:[],clients:[]}),form=ref(null),amount=ref(''),followup=ref(''),error=ref(''),busy=ref(false),targetId=ref(''),targetRole=ref(''),siteIds=reactive({});
 useCompanyDraft(() => props.companyId + (props.incomingOnly ? ':sales-incoming' : ':sales'), {form, amount, followup, targetId, targetRole});
 const query=ref(''),caseFilter=ref('');
-// A new case starts from a sentence: the team reads it, shows where each value came from, and the owner confirms or corrects.
+// A new case starts from a sentence: the team reads it with the same reader as the brief (the model,
+// held to the sentence; the team's rule decides in the main process whether the words may leave this
+// device), shows where each value came from, and the owner confirms or corrects.
 const telling=ref(false),said=ref(''),heard=ref(null);
-async function read(){if(busy.value)return;busy.value=true;error.value='';try{const r=await team.understand(props.companyId,{text:said.value,as:'record'});/* An order to pay, send, publish or delete is refused here as on the brief: it is never opened as a case. */if(r.kind==='proposal')heard.value=r;else error.value=nothingText((source,params)=>operationText(source,i18n.state.locale,params),r).head;}catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}}
+const reader=useSentenceReader(()=>props.companyId,{models:()=>props.models});
+async function read(){
+ const text=said.value.trim();if(busy.value||!text)return;busy.value=true;error.value='';
+ try{
+  const got=await reader.read(text);
+  // A failed or cancelled reading is said under the field; a late one for words since replaced is dropped.
+  if(!['read','none'].includes(got.status)||said.value.trim()!==text)return;
+  const r=await team.understand(props.companyId,{text,as:'record',reading:got.json});
+  if(said.value.trim()!==text)return;
+  /* An order to pay, send, publish or delete is refused here as on the brief: it is never opened as a case. */
+  if(r.kind==='proposal')heard.value=r;else error.value=nothingText((source,params)=>operationText(source,i18n.state.locale,params),r).head;
+ }catch(e){error.value=operationError(e,i18n.state.locale);}finally{busy.value=false;}
+}
 async function file(fields){await act(async()=>{const done=await team.fileProposal(props.companyId,{domain:'sales',fields,proposed:heard.value.proposal.fields,text:heard.value.text,confirmed:true});heard.value=null;said.value='';telling.value=false;await load();const saved=state.value.records.find(r=>r.id===done.ref.id);if(saved)edit(saved);});}
 const isDue=r=>r.nextAt && r.nextAt<=Date.now() && !['lost','closed'].includes(r.stage);
 const filteredRecords=computed(()=>state.value.records.filter(r=>(!caseFilter.value || (caseFilter.value==='followup'?isDue(r):caseFilter.value==='active'?!['closed','lost'].includes(r.stage):r.stage===caseFilter.value)) && [r.title,r.customer,r.scope].some(v=>String(v||'').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))));

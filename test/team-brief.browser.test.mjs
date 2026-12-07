@@ -451,3 +451,141 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// The model's reading has three states said apart. A reading that failed is tried again: the fixed
+// patterns never take its place and nothing of it is kept. A late answer never speaks for a sentence
+// the owner has since typed, and dealing with the shown sentence never empties a newer one.
+test("a failed reading is tried again and never replaced by the patterns, and a late answer never speaks for a newer sentence", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      const { takeSentence } = await import("/src/shared/teamSentence.js");
+      const { readSentence } = await import("/src/shared/salesDesk.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []), pending = (window.__pending = []), cancelled = (window.__cancelled = []);
+      const records = [{ id: "case-1", type: "opportunity", stage: "proposal", customer: "Garage Martin", title: "Climatisation", amountCents: 1200000, updatedAt: now - 86400000, createdAt: now - 5 * 86400000 }];
+      const trade = { read: (words, options) => readSentence(words, { ...options, records, clients: [], customers: ["Garage Martin"], corrections: [], now }) };
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: false,
+          outcome: { domain: "sales", days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 1, cents: 1200000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+          sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
+        rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+        understand: (input) => takeSentence(input.text, { reading: input.reading, as: input.as, decided: input.decided, now, domains: ["team", "sales"], trade }),
+        file: () => ({ ref: { type: "case", id: "case-2", label: "Dupont" }, learned: [] }),
+      };
+      // The model answers when the test says so; a cancelled request ends at once, as in the main process.
+      window.electronAPI = {
+        chat: (prompt, opts) => new Promise((resolve, reject) => pending.push({ prompt, opts, resolve, reject })),
+        cancelChat: async (id) => { cancelled.push(id); pending.find((p) => p.opts.cancelId === id)?.reject(new Error("Reading cancelled")); return true; },
+        db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} },
+          companySales: { snapshot: async () => ({ records, teams: [] }), onChanged: () => () => {} } },
+      };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const READING = JSON.stringify({ kind: "new_case", customer: "Dupont", decisions: [], case_type: "opportunity", offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null });
+    const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
+    const understood = () => page.evaluate(() => window.__calls.filter((c) => c.method === "understand").length);
+    const answer = (n, how) => page.evaluate(([n, how]) => { const p = window.__pending[n]; if (how.error) p.reject(new Error(how.error)); else p.resolve(how.value); }, [n, how]);
+    const asked = (n) => page.waitForFunction((n) => window.__pending.length >= n, n);
+
+    // A late answer: the owner typed another sentence while the first was being read.
+    await ask.fill("Martin demande un devis pour une pompe");
+    await say.click();
+    await asked(1);
+    assert.equal((await page.evaluate(() => window.__pending[0].opts)).team, "sales-team", "the reading names its team, for the main process to hold it to the team's rule");
+    await page.locator(".brief-reading").getByRole("button", { name: "Annuler", exact: true }).waitFor();
+    await ask.fill("Dupont demande un devis pour une pompe");
+    await answer(0, { value: JSON.stringify({ kind: "new_case", customer: "Martin", case_type: "opportunity" }) });
+    await page.waitForTimeout(300);
+    assert.equal(await understood(), 0, "the answer for the replaced sentence is dropped");
+    assert.equal(await page.locator(".brief-proposal").count(), 0);
+    assert.equal(await ask.inputValue(), "Dupont demande un devis pour une pompe");
+
+    // A failure is said as one; the patterns do not take over.
+    await say.click();
+    await asked(2);
+    await answer(1, { error: "Error invoking remote method 'model-chat': Error: llama-server /v1/chat/completions 503: queue full" });
+    await page.getByText("La lecture n’a pas abouti ; rien n’a été retenu de cette phrase.").waitFor();
+    assert.equal(await understood(), 0, "nothing is read by the patterns in place of the failed reading");
+    assert.equal(await page.locator(".brief-proposal").count(), 0);
+    await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+    await asked(3);
+    await answer(2, { value: { text: READING, where: { provider: "OpenRouter", pipeline: "chat", sent: "sentence" } } });
+    await page.locator(".brief-proposal").waitFor();
+    await page.getByText("Lu par OpenRouter : votre phrase y a été envoyée.").waitFor();
+
+    // Dealing with the shown sentence keeps a newer one the owner typed meanwhile.
+    await ask.fill("Garage Martin a rappelé");
+    await page.locator(".brief-proposal").getByRole("button", { name: "Confirmer et enregistrer", exact: true }).click();
+    await page.getByText("Dossier enregistré.").waitFor();
+    assert.equal(await ask.inputValue(), "Garage Martin a rappelé");
+
+    // A reading in progress is cancelled where it runs; the sentence stays.
+    await say.click();
+    await asked(4);
+    await page.locator(".brief-reading").getByRole("button", { name: "Annuler", exact: true }).click();
+    await page.locator(".brief-reading").waitFor({ state: "detached" });
+    assert.deepEqual(await page.evaluate(() => window.__cancelled), [await page.evaluate(() => window.__pending[3].opts.cancelId)]);
+    assert.equal(await ask.inputValue(), "Garage Martin a rappelé");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// The sales view's new case from a sentence is read by the same reader as the brief: the model is
+// asked, its reading reaches the team, and its failure is said in the same words.
+test("the sales view reads a new case's sentence with the brief's reader", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Sales } = await import("/src/components/company/CompanySales.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      const { takeSentence } = await import("/src/shared/teamSentence.js");
+      const { readSentence } = await import("/src/shared/salesDesk.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []), pending = (window.__pending = []);
+      const trade = { read: (words, options) => readSentence(words, { ...options, records: [], clients: [], customers: [], corrections: [], now }) };
+      window.electronAPI = {
+        chat: (prompt, opts) => new Promise((resolve, reject) => pending.push({ prompt, opts, resolve, reject })),
+        cancelChat: async () => true,
+        db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(takeSentence(input.text, { reading: input.reading, as: input.as, now, domains: ["team", "sales"], trade })); } },
+          companySales: { snapshot: async () => ({ records: [], incoming: [], teams: [], clients: [] }), onChanged: () => () => {} } },
+      };
+      window.__app = createApp({ render: () => h(Sales, { companyId: "sales-team" }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    await page.getByRole("button", { name: "Nouveau dossier client", exact: true }).click();
+    await page.getByLabel("Le dossier en une phrase").fill("Dupont demande un devis pour une pompe");
+    await page.getByRole("button", { name: "Lire", exact: true }).click();
+    await page.waitForFunction(() => window.__pending.length === 1);
+    assert.deepEqual(await page.evaluate(() => [window.__pending[0].opts.team, window.__pending[0].opts.sends]), ["sales-team", "sentence"]);
+    await page.evaluate(() => window.__pending[0].reject(new Error("chat timeout after 300s")));
+    await page.getByText("La lecture n’a pas abouti ; rien n’a été retenu de cette phrase.").waitFor();
+    assert.equal(await page.evaluate(() => window.__calls.length), 0, "the patterns do not take over a failed reading");
+    await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+    await page.waitForFunction(() => window.__pending.length === 2);
+    await page.evaluate(() => window.__pending[1].resolve(JSON.stringify({ kind: "new_case", customer: "Dupont", decisions: [], case_type: "opportunity", offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null })));
+    await page.locator(".brief-proposal").waitFor();
+    const read = await page.evaluate(() => window.__calls.find((c) => c.method === "understand").input);
+    assert.deepEqual([read.as, read.reading?.kind], ["record", "new_case"], "the model's reading reaches the team");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
