@@ -48,8 +48,11 @@
               <p class="bz-img-notice__title fira-sans-condensed-black-italic">
                 {{ $t('create.generationFailed') }}
               </p>
-              <p class="bz-img-notice__text" tabindex="0" v-tip="generation.error">{{ $t('imageScreen.failedText') }}</p>
+              <p class="bz-img-notice__text">{{ failureSentence }}</p>
             </div>
+            <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('imageScreen.failureInspectTip')" @click="inspectFailure">
+              {{ $t('imageScreen.inspect') }}
+            </button>
           </div>
 
           <p v-if="remoteMedia" class="bz-meta bz-image-remote">
@@ -297,6 +300,7 @@ import GenerativeInput from "./generative/GenerativeInput.vue";
 import GenerativeWorkspace from "./generative/GenerativeWorkspace.vue";
 import ModeChipBar from "./generative/ModeChipBar.vue";
 import ConfirmToast from "./generative/ConfirmToast.vue";
+import { failureText, failureDetail } from "./skills/serviceError.js";
 import { requestOpenNetworkModal } from "../services/level.service.js";
 import { addImageInference } from "../stores/inferenceStore.js";
 import { inspector } from "../services/generationInspector.service.js";
@@ -697,6 +701,21 @@ export default {
     // ------------ generation --------------
     // Use shared generation store for persistent state across view navigation
     const generation = computed(() => generationStore.state.image);
+    // The service's answer behind a failure: its status and code word the notice (a missing file is a download,
+    // a busy device a moment's wait), and its own words go only to the inspector.
+    const failureAnswer = ref(null);
+    const failWith = (answer, message, status = null) => {
+      failureAnswer.value = answer;
+      setError("image", message, status);
+    };
+    const failureSentence = computed(() => failureText(failureAnswer.value || {}, "imageScreen.failedText"));
+    const inspectFailure = () => inspector.show({
+      kind: "image",
+      status: "Error",
+      prompt: form.prompt,
+      errorMessage: failureAnswer.value?.detail || failureDetail(generation.value.error) || "",
+      networkMode: remoteMedia.value ? "remote" : "local",
+    });
 
     // Computed properties for progress display (avoid repeated Math.round in template)
     const generationPctRounded = computed(() =>
@@ -1261,12 +1280,12 @@ export default {
           return;
         }
 
-        setError(
-          "image",
+        failWith(
+          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error },
           res?.data?.error || `Prefetch failed (${res.status})`,
         );
       } catch (e) {
-        setError("image", e?.message || "Network error");
+        failWith({ detail: e?.message }, e?.message || "Network error");
       }
     };
 
@@ -1318,6 +1337,7 @@ export default {
 
       // The device coordinator releases idle models only after this request owns the device.
       ensureGenerationSocket();
+      failureAnswer.value = null;
       startGeneration("image"); // Initialize generation state
       const _genStart = performance.now();
 
@@ -1463,9 +1483,13 @@ export default {
           return;
         }
 
-        setError("image", res?.data?.error, res.status);
+        failWith(
+          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error },
+          res?.data?.error,
+          res.status,
+        );
       } catch (err) {
-        setError("image", err?.message || "Network error");
+        failWith({ detail: err?.message }, err?.message || "Network error");
       } finally {
         isLoading.value = false;
         // Delivered, failed, or held back by a model still to download: its entry in the history says which.
@@ -1857,6 +1881,8 @@ export default {
       hasCopy,
       // inspector
       openInspector,
+      failureSentence,
+      inspectFailure,
       fullscreenImage,
       fullscreenDialog,
       openImageFullscreen,
