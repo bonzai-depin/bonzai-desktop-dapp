@@ -6,6 +6,7 @@ import { confirmedReceipt } from './transactionReceipt.js';
 import { acquireWorkflowTokens } from './workflowCheckout.js';
 import { assertMintReference } from './agentMintEligibility.js';
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../config/web3.config.js';
+import { marketConfigured } from '../shared/jobMarket.js';
 import { web3Service } from './web3.service.js';
 import { BonzaiJobEscrowABI } from '../contracts/abi/BonzaiJobEscrow.abi.js';
 import { buildSmartAgentJobTerms, verifySmartAgentQuote } from './smartAgentJobTerms.js';
@@ -18,7 +19,7 @@ const AGENT_ABI = ['function ownerOf(uint256) view returns(address)', 'function 
 const config = () => CONFIG.contributionEconomy;
 const journalScope = () => `${config().chainId}:${config().jobEscrowAddress}`;
 const journalKey = () => `bonzai.smartAgentJobs.${config().chainId}`;
-export const smartAgentJobsConfigured = () => Boolean(config().jobEscrowAddress && (CONFIG.smartAgentIssuance?.factoryAddress || CONFIG.companionTokenFactory?.contractAddress));
+export const smartAgentJobsConfigured = () => marketConfigured(CONFIG);
 
 async function escrow(write = false) {
   if (!smartAgentJobsConfigured()) throw new Error('Smart-agent job settlement is not configured on this network.');

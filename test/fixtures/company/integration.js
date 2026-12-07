@@ -19,6 +19,7 @@ import { createTaskExecution, runTaskExecution, executionOutcome } from '../../.
 import { executeLocalAction } from '../../../src/services/company/gmao.js';
 import * as governance from '../../../src/services/company/governance.solo.js';
 import { makeCharter } from '../../../src/services/company/charter.js';
+import { CONFIG } from '../../../src/config/web3.config.js';
 const { db } = get();
 globalThis.window = { dispatchEvent() {}, electronAPI: { db: { approvals, gmao, audit } } };
 globalThis.CustomEvent = class { constructor(type) { this.type = type; } };
@@ -498,14 +499,18 @@ console.log('PASS: a team asked nothing plans nothing on schedule, and plans as 
 // What a provider agent sends back is received, not delivered. It is kept against its task step, checked
 // by code, and the task is done only when the owner approves exactly what was shown. An answer that fails
 // its checks stays as evidence, cannot be approved, and the owner can send the step back for a new attempt.
-const hireTeam = { ...structuredClone(nativeTeam), id: 'hire-team', name: 'Hiring team', status: 'active' };
+// The market serves only where it is configured, and only a media production team: fixture addresses, no network.
+const marketWas = { escrow: CONFIG.contributionEconomy.jobEscrowAddress, factory: CONFIG.companionTokenFactory.contractAddress };
+CONFIG.contributionEconomy.jobEscrowAddress = `0x${'4'.repeat(40)}`; CONFIG.companionTokenFactory.contractAddress = `0x${'5'.repeat(40)}`;
+const hireTeam = { ...structuredClone(nativeTeam), id: 'hire-team', name: 'Hiring team', status: 'active', template: { id: 'podcast-studio-v1.0.0' } };
 companies.save(hireTeam);
 let workerAnswer = { text: 'Fixture summary: the tender closes in three weeks and asks for two references.', artifacts: [], pipeline: 'text' };
 const workerCalls = [];
 globalThis.__fixtureWorker = async action => { workerCalls.push(action); return { ...workerAnswer, requestId: action.requestId }; };
 const workerStep = { type: 'smartAgent.runWorker', worker: { key: 'fixture-worker', peerId: 'fixture-peer' }, capability: 'text', input: { prompt: 'Summarise the fixture tender.' } };
 const hired = issues.create(hireTeam.id, { title: 'Summarise the tender with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([workerStep]) });
-assert.equal((await tickRole(hireTeam, 'CEO')).queued, 1, 'a worker call waits for the owner before anything is shared');
+const hireTick = await tickRole(hireTeam, 'CEO');
+assert.equal(hireTick.queued, 1, 'a worker call waits for the owner before anything is shared');
 assert.equal(workerCalls.length, 0);
 await resumeApprovedTask(hireTeam, approvals.pending(hireTeam.id).find(row => row.issueId === hired.id));
 assert.equal(workerCalls.length, 1);
@@ -536,7 +541,15 @@ assert.match(failedStep.error, /Nothing came back/);
 assert.throws(() => issues.reviewWorkflowResult(hireTeam.id, empty.id, failedStep.id, { contentIds: failedStep.output.contentIds }), /no saved result awaiting review/);
 const sentBack = issues.reconcileExecution(hireTeam.id, empty.id, failedStep.id, { decision: 'not_performed', evidence: 'The specialist sent nothing back; ask again.' });
 assert.equal(sentBack.execution.steps[0].status, 'planned', 'sent back, the step is tried again under a fresh approval');
+// A records team gets no market proposal of any kind: its plan cannot call a worker, configured or not.
+const recordsHire = issues.create(nativeTeam.id, { title: 'Ask a specialist about the ledger', assigneeRole: 'CFO', execution: createTaskExecution([{ ...workerStep, input: { prompt: 'Read our ledger.' } }]) });
+const callsBefore = workerCalls.length;
+await tickRole(nativeTeam, 'CFO');
+assert.equal(approvals.pending(nativeTeam.id).some(row => row.issueId === recordsHire.id), false, 'nothing to approve: a records team never proposes a hire');
+assert.equal(workerCalls.length, callsBefore, 'and nothing is sent to a worker');
+assert.notEqual(issues.getById(nativeTeam.id, recordsHire.id).execution.steps[0].status, 'completed');
+CONFIG.contributionEconomy.jobEscrowAddress = marketWas.escrow; CONFIG.companionTokenFactory.contractAddress = marketWas.factory;
 delete globalThis.__fixtureWorker;
-console.log('PASS: a provider answer is received, checked and approved by the owner before it counts; a failed one is sent back');
+console.log('PASS: a provider answer is received, checked and approved by the owner before it counts; a failed one is sent back; a records team never hires');
 
 db.close();

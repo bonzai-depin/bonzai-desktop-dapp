@@ -3,8 +3,9 @@ export default {
   "org": {
     steps: [
       { target: "org-count", title: "Les membres en poste", text: "Le nombre de membres qui tiennent un rôle dans cette équipe." },
-      { target: "org-actions", title: "Agrandir l’équipe", text: "Ajoutez un membre à un rôle encore libre, ou ouvrez le marché des agents pour faire appel à un spécialiste extérieur." },
-      { target: "org-specialists", title: "Spécialistes engagés", text: "Les spécialistes extérieurs auxquels l’équipe a déjà fait appel. Un clic sur l’un d’eux rouvre le marché des agents." },
+      { target: "org-actions", title: "Agrandir l’équipe", text: "Ajoutez un membre à un rôle encore libre." },
+      { target: "org-hire", title: "Faire appel à un spécialiste", text: "Ouvre, sous les rôles, les spécialistes proposés par d’autres personnes connectées. Vous payez à la tâche approuvée ; les membres de l’équipe restent gratuits." },
+      { target: "org-specialists", title: "Spécialistes engagés", text: "Les spécialistes extérieurs auxquels l’équipe a déjà fait appel. Un clic sur l’un d’eux rouvre leurs missions." },
       { target: "org-members", title: "Une carte par membre", text: "Son rôle, son réglage et le nombre de tâches qui l’attendent. Le bouton de lecture lui fait prendre tout de suite la tâche suivante." },
     ],
   },

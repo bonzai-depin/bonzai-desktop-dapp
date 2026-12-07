@@ -30,7 +30,6 @@
       </div>
       <CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen">
         <button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button>
-        <button v-if="active !== 'market'" v-tip="$ui('Recrutez un agent pour un rôle de l’équipe, ou proposez le vôtre.')" type="button" class="bz-btn bz-btn--ghost company-hire" data-tour="team-hire" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a Smart Agent') }}</button>
         <template v-if="active === 'charter'">
           <button v-tip="{ name: $ui('Export team'), text: $ui('Enregistre l’équipe dans un fichier, pour la sauvegarder ou l’installer ailleurs.') }" type="button" class="bz-iconbtn" :aria-label="$ui('Export team')" @click="exportCompany"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>
           <button v-tip="{ name: $ui('Delete team'), text: $ui('Supprime l’équipe et ses données de cet appareil. Une confirmation vous est demandée.') }" type="button" class="bz-iconbtn bz-iconbtn--danger" :aria-label="$ui('Delete team')" @click="$emit('delete-company')"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
@@ -134,10 +133,6 @@
       />
       <div v-else-if="active === 'gmao' && !state.gmaoRefreshError" class="panel empty">{{ $ui("Initialisation du référentiel GMAO…") }}</div>
 
-      <div v-else-if="active === 'market'" class="team-agent-market">
-        <AgentWorkersPanel :company-id="charter.id" data-tour="market-offers" @request-agent-action="requestAgentJobAction" />
-        <SmartAgentJobsPanel :company-id="charter.id" :charter="charter" data-tour="market-jobs" @request-agent-action="requestAgentJobAction" />
-      </div>
       <!-- ─── Workflow team ─── -->
       <div v-else-if="active === 'org'" class="team-members">
         <div class="section-head section-head--stack">
@@ -145,7 +140,7 @@
             <span class="team-section-count" data-tour="org-count"><b class="bz-metric">{{ filledRoles.length }}</b> {{ $ui('Members') }}</span>
           </div>
           <div class="section-head__actions" data-tour="org-actions">
-          <button class="bz-btn bz-btn--primary" @click="active = 'market'"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a Smart Agent') }}</button>
+          <button v-if="marketReady" v-tip="$ui('Faites appel à un spécialiste extérieur, payé à la tâche approuvée. Les membres de l’équipe restent gratuits.')" class="bz-btn bz-btn--ghost" data-tour="org-hire" :aria-expanded="hiring" @click="hiring = !hiring"><span class="material-symbols-outlined" aria-hidden="true">person_search</span>{{ $ui('Hire a specialist') }}</button>
           <button
             class="bz-btn bz-btn--primary"
             @click="openRoleEdit(availableRoleOptions[0]?.key)"
@@ -154,7 +149,11 @@
             <span class="material-symbols-outlined" aria-hidden="true">person_add</span>{{ $ui("Add teammate") }}</button>
           </div>
         </div>
-        <CompanyHiredSpecialists :company-id="charter.id" data-tour="org-specialists" @open-market="active = 'market'" />
+        <CompanyHiredSpecialists :company-id="charter.id" data-tour="org-specialists" @open-market="hiring = marketReady" />
+        <section v-if="marketReady && hiring" class="team-agent-market" data-tour="org-market">
+          <AgentWorkersPanel :company-id="charter.id" data-tour="market-offers" @request-agent-action="requestAgentJobAction" />
+          <SmartAgentJobsPanel :company-id="charter.id" :charter="charter" data-tour="market-jobs" @request-agent-action="requestAgentJobAction" />
+        </section>
         <div v-if="filledRoles.length" class="org-grid" data-tour="org-members">
           <div
             v-for="roleKey in filledRoles"
@@ -931,7 +930,7 @@
         <div v-if="selectedSmartAgent" class="field">
           <p class="muted">{{ selectedSmartAgent.mission }}</p>
           <button v-if="selectedAgentCanHire" type="button" class="bz-btn bz-btn--ghost" @click="hireAgent = selectedSmartAgent">Review paid job in ${{ selectedSmartAgent.tokenSymbol }}</button>
-          <p class="muted">Adding to this team configures local work. Paid marketplace jobs require a separate quote and approval.</p>
+          <p v-if="marketReady" class="muted">{{ $ui('Adding to this team configures local work. Paid marketplace jobs require a separate quote and approval.') }}</p>
         </div>
 
         <div class="field">
@@ -1224,6 +1223,7 @@ import { requestSmartAgentJobAction } from '../../services/company.service.js';
 import { loadSmartAgents, smartAgentCatalog, SMART_AGENT_CREATE_CAPABILITIES } from "../../services/smartAgentCatalog.js";
 import CompanyTaskReview from './CompanyTaskReview.vue';
 import { awaitsReview } from '../../shared/receivedResults.js';
+import { marketConfigured } from '../../shared/jobMarket.js';
 import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
@@ -1322,6 +1322,9 @@ export default {
 
     const displayState = computed(() => visibleRecord(props.state));
     const taskReview = ref(null);
+    // The paid job market: reached from the organisation view, and only where it is configured.
+    const marketReady = computed(() => marketConfigured()), hiring = ref(false);
+    watch(() => props.charter.id, () => { hiring.value = false; });
     const store = companyStore;
 
     const active = ref("command");
@@ -2082,7 +2085,7 @@ export default {
     const seenTour = id => { void tourTick.value; return tourState(props.charter.id, id); };
     // The tour of the screen being looked at.
     const currentTour = computed(() => {
-      if (active.value === 'market') return tourOf('market', { label: 'Agent Market' });
+      if (active.value === 'org' && hiring.value) return tourOf('market', { label: 'Hire a specialist' });
       const view = primaryViews.value.find(item => item.section === activeSection.value);
       return (view && tours.value.find(tour => tour.view?.key === view.key)) || null;
     });
@@ -2092,10 +2095,10 @@ export default {
       return !touring.value && candidate && !seenTour(candidate.id) && !isPostponed(props.charter.id, candidate.id) ? candidate : null;
     });
     async function runTour(id) {
-      const tour = id === 'market' ? tourOf('market', { label: 'Agent Market' }) : tours.value.find(item => item.id === id);
+      const tour = id === 'market' ? (marketReady.value ? tourOf('market', { label: 'Hire a specialist' }) : null) : tours.value.find(item => item.id === id);
       if (!tour) return;
       runningTour?.close();
-      if (id === 'market') active.value = 'market';
+      if (id === 'market') { active.value = 'org'; hiring.value = true; }
       else if (tour.view && tour.view.section !== activeSection.value) openChannel(tour.view);
       // The screen has to be drawn before its elements can be shown.
       await nextTick();
@@ -2112,7 +2115,7 @@ export default {
     const activeSection = computed(() => selectedDomain.value?.key || workspaceSection(active.value, gmaoView.value, hasMaintenance.value));
     watch(() => [i18n.state.locale, activeSection.value, primaryViews.value.length], () => { void fitTeamDock(); }, { flush: 'post' });
     watch(() => [i18n.state.locale, activeSection.value, primaryViews.value.map(view => `${view.key}:${view.label}:${view.badge || ''}`).join('|')], () => { void fitViewRow(); }, { flush: 'post' });
-    const currentChannel = computed(() => (active.value === 'market' ? {icon:'person_search',label:'Agent Market'} : null) || selectedDomain.value || (active.value === 'gmao' ? maintenanceDestination(gmaoView.value)
+    const currentChannel = computed(() => selectedDomain.value || (active.value === 'gmao' ? maintenanceDestination(gmaoView.value)
       : primaryViews.value.find(view => view.value === active.value) || workspaceViews.find(view => view.value === active.value) || workspaceViews[0]));
     function openChannel(channel) {
       const destination = channel.value === 'gmao' ? maintenanceDestination(channel.focus) : channel;
@@ -2650,7 +2653,7 @@ export default {
 
     return {
       workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
-      inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
+      inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, marketReady, hiring, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,

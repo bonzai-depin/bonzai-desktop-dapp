@@ -55,6 +55,7 @@ import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
 import { receivedProblems } from '../../shared/receivedResults.js';
+import { MARKET_ACTIONS, marketServes } from '../../shared/jobMarket.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
 // Legacy queue storage key — kept only for migration cleanup on dissolve.
@@ -515,7 +516,8 @@ export async function _roleCapabilities(charter, roleKey, companion) {
   const implemented = new Set(['produce', 'runFineTune', 'publishFinancialReport', 'publishProductReport', 'publishComplianceReport', 'publishExperimentReport', ...SUPPORTED_CONNECTOR_ACTIONS]);
   const allowed = [...(ROLE_LIBRARY[roleKey]?.allowedActions || []), ...skillActionTypes].filter(type => implemented.has(type));
   if (availableWorkflows.length) allowed.push('runWorkflow');
-  allowed.push('smartAgent.runWorker', 'smartAgent.acceptJob', 'smartAgent.submitResult', 'smartAgent.withdrawEarnings');
+  // The paid market serves only where it is configured, and only a media production team.
+  if (marketServes({ templateId: charter.template?.id, charter })) allowed.push(...MARKET_ACTIONS);
   if (_roleMediaPipelines(charter, roleKey).length && !allowed.includes("produce")) allowed.push("produce");
   return { allowed, grantedSkills, workflowCatalog, availableWorkflows };
 }
@@ -845,8 +847,9 @@ ALLOWED ACTION TYPES (built-in): ${allowed.filter((a) => !a.includes(".")).join(
 ${mediaBlock}${skillsBlock}${hybridBlock}
 ${paperasseGuide(charter, roleKey)}
 ${CREATE_ACTION_GUIDE}
-REMOTE WORKERS: smartAgent.runWorker uses an explicitly selected worker {key,peerId}, capability, input and signed accepted job. It shares only these inputs and requires owner approval. Use a discovered worker identity, never invent peers or job IDs.
+${allowed.includes('smartAgent.runWorker') ? `REMOTE WORKERS: smartAgent.runWorker uses an explicitly selected worker {key,peerId}, capability, input and signed accepted job. It shares only these inputs and requires owner approval. Use a discovered worker identity, never invent peers or job IDs.
 PAID SMART AGENT JOBS: smartAgent.acceptJob requires agentId and an existing funded jobId. smartAgent.submitResult requires agentId, jobId and resultURI pointing to the agreed deliverable. Both require explicit owner approval and use the smart agent wallet; neither starts work or moves funds merely by planning. Never invent job IDs or claim a transaction succeeded before its receipt.
+` : ''}
 
 ${goal.goalTitle ? `PARENT GOAL: "${goal.goalTitle}"${goal.goalRationale ? `\nWHY THIS MATTERS: ${goal.goalRationale}` : ""}\n` : ""}ISSUE${goal.priority ? ` [priority: ${goal.priority}]` : ""}:
 "${goal.directive}"${goal.description ? `\n\nDETAILS:\n${goal.description}` : ""}
