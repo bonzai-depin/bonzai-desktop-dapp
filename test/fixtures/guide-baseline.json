@@ -211,10 +211,10 @@
       "uncatalogued": 6
     },
     "src/components/SmartAgent.vue": {
-      "untipped": 5,
+      "untipped": 2,
       "titles": 2,
-      "unnamed": 8,
-      "uncatalogued": 20
+      "unnamed": 0,
+      "uncatalogued": 5
     },
     "src/components/SmartAgentHireModal.vue": {
       "untipped": 3,
@@ -737,6 +737,12 @@
       "titles": 0,
       "unnamed": 5,
       "uncatalogued": 13
+    },
+    "src/components/smartagent/DormantFinanceModals.vue": {
+      "untipped": 3,
+      "titles": 0,
+      "unnamed": 8,
+      "uncatalogued": 15
     },
     "src/components/training/TrainingArtifactCard.vue": {
       "untipped": 0,

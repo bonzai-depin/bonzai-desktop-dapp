@@ -62,6 +62,7 @@ export const VIEWS = [
   { id: "company", kind: "view", name: "Teams, their views, dialogs and agent market", under: C + "company/", files: at("Company.vue", "AgentWorkersPanel.vue", "SmartAgentJobsPanel.vue", "SmartAgentHireModal.vue"), state: "company", reason: "company: pending" },
 
   // G10: nothing is deleted. Each of these is imported by no file.
+  { id: "dormant-finance", kind: "part", name: "Dormant finance modals", files: at("smartagent/DormantFinanceModals.vue"), state: "unmounted", reason: "unreachable staking and token-issuance modals; deletion awaits the owner's decision" },
   { id: "unmounted", kind: "part", name: "Components no screen mounts", files: at("BonzaiBottomBar.vue", "BonzaiKbd.vue", "BonzaiSkeleton.vue", "ContextBanner.vue", "FAQ.vue", "ServerStatusOverlay.vue", "chat/CodeBlock.vue", "company/CompanyExecutionBar.vue", "skills/BrowseAgents.vue"), state: "unmounted", reason: "not mounted: no file imports it; kept, not deleted (G10)" },
 ];
 
