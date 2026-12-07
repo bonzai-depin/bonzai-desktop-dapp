@@ -375,7 +375,7 @@ const OBJECT = /^\s*(?:(?:nos|notre|le|la|les|un|une|des|du|the|a|an|my|our|mon|
 const DEPOSIT = /\b(?:acompte|arrhes|avance|deposit|down payment|part payment|versement)\b/;
 const PRICE_CHANGED = /\b(?:nouveau (?:prix|montant|tarif)|new (?:price|amount)|prix (?:revu|revise|negocie|ramene|porte|final)|revis\p{L}*|revised|ramen\p{L}* a|port\p{L}* a|au lieu de|instead of|negoci\p{L}*|negotiated|remise|rabais|discount|finalement a|final price|baiss\p{L}*|augment\p{L}*|lowered|raised)\b/u;
 const escape = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The folded sentence with every given name blanked, so that "Pas-de-Calais Habitat", "Non Stop Services" or "Lost & Found" never read as a guard word. */
+/** The folded sentence with every given name blanked, so that "Pas-Perdus Habitat", "Non Stop Services" or "Lost & Found" never read as a guard word. */
 function withoutNames(f, names) {
   let t = f.t;
   for (const name of [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)) {

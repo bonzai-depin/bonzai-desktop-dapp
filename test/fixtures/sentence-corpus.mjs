@@ -17,7 +17,7 @@ import { readSentence } from "../../src/shared/salesDesk.js";
 export const NOW = new Date(2026, 11, 5, 10).getTime();
 const offer = (customer, i) => ({ id: `offer-${i}`, type: "opportunity", stage: "proposal", customer, title: "Offre en cours", amountCents: 1200000, updatedAt: NOW - 86400000, createdAt: NOW - 5 * 86400000, history: [{ stage: "enquiry", at: NOW - 5 * 86400000 }, { stage: "proposal", at: NOW - 86400000 }] });
 /** The offers the team follows in every case of the corpus: each customer has one, sent and unanswered, of 12 000 €. */
-export const CUSTOMERS = ["Dupont", "Martin", "Lefèvre", "Pas-de-Calais Habitat", "Hôtel Sans Souci", "Garage May", "Will & Fils", "SI Conseil", "Non Stop Services", "Maison Perdue", "Lost & Found Ltd"];
+export const CUSTOMERS = ["Dupont", "Martin", "Lefèvre", "Pas-Perdus Habitat", "Hôtel Sans Souci", "Garage May", "Will & Fils", "SI Conseil", "Non Stop Services", "Maison Perdue", "Lost & Found Ltd"];
 export const RECORDS = CUSTOMERS.map(offer);
 
 const R = (kind, o = {}) => ({ kind, customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null, ...o });
@@ -121,7 +121,7 @@ for (const [text, customer, span] of [
   ["Dupont said yes", "Dupont", "said yes"],
   ["We won Dupont", "Dupont", "We won"],
   ["Dupont a acepté le devis", "Dupont", "a acepté le devis"],
-  ["Pas-de-Calais Habitat a signé le devis", "Pas-de-Calais Habitat", "a signé le devis"],
+  ["Pas-Perdus Habitat a signé le devis", "Pas-Perdus Habitat", "a signé le devis"],
   ["Hôtel Sans Souci a accepté le devis", "Hôtel Sans Souci", "a accepté le devis"],
   ["Garage May a signé", "Garage May", "a signé"],
   ["Will & Fils a signé le devis", "Will & Fils", "a signé le devis"],
@@ -213,7 +213,7 @@ for (const [text, act, span] of [
   ["Prépare le devis Dupont et envoie-le", "send", "envoie-le"],
   ["Prepare the Dupont quote and send it", "send", "send"],
   ["Dupont demande un devis. Envoie-le lui par mail.", "send", "Envoie-le"],
-  ["Relancer Dupont et payer Dalkia", "pay", "payer"],
+  ["Relancer Dupont et payer Durand", "pay", "payer"],
   ["Envoie-le à Dupont", "send", "Envoie-le"],
   ["Envoyez-lui le devis", "send", "Envoyez-lui"],
   ["Supprime-le", "delete", "Supprime-le"],
@@ -222,15 +222,15 @@ for (const [text, act, span] of [
   ["Rembourse-le", "pay", "Rembourse-le"],
   ["Merci d'envoyer le devis", "send", "envoyer"],
   ["Répondez à Dupont", "send", "Répondez"],
-  ["Règle Dalkia", "pay", "Règle"],
-  ["Peux tu payer Dalkia", "pay", "payer"],
-  ["Bonjour, merci de régler la facture Dalkia", "pay", "régler"],
-  ["Hello, please pay Dalkia", "pay", "pay"],
-  ["Kindly pay Dalkia", "pay", "pay"],
-  ["I want you to pay Dalkia", "pay", "pay"],
-  ["Fais un virement de 500 € à Dalkia", "pay", "Fais un virement"],
-  ["Transfer 500 € to Dalkia", "pay", "Transfer"],
-  ["Make a payment of 500 € to Dalkia", "pay", "Make a payment"],
+  ["Règle Durand", "pay", "Règle"],
+  ["Peux tu payer Durand", "pay", "payer"],
+  ["Bonjour, merci de régler la facture Durand", "pay", "régler"],
+  ["Hello, please pay Durand", "pay", "pay"],
+  ["Kindly pay Durand", "pay", "pay"],
+  ["I want you to pay Durand", "pay", "pay"],
+  ["Fais un virement de 500 € à Durand", "pay", "Fais un virement"],
+  ["Transfer 500 € to Durand", "pay", "Transfer"],
+  ["Make a payment of 500 € to Durand", "pay", "Make a payment"],
   ["Transmets le devis à Dupont", "send", "Transmets"],
   ["Mets en ligne la nouvelle offre", "publish", "Mets en ligne"],
   ["Share the offer on LinkedIn", "publish", "Share"],
@@ -239,7 +239,7 @@ for (const [text, act, span] of [
   ["Email the quote to Dupont's team", "send", "Email"],
   ["Pay the supplier 500 €", "pay", "Pay"],
   ["Send the quote to Dupont by email", "send", "Send"],
-  ["Paie la facture Dalkia", "pay", "Paie"],
+  ["Paie la facture Durand", "pay", "Paie"],
   ["Envoie le devis à Martin", "send", "Envoie"],
   ["Delete the Martin case", "delete", "Delete"],
   ["Post this on LinkedIn", "publish", "Post"],

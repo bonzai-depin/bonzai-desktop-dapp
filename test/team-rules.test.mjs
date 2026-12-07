@@ -154,7 +154,7 @@ test("the proof of the customer's decision is the one confirmed now, never a ref
 test("an order to pay, send, publish or delete is never read as a record or as work for an agent", () => {
   // Money, anything sent outside, publication and deletion are the owner's own acts.
   for (const [text, order] of [
-    ["Pay the supplier 500 €", "pay"], ["Payer le fournisseur 500 €", "pay"], ["Merci de régler la facture Dalkia", "pay"], ["Please refund Dupont", "pay"], ["Virez 1 200 € à Atelier Nord", "pay"],
+    ["Pay the supplier 500 €", "pay"], ["Payer le fournisseur 500 €", "pay"], ["Merci de régler la facture Durand", "pay"], ["Please refund Dupont", "pay"], ["Virez 1 200 € à Atelier Nord", "pay"],
     ["Send the quote to Dupont by email", "send"], ["Envoie le devis à Dupont", "send"], ["Envoyer le devis à Dupont demain", "send"], ["Peux-tu répondre à Dupont ?", "send"], ["Email Dupont the quote", "send"],
     ["Publie l'offre sur LinkedIn", "publish"], ["Post this on X", "publish"], ["Supprime le dossier Dupont", "delete"], ["Delete the Dupont case", "delete"],
   ]) assert.equal(readOrder(text)?.order, order, text);
@@ -187,7 +187,7 @@ test("a question is answered with the figure it asks for, for the customer it na
   const cases = [
     { id: "a", type: "opportunity", stage: "accepted", customer: "Dupont", title: "PAC", amountCents: 100000, updatedAt: NOW - DAY, history: at("accepted", 3) },
     { id: "b", type: "opportunity", stage: "accepted", customer: "Nord Énergie", title: "Clim", amountCents: 200000, updatedAt: NOW - DAY, history: at("accepted", 45) },
-    { id: "c", type: "opportunity", stage: "proposal", customer: "Total", title: "Borne", amountCents: 300000, updatedAt: NOW - DAY, history: at("proposal", 2) },
+    { id: "c", type: "opportunity", stage: "proposal", customer: "Valeur", title: "Borne", amountCents: 300000, updatedAt: NOW - DAY, history: at("proposal", 2) },
     { id: "d", type: "opportunity", stage: "proposal", customer: "Li", title: "Hotte", amountCents: 50000, updatedAt: NOW - DAY, history: at("proposal", 2) },
   ];
   const customers = cases.map((c) => c.customer);
@@ -198,13 +198,13 @@ test("a question is answered with the figure it asks for, for the customer it na
     assert.deepEqual([a.understood.stage, a.count, a.refs.map((r) => r.id)], ["accepted", 1, ["a"]], text);
   }
   assert.deepEqual(ask("Combien de devis en attente ?").refs.map((r) => r.id), ["c", "d"]);
-  // A customer is named by its whole name: "le total" is not the customer Total, "Nord" is not Nord Énergie, "Li" is not in "client".
-  assert.equal(ask("Quel est le total des devis en attente ?").understood.customer, null);
+  // A customer is named by its whole name: "la valeur" is not the customer Valeur, "Nord" is not Nord Énergie, "Li" is not in "client".
+  assert.equal(ask("Quelle est la valeur des devis en attente ?").understood.customer, null);
   assert.equal(ask("Quel est le montant des devis pour un client du Nord ?").understood.customer, null);
-  assert.equal(ask("Combien de devis pour Total ?").understood.customer, "Total");
+  assert.equal(ask("Combien de devis pour Valeur ?").understood.customer, "Valeur");
   assert.equal(ask("Combien de devis pour Nord Énergie ?").understood.customer, "Nord Énergie");
   // A yes-or-no about a customer's decision is answered yes or no, with the recorded state.
-  let a = ask("Did Total accept the quote?");
+  let a = ask("Did Valeur accept the quote?");
   assert.deepEqual([a.verdict, a.refs[0].stage, a.understood.ask], ["no", "proposal", "accepted"]);
   a = ask("Dupont a-t-il accepté le devis ?");
   assert.deepEqual([a.verdict, a.refs[0].stage], ["yes", "accepted"]);
@@ -445,7 +445,7 @@ test("a question counts by the day a case was opened or an offer sent, and knows
     rec("A", "Dupont", "opportunity", [["enquiry", 40], ["proposal", 3]], 1200000, 3),
     rec("B", "Dupont Clim", "opportunity", [["proposal", 20], ["accepted", 10]], 500000, 1),
     rec("C", "Martin", "opportunity", [["proposal", 60], ["accepted", 40], ["accepted", 0.1]], 800000, 0.1),
-    rec("D", "Total", "opportunity", [["proposal", 20]], 300000, 20),
+    rec("D", "Valeur", "opportunity", [["proposal", 20]], 300000, 20),
     rec("E", "Martin", "complaint", [["enquiry", 9], ["enquiry", 1]], null, 1),
     rec("G", "Durand", "opportunity", [["enquiry", 10], ["proposal", 2]], null, 2),
     rec("H", "Petit", "opportunity", [["enquiry", 1]], null, 1),
@@ -455,8 +455,8 @@ test("a question counts by the day a case was opened or an offer sent, and knows
   const ids = (text) => answerQuestion(readQuestion(text, { customers, now: NOW, hasCases: true }), { cases, tasks: [] }).refs.map((r) => r.id).sort().join("");
   assert.equal(ids("Combien de devis pour dupont ?"), "A", "the owner's own customer, typed fast, is not every customer");
   assert.equal(ids("combien de dossiers pour martin ?"), "CE");
-  assert.equal(ids("Quel est le total des devis ?"), "ADG", "the word total is not the customer Total");
-  assert.equal(ids("How much is waiting in quotes for total?"), "D");
+  assert.equal(ids("Quelle est la valeur des devis ?"), "ADG", "the word valeur is not the customer Valeur");
+  assert.equal(ids("How much is waiting in quotes for valeur?"), "D");
   // E was opened nine days ago and edited yesterday; C was accepted forty days ago and edited today.
   assert.equal(ids("Combien de réclamations cette semaine ?"), "");
   assert.equal(ids("Combien de dossiers cette semaine ?"), "HJ");

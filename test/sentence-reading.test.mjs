@@ -121,9 +121,9 @@ test("with no model to read it, a sentence holding a decision is asked and never
 test("an order is refused when the verbs or the model name one, whichever way the words are taken", () => {
   const order = (act, span) => checkReading("x " + span, { kind: "order", order: { act, span } });
   // The verbs alone, the model alone, and both.
-  assert.equal(orderIn("Paie Dalkia", null).order, "pay");
-  assert.equal(orderIn("Il faudrait que Dalkia touche ses 500 €", checkReading("Il faudrait que Dalkia touche ses 500 €", { kind: "order", order: { act: "pay", span: "touche" } })).order, "pay");
-  assert.equal(orderIn("Paie Dalkia", checkReading("Paie Dalkia", { kind: "none" })).order, "pay", "a model that misses the order does not lift the refusal");
+  assert.equal(orderIn("Paie Durand", null).order, "pay");
+  assert.equal(orderIn("Il faudrait que Durand touche ses 500 €", checkReading("Il faudrait que Durand touche ses 500 €", { kind: "order", order: { act: "pay", span: "touche" } })).order, "pay");
+  assert.equal(orderIn("Paie Durand", checkReading("Paie Durand", { kind: "none" })).order, "pay", "a model that misses the order does not lift the refusal");
   // A statement of fact is not an order, even when the model calls it one.
   for (const [text, span] of [["Payé par Dupont hier", "Payé"], ["Mail de Dupont : il accepte", "Mail"], ["Paie de décembre à préparer", "Paie"], ["Send me the list of open quotes", "Send"]]) assert.equal(orderIn(text, checkReading(text, { kind: "order", order: { act: "pay", span } })), null, text);
   assert.equal(order("pay", "regle").order.act, "pay");
