@@ -12,7 +12,7 @@
 
     <div v-else-if="skillStore.autonomousMode && skillStore.isIdle" key="companion" class="bz-notif bz-notif--info" role="button" tabindex="0" v-tip="i18n.t('shellScreen.companionOpen')" @click="goToCompanionChat" @keydown.enter.self.prevent="goToCompanionChat" @keydown.space.self.prevent="goToCompanionChat" style="cursor:pointer">
       <div class="bz-notif__body">
-        <span class="bz-notif__title">{{ i18n.t('companion.active', { name: skillStore.autonomousSession?.companion?.name || 'Companion' }) }}</span>
+        <span class="bz-notif__title">{{ i18n.t('companion.active', { name: skillStore.autonomousSession?.companion?.name || i18n.t('shellScreen.companionFallback') }) }}</span>
         <span class="bz-notif__desc">
           {{ i18n.t('companion.continuing') }}
           <strong v-if="skillStore.missedMessages > 0">({{ i18n.tc('companion.newMessages', skillStore.missedMessages) }})</strong>
@@ -140,7 +140,7 @@
       <button
         type="button"
         class="bz-sidebar__scroll-hint"
-        :class="{ 'is-hidden': !sidebarCanScroll || sidebarAtBottom }"
+        :class="{ 'is-spent': !sidebarCanScroll || sidebarAtBottom }"
         v-tip="i18n.t('nav.moreBelow')"
         :aria-label="i18n.t('nav.moreBelow')"
         @click="scrollSidebarForward"
@@ -237,15 +237,15 @@
               <span class="status-label fira-sans-condensed-black-italic">{{ authStatusText }}</span>
             </div>
             <div class="auth-details">
-              <div class="detail-row"><span class="label">{{ i18n.t('shellScreen.wallet') }}</span><span class="value monospace">{{ truncatedAddress }}</span></div>
-              <div class="detail-row" v-if="authState.level"><span class="label">{{ i18n.t('shellScreen.level') }}</span><span class="value">{{ authState.level }}</span></div>
-              <div class="detail-row"><span class="label">{{ i18n.t('shellScreen.session') }}</span><span class="value" :class="{ 'value--danger': needsReauth, 'value--warning': tokenExpiringSoon }">{{ formatExpiry(tokenExpiresIn) }}</span></div>
-              <div class="detail-row" v-if="pendingOps > 0"><span class="label">{{ i18n.t('shellScreen.queued') }}</span><span class="value value--warning">{{ pendingOps }}</span></div>
-              <div class="detail-row" v-if="vaultStatus.isUnlocked"><span class="label">{{ i18n.t('shellScreen.vault') }}</span><span class="value value--success">{{ i18n.t('shellScreen.unlocked') }}</span></div>
+              <div class="detail-row"><span class="detail-row__label">{{ i18n.t('shellScreen.wallet') }}</span><span class="value monospace">{{ truncatedAddress }}</span></div>
+              <div class="detail-row" v-if="authState.level"><span class="detail-row__label">{{ i18n.t('shellScreen.level') }}</span><span class="value">{{ authState.level }}</span></div>
+              <div class="detail-row"><span class="detail-row__label">{{ i18n.t('shellScreen.session') }}</span><span class="value" :class="{ 'value--danger': needsReauth, 'value--warning': tokenExpiringSoon }">{{ formatExpiry(tokenExpiresIn) }}</span></div>
+              <div class="detail-row" v-if="pendingOps > 0"><span class="detail-row__label">{{ i18n.t('shellScreen.queued') }}</span><span class="value value--warning">{{ pendingOps }}</span></div>
+              <div class="detail-row" v-if="vaultStatus.isUnlocked"><span class="detail-row__label">{{ i18n.t('shellScreen.vault') }}</span><span class="value value--success">{{ i18n.t('shellScreen.unlocked') }}</span></div>
             </div>
             <div class="auth-actions">
-              <button v-if="needsReauth" class="bz-btn bz-btn--warning auth-action-btn fira-sans-condensed-black-italic" @click="handleReauth" :disabled="isReauthing" v-tip="i18n.t(isReauthing ? 'shellScreen.reconnecting' : 'shellScreen.reconnectTip')" :class="{ 'bz-btn--running': isReauthing }"><span class="material-symbols-outlined mr-2" aria-hidden="true">refresh</span>{{ i18n.t('shellScreen.reconnect') }}</button>
-              <button v-else-if="tokenExpiringSoon" class="bz-btn bz-btn--primary auth-action-btn fira-sans-condensed-black-italic" @click="handleRefreshToken" :disabled="isRefreshingToken" v-tip="i18n.t(isRefreshingToken ? 'shellScreen.refreshing' : 'shellScreen.refreshTokenTip')" :class="{ 'bz-btn--running': isRefreshingToken }"><span class="material-symbols-outlined mr-2" aria-hidden="true">sync</span>{{ i18n.t('shellScreen.refreshToken') }}</button>
+              <button v-if="needsReauth" class="bz-btn bz-btn--warning auth-action-btn fira-sans-condensed-black-italic" @click="handleReauth" :disabled="isReauthing" v-tip="i18n.t(isReauthing ? 'shellScreen.reconnecting' : 'shellScreen.reconnectTip')" :class="{ 'bz-btn--running': isReauthing }"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>{{ i18n.t('shellScreen.reconnect') }}</button>
+              <button v-else-if="tokenExpiringSoon" class="bz-btn bz-btn--primary auth-action-btn fira-sans-condensed-black-italic" @click="handleRefreshToken" :disabled="isRefreshingToken" v-tip="i18n.t(isRefreshingToken ? 'shellScreen.refreshing' : 'shellScreen.refreshTokenTip')" :class="{ 'bz-btn--running': isRefreshingToken }"><span class="material-symbols-outlined" aria-hidden="true">sync</span>{{ i18n.t('shellScreen.refreshToken') }}</button>
               <p v-else class="auth-ok">{{ i18n.t('shellScreen.sessionOk') }}</p>
             </div>
           </div>
@@ -1127,7 +1127,8 @@ html, body {
   transition: opacity var(--bz-dur-fast), visibility var(--bz-dur-fast), border-color var(--bz-dur-fast), color var(--bz-dur-fast);
 }
 
-.bz-sidebar__scroll-hint.is-hidden {
+/* Faded out, not removed: Bulma's is-hidden would cut the fade with display:none. */
+.bz-sidebar__scroll-hint.is-spent {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1726,10 +1727,10 @@ html, body {
   display: flex;
   justify-content: space-between;
   padding: 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--bz-border);
 }
 .auth-details .detail-row:last-child { border-bottom: none; }
-.auth-details .label { color: rgba(255, 255, 255, 0.6); font-size: 13px; }
+.auth-details .detail-row__label { color: var(--bz-fg-mid); font-size: 13px; }
 .auth-details .value { color: var(--bz-fg); font-size: 13px; font-weight: 600; }
 .auth-details .value.monospace { font-family: "JetBrains Mono", monospace; }
 .auth-details .value--danger { color: var(--bz-danger); }
