@@ -1550,7 +1550,7 @@ watch(siteId, reset);
   align-items: center;
   gap: 10px;
   border: 1px solid transparent;
-  border-radius: var(--bz-radius-md, 10px);
+  border-radius: var(--bz-radius-md);
   padding: 10px 12px;
   background: transparent;
   color: var(--bz-fg-mid);
@@ -1629,7 +1629,7 @@ textarea {
   min-height: 40px;
   border: 1px solid var(--bz-border);
   background: var(--bz-panel);
-  border-radius: var(--bz-radius-md, 10px);
+  border-radius: var(--bz-radius-md);
   color: var(--bz-fg);
   padding: 10px 12px;
   font: inherit;

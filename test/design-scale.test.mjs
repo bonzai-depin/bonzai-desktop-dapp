@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { measure, corners, survey, readBaseline } from "../scripts/check-design-scale.mjs";
+import { measure, corners, survey, readBaseline, rises } from "../scripts/check-design-scale.mjs";
 
 const tokens = readFileSync(new URL("../src/assets/tokens.css", import.meta.url), "utf8");
 const design = readFileSync(new URL("../DESIGN.md", import.meta.url), "utf8");
@@ -26,6 +26,25 @@ test("a size or a gap written by hand is counted, one taken from the scale is no
   assert.deepEqual(sized(".a { margin: -12px 0; } .b { margin-bottom: -1px; }"), { fontSize: 0, spacing: 1 });
   // A corner written by hand is off the radii of the scale, whatever its size; a token, a circle or none is not.
   assert.equal(corners(".a { border-radius: 16px; } .b { border-top-left-radius: 8px; } .c { border-radius: var(--bz-r-lg); } .d { border-radius: 50%; } .e { border-radius: 0; }"), 2);
+});
+
+test("a literal hidden in a token's fallback, in capitals or as an unusual weight is counted too", () => {
+  // A fallback is what the value becomes where the token is missing: it is a literal, nested ones included.
+  assert.deepEqual(measure(".a { padding: var(--bz-space-4, 16px); font-size: var(--bz-type-label, 13px); }"), { fontSize: 1, spacing: 1, fontWeight: 0, lineHeight: 0 });
+  assert.deepEqual(measure(".a { margin: var(--a, var(--b, 12px)); font-weight: var(--bz-weight-strong, 600); line-height: var(--bz-leading-body, 1.4); }"), { fontSize: 0, spacing: 1, fontWeight: 1, lineHeight: 1 });
+  assert.equal(corners(".a { border-radius: var(--bz-r-md, 12px); } .b { border-radius: var(--bz-r-md); }"), 1);
+  // A colour fallback is no length.
+  assert.deepEqual(measure(".a { padding: var(--bz-space-2); color: var(--bz-success, var(--bz-emerald-500)); }"), { fontSize: 0, spacing: 0, fontWeight: 0, lineHeight: 0 });
+  // A unit is one whatever its case; a hairline stays a hairline.
+  assert.deepEqual(measure(".a { padding: 12PX; font-size: 1REM; } .b { margin-top: 1PX; }"), { fontSize: 1, spacing: 1, fontWeight: 0, lineHeight: 0 });
+  // Any weight from 1 to 1000 is a weight, in the shorthand too; the number after "/" is the line height.
+  assert.deepEqual(measure(".a { font: 650 13px var(--bz-font-ui); } .b { font: 1000 12px / 1 serif; } .c { font: var(--bz-type-body) / 1.4 var(--bz-font-ui); }"), { fontSize: 2, spacing: 0, fontWeight: 2, lineHeight: 2 });
+});
+
+test("the baseline is written only where the counts went down", () => {
+  const base = { areas: { teams: { spacing: 10, radius: 3 } } };
+  assert.deepEqual(rises({ teams: { spacing: 9, radius: 3 } }, base), []);
+  assert.deepEqual(rises({ teams: { spacing: 11, radius: 3 } }, base), ["teams spacing: 10 → 11"]);
 });
 
 test("hard-coded sizes and spacing only ever go down, area by area", () => {

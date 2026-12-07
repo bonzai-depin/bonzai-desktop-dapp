@@ -9272,7 +9272,7 @@ export default {
   border: 0;
   border-top: 1px solid var(--bz-border);
   color: var(--bz-fg);
-  font-size: var(--bz-text-sm, 0.875rem);
+  font-size: var(--bz-type-14);
 }
 .companion-workflow-skills summary { cursor: pointer; font-weight: 600; }
 .companion-workflow-skills summary span { color: var(--bz-fg-muted); margin-left: 0.35rem; }
@@ -11867,7 +11867,7 @@ hr {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
   align-items: start;
-  gap: var(--bz-space-7, 32px);
+  gap: var(--bz-space-7);
   margin: 0;
   padding: 0;
   border: 0;

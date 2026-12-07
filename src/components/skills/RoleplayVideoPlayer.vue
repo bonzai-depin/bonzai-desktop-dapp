@@ -44,7 +44,7 @@ async function retry() {
 </script>
 
 <style scoped>
-.roleplay-video-player video { display: block; width: 100%; max-height: 70vh; background: var(--bz-canvas); border-radius: var(--bz-radius-md, 8px); }
+.roleplay-video-player video { display: block; width: 100%; max-height: 70vh; background: var(--bz-canvas); border-radius: var(--bz-radius-md); }
 .roleplay-video-player__error { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: var(--bz-fg); background: var(--bz-surface); font-size: .875rem; }
 .roleplay-video-player__error button { flex-shrink: 0; }
 </style>

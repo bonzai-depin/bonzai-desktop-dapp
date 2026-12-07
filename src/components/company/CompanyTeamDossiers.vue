@@ -170,8 +170,8 @@ watch(() => [props.companyId, props.workOrder?.id], load);
 <style scoped>
 .team-dossiers {
   display: grid;
-  gap: var(--bz-space-3, 12px);
-  margin-block: var(--bz-space-3, 12px);
+  gap: var(--bz-space-3);
+  margin-block: var(--bz-space-3);
 }
 .team-dossiers-error {
   color: var(--bz-danger, var(--bz-fg));
@@ -181,7 +181,7 @@ watch(() => [props.companyId, props.workOrder?.id], load);
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: var(--bz-space-2, 8px);
+  gap: var(--bz-space-2);
 }
 .team-dossiers-send label {
   display: grid;
@@ -201,7 +201,7 @@ watch(() => [props.companyId, props.workOrder?.id], load);
 .team-dossiers-trail li {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--bz-space-2, 8px);
+  gap: var(--bz-space-2);
   color: var(--bz-fg-mid);
 }
 .team-dossiers-trail strong {
@@ -209,17 +209,17 @@ watch(() => [props.companyId, props.workOrder?.id], load);
 }
 .team-dossiers-card {
   border: 1px solid var(--bz-border);
-  border-radius: var(--bz-radius-md, 12px);
-  padding: var(--bz-space-4, 16px);
+  border-radius: var(--bz-radius-md);
+  padding: var(--bz-space-4);
   background: var(--bz-surface, transparent);
   display: grid;
-  gap: var(--bz-space-3, 12px);
+  gap: var(--bz-space-3);
 }
 .team-dossiers-card header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--bz-space-2, 8px);
+  gap: var(--bz-space-2);
   align-items: baseline;
 }
 .team-dossiers-card h3 {
@@ -234,7 +234,7 @@ watch(() => [props.companyId, props.workOrder?.id], load);
 .team-dossiers-card dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--bz-space-2, 8px) var(--bz-space-4, 16px);
+  gap: var(--bz-space-2) var(--bz-space-4);
   margin: 0;
 }
 .team-dossiers-card dt {
@@ -248,6 +248,6 @@ watch(() => [props.companyId, props.workOrder?.id], load);
 .team-dossiers-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--bz-space-2, 8px);
+  gap: var(--bz-space-2);
 }
 </style>

@@ -6165,15 +6165,15 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 <style scoped>
 /* The playtest bar spans the top of the canvas; the game HUD sits below it. */
 .viewer-container.is-build .viewer-wrapper.has-builder :deep(.bonzai-game-hud) { top: 76px; }
-.bz-3d-instant__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2, 8px); min-width: 0; }
-.bz-3d-instant__rules { flex: 1 1 160px; min-width: 0; min-height: 36px; padding: 0 var(--bz-space-2, 8px); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-radius-sm, 3px); outline: 0; background: var(--bz-card); color: var(--bz-fg); font: 400 13px var(--bz-font-ui); }
+.bz-3d-instant__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-2); min-width: 0; }
+.bz-3d-instant__rules { flex: 1 1 160px; min-width: 0; min-height: 36px; padding: 0 var(--bz-space-2); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-radius-sm); outline: 0; background: var(--bz-card); color: var(--bz-fg); font: 400 13px var(--bz-font-ui); }
 .bz-3d-instant__rules:focus-visible { border-color: var(--bz-accent, var(--bz-fg)); }
-.bz-3d-instant__status { flex: 1 1 100%; margin: 0; color: var(--bz-fg-low); font-size: var(--bz-size-meta, 13px); font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.bz-3d-instant__status { flex: 1 1 100%; margin: 0; color: var(--bz-fg-low); font-size: var(--bz-size-meta); font-weight: 400; text-align: left; overflow-wrap: anywhere; }
 /* Two panels over the canvas, kept compact so the canvas stays in the working viewport. Left: what is generated and
    with what (type, prompt, production stages, texture resolution, instant build). Right: how the scene on show is
    displayed (studio or environment, performance, light, weather), which changes nothing of what a generation makes.
    One choice among several is a segmented control; on and off is a switch. */
-.three-download { margin:0 0 var(--bz-space-4, 16px); }
+.three-download { margin:0 0 var(--bz-space-4); }
 .three-controls-layout { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; align-items:stretch; }
 .three-controls-layout, .three-controls-layout * { box-sizing:border-box; }
 .three-controls-layout > * { min-width:0; margin:0 !important; overflow:visible; }

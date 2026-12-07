@@ -70,20 +70,20 @@ const percent = computed(() => downloadPercent(props.progress));
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  margin-block: var(--bz-space-3, 12px);
-  padding: var(--bz-space-4, 16px);
+  margin-block: var(--bz-space-3);
+  padding: var(--bz-space-4);
   border: 1px solid color-mix(in srgb, var(--download-accent) 65%, var(--bz-border-strong));
   border-inline-start: 4px solid var(--download-accent);
-  border-radius: var(--bz-radius-md, 10px);
+  border-radius: var(--bz-radius-md);
   background: color-mix(in srgb, var(--download-accent) 12%, var(--bz-panel));
   color: var(--bz-fg);
   font-family: var(--bz-font-body);
-  font-size: var(--bz-size-body, 14px);
+  font-size: var(--bz-size-body);
   line-height: 1.5;
 }
 .bz-download-requirement.is-error { --download-accent: var(--bz-danger); }
-.bz-download-requirement__head { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3, 12px); }
-.bz-download-requirement__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--bz-space-3, 12px); }
+.bz-download-requirement__head { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); }
+.bz-download-requirement__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--bz-space-3); }
 .bz-download-requirement__actions button { flex-shrink: 0; }
 .bz-download-requirement__icon {
   display: grid;
@@ -91,15 +91,15 @@ const percent = computed(() => downloadPercent(props.progress));
   flex: 0 0 36px;
   width: 36px;
   height: 36px;
-  border-radius: var(--bz-radius-sm, 6px);
+  border-radius: var(--bz-radius-sm);
   background: color-mix(in srgb, var(--download-accent) 18%, var(--bz-panel));
   color: var(--download-accent);
   font-size: 22px;
 }
 .is-error .bz-download-requirement__icon { color: var(--bz-danger); }
 .bz-download-requirement__title { margin: 0; flex: 1; min-width: 0; font-weight: 900; font-style: italic; font-family: 'Fira Sans Condensed', sans-serif; font-size: 18px; line-height: 1.4; color: var(--bz-fg); }
-.bz-download-requirement__list { list-style: none; margin: var(--bz-space-4, 16px) 0 0; padding: 0; display: grid; gap: var(--bz-space-2, 8px); font-size: 12px; }
-.bz-download-requirement__list li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: var(--bz-space-3, 12px); row-gap: var(--bz-space-1, 4px); align-items: start; min-width: 0; padding-block: var(--bz-space-1, 4px); }
+.bz-download-requirement__list { list-style: none; margin: var(--bz-space-4) 0 0; padding: 0; display: grid; gap: var(--bz-space-2); font-size: 12px; }
+.bz-download-requirement__list li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); align-items: start; min-width: 0; padding-block: var(--bz-space-1); }
 .bz-download-requirement__name { min-width: 0; overflow-wrap: anywhere; text-transform: lowercase; }
 .bz-download-requirement__percent { font-family: 'Fira Sans Condensed', sans-serif; font-style: italic; font-weight: 900; font-size: 16px; font-variant-numeric: tabular-nums; }
 .bz-download-requirement__crate { font-size: 16px; color: var(--bz-fg-mid); justify-self: center; margin-top: 1px; }
@@ -108,10 +108,10 @@ const percent = computed(() => downloadPercent(props.progress));
 .bz-download-requirement__list .bz-download-requirement__percent { grid-column: 3; grid-row: 1; }
 .bz-download-requirement__tasks .bz-download-requirement__status { grid-column: 2; grid-row: 2; text-align: start; }
 .bz-download-requirement__tasks { max-height: 180px; overflow: auto; }
-.bz-download-requirement__progress { display: block; width: 100%; height: 6px; margin-top: var(--bz-space-4, 16px); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill, 99px); overflow: hidden; }
+.bz-download-requirement__progress { display: block; width: 100%; height: 6px; margin-top: var(--bz-space-4); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill); overflow: hidden; }
 .bz-download-requirement__progress::-webkit-progress-bar { background: var(--bz-raised); }
 .bz-download-requirement__progress::-webkit-progress-value { background: var(--download-accent); }
-.bz-download-requirement__error { color: color-mix(in srgb, var(--bz-danger) 70%, var(--bz-fg)); margin: var(--bz-space-4, 16px) 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.bz-download-requirement__error { color: color-mix(in srgb, var(--bz-danger) 70%, var(--bz-fg)); margin: var(--bz-space-4) 0 0; font-size: 12px; overflow-wrap: anywhere; }
 @container (max-width: 440px) {
   .bz-download-requirement__head { grid-template-columns: 36px minmax(0, 1fr); }
   .bz-download-requirement__actions { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }

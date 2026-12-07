@@ -5708,7 +5708,7 @@ code {
 .company-production { padding-top: var(--bz-space-6); }
 .backlog-planning-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bz-space-3); margin-bottom: var(--bz-space-5); }
 .backlog-planning-note p { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: 1.6; max-width: 70ch; }
-.company-sample-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3, 12px); margin-bottom: var(--bz-space-4, 16px); }
+.company-sample-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); margin-bottom: var(--bz-space-4); }
 .company-sample-notice > span:first-child { flex: 1 1 260px; min-width: 0; }
 .company-sample-notice__error { flex-basis: 100%; }
 </style>

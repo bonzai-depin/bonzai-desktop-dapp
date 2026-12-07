@@ -1095,8 +1095,8 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--bz-space-3, 12px);
-  padding: var(--bz-space-3, 12px) 0;
+  gap: var(--bz-space-3);
+  padding: var(--bz-space-3) 0;
   border-bottom: 1px solid var(--bz-border, currentColor);
 }
 .intake-batch p {
