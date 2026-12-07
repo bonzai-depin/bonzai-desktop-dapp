@@ -7,6 +7,9 @@ import {
 } from "../src/services/company/approvalRecord.js";
 import { approvalSummary, approvalSentence } from "../src/services/company/approvalPresentation.js";
 import { ACTION_LABELS } from "../src/services/company/actionLabels.js";
+import { ACTION_CLASSES } from "../src/services/company/charter.js";
+import { EXTERNAL_ACTIONS } from "../src/services/company/governance.solo.js";
+import { readFileSync } from "node:fs";
 test("record-backed approvals retain their exact record and revision for owner inspection", () => {
   const invoice = {
     type: "billing.chorusAction",
@@ -94,4 +97,27 @@ test("a waiting agent action reads as a sentence in each of the seven languages"
   }
   for (const type of kinds) assert.doesNotMatch(approvalSentence({ type }, "", "es"), /\b(?:the|and|of|to|from)\b/i, type);
   for (const type of ["team.requestInvoice", "team.reportOutcome", "gmao.recordServiceAcceptance"]) assert.doesNotMatch(approvalSentence({ type }, "", "en"), /[éèàù’]/, type);
+});
+
+test("every action an agent can be stopped on reads in the owner's language, never in English", () => {
+  // The veto classes, the actions that always wait, and every type the classifier names.
+  const governance = readFileSync(new URL("../src/services/company/governance.solo.js", import.meta.url), "utf8");
+  const classified = [...governance.slice(governance.indexOf("function _classify"), governance.indexOf("export async function gateAction")).matchAll(/action\.type === "([^"]+)"/g)].map((m) => m[1]);
+  const types = [...new Set([...ACTION_CLASSES, ...EXTERNAL_ACTIONS, ...classified])];
+  assert.ok(types.length >= 69, `${types.length} types`);
+  const asked = (action, locale) => approvalSentence(action, "Coordinateur", locale);
+  for (const type of types) {
+    const action = type.startsWith("produce.") ? { type: "produce", pipeline: type.slice(8) } : { type };
+    const en = approvalSummary(action, {}, "en").title;
+    for (const locale of ["fr", "zh", "ko", "ja", "es", "ru"]) {
+      const title = approvalSummary(action, {}, locale).title;
+      assert.notEqual(title, en, `${locale} ${type} falls back to English: ${title}`);
+      assert.ok(asked(action, locale).endsWith(title), `${locale} ${type}`);
+    }
+    // English names the act in words, never the raw type split into words.
+    assert.match(en, /^[A-Z][a-z]+ /, `${type}: ${en}`);
+  }
+  assert.equal(asked({ type: "gmao.createWorkOrder" }, "fr"), "Coordinateur demande votre accord : Créer une intervention");
+  assert.equal(asked({ type: "paySupplier", amount: 40 }, "es"), "Coordinateur pide su aprobación: Pagar a un proveedor");
+  assert.equal(approvalSummary({ type: "produce", pipeline: "video" }, {}, "fr").title, "Créer une vidéo", "a creation names what it makes");
 });
