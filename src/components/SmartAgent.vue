@@ -31,7 +31,7 @@
       class="agent-command-center"
       :messages="[]"
       :autoscroll="false"
-      :busy="isAnalyzing || isGenerating || isExecuting"
+      :busy="isAnalyzing || isGenerating"
       :rail-collapsed="isAgentRailCollapsed"
       rail-label="agent workspace"
       :rail-count="agentRailItems.length"
@@ -382,6 +382,7 @@ import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n } from "../i18n/index.js";
+import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
 import { io } from "socket.io-client";
@@ -393,7 +394,6 @@ import BonzaiPulse from "./BonzaiPulse.vue";
 import BzCloseButton from "./BzCloseButton.vue";
 import ChatLayout from "./chat/ChatLayout.vue";
 import ModeChipBar from "./generative/ModeChipBar.vue";
-import polymarketAgent from "./polymarketAgent.js";
 import { tokenService } from "../services/token.service.js";
 import { requestOpenLevelModal } from "../services/level.service.js";
 import { CONFIG } from "../config/web3.config.js";
@@ -677,8 +677,6 @@ export default {
 
     // Model state
     const isModelAvailable = ref(false);
-    const isModelLoaded = ref(false);
-    const isDownloading = ref(false);
     const downloadProgress = ref(0);
     const isAnalyzing = ref(false);
     const isGenerating = ref(false);
@@ -690,9 +688,7 @@ export default {
       skillStore.getSkillById(selectedSkillId.value),
     );
     const skillInputs = reactive({});
-    const isExecuting = ref(false);
     const executionStatus = ref("");
-    const executionResults = reactive({});
 
     const savingWorkflowResult = ref(false);
     const workflowResultError = ref('');
@@ -730,8 +726,6 @@ export default {
     const modelReadinessDetails = reactive({}); // Stores { repos: [], files: [] } per model key
     const modelAvailabilityChecked = ref(false);
     const downloadingModelKey = ref(null);
-    const autoFillPrompt = ref("");
-    const isAutoFilling = ref(false);
 
     // Downloads state (like GenerativeImage.vue)
     const downloads = reactive({
@@ -765,7 +759,8 @@ export default {
         await checkModelAvailability(true);
         await companionCreator.value?.refreshModelAvailability?.();
       } catch (error) {
-        showNotification(error.message, 'danger');
+        console.error('[SmartAgent] Could not stop the downloads:', error);
+        showNotification(failureText(error, 'agentScreen.cancelFailed'), 'danger');
       } finally { isCancellingDownloads.value = false; }
     };
     watch(() => downloads.status, async (status) => {
@@ -1472,146 +1467,11 @@ export default {
       await checkModelAvailability();
     };
 
-    // Auto-fill skill inputs using LLM
-    const autoFillSkillInputs = async () => {
-      if (!autoFillPrompt.value || isAutoFilling.value || !selectedSkill.value)
-        return;
-
-      isAutoFilling.value = true;
-
-      try {
-        // Build schema for LLM
-        const inputSchema = Object.entries(selectedSkill.value.inputs)
-          .filter(([key, field]) => !["image", "object"].includes(field.type))
-          .map(([key, field]) => {
-            let schema = `- "${key}": ${field.label || key}`;
-            if (field.type === "select") {
-              schema += ` (options: ${field.options.join(", ")})`;
-            } else if (field.type === "number") {
-              schema += ` (number${field.min !== undefined ? `, min: ${field.min}` : ""}${field.max !== undefined ? `, max: ${field.max}` : ""})`;
-            }
-            if (field.description) {
-              schema += ` - ${field.description}`;
-            }
-            return schema;
-          })
-          .join("\n");
-
-        const prompt = `Based on this user request: "${autoFillPrompt.value}"
-
-Fill in the following fields for the "${selectedSkill.value.name}" skill:
-${inputSchema}
-
-Output ONLY valid JSON with the field names as keys. Example:
-{"fieldName": "value", "anotherField": "value"}
-
-Return ONLY the JSON, no explanation.`;
-
-        if (window.electronAPI?.chat) {
-          const response = await window.electronAPI.chat(prompt);
-
-          // Extract JSON from response
-          let json;
-          try {
-            const jsonMatch =
-              response.match(/```(?:json)?\s*([\s\S]*?)```/) ||
-              response.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-              json = JSON.parse(jsonMatch[1] || jsonMatch[0]);
-            } else {
-              json = JSON.parse(response);
-            }
-
-            // Apply generated values
-            Object.entries(json).forEach(([key, value]) => {
-              if (
-                skillInputs.hasOwnProperty(key) ||
-                selectedSkill.value.inputs[key]
-              ) {
-                skillInputs[key] = value;
-              }
-            });
-
-            showNotification("Inputs auto-filled successfully!", "success");
-          } catch (e) {
-            console.warn("[SmartAgent] Failed to parse auto-fill response:", e);
-            showNotification("Could not parse AI response", "warning");
-          }
-        }
-      } catch (e) {
-        console.error("[SmartAgent] Auto-fill error:", e);
-        showNotification(`Auto-fill failed: ${e.message}`, "danger");
-      } finally {
-        isAutoFilling.value = false;
-      }
-    };
-
     // Handle roleplay fee charges
     const handleRoleplayFee = (fee) => {
       console.log(`[SmartAgent] Roleplay fee charged: ${fee} BONZAI`);
       // TODO: Implement actual fee deduction
     };
-
-    // Polymarket state
-    const polymarketTimePeriod = ref("WEEK");
-    const polymarketMinConviction = ref(2);
-    const analysisHistory = ref([]);
-    const investmentTheses = ref({});
-
-    // DSLA state
-    const dslaUseCases = [
-      {
-        key: "vol_returns",
-        label: "Volatility of Returns",
-        context: "DeFi yields, staking rewards, lending rates",
-      },
-      {
-        key: "vol_availability",
-        label: "Volatility of Availability",
-        context: "blockchain uptime, API availability, node reliability",
-      },
-      {
-        key: "vol_asset_floors",
-        label: "Volatility of Asset Floors",
-        context: "NFT floor prices, token minimums, collateral ratios",
-      },
-      {
-        key: "vol_currency_pegs",
-        label: "Volatility of Currency Pegs",
-        context: "stablecoin pegs, wrapped token ratios, synthetic assets",
-      },
-      {
-        key: "vol_response_time",
-        label: "Volatility of Response Time",
-        context: "block times, transaction confirmations, oracle updates",
-      },
-      {
-        key: "vol_delivery_time",
-        label: "Volatility of Delivery Time",
-        context: "NFT mints, token distributions, airdrop claims",
-      },
-    ];
-    const selectedUseCase = ref(null);
-    const projectForm = reactive({
-      name: "",
-      tokenSymbol: "",
-      description: "",
-      totalSupply: "",
-      price: 0.1, // ETH
-    });
-
-
-    // Positions
-    const positions = ref({});
-
-    // Skill creation form
-    const skillForm = reactive({
-      name: "",
-      description: "",
-      category: "prediction-market",
-      price: 0.1,
-      steps: [],
-    });
 
     // Model config
     const modelConfig = {
@@ -1622,30 +1482,6 @@ Return ONLY the JSON, no explanation.`;
       parameters: 8000000000,
       context: 131072,
     };
-
-    const polymarketPeriods = [
-      { key: "DAY", label: "Daily" },
-      { key: "WEEK", label: "Weekly" },
-      { key: "MONTH", label: "Monthly" },
-      { key: "ALL", label: "All Time" },
-    ];
-
-    const polymarketConvictionLevels = [
-      { key: 1, label: "1+" },
-      { key: 2, label: "2+" },
-      { key: 3, label: "3+" },
-      { key: 4, label: "4+" },
-      { key: 5, label: "5+" },
-      { key: 6, label: "6+" },
-      { key: 7, label: "7+" },
-      { key: 8, label: "8+" },
-      { key: 9, label: "9+" },
-      { key: 10, label: "10" },
-    ];
-
-    // Polymarket categories (from polymarketAgent)
-    const polymarketCategories = polymarketAgent.categories;
-    const selectedPolymarketCategory = ref("OVERALL");
 
     // Computed from store
     const categories = computed(() => skillStore.categories);
@@ -1703,7 +1539,7 @@ Return ONLY the JSON, no explanation.`;
     });
     const selectedSkillStageIndex = computed(() => {
       if (downloads.active) return 0;
-      if (isAnalyzing.value || isGenerating.value || isExecuting.value) return 1;
+      if (isAnalyzing.value || isGenerating.value) return 1;
       if (executionStatus.value) return 2;
       return 0;
     });
@@ -1747,11 +1583,15 @@ Return ONLY the JSON, no explanation.`;
       selectAgentMode('browseAgents');
       await nextTick();
       try { await companionCreator.value.prepareOwnedSlot(slot); }
-      catch { showNotification('This agent could not be opened. Refresh your wallet holdings and try again.', 'danger'); }
+      catch (error) {
+        console.error('[SmartAgent] Could not open the owned agent:', error);
+        showNotification(t('agentScreen.openOwnedFailed'), 'danger');
+      }
     };
 
     const refreshCompanionRoster = () => loadSmartAgents().catch(error => {
-      showNotification(error.message || 'Unable to refresh smart agents', 'danger');
+      console.error('[SmartAgent] Could not reload the agents:', error);
+      showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
     });
     onMounted(() => window.addEventListener('bonzai:agents-changed', refreshCompanionRoster));
     onBeforeUnmount(() => window.removeEventListener('bonzai:agents-changed', refreshCompanionRoster));
@@ -1763,12 +1603,13 @@ Return ONLY the JSON, no explanation.`;
       try {
         const companions = await loadSmartAgents();
         if (!companions.some((saved) => saved.id === companion?.id)) {
-          throw new Error('This smart agent is no longer saved. Refresh the roster before adding it to a team.');
+          throw screenError('agentScreen.hireMissing');
         }
         smartAgentCatalog.pendingHireId = companion.id;
         window.dispatchEvent(new CustomEvent('bonzai:hire-smart-agent', { detail: { agentId: companion.id } }));
       } catch (error) {
-        showNotification(error.message || 'Unable to load this smart agent', 'danger');
+        if (!error?.screenText) console.error('[SmartAgent] Could not add the agent to a team:', error);
+        showNotification(failureText(error, 'agentScreen.hireFailed'), 'danger');
       }
     };
 
@@ -1927,306 +1768,6 @@ Return ONLY the JSON, no explanation.`;
       }
     };
 
-    const executeSelectedSkill = async () => {
-      if (!selectedSkill.value) return;
-
-      isExecuting.value = true;
-      executionStatus.value = "Starting...";
-
-      try {
-        const result = await skillStore.executeSkill(selectedSkill.value.id, {
-          ...skillInputs,
-        });
-
-        if (result.success) {
-          executionResults[selectedSkill.value.id] = result.result;
-          showNotification("Skill executed successfully!", "success");
-        } else {
-          showNotification(`Execution failed: ${result.error}`, "danger");
-        }
-      } catch (e) {
-        showNotification(`Error: ${e.message}`, "danger");
-      } finally {
-        isExecuting.value = false;
-        executionStatus.value = "";
-      }
-    };
-
-    // Polymarket methods
-    const selectTimePeriodAndAnalyze = async (period) => {
-      polymarketTimePeriod.value = period;
-      await analyzePolymarket();
-    };
-
-    const selectConvictionAndAnalyze = async (level) => {
-      polymarketMinConviction.value = level;
-      await analyzePolymarket();
-    };
-
-    const selectCategoryAndAnalyze = async (category) => {
-      selectedPolymarketCategory.value = category;
-      await analyzePolymarket();
-    };
-
-    const analyzePolymarket = async () => {
-      isAnalyzing.value = true;
-      // Clear previous theses when running new analysis
-      investmentTheses.value = {};
-      const categoryLabel =
-        polymarketCategories.find(
-          (c) => c.key === selectedPolymarketCategory.value,
-        )?.label || "All Markets";
-      loadingMessage.value = `Fetching ${categoryLabel} leaderboard from Polymarket...`;
-
-      try {
-        // Use the polymarketAgent to fetch real data
-        const results = await polymarketAgent.execute(
-          {
-            numTraders: 15, // Fetch more traders to find more positions
-            timePeriod: polymarketTimePeriod.value,
-            category: selectedPolymarketCategory.value,
-            minConviction: polymarketMinConviction.value,
-            copyFraction: 0.1,
-          },
-          {
-            updateStatus: (status) => {
-              loadingMessage.value = status;
-            },
-          },
-        );
-
-        // Store the analysis results (top 10 recommendations)
-        analysisHistory.value = [
-          {
-            topTraders: results.topTraders || [],
-            recommendations: (results.recommendations || []).slice(0, 10), // Top 10 high conviction positions
-            meta: results.meta || {
-              timePeriod: polymarketTimePeriod.value,
-              category: selectedPolymarketCategory.value,
-              minConviction: polymarketMinConviction.value,
-              analyzedAt: new Date().toISOString(),
-            },
-          },
-        ];
-
-        console.log("[SmartAgent] Polymarket analysis complete:", results);
-
-        if (results.recommendations?.length === 0) {
-          showNotification(
-            `No high conviction positions found for ${categoryLabel}. Try lowering consensus threshold.`,
-            "info",
-          );
-        }
-      } catch (e) {
-        console.error("[SmartAgent] Polymarket analysis error:", e);
-        analysisHistory.value = [{ error: e.message }];
-        showNotification(`Analysis failed: ${e.message}`, "danger");
-      } finally {
-        isAnalyzing.value = false;
-      }
-    };
-
-    const generateInvestmentThesis = async (analysisIdx, recIdx, rec) => {
-      const key = `${analysisIdx}-${recIdx}`;
-      investmentTheses.value[key] = {
-        loading: true,
-        thesis: null,
-        error: null,
-      };
-
-      try {
-        await loadModel();
-
-        const prompt = `Generate an investment thesis for the following prediction market:
-
-Question: ${rec.question}
-Current market probability: ${(rec.market.currentPrice * 100).toFixed(0)}%
-Position: ${rec.outcome}
-Conviction: ${rec.conviction.traderCount} top traders agree, total size $${formatNumber(rec.conviction.totalSize)}
-
-Provide a concise analysis covering:
-1. Why this position might be correct
-2. Key risks to consider
-3. Suggested position sizing`;
-
-        const response = await window.electronAPI?.chat?.(prompt);
-
-        if (!response) {
-          throw new Error(
-            "No response from model. Please ensure the model is loaded.",
-          );
-        }
-
-        investmentTheses.value[key] = {
-          loading: false,
-          thesis: response,
-          error: null,
-        };
-      } catch (e) {
-        investmentTheses.value[key] = {
-          loading: false,
-          thesis: null,
-          error: e.message,
-        };
-      }
-    };
-
-    const getThesis = (analysisIdx, recIdx) => {
-      return investmentTheses.value[`${analysisIdx}-${recIdx}`];
-    };
-
-    const openPolymarket = (slug) => {
-      if (window.electronAPI?.openExternal) {
-        window.electronAPI.openExternal(`https://polymarket.com/event/${slug}`);
-      }
-    };
-
-    // DSLA methods
-    const selectUseCaseAndGenerate = (useCase) => {
-      selectedUseCase.value = useCase;
-      showNotification(`Selected: ${useCase.label}`, "info");
-    };
-
-    const createPredictionMarketSkill = async () => {
-      if (
-        !projectForm.name ||
-        !projectForm.tokenSymbol ||
-        !selectedUseCase.value
-      ) {
-        showNotification(
-          "Please fill in all required fields and select a use case",
-          "warning",
-        );
-        return;
-      }
-
-      showNotification("Creating prediction market skill...", "info", 0);
-
-      const result = await skillStore.publishSkill({
-        name: projectForm.name,
-        description:
-          projectForm.description ||
-          `${selectedUseCase.value.label} prediction market for ${projectForm.tokenSymbol}`,
-        category: "prediction-market",
-        price: projectForm.price || 0.1,
-        useCase: selectedUseCase.value.key,
-        tokenSymbol: projectForm.tokenSymbol,
-        totalSupply: projectForm.totalSupply,
-        steps: [
-          {
-            type: "data-fetch",
-            mode: "scheduled",
-            prompt: `Fetch ${selectedUseCase.value.context} data for ${projectForm.tokenSymbol}`,
-          },
-          {
-            type: "analysis",
-            mode: "on-demand",
-            prompt: `Analyze ${selectedUseCase.value.label} metrics and generate market predictions`,
-          },
-        ],
-      });
-
-      if (result.success) {
-        showNotification(
-          `Skill "${projectForm.name}" created successfully!`,
-          "success",
-        );
-
-        // Reset form
-        projectForm.name = "";
-        projectForm.tokenSymbol = "";
-        projectForm.description = "";
-        projectForm.totalSupply = "";
-        projectForm.price = 0.1;
-        selectedUseCase.value = null;
-
-        // Switch to browse tab
-        activeTab.value = "browseAgents";
-        await skillStore.initialize();
-      } else {
-        showNotification(`Failed to create skill: ${result.error}`, "danger");
-      }
-    };
-
-    // Position methods
-    const getPosition = (protocolName, marketIdx, side = null) => {
-      const key = `${protocolName}_${marketIdx}`;
-      const pos = positions.value[key];
-      if (!pos) return null;
-      if (side) return pos[side] || null;
-      return pos;
-    };
-
-    const hasPosition = (protocolName, marketIdx, side) => {
-      const pos = getPosition(protocolName, marketIdx, side);
-      return pos && pos.amount > 0;
-    };
-
-
-    // Skill creation methods
-    const addStep = () => {
-      skillForm.steps.push({
-        type: "script",
-        mode: "one-pass",
-        reasoning: "offline",
-        prompt: "",
-      });
-    };
-
-    const removeStep = (idx) => {
-      skillForm.steps.splice(idx, 1);
-    };
-
-    const publishSkill = async () => {
-      if (
-        !skillForm.name ||
-        !skillForm.description ||
-        skillForm.steps.length === 0
-      ) {
-        showNotification("Please fill in all required fields", "warning");
-        return;
-      }
-
-      showNotification("Publishing skill...", "info", 0);
-
-      const result = await skillStore.publishSkill({
-        name: skillForm.name,
-        description: skillForm.description,
-        category: skillForm.category,
-        price: skillForm.price,
-        steps: skillForm.steps,
-      });
-
-      if (result.success) {
-        showNotification(
-          `Skill "${skillForm.name}" published successfully!`,
-          "success",
-        );
-
-        // Reset form
-        skillForm.name = "";
-        skillForm.description = "";
-        skillForm.category = "prediction-market";
-        skillForm.price = 0.1;
-        skillForm.steps = [];
-
-        // Switch to browse tab
-        activeTab.value = "browseAgents";
-      } else {
-        showNotification(`Failed to publish: ${result.error}`, "danger");
-      }
-    };
-
-
-    const hasIssuedToken = (skillId) => {
-      return tokenService.hasIssuedToken(skillId);
-    };
-
-    const getSkillTokenData = (skillId) => {
-      return tokenService.getTokenData(skillId);
-    };
-
-
     // Model methods (legacy - for Polymarket default model)
     const checkPolymarketModelAvailability = async () => {
       if (window.electronAPI?.checkModel) {
@@ -2234,59 +1775,6 @@ Provide a concise analysis covering:
           modelConfig.filename,
         );
       }
-    };
-
-    const downloadModel = async () => {
-      if (!window.electronAPI?.downloadModel) return;
-
-      isDownloading.value = true;
-      downloadProgress.value = 0;
-
-      const removeListener = window.electronAPI.onDownloadProgress?.(
-        (_event, progress) => {
-          downloadProgress.value = Math.round(progress.percent * 100);
-        },
-      );
-
-      try {
-        const success = await window.electronAPI.downloadModel(
-          modelConfig.url,
-          modelConfig.filename,
-        );
-        if (success) {
-          isModelAvailable.value = true;
-          showNotification("Model downloaded successfully!", "success");
-        }
-      } catch (err) {
-        showNotification(`Download failed: ${err.message}`, "danger");
-      } finally {
-        isDownloading.value = false;
-        downloadProgress.value = 0;
-        if (removeListener) removeListener();
-      }
-    };
-
-    const loadModel = async () => {
-      if (isModelLoaded.value) return;
-
-      const payload = {
-        modelname: modelConfig.modelname,
-        filename: modelConfig.filename,
-        filesizeBytes: modelConfig.filesizeBytes,
-        parameters: modelConfig.parameters,
-        context: modelConfig.context,
-      };
-
-      await window.electronAPI?.loadModel?.(payload);
-      isModelLoaded.value = true;
-    };
-
-    const formatNumber = (num) => {
-      if (!num) return "0";
-      const n = Number(num);
-      if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
-      if (n >= 1000) return (n / 1000).toFixed(1) + "K";
-      return n.toFixed(2);
     };
 
     // Lifecycle - optimized with parallel initialization
@@ -2450,10 +1938,7 @@ Provide a concise analysis covering:
       selectedSkill,
       selectSkillById,
       skillInputs,
-      isExecuting,
       executionStatus,
-      executionResults,
-      executeSelectedSkill,
 
       // Model requirements
       skillModelRequirements,
@@ -2470,61 +1955,15 @@ Provide a concise analysis covering:
       checkModelAvailability,
       downloadAllMissingModels,
 
-      // Auto-fill
-      autoFillPrompt,
-      isAutoFilling,
-      autoFillSkillInputs,
-
       // Roleplay
       handleRoleplayFee,
 
-      // Polymarket
-      polymarketPeriods,
-      polymarketConvictionLevels,
-      polymarketCategories,
-      polymarketTimePeriod,
-      polymarketMinConviction,
-      selectedPolymarketCategory,
-      selectTimePeriodAndAnalyze,
-      selectConvictionAndAnalyze,
-      selectCategoryAndAnalyze,
-      analysisHistory,
-      investmentTheses,
-      generateInvestmentThesis,
-      getThesis,
-      openPolymarket,
-      formatNumber,
-
-      // DSLA Skill Factory
-      dslaUseCases,
-      selectedUseCase,
-      projectForm,
-      selectUseCaseAndGenerate,
-      createPredictionMarketSkill,
-
-      // Positions
-      positions,
-      getPosition,
-      hasPosition,
-
       // Model
       isModelAvailable,
-      isDownloading,
       downloadProgress,
-      downloadModel,
       isAnalyzing,
       isGenerating,
       loadingMessage,
-
-      // Skill creation
-      skillForm,
-      addStep,
-      removeStep,
-      publishSkill,
-
-      // Token issuance
-      hasIssuedToken,
-      getSkillTokenData,
     };
   },
 };
