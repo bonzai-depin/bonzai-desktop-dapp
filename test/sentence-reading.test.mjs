@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CORPUS, RECORDS, CUSTOMERS, NOW, take, judge, safe } from "./fixtures/sentence-corpus.mjs";
-import { checkReading, readingPrompt } from "../src/shared/sentenceReading.js";
+import { checkReading, readingPrompt, placesOf } from "../src/shared/sentenceReading.js";
 import { readSentence, updateInput } from "../src/shared/salesDesk.js";
 import { takeSentence } from "../src/shared/teamSentence.js";
 import { orderIn, readOrder } from "../src/shared/teamOrders.js";
@@ -463,4 +463,22 @@ test("the request to the model carries the sentence and nothing of the team's re
   const prompt = readingPrompt("Dupont a signé le devis");
   assert.ok(prompt.endsWith("Sentence: Dupont a signé le devis"));
   for (const name of CUSTOMERS.slice(1)) assert.ok(!prompt.includes(name), name);
+});
+
+test("an abbreviation's stop belongs to the name: it is kept, and it ends no clause", () => {
+  // "Acme S.A." is the client on file; the stop after "Dupont." is the sentence's end, which the model adds.
+  assert.deepEqual(placesOf("Nouvelle demande de Acme S.A.", "Acme S.A.").map((p) => p.text), ["Acme S.A."]);
+  assert.deepEqual(placesOf("Le devis est signé par Dupont.", "Dupont.").map((p) => p.text), ["Dupont"]);
+  const names = ["Acme S.A.", "Acme Inc.", "Durand & Cie.", "Dupont"];
+  const records = names.map((customer, i) => ({ id: `offer-${i}`, type: "opportunity", stage: "proposal", customer, clientId: `c${i}`, title: "Offre", amountCents: 1200000, updatedAt: NOW - 86400000, createdAt: NOW - 5 * 86400000, history: [] }));
+  const clients = names.map((name, i) => ({ id: `c${i}`, name }));
+  const takeHere = (text, raw) => takeSentence(text, { reading: checkReading(text, raw), now: NOW, domains: ["team", "sales"], trade: { read: (w, o) => readSentence(w, { ...o, records, clients, customers: names, corrections: [], now: NOW }) }, data: () => ({ tasks: [], cases: records, customers: names }) });
+  const fresh = takeHere("Nouvelle demande de Acme S.A.", R({ kind: "new_case", customer: "Acme S.A.", case_type: "opportunity" })).proposal.fields;
+  assert.deepEqual([fresh.customer.value, fresh.clientId.value], ["Acme S.A.", "c0"], "the new case is linked to the client on file");
+  // The name's stop does not cut the clause: the customer named before the verb decided, as with any other name.
+  for (const [text, customer] of [["Acme S.A. a signé le devis", "Acme S.A."], ["Acme Inc. a accepté le devis", "Acme Inc."], ["Durand & Cie. a accepté le devis", "Durand & Cie."], ["Dupont a accepté le devis", "Dupont"]]) {
+    const result = takeHere(text, accepted(customer, text.slice(customer.length + 1)));
+    assert.equal(result.kind, "proposal", text);
+    assert.equal(result.proposal.fields.stage.value, "accepted", text);
+  }
 });

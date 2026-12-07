@@ -76,6 +76,12 @@ function folded(text) {
   }
   return { out, at };
 }
+/**
+ * The words before a stop that make it an abbreviation's own, not the end of a sentence or a clause:
+ * an initial or a lone letter ("M. Dupont", "Acme S.A."), a company form ("Acme Inc.", "Durand & Cie.")
+ * or a title. Read in the owner's words or folded.
+ */
+export const ABBREVIATED = /(?:^|[^\p{L}\p{N}])(?:\p{L}|inc|ltd|llc|plc|cie|co|corp|ets|ste|sté|bros|gmbh|mr|mrs|ms|dr|me|mme|mlle|st)$/iu;
 // What a model adds around the words it quotes: quotation marks, and the sentence's final stop.
 const QUOTES = "\"'\u00AB\u00BB\u201C\u201D\u2018\u2019\u300C\u300D";
 const TRIM = new RegExp(`^[\\s${QUOTES}]+|[\\s${QUOTES}.,;:!?\u2026\u3002\uFF0C\uFF01\uFF1F]+$`, "gu");
@@ -86,7 +92,17 @@ const TRIM = new RegExp(`^[\\s${QUOTES}]+|[\\s${QUOTES}.,;:!?\u2026\u3002\uFF0C\
  * sentence as `flat` spaces it.
  */
 export function placesOf(text, quoted) {
-  const words = flat(text), want = flat(quoted).replace(TRIM, "");
+  // An abbreviation keeps its stop when the sentence has it: "Acme S.A." is the owner's name, while the
+  // stop after "Dupont." is the sentence's end, which the model adds to what it quotes.
+  const whole = flat(quoted).replace(new RegExp(`^[\\s${QUOTES}]+|[\\s${QUOTES}]+$`, "gu"), "");
+  if (whole.endsWith(".") && ABBREVIATED.test(whole.slice(0, -1))) {
+    const kept = placesIn(text, whole);
+    if (kept.length) return kept;
+  }
+  return placesIn(text, flat(quoted).replace(TRIM, ""));
+}
+function placesIn(text, want) {
+  const words = flat(text);
   if (!words || !want) return [];
   const w = folded(words), q = folded(want).out;
   const places = [];

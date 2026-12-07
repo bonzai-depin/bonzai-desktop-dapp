@@ -5,6 +5,7 @@
  * from, so the owner sees where it came from before confirming it.
  */
 import { delayAfter, amountCovered } from "./ruleDelays.js";
+import { ABBREVIATED } from "./sentenceReading.js";
 const DAY = 86400000;
 // The owner's typographic apostrophe is the same apostrophe: "500 € d’acompte" is a deposit.
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
@@ -302,8 +303,9 @@ export function readCase(text, { clients = [], customers = [], corrections = [],
   else { fields.customer = field("", "missing"); questions.push({ field: "customer", code: "who" }); }
   fields.clientId = field(onFile(fields.customer.value)?.id || null, onFile(fields.customer.value) ? "file" : "rule");
   fields.nextAt = followField(followUpDay(words, now), questions);
-  // The subject is the first sentence: a period after an abbreviation or inside a figure ("M. Dupont", "8.5 kW") does not end it.
-  const head = words.split(/[;!?\n]|,\s|(?<!\b(?:M|Mme|Mlle|Mr|Mrs|Ms|Dr|Me|St|Ste|Ets|etc))\.(?=\s|$)/u)[0].trim();
+  // The subject is the first sentence: a period after an abbreviation or inside a figure ("M. Dupont", "Acme S.A.", "8.5 kW") does not end it.
+  const cut = [...words.matchAll(/[;!?\n]|,\s|\.(?=\s|$)/gu)].find((m) => !abbreviated(words, m.index) && !(m[0] === "." && /\betc$/i.test(words.slice(0, m.index))));
+  const head = (cut ? words.slice(0, cut.index) : words).trim();
   fields.title = field(head.length > 90 ? `${head.slice(0, 87)}…` : head, "sentence");
   fields.scope = field(words.slice(0, 4000), "sentence");
   if (sent && !money) questions.push({ field: "amountCents", code: "amount" });
@@ -323,14 +325,28 @@ function folded(text) {
   at.push(src.length);
   return { t, span: (start, end) => src.slice(at[start], at[end]).trim() };
 }
+// The stop of an abbreviation ends no sentence and no clause: initials and company forms ("M. Dupont",
+// "Acme S.A.", "Acme Inc.", "Durand & Cie."), and titles.
+/** Whether the "." at `index` of `t` is an abbreviation's own stop. */
+const abbreviated = (t, index) => t[index] === "." && ABBREVIATED.test(t.slice(Math.max(0, index - 6), index));
+/** Where the sentence holding `index` ends: its first stop, "!", "?" or line break that is not an abbreviation's. */
+function sentenceEnd(t, index) {
+  const stop = /[.!?\n]/g;
+  stop.lastIndex = index;
+  for (let m; (m = stop.exec(t)); ) if (!abbreviated(t, m.index)) return m.index;
+  return -1;
+}
 /** The stretch of the sentence a word belongs to: between two marks of punctuation or a "but". */
 function clauseAt(t, index) {
   const cut = /[,;:.!?()\n]|\s(?:mais|but|however|pourtant|cependant|puis|then)\s/g;
   let start = 0, end = t.length, m;
-  while ((m = cut.exec(t))) { if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
+  while ((m = cut.exec(t))) { if (abbreviated(t, m.index)) continue; if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
   return { start, end };
 }
-const sentenceStart = (t, index) => Math.max(t.lastIndexOf(".", index - 1), t.lastIndexOf("!", index - 1), t.lastIndexOf("?", index - 1), t.lastIndexOf("\n", index - 1)) + 1;
+function sentenceStart(t, index) {
+  for (let i = index - 1; i >= 0; i--) if (/[.!?\n]/.test(t[i]) && !abbreviated(t, i)) return i + 1;
+  return 0;
+}
 const NEGATED = /(?:\b(?:ne|not|never|no|sans|without|pas|jamais|aucune?|ni|neither|nor|non|cannot)\b|\bn'|n't\b)/;
 const UNSURE = /\b(?:peut-etre|maybe|perhaps|probablement|probably|devrai(?:t|ent)|pourrai(?:t|ent)|should|might|may|would|could|va|vont|will|doit|doivent|must|espere|esperons|hopes?|hoping|attend|attends|attendons|attendre|waiting|awaiting|en attente|veut|veulent|souhaite|souhaitent|compte|comptent|pense|pensent|wants|plans|intends|going to|about to|sur le point|pret a|prete a|ready to|faut|faudrait|pour que|afin que|avant que|before|until|jusqu'a|quand|lorsque|when|des que|once)\b/;
 const SUPPOSED = /(?:\b(?:si|if|whether|unless|sauf si|a condition|au cas ou|in case)\b|\bs'ils?\b|\bs'elles?\b)/;
@@ -360,7 +376,7 @@ function decisionsIn(t, stage) {
     if (NEGATED.test(before) || /^\s*(?:pas|jamais|not|plus)\b/.test(after)) continue;
     // "va signer", "devrait accepter", "si X a accepté": the decision is expected or supposed, not made.
     if (UNSURE.test(before) || SUPPOSED.test(t.slice(sentenceStart(t, m.index), m.index))) continue;
-    if (t[m.index + t.slice(m.index).search(/[.!?\n]|$/)] === "?" || ASKED.test(t.slice(sentenceStart(t, m.index), m.index))) continue; // a question states nothing
+    if (t[sentenceEnd(t, m.index)] === "?" || ASKED.test(t.slice(sentenceStart(t, m.index), m.index))) continue; // a question states nothing
     // "a accepté de recevoir", "refused to pay", "a accepté un rendez-vous": something else than the offer.
     if (/^\s*(?:(?:de|d')\s*\p{L}+(?:er|ir|re)\b|to\s+\p{L}+)/u.test(after)) continue;
     // "a signé chez un concurrent", "accepted another quote": the acceptance went elsewhere, which is a refusal of ours.
@@ -420,7 +436,7 @@ function withoutNames(f, names) {
 function clauseOf(t, index) {
   const cut = /[,;:.!?()\n]|\s(?:mais|but|however|pourtant|cependant|puis|then|et|and)\s/g;
   let start = 0, end = t.length, m;
-  while ((m = cut.exec(t))) { if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
+  while ((m = cut.exec(t))) { if (abbreviated(t, m.index)) continue; if (m.index + m[0].length <= index) start = m.index + m[0].length; else if (m.index >= index) { end = m.index; break; } }
   return { start, end };
 }
 /**
@@ -432,7 +448,7 @@ function heldBack(t, index, end, refusal = false) {
   const { start } = clauseOf(t, index), stop = clauseOf(t, Math.max(index, end - 1)).end;
   const upTo = t.slice(start, end), after = t.slice(end, stop), sentence = t.slice(sentenceStart(t, index), stop), span = t.slice(index, end);
   // The whole sentence: "Dupont a signé, je crois" doubts what came before it.
-  const close = t.slice(end).search(/[.!?\n]/), whole = t.slice(sentenceStart(t, index), close < 0 ? t.length : end + close);
+  const close = sentenceEnd(t, end), whole = t.slice(sentenceStart(t, index), close < 0 ? t.length : close);
   const said = refusal && [...t.matchAll(DECLINED)].some((m) => m.index < stop && m.index + m[0].length > start);
   if (!said && (NEGATED.test(upTo) || /^\s*(?:pas|jamais|not|plus|rien|nothing)\b/.test(after))) return "denied";
   if (!said && UNSURE.test(upTo)) return "expected";
@@ -570,7 +586,7 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     const c = clauseAt(text, index), clause = fold(text.slice(c.start, c.end));
     if (names.some((n) => has(clause, n))) return true;
     // Its sentence speaks of this customer alone: "Dupont a signé, bon de commande BC-9 reçu. Martin a refusé."
-    const from = sentenceStart(text, index), stop = text.slice(index).search(/[.!?\n]/), sentence = fold(text.slice(from, stop < 0 ? text.length : index + stop));
+    const from = sentenceStart(text, index), stop = sentenceEnd(text, index), sentence = fold(text.slice(from, stop < 0 ? text.length : stop));
     const here = everyone.filter((n) => has(sentence, n));
     return here.length > 0 && here.every((n) => names.some((m) => sameName(m, n)));
   };
