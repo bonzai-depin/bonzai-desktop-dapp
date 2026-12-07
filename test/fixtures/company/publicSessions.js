@@ -94,6 +94,14 @@ repo.transition(unsafe.id,['generating'],'failed');
 companies.save({id:'meditation-team',name:'Meditation studio',status:'active',roles:{CEO:{companion:'someone-else'}},workspace:{executionWorkflowId:'meditation-forge-v1.0.0'}});
 repo.ingest('a',{data:[mention('109','@agent make a meditation','456')],meta:{}});const revoked=repo.nextRequest('a');repo.claim(revoked.id);
 assert.throws(()=>call('public-team',revoked.id,{workflowId:'meditation-forge-v1.0.0',inputs:{}}),/member/);repo.transition(revoked.id,['generating'],'failed');
+// Market research is never offered on X: main drops it from the saved session and refuses to delegate it.
+companies.save({ id:'markets-team', name:'Markets', status:'active', roles:{CEO:{companion:'a'}}, workspace:{executionWorkflowId:'polymarket-top-performers-v1.0.0'} });
+await call('public-configure', 'a', {...settings, workflows:[...settings.workflows,'chart-forecaster-v1.0.0'], teamRoutes:[{teamId:'markets-team',workflowId:'polymarket-top-performers-v1.0.0'}]});
+assert.deepEqual([repo.session('a').settings.workflows, repo.session('a').settings.teamRoutes], [['meditation-forge-v1.0.0'], []]);
+repo.ingest('a',{data:[mention('110','@agent /workflow polymarket-top-performers-v1.0.0','456')],meta:{}});const markets=repo.nextRequest('a');repo.claim(markets.id);
+assert.throws(()=>call('public-team',markets.id,{workflowId:'polymarket-top-performers-v1.0.0',inputs:{}}),/never offered to others/);
+assert.equal(issues.list('markets-team').length, 0, 'no team task was opened');
+repo.transition(markets.id,['generating'],'failed');
 repo.ingest('a', { data: [mention('107', '@agent Please help', '456')], meta: {} }); const interrupted = repo.nextRequest('a'); repo.claim(interrupted.id); repo.recover(); assert.equal(repo.request(interrupted.id).status, 'failed');
 
 assert.equal(validXRequest({ path: '/users/me', method: 'GET' }), true);

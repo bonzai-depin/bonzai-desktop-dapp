@@ -1,5 +1,6 @@
 import { get } from '../connection.js';
 import crypto from 'node:crypto';
+import { grantableWorkflow } from '../../../services/agentWorkerProtocol.js';
 
 const parseSession = row => row && ({ ...row, settings: JSON.parse(row.settings) });
 const parseRequest = row => row && ({ ...row, result: row.result ? JSON.parse(row.result) : null });
@@ -13,8 +14,9 @@ export function configure(agentId, account, settings) {
     enabled: settings.enabled === true,
     persona: String(settings.persona || '').trim().slice(0, 2000),
     media: [...new Set((settings.media || []).filter(type => ['image', 'audio', 'music', 'video'].includes(type)))],
-    workflows: [...new Set((settings.workflows || []).filter(id => typeof id === 'string').slice(0, 30))],
-    teamRoutes: (Array.isArray(settings.teamRoutes) ? settings.teamRoutes : []).filter(item => typeof item?.teamId === 'string' && typeof item?.workflowId === 'string').slice(0,30).map(({teamId,workflowId}) => ({teamId,workflowId})),
+    // Market research and French paperwork are never offered to the public, whatever the screen sent.
+    workflows: [...new Set((settings.workflows || []).filter(id => typeof id === 'string' && grantableWorkflow(id)).slice(0, 30))],
+    teamRoutes: (Array.isArray(settings.teamRoutes) ? settings.teamRoutes : []).filter(item => typeof item?.teamId === 'string' && typeof item?.workflowId === 'string' && grantableWorkflow(item.workflowId)).slice(0,30).map(({teamId,workflowId}) => ({teamId,workflowId})),
     dailyLimit: Math.max(0, Math.min(50, Math.floor(Number(settings.dailyLimit) || 0))),
     // Review is intentionally the default. Automatic activation requires a distinct explicit setting.
     automatic: settings.automatic === true && settings.platformApproved === true,

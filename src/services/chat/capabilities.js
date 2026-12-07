@@ -1,5 +1,6 @@
 import { executeCreation } from '../company/createCapabilities.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
+import { grantableWorkflow } from '../agentWorkerProtocol.js';
 
 export const CHAT_MEDIA = Object.freeze(['image', 'audio', 'music', 'video', '3d', 'vision']);
 export const MEDITATION_ID = 'meditation-forge-v1.0.0';
@@ -29,6 +30,17 @@ export function chatRequest(text, workflows = []) {
     if (named) return { kind: 'workflow', workflowId: named.id, inputs: {} };
   }
   return null;
+}
+
+/**
+ * The team workflows a public session may offer for an agent: those of the teams it belongs to,
+ * except market research and French paperwork, which are never offered to others.
+ */
+export function publicTeamWorkflows(agentId, charters = [], catalog = []) {
+  return charters.filter(charter => Object.values(charter?.roles || {}).some(role => role.companion === agentId)).flatMap(charter => {
+    const skill = catalog.find(item => item.id === charter.workspace?.executionWorkflowId);
+    return skill && grantableWorkflow(skill.id) ? [{ ...skill, teamId: charter.id, teamName: charter.name }] : [];
+  });
 }
 
 export function workflowChatMode(skill) {
@@ -67,6 +79,8 @@ export async function runChatCapability(request, { agent, channel = 'local', ima
     title = `${request.pipeline === '3d' ? '3D' : request.pipeline} creation`;
     artifacts.push(await deps.persist(output));
   } else {
+    // Off this device's own chat, market research and French paperwork are never run for anyone.
+    if (channel !== 'local' && !grantableWorkflow(request.workflowId)) throw new Error('This workflow is never offered to others.');
     const catalog = await deps.catalog();
     const skill = catalog.find(item => item.id === request.workflowId);
     const assigned = getAgentWorkflowIds(agent, catalog);

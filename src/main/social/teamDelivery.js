@@ -4,8 +4,11 @@ import * as companies from '../db/repos/companies.js';
 import * as issues from '../db/repos/issues.js';
 import * as distribution from '../db/repos/distribution.js';
 import { createTaskExecution, hasCompletedExecution } from '../../services/company/taskExecution.js';
+import { grantableWorkflow } from '../../services/agentWorkerProtocol.js';
 
 export function delegatePublicWorkflow(id, task) {
+  // A post on X never starts market research or French paperwork, even for a team that runs it.
+  if (!grantableWorkflow(task?.workflowId)) throw new Error('This workflow is never offered to others.');
   return get().db.transaction(() => {
     const request = sessions.request(id);
     if (request?.status === 'waiting_team') return request;

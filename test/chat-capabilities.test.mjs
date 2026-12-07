@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatRequest, runChatCapability, MEDITATION_ID } from '../src/services/chat/capabilities.js';
+import { chatRequest, runChatCapability, publicTeamWorkflows, MEDITATION_ID } from '../src/services/chat/capabilities.js';
 import { createMeditation } from '../src/services/chat/meditation.js';
 import { creationRequest } from '../src/services/company/createCapabilities.js';
 import { XClient, publicReplyText } from '../src/services/social/xClient.js';
@@ -37,6 +37,23 @@ test('public requests respect explicit session workflow and media permissions', 
   await assert.rejects(runChatCapability({ kind: 'workflow', workflowId: MEDITATION_ID }, { agent: { id: 'a', assignedWorkflowIds: [] }, workflowIds: [] }, deps), /not enabled/);
   await assert.rejects(runChatCapability({ kind: 'create', pipeline: 'image', prompt: 'x' }, { enabledMedia: [] }), /not enabled/);
   await assert.rejects(runChatCapability({ kind: 'create', pipeline: '3d', prompt: 'x' }, { channel: 'x' }), /local chat workspace/);
+});
+test('a post on X never runs market research or French paperwork, and the session never lists them', async () => {
+  // Assigned to the agent and enabled for the session: still refused, before the catalog is even read.
+  const ran = [];
+  const deps = { catalog: async () => { ran.push('catalog'); return []; }, service: async () => ({ validateSkillInputs: () => ({ valid: true, normalizedInputs: {} }), executeSkill: async (id) => { ran.push(id); return { success: true, result: {} }; } }) };
+  for (const workflowId of ['polymarket-top-performers-v1.0.0', 'robinhood-portfolio-council-v1.0.0', 'chart-forecaster-v1.0.0', 'paperasse-tva-v1.0.0']) {
+    await assert.rejects(runChatCapability({ kind: 'workflow', workflowId }, { agent: { id: 'a', assignedWorkflowIds: [workflowId] }, channel: 'x', workflowIds: [workflowId] }, deps), /never offered to others/, workflowId);
+  }
+  assert.deepEqual(ran, []);
+  const catalog = ['meditation-forge-v1.0.0', 'polymarket-top-performers-v1.0.0', 'chart-forecaster-v1.0.0'].map(id => ({ id, name: id }));
+  const charters = [
+    { id: 'calm', name: 'Calm', roles: { CEO: { companion: 'a' } }, workspace: { executionWorkflowId: 'meditation-forge-v1.0.0' } },
+    { id: 'markets', name: 'Markets', roles: { CEO: { companion: 'a' } }, workspace: { executionWorkflowId: 'polymarket-top-performers-v1.0.0' } },
+    { id: 'charts', name: 'Charts', roles: { Analyst: { companion: 'a' } }, workspace: { executionWorkflowId: 'chart-forecaster-v1.0.0' } },
+    { id: 'other', name: 'Other', roles: { CEO: { companion: 'b' } }, workspace: { executionWorkflowId: 'meditation-forge-v1.0.0' } },
+  ];
+  assert.deepEqual(publicTeamWorkflows('a', charters, catalog).map(w => [w.teamId, w.id]), [['calm', 'meditation-forge-v1.0.0']]);
 });
 test('a meditation chat result includes saved playable artifacts, not just an execution acknowledgement', async () => {
   const skill = { id: MEDITATION_ID, name: 'Meditation Forge' };

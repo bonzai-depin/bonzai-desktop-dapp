@@ -55,7 +55,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import ChatWorkflowResult from './ChatWorkflowResult.vue';
 import * as company from '../../services/company.service.js';
-import { workflowChatMode } from '../../services/chat/capabilities.js';
+import { workflowChatMode, publicTeamWorkflows } from '../../services/chat/capabilities.js';
 import { tickPublicSessions } from '../../services/chat/publicRuntime.js';
 import { publicReplyText } from '../../services/social/xClient.js';
 const props = defineProps({ agent: { type: Object, required: true }, catalog: { type: Array, default: () => [] } });
@@ -70,7 +70,7 @@ const replyPreview = result => { try { return publicReplyText(result); } catch {
 const editReply = request => work(async () => { await api.publicEdit(request.id, edits[request.id]); delete edits[request.id]; });
 const media = [{ id: 'image', label: 'Images', icon: 'image' }, { id: 'audio', label: 'Voice', icon: 'graphic_eq' }, { id: 'music', label: 'Music', icon: 'music_note' }, { id: 'video', label: 'Video', icon: 'movie' }];
 const memberTeams = ref([]);
-const assigned = computed(() => memberTeams.value.flatMap(charter => { const skill = props.catalog.find(item => item.id === charter.workspace?.executionWorkflowId); return skill ? [{...skill, teamId:charter.id, teamName:charter.name}] : []; }));
+const assigned = computed(() => publicTeamWorkflows(props.agent.id, memberTeams.value, props.catalog));
 const statusLabel = status => ({ waiting_team: 'Working with team', pending: 'Queued', generating: 'Generating locally', review: 'Ready for review', preparing: 'Preparing media', publishing: 'Publishing', posted: 'Published', failed: 'Generation failed', skipped: 'Dismissed', unknown: 'Check X account' })[status] || status;
 async function refresh(loadForm = false) {
   if (!desktop) return;
