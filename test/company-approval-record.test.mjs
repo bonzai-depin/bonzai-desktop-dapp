@@ -90,9 +90,11 @@ test("a waiting agent action reads as a sentence in each of the seven languages"
   assert.equal(approvalSentence(chorus, "", "ja"), "チームがあなたの承認を求めています：Chorusに請求書を提出");
   assert.equal(approvalSentence({ type: "purchasing.approveRequest", recordId: "p-8", input: { decision: "rejected" } }, "Acheteur", "es"), "Acheteur pide su aprobación: Rechazar la solicitud de compra");
   const kinds = [...Object.keys(ACTION_LABELS), "team.requestInvoice", "team.requestQuote", "team.acceptDossier", "team.reportOutcome", "gmao.recordServiceAcceptance", "gmao.saveInvoice", "email.send", "records.sendMessage", "purchasing.issueOrder", "purchasing.sendRfq"];
+  // The name of a service an action acts in is a proper noun, written as the service writes it in every language.
+  const SERVICES = /\b(?:Chorus Pro|Chorus|Qonto|Stripe|QuickBooks|Sage|HubSpot|Shopify|Printful|Printify|WhatsApp|Google Ads|Google|Meta|Clio|Slack|Linear|Notion)\b/g;
   for (const locale of ["zh", "ko", "ja", "ru"]) for (const type of kinds) {
     const sentence = approvalSentence({ type, recordId: "r-1" }, "", locale);
-    assert.doesNotMatch(sentence, /[a-z]{4,}/, `${locale} ${type}: ${sentence}`);
+    assert.doesNotMatch(sentence.replace(SERVICES, ""), /[a-z]{4,}/, `${locale} ${type}: ${sentence}`);
     assert.ok(!sentence.includes(type), `${locale} ${type}`);
   }
   for (const type of kinds) assert.doesNotMatch(approvalSentence({ type }, "", "es"), /\b(?:the|and|of|to|from)\b/i, type);
@@ -120,4 +122,36 @@ test("every action an agent can be stopped on reads in the owner's language, nev
   assert.equal(asked({ type: "gmao.createWorkOrder" }, "fr"), "Coordinateur demande votre accord : Créer une intervention");
   assert.equal(asked({ type: "paySupplier", amount: 40 }, "es"), "Coordinateur pide su aprobación: Pagar a un proveedor");
   assert.equal(approvalSummary({ type: "produce", pipeline: "video" }, {}, "fr").title, "Créer une vidéo", "a creation names what it makes");
+});
+
+test("every action from every source that waits for the owner has its own label in all seven languages", async () => {
+  // Review 10: 134 waiting actions read in English, an operational action or a connector's, because the label was derived
+  // from the type. Every source of actions is walked; a label derived from the type, or one left in English, fails.
+  const { requiresOwnerApproval } = await import("../src/services/company/governance.solo.js");
+  const { OPERATIONAL_ACTIONS } = await import("../src/services/company/operationalActions.js");
+  const { SKILL_MANIFESTS } = await import("../src/services/company/skillManifests.js");
+  const sources = [...ACTION_CLASSES, ...EXTERNAL_ACTIONS, ...Object.keys(OPERATIONAL_ACTIONS), ...Object.values(SKILL_MANIFESTS).flatMap((m) => (m.actions || []).map((a) => a.type))];
+  let waiting = 0;
+  for (const type of new Set(sources)) {
+    const action = type.startsWith("produce.") ? { type: "produce", pipeline: type.slice(8) } : { type };
+    if (!ACTION_CLASSES.includes(type) && !requiresOwnerApproval(action)) continue;
+    waiting++;
+    const en = approvalSummary(action, {}, "en").title;
+    for (const locale of ["fr", "es", "ja", "ko", "ru", "zh"]) {
+      const title = approvalSummary(action, {}, locale).title;
+      assert.notEqual(title, en, `${locale} ${type} falls back to English: ${title}`);
+      assert.doesNotMatch(title, /[a-z]+\.[a-z]/i, `${locale} ${type}: ${title}`);
+    }
+  }
+  assert.ok(waiting >= 220, `${waiting} waiting actions read`);
+  // The same labels serve every view that names an action (the feed, the goal room, a task's steps): each reads in all seven.
+  const { operationText } = await import("../src/i18n/operations.js");
+  for (const [type, label] of Object.entries(ACTION_LABELS)) for (const locale of ["fr", "es", "ja", "ko", "ru", "zh"]) assert.notEqual(operationText(label, locale), label, `${locale} ${type}: ${label}`);
+});
+
+test("a spending limit is named in the team's currency", () => {
+  assert.match(approvalSummary({ type: "spend.under.50" }, {}, "fr").title, /^Payer moins de 50\s€$/u);
+  assert.equal(approvalSummary({ type: "spend.over.250", companyId: "t" }, {}, "en", [{ id: "t", charter: { rules: { currency: "USD" } } }]).title, "Pay $250 or more");
+  assert.equal(approvalSummary({ type: "spend.under.10", currency: "GBP" }, {}, "en").title, "Pay less than £10");
+  for (const locale of ["fr", "es", "ja", "ko", "ru", "zh"]) assert.match(approvalSummary({ type: "spend.under.250" }, {}, locale).title, /250/, locale);
 });

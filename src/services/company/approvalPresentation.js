@@ -57,10 +57,11 @@ const titles = {
   "gmao.runAutomation": "Lancer une automatisation",
   "gmao.recommendSchedule": "Proposer un planning",
   "gmao.reconcileBilling": "Rapprocher la facturation",
-  "spend.under.10": "Payer moins de 10",
-  "spend.under.50": "Payer moins de 50",
-  "spend.under.250": "Payer moins de 250",
-  "spend.over.250": "Payer 250 ou plus",
+  // A spending class names its limit in the team's currency: "Payer moins de 50 €".
+  "spend.under.10": "Payer moins de {limit}",
+  "spend.under.50": "Payer moins de {limit}",
+  "spend.under.250": "Payer moins de {limit}",
+  "spend.over.250": "Payer {limit} ou plus",
   hire: "Recruter un agent",
   fire: "Retirer un agent de l’équipe",
   paySupplier: "Payer un fournisseur",
@@ -158,13 +159,21 @@ export function approvalSummary(
   add("Signataire", action.customerSignatory || action.signer);
   add("Workflow", action.workflowId);
   add("Description", action.description || action.notes);
+  const limit = /^spend\.(?:under|over)\.(\d+)$/.exec(action.type || "")?.[1];
   return {
     title: approvalRecordTitle(action, locale) || operationText(
       (action.type === "produce" && titles[`produce.${action.pipeline}`]) || titles[action.type] || actionDisplayName(action, locale),
       locale,
+      limit ? { limit: new Intl.NumberFormat(locale, { style: "currency", currency: teamCurrency(action, teams), maximumFractionDigits: 0 }).format(Number(limit)) } : {},
     ),
     fields,
   };
+}
+
+/** The currency a team counts in: the action's own, else its team's charter, else the euro. */
+function teamCurrency(action, teams = []) {
+  const team = (teams || []).find((t) => t && t.id && t.id === (action.companyId || action.teamId));
+  return action.currency || team?.charter?.rules?.currency || team?.rules?.currency || "EUR";
 }
 
 /**
