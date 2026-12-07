@@ -230,9 +230,29 @@ test("the follow-up date is the day said with the follow-up, never a figure that
   assert.equal(day("Dupont asks for a quote, follow up on 03/04"), "2027-04-03");
   assert.equal(at("Dupont asks for a quote, follow up on 03/04").source.note, "day_first");
   assert.equal(at("Dupont demande un devis, relancer le 25/12").source.note, undefined, "a date that reads one way only needs no remark");
-  // Days are counted on the calendar: a clock change in between never moves the date.
-  for (const [y, m, d, next] of [[2027, 2, 27, 28], [2027, 9, 30, 31]])
-    assert.equal(new Date(readCase("Dupont demande un devis, relancer demain", { customers: ["Dupont"], now: new Date(y, m, d, 23, 30).getTime() }).fields.nextAt.value).getDate(), next);
+});
+
+test("tomorrow is the next calendar day across a clock change, in zones where the clock does change", async () => {
+  // Under UTC or in Tokyo there is no clock change: the zones are set, and the test first checks the clock moves.
+  const { spawnSync } = await import("node:child_process");
+  const module = new URL("../src/shared/salesDesk.js", import.meta.url).href;
+  const days = { "Europe/Paris": [[2027, 2, 27], [2027, 9, 30]], "America/New_York": [[2027, 2, 13], [2027, 10, 6]] };
+  for (const [TZ, dates] of Object.entries(days)) {
+    const script = `import { readCase } from ${JSON.stringify(module)};
+      const out = ${JSON.stringify(dates)}.map(([y, m, d]) => {
+        const evening = new Date(y, m, d, 23, 30), after = new Date(y, m, d + 1, 23, 30);
+        const at = new Date(readCase("Dupont demande un devis, relancer demain", { customers: ["Dupont"], now: evening.getTime() }).fields.nextAt.value);
+        return { moved: evening.getTimezoneOffset() !== after.getTimezoneOffset(), day: [at.getFullYear(), at.getMonth(), at.getDate()] };
+      });
+      console.log(JSON.stringify(out));`;
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ }, encoding: "utf8" });
+    assert.equal(run.status, 0, `${TZ}\n${run.stderr}`);
+    const out = JSON.parse(run.stdout);
+    dates.forEach(([y, m, d], i) => {
+      assert.equal(out[i].moved, true, `${TZ}: the clock changes the night after ${y}-${m + 1}-${d}`);
+      assert.deepEqual(out[i].day, [y, m, d + 1], `${TZ}: tomorrow from ${y}-${m + 1}-${d} at 23:30`);
+    });
+  }
 });
 
 test("an amount is the figure written with its currency, whole, and never one glued from a neighbouring number", () => {

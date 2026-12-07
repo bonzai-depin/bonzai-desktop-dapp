@@ -165,7 +165,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
 // Taking something away is never one click, nor a double click: removing an instruction, forgetting a
 // correction and undoing an action each open a second step that names the act. Replacing an instruction
 // says which one it replaces and what it had prepared.
-test("removing, forgetting and undoing take a second step that names the act, and a replaced instruction is named", { skip: !url, timeout: 90000 }, async () => {
+test("removing, forgetting and undoing take a second step that names the act, a replaced instruction is named, and keeping one is a click under the owner’s name", { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
@@ -195,6 +195,7 @@ test("removing, forgetting and undoing take a second step that names the act, an
         rules: () => state.rules, autonomy: () => [], corrections: () => state.corrections, seen: () => ({}),
         understand: (input) => ({ kind: "rule", text: input.text, rule: { rule: "followup_within", domain: "sales", params: { days: 14, act: false } } }),
         removeRule: () => { state.rules = []; return []; },
+        saveRule: (input) => { state.rules = [{ id: "rule2", rule: input.rule, domain: "sales", params: input.params, sentence: input.sentence }]; return state.rules; },
         forget: () => { state.corrections = []; return []; },
         undo: () => { state.done = []; return { id: "d1" }; },
       };
@@ -244,6 +245,15 @@ test("removing, forgetting and undoing take a second step that names the act, an
     await done.getByRole("button", { name: "Annuler cette action", exact: true }).click();
     await page.waitForFunction(() => window.__calls.some((c) => c.method === "undo"));
     assert.deepEqual((await page.evaluate(() => window.__calls.find((c) => c.method === "undo").input)), { id: "d1", confirmed: true, decidedBy: "Camille" });
+
+    // Keeping an instruction is one click on what was read back, under the owner's name.
+    const typed = "Toujours préparer la relance d’un devis sans réponse sous 14 jours";
+    await page.locator('[data-tour="overview-ask"] input').fill(typed);
+    await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
+    await page.locator(".brief-rule").getByRole("button", { name: "Garder cette consigne", exact: true }).click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "saveRule"));
+    assert.deepEqual((await page.evaluate(() => window.__calls.find((c) => c.method === "saveRule").input)), { rule: "followup_within", params: { days: 14, act: false }, sentence: typed, approvedBy: "Camille", confirmed: true });
+    await page.getByText("Consigne enregistrée. Elle s’applique dès maintenant.").waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
