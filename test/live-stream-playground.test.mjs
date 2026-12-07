@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { liveStreamMessages } from "../src/i18n/live-stream.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 
 const source = readFileSync(new URL("../src/components/skills/LiveStreamerSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -114,4 +115,26 @@ test("notices take their tone's tint, hovers the raised surface, figures the met
   for (const [, selector, body] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!/\.stream-monitor\s*$/.test(selector.trim())) assert.doesNotMatch(body, /(?:^|;)\s*max-width: \d+(?:ch|px)/, `${selector.trim()}: a width written by hand`);
   }
+});
+
+test("a viewer's request never downloads a model; a missing one reads as Download Required", async () => {
+  // The playground's own request function, run against a service that refuses for a missing file.
+  const script = source.slice(source.indexOf("<script"), source.indexOf("<style"));
+  const start = script.indexOf("    async function requestMedia(");
+  const body = script.slice(start, script.indexOf("\n    }\n", start) + 6);
+  const messages = { liveStream: liveStreamMessages.en.liveStream, ...workflowFailureMessages.en };
+  const i18n = { t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, n) => params[n] ?? `{${n}}`) };
+  const rules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, responseFailure, failureText, failureDetail };`)(i18n);
+  const sent = [];
+  const answer = { status: 412, ok: false, json: async () => ({ code: "assets_missing", error: "Required assets missing: z-image-turbo" }) };
+  const fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return answer; };
+  const requestMedia = new Function("fetch", "API_BASE", "screenError", "responseFailure", `${body}; return requestMedia;`)(fetch, "http://service", rules.screenError, rules.responseFailure);
+  for (const [endpoint, type] of [["/image/turbo", "image"], ["/audio/turbo", "audio"], ["/audio/music", "audio"], ["/video", "video"]]) {
+    const failure = await requestMedia(endpoint, { prompt: "a lighthouse at dusk" }, type).then(() => null, (error) => error);
+    assert.ok(failure, `${endpoint}: a refusal was taken for media`);
+    assert.equal(rules.failureText(failure, "liveStream.logFailed"), workflowFailureMessages.en.workflowFailure.missingFile, `${endpoint}: a missing file is not a download requirement`);
+    assert.equal(rules.failureDetail(failure), "Required assets missing: z-image-turbo", `${endpoint}: the service's words are lost from the tooltip`);
+  }
+  assert.deepEqual(sent.map((request) => request.body.auto_download), [false, false, false, false], "a request lets the service download a model");
+  assert.equal(sent[0].body.prompt, "a lighthouse at dusk");
 });

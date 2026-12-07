@@ -766,8 +766,9 @@ export default {
     }
 
     // ═══ GENERATION FUNCTIONS ═══
+    // A missing model is listed under Download Required, never fetched from a live show: the service refuses instead.
     async function requestMedia(endpoint, body, type) {
-      const res = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, auto_download: false }) });
       const data = await res.json().catch(() => ({}));
       if (res.status === 202) throw screenError('liveStream.errorModels');
       if (!res.ok || data.error || data.success === false) throw responseFailure('liveStream.logFailed', res, data);
