@@ -93,7 +93,7 @@ const rows = {
   // The description written from the figures
   description: ['Description', '说明', '설명', '説明', 'Descripción', 'Description', 'Описание'],
   descriptionNote: ['Written on this device from the figures above. It can be wrong and recommends nothing.', '由本机根据上方数字撰写。内容可能有误，且不作任何推荐。', '위 수치를 바탕으로 이 기기에서 작성되었습니다. 틀릴 수 있으며 아무것도 권하지 않습니다.', '上の数値をもとにこの端末で作成されました。誤りを含むことがあり、何も推奨しません。', 'Redactada en este dispositivo a partir de las cifras de arriba. Puede ser errónea y no recomienda nada.', 'Rédigée sur cet appareil à partir des chiffres ci-dessus. Elle peut être fausse et ne recommande rien.', 'Составлено на этом устройстве по цифрам выше. Может быть ошибочным и ничего не рекомендует.'],
-  descriptionFailed: ['No description could be written: {message}', '无法撰写说明：{message}', '설명을 작성하지 못했습니다: {message}', '説明を作成できませんでした：{message}', 'No se pudo redactar la descripción: {message}', 'La description n’a pas pu être rédigée : {message}', 'Не удалось составить описание: {message}'],
+  descriptionFailed: ['No description could be written. The chart and the figures above are not affected.', '无法撰写说明。上方的图表和数据不受影响。', '설명을 작성하지 못했습니다. 위의 차트와 수치는 그대로입니다.', '説明を作成できませんでした。上のチャートと数値には影響ありません。', 'No se pudo redactar la descripción. El gráfico y las cifras de arriba no se ven afectados.', 'La description n’a pas pu être rédigée. Le graphique et les chiffres ci-dessus restent valables.', 'Не удалось составить описание. График и цифры выше не затронуты.'],
 };
 const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
 export const chartScreenMessages = Object.fromEntries(locales.map((locale, index) => [locale, {

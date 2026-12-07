@@ -142,10 +142,16 @@
       </section>
 
       <!-- The description written on this device from the figures. -->
-      <section v-if="narrative || isGeneratingNarrative" class="chart-section">
+      <section v-if="narrative || narrativeError || isGeneratingNarrative" class="chart-section">
         <h3>{{ $t('chartScreen.description') }}</h3>
         <div class="chart-section__body">
           <BonzaiPulse v-if="isGeneratingNarrative" variant="dot" :label="$t('chartScreen.stageDescribing')" />
+          <div v-else-if="narrativeError" v-tip="narrativeErrorDetail" class="chart-notice" role="alert" :tabindex="narrativeErrorDetail ? 0 : null">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>
+            <div class="chart-notice__body">
+              <p>{{ narrativeError }}</p>
+            </div>
+          </div>
           <template v-else>
             <p class="chart-narrative">{{ narrative }}</p>
             <p class="chart-help">{{ $t('chartScreen.descriptionNote') }}</p>
@@ -161,6 +167,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import BonzaiPulse from '../BonzaiPulse.vue';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
+import { screenError, responseFailure, failureText, failureDetail, isMissingFile } from './serviceError.js';
 
 
 const API_BASE =
@@ -218,7 +225,7 @@ const DAY = 86400;
 
 // An error the screen can explain: its sentence, and the key of what to try next.
 // Worded by the screen in the reader's language; the service's own words, if any, are kept as the detail.
-const fail = (key, params, hintKey, detail = null) => Object.assign(new Error(i18n.t(key, params)), { hintKey, detail, screenText: true });
+const fail = (key, params, hintKey, detail = null) => Object.assign(screenError(key, params), { hintKey, detail });
 
 // Every call goes to the local service on this device; it is the one that reaches the price source.
 async function post(path, payload) {
@@ -269,6 +276,9 @@ export default {
     const assetResults = ref([]);
     const narrative = ref('');
     const isGeneratingNarrative = ref(false);
+    // A description that could not be written is said in the description's place; the engine's words wait in the tooltip.
+    const narrativeError = ref(null);
+    const narrativeErrorDetail = ref(null);
     // What the run on screen was asked for: the result keeps describing it while the form is changed for the next one.
     const lastRun = ref(null);
     const stage = ref('');
@@ -329,6 +339,8 @@ export default {
       selectedSymbols.value = t === 'crypto' ? ['BTC'] : ['AAPL'];
       assetResults.value = [];
       narrative.value = '';
+      narrativeError.value = null;
+      narrativeErrorDetail.value = null;
     };
 
     const fetchHistory = async (symbol, days) => {
@@ -428,7 +440,13 @@ export default {
         horizon,
         freq: 1,
       });
-      if (!r.ok) throw fail('chartScreen.errForecast', { status: r.status }, 'chartScreen.hintModel');
+      if (!r.ok) {
+        // A model file not on this device is said as a download requirement, which already says what to do.
+        const body = await r.json().catch(() => ({}));
+        throw Object.assign(responseFailure('chartScreen.errForecast', r, body, { status: r.status }), {
+          hintKey: isMissingFile(r.status, body?.code || body?.error) ? null : 'chartScreen.hintModel',
+        });
+      }
       return r.json();
     };
 
@@ -550,6 +568,8 @@ export default {
       if (assetResults.value.length === 0) return;
       isGeneratingNarrative.value = true;
       narrative.value = '';
+      narrativeError.value = null;
+      narrativeErrorDetail.value = null;
       say(i18n.t('chartScreen.stageDescribing'));
       try {
         const days = lastRun.value?.days ?? horizonDays.value;
@@ -590,7 +610,9 @@ export default {
         narrative.value = typeof reply === 'string' ? reply : (reply?.text || '');
       } catch (e) {
         console.warn('[ChartForecaster] Narrative generation failed:', e?.message);
-        narrative.value = i18n.t('chartScreen.descriptionFailed', { message: e?.message || '—' });
+        narrative.value = '';
+        narrativeError.value = failureText(e, 'chartScreen.descriptionFailed');
+        narrativeErrorDetail.value = failureDetail(e);
       } finally {
         isGeneratingNarrative.value = false;
       }
@@ -605,6 +627,8 @@ export default {
       errorDetail.value = null;
       assetResults.value = [];
       narrative.value = '';
+      narrativeError.value = null;
+      narrativeErrorDetail.value = null;
       const run = {
         mode: mode.value,
         assetType: assetType.value,
@@ -660,8 +684,8 @@ export default {
       } catch (e) {
         console.error('[ChartForecaster]', e);
         // Said in the screen's language; the service's or the engine's own words wait in the tooltip.
-        error.value = e?.screenText ? e.message : i18n.t('chartScreen.errOther');
-        errorDetail.value = e?.screenText ? e.detail || null : String(e?.message || e || '').trim() || null;
+        error.value = failureText(e, 'chartScreen.errOther');
+        errorDetail.value = failureDetail(e);
         errorHint.value = e?.hintKey ? i18n.t(e.hintKey) : null;
       } finally {
         isForecasting.value = false;
@@ -684,6 +708,8 @@ export default {
       errorHint,
       assetResults,
       narrative,
+      narrativeError,
+      narrativeErrorDetail,
       isGeneratingNarrative,
       chartContainer,
       activeAssetList,
@@ -736,12 +762,12 @@ export default {
 .chart-state.is-error { --chart-tone: var(--bz-danger); }
 .chart-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--chart-tone); }
 .chart-state.is-idle .chart-state__dot { background: none; border: 1px solid var(--chart-tone); }
-.chart-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.chart-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
 .chart-now .material-symbols-outlined { color: var(--bz-accent); }
 .chart-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .chart-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 .chart-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
-.chart-notice { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-3) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
+.chart-notice { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-3) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .chart-notice > .material-symbols-outlined { color: var(--bz-danger); }
 .chart-notice__body { display: grid; gap: var(--bz-space-1); flex: 1 1 280px; min-width: 0; }
 .chart-notice__body p { color: var(--bz-fg); line-height: var(--bz-leading-body); }
@@ -755,7 +781,7 @@ export default {
 .chart-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
 .chart-group { display: grid; gap: var(--bz-space-3); min-width: 0; }
 .chart-section h4 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
-.chart-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.chart-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
 .chart-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
@@ -813,8 +839,8 @@ export default {
 .chart-facts > div:first-child { padding-top: 0; }
 .chart-facts > div:last-child { padding-bottom: 0; border-bottom: 0; }
 .chart-facts dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); }
-.chart-facts dd { max-width: 72ch; overflow-wrap: anywhere; }
-.chart-narrative { max-width: 72ch; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chart-facts dd { max-width: var(--bz-measure); overflow-wrap: anywhere; }
+.chart-narrative { max-width: var(--bz-measure); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The only motion says a run is in progress, and stops with it. */
 .chart-spin { animation: chart-spin 1s linear infinite; }

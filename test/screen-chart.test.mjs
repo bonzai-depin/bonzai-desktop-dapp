@@ -5,6 +5,7 @@ import { parse } from "@vue/compiler-sfc";
 import * as vue from "vue";
 import { chartScreenMessages } from "../src/i18n/screen-chart.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 
 const source = readFileSync(new URL("../src/components/skills/ChartForecasterSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -19,10 +20,13 @@ function mount({ fetch, chat = async () => "A description." } = {}) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");
   const en = chartScreenMessages.en;
-  const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], en) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+  const messages = { ...en, ...workflowFailureMessages.en };
+  const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+  // The shared failure rules, as the screen imports them.
+  const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail, isMissingFile };`)(i18n);
   const prompts = [];
   const api = { loadModel: async () => true, resetChat: async () => true, chat: async (prompt) => { prompts.push(prompt); return chat(prompt); } };
-  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, console: { warn() {}, error() {}, log() {} } };
+  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, ...failureRules, console: { warn() {}, error() {}, log() {} } };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const events = [];
@@ -159,6 +163,28 @@ test("a run that stopped says why, in the screen's words, and saves nothing", as
   const down = mount({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
   await down.state.runForecast();
   assert.match(down.state.error.value, /local service on this device did not answer/);
+  // A forecasting model not on this device is a download requirement: the shared sentence, no second hint,
+  // and the service's words (with its path) only in the tooltip.
+  const missing = mount({ fetch: async (url, options) => (url.endsWith("/forecast") ? reply({ error: "Missing /models/forecast/model.safetensors", code: "model_missing" }, 412) : madeUp(url, options)) });
+  await missing.state.runForecast();
+  assert.equal(missing.state.error.value, workflowFailureMessages.en.workflowFailure.missingFile);
+  assert.equal(missing.state.errorHint.value, null);
+  assert.equal(missing.state.errorDetail.value, "Missing /models/forecast/model.safetensors");
+});
+
+test("a description that could not be written says so in its place; its engine's words wait in a tooltip", async () => {
+  // The projection stands without the description: the run completes, and nothing of the engine's English or its
+  // paths reaches the sentence or the saved result.
+  const { state, events } = mount({ fetch: madeUp, chat: async () => { throw new Error("Failed to load /Users/someone/models/qwen.gguf"); } });
+  state.selectedSymbols.value = ["BTC"];
+  await state.runForecast();
+  assert.equal(state.error.value, null);
+  assert.equal(state.narrative.value, "");
+  assert.equal(state.narrativeError.value, catalog("en").descriptionFailed);
+  assert.equal(state.narrativeErrorDetail.value, "Failed to load /Users/someone/models/qwen.gguf");
+  assert.equal(events.find(([name]) => name === "result-created")?.[1].narrative, "");
+  for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).descriptionFailed, /\{message\}/, `${code}: the description failure carries the raw message`);
+  assert.match(template, /<div v-else-if="narrativeError" v-tip="narrativeErrorDetail" class="chart-notice" role="alert" :tabindex="narrativeErrorDetail \? 0 : null">/);
 });
 
 test("the chart is drawn from the theme and drawn again when the theme changes", () => {
@@ -221,7 +247,9 @@ test("controls that can be held back say why, and figures say what they count", 
 test("a failed run is said in the screen's language; the service's own words wait in a tooltip", () => {
   // The price proxy answers in English: its words are the detail, never the sentence.
   assert.match(script, /throw fail\('chartScreen\.errHistory', \{ status: r\.status \}, 'chartScreen\.hintSource', body\.error \? String\(body\.error\) : null\);/);
-  assert.match(script, /error\.value = e\?\.screenText \? e\.message : i18n\.t\('chartScreen\.errOther'\);/);
+  assert.match(script, /error\.value = failureText\(e, 'chartScreen\.errOther'\);\s*errorDetail\.value = failureDetail\(e\);/);
+  // One set of failure rules for every workflow screen.
+  assert.match(script, /import \{ screenError, responseFailure, failureText, failureDetail, isMissingFile \} from '\.\/serviceError\.js';/);
   assert.doesNotMatch(script, /error\.value = e\?\.message/, "an engine's English reaches the screen");
   assert.match(template, /<div v-if="error" v-tip="errorDetail" class="chart-notice" role="alert" :tabindex="errorDetail \? 0 : null">/);
 });
@@ -230,4 +258,7 @@ test("figures sit on the metric leading, and symbols are not spaced as code", ()
   assert.match(rule(".chart-figure dd b"), /line-height: var\(--bz-leading-metric\)/);
   assert.doesNotMatch(style, /letter-spacing: var\(--bz-track-mono\)/);
   assert.match(rule(".chart-network"), /max-width: var\(--bz-measure\)/);
+  // Running text is capped at the measure, never at a width written by hand.
+  for (const selector of [".chart-now", ".chart-help", ".chart-facts dd", ".chart-narrative", ".chart-notice"]) assert.match(rule(selector), /max-width: var\(--bz-measure\)/, `${selector} is not capped at the measure`);
+  assert.doesNotMatch(style, /max-width: \d+ch/);
 });
