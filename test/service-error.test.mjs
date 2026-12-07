@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
+import { supportedLocales } from "../src/i18n/messages.js";
+
+// The i18n module reads the saved language at load; a French reader is the case that shows a translation.
+// Node may define both as globals without storage behind them: they are replaced, not filled in.
+Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => "fr", setItem() {} }, configurable: true, writable: true });
+Object.defineProperty(globalThis, "navigator", { value: { language: "fr" }, configurable: true, writable: true });
+const { i18n } = await import("../src/i18n/index.js");
+const { isMissingFile, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY } = await import("../src/components/skills/serviceError.js");
+i18n.state.locale = "fr";
+const fr = workflowFailureMessages.fr.workflowFailure;
+const path = "/Users/someone/bonzai-models/vision/hand_landmarker.task";
+
+test("a missing file reads as the Download Required sentence, from a 409, a 412 or the service's code", () => {
+  for (const answer of [{ status: 409 }, { status: 412 }, { code: "model_missing" }, { code: "assets_missing" }, { status: 500, code: "repos_missing" }]) {
+    assert.equal(isMissingFile(answer.status, answer.code), true, JSON.stringify(answer));
+    assert.equal(serviceFailure("tcgScreen.errorReading", { ...answer, error: path }).message, fr.missingFile);
+  }
+  assert.equal(isMissingFile(500, "internal"), false);
+  assert.equal(isMissingFile(undefined, undefined), false);
+});
+
+test("any other failure is the screen's own sentence, and the service's words wait only in the detail", () => {
+  const failure = serviceFailure("tcgScreen.errorReading", { status: 500, error: `Traceback: cannot open ${path}` });
+  assert.equal(failure.message, i18n.t("tcgScreen.errorReading"));
+  assert.doesNotMatch(failure.message, /hand_landmarker|\/Users\//);
+  assert.equal(failure.detail, `Traceback: cannot open ${path}`);
+  assert.equal(failureText(failure, "tcgScreen.errorUnreachable"), failure.message);
+  assert.equal(failureDetail(failure), failure.detail);
+});
+
+test("a fetch answer is read for its status and code, as the Flask routes write them", async () => {
+  const refused = responseFailure("captioningScreen.errorFrame", { status: 409 }, { error: "Kokoro narration files are not on this device: config.json", code: "model_missing", pipeline: "audio_turbo" });
+  assert.equal(refused.message, fr.missingFile);
+  assert.equal(refused.detail, "Kokoro narration files are not on this device: config.json");
+  const assets = responseFailure("captioningScreen.errorFrame", { status: 412 }, { error: "assets_missing", message: "Required assets are not available locally." });
+  assert.equal(assets.message, fr.missingFile);
+  assert.equal(assets.detail, "Required assets are not available locally.");
+  const broken = responseFailure("captioningScreen.errorFrame", { status: 500 }, { error: "CUDA out of memory" });
+  assert.equal(broken.message, i18n.t("captioningScreen.errorFrame"));
+  assert.equal(broken.detail, "CUDA out of memory");
+});
+
+test("a thrown error the screen did not write is never shown as is", () => {
+  const thrown = new Error(`ENOENT: no such file or directory, open '${path}'`);
+  assert.equal(failureText(thrown, "tcgScreen.errorReading"), i18n.t("tcgScreen.errorReading"));
+  assert.equal(failureDetail(thrown), thrown.message);
+  // An error that carries a missing-file status still reads as a download.
+  assert.equal(failureText(Object.assign(new Error("Conflict"), { status: 409 }), "tcgScreen.errorReading"), fr.missingFile);
+  // The screen's own sentence has nothing behind it.
+  const own = screenError("tcgScreen.errorReading");
+  assert.equal(failureText(own, "tcgScreen.errorUnreachable"), i18n.t("tcgScreen.errorReading"));
+  assert.equal(failureDetail(own), null);
+  assert.equal(failureDetail(new Error("   ")), null);
+});
+
+test("the shared sentences exist in every language, name that language's Download Required, and hold no placeholder", () => {
+  const label = { en: "Download Required", zh: "需要下载", ko: "다운로드 필요", ja: "ダウンロードが必要です", es: "Descarga necesaria", fr: "Téléchargement requis", ru: "Требуется скачивание" };
+  for (const { code } of supportedLocales) {
+    const messages = workflowFailureMessages[code]?.workflowFailure;
+    assert.ok(messages, code);
+    for (const key of ["missingFile", "waitForDownload"]) {
+      assert.ok(messages[key]?.includes(label[code]), `${code}.${key}`);
+      assert.doesNotMatch(messages[key], /\{/, `${code}.${key}`);
+    }
+  }
+  assert.equal(MISSING_FILE_KEY, "workflowFailure.missingFile");
+});
