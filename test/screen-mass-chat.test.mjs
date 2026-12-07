@@ -181,3 +181,9 @@ test("section titles take the item-title role, sit 12px over what they name, and
   assert.match(style, /\.mass-notice\.is-error \{ --mass-tone: var\(--bz-danger\); --mass-tint: var\(--bz-danger-soft\); \}/);
   assert.doesNotMatch(style, /max-width: \d+ch/, "running text set wider or narrower than the measure");
 });
+
+test("headline figures use the metric role of DESIGN.md, as on every workflow screen", () => {
+  // One size for every workflow's headline figures: a screen set apart at 28px reads as a different product.
+  assert.match(style, /\.mass-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  assert.doesNotMatch(style, /dd b \{[^}]*font-size: var\(--bz-type-28\)/);
+});

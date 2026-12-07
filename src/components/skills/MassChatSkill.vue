@@ -723,7 +723,7 @@ export default {
 .mass-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); }
 .mass-figure:first-child { padding-left: 0; border-left: 0; }
 .mass-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
-.mass-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
+.mass-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
 .mass-figure dd span, .mass-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .mass-figures--answer .mass-figure dd b { font-size: var(--bz-type-metric); }
 
