@@ -9,7 +9,7 @@
             <span class="pm-state__dot" aria-hidden="true"></span>
             <strong>{{ stateLabel }}</strong>
           </p>
-          <p class="pm-now">
+          <p v-tip="errorDetail" class="pm-now" :tabindex="errorDetail ? 0 : null">
             <span v-if="isAnalyzing" class="material-symbols-outlined pm-spin" aria-hidden="true">progress_activity</span>
             <span>{{ stateText }}</span>
           </p>
@@ -38,7 +38,7 @@
     <!-- What to retrieve. A change here calls outside only once the owner has started a retrieval. -->
     <section v-if="bridgeReady" class="pm-filters" :aria-label="$t('polymarketScreen.filters')">
       <div class="pm-filter pm-filter--wide">
-        <h3 id="pm_filter_category">{{ $t('polymarketScreen.filterCategory') }}</h3>
+        <p id="pm_filter_category" class="pm-filter__label">{{ $t('polymarketScreen.filterCategory') }}</p>
         <div v-tip="lockTip" class="pm-choices" role="radiogroup" aria-labelledby="pm_filter_category">
           <template v-for="cat in categories" :key="cat.key">
             <input :id="`pm_category_${cat.key}`" type="radio" name="pm_category" :value="cat.key" :checked="selectedCategory === cat.key" :disabled="isAnalyzing" @change="selectCategoryAndAnalyze(cat.key)" />
@@ -50,7 +50,7 @@
         </div>
       </div>
       <div class="pm-filter">
-        <h3 id="pm_filter_period">{{ $t('polymarketScreen.filterPeriod') }}</h3>
+        <p id="pm_filter_period" class="pm-filter__label">{{ $t('polymarketScreen.filterPeriod') }}</p>
         <div v-tip="lockTip" class="pm-choices" role="radiogroup" aria-labelledby="pm_filter_period">
           <template v-for="period in periods" :key="period.key">
             <input :id="`pm_period_${period.key}`" type="radio" name="pm_period" :value="period.key" :checked="selectedTimePeriod === period.key" :disabled="isAnalyzing" @change="selectTimePeriodAndAnalyze(period.key)" />
@@ -59,7 +59,7 @@
         </div>
       </div>
       <div class="pm-filter">
-        <h3 id="pm_filter_holders">{{ $t('polymarketScreen.filterHolders') }}</h3>
+        <p id="pm_filter_holders" class="pm-filter__label">{{ $t('polymarketScreen.filterHolders') }}</p>
         <div v-tip="lockTip" class="pm-choices" role="radiogroup" aria-labelledby="pm_filter_holders">
           <template v-for="level in convictionLevels" :key="level.key">
             <input :id="`pm_holders_${level.key}`" type="radio" name="pm_holders" :value="level.key" :checked="selectedConviction === level.key" :disabled="isAnalyzing" @change="selectConvictionAndAnalyze(level.key)" />
@@ -77,7 +77,11 @@
       <ol v-else class="pm-list">
         <li v-for="(rec, rIdx) in positions" :key="rIdx" class="pm-position">
           <div class="pm-position__text">
-            <h4>{{ rec.question }}</h4>
+            <!-- The market's own page, from the question itself: a quiet link, not a call to act. -->
+            <h4>
+              <a v-if="rec.slug" v-tip="$t('polymarketScreen.viewMarketTip')" :href="marketUrl(rec.slug)" class="pm-position__link" @click.prevent="openMarket(rec.slug)">{{ rec.question }}</a>
+              <template v-else>{{ rec.question }}</template>
+            </h4>
             <p class="pm-position__facts">
               <span>{{ $t('polymarketScreen.outcomeHeld') }}</span>
               <strong>{{ rec.outcome }}</strong>
@@ -90,10 +94,6 @@
                 <span>{{ $t('polymarketScreen.holderShares', { shares: formatNumber(t.size) }) }}</span>
               </li>
             </ul>
-            <button v-if="rec.slug" v-tip="$t('polymarketScreen.viewMarketTip')" type="button" class="bz-btn bz-btn--ghost" @click="openMarket(rec.slug)">
-              <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
-              {{ $t('polymarketScreen.viewMarket') }}
-            </button>
           </div>
           <dl class="pm-position__figures">
             <div v-tip="$t('polymarketScreen.posHoldersTip', { total: traders.length })" tabindex="0">
@@ -215,7 +215,10 @@ export default {
         const message = String(result.value.error || '');
         if (/proxy not available/i.test(message)) return i18n.t('polymarketScreen.textUnavailable');
         if (/No traders found/i.test(message)) return i18n.t('polymarketScreen.errorNoTraders');
-        return i18n.t('polymarketScreen.errorOther', { message });
+        const status = message.match(/\bHTTP (\d{3})\b/)?.[1];
+        if (status) return i18n.t('polymarketScreen.errorHttp', { status });
+        if (/fetch|network|ENOTFOUND|ECONN|EAI_AGAIN|timed? ?out/i.test(message)) return i18n.t('polymarketScreen.errorNetwork');
+        return i18n.t('polymarketScreen.errorOther');
       }
       if (viewState.value === 'ready') return i18n.t('polymarketScreen.textReady', { time: i18n.date(resultMeta.value.analyzedAt), host: SOURCE_HOST });
       return i18n.t('polymarketScreen.textIdle');
@@ -228,6 +231,8 @@ export default {
     ]);
     // Once a result is on the page the network notice leaves it: a retrieval or a filter change says it where it is made.
     const networkTip = computed(() => (result.value ? i18n.t('polymarketScreen.networkNotice', { host: SOURCE_HOST }) : null));
+    // What the service itself said, in its own words, for whoever needs it: kept out of the sentence, offered on hover.
+    const errorDetail = computed(() => (viewState.value === 'error' ? String(result.value?.error || '').trim() || null : null));
     const lockTip = computed(() => (isAnalyzing.value ? i18n.t('polymarketScreen.filtersBusyTip') : networkTip.value));
     const retrieveTip = computed(() => (isAnalyzing.value ? i18n.t('polymarketScreen.retrieveBusyTip') : networkTip.value));
 
@@ -310,9 +315,10 @@ export default {
       }
     };
 
+    const marketUrl = (slug) => `https://polymarket.com/event/${encodeURIComponent(slug)}`;
     const openMarket = (slug) => {
       if (window.electronAPI?.openExternal) {
-        window.electronAPI.openExternal(`https://polymarket.com/event/${slug}`);
+        window.electronAPI.openExternal(marketUrl(slug));
       }
     };
 
@@ -340,6 +346,8 @@ export default {
       stateText,
       figures,
       lockTip,
+      errorDetail,
+      marketUrl,
       retrieveTip,
       formatNumber,
       formatMoney,
@@ -379,10 +387,10 @@ export default {
 .pm-state.is-error, .pm-state.is-unavailable { --pm-tone: var(--bz-warning); }
 .pm-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--pm-tone); }
 .pm-state.is-idle .pm-state__dot { background: none; border: 1px solid var(--pm-tone); }
-.pm-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.pm-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
 .pm-now .material-symbols-outlined { color: var(--bz-accent); }
 .pm-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
-.pm-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 96ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.pm-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .pm-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 
 /* Figures side by side, no frame around them. */
@@ -396,7 +404,7 @@ export default {
 .pm-filters { margin-top: var(--bz-space-6); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-5) var(--bz-space-6); min-width: 0; }
 .pm-filter { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
 .pm-filter--wide { grid-column: 1 / -1; }
-.pm-filter h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.pm-filter__label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .pm-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 
 /* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
@@ -414,12 +422,15 @@ export default {
 
 /* Sections and their rows */
 .pm-section { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-3); min-width: 0; align-content: start; animation: pm-in var(--bz-dur-base) var(--bz-ease-out) both; }
-.pm-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.pm-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .pm-list { display: grid; }
 .pm-position { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--bz-space-4) var(--bz-space-6); align-items: start; padding: var(--bz-space-5) 0; border-bottom: 1px solid var(--bz-border); min-width: 0; }
 .pm-position:first-child { padding-top: var(--bz-space-2); }
 .pm-position__text { display: grid; gap: var(--bz-space-2); justify-items: start; min-width: 0; }
 .pm-position h4 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); overflow-wrap: anywhere; }
+.pm-position__link { color: inherit; text-decoration: none; border-radius: var(--bz-r-xs); }
+.pm-position__link:hover { text-decoration: underline; text-decoration-color: var(--bz-fg-low); text-underline-offset: 3px; }
+.pm-position__link:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .pm-position__facts { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .pm-position__facts strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .pm-holders { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-5); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
@@ -429,7 +440,7 @@ export default {
 .pm-position__figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-3) 0; min-width: 0; }
 .pm-position__figures > div { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-4); border-left: 1px solid var(--bz-border); }
 .pm-position__figures > div:first-child { padding-left: 0; border-left: 0; }
-.pm-position__figures b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
+.pm-position__figures b { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
 .pm-position__figures dt { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* Traders */
@@ -450,7 +461,7 @@ export default {
 @keyframes pm-turn { to { transform: rotate(360deg); } }
 
 @container (min-width: 1100px) {
-  .pm-section { margin-top: var(--bz-space-7); }
+  .pm-filters, .pm-section { margin-top: var(--bz-space-7); }
 }
 @container (max-width: 820px) {
   .pm-position { grid-template-columns: minmax(0, 1fr); }

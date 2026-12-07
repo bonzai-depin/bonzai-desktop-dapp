@@ -83,3 +83,31 @@ test("controls that can be held back say why, and figures say what they count", 
   assert.equal((template.match(/<div v-tip="lockTip" class="pm-choices"/g) || []).length, 3);
   assert.match(template, /v-for="\(figure, index\) in figures"[^>]*v-tip="\$t\(figure\.tipKey\)"/);
 });
+
+test("the screen points nobody toward copying a trader: neutral words, no call to act on a row", () => {
+  // BonzAI gives no investment advice: the result is what several listed traders hold, not something to look into.
+  const en = catalog("en");
+  assert.equal(en.positionsTitle, "Outcomes held by several listed traders");
+  for (const { code } of supportedLocales) {
+    const text = JSON.stringify(catalog(code));
+    assert.doesNotMatch(text, /to look into|most profitable|à examiner|plus rentables/i, `${code}: wording points toward copying`);
+  }
+  // No button per row: the market's page opens from the question itself, a quiet link.
+  assert.doesNotMatch(template, /polymarketScreen\.viewMarket'\)/);
+  assert.equal(catalog("en").viewMarket, undefined);
+  assert.match(template, /<a v-if="rec\.slug" v-tip="\$t\('polymarketScreen\.viewMarketTip'\)" :href="marketUrl\(rec\.slug\)" class="pm-position__link" @click\.prevent="openMarket\(rec\.slug\)">\{\{ rec\.question \}\}<\/a>/);
+  assert.doesNotMatch(template, /<li v-for="\(rec, rIdx\) in positions"[\s\S]*?class="bz-btn[\s\S]*?<\/li>/, "a row carries a button");
+  // A row's figures are dense: three of them at the full metric size crowded each row.
+  assert.match(style, /\.pm-position__figures b \{ font-size: var\(--bz-type-metric-dense\);/);
+});
+
+test("a failed retrieval is said in the screen's language; the service's own words wait in a tooltip", () => {
+  assert.match(script, /if \(status\) return i18n\.t\('polymarketScreen\.errorHttp', \{ status \}\);/);
+  assert.match(script, /return i18n\.t\('polymarketScreen\.errorNetwork'\);/);
+  assert.match(script, /return i18n\.t\('polymarketScreen\.errorOther'\);/);
+  for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).errorOther, /\{message\}/, `${code}: the raw message is put in the sentence`);
+  assert.match(template, /<p v-tip="errorDetail" class="pm-now" :tabindex="errorDetail \? 0 : null">/);
+  // The filter names label their radio groups: field labels, not section headings.
+  assert.doesNotMatch(template, /<h3 id="pm_filter_/);
+  assert.match(template, /<p id="pm_filter_category" class="pm-filter__label">/);
+});
