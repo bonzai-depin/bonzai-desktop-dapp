@@ -85,8 +85,8 @@ const translate = key => key.split('.').reduce((value, field) => value?.[field],
 const { descriptor } = parse(fs.readFileSync(new URL('../src/components/DownloadRequirement.vue', import.meta.url), 'utf8'));
 const compiled = compileScript(descriptor, { id: 'download-requirement-test', inlineTemplate: true }).content
   .replace(/import \{([^}]+)\} from ['"]vue['"];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = vue;`)
-  .replace(/import \{ useI18n \} from '[^']+';/, 'const useI18n = () => ({ t: translate });')
-  .replace(/import \{ downloadItems, downloadTasks, downloadPercent \} from '[^']+';/, 'const { downloadItems, downloadTasks, downloadPercent } = presentation;')
+  .replace(/import \{ useI18n \} from '[^']+';/, 'const useI18n = () => ({ t: translate, number: (value, options) => new Intl.NumberFormat("en", options).format(value) });')
+  .replace(/import \{([^}]+)\} from '[^']*downloadPresentation\.js';/, 'const {$1} = presentation;')
   .replace('export default', 'return');
 const component = new Function('vue', 'presentation', 'translate', compiled)(vue, presentation, translate);
 const render = async props => {
@@ -112,4 +112,43 @@ test('the shared requirement renders concise missing, disabled, progress and err
   assert.match(progress, /35%/);
   assert.match(progress, /Cancel/);
   assert.doesNotMatch(progress, />Download</);
+});
+
+test('a download shows what it takes before it starts, counting a shared repository once', () => {
+  const kokoro = { repo: 'hexgrad/Kokoro-82M', ok: false, bytes: 400e6 };
+  const voice = { ok: false, repos: [kokoro], required_files: [{ name: 'wheel.whl', ok: false, expected_size: 12e6 }], free_bytes: 80e9 };
+  const persona = { ok: false, repos: [kokoro, { repo: 'ResembleAI/chatterbox', ok: false, bytes: 3e9 }], required_files: [], free_bytes: 80e9 };
+  assert.deepEqual(presentation.downloadNeed(voice, persona), { needBytes: 3.412e9, needKnown: true, freeBytes: 80e9 });
+  // A file without a pinned size makes the total a lower bound, shown as "at least".
+  const unpinned = { ok: false, repos: [], required_files: [{ name: 'q.gguf', ok: false, expected_size: 0 }], free_bytes: 80e9 };
+  assert.equal(presentation.downloadNeed(voice, unpinned).needKnown, false);
+  // A plan that is ready adds nothing; a refusal carries only its totals.
+  assert.deepEqual(presentation.downloadNeed({ ok: true, free_bytes: 1 }), { needBytes: 0, needKnown: true, freeBytes: null });
+  assert.deepEqual(presentation.downloadNeed({ ok: false, error: 'insufficient_space', download_bytes: 68e9, download_bytes_known: true, free_bytes: 40e9 }),
+    { needBytes: 68e9, needKnown: true, freeBytes: 40e9 });
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  assert.equal(presentation.downloadSize(67_913_297_628, english), '68 GB');
+  assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
+  assert.equal(presentation.downloadSize(null, english), '0 MB');
+  assert.equal(presentation.downloadSize(NaN, english), '');
+  for (const [locale, messages] of Object.entries(rcDownloadMessages)) {
+    assert.match(messages.rcDownloads.totalAtLeast, /\{size\}/, locale);
+    assert.match(messages.rcDownloads.noSpace, /\{size\}[\s\S]*\{free\}|\{free\}[\s\S]*\{size\}/, locale);
+  }
+});
+
+test('the card shows the total before a download, and says so instead of starting when it cannot fit', async () => {
+  const items = [{ category: 'video', name: 'lightricks/ltx-2', size: '54 GB' }];
+  const fits = await render({ items, needBytes: 68e9, freeBytes: 400e9 });
+  assert.match(fits, /68 GB/);
+  assert.doesNotMatch(fits, /hard_drive|disabled/);
+  const lowerBound = await render({ items, needBytes: 22e9, needKnown: false, freeBytes: 400e9 });
+  assert.match(lowerBound, /At least/);
+  const full = await render({ items, needBytes: 68e9, freeBytes: 40e9 });
+  assert.match(full, /hard_drive/);
+  assert.match(full, /is-blocked/);
+  assert.match(full, /<button[^>]*disabled/);
+  assert.match(full, /role="status"[^>]*>Needs/);
+  // While a download runs, it has already taken its space: no warning.
+  assert.doesNotMatch(await render({ items, needBytes: 68e9, freeBytes: 40e9, active: true, progress: 10 }), /hard_drive|Needs/);
 });

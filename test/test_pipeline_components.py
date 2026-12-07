@@ -269,6 +269,7 @@ class PinnedReadiness:
         report = self.readiness()
         self.assertEqual(report["missing"], [])
         self.assertTrue(report["ok"])
+        self.assertEqual(report["bytes"], 0)
 
     def test_a_folder_without_its_text_encoder_is_not_ready(self):
         for shard in self.shards:
@@ -284,6 +285,8 @@ class PinnedReadiness:
         report = self.readiness()
         self.assertFalse(report["ok"])
         self.assertIn(f"{self.shards[-1]} (incomplete)", report["missing"])
+        # The whole shard is downloaded again, so the screen counts all of it.
+        self.assertEqual(report["bytes"], self.pinned[self.shards[-1]][0])
 
     def test_every_pinned_file_carries_its_sha256(self):
         for name, (size, sha256) in self.pinned.items():

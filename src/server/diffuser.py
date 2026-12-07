@@ -1943,8 +1943,13 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     if repo_id == KOKORO_REPO:
         # Downloaded here, or left in the Hugging Face cache by an earlier install: either is read in place.
         missing = kokoro_missing_files(root, KOKORO_VOICES)
-        return {"repo": repo_id, "root": str(root), "exists": root.exists() or not missing, "ok": not missing, "missing": missing}
-    report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": []}
+        return {"repo": repo_id, "root": str(root), "exists": root.exists() or not missing, "ok": not missing,
+                "missing": missing, "bytes": None if missing else 0}
+    spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
+    pinned = spec.get("file_sizes", {})
+    # What is still to download, from the pinned sizes: None when this repository pins none.
+    report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": [],
+              "bytes": sum(pinned.values()) if pinned else None}
     if not root.exists():
         # Some models are downloaded via `huggingface_hub.hf_hub_download` /
         # `snapshot_download` which default to `~/.cache/huggingface/hub`.
@@ -1959,7 +1964,7 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
                 from huggingface_hub import try_to_load_from_cache
                 cached = try_to_load_from_cache(repo_id, filename=fallback_marker)
                 if cached:
-                    return {"repo": repo_id, "root": str(cached), "exists": True, "ok": True, "missing": []}
+                    return {"repo": repo_id, "root": str(cached), "exists": True, "ok": True, "missing": [], "bytes": 0}
             except Exception:
                 pass
         report["missing"].append("<entire repo>")
@@ -1970,7 +1975,6 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         report["exists"] = False
         report["missing"].append("<entire repo> (empty directory)")
         return report
-    spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
     for f in spec.get("must_files", []):
         required_path = root / f
         if not _nonzero(required_path):
@@ -1985,12 +1989,16 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     for d in spec.get("must_weight_dirs", []):
         if not _has_any_weights(root / d):
             report["missing"].append(f"{d}/*(weights)")
-    for name, size in spec.get("file_sizes", {}).items():
-        pinned = root / name
-        if not pinned.is_file():
+    if pinned:
+        report["bytes"] = 0
+    for name, size in pinned.items():
+        path = root / name
+        if not path.is_file():
             report["missing"].append(name)
-        elif pinned.stat().st_size != size:
+            report["bytes"] += size
+        elif path.stat().st_size != size:
             report["missing"].append(f"{name} (incomplete)")
+            report["bytes"] += size
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):
@@ -2308,6 +2316,41 @@ def _ensure_files_present_or_start(pipeline: str, auto_download: bool = False):
     })), 412
 
 
+def _free_bytes() -> Optional[int]:
+    """Free space on the disk that holds the model directory, or None when it cannot be read."""
+    folder = MODEL_DIR
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    try:
+        return int(shutil.disk_usage(folder).free)
+    except OSError:
+        return None
+
+
+def _download_need(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What a plan still has to download, from pinned sizes only, and the free space it must fit in.
+
+    `download_bytes_known` is false when something missing has no pinned size: the total is then a
+    lower bound, and the screen says "at least".
+    """
+    need, known = 0, True
+    for repo in repos:
+        if repo.get("ok"):
+            continue
+        if repo.get("bytes") is None:
+            known = False
+        else:
+            need += int(repo["bytes"])
+    for entry in files:
+        if entry.get("ok"):
+            continue
+        if int(entry.get("expected_size") or 0) > 0:
+            need += int(entry["expected_size"])
+        else:
+            known = False
+    return {"download_bytes": need, "download_bytes_known": known, "free_bytes": _free_bytes()}
+
+
 def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     api = HfApi(token=_hf_token())
     files: List[Dict[str, Any]] = []
@@ -2350,6 +2393,18 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
 
 def _start_prefetch_pipeline(pipeline: str) -> Dict[str, Any]:
     plan = _cached_plan_for(pipeline)
+    # A download that cannot fit is refused before it starts, not when the disk fills half way. One
+    # already running has taken its space as it went, so it is joined, not measured again.
+    running = any(pl.pipeline_name == pipeline and pl.status in ("pending", "downloading")
+                  for pl in list(download_manager.pipelines.values()))
+    need = {} if running else _download_need([_repo_readiness(rid) for rid in plan.get("repos_to_fetch", [])],
+                                             [_single_file_status(f) for f in plan.get("single_files", [])])
+    if need.get("free_bytes") is not None and need["download_bytes"] > need["free_bytes"]:
+        return {
+            "json": {"ok": False, "error": "insufficient_space",
+                     "message": "This download does not fit in the free space on this computer.", **need},
+            "http_status": 507,
+        }
     pl, created = download_manager.new_or_active(pipeline)
     if not created:
         logger.info(
@@ -2984,6 +3039,7 @@ def pipelines_plan():
         "repos": repos_status,
         "required_files": required_files,
         "ok": bool(ok_repos and ok_files),
+        **_download_need(repos_status, required_files),
     })), 200
 
 

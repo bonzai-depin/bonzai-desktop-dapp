@@ -39,3 +39,48 @@ export function downloadTasks(tasks = [], items = [], fallback = 'resources') {
     return { category, name, progress: downloadPercent(task.progress), status: downloadName(task.status) || 'downloading' };
   });
 }
+
+/** A size in the reader's language: "68 GB", "540 MB". Empty when unknown. */
+export function downloadSize(bytes, number = (value, options) => new Intl.NumberFormat(undefined, options).format(value)) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return '';
+  const [unit, scale] = value >= 1e9 ? ['gigabyte', 1e9] : ['megabyte', 1e6];
+  const amount = value / scale;
+  return number(amount, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: amount >= 10 ? 0 : 1 });
+}
+
+/**
+ * What one or more /pipelines/plan answers still have to download, and the free space it must fit in.
+ * A repository or file two plans share is counted once. `needKnown` is false when something missing
+ * has no pinned size: the total is then a lower bound.
+ */
+export function downloadNeed(...plans) {
+  const counted = new Map();
+  let loose = 0;
+  let needKnown = true;
+  let freeBytes = null;
+  for (const plan of plans) {
+    if (!plan || plan.ok === true) continue;
+    if (freeBytes === null && Number.isFinite(plan.free_bytes)) freeBytes = plan.free_bytes;
+    const repos = Array.isArray(plan.repos) ? plan.repos : null;
+    const files = Array.isArray(plan.required_files) ? plan.required_files : null;
+    if (!repos && !files) {
+      // A refusal carries only the totals.
+      loose += Number(plan.download_bytes) || 0;
+      if (plan.download_bytes_known === false) needKnown = false;
+      continue;
+    }
+    for (const repo of repos || []) {
+      if (!repo || repo.ok) continue;
+      if (Number.isFinite(repo.bytes)) counted.set(`repo:${repo.repo}`, repo.bytes);
+      else needKnown = false;
+    }
+    for (const file of files || []) {
+      if (!file || file.ok) continue;
+      if (Number(file.expected_size) > 0) counted.set(`file:${file.name}`, Number(file.expected_size));
+      else needKnown = false;
+    }
+  }
+  const needBytes = loose + [...counted.values()].reduce((sum, bytes) => sum + bytes, 0);
+  return { needBytes, needKnown, freeBytes };
+}

@@ -95,6 +95,9 @@
                   :tasks="downloadTaskList"
                   :disabled="readiness.authRequired"
                   :disabled-reason="$t('rcDownloads.authRequired')"
+                  :need-bytes="readiness.needBytes"
+                  :need-known="readiness.needKnown"
+                  :free-bytes="readiness.freeBytes"
                   :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
                   @download="prefetchForMode"
                 />
@@ -418,6 +421,7 @@ import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import BonzaiPulse from "./BonzaiPulse.vue";
 import DownloadRequirement from "./DownloadRequirement.vue";
+import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
 import { cancelLocalDownloads } from "../services/downloadCancellation.js";
 import GenerativeActions from "./generative/GenerativeActions.vue";
 import GenerativeInput from "./generative/GenerativeInput.vue";
@@ -899,6 +903,10 @@ export default {
       notes: [],
       authRequired: false,
       authRepos: [],
+      // What the download takes and the free space it must fit in, from the plan.
+      needBytes: 0,
+      needKnown: true,
+      freeBytes: null,
     });
 
     // Use shared generation store for persistent state across view navigation
@@ -1212,6 +1220,7 @@ export default {
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
+        size: downloadSize(r.bytes ?? NaN, i18n.number),
       }));
       // Handle required_files from the plan response (single files like GGUF, FP8, etc.)
       const requiredFiles = Array.isArray(data?.required_files)
@@ -1221,9 +1230,11 @@ export default {
         (f) => f && (!f.exists || !f.ok)
       );
       readiness.missingGguf = missingFiles.length > 0;
-      readiness.ggufNames = missingFiles.map((f) =>
-        (f.name || f.path || "").split("/").pop()
-      );
+      readiness.ggufNames = missingFiles.map((f) => ({
+        name: (f.name || f.path || "").split("/").pop(),
+        size: downloadSize(f.expected_size || NaN, i18n.number),
+      }));
+      Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
       readiness.authRepos = Array.isArray(data?.auth_repos)
         ? data.auth_repos
@@ -1324,6 +1335,7 @@ export default {
 
     const probeCurrentMode = async () => {
       readiness.checking = true;
+      Object.assign(readiness, downloadNeed());
       readiness.missingRepos = [];
       readiness.repoDetails = [];
       readiness.missingGguf = false;
@@ -1415,6 +1427,8 @@ export default {
           await probeCurrentMode();
           return;
         }
+        // It does not fit: the card says how much it takes and how much is free.
+        if (res.status === 507) return Object.assign(readiness, downloadNeed(res.data));
         setError(
           "video",
           res?.data?.error || `Prefetch failed (${res.status})`

@@ -125,6 +125,9 @@
                   :progress="downloads.total_progress || downloads.progress || 0"
                   :tasks="downloadTaskList"
                   :disabled="desktopDownloadRequired"
+                  :need-bytes="downloadRequirementNeed.needBytes"
+                  :need-known="downloadRequirementNeed.needKnown"
+                  :free-bytes="downloadRequirementNeed.freeBytes"
                   :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
                   @download="downloadAllMissingModels"
                 />
@@ -148,6 +151,9 @@
                   :progress="downloads.total_progress || downloads.progress || 0"
                   :tasks="downloadTaskList"
                   :disabled="desktopDownloadRequired"
+                  :need-bytes="downloadRequirementNeed.needBytes"
+                  :need-known="downloadRequirementNeed.needKnown"
+                  :free-bytes="downloadRequirementNeed.freeBytes"
                   :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
                   @download="downloadAllMissingModels"
                 />
@@ -383,7 +389,8 @@ import { beginHeldRun } from '../services/heldRun.js';
 import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE } from '../services/company/workflowRecovery.js';
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
-import { useI18n } from "../i18n/index.js";
+import { useI18n, i18n } from "../i18n/index.js";
+import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
 import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
@@ -955,13 +962,15 @@ export default {
                       (Number.isFinite(r.missing) && r.missing > 0),
                   )
                   .flatMap((r) => (Array.isArray(r.repo) ? r.repo : [r.repo])
-                    .map((repo) => ({ repo, size: r.size || r.filesize || '' })));
+                    .map((repo) => ({ repo, size: downloadSize(r.bytes ?? NaN, i18n.number) })));
                 const missingFiles = (data.required_files || [])
                   .filter((f) => !f.ok || !f.exists)
-                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), size: f.size || f.filesize || '' }));
+                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), size: downloadSize(f.expected_size || NaN, i18n.number) }));
                 modelReadinessDetails[modelKey] = {
                   repos: missingRepos,
                   files: missingFiles,
+                  // The whole answer, for the card's total and the free space it must fit in.
+                  plan: data,
                 };
                 console.log(
                   `[SmartAgent] ✗ Model ${modelKey} needs download:`,
@@ -1519,6 +1528,17 @@ export default {
         return { name, category: model.type, size: value.size || value.filesize || known?.size || '' };
       });
     }));
+    // The card's total: the plans of the missing media models, and the published size of missing language models.
+    const downloadRequirementNeed = computed(() => {
+      const need = downloadNeed(...missingModels.value.map((model) => modelReadinessDetails[model.key]?.plan));
+      for (const model of missingModels.value) {
+        if (modelReadinessDetails[model.key]?.plan) continue;
+        const bytes = Number(model.filesizeBytes);
+        if (bytes > 0) need.needBytes += bytes;
+        else need.needKnown = false;
+      }
+      return need;
+    });
     const agentRailItems = computed(() => agentTabs.map((tab) => ({
       value: tab.value, icon: tab.icon, count: null,
       label: t(`agentScreen.${tab.key}`), title: t(`agentScreen.${tab.key}Tip`),
@@ -1890,6 +1910,7 @@ export default {
       isAgentRailCollapsed,
       agentRailItems,
       downloadRequirementItems,
+      downloadRequirementNeed,
       desktopDownloadRequired,
       isCompanionDemo,
       agentModeEyebrow,

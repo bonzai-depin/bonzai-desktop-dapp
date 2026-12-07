@@ -9,6 +9,7 @@ and fails on any request or connection.
 import ast
 import builtins
 import math
+import shutil
 import socket
 import sys
 import tempfile
@@ -26,7 +27,8 @@ TREE = ast.parse((ROOT / "src" / "server" / "diffuser.py").read_text(encoding="u
 READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_wheel_entry", "_ltx2_i2v_lora_entry",
              "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness",
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
-             "repo_local_dir", "normalize_model_filename", "_json_sanitize")
+             "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
+             "_start_prefetch_pipeline")
 
 
 def plan_names() -> List[str]:
@@ -41,7 +43,9 @@ def plan_names() -> List[str]:
     return sorted(set(names))
 
 
-class ReadinessOfflineTest(unittest.TestCase):
+class OfflineScope(unittest.TestCase):
+    """The readiness code of diffuser.py with a recording network and an empty model directory."""
+
     def setUp(self):
         from flask import Flask, jsonify, request
         import kokoro_assets
@@ -62,6 +66,8 @@ class ReadinessOfflineTest(unittest.TestCase):
         scope.update({k: getattr(kokoro_assets, k) for k in dir(kokoro_assets) if k.isupper()})
         scope.update(
             app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time,
+            shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
+                "a download that cannot fit was started")}),
             datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
             requests=self.requests, HfApi=self.hub, hf_hub_download=self.hub, _hf_token=lambda: None,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, _safetensors_open=None, logger=mock.Mock(),
@@ -101,6 +107,8 @@ class ReadinessOfflineTest(unittest.TestCase):
         self.assertEqual(self.hub.mock_calls, [], "readiness asked the Hub")
         self.assertEqual(self.connections, [], "readiness opened a connection")
 
+
+class ReadinessOfflineTest(OfflineScope):
     def test_the_scan_knows_the_plans(self):
         names = plan_names()
         for expected in ("audio_quality_persona", "video_fast", "video_quality", "video_enhance_realesrgan"):
@@ -132,6 +140,40 @@ class ReadinessOfflineTest(unittest.TestCase):
         self.assertEqual(sizes[self.scope["LTX2_I2V_LORA_NAME"]], self.scope["LTX2_I2V_LORA_SIZE"])
         self.assertEqual(sizes[self.scope["ESRGAN_X4_NAME"]], self.scope["ESRGAN_X4_SIZE"])
         self.assertEqual(sizes[self.scope["ESRGAN_X4_ANIME_NAME"]], self.scope["ESRGAN_X4_ANIME_SIZE"])
+        self.assertOffline()
+
+
+class DownloadNeedTest(OfflineScope):
+    """Before anything downloads, the screen knows how much it takes and whether it fits."""
+
+    def plan(self, name):
+        return self.client.post("/pipelines/plan", json={"pipeline": name}).json
+
+    def test_the_video_model_shows_its_whole_size_before_it_downloads(self):
+        data = self.plan("video_fast")
+        pinned = sum(size for size, _ in self.scope["LTX2_PINNED_FILES"].values())
+        files = self.scope["EXPECTED_SIZES"][self.scope["LTX2_GGUF_NAME"]] + self.scope["LTX2_I2V_LORA_SIZE"]
+        self.assertEqual(data["download_bytes"], pinned + files)
+        self.assertTrue(data["download_bytes_known"])
+        self.assertGreater(data["download_bytes"], 60e9)
+        ltx = next(r for r in data["repos"] if r["repo"] == "Lightricks/LTX-2")
+        self.assertEqual(ltx["bytes"], pinned)
+        self.assertEqual(data["free_bytes"], shutil.disk_usage(self.models).free)
+        self.assertOffline()
+
+    def test_a_file_without_a_pinned_size_makes_the_total_a_lower_bound(self):
+        data = self.plan("image_standard")
+        self.assertFalse(data["download_bytes_known"])
+        self.assertOffline()
+
+    def test_a_download_that_cannot_fit_is_refused_before_it_starts(self):
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10_000_000_000)):
+            started = self.scope["_start_prefetch_pipeline"]("video_fast")
+        self.assertEqual(started["http_status"], 507)
+        self.assertEqual(started["json"]["error"], "insufficient_space")
+        self.assertEqual(started["json"]["free_bytes"], 10_000_000_000)
+        self.assertGreater(started["json"]["download_bytes"], started["json"]["free_bytes"])
+        self.scope["download_manager"].new_or_active.assert_not_called()
         self.assertOffline()
 
 

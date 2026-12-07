@@ -1,12 +1,15 @@
 <template>
-  <section class="bz-download-requirement" :class="{ 'is-error': !!error }" :aria-busy="active" :aria-label="heading">
+  <section class="bz-download-requirement" :class="{ 'is-error': !!error, 'is-blocked': noSpace && !error }" :aria-busy="active" :aria-label="heading">
     <div class="bz-download-requirement__head">
-      <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : 'download' }}</span>
-      <p class="bz-download-requirement__title">{{ heading }}</p>
+      <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : noSpace ? 'hard_drive' : 'download' }}</span>
+      <div class="bz-download-requirement__heading">
+        <p class="bz-download-requirement__title">{{ heading }}</p>
+        <p v-if="totalText && !active" class="bz-download-requirement__total">{{ totalText }}</p>
+      </div>
       <div class="bz-download-requirement__actions">
         <span v-if="active" class="bz-download-requirement__percent" role="status">{{ percent }}%</span>
         <button v-if="active && cancellable" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="cancelling" v-tip="t(cancelling ? 'genScreen.downloadCancelling' : 'genScreen.downloadCancelTip')" @click="$emit('cancel')">{{ $t('common.cancel') }}</button>
-        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="disabled" v-tip="disabled ? disabledReason : t('genScreen.downloadTip')" @click="$emit('download')">
+        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="disabled || noSpace" v-tip="disabled ? disabledReason : noSpace ? spaceText : t('genScreen.downloadTip')" @click="$emit('download')">
           {{ actionLabel || $t('common.download') }}
         </button>
       </div>
@@ -18,6 +21,7 @@
         <span v-if="entry.size" class="bz-mono bz-download-requirement__meta">{{ entry.size }}</span>
       </li>
     </ul>
+    <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
     <progress v-if="active" class="bz-download-requirement__progress" :value="percent" max="100" :aria-label="heading" />
     <ul v-if="active && tasks.length" class="bz-download-requirement__list bz-download-requirement__tasks">
       <li v-for="task in taskEntries" :key="task.name || task.category">
@@ -34,7 +38,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
-import { downloadItems, downloadTasks, downloadPercent } from '../utils/downloadPresentation.js';
+import { downloadItems, downloadTasks, downloadPercent, downloadSize } from '../utils/downloadPresentation.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -51,9 +55,14 @@ const props = defineProps({
   error: { type: String, default: '' },
   title: { type: String, default: '' },
   actionLabel: { type: String, default: '' },
+  // What is still to download, from the plan's pinned sizes; a lower bound when needKnown is false.
+  needBytes: { type: Number, default: 0 },
+  needKnown: { type: Boolean, default: true },
+  // Free space on the model disk: a download that cannot fit says so instead of starting.
+  freeBytes: { type: Number, default: null },
 });
 defineEmits(['download', 'cancel']);
-const { t } = useI18n();
+const { t, number } = useI18n();
 const heading = computed(() => props.title || t(props.active ? 'create.downloading' : 'create.downloadRequired'));
 const entries = computed(() => downloadItems(props.items, props.category));
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
@@ -61,6 +70,10 @@ const taskStatusLabels = computed(() => ({ downloading: t('rcDownloads.downloadi
 const categoryLabel = category => t('rcDownloads.categories.' + category).toLowerCase();
 const displayError = computed(() => props.error === t('rcDownloads.authRequired') ? props.error : t('rcDownloads.downloadFailed'));
 const percent = computed(() => downloadPercent(props.progress));
+const needSize = computed(() => props.needBytes > 0 ? downloadSize(props.needBytes, number) : '');
+const totalText = computed(() => needSize.value && (props.needKnown ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
+const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && props.needBytes > props.freeBytes);
+const spaceText = computed(() => t('rcDownloads.noSpace', { size: needSize.value, free: downloadSize(props.freeBytes, number) }));
 </script>
 
 <style scoped>
@@ -82,6 +95,7 @@ const percent = computed(() => downloadPercent(props.progress));
   line-height: 1.5;
 }
 .bz-download-requirement.is-error { --download-accent: var(--bz-danger); }
+.bz-download-requirement.is-blocked { --download-accent: var(--bz-warning); }
 .bz-download-requirement__head { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); }
 .bz-download-requirement__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--bz-space-3); }
 .bz-download-requirement__actions button { flex-shrink: 0; }
@@ -97,6 +111,9 @@ const percent = computed(() => downloadPercent(props.progress));
   font-size: 22px;
 }
 .is-error .bz-download-requirement__icon { color: var(--bz-danger); }
+.bz-download-requirement__heading { min-width: 0; display: grid; gap: var(--bz-space-1); }
+.bz-download-requirement__total { margin: 0; font-family: var(--bz-font-body); font-size: var(--bz-size-meta); color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
+.bz-download-requirement__space { margin: var(--bz-space-4) 0 0; max-width: var(--bz-measure); font-size: var(--bz-size-meta); color: var(--bz-fg); }
 .bz-download-requirement__title { margin: 0; flex: 1; min-width: 0; font-weight: 900; font-style: italic; font-family: 'Fira Sans Condensed', sans-serif; font-size: 18px; line-height: 1.4; color: var(--bz-fg); }
 .bz-download-requirement__list { list-style: none; margin: var(--bz-space-4) 0 0; padding: 0; display: grid; gap: var(--bz-space-2); font-size: 12px; }
 .bz-download-requirement__list li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); align-items: start; min-width: 0; padding-block: var(--bz-space-1); }
