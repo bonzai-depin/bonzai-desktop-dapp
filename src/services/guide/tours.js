@@ -36,10 +36,19 @@ export const APP_TOURS = Object.freeze({
       { target: "chat-files", key: "files" },
     ],
   },
+  // GenerativeImage.vue and generative/GenerativeWorkspace.vue.
+  image: {
+    steps: [
+      { target: "image-modes", key: "purpose" },
+      { target: "image-resolution", key: "resolution" },
+      { target: "image-prompt", key: "prompt" },
+      { target: "image-history", key: "history" },
+    ],
+  },
 });
 
 /** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
-export const VIEW_TOURS = Object.freeze({ chat: "chat" });
+export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image" });
 
 /** The tour the "Guided tour" control starts on a view. */
 export function tourForView(mode) {

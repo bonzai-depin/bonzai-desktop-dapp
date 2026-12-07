@@ -6,13 +6,13 @@
       :eyebrow="$t('create.eyebrow')"
       :title="$t('create.imageTitle')"
       icon="image"
-      :modes="remoteMedia ? imageModeItems.filter(item => ['turbo', 'turbo_edit'].includes(item.value)).map(item => item.value === 'turbo' ? { ...item, label: 'Generate' } : item) : imageModeItems"
+      :modes="remoteMedia ? imageModeItems.filter(item => ['turbo', 'turbo_edit'].includes(item.value)).map(item => item.value === 'turbo' ? { ...item, label: $t('genScreen.generate') } : item) : imageModeItems"
       :progress="workspaceProgress"
       :history-label="$t('create.history')"
       :disabled="isLoading"
     >
       <template #modebar-extra>
-        <div class="bz-image-quality">
+        <div class="bz-image-quality" data-tour="image-resolution">
           <span class="bz-eyebrow">{{ $t('create.resolution') }}</span>
           <ModeChipBar
             v-model="quality"
@@ -35,23 +35,26 @@
             :progress="downloads.total_progress || downloads.progress || 0"
             :tasks="downloadTaskList"
             :disabled="readiness.authRequired"
+            :disabled-reason="$t('rcDownloads.authRequired')"
             :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
             @download="prefetchForMode"
           />
 
           <div v-else-if="generation.error" class="bz-img-notice bz-img-notice--danger" role="alert">
             <div class="bz-img-notice__icon">
-              <span class="material-symbols-outlined">warning</span>
+              <span class="material-symbols-outlined" aria-hidden="true">warning</span>
             </div>
             <div class="bz-img-notice__body">
               <p class="bz-img-notice__title fira-sans-condensed-black-italic">
                 {{ $t('create.generationFailed') }}
               </p>
-              <p class="bz-img-notice__text">{{ generation.error }}</p>
+              <p class="bz-img-notice__text" tabindex="0" v-tip="generation.error">{{ $t('imageScreen.failedText') }}</p>
             </div>
           </div>
 
-          <p v-if="remoteMedia" class="bz-eyebrow">OpenRouter · {{ remoteInference.mediaModels?.image }}</p>
+          <p v-if="remoteMedia" class="bz-meta bz-image-remote">
+            <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('imageScreen.remoteNote') }}
+          </p>
           <AccessRequirements v-if="!remoteMedia"
             ref="accessRef"
             level="LVL3"
@@ -67,28 +70,25 @@
               />
               <span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>
               <span class="bz-image-reference__copy">
-                <span class="bz-image-reference__title">Reference image</span>
+                <span class="bz-image-reference__title">{{ $t('imageScreen.reference') }}</span>
                 <span class="bz-image-reference__meta">
-                  {{ pickedImageName || "Choose an image to edit" }}
+                  {{ pickedImageName || $t('imageScreen.chooseImage') }}
                 </span>
               </span>
             </label>
             <div v-if="imagePreviewUrl" class="bz-image-reference__preview">
-              <img :src="imagePreviewUrl" alt="Selected image preview" />
+              <img :src="imagePreviewUrl" :alt="$t('imageScreen.referenceAlt')" />
             </div>
           </div>
 
           <GenerativeInput
             ref="promptInput"
             v-model="form.prompt"
-            :placeholder="
-              isEditMode
-                ? 'Describe how to edit the image...'
-                : 'Describe your image...'
-            "
-            submit-label="Generate"
-            running-label="Crafting"
+            data-tour="image-prompt"
+            :placeholder="$t(isEditMode ? 'imageScreen.placeholderEdit' : 'imageScreen.placeholder')"
             :running="isLoading"
+            :remote="remoteMedia"
+            :disabled-reason="submitWhy"
             :disabled="
               !canGenerateWithAccess ||
               (isEditMode && !hasInputImage)
@@ -101,20 +101,19 @@
 
       <template #historyActions>
         <div class="bz-image-history-actions"><RoleplayHistoryToggle v-model="includeRoleplay" />
-          <button type="button" class="bz-iconbtn" title="Import history" aria-label="Import history" @click="importHistory()">
+          <button type="button" class="bz-iconbtn" v-tip="{ name: $t('imageScreen.importHistory'), text: $t('imageScreen.importTip') }" @click="importHistory()">
             <span class="material-symbols-outlined" aria-hidden="true">upload</span>
           </button>
           <button
             type="button"
             class="bz-iconbtn"
-            title="Export history"
-            aria-label="Export history"
+            v-tip="{ name: $t('imageScreen.exportHistory'), text: $t(inferences.length ? 'imageScreen.exportTip' : 'imageScreen.exportEmpty') }"
             :disabled="inferences.length === 0"
             @click="exportHistory()"
           >
             <span class="material-symbols-outlined" aria-hidden="true">download</span>
           </button>
-          <button type="button" class="bz-iconbtn bz-iconbtn--danger" title="Clear history" aria-label="Clear history" @click="clearHistory()">
+          <button type="button" class="bz-iconbtn bz-iconbtn--danger" :disabled="inferences.length === 0" v-tip="{ name: $t('imageScreen.clearHistory'), text: $t(inferences.length ? 'imageScreen.clearTip' : 'imageScreen.clearEmpty') }" @click="requestClearHistory()">
             <span class="material-symbols-outlined" aria-hidden="true">ink_eraser</span>
           </button>
         </div>
@@ -140,24 +139,24 @@
               :style="{ transitionDelay: `${Math.min(entry.displayIndex * 12, 96)}ms` }"
             >
               <div class="question">
-                <img
-                  class="generated__image"
-                  :src="imageDataUrl(entry.inference)"
-                  alt="Generated image"
-                  title="Open full screen preview"
-                  :loading="entry.displayIndex < 6 ? 'eager' : 'lazy'"
-                  decoding="async"
-                  :fetchpriority="entry.displayIndex < 3 ? 'high' : 'auto'"
-                  :style="imageAspectStyle(entry.inference)"
-                  @click="openImageFullscreen(entry.inference)"
-                />
+                <button type="button" class="generated__open" v-tip="$t('imageScreen.openImage')" @click="openImageFullscreen(entry.inference)">
+                  <img
+                    class="generated__image"
+                    :src="imageDataUrl(entry.inference)"
+                    :alt="entry.inference.question || $t('imageScreen.generatedName')"
+                    :loading="entry.displayIndex < 6 ? 'eager' : 'lazy'"
+                    decoding="async"
+                    :fetchpriority="entry.displayIndex < 3 ? 'high' : 'auto'"
+                    :style="imageAspectStyle(entry.inference)"
+                  />
+                </button>
                 <div
                   v-if="entry.inference.networkMode && entry.inference.networkMode !== 'local'"
                   class="bz-image-card__caption"
                 >
-                  <span class="bz-origin-pill" :class="`bz-origin-pill--${entry.inference.networkMode}`">
-                    <span class="bz-origin-pill__dot"></span>
-                    {{ entry.inference.networkMode === 'private' ? 'Private' : 'Remote' }}
+                  <span class="bz-origin-pill" :class="`bz-origin-pill--${entry.inference.networkMode}`" tabindex="0" v-tip="$t(entry.inference.networkMode === 'private' ? 'imageScreen.madePrivateTip' : 'imageScreen.madeRemoteTip')">
+                    <span class="bz-origin-pill__dot" aria-hidden="true"></span>
+                    {{ $t(entry.inference.networkMode === 'private' ? 'imageScreen.madePrivate' : 'imageScreen.madeRemote') }}
                   </span>
                 </div>
                 <GenerativeActions
@@ -182,7 +181,7 @@
           v-if="hasMore"
           class="load-more-sentinel"
         >
-          <span v-if="isLoadingMore" class="bz-meta">Loading more...</span>
+          <span v-if="isLoadingMore" class="bz-meta">{{ $t('imageScreen.loadingMore') }}</span>
         </div>
       </template>
     </GenerativeWorkspace>
@@ -198,13 +197,13 @@
       >
         <span class="material-symbols-outlined" aria-hidden="true">delete</span>
         <span class="bz-image-delete-toast__body">
-          Delete this image?
+          {{ $t(pendingDelete.all ? 'imageScreen.clearAsk' : 'imageScreen.deleteAsk') }}
         </span>
         <button type="button" class="bz-image-delete-toast__ghost" @click="dismissDeleteToast">
-          Cancel
+          {{ $t('imageScreen.cancel') }}
         </button>
         <button type="button" class="bz-image-delete-toast__danger" @click="confirmDeleteImage">
-          Delete
+          {{ $t(pendingDelete.all ? 'imageScreen.deleteAll' : 'imageScreen.delete') }}
         </button>
       </div>
     </Transition>
@@ -228,11 +227,11 @@
         class="bz-image-lightbox"
         role="dialog"
         aria-modal="true"
-        aria-label="Generated image preview"
+        :aria-label="$t('imageScreen.preview')"
         @click.self="closeImageFullscreen"
       >
-        <BzCloseButton class="bz-image-lightbox__close" size="md" aria-label="Close preview" @click="closeImageFullscreen" />
-        <img :src="imageDataUrl(fullscreenImage)" alt="Generated image full screen preview" />
+        <BzCloseButton class="bz-image-lightbox__close" size="md" :aria-label="$t('imageScreen.closePreview')" @click="closeImageFullscreen" />
+        <img :src="imageDataUrl(fullscreenImage)" :alt="fullscreenImage.question || $t('imageScreen.generatedName')" />
       </div>
     </Transition>
   </Teleport>
@@ -401,19 +400,20 @@ export default {
     const form = reactive({ prompt: "" });
     const pendingDelete = ref(null);
     let pendingDeleteTimer = null;
-    const imageModeItems = [
-      { value: "turbo", label: "Turbo", icon: "bolt", title: "Fast Flux generation" },
-      { value: "standard", label: "Standard", icon: "photo_camera", title: "SDXL generation" },
-      { value: "quality", label: "Quality", icon: "high_quality", title: "Higher fidelity generation" },
-      { value: "turbo_edit", label: "Edit", icon: "brush", title: "Edit an existing image" },
-    ];
-    const qualityModeItems = [
-      { value: "sd", label: "SD", icon: "sd", title: "512 x 768" },
-      { value: "hd", label: "HD", icon: "hd", title: "720 x 1280" },
-      { value: "fhd", label: "FHD", icon: "full_hd", title: "1024 x 1920" },
-      { value: "2k", label: "2K", icon: "2k", title: "1440 x 2560" },
-      { value: "4k", label: "4K", icon: "4k", title: "2160 x 4096" },
-    ];
+    // A mode says what it is for, never which model draws it.
+    const imageModeItems = computed(() => [
+      { value: "turbo", label: i18n.t("imageScreen.modeTurbo"), icon: "bolt", title: i18n.t("imageScreen.modeTurboTip") },
+      { value: "standard", label: i18n.t("imageScreen.modeStandard"), icon: "photo_camera", title: i18n.t("imageScreen.modeStandardTip") },
+      { value: "quality", label: i18n.t("imageScreen.modeQuality"), icon: "high_quality", title: i18n.t("imageScreen.modeQualityTip") },
+      { value: "turbo_edit", label: i18n.t("imageScreen.modeEdit"), icon: "brush", title: i18n.t("imageScreen.modeEditTip") },
+    ]);
+    const qualityModeItems = computed(() => [
+      { value: "sd", label: "SD", icon: "sd", size: [512, 768] },
+      { value: "hd", label: "HD", icon: "hd", size: [720, 1280] },
+      { value: "fhd", label: "FHD", icon: "full_hd", size: [1024, 1920] },
+      { value: "2k", label: "2K", icon: "2k", size: [1440, 2560] },
+      { value: "4k", label: "4K", icon: "4k", size: [2160, 4096] },
+    ].map((item) => ({ ...item, title: i18n.t("imageScreen.size", { width: item.size[0], height: item.size[1] }) })));
     // Use shallowRef for inferences - base64 images are large and don't need deep reactivity
     const includeRoleplay = ref(localStorage.getItem('bonzai:history:roleplay') !== 'false');
     watch(includeRoleplay, value => { localStorage.setItem('bonzai:history:roleplay', String(value)); displayedCount.value = 12; });
@@ -744,6 +744,16 @@ export default {
 
     // Check if current mode requires image input (edit modes)
     const isEditMode = computed(() => mode.value === "turbo_edit");
+    // Why Generate cannot start, for its tooltip. A running generation and an empty prompt are said by
+    // GenerativeInput itself; a model still to download is a requirement, listed in the card above.
+    const submitWhy = computed(() => {
+      if (isEditMode.value && !hasInputImage.value) return i18n.t("imageScreen.whyChoose");
+      if (remoteMedia.value) return "";
+      if (readiness.checking) return i18n.t("imageScreen.whyChecking");
+      if (readiness.authRequired) return i18n.t("rcDownloads.authRequired");
+      if (!readiness.ok) return i18n.t("imageScreen.whyDownload");
+      return "";
+    });
 
     // ------------ downloads state/socket --
     const downloads = reactive({
@@ -1523,7 +1533,7 @@ export default {
       mode.value = "turbo_edit";
       // Set the image (already base64 without prefix)
       uploadedImageBase64.value = img;
-      pickedImageName.value = "Generated image";
+      pickedImageName.value = i18n.t("imageScreen.generatedName");
       // Scroll to top and focus prompt input
       window.scrollTo({ top: 0, behavior: "smooth" });
       // Focus after scroll completes and Vue updates the DOM
@@ -1576,9 +1586,21 @@ export default {
       }, 7000);
     };
 
+    // Clearing the whole history asks first, in the same toast as deleting one image.
+    const requestClearHistory = () => {
+      if (!inferences.value.length) return;
+      clearDeleteToastTimer();
+      pendingDelete.value = { all: true };
+      pendingDeleteTimer = window.setTimeout(() => {
+        pendingDelete.value = null;
+        pendingDeleteTimer = null;
+      }, 7000);
+    };
+
     const confirmDeleteImage = async () => {
       const pending = pendingDelete.value;
       if (!pending) return;
+      if (pending.all) return clearHistory();
       dismissDeleteToast();
       const idx = inferences.value.findIndex((item) => item.id === pending.id);
       await removeInference(idx >= 0 ? idx : pending.index);
@@ -1742,12 +1764,12 @@ export default {
       const mediaUrl = imageDataUrl(inference) || null;
       const width = data.width || inference.width || null;
       const height = data.height || inference.height || null;
-      const modeLabel = imageModeItems.find((item) => item.value === inference.mode)?.label
-        || imageModeItems.find((item) => item.value === mode.value)?.label
+      const modeLabel = imageModeItems.value.find((item) => item.value === inference.mode)?.label
+        || imageModeItems.value.find((item) => item.value === mode.value)?.label
         || inference.mode
         || mode.value;
-      const qualityLabel = qualityModeItems.find((item) => item.value === inference.quality)?.label
-        || qualityModeItems.find((item) => item.value === quality.value)?.label
+      const qualityLabel = qualityModeItems.value.find((item) => item.value === inference.quality)?.label
+        || qualityModeItems.value.find((item) => item.value === quality.value)?.label
         || inference.quality
         || quality.value;
       inspector.show({
@@ -1795,22 +1817,21 @@ export default {
     const actionsFor = (inference) => {
       const hasImage = !!inference?.answer?.data?.image;
       const minted = !!inference?.nft;
+      const t = (key) => i18n.t(`imageScreen.${key}`);
+      const noImage = t("noImageWhy");
       return [
-        { id: "inspect",  icon: "info",       label: "",   variant: "default",
-          title: "Open inspector" },
-        { id: "download", icon: "save",          label: "Download",  variant: "primary",     disabled: !hasImage },
+        { id: "inspect",  icon: "info",       label: t("inspect"),   variant: "default", title: t("inspectTip") },
+        { id: "download", icon: "save",       label: t("download"),  variant: "default", disabled: !hasImage,
+          title: t("downloadTip"), why: noImage },
         { id: "copy",     icon: hasCopy[inference._originalIndex] ? "check" : "content_copy",
-          label: hasCopy[inference._originalIndex] ? "Copied" : "Reuse",
-          title: "Reuse this prompt", variant: "default" },
-        { id: "mint", icon: minted ? "check_circle" : "token",
-          label: minted ? "Tokenized" : "Tokenize",
-          variant: minted ? "success" : "default", disabled: minted },
-        { id: "edit",     icon: "edit",       label: "Edit",      variant: "warning",  disabled: !hasImage,
-          title: "Edit this image with Flux Kontext" },
-        { id: "animate",  icon: "animation",  label: "Animate",   variant: "warning",  disabled: !hasImage,
-          title: "Animate this image" },
-        { id: "delete",   icon: "delete",     label: "Delete",    variant: "destructive",
-          title: "Remove this result" },
+          label: t(hasCopy[inference._originalIndex] ? "copied" : "reuse"), title: t("reuseTip"), variant: "default" },
+        { id: "mint", icon: minted ? "check_circle" : "token", label: t(minted ? "tokenized" : "tokenize"),
+          title: t("tokenizeTip"), why: t("tokenizedWhy"), variant: minted ? "success" : "default", disabled: minted },
+        { id: "edit",     icon: "edit",       label: t("edit"),      variant: "warning", disabled: !hasImage,
+          title: t("editTip"), why: noImage },
+        { id: "animate",  icon: "animation",  label: t("animate"),   variant: "warning", disabled: !hasImage,
+          title: t("animateTip"), why: noImage },
+        { id: "delete",   icon: "delete",     label: t("delete"),    variant: "destructive", title: t("deleteTip") },
       ];
     };
 
@@ -1919,6 +1940,8 @@ export default {
       dismissDeleteToast,
       confirmDeleteImage,
       clearHistory,
+      requestClearHistory,
+      submitWhy,
       exportHistory,
       importHistory,
       prefetchForMode,
@@ -2257,6 +2280,27 @@ div.question::after {
   z-index: 1;
 }
 
+/* The image opens full screen: a button, so the keyboard reaches it too. */
+.generated__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.generated__open:focus-visible {
+  outline: 2px solid var(--bz-border-brand);
+  outline-offset: -2px;
+}
+.bz-image-remote {
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-2);
+  margin: 0;
+  color: var(--bz-fg-mid);
+}
+.bz-image-remote .material-symbols-outlined { font-size: var(--bz-type-body); }
 .generated__image {
   width: 100%;
   height: auto;
@@ -2312,7 +2356,8 @@ div.question > .bz-gen-actions {
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
-  max-width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  max-width: min(calc(var(--bz-measure) * 0.7), calc(100vw - 2 * var(--bz-space-4)));
   padding: var(--bz-space-3);
   background: var(--bz-panel);
   border: 1px solid var(--bz-border-strong);
@@ -2327,14 +2372,17 @@ div.question > .bz-gen-actions {
 }
 
 .bz-image-delete-toast__body {
+  flex: 1 1 auto;
   min-width: 0;
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-meta);
-  white-space: nowrap;
+  line-height: var(--bz-leading-meta);
 }
 
 .bz-image-delete-toast__ghost,
 .bz-image-delete-toast__danger {
+  flex: 0 0 auto;
+  white-space: nowrap;
   height: 30px;
   border-radius: var(--bz-r-sm);
   padding: 0 var(--bz-space-3);
@@ -2397,7 +2445,11 @@ div.question > .bz-gen-actions {
   letter-spacing: var(--bz-track-eyebrow);
   text-transform: uppercase;
   border: 1px solid var(--bz-border);
+  /* Opaque, so it reads over any generated image in every theme. */
+  background: var(--bz-panel);
+  color: var(--bz-fg-mid);
 }
+.bz-origin-pill:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .bz-origin-pill__dot {
   width: 6px; height: 6px;
   border-radius: var(--bz-r-pill);
@@ -2409,9 +2461,9 @@ div.question > .bz-gen-actions {
 }
 .bz-origin-pill--consumer .bz-origin-pill__dot { background: var(--bz-info); }
 .bz-origin-pill--private {
-  color: var(--bz-purple-300);
+  color: var(--bz-fg);
   border-color: var(--bz-border-brand);
-  background: var(--bz-purple-soft);
+  background: linear-gradient(var(--bz-purple-soft), var(--bz-purple-soft)), var(--bz-panel);
 }
 .bz-origin-pill--private .bz-origin-pill__dot { background: var(--bz-purple-300); }
 </style>

@@ -6,7 +6,7 @@
         <span v-if="eyebrow" class="bz-eyebrow">{{ eyebrow }}</span>
         <h1 class="bz-h1">
           <slot name="icon">
-            <span v-if="icon" class="material-symbols-outlined bz-workspace__icon">{{ icon }}</span>
+            <span v-if="icon" class="material-symbols-outlined bz-workspace__icon" aria-hidden="true">{{ icon }}</span>
           </slot>
           {{ title }}
         </h1>
@@ -18,7 +18,7 @@
     </header>
 
     <!-- MODE BAR: compact chip row for mode toggles -->
-    <div v-if="modes?.length" class="bz-workspace__modebar">
+    <div v-if="modes?.length" class="bz-workspace__modebar" data-tour="image-modes">
       <button
         v-for="m in modes"
         :key="m.value"
@@ -27,7 +27,7 @@
         :class="{ 'bz-mode-chip--on': modelValue === m.value }"
         :disabled="m.disabled || disabled"
         :aria-pressed="modelValue === m.value"
-        :title="m.title"
+        v-tip="disabled ? i18n.t('genScreen.modesLocked') : m.disabled && m.why ? m.why : m.title || ''"
         @click="$emit('update:modelValue', m.value)"
       >
         <span v-if="m.icon" class="material-symbols-outlined" aria-hidden="true">{{ m.icon }}</span>
@@ -70,7 +70,7 @@
 
     <!-- HISTORY: cinematic hero + 2-col grid -->
     <div v-if="$slots.history" class="bz-workspace__history">
-      <div v-if="historyLabel" class="bz-workspace__history-head">
+      <div v-if="historyLabel" class="bz-workspace__history-head" data-tour="image-history">
         <h2 class="bz-h2">{{ historyLabel }}</h2>
         <slot name="historyActions" />
       </div>

@@ -1,0 +1,72 @@
+// The Image view (GenerativeImage.vue and generative/GenerativeWorkspace.vue), in the seven languages.
+// Order of a row: en, zh, ko, ja, es, fr, ru.
+const rows = {
+  // Modes and resolutions
+  modeTurbo: ['Turbo', '极速', '터보', 'ターボ', 'Turbo', 'Turbo', 'Турбо'],
+  modeTurboTip: ['The fastest images, for trying ideas.', '最快出图，适合尝试想法。', '가장 빠른 이미지로, 아이디어를 시험할 때 좋습니다.', 'いちばん速く描きます。アイデアを試すときに。', 'Las imágenes más rápidas, para probar ideas.', 'Les images les plus rapides, pour essayer des idées.', 'Самые быстрые изображения — чтобы пробовать идеи.'],
+  modeStandard: ['Standard', '标准', '표준', '標準', 'Estándar', 'Standard', 'Стандарт'],
+  modeStandardTip: ['Balanced detail and speed.', '细节与速度兼顾。', '디테일과 속도의 균형입니다.', '細部と速さのバランスを取ります。', 'Equilibrio entre detalle y velocidad.', 'Un équilibre entre détail et vitesse.', 'Баланс детализации и скорости.'],
+  modeQuality: ['Quality', '高质量', '고품질', '高品質', 'Calidad', 'Qualité', 'Качество'],
+  modeQualityTip: ['Higher fidelity, for finished images.', '更高保真度，适合成品图像。', '더 높은 충실도로, 완성 이미지에 알맞습니다.', 'より忠実な描写で、仕上げの画像に。', 'Mayor fidelidad, para imágenes terminadas.', 'Plus de fidélité, pour des images finies.', 'Выше точность — для готовых изображений.'],
+  modeEdit: ['Edit', '编辑', '편집', '編集', 'Editar', 'Modifier', 'Правка'],
+  modeEditTip: ['Changes an image you choose, following your prompt.', '按照你的提示词修改你选择的图像。', '고른 이미지를 프롬프트대로 바꿉니다.', '選んだ画像をプロンプトに沿って変えます。', 'Cambia una imagen que elijas, siguiendo tu instrucción.', 'Modifie une image que vous choisissez, selon votre demande.', 'Меняет выбранное изображение по вашему запросу.'],
+  size: ['{width} × {height} pixels', '{width} × {height} 像素', '{width} × {height} 픽셀', '{width} × {height} ピクセル', '{width} × {height} píxeles', '{width} × {height} pixels', '{width} × {height} пикселей'],
+  remoteNote: ['Remote images: your prompt is sent to OpenRouter.', '远程图像：你的提示词会发送到 OpenRouter。', '원격 이미지: 프롬프트가 OpenRouter로 전송됩니다.', 'リモート画像：プロンプトは OpenRouter に送られます。', 'Imágenes remotas: tu instrucción se envía a OpenRouter.', 'Images distantes : votre demande est envoyée à OpenRouter.', 'Удалённые изображения: запрос отправляется в OpenRouter.'],
+  // Edit reference and prompt
+  reference: ['Reference image', '参考图像', '참조 이미지', '参照画像', 'Imagen de referencia', 'Image de référence', 'Исходное изображение'],
+  chooseImage: ['Choose an image to edit', '选择要编辑的图像', '편집할 이미지를 고르세요', '編集する画像を選ぶ', 'Elige una imagen para editar', 'Choisissez une image à modifier', 'Выберите изображение для правки'],
+  referenceAlt: ['The image to edit', '要编辑的图像', '편집할 이미지', '編集する画像', 'La imagen que se editará', 'L’image à modifier', 'Изображение для правки'],
+  generatedName: ['Generated image', '生成的图像', '생성된 이미지', '生成した画像', 'Imagen generada', 'Image générée', 'Созданное изображение'],
+  placeholder: ['Describe your image…', '描述你的图像…', '이미지를 설명하세요…', '画像を説明してください…', 'Describe tu imagen…', 'Décrivez votre image…', 'Опишите изображение…'],
+  placeholderEdit: ['Describe how to change the image…', '描述要如何修改图像…', '이미지를 어떻게 바꿀지 설명하세요…', '画像をどう変えるか説明してください…', 'Describe cómo cambiar la imagen…', 'Décrivez comment modifier l’image…', 'Опишите, как изменить изображение…'],
+  whyChoose: ['Choose the image to edit first.', '请先选择要编辑的图像。', '먼저 편집할 이미지를 고르세요.', '先に編集する画像を選んでください。', 'Elige primero la imagen que quieres editar.', 'Choisissez d’abord l’image à modifier.', 'Сначала выберите изображение для правки.'],
+  whyChecking: ['Checking the image models on this device…', '正在检查此设备上的图像模型…', '이 기기의 이미지 모델을 확인하는 중…', 'このデバイスの画像モデルを確認しています…', 'Comprobando los modelos de imagen de este dispositivo…', 'Vérification des modèles d’image de cet appareil…', 'Проверяем модели изображений на этом устройстве…'],
+  whyDownload: ['Download the files listed above first.', '请先下载上方列出的文件。', '먼저 위에 나열된 파일을 내려받으세요.', '先に上に並んだファイルをダウンロードしてください。', 'Descarga primero los archivos de arriba.', 'Téléchargez d’abord les fichiers ci-dessus.', 'Сначала скачайте файлы, перечисленные выше.'],
+  failedText: ['The image was not made. Your prompt is still here to try again.', '图像没有生成。你的提示词仍在这里，可以再试一次。', '이미지가 만들어지지 않았습니다. 프롬프트는 그대로 있으니 다시 시도하세요.', '画像は作られませんでした。プロンプトは残っているので、もう一度試せます。', 'La imagen no se creó. Tu instrucción sigue aquí para intentarlo de nuevo.', 'L’image n’a pas été créée. Votre demande est toujours là pour réessayer.', 'Изображение не создано. Запрос остался здесь — можно попробовать снова.'],
+  // History
+  importHistory: ['Import history', '导入记录', '기록 가져오기', '履歴を読み込む', 'Importar el historial', 'Importer l’historique', 'Импортировать историю'],
+  importTip: ['Adds the images of a history file exported earlier.', '添加之前导出的记录文件中的图像。', '이전에 내보낸 기록 파일의 이미지를 추가합니다.', '以前に書き出した履歴ファイルの画像を加えます。', 'Añade las imágenes de un archivo de historial exportado antes.', 'Ajoute les images d’un fichier d’historique exporté auparavant.', 'Добавляет изображения из ранее экспортированного файла истории.'],
+  exportHistory: ['Export history', '导出记录', '기록 내보내기', '履歴を書き出す', 'Exportar el historial', 'Exporter l’historique', 'Экспортировать историю'],
+  exportTip: ['Saves every image of this history in one file.', '将此记录中的所有图像保存为一个文件。', '이 기록의 모든 이미지를 파일 하나로 저장합니다.', 'この履歴の画像をすべて一つのファイルに保存します。', 'Guarda todas las imágenes de este historial en un archivo.', 'Enregistre toutes les images de cet historique dans un fichier.', 'Сохраняет все изображения истории в один файл.'],
+  exportEmpty: ['Nothing to export yet.', '还没有可导出的内容。', '아직 내보낼 것이 없습니다.', 'まだ書き出すものがありません。', 'Aún no hay nada que exportar.', 'Rien à exporter pour l’instant.', 'Пока нечего экспортировать.'],
+  clearHistory: ['Clear history', '清空记录', '기록 지우기', '履歴を消去', 'Borrar el historial', 'Effacer l’historique', 'Очистить историю'],
+  clearTip: ['Deletes every image of this history from this device, once you confirm.', '确认后，从此设备删除此记录中的所有图像。', '확인하면 이 기록의 모든 이미지를 이 기기에서 삭제합니다.', '確認すると、この履歴の画像をすべてこのデバイスから削除します。', 'Elimina todas las imágenes de este historial de este dispositivo, cuando confirmes.', 'Supprime toutes les images de cet historique de cet appareil, après confirmation.', 'Удаляет все изображения истории с этого устройства после подтверждения.'],
+  clearEmpty: ['The history is already empty.', '记录已经是空的。', '기록이 이미 비어 있습니다.', '履歴はすでに空です。', 'El historial ya está vacío.', 'L’historique est déjà vide.', 'История уже пуста.'],
+  clearAsk: ['Delete every image of this history? This cannot be undone.', '删除此记录中的所有图像？此操作无法撤销。', '이 기록의 모든 이미지를 삭제할까요? 되돌릴 수 없습니다.', 'この履歴の画像をすべて削除しますか？元に戻せません。', '¿Eliminar todas las imágenes de este historial? No se puede deshacer.', 'Supprimer toutes les images de cet historique ? C’est irréversible.', 'Удалить все изображения истории? Это нельзя отменить.'],
+  deleteAsk: ['Delete this image?', '删除这张图像？', '이 이미지를 삭제할까요?', 'この画像を削除しますか？', '¿Eliminar esta imagen?', 'Supprimer cette image ?', 'Удалить это изображение?'],
+  deleteAll: ['Delete all', '全部删除', '모두 삭제', 'すべて削除', 'Eliminar todo', 'Tout supprimer', 'Удалить всё'],
+  cancel: ['Cancel', '取消', '취소', 'キャンセル', 'Cancelar', 'Annuler', 'Отмена'],
+  delete: ['Delete', '删除', '삭제', '削除', 'Eliminar', 'Supprimer', 'Удалить'],
+  loadingMore: ['Loading more…', '正在加载更多…', '더 불러오는 중…', 'さらに読み込んでいます…', 'Cargando más…', 'Chargement de la suite…', 'Загружаем ещё…'],
+  // A result
+  openImage: ['Open full screen', '全屏打开', '전체 화면으로 열기', '全画面で開く', 'Abrir a pantalla completa', 'Ouvrir en plein écran', 'Открыть на весь экран'],
+  madePrivate: ['Private', '私密', '비공개', 'プライベート', 'Privado', 'Privé', 'Приватно'],
+  madePrivateTip: ['Made with private inference: a peer of the BonzAI network computed some layers from intermediate data.', '由私密推理生成：BonzAI 网络中的一个节点根据中间数据计算了部分层。', '비공개 추론으로 만들었습니다. BonzAI 네트워크의 피어가 중간 데이터로 일부 레이어를 계산했습니다.', 'プライベート推論で作りました。BonzAI ネットワークのピアが中間データから一部の層を計算しました。', 'Creada con inferencia privada: un par de la red BonzAI calculó algunas capas a partir de datos intermedios.', 'Créée par inférence privée : un pair du réseau BonzAI a calculé certaines couches à partir de données intermédiaires.', 'Создано приватным выводом: узел сети BonzAI рассчитал часть слоёв по промежуточным данным.'],
+  madeRemote: ['Remote', '远程', '원격', 'リモート', 'Remota', 'Distante', 'Удалённо'],
+  madeRemoteTip: ['Made by a remote provider: the prompt and the image left this device.', '由远程提供方生成：提示词和图像离开了此设备。', '원격 제공자가 만들었습니다. 프롬프트와 이미지가 이 기기를 떠났습니다.', 'リモートのプロバイダーが作りました。プロンプトと画像はこのデバイスの外に出ました。', 'Creada por un proveedor remoto: la instrucción y la imagen salieron de este dispositivo.', 'Créée par un fournisseur distant : la demande et l’image ont quitté cet appareil.', 'Создано удалённым провайдером: запрос и изображение покинули это устройство.'],
+  inspect: ['Inspect', '检查', '살펴보기', '詳細', 'Inspeccionar', 'Inspecter', 'Подробности'],
+  inspectTip: ['Shows the prompt, settings and timing of this image.', '显示此图像的提示词、设置和耗时。', '이 이미지의 프롬프트, 설정, 소요 시간을 보여 줍니다.', 'この画像のプロンプト、設定、所要時間を表示します。', 'Muestra la instrucción, los ajustes y el tiempo de esta imagen.', 'Affiche la demande, les réglages et la durée de cette image.', 'Показывает запрос, настройки и время создания изображения.'],
+  download: ['Download', '下载', '다운로드', 'ダウンロード', 'Descargar', 'Télécharger', 'Скачать'],
+  downloadTip: ['Saves this image as a file.', '将此图像保存为文件。', '이 이미지를 파일로 저장합니다.', 'この画像をファイルとして保存します。', 'Guarda esta imagen como archivo.', 'Enregistre cette image dans un fichier.', 'Сохраняет изображение в файл.'],
+  reuse: ['Reuse', '复用', '다시 쓰기', '再利用', 'Reutilizar', 'Réutiliser', 'Повторить'],
+  reuseTip: ['Puts this prompt back in the prompt box and copies it.', '将此提示词放回输入框并复制。', '이 프롬프트를 입력란에 다시 넣고 복사합니다.', 'このプロンプトを入力欄に戻し、コピーします。', 'Devuelve esta instrucción al cuadro y la copia.', 'Remet cette demande dans la zone de saisie et la copie.', 'Возвращает запрос в поле ввода и копирует его.'],
+  copied: ['Copied', '已复制', '복사됨', 'コピーしました', 'Copiada', 'Copiée', 'Скопировано'],
+  tokenize: ['Tokenize', '代币化', '토큰화', 'トークン化', 'Tokenizar', 'Tokeniser', 'Токенизировать'],
+  tokenizeTip: ['Opens minting, to make this image a token you own.', '打开铸造，将此图像变为你拥有的代币。', '민팅을 열어 이 이미지를 소유한 토큰으로 만듭니다.', 'ミントを開き、この画像を自分のトークンにします。', 'Abre la acuñación para convertir esta imagen en un token tuyo.', 'Ouvre la frappe, pour faire de cette image un jeton à vous.', 'Открывает выпуск, чтобы сделать изображение вашим токеном.'],
+  tokenized: ['Tokenized', '已代币化', '토큰화됨', 'トークン化済み', 'Tokenizada', 'Tokenisée', 'Токенизировано'],
+  tokenizedWhy: ['This image is already a token.', '此图像已经是代币。', '이 이미지는 이미 토큰입니다.', 'この画像はすでにトークンです。', 'Esta imagen ya es un token.', 'Cette image est déjà un jeton.', 'Это изображение уже токен.'],
+  edit: ['Edit', '编辑', '편집', '編集', 'Editar', 'Modifier', 'Правка'],
+  editTip: ['Opens this image in Edit mode, to change it with a prompt.', '在编辑模式中打开此图像，用提示词修改它。', '편집 모드에서 이 이미지를 열어 프롬프트로 바꿉니다.', 'この画像を編集モードで開き、プロンプトで変えます。', 'Abre esta imagen en modo Editar para cambiarla con una instrucción.', 'Ouvre cette image en mode Modifier, pour la changer avec une demande.', 'Открывает изображение в режиме правки, чтобы изменить его запросом.'],
+  animate: ['Animate', '制作动画', '애니메이션', 'アニメーション', 'Animar', 'Animer', 'Оживить'],
+  animateTip: ['Opens Video with this image, to animate it.', '用此图像打开视频，为它制作动画。', '이 이미지로 동영상을 열어 움직이게 합니다.', 'この画像で動画を開き、動かします。', 'Abre Vídeo con esta imagen para animarla.', 'Ouvre Vidéo avec cette image, pour l’animer.', 'Открывает «Видео» с этим изображением, чтобы оживить его.'],
+  noImageWhy: ['This result has no image.', '此结果没有图像。', '이 결과에는 이미지가 없습니다.', 'この結果には画像がありません。', 'Este resultado no tiene imagen.', 'Ce résultat n’a pas d’image.', 'В этом результате нет изображения.'],
+  deleteTip: ['Removes this image from this device, once you confirm.', '确认后，从此设备删除此图像。', '확인하면 이 이미지를 이 기기에서 삭제합니다.', '確認すると、この画像をこのデバイスから削除します。', 'Elimina esta imagen de este dispositivo, cuando confirmes.', 'Supprime cette image de cet appareil, après confirmation.', 'Удаляет изображение с этого устройства после подтверждения.'],
+  // Full screen
+  preview: ['Image preview', '图像预览', '이미지 미리 보기', '画像プレビュー', 'Vista previa de la imagen', 'Aperçu de l’image', 'Просмотр изображения'],
+  closePreview: ['Close preview', '关闭预览', '미리 보기 닫기', 'プレビューを閉じる', 'Cerrar la vista previa', 'Fermer l’aperçu', 'Закрыть просмотр'],
+};
+const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
+export const imageScreenMessages = Object.fromEntries(locales.map((locale, index) => [locale, {
+  imageScreen: Object.fromEntries(Object.entries(rows).map(([key, values]) => [key, values[index]])),
+}]));
+export const imageScreenRows = rows;

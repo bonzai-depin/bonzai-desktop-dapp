@@ -18,8 +18,10 @@ test('generation views mount, filter saved history and navigate without corrupti
    const{createPinia}=await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
    const{createI18nPlugin}=await import('/src/i18n/index.js');
    const{installLegacyI18nBridge}=await import('/src/i18n/legacy.js');
+   // The app registers the tooltip directive for every view (src/renderer.ts).
+   const{vTip}=await import('/src/services/guide/tooltip.js');
    window.view=shallowRef(null);
-   window.testApp=createApp({render:()=>view.value?h(view.value,{key:view.value.name,ref:vm=>window.currentView=vm}):h('p','Loading')}).use(createPinia()).use(createI18nPlugin());
+   window.testApp=createApp({render:()=>view.value?h(view.value,{key:view.value.name,ref:vm=>window.currentView=vm}):h('p','Loading')}).use(createPinia()).use(createI18nPlugin()).directive('tip',vTip);
    testApp.mount('#test');window.stopTranslation=installLegacyI18nBridge(document.body);
   });
   for(const name of ['GenerativeImage','GenerativeAudio','GenerativeVideo','Generative3D','GenerativeImage']){
