@@ -344,6 +344,12 @@ WAN_TEST_MERGE_REPO = "FastDM/Wan2.2-I2V-A14B-Merge-Lightning-V1.0-Diffusers"
 WAN_TEST_GGUF_REPO = "QuantStack/Wan2.2-I2V-A14B-GGUF"
 WAN_TEST_GGUF_HIGH = "HighNoise/Wan2.2-I2V-A14B-HighNoise-Q2_K.gguf"
 WAN_TEST_GGUF_LOW = "LowNoise/Wan2.2-I2V-A14B-LowNoise-Q2_K.gguf"
+# What the test route reads, by repository: it has no download of its own, so these must already be cached.
+WAN_TEST_FILES = (
+    (WAN_TEST_GGUF_REPO, WAN_TEST_GGUF_HIGH), (WAN_TEST_GGUF_REPO, WAN_TEST_GGUF_LOW),
+    (WAN_TEST_MERGE_REPO, "transformer/config.json"), (WAN_TEST_MERGE_REPO, "transformer_2/config.json"),
+    (WAN_TEST_BASE_REPO, "model_index.json"), (WAN_TEST_BASE_REPO, "vae/config.json"),
+)
 
 # Kokoro TTS - Fast, lightweight TTS with multiple voices
 # Supports male and female voices with style control. KOKORO_REPO comes from kokoro_assets.
@@ -6222,6 +6228,19 @@ def wan_i2v_video_test():
     if not image_b64 and not image_url:
         return jsonify({"error": "Provide 'image_base64' or 'image_url'"}), 400
 
+    # A test run reads what an earlier run left in the cache, or refuses: it never fetches a model.
+    from huggingface_hub import try_to_load_from_cache
+    missing = [f"{repo}/{name}" for repo, name in WAN_TEST_FILES
+               if not isinstance(try_to_load_from_cache(repo, filename=name), str)]
+    if missing:
+        return jsonify(_json_sanitize({
+            "error": "assets_missing",
+            "message": "Required assets are not available locally.",
+            "missing_repos": [],
+            "missing_files": missing,
+            "invalid_files": [],
+        })), 412
+
     _mps_clear_memory()
 
     gen_id = genbus.new("wan_i2v_test", {
@@ -6265,18 +6284,18 @@ def wan_i2v_video_test():
 
         genbus.progress(gen_id, "loading model", 2, 4)
 
-        # Download GGUF shards via HF hub (cached under MODEL_DIR via HF_HOME env).
-        high_path = hf_hub_download(repo_id=WAN_TEST_GGUF_REPO, filename=WAN_TEST_GGUF_HIGH)
-        low_path = hf_hub_download(repo_id=WAN_TEST_GGUF_REPO, filename=WAN_TEST_GGUF_LOW)
+        # GGUF shards from the HF cache under MODEL_DIR (HF_HOME): read in place, never fetched.
+        high_path = hf_hub_download(repo_id=WAN_TEST_GGUF_REPO, filename=WAN_TEST_GGUF_HIGH, local_files_only=True)
+        low_path = hf_hub_download(repo_id=WAN_TEST_GGUF_REPO, filename=WAN_TEST_GGUF_LOW, local_files_only=True)
         logger.info(f"[Wan2.2-test] GGUF shards ready: high={high_path} low={low_path}")
 
         from wan_residency import WanExpert, WanResidency
         from diffusers.configuration_utils import FrozenDict
-        transformer_high = WanExpert(FrozenDict(WanTransformer3DModel.load_config(WAN_TEST_MERGE_REPO, subfolder="transformer")), model_dtype)
-        transformer_low = WanExpert(FrozenDict(WanTransformer3DModel.load_config(WAN_TEST_MERGE_REPO, subfolder="transformer_2")), model_dtype)
+        transformer_high = WanExpert(FrozenDict(WanTransformer3DModel.load_config(WAN_TEST_MERGE_REPO, subfolder="transformer", local_files_only=True)), model_dtype)
+        transformer_low = WanExpert(FrozenDict(WanTransformer3DModel.load_config(WAN_TEST_MERGE_REPO, subfolder="transformer_2", local_files_only=True)), model_dtype)
 
         vae = AutoencoderKLWan.from_pretrained(
-            WAN_TEST_BASE_REPO, subfolder="vae", torch_dtype=torch.float32,
+            WAN_TEST_BASE_REPO, subfolder="vae", torch_dtype=torch.float32, local_files_only=True,
         )
 
         pipe = WanImageToVideoPipeline.from_pretrained(
@@ -6285,6 +6304,7 @@ def wan_i2v_video_test():
             transformer_2=transformer_low,
             vae=vae,
             torch_dtype=model_dtype,
+            local_files_only=True,
         )
 
         # Per discussion thread #1: UniPC scheduler with flow_shift=8.

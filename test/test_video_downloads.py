@@ -124,5 +124,58 @@ class LocalFoldersTest(unittest.TestCase):
         self.assertNotIn("offline_mode_if_complete", DIFFUSER)
 
 
+class VideoTestRouteTest(unittest.TestCase):
+    """The A/B route for Wan has no download of its own: it reads what is cached, or refuses."""
+
+    def setUp(self):
+        from flask import Flask, jsonify, request
+        constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+                     and isinstance(node.targets[0], ast.Name) and node.targets[0].id.startswith("WAN_TEST_")]
+        self.app = Flask(__name__)
+        self.connections = []
+        self.genbus = mock.Mock(**{"new.side_effect": AssertionError("a refused request started a generation")})
+        scope = dict(
+            app=self.app, request=request, jsonify=jsonify, math=math, datetime=datetime, date=date, Decimal=Decimal,
+            Path=Path, Any=Any, Dict=Dict, List=List, Optional=Optional, Tuple=Tuple, genbus=self.genbus,
+            _mps_clear_memory=mock.Mock(side_effect=AssertionError("a refused request freed the device")),
+            DeviceManager=mock.Mock(**{"get_device.side_effect": AssertionError("a refused request reached the device")}),
+        )
+        body = constants + functions(TREE, "_json_sanitize", "wan_i2v_video_test")
+        exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), scope)
+
+        def connect(_socket, address):
+            self.connections.append(address)
+            raise OSError("no network in this test")
+        self.cache = mock.Mock(return_value=None)
+        for patcher in (mock.patch.object(socket.socket, "connect", connect),
+                        mock.patch("huggingface_hub.try_to_load_from_cache", self.cache)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.client = self.app.test_client()
+
+    def test_a_test_run_without_its_cached_files_refuses_and_fetches_nothing(self):
+        for flag in ({}, {"auto_download": True}):
+            with self.subTest(flag=flag):
+                response = self.client.post("/video/test", json={"prompt": "A harbour at dawn", "image_base64": "aGk=", **flag})
+                self.assertEqual(response.status_code, 412, response.json)
+                self.assertEqual(response.json["error"], "assets_missing")
+                self.assertIn("QuantStack/Wan2.2-I2V-A14B-GGUF/HighNoise/Wan2.2-I2V-A14B-HighNoise-Q2_K.gguf",
+                              response.json["missing_files"])
+        self.assertTrue(self.cache.called)
+        self.assertEqual(self.connections, [], "a refused request opened a connection")
+
+    def test_every_read_of_the_test_route_stays_on_this_device(self):
+        route, = functions(TREE, "wan_i2v_video_test")
+        reads = [call for call in ast.walk(route) if isinstance(call, ast.Call) and (
+            (isinstance(call.func, ast.Attribute) and call.func.attr in LOADERS)
+            or (isinstance(call.func, ast.Name) and call.func.id == "hf_hub_download"))]
+        self.assertGreaterEqual(len(reads), 6)
+        for call in reads:
+            with self.subTest(line=call.lineno):
+                local = [k for k in call.keywords if k.arg == "local_files_only"]
+                self.assertTrue(local and isinstance(local[0].value, ast.Constant) and local[0].value.value is True,
+                                f"line {call.lineno} may fetch from the Hub")
+
+
 if __name__ == "__main__":
     unittest.main()
