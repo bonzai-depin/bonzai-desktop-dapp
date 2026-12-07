@@ -1,329 +1,293 @@
 <template>
-  <div class="meditation-skill">
-    <!-- Scenario Selector (hidden in fullscreen) -->
-    <section
-      v-if="!isFullscreen"
-      class="meditation-journey-panel skill-panel"
-    >
-      <div>
-        <div>
-          <h2 class="bz-h2 skill-section-title">
-            Choose Your Journey
-          </h2>
-          <span class="category-selector">
-            <template v-for="scenario in scenarios" :key="scenario.id">
-              <input
-                type="radio"
-                name="meditation_scenario"
-                :id="'meditation_' + scenario.id"
-                :value="scenario.id"
-                :checked="selectedScenario?.id === scenario.id"
-                :disabled="isGenerating || isExportingVideo || isRetryingArtwork"
-                @change="selectScenario(scenario)"
-              />
-              <label :for="'meditation_' + scenario.id" class="radio category">
-                <span class="material-symbols-outlined" style="font-size: 18px;">
-                  {{ scenario.icon }}
-                </span>
-                {{ scenario.name }}
-              </label>
-            </template>
-          </span>
-        </div>
-      </div>
-
-      <div class="duration-panel">
-        <h3 class="duration-panel__title">Duration</h3>
-        <div class="duration-presets" role="radiogroup" aria-label="Meditation duration">
-          <button
-            v-for="preset in durationPresets"
-            :key="preset.minutes"
-            type="button"
-            class="duration-preset"
-            :class="{ 'is-selected': selectedDuration === preset.minutes }"
-            :disabled="isGenerating || isExportingVideo || isRetryingArtwork"
-            @click="setDuration(preset.minutes)"
-          >
-            <strong class="duration-preset__value">{{ preset.label }}</strong>
-            <span>{{ preset.description }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Scenario Description -->
-      <div v-if="selectedScenario" class="bz-notice bz-notice--info scenario-notice">
-        <span class="bz-notice__icon"><span class="material-symbols-outlined">spa</span></span>
-        <div class="bz-notice__body">
-          <div class="bz-notice__title">{{ selectedScenario.name }}</div>
-          <p class="bz-notice__text">{{ selectedScenario.description }}</p>
-          <div class="scenario-tags">
-            <span class="skill-chip">{{ selectedScenario.intention }}</span>
-            <span class="skill-chip">{{ selectedScenario.environment }}</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div v-if="!isFullscreen" class="meditation-session-strip">
-      <div class="meditation-session-cell">
-        <span>Journey</span>
-        <strong>{{ selectedScenario?.name || 'Choose' }}</strong>
-      </div>
-      <div class="meditation-session-cell">
-        <span>Breath</span>
-        <strong>{{ breathingText }}</strong>
-      </div>
-      <div class="meditation-session-cell">
-        <span>Duration</span>
-        <strong>{{ meditationData?.durationSeconds ? formatDuration(meditationData.durationSeconds / 60) : formatDuration(selectedDuration) }}</strong>
-      </div>
-      <div class="meditation-session-cell">
-        <span>Progress</span>
-        <strong>{{ sessionProgress }}%</strong>
-      </div>
-      <div class="meditation-session-cell">
-        <span>Audio</span>
-        <strong>{{ Math.round(volume * 100) }}%</strong>
-      </div>
-    </div>
-
-    <!-- Meditation Visualization Area -->
-    <div
-      ref="meditationDisplay"
-      class="meditation-display meditation-stage"
-      :class="{ 'is-active': isPlaying, 'is-fullscreen': isFullscreen }"
-    >
-      <!-- Background Image with Ken Burns Effect -->
-      <div
-        class="meditation-background"
-        :class="{ 'ken-burns': isPlaying && imageSrc }"
-        :style="backgroundStyle"
-      >
-        <div class="meditation-overlay"></div>
-      </div>
-
-      <!-- Content Overlay -->
-      <div class="meditation-content" :class="{ 'fullscreen-pad': isFullscreen }">
-        <!-- Loading State -->
-        <div v-if="isGenerating" class="meditation-loading">
-          <span class="material-symbols-outlined rotating" style="font-size: 64px; color: var(--bz-fg);">
-            progress_activity
-          </span>
-          <p class="meditation-status bz-h3">
-            {{ generationStatus }}
-          </p>
-          <BonzaiPulse
-            v-if="generationProgress > 0"
-            class="meditation-generation-progress"
-            variant="bar"
-            :percent="generationProgress"
-            width="300px"
-          />
-        </div>
-
-        <!-- Idle State -->
-        <div v-else-if="!meditationData && !isPlaying" class="meditation-idle">
-          <span class="material-symbols-outlined" style="font-size: 120px; color: var(--bz-fg-faint);">
-            spa
-          </span>
-          <p class="meditation-status bz-body">
-            Select a scenario and begin your meditation
-          </p>
-        </div>
-
-        <!-- Playing State -->
-        <div v-else-if="isPlaying" class="meditation-playing">
-          <div class="breathing-circle" :class="breathingPhase">
-            <span class="material-symbols-outlined" style="font-size: 48px; color: var(--bz-fg);">
-              {{ breathingPhase === 'inhale' ? 'air' : breathingPhase === 'hold' ? 'pause' : 'airwave' }}
-            </span>
-          </div>
-          <p class="breathing-text bz-h2">
-            {{ breathingText }}
-          </p>
-        </div>
-
-        <!-- Completed State -->
-        <div v-else-if="meditationData && !isPlaying" class="meditation-completed">
-          <span class="material-symbols-outlined" style="font-size: 80px; color: var(--bz-fg-mid);">
-            check_circle
-          </span>
-          <h3 class="meditation-ready-title bz-h2">
-            {{ meditationData.title }}
-          </h3>
-          <p class="meditation-status bz-body">
-            Session ready - Press play to begin
-          </p>
-        </div>
-      </div>
-
-      <!-- Fullscreen Toggle Button -->
-      <button
-        class="fullscreen-toggle"
-        :class="{ 'fullscreen-offset': isFullscreen }"
-        @click="toggleFullscreen"
-        :title="isFullscreen ? 'Exit Fullscreen (ESC)' : 'Enter Fullscreen'"
-      >
-        <span class="material-symbols-outlined">
-          {{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}
-        </span>
-      </button>
-
-      <!-- Audio Player (hidden) -->
-      <audio
-        ref="audioPlayer"
-        :src="audioSrc"
-        @ended="onAudioEnded"
-        @timeupdate="onTimeUpdate"
-        @loadedmetadata="onAudioLoaded"
-      ></audio>
-    </div>
-
-    <section
-      v-if="!isFullscreen && meditationData?.script"
-      class="meditation-transcript skill-panel"
-    >
-      <h2 class="bz-h2 skill-section-title">
-        <span class="material-symbols-outlined">article</span>
-        Transcript
-      </h2>
-      <p>{{ meditationData.script }}</p>
-    </section>
-
-    <!-- Controls (hidden in fullscreen) -->
-    <section v-if="!isFullscreen" class="meditation-controls meditation-console skill-panel">
-      <div class="skill-action-row">
-        <div>
-          <!-- Generate Button -->
-          <button
-            v-if="!meditationData && !isGenerating"
-            class="bz-btn bz-btn--agent-cta bz-btn--lg"
-            :disabled="!selectedScenario"
-            @click="generateMeditation"
-          >
-            <span class="material-symbols-outlined">auto_awesome</span>
-            Create Meditation
-          </button>
-
-          <!-- Play/Pause Controls -->
-          <div v-else class="skill-action-row">
-            <button
-              v-if="!isPlaying"
-              class="bz-btn bz-btn--agent-cta bz-btn--lg"
-              :disabled="isGenerating || !meditationData || !audioSrc"
-              @click="playMeditation"
+  <!-- Every label comes from the catalog (`meditationScreen.*`): the phrase bridge for older screens stays out. -->
+  <div class="med" data-i18n-skip>
+    <!-- The voice plays from here, whatever is on the screen. -->
+    <audio
+      ref="audioPlayer"
+      :src="audioSrc"
+      @ended="onAudioEnded"
+      @timeupdate="onTimeUpdate"
+      @loadedmetadata="onAudioLoaded"
+    ></audio>
+    <div class="med-page">
+      <!-- Where the session stands: its picture and player, then its state, its figures and the test a delivered session meets. -->
+      <section class="med-head" :class="{ 'has-stage': meditationData || isFullscreen }">
+        <!-- The stage appears with a session: before it there is no picture to show. -->
+        <div v-if="meditationData || isFullscreen" class="med-stage">
+          <figure class="med-figure">
+            <div
+              ref="meditationDisplay"
+              class="med-screen"
+              :class="{ 'is-playing': isPlaying, 'is-fullscreen': isFullscreen }"
             >
-              <span class="material-symbols-outlined">play_arrow</span>
-              {{ audioEnded ? 'Replay' : 'Begin Session' }}
+              <img v-if="imageSrc" class="med-picture" :src="imageSrc" :alt="$t('meditationScreen.stage')" />
+              <!-- The ring grows over the breath in and shrinks over the breath out of the journey's own pattern. -->
+              <div v-if="isPlaying" class="med-breath" :class="`is-${breathingPhase}`" :style="breathTiming" role="status">
+                <span class="med-breath__ring" aria-hidden="true"></span>
+                <strong class="med-breath__cue">{{ breathingText }}</strong>
+              </div>
+              <div v-else-if="!imageSrc" class="med-idle">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ selectedScenario?.icon || 'spa' }}</span>
+              </div>
+              <button
+                v-tip="fullscreenLabel"
+                type="button"
+                class="med-fullscreen"
+                :aria-label="fullscreenLabel"
+                @click="toggleFullscreen"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">{{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
+              </button>
+            </div>
+            <figcaption v-if="selectedScenario && !isFullscreen">
+              <strong>{{ $t(scenarioText(selectedScenario.id).name) }}</strong>
+              <span>{{ lengthLabel(meditationData?.duration || selectedDuration) }}</span>
+            </figcaption>
+          </figure>
+
+          <!-- The player: start, pause or end the session, and how loud it plays here. -->
+          <div v-if="meditationData && !isFullscreen" class="med-player">
+            <button
+              v-if="isPlaying"
+              type="button"
+              class="bz-btn bz-btn--agent-cta"
+              @click="pauseMeditation"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">pause</span>
+              {{ $t('meditationScreen.pause') }}
             </button>
             <button
               v-else
-              class="bz-btn bz-btn--agent-cta bz-btn--lg"
-              @click="pauseMeditation"
+              v-tip="playTip"
+              type="button"
+              class="bz-btn bz-btn--agent-cta"
+              :disabled="isGenerating || !meditationData || !audioSrc"
+              @click="playMeditation"
             >
-              <span class="material-symbols-outlined">pause</span>
-              Pause
+              <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+              {{ playLabel }}
             </button>
             <button
-              class="bz-btn bz-btn--destructive bz-btn--lg"
-              @click="resetMeditation"
+              v-if="isPlaying || (elapsedTime > 0 && !audioEnded)"
+              v-tip="isGenerating ? $t('meditationScreen.lockedTip') : $t('meditationScreen.endTip')"
+              type="button"
+              class="bz-btn bz-btn--ghost"
               :disabled="isGenerating"
+              @click="resetMeditation"
             >
-              <span class="material-symbols-outlined">stop</span>
-              End Session
+              <span class="material-symbols-outlined" aria-hidden="true">stop</span>
+              {{ $t('meditationScreen.end') }}
             </button>
-            <button type="button" class="bz-btn" :disabled="isGenerating || isExportingVideo || isRetryingArtwork" @click="selectScenario(selectedScenario)">New session</button>
+            <div class="med-volume">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up' }}</span>
+              <input
+                v-model.number="volume"
+                type="range"
+                :min="0"
+                :max="1"
+                :step="0.1"
+                :aria-label="$t('meditationScreen.volume')"
+                @input="updateVolume"
+              />
+              <b v-tip="$t('meditationScreen.volumeTip')" class="bz-metric" tabindex="0">{{ volumeFigure }}</b>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="!isFullscreen" class="med-status">
+          <div class="med-status__text">
+            <p class="med-state" :class="`is-${sessionState}`" role="status">
+              <span class="med-state__dot" aria-hidden="true"></span>
+              <strong>{{ stateLabel }}</strong>
+            </p>
+            <p v-if="nowText" class="med-now">{{ nowText }}</p>
+          </div>
+
+          <div v-if="isGenerating" class="med-progress">
+            <BonzaiPulse variant="bar" :percent="generationProgress" width="100%" />
+            <b v-tip="$t('meditationScreen.progressTip')" class="bz-metric" tabindex="0">{{ stepsFigure }}</b>
+          </div>
+
+          <p v-if="generationError" class="med-notice is-error" role="alert">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>
+            <span>{{ generationError }}</span>
+          </p>
+
+          <dl v-if="figures.length" class="med-figures">
+            <div v-for="figure in figures" :key="figure.key" v-tip="$t(figure.tipKey)" class="med-fig" tabindex="0">
+              <dd><b class="bz-metric">{{ figure.value }}</b></dd>
+              <dt>{{ $t(figure.labelKey) }}</dt>
+            </div>
+          </dl>
+
+          <div v-if="checks.length" class="med-checks">
+            <h4>{{ $t('meditationScreen.checks') }}</h4>
+            <ul>
+              <li v-for="check in checks" :key="check.key" v-tip="$t(check.tipKey)" :class="`is-${check.tone}`" tabindex="0">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ check.icon }}</span>
+                <span>{{ $t(check.labelKey) }}</span>
+              </li>
+            </ul>
+            <p v-if="durationNotice" class="med-meta" role="status">{{ durationNotice }}</p>
+          </div>
+
+          <template v-if="meditationData && audioSrc && !imageSrc">
+            <p class="med-notice" role="status">
+              <span class="material-symbols-outlined" aria-hidden="true">image</span>
+              <span>{{ $t('meditationScreen.noticeArtworkNeeded') }}</span>
+            </p>
+            <p v-if="artworkError" class="med-notice is-error" role="alert">
+              <span class="material-symbols-outlined" aria-hidden="true">error</span>
+              <span>{{ artworkError }}</span>
+            </p>
+          </template>
+
+          <div v-if="meditationData" class="med-actions">
             <button
-              class="bz-btn bz-btn--primary bz-btn--lg"
-              :disabled="isGenerating || isExportingVideo || isRetryingArtwork || !meditationData || !audioSrc || !imageSrc"
+              v-if="companyTask && loadedFromHistory && audioSrc"
+              v-tip="busy ? $t('meditationScreen.lockedTip') : $t('meditationScreen.useSessionTip')"
+              type="button"
+              class="bz-btn bz-btn--primary"
+              :disabled="busy"
+              @click="useSavedSession"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
+              {{ $t('meditationScreen.useSession') }}
+            </button>
+            <button
+              v-if="audioSrc && !imageSrc"
+              v-tip="busy ? $t('meditationScreen.busyTip') : null"
+              type="button"
+              class="bz-btn"
+              :disabled="busy"
+              :aria-busy="isRetryingArtwork"
+              @click="retryArtwork"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">{{ isRetryingArtwork ? 'hourglass_top' : 'refresh' }}</span>
+              {{ isRetryingArtwork ? $t('meditationScreen.retryingArtwork') : $t('meditationScreen.retryArtwork') }}
+            </button>
+            <button
+              v-tip="busy ? $t('meditationScreen.busyTip') : $t('meditationScreen.exportTip')"
+              type="button"
+              class="bz-btn"
+              :disabled="busy || !meditationData || !audioSrc || !imageSrc"
+              :aria-busy="isExportingVideo"
               @click="exportMeditationVideo"
             >
-              <span class="material-symbols-outlined">
-                {{ isExportingVideo ? 'hourglass_top' : 'movie' }}
-              </span>
-              {{ isExportingVideo ? 'Exporting...' : 'Export Video' }}
+              <span class="material-symbols-outlined" aria-hidden="true">{{ isExportingVideo ? 'hourglass_top' : 'movie' }}</span>
+              {{ isExportingVideo ? $t('meditationScreen.exporting') : $t('meditationScreen.exportVideo') }}
             </button>
-          </div>
-        </div>
-      </div>
-
-      <p v-if="exportStatus" class="meditation-export-status bz-meta">
-        {{ exportStatus }}
-      </p>
-      <p v-if="generationError" class="bz-notice bz-notice--error" role="alert">{{ generationError }}</p>
-      <div v-if="meditationData && audioSrc && !imageSrc" class="meditation-artwork-recovery">
-        <p class="bz-notice" role="status">Your audio is ready. Artwork is required to export a video.</p>
-        <p v-if="artworkError" class="bz-notice bz-notice--error" role="alert">{{ artworkError }}</p>
-        <button type="button" class="bz-btn" :disabled="isGenerating || isExportingVideo || isRetryingArtwork" @click="retryArtwork">
-          <span class="material-symbols-outlined">{{ isRetryingArtwork ? 'hourglass_top' : 'refresh' }}</span>
-          {{ isRetryingArtwork ? 'Creating artwork...' : 'Retry artwork' }}
-        </button>
-      </div>
-      <p v-if="durationNotice" class="meditation-export-status bz-meta" role="status">{{ durationNotice }}</p>
-      <button v-if="companyTask && loadedFromHistory && meditationData && audioSrc" type="button" class="bz-btn bz-btn--primary" :disabled="isGenerating || isExportingVideo || isRetryingArtwork" @click="useSavedSession">
-        Use this session for this task
-      </button>
-
-      <!-- Volume Control -->
-      <div v-if="meditationData" class="volume-control volume-row">
-        <span class="material-symbols-outlined volume-icon">
-              {{ volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up' }}
-        </span>
-          <div class="volume-slider">
-            <input
-              type="range"
-              class="skill-range"
-              :min="0"
-              :max="1"
-              :step="0.1"
-              v-model.number="volume"
-              @input="updateVolume"
-            />
-          </div>
-          <div>
-            <span class="bz-shout">
-              {{ Math.round(volume * 100) }}%
-            </span>
-          </div>
-      </div>
-    </section>
-
-    <!-- Session History (hidden in fullscreen) -->
-    <div v-if="!isFullscreen && sessionHistory.length > 0" class="meditation-history skill-panel">
-      <h2 class="bz-h2 skill-section-title">Recent Sessions</h2>
-      <div
-        v-for="session in sessionHistory.slice(0, 5)"
-        :key="session.id"
-        class="session-card"
-        @click="loadSession(session)"
-      >
-        <div class="session-card-row">
-          <div class="session-card-icon">
-            <span class="material-symbols-outlined" style="font-size: 32px;">
-              {{ getScenarioIcon(session.scenarioId) }}
-            </span>
-          </div>
-          <div class="session-card-body">
-            <p class="session-card-title">
-              {{ session.title }}
-            </p>
-            <p class="session-card-meta bz-meta">
-              {{ session.scenarioName }} - {{ formatDate(session.createdAt) }}
-            </p>
-          </div>
-          <div>
             <button
-              class="bz-iconbtn bz-iconbtn--sm danger-icon"
-              @click="deleteSession(session.id, $event)"
-              title="Delete session"
+              v-tip="busy ? $t('meditationScreen.lockedTip') : $t('meditationScreen.newSessionTip')"
+              type="button"
+              class="bz-btn bz-btn--ghost"
+              :disabled="busy"
+              @click="selectScenario(selectedScenario)"
             >
-              <span class="material-symbols-outlined" style="font-size: 18px;">
-                delete
-              </span>
+              <span class="material-symbols-outlined" aria-hidden="true">add</span>
+              {{ $t('meditationScreen.newSession') }}
             </button>
           </div>
+          <p v-if="exportStatus" class="med-meta" role="status">{{ exportStatus }}</p>
         </div>
-      </div>
+      </section>
+
+      <!-- What the next session is made of: a journey and a length. Hidden while a session is on the stage. -->
+      <section v-if="!isFullscreen && !meditationData" class="med-form">
+        <fieldset v-tip="choicesLocked ? $t('meditationScreen.lockedTip') : null" class="med-fields" :disabled="choicesLocked">
+          <div class="med-group">
+            <h3 id="med-journey-label">{{ $t('meditationScreen.journey') }}</h3>
+            <div class="med-journeys" role="group" aria-labelledby="med-journey-label">
+              <button
+                v-for="scenario in scenarios"
+                :key="scenario.id"
+                type="button"
+                class="med-tile"
+                :aria-pressed="selectedScenario?.id === scenario.id ? 'true' : 'false'"
+                @click="selectScenario(scenario)"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">{{ scenario.icon }}</span>
+                <span class="med-tile__name">{{ $t(scenarioText(scenario.id).name) }}</span>
+              </button>
+            </div>
+            <p v-if="selectedScenario" class="med-about">
+              <span>{{ $t(scenarioText(selectedScenario.id).about) }}</span>
+              <span class="med-meta">{{ $t(scenarioText(selectedScenario.id).aim) }} · {{ $t(scenarioText(selectedScenario.id).place) }}</span>
+            </p>
+          </div>
+
+          <div class="med-group">
+            <h3 id="med-length-label">{{ $t('meditationScreen.length') }}</h3>
+            <div class="med-lengths" role="group" aria-labelledby="med-length-label">
+              <button
+                v-for="preset in durationPresets"
+                :key="preset.minutes"
+                type="button"
+                class="med-length"
+                :aria-pressed="selectedDuration === preset.minutes ? 'true' : 'false'"
+                @click="setDuration(preset.minutes)"
+              >
+                <strong>{{ lengthLabel(preset.minutes) }}</strong>
+                <span>{{ $t(preset.kindKey) }}</span>
+              </button>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="med-create">
+          <button
+            v-tip="createTip"
+            type="button"
+            class="bz-btn bz-btn--agent-cta bz-btn--lg"
+            :disabled="!selectedScenario || isGenerating"
+            :aria-busy="isGenerating"
+            @click="generateMeditation"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+            {{ $t('meditationScreen.create') }}
+          </button>
+          <p v-if="spokenElsewhere" class="med-meta">{{ $t('meditationScreen.spokenEnglish') }}</p>
+        </div>
+      </section>
+
+      <!-- The script stays one click away: the session is listened to, not read. -->
+      <details v-if="!isFullscreen && meditationData?.script" class="med-script">
+        <summary>
+          <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+          {{ $t('meditationScreen.transcript') }}
+        </summary>
+        <p>{{ meditationData.script }}</p>
+      </details>
+
+      <section v-if="!isFullscreen && sessionHistory.length > 0" class="med-history">
+        <h3>{{ $t('meditationScreen.history') }}</h3>
+        <ul>
+          <li v-for="session in historyRows" :key="session.id" :class="{ 'is-current': meditationData?.id === session.id }">
+            <button
+              v-tip="$t('meditationScreen.historyOpenTip')"
+              type="button"
+              class="med-session"
+              :aria-current="meditationData?.id === session.id ? 'true' : null"
+              @click="loadSession(session.source)"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">{{ getScenarioIcon(session.scenarioId) }}</span>
+              <span class="med-session__text">
+                <strong>{{ session.name }}</strong>
+                <span>{{ session.meta }}</span>
+              </span>
+            </button>
+            <button
+              v-tip="$t('meditationScreen.historyDeleteTip')"
+              type="button"
+              class="bz-iconbtn bz-iconbtn--sm med-delete"
+              :aria-label="$t('meditationScreen.historyDelete')"
+              @click="deleteSession(session.id, $event)"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+            </button>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 </template>
@@ -336,6 +300,8 @@ import { meditationTiming, writeTimedMeditation } from '../../services/meditatio
 import { measureNarrationDuration } from '../../services/meditation/audioDuration.js';
 import { meditationArtworkSource, validateMeditationArtwork } from '../../services/meditation/artwork.js';
 import { startGeneration, stopGeneration } from '../../stores/generationStore.js';
+import { i18n } from '../../i18n/index.js';
+import { vTip } from '../../services/company/guide/tooltip.js';
 
 const STORAGE_KEY = 'meditation-forge-sessions';
 
@@ -343,13 +309,49 @@ const SCRIPT_SYSTEM_PROMPT = `You are a professional guided meditation writer.
 Write only the spoken transcript that a calm ASMR narrator should read.
 Never include JSON, metadata, variables, labels, scene notes, system prompts, markdown headings, or implementation instructions.`;
 
+// Each length names the kind of session it makes; the label is written from the minutes in the screen's language.
 const durationPresets = [
-  { minutes: 0.5, label: '30 sec', description: 'TikTok Reset' },
-  { minutes: 3, label: '3 min', description: 'Reset' },
-  { minutes: 5, label: '5 min', description: 'Short practice' },
-  { minutes: 10, label: '10 min', description: 'Deep session' },
-  { minutes: 15, label: '15 min', description: 'Immersive' },
+  { minutes: 0.5, kindKey: 'meditationScreen.kindBreaths' },
+  { minutes: 3, kindKey: 'meditationScreen.kindReset' },
+  { minutes: 5, kindKey: 'meditationScreen.kindShort' },
+  { minutes: 10, kindKey: 'meditationScreen.kindDeep' },
+  { minutes: 15, kindKey: 'meditationScreen.kindImmersive' },
 ];
+
+// The journeys keep their English data for the script prompt (the narration is in English); the screen shows them
+// in its own language, by journey id.
+const SCENARIO_TEXT = {
+  'forest-calm': { name: 'meditationScreen.nameForest', about: 'meditationScreen.aboutForest', aim: 'meditationScreen.aimForest', place: 'meditationScreen.placeForest' },
+  'ocean-waves': { name: 'meditationScreen.nameOcean', about: 'meditationScreen.aboutOcean', aim: 'meditationScreen.aimOcean', place: 'meditationScreen.placeOcean' },
+  'mountain-peak': { name: 'meditationScreen.nameMountain', about: 'meditationScreen.aboutMountain', aim: 'meditationScreen.aimMountain', place: 'meditationScreen.placeMountain' },
+  'zen-garden': { name: 'meditationScreen.nameZen', about: 'meditationScreen.aboutZen', aim: 'meditationScreen.aimZen', place: 'meditationScreen.placeZen' },
+  'cosmic-journey': { name: 'meditationScreen.nameCosmic', about: 'meditationScreen.aboutCosmic', aim: 'meditationScreen.aimCosmic', place: 'meditationScreen.placeCosmic' },
+  'underwater-sanctuary': { name: 'meditationScreen.nameUnderwater', about: 'meditationScreen.aboutUnderwater', aim: 'meditationScreen.aimUnderwater', place: 'meditationScreen.placeUnderwater' },
+  'sleep-sanctuary': { name: 'meditationScreen.nameSleep', about: 'meditationScreen.aboutSleep', aim: 'meditationScreen.aimSleep', place: 'meditationScreen.placeSleep' },
+  'energy-awakening': { name: 'meditationScreen.nameEnergy', about: 'meditationScreen.aboutEnergy', aim: 'meditationScreen.aimEnergy', place: 'meditationScreen.placeEnergy' },
+  'rain-library': { name: 'meditationScreen.nameLibrary', about: 'meditationScreen.aboutLibrary', aim: 'meditationScreen.aimLibrary', place: 'meditationScreen.placeLibrary' },
+  'desert-stargate': { name: 'meditationScreen.nameDesert', about: 'meditationScreen.aboutDesert', aim: 'meditationScreen.aimDesert', place: 'meditationScreen.placeDesert' },
+  'glasshouse-dawn': { name: 'meditationScreen.nameGlasshouse', about: 'meditationScreen.aboutGlasshouse', aim: 'meditationScreen.aimGlasshouse', place: 'meditationScreen.placeGlasshouse' },
+  'floating-lanterns': { name: 'meditationScreen.nameLanterns', about: 'meditationScreen.aboutLanterns', aim: 'meditationScreen.aimLanterns', place: 'meditationScreen.placeLanterns' },
+};
+const scenarioText = (id) => SCENARIO_TEXT[id] || SCENARIO_TEXT['forest-calm'];
+
+// The services write their failures in English: the ones the screen knows are said in its own language.
+const SERVICE_ERRORS = [
+  [/^The image service returned no usable artwork/, 'meditationScreen.errArtworkEmpty'],
+  [/^The generated artwork could not be opened/, 'meditationScreen.errArtworkOpen'],
+  [/^Opening the artwork timed out/, 'meditationScreen.errArtworkTimeout'],
+  [/^The narration does not yet fit this session/, 'meditationScreen.errScriptFit'],
+  [/^(?:The narration (?:duration|file|contains)|The generated narration|Opening the narration)/, 'meditationScreen.errMeasure'],
+];
+const explain = (error, fallbackKey) => {
+  const message = String(error?.message || '');
+  const known = SERVICE_ERRORS.find(([pattern]) => pattern.test(message));
+  return known ? i18n.t(known[1]) : message || i18n.t(fallbackKey);
+};
+
+// A script ends properly when its last character closes a sentence.
+const ENDS_ON_SENTENCE = /[.!?…。！？]["'”’」』)]?\s*$/;
 
 const secondsForDuration = (minutes) => meditationTiming(minutes).seconds;
 
@@ -366,9 +368,23 @@ const formatDurationPrompt = (minutes) => {
   return `${n}-minute`;
 };
 
+// A length chosen: "30 s", "5 min", in the screen's language.
+const lengthLabel = (minutes) => {
+  const seconds = Math.round((Number(minutes) || 0) * 60);
+  return seconds < 60 || seconds % 60
+    ? i18n.t('meditationScreen.lengthSeconds', { n: i18n.number(seconds) })
+    : i18n.t('meditationScreen.lengthMinutes', { n: i18n.number(seconds / 60) });
+};
+// A length measured: minutes and seconds, so an asked and a recorded length read side by side.
+const formatClock = (seconds) => {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
 export default {
   name: 'MeditationForgeSkill',
   components: { BonzaiPulse },
+  directives: { tip: vTip },
   props: {
     skill: {
       type: Object,
@@ -408,7 +424,7 @@ export default {
     const elapsedTime = ref(0);
     const totalDuration = ref(0);
     const breathingPhase = ref('inhale');
-    const breathingText = ref('Breathe In');
+    const breathingText = ref(i18n.t('meditationScreen.breatheIn'));
     const sessionHistory = ref([]);
     const selectedDuration = ref(5);
 
@@ -875,6 +891,67 @@ You are lighter now. Namaste.`,
       return Math.min(100, Math.round((elapsedTime.value / totalDuration.value) * 100));
     });
 
+    // Where the session stands, from the player and what the steps returned: nothing here is written by a model.
+    const busy = computed(() => isGenerating.value || isExportingVideo.value || isRetryingArtwork.value);
+    const choicesLocked = busy;
+    const sessionState = computed(() => {
+      if (isGenerating.value) return 'preparing';
+      if (isPlaying.value) return 'playing';
+      if (meditationData.value) return audioEnded.value ? 'ended' : elapsedTime.value > 0 ? 'paused' : 'ready';
+      return generationError.value ? 'failed' : 'none';
+    });
+    const STATE_LABELS = { none: 'meditationScreen.stateNone', preparing: 'meditationScreen.statePreparing', ready: 'meditationScreen.stateReady', playing: 'meditationScreen.statePlaying', paused: 'meditationScreen.statePaused', ended: 'meditationScreen.stateEnded', failed: 'meditationScreen.stateFailed' };
+    const NOW_TEXTS = { none: 'meditationScreen.nowNone', ready: 'meditationScreen.nowReady', paused: 'meditationScreen.nowPaused', ended: 'meditationScreen.nowEnded', failed: 'meditationScreen.nowFailed' };
+    const stateLabel = computed(() => i18n.t(STATE_LABELS[sessionState.value]));
+    const nowText = computed(() => {
+      if (sessionState.value === 'preparing') return generationStatus.value;
+      return NOW_TEXTS[sessionState.value] ? i18n.t(NOW_TEXTS[sessionState.value]) : '';
+    });
+    // Three steps make a session: the script, the picture, the voice. The figure says how many are done.
+    const stepsFigure = computed(() => `${generationProgress.value >= 100 ? 3 : generationProgress.value >= 70 ? 2 : generationProgress.value >= 40 ? 1 : 0} / 3`);
+    const playLabel = computed(() => i18n.t(audioEnded.value ? 'meditationScreen.replay' : elapsedTime.value > 0 ? 'meditationScreen.resume' : 'meditationScreen.begin'));
+    const playTip = computed(() => (isGenerating.value ? i18n.t('meditationScreen.lockedTip') : !audioSrc.value ? i18n.t('meditationScreen.beginTip') : null));
+    const createTip = computed(() => (isGenerating.value ? i18n.t('meditationScreen.lockedTip') : selectedScenario.value ? null : i18n.t('meditationScreen.createTip')));
+    const fullscreenLabel = computed(() => i18n.t(isFullscreen.value ? 'meditationScreen.fullscreenExit' : 'meditationScreen.fullscreenEnter'));
+    const volumeFigure = computed(() => i18n.number(volume.value, { style: 'percent', maximumFractionDigits: 0 }));
+    // The narration is written and spoken in English: the limit is said when the screen is in another language.
+    const spokenElsewhere = computed(() => i18n.state.locale !== 'en');
+    const breathTiming = computed(() => {
+      const pattern = meditationData.value?.breathingPattern || { inhale: 4, hold: 4, exhale: 6 };
+      return { '--med-inhale': `${pattern.inhale}s`, '--med-exhale': `${pattern.exhale}s` };
+    });
+    // The asked length, the measured one and how much has played: each figure only once there is something to count.
+    const requestedSeconds = computed(() => {
+      const data = meditationData.value;
+      if (!data) return 0;
+      return Number(data.requestedDurationSeconds) || Math.round((Number(data.duration) || 0) * 60);
+    });
+    const figures = computed(() => {
+      const data = meditationData.value;
+      if (!data || isGenerating.value) return [];
+      const list = [];
+      if (requestedSeconds.value) list.push({ key: 'asked', labelKey: 'meditationScreen.figAsked', tipKey: 'meditationScreen.figAskedTip', value: formatClock(requestedSeconds.value) });
+      if (Number(data.durationSeconds) > 0) list.push({ key: 'recorded', labelKey: 'meditationScreen.figRecorded', tipKey: 'meditationScreen.figRecordedTip', value: formatClock(data.durationSeconds) });
+      if (totalDuration.value > 0) list.push({ key: 'played', labelKey: 'meditationScreen.figPlayed', tipKey: 'meditationScreen.figPlayedTip', value: i18n.number(sessionProgress.value / 100, { style: 'percent', maximumFractionDigits: 0 }) });
+      return list;
+    });
+    // The test a delivered session meets (docs/TEAM_OUTCOMES.md, Meditation Forge): playable audio, paced to the
+    // length asked (at or just above it), and a script that ends on a sentence.
+    const checks = computed(() => {
+      const data = meditationData.value;
+      if (!data || isGenerating.value) return [];
+      const hasAudio = !!(audioSrc.value || data.audioSrc);
+      const measured = Number(data.durationSeconds) || 0;
+      const asked = requestedSeconds.value;
+      const pace = !data.durationPaced || !measured || !asked ? 'unpaced' : measured > asked + 1 ? 'longer' : measured < asked - 1 ? 'shorter' : 'paced';
+      const ends = ENDS_ON_SENTENCE.test(String(data.script || ''));
+      return [
+        { key: 'audio', tone: hasAudio ? 'ok' : 'off', icon: hasAudio ? 'check_circle' : 'cancel', labelKey: hasAudio ? 'meditationScreen.checkAudio' : 'meditationScreen.checkAudioOff', tipKey: 'meditationScreen.checkAudioTip' },
+        { key: 'pace', tone: pace === 'paced' ? 'ok' : 'warn', icon: pace === 'paced' ? 'check_circle' : 'error', labelKey: { paced: 'meditationScreen.checkPaced', longer: 'meditationScreen.checkLonger', shorter: 'meditationScreen.checkShorter', unpaced: 'meditationScreen.checkUnpaced' }[pace], tipKey: 'meditationScreen.checkPacedTip' },
+        { key: 'ending', tone: ends ? 'ok' : 'warn', icon: ends ? 'check_circle' : 'error', labelKey: ends ? 'meditationScreen.checkEnding' : 'meditationScreen.checkEndingOff', tipKey: 'meditationScreen.checkEndingTip' },
+      ];
+    });
+
     // Fullscreen handling
     const toggleFullscreen = () => {
       if (!isFullscreen.value) {
@@ -951,23 +1028,23 @@ You are lighter now. Namaste.`,
         }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 202) throw new Error('Artwork is not ready. Check that the image model is available, then retry artwork.');
-      if (!response.ok || data.error) throw new Error(data.error || 'The artwork could not be generated.');
+      if (response.status === 202) throw new Error(i18n.t('meditationScreen.errArtworkPending'));
+      if (!response.ok || data.error) throw new Error(data.error || i18n.t('meditationScreen.errArtwork'));
       return validateMeditationArtwork(meditationArtworkSource(data, baseUrl));
     };
 
     const retryArtwork = async () => {
       if (!meditationData.value || !audioSrc.value || isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
       if (!startGeneration('text')) {
-        artworkError.value = 'Another generation is running. Wait for it to finish before retrying artwork.';
+        artworkError.value = i18n.t('meditationScreen.errBusyArtwork');
         return;
       }
       isRetryingArtwork.value = true;
       artworkError.value = '';
-      emit('status-update', 'Creating artwork for the saved meditation...');
+      emit('status-update', i18n.t('meditationScreen.statusArtworkStart'));
       try {
         const scenario = scenarios.find(item => item.id === meditationData.value.scenarioId);
-        if (!scenario) throw new Error('The saved session’s scenery is unavailable. Choose a new session.');
+        if (!scenario) throw new Error(i18n.t('meditationScreen.errScenery'));
         const source = await createArtwork(scenario);
         imageSrc.value = source;
         meditationData.value = { ...meditationData.value, imageSrc: source, hasImage: true };
@@ -975,9 +1052,9 @@ You are lighter now. Namaste.`,
         await saveSessionHistory();
         // Inspecting history never attaches it to a different task without the explicit action.
         if (!loadedFromHistory.value) emit('meditation-created', meditationData.value);
-        emit('status-update', 'Meditation artwork is ready.');
+        emit('status-update', i18n.t('meditationScreen.statusArtworkDone'));
       } catch (error) {
-        artworkError.value = error.message || 'The artwork could not be generated.';
+        artworkError.value = explain(error, 'meditationScreen.errArtwork');
         emit('status-update', artworkError.value);
       } finally {
         isRetryingArtwork.value = false;
@@ -988,7 +1065,7 @@ You are lighter now. Namaste.`,
     const generateMeditation = async () => {
       if (!selectedScenario.value || isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
       if (!startGeneration('text')) {
-        generationError.value = 'Another generation is running. Wait for it to finish before creating this meditation.';
+        generationError.value = i18n.t('meditationScreen.errBusyCreate');
         return;
       }
 
@@ -1003,23 +1080,24 @@ You are lighter now. Namaste.`,
       audioSrc.value = '';
       imageSrc.value = '';
       generationProgress.value = 0;
-      emit('status-update', 'Starting meditation generation...');
+      generationStatus.value = i18n.t('meditationScreen.stepStart');
+      emit('status-update', generationStatus.value);
 
       try {
         const scenario = selectedScenario.value;
         const port = window.BONZAI_SERVER_PORT || 65000;
 
         // Step 1: Generate dynamic meditation script with LLM
-        generationStatus.value = 'Writing meditation script...';
+        generationStatus.value = i18n.t('meditationScreen.stepScript');
         generationProgress.value = 10;
         emit('status-update', generationStatus.value);
 
         const assignedModel = props.companyTask?.llm;
         if (assignedModel) {
-          if (!window.electronAPI?.ensureModel) throw new Error('The assigned worker’s model cannot be loaded by this desktop version. Finish current work and restart BonzAI.');
+          if (!window.electronAPI?.ensureModel) throw new Error(i18n.t('meditationScreen.errModelLoad'));
           const ready = await window.electronAPI.ensureModel(assignedModel);
-          if (ready?.declined) throw new Error('The assigned worker’s model is waiting for another request to finish. Retry when the device is available.');
-          if (!ready || ready.ok === false || ready.success === false || ready.error) throw new Error(ready?.error || 'Download the assigned worker’s model before starting this task.');
+          if (ready?.declined) throw new Error(i18n.t('meditationScreen.errModelWaiting'));
+          if (!ready || ready.ok === false || ready.success === false || ready.error) throw new Error(ready?.error || i18n.t('meditationScreen.errModelDownload'));
         }
 
         const requestedMinutes = selectedDuration.value;
@@ -1037,7 +1115,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           script: await writeTimedMeditation({
             minutes: requestedMinutes, prompt: scriptPrompt, system: SCRIPT_SYSTEM_PROMPT,
             write: async (prompt, options) => {
-              if (!window.electronAPI?.chat) throw new Error('The local writing service is unavailable.');
+              if (!window.electronAPI?.chat) throw new Error(i18n.t('meditationScreen.errWriter'));
               // Isolated requests preserve other chats and let the shared model manager arbitrate memory.
               return window.electronAPI.chat(`${SCRIPT_SYSTEM_PROMPT}\n\n${prompt}`, {
                 maxTokens: options.maxTokens, temperature: options.temperature, isolated: true,
@@ -1047,7 +1125,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           breathingPattern: scenario.breathingPattern,
         };
 
-        generationStatus.value = 'Creating calming visuals...';
+        generationStatus.value = i18n.t('meditationScreen.stepArtwork');
         generationProgress.value = 40;
         emit('status-update', generationStatus.value);
 
@@ -1061,11 +1139,11 @@ Write only what the narrator should say, in short paragraphs. No headings, label
         try {
           imageSrc.value = await createArtwork(scenario);
         } catch (error) {
-          artworkError.value = error.message || 'The artwork could not be generated.';
+          artworkError.value = explain(error, 'meditationScreen.errArtwork');
         }
         const sessionImageSrc = imageSrc.value;
 
-        generationStatus.value = 'Recording ASMR narration...';
+        generationStatus.value = i18n.t('meditationScreen.stepVoice');
         generationProgress.value = 70;
         emit('status-update', generationStatus.value);
 
@@ -1076,10 +1154,10 @@ Write only what the narrator should say, in short paragraphs. No headings, label
             target_duration_seconds: timing.seconds, auto_download: false }),
         });
         const audioData = await audioResponse.json();
-        if (!audioResponse.ok || audioData.error) throw new Error(audioData.error || 'The narration could not be recorded. Please retry.');
+        if (!audioResponse.ok || audioData.error) throw new Error(audioData.error || i18n.t('meditationScreen.errVoice'));
         if (audioData.audio_path) audioSrc.value = `http://localhost:${port}/media/stream?path=${encodeURIComponent(audioData.audio_path)}`;
         else if (audioData.audio_base64) audioSrc.value = `data:audio/wav;base64,${audioData.audio_base64}`;
-        if (!audioSrc.value) throw new Error('The narrator returned no playable audio. Please retry.');
+        if (!audioSrc.value) throw new Error(i18n.t('meditationScreen.errNoAudio'));
         const reportedSeconds = Number(audioData.duration_seconds);
         const measuredSeconds = Number.isFinite(reportedSeconds) && reportedSeconds > 0 ? reportedSeconds : await measureNarrationDuration(audioSrc.value);
         meditation.durationSeconds = measuredSeconds;
@@ -1089,12 +1167,12 @@ Write only what the narrator should say, in short paragraphs. No headings, label
         meditation.captionSegments = audioData.caption_segments || [];
         meditation.voice = 'af_nicole';
         totalDuration.value = measuredSeconds;
-        if (!Number.isFinite(reportedSeconds) || reportedSeconds <= 0) durationNotice.value = 'This session uses the complete recorded audio length. Restart BonzAI after current work finishes to enable duration pacing for future sessions.';
-        else if (measuredSeconds > timing.seconds + 1) durationNotice.value = 'The complete narration runs longer than requested. Playback and video include the full ending.';
+        if (!Number.isFinite(reportedSeconds) || reportedSeconds <= 0) durationNotice.value = i18n.t('meditationScreen.noticeUnpaced');
+        else if (measuredSeconds > timing.seconds + 1) durationNotice.value = i18n.t('meditationScreen.noticeLonger');
         const sessionAudioSrc = audioSrc.value;
 
         generationProgress.value = 100;
-        generationStatus.value = 'Meditation ready!';
+        generationStatus.value = i18n.t('meditationScreen.stepDone');
 
         // Store meditation data
         const sessionId = `meditation-${Date.now()}`;
@@ -1142,7 +1220,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 
       } catch (error) {
         console.error('[MeditationForge] Generation error:', error);
-        generationError.value = error.message || 'The meditation could not be created. Please retry.';
+        generationError.value = explain(error, 'meditationScreen.errCreate');
         generationStatus.value = generationError.value;
         emit('status-update', generationError.value);
       } finally {
@@ -1156,7 +1234,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       generationError.value = '';
       audioPlayer.value.volume = volume.value;
       try { await audioPlayer.value.play(); }
-      catch { generationError.value = 'This session’s audio is unavailable. Create a new session or reopen its saved deliverable.'; return; }
+      catch { generationError.value = i18n.t('meditationScreen.errPlay'); return; }
       isPlaying.value = true;
       audioEnded.value = false;
 
@@ -1204,17 +1282,17 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           phase = 'hold';
           counter = 0;
           breathingPhase.value = 'hold';
-          breathingText.value = 'Hold';
+          breathingText.value = i18n.t('meditationScreen.breatheHold');
         } else if (phase === 'hold' && counter >= pattern.hold) {
           phase = 'exhale';
           counter = 0;
           breathingPhase.value = 'exhale';
-          breathingText.value = 'Breathe Out';
+          breathingText.value = i18n.t('meditationScreen.breatheOut');
         } else if (phase === 'exhale' && counter >= pattern.exhale) {
           phase = 'inhale';
           counter = 0;
           breathingPhase.value = 'inhale';
-          breathingText.value = 'Breathe In';
+          breathingText.value = i18n.t('meditationScreen.breatheIn');
         }
       }, 1000);
     };
@@ -1225,7 +1303,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
         breathingInterval = null;
       }
       breathingPhase.value = 'inhale';
-      breathingText.value = 'Breathe In';
+      breathingText.value = i18n.t('meditationScreen.breatheIn');
     };
 
     const onAudioEnded = () => {
@@ -1260,12 +1338,12 @@ Write only what the narrator should say, in short paragraphs. No headings, label
     const exportMeditationVideo = async () => {
       if (!meditationData.value || !audioSrc.value || !imageSrc.value || isGenerating.value || isRetryingArtwork.value || isExportingVideo.value) return;
       if (!window.electronAPI?.exportMeditationVideo) {
-        exportStatus.value = 'Video export is only available in the desktop app.';
+        exportStatus.value = i18n.t('meditationScreen.exportDesktopOnly');
         return;
       }
 
       isExportingVideo.value = true;
-      exportStatus.value = 'Rendering the complete meditation with captions...';
+      exportStatus.value = i18n.t('meditationScreen.exportRendering');
       emit('status-update', exportStatus.value);
 
       try {
@@ -1289,27 +1367,39 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           meditationData.value = { ...meditationData.value, videoSrc: result.path, durationSeconds: result.durationSeconds || meditationData.value.durationSeconds };
           sessionHistory.value = sessionHistory.value.map(session => session.id === meditationData.value.id ? { ...session, videoSrc: result.path, durationSeconds: meditationData.value.durationSeconds } : session);
           if (!loadedFromHistory.value) emit('meditation-created', meditationData.value);
-          exportStatus.value = 'Meditation video exported.';
-          emit('status-update', 'Meditation video exported.');
+          exportStatus.value = i18n.t('meditationScreen.exportDone');
+          emit('status-update', exportStatus.value);
         } else {
-          exportStatus.value = result?.error || 'Video export cancelled.';
+          exportStatus.value = result?.error || i18n.t('meditationScreen.exportCancelled');
         }
       } catch (error) {
         console.error('[MeditationForge] Video export failed:', error);
-        exportStatus.value = `Video export failed: ${error.message}`;
+        exportStatus.value = i18n.t('meditationScreen.exportFailed', { message: error.message });
       } finally {
         isExportingVideo.value = false;
       }
     };
 
     const formatDate = (dateStr) => {
-      return new Date(dateStr).toLocaleDateString();
+      return i18n.date(dateStr, { dateStyle: 'medium', timeStyle: 'short' });
     };
 
     const getScenarioIcon = (scenarioId) => {
       const scenario = scenarios.find(s => s.id === scenarioId);
       return scenario?.icon || 'spa';
     };
+
+    // An earlier session reads as its journey, its day and its length, in the screen's language.
+    const historyRows = computed(() => sessionHistory.value.slice(0, 5).map(session => {
+      const length = Number(session.duration) > 0 ? lengthLabel(session.duration) : Number(session.durationSeconds) > 0 ? formatClock(session.durationSeconds) : '';
+      return {
+        id: session.id,
+        scenarioId: session.scenarioId,
+        name: SCENARIO_TEXT[session.scenarioId] ? i18n.t(SCENARIO_TEXT[session.scenarioId].name) : session.title,
+        meta: [session.createdAt ? formatDate(session.createdAt) : '', length].filter(Boolean).join(' · '),
+        source: session,
+      };
+    }));
 
     const loadSession = (session) => {
       if (isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
@@ -1451,7 +1541,25 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       // Computed
       backgroundStyle,
       sessionProgress,
+      busy,
+      choicesLocked,
+      sessionState,
+      stateLabel,
+      nowText,
+      stepsFigure,
+      playLabel,
+      playTip,
+      createTip,
+      fullscreenLabel,
+      volumeFigure,
+      spokenElsewhere,
+      breathTiming,
+      figures,
+      checks,
+      historyRows,
       // Methods
+      scenarioText,
+      lengthLabel,
       formatDuration,
       selectScenario,
       setDuration: (minutes) => { if (!isGenerating.value && !isExportingVideo.value && !isRetryingArtwork.value && selectedDuration.value !== minutes) { selectScenario(selectedScenario.value); selectedDuration.value = minutes; } },
@@ -1475,582 +1583,152 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 </script>
 
 <style scoped>
-.meditation-skill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-5);
-  color: var(--bz-fg);
-}
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon {
-  color: var(--bz-purple-300);
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  margin: 0 0 var(--bz-space-4);
-  color: var(--bz-fg);
-}
-.scenario-notice { margin-top: var(--bz-space-4); }
-.scenario-tags,
-.skill-action-row,
-.volume-row,
-.session-card-row {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-3);
-  flex-wrap: wrap;
-}
-.skill-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 var(--bz-space-2);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-pill);
-  color: var(--bz-fg-mid);
-  background: var(--bz-canvas);
-  font-size: var(--bz-size-meta);
-}
-.meditation-status,
-.meditation-ready-title,
-.breathing-text {
-  margin-top: var(--bz-space-4);
-  color: var(--bz-fg);
-}
-.volume-row { margin-top: var(--bz-space-4); justify-content: center; }
-.volume-icon { color: var(--bz-fg-mid); }
-.volume-slider { min-width: 260px; flex: 0 1 360px; }
-.skill-range {
-  -webkit-appearance: none;
-  width: 100%;
-  height: 8px;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-border-strong);
-  outline: none;
-}
-.skill-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-purple-300);
-  border: 2px solid var(--bz-fg);
-  cursor: pointer;
-}
-.session-card-row { width: 100%; flex-wrap: nowrap; }
-.session-card-body { flex: 1; min-width: 0; }
-.session-card-icon { color: var(--bz-purple-100); }
-.session-card-title {
-  margin: 0;
-  color: var(--bz-fg);
-  overflow-wrap: anywhere;
-}
-.session-card-meta { margin: var(--bz-space-1) 0 0; }
-.danger-icon { color: var(--bz-danger); }
+/* One page under hairlines: where the session stands (picture, player, state, figures, checks), then what the next
+   session is made of, the script behind a disclosure, and the earlier sessions. Every size comes from tokens.css. */
+.med, .med * { box-sizing: border-box; }
+.med { container-type: inline-size; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.med :where(p, h3, h4, dl, dd, ul, li, figure, fieldset) { margin: 0; padding: 0; }
+.med ul { list-style: none; }
+.med .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.med .bz-btn { width: auto; flex: none; }
+.med :is(.bz-btn, .bz-iconbtn, .med-tile, .med-length, .med-session, .med-fullscreen, .med-fig, .med-checks li, .bz-metric, summary, input):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.med-page { display: grid; gap: var(--bz-space-6); min-width: 0; }
+.med-meta { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 
+/* Head: the stage and its player, and beside them where the session stands. */
+.med-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.med-head.has-stage { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.med-stage { display: grid; gap: var(--bz-space-4); min-width: 0; }
+.med-figure { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.med-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.med-screen.is-fullscreen { position: fixed; inset: 0; z-index: 9999; width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; border-radius: 0; background: var(--bz-canvas); }
+.med-picture { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; animation: med-in var(--bz-dur-slow) var(--bz-ease-out) both; }
+.med-idle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-3); padding: var(--bz-space-5); text-align: center; color: var(--bz-fg-mid); }
+.med-idle .material-symbols-outlined { font-size: calc(var(--bz-type-28) * 2); color: var(--bz-accent); }
+.med-fullscreen { position: absolute; right: var(--bz-space-3); bottom: var(--bz-space-3); display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: color-mix(in srgb, var(--bz-panel) 88%, transparent); color: var(--bz-fg); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
+.med-fullscreen:hover { background: var(--bz-panel); border-color: var(--bz-border-strong); }
+.med-figure figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.med-figure figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 
-/* Selector styles matching Browse tab */
-.category-selector {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5em;
-}
+/* The breath: a ring that grows over the breath in and shrinks over the breath out, with the cue written under it.
+   The cue sits on the panel colour so it reads on any picture, in both themes. */
+.med-breath { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-5); padding: var(--bz-space-5); }
+.med-breath__ring { width: 128px; height: 128px; border: 2px solid var(--bz-accent); border-radius: 50%; background: color-mix(in srgb, var(--bz-accent) 18%, transparent); transform: scale(0.8); }
+.med-breath.is-inhale .med-breath__ring { animation: med-breathe-in var(--med-inhale, 4s) var(--bz-ease) both; }
+.med-breath.is-hold .med-breath__ring { transform: scale(1.15); }
+.med-breath.is-exhale .med-breath__ring { animation: med-breathe-out var(--med-exhale, 6s) var(--bz-ease) both; }
+.med-breath__cue { padding: var(--bz-space-2) var(--bz-space-4); border-radius: var(--bz-r-pill); background: color-mix(in srgb, var(--bz-panel) 90%, transparent); color: var(--bz-fg); font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); }
+.med-screen.is-fullscreen .med-breath__ring { width: 192px; height: 192px; }
 
-@media (max-width: 768px) {
-  .category-selector {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
+/* The player */
+.med-player { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; }
+.med-volume { display: flex; gap: var(--bz-space-2); align-items: center; margin-inline-start: auto; min-width: 0; color: var(--bz-fg-mid); }
+.med-volume input { width: 120px; min-width: 0; accent-color: var(--bz-accent); }
+.med-volume .bz-metric { min-width: 5ch; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg); border-radius: var(--bz-r-xs); text-align: end; }
 
-.category-selector input[type='radio'] {
-  display: none;
-}
+/* Where the session stands */
+.med-status { display: grid; gap: var(--bz-space-5); align-content: start; min-width: 0; }
+.med-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.med-head:not(.has-stage) .med-status { max-width: 640px; }
+.med-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --med-tone: var(--bz-fg-low); }
+.med-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.med-state.is-ready, .med-state.is-paused { --med-tone: var(--bz-fg-mid); }
+.med-state.is-preparing, .med-state.is-playing { --med-tone: var(--bz-accent); }
+.med-state.is-ended { --med-tone: var(--bz-success); }
+.med-state.is-failed { --med-tone: var(--bz-danger); }
+.med-state__dot { position: relative; flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--med-tone); }
+.med-state.is-none .med-state__dot { background: none; border: 1px solid var(--med-tone); }
+/* While the session is prepared, a ring leaves the dot. It stops with the work. */
+.med-state.is-preparing .med-state__dot::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--med-tone); border-radius: 50%; animation: med-working 1.6s var(--bz-ease-out) infinite; }
+.med-now { max-width: 56ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.med-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; }
+.med-progress .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); border-radius: var(--bz-r-xs); white-space: nowrap; }
+.med-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-accent); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.med-notice .material-symbols-outlined { color: var(--bz-accent); }
+.med-notice.is-error { border-left-color: var(--bz-danger); }
+.med-notice.is-error .material-symbols-outlined { color: var(--bz-danger); }
 
-.category-selector input[type='radio'] + label.radio.category {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px;
-  font-family: 'Fira Sans', sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  background: transparent;
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 4px;
-  color: var(--bz-fg-faint);
-  cursor: pointer;
-  transition: all 0.3s ease;
-  /* A translated scenario name is longer than the English one: it wraps inside its tile. */
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
+.med-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--bz-space-4); }
+.med-fig { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); }
+.med-fig dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.med-fig dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 
-.category-selector input[type='radio'] + label.radio.category:hover {
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-fg-low);
-  color: var(--bz-fg-mid);
-}
+.med-checks { display: grid; gap: var(--bz-space-2); }
+.med-checks h4 { color: var(--bz-fg-mid); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); }
+.med-checks ul { display: grid; gap: var(--bz-space-1); }
+.med-checks li { display: flex; gap: var(--bz-space-2); align-items: flex-start; width: fit-content; max-width: 100%; border-radius: var(--bz-r-xs); overflow-wrap: anywhere; --med-tone: var(--bz-success); }
+.med-checks li .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--med-tone); }
+.med-checks li.is-warn { --med-tone: var(--bz-warning); }
+.med-checks li.is-off { --med-tone: var(--bz-danger); }
 
-.category-selector input[type='radio']:checked + label.radio.category {
-  color: var(--bz-control-selected-fg);
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
+.med-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
-/* Meditation Display Area */
-.meditation-display {
-  position: relative;
-  width: 100%;
-  height: 500px;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--bz-card) 0%, #16213e 50%, #0f3460 100%);
-  transition: all 0.5s ease;
-}
+/* What the next session is made of */
+.med-form { display: grid; gap: var(--bz-space-5); min-width: 0; }
+.med-fields { display: grid; gap: var(--bz-space-5); min-width: 0; border: 0; }
+.med-group { display: grid; gap: var(--bz-space-3); min-width: 0; }
+.med-group h3, .med-history h3 { color: var(--bz-fg-mid); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); }
+.med-journeys { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--bz-space-2); }
+.med-lengths { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: var(--bz-space-2); }
+.med-tile, .med-length { display: flex; min-width: 0; min-height: 48px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.med-tile { gap: var(--bz-space-2); align-items: center; }
+.med-tile .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-accent); }
+.med-tile__name { min-width: 0; overflow-wrap: anywhere; }
+.med-length { flex-direction: column; justify-content: center; gap: var(--bz-space-1); }
+.med-length strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
+.med-length span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.med-tile:hover, .med-length:hover { border-color: var(--bz-fg-low); background: var(--bz-panel); }
+.med-tile[aria-pressed="true"], .med-length[aria-pressed="true"] { border-color: var(--bz-control-selected-border); background: var(--bz-control-selected-bg); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
+.med-tile[aria-pressed="true"] .material-symbols-outlined, .med-length[aria-pressed="true"] span { color: inherit; }
+.med-fields:disabled :is(.med-tile, .med-length) { cursor: default; }
+.med-fields:disabled :is(.med-tile, .med-length):not([aria-pressed="true"]) { color: var(--bz-fg-mid); background: none; border-color: var(--bz-border); }
+.med-about { display: grid; gap: var(--bz-space-1); max-width: 72ch; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.med-create { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; }
 
-.meditation-display.is-active {
-  box-shadow: 0 0 60px var(--bz-purple-soft);
-}
+/* The script, behind its disclosure */
+.med-script { border-top: 1px solid var(--bz-border); border-bottom: 1px solid var(--bz-border); }
+.med-script summary { display: flex; gap: var(--bz-space-2); align-items: center; padding: var(--bz-space-3) 0; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); cursor: pointer; border-radius: var(--bz-r-xs); }
+.med-script summary { list-style: none; }
+.med-script summary::-webkit-details-marker { display: none; }
+.med-script summary .material-symbols-outlined { transition: transform var(--bz-dur-fast) var(--bz-ease); }
+.med-script[open] summary .material-symbols-outlined { transform: rotate(180deg); }
+.med-script summary:hover { color: var(--bz-fg); }
+.med-script p { max-width: 72ch; padding-bottom: var(--bz-space-5); color: var(--bz-fg); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.meditation-display.is-fullscreen {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  border-radius: 0;
-  z-index: 9999;
-}
+/* Earlier sessions: one row each, under hairlines. */
+.med-history { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.med-history li { display: flex; gap: var(--bz-space-2); align-items: center; padding: var(--bz-space-1) 0; border-bottom: 1px solid var(--bz-border); }
+.med-session { display: flex; flex: 1; gap: var(--bz-space-3); align-items: center; min-width: 0; padding: var(--bz-space-2) var(--bz-space-3); border: 0; border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
+.med-session:hover { background: var(--bz-panel); }
+.med-session .material-symbols-outlined { color: var(--bz-accent); }
+.med-session__text { display: grid; gap: var(--bz-space-1); min-width: 0; }
+.med-session__text strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.med-session__text span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.med-history li.is-current .med-session { background: var(--bz-panel); }
+.med-history li.is-current .med-session__text strong { color: var(--bz-accent); }
+.med-delete { flex: none; color: var(--bz-fg-mid); }
+.med-delete:hover { color: var(--bz-danger); }
 
-.meditation-background {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-size: cover;
-  background-position: center;
-  transition: opacity 1s ease;
-}
+@keyframes med-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes med-working { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
+@keyframes med-breathe-in { from { transform: scale(0.8); } to { transform: scale(1.15); } }
+@keyframes med-breathe-out { from { transform: scale(1.15); } to { transform: scale(0.8); } }
 
-/* Ken Burns Effect */
-.meditation-background.ken-burns {
-  animation: kenBurns 30s ease-in-out infinite alternate;
+/* Major sections stand further apart on a wide view. */
+@container (min-width: 900px) {
+  .med-page { gap: var(--bz-space-7); }
 }
-
-@keyframes kenBurns {
-  0% {
-    transform: scale(1) translate(0, 0);
-  }
-  25% {
-    transform: scale(1.1) translate(-2%, -1%);
-  }
-  50% {
-    transform: scale(1.15) translate(-1%, 2%);
-  }
-  75% {
-    transform: scale(1.1) translate(2%, -2%);
-  }
-  100% {
-    transform: scale(1.2) translate(-3%, 1%);
-  }
+@container (max-width: 720px) {
+  .med-head.has-stage { grid-template-columns: minmax(0, 1fr); }
 }
-
-.meditation-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(
-    to bottom,
-    var(--bz-scrim) 0%,
-    var(--bz-scrim-soft) 50%,
-    var(--bz-scrim) 100%
-  );
+@container (max-width: 460px) {
+  .med-journeys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .med-volume { margin-inline-start: 0; }
+  .med-create .bz-btn { flex: 1 1 auto; }
 }
-
-.meditation-content {
-  position: relative;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 2rem;
+@media (prefers-reduced-motion: reduce) {
+  .med-picture, .med-breath__ring, .med-state.is-preparing .med-state__dot::after { animation: none; }
+  .med-breath__ring { transform: none; }
+  .med-fullscreen, .med-tile, .med-length, .med-session, .med-script summary .material-symbols-outlined { transition: none; }
 }
-
-.meditation-loading,
-.meditation-idle,
-.meditation-playing,
-.meditation-completed {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.meditation-generation-progress {
-  margin-top: var(--bz-space-6);
-}
-
-/* Fullscreen Toggle Button */
-.fullscreen-toggle {
-  position: absolute;
-  bottom: 1rem;
-  right: 1rem;
-  z-index: 20;
-  background: var(--bz-scrim-strong);
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 8px;
-  padding: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  color: var(--bz-fg);
-}
-
-.fullscreen-toggle:hover {
-  background: var(--bz-border-brand);
-  border-color: var(--bz-fg-mid);
-}
-
-.fullscreen-toggle.fullscreen-offset {
-  bottom: 1.25rem;
-  right: 1.25rem;
-}
-
-/* Breathing Circle Animation */
-.breathing-circle {
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bz-purple-soft);
-  border: 3px solid var(--bz-fg-low);
-  transition: all 0.5s ease;
-}
-
-.breathing-circle.inhale {
-  transform: scale(1.3);
-  background: rgba(100, 200, 150, 0.4);
-  border-color: rgba(100, 200, 150, 0.8);
-}
-
-.breathing-circle.hold {
-  transform: scale(1.3);
-  background: rgba(200, 180, 100, 0.4);
-  border-color: rgba(200, 180, 100, 0.8);
-}
-
-.breathing-circle.exhale {
-  transform: scale(1);
-  background: rgba(100, 150, 200, 0.4);
-  border-color: rgba(100, 150, 200, 0.8);
-}
-
-.breathing-text {
-  text-shadow: 0 2px 10px var(--bz-scrim-strong);
-  margin-top: var(--bz-space-6);
-}
-
-/* Controls */
-.meditation-controls {
-  text-align: center;
-}
-
-.volume-control input[type='range'] {
-  -webkit-appearance: none;
-  width: 100%;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--bz-border-strong);
-  outline: none;
-}
-
-.volume-control input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--bz-control-selected-bg);
-  cursor: pointer;
-}
-
-/* Session History */
-.session-card {
-  background: var(--bz-scrim);
-  border-radius: 8px;
-  border: 1px solid var(--bz-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.session-card:hover {
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-fg-faint);
-}
-
-/* Common Styles */
-.models__activity--payouts {
-  padding: 2em;
-  border: 1px solid var(--bz-border);
-  border-radius: 4px !important;
-}
-
-.skill-name {
-  font-size: 1.5rem;
-  margin: 0;
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
-
-.has-text-brand {
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
-
-.skill-description {
-  color: var(--bz-fg-mid);
-  margin-bottom: 0.5em;
-  text-align: left;
-}
-
-.rotating {
-  animation: bz-spin 1s linear infinite;
-}
-
-@keyframes rotate {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* Progress bar styling */
-.progress {
-  background-color: var(--bz-border-strong);
-}
-
-.progress::-webkit-progress-value {
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51));
-  transition: width 0.3s ease;
-}
-
-.tag.is-dark {
-  text-transform: uppercase;
-}
-
-/* Agentic redesign: Session Forge */
-.meditation-journey-panel {
-  background:
-    linear-gradient(135deg, rgba(24, 144, 255, 0.12), transparent 46%),
-    var(--bz-panel);
-}
-.meditation-journey-panel .category-selector {
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-}
-.meditation-journey-panel label.radio.category {
-  min-height: 74px;
-  justify-content: flex-start !important;
-  gap: var(--bz-space-2);
-  text-align: left;
-}
-.meditation-stage {
-  min-height: clamp(460px, 55vh, 720px);
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-}
-.meditation-stage::after {
-  content: '';
-  position: absolute;
-  inset: var(--bz-space-3);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: calc(var(--bz-r) - 2px);
-  pointer-events: none;
-}
-.meditation-console {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.5fr);
-  gap: var(--bz-space-4);
-  align-items: center;
-  background: var(--bz-panel);
-  margin-top: var(--bz-space-6);
-}
-.meditation-console .skill-action-row {
-  justify-content: flex-start;
-}
-.meditation-console .volume-row {
-  justify-content: flex-end;
-  margin-top: 0;
-}
-.meditation-export-status {
-  margin: var(--bz-space-3) 0 0;
-  color: var(--bz-fg-mid);
-}
-.meditation-history .session-card {
-  padding: var(--bz-space-3);
-}
-@media (max-width: 900px) {
-  .meditation-console {
-    grid-template-columns: 1fr;
-  }
-  .meditation-console .volume-row {
-    justify-content: flex-start;
-  }
-}
-
-
-/* Signature upgrade: meditation session instrument */
-.meditation-session-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(130px, 1fr));
-  gap: var(--bz-space-3);
-  margin-top: var(--bz-space-4);
-}
-.meditation-session-cell {
-  min-height: 82px;
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background:
-    linear-gradient(135deg, rgba(24, 144, 255, 0.1), transparent 55%),
-    var(--bz-panel);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.meditation-session-cell span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.meditation-session-cell strong {
-  color: var(--bz-fg);
-  font-size: 18px;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-.meditation-journey-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.42fr);
-  gap: var(--bz-space-4);
-  align-items: stretch;
-}
-.meditation-journey-panel > div:first-child,
-.meditation-journey-panel .scenario-notice {
-  min-width: 0;
-}
-.meditation-journey-panel .scenario-notice {
-  grid-column: 1 / -1;
-  margin-top: 0;
-}
-.scenario-tags {
-  margin-top: var(--bz-space-3);
-}
-.duration-panel {
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-  background: var(--bz-raised);
-}
-.duration-panel__title {
-  margin: 0 0 var(--bz-space-3);
-  color: var(--bz-fg);
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.duration-presets {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--bz-space-2);
-}
-.duration-preset {
-  min-height: 68px;
-  padding: var(--bz-space-3);
-  text-align: left;
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-  color: var(--bz-fg);
-  cursor: pointer;
-  transition:
-    background var(--bz-dur-fast) var(--bz-ease-out),
-    border-color var(--bz-dur-fast) var(--bz-ease-out);
-}
-.duration-preset strong,
-.duration-preset span {
-  display: block;
-}
-.duration-preset strong {
-  color: var(--bz-fg);
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.15;
-}
-.duration-preset__value {
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: 0;
-}
-.duration-preset span {
-  margin-top: var(--bz-space-1);
-  color: var(--bz-fg-mid);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.duration-preset:hover {
-  background: var(--bz-card);
-  border-color: var(--bz-control-selected-border);
-}
-.duration-preset.is-selected {
-  color: var(--bz-control-selected-fg);
-  border-color: var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
-.duration-preset.is-selected strong {
-  color: var(--bz-control-selected-fg);
-}
-.duration-preset.is-selected span {
-  color: color-mix(in srgb, var(--bz-control-selected-fg) 84%, var(--bz-fg));
-}
-.meditation-transcript {
-  margin-top: var(--bz-space-4);
-}
-.meditation-transcript p {
-  margin: 0;
-  color: var(--bz-fg-mid);
-  line-height: 1.75;
-  white-space: pre-wrap;
-}
-@media (max-width: 980px) {
-  .meditation-session-strip,
-  .meditation-journey-panel { grid-template-columns: 1fr; }
-  .meditation-journey-panel .scenario-notice { grid-column: auto; }
-  .duration-presets { grid-template-columns: 1fr; }
-}
-
 </style>
