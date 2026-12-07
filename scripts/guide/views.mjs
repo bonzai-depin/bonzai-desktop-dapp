@@ -38,7 +38,7 @@ export const VIEWS = [
   { id: "rewards", kind: "view", name: "Rewards", files: at("RewardsView.vue", "ProviderRewards.vue", "ProtocolRecovery.vue", "LegacyRewardsModal.vue"), state: "pending", reason: PENDING },
 
   // D. Smart Agents and their workflows
-  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "pending", reason: PENDING },
+  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tour: "agent" },
   { id: "workflow-robinhood", kind: "view", name: "Workflow: portfolio council", files: at("RobinhoodCouncil.vue"), state: "pending", reason: PENDING },
   { id: "workflow-polymarket", kind: "view", name: "Workflow: prediction market top performers", files: at("skills/PolymarketSkill.vue"), state: "pending", reason: PENDING },
   { id: "workflow-dsla", kind: "view", name: "Workflow: prediction market maker", files: at("skills/DSLASkill.vue"), state: "pending", reason: PENDING },

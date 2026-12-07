@@ -1,10 +1,10 @@
 <template>
   <div class="skill-runner" :class="{ 'skill-runner--production': skill.execution?.managesGeneration }">
     <!-- Model Requirements Section -->
-    <div v-if="modelRequirements.length > 0" class="model-requirements skill-panel">
-      <h3 v-if="!skill.execution?.managesGeneration || missingModels.length" class="skill-panel__title fira-sans-condensed-black-italic">
+    <div v-if="missingModels.length || (skill.execution?.managesGeneration && modelRequirements.length)" class="model-requirements skill-panel">
+      <h3 v-if="missingModels.length" class="skill-panel__title fira-sans-condensed-black-italic">
         <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
-        Required Models
+        {{ $t('agentScreen.requiredModels') }}
       </h3>
 
       <DownloadRequirement
@@ -19,26 +19,7 @@
         @download="downloadModel(model)"
       />
 
-      <!-- Available Models -->
-      <p v-if="skill.execution?.managesGeneration && !missingModels.length" class="production-download-ready"><span class="material-symbols-outlined">check_circle</span>Required downloads ready</p>
-      <div v-if="!skill.execution?.managesGeneration" class="available-models">
-        <div class="skill-chip-list">
-          <span
-            v-for="model in modelRequirements"
-            :key="model.key"
-            class="skill-chip"
-            :class="isModelAvailable(model) ? 'skill-chip--success' : 'skill-chip--danger'"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">
-              {{ isModelAvailable(model) ? 'check_circle' : 'error' }}
-            </span>
-            {{ model.name }}
-            <span class="bz-mono">
-              ({{ model.vram }})
-            </span>
-          </span>
-        </div>
-      </div>
+      <p v-if="skill.execution?.managesGeneration && !missingModels.length" class="production-download-ready"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>{{ $t('agentScreen.downloadsReady') }}</p>
     </div>
 
     <!-- LLM Auto-Fill Section -->
@@ -54,8 +35,10 @@
           </p>
         </div>
           <button
-            class="bz-btn bz-btn--primary fira-sans-condensed-black-italic"
+            type="button"
+            class="bz-btn fira-sans-condensed-black-italic"
             :disabled="!autoFillPrompt || isAutoFilling || !canAutoFill"
+            v-tip="autoFillTip"
             @click="autoFillInputs"
             :class="{ 'bz-btn--running': isAutoFilling }"
           >
@@ -63,11 +46,12 @@
               progress_activity
             </span>
             <span v-else class="material-symbols-outlined" aria-hidden="true">magic_button</span>
-            {{ isAutoFilling ? 'Generating...' : 'Generate' }}
+            {{ $t(isAutoFilling ? 'agentScreen.autofilling' : 'agentScreen.autofill') }}
           </button>
       </div>
           <textarea
             v-model="autoFillPrompt"
+            :aria-label="$t('agentScreen.autofillLabel')"
             class="skill-input skill-textarea"
             placeholder="Describe what you want to create (e.g., 'A cozy coffee shop scene with warm lighting and jazz music')..."
             rows="2"
@@ -79,7 +63,7 @@
     <div v-if="hasInputs && !isChatBased" class="skill-inputs skill-panel">
       <h3 class="skill-panel__title fira-sans-condensed-black-italic">
         <span class="material-symbols-outlined" aria-hidden="true">tune</span>
-        {{ skill.execution?.managesGeneration ? 'Production Settings' : 'Skill Settings' }}
+        {{ $t(skill.execution?.managesGeneration ? 'agentScreen.productionSettings' : 'agentScreen.skillSettings') }}
       </h3>
 
       <div class="skill-form-grid">
@@ -102,13 +86,15 @@
                 class="skill-input"
                 type="text"
                 v-model="localInputs[key]"
-                :placeholder="field.description || `Enter ${field.label || key}`"
+                :aria-label="field.label || key"
+                :placeholder="field.description || $t('agentScreen.enterField', { field: field.label || key })"
               />
               <textarea
                 v-else
                 class="skill-input skill-textarea"
                 v-model="localInputs[key]"
-                :placeholder="field.description || `Enter ${field.label || key}`"
+                :aria-label="field.label || key"
+                :placeholder="field.description || $t('agentScreen.enterField', { field: field.label || key })"
                 rows="3"
               ></textarea>
             </div>
@@ -119,6 +105,7 @@
                 class="skill-input"
                 type="number"
                 v-model.number="localInputs[key]"
+                :aria-label="field.label || key"
                 :min="field.min"
                 :max="field.max"
                 :placeholder="field.description"
@@ -127,7 +114,7 @@
 
             <!-- Select Input -->
             <div v-else-if="field.type === 'select'" class="control">
-                <select class="skill-input" v-model="localInputs[key]">
+                <select class="skill-input" v-model="localInputs[key]" :aria-label="field.label || key">
                   <option v-for="opt in field.options" :key="opt" :value="opt">
                     {{ formatOption(opt) }}
                   </option>
@@ -138,7 +125,7 @@
             <div v-else-if="field.type === 'boolean'" class="control">
               <label class="skill-checkbox">
                 <input type="checkbox" v-model="localInputs[key]" />
-                {{ field.description || 'Enable' }}
+                {{ field.description || $t('agentScreen.enable') }}
               </label>
             </div>
 
@@ -169,13 +156,13 @@
             </div>
 
             <div v-if="field.type === 'audio' || field.type === 'images'" class="production-file-input">
-              <label class="production-file-picker bz-btn bz-btn--ghost"><span class="material-symbols-outlined">upload</span>{{ field.type === 'audio' ? 'Choose Song' : 'Add Manga Panels' }}<input type="file" :accept="field.type === 'audio' ? 'audio/*' : 'image/*'" :multiple="field.type === 'images'" @change="handleMediaUpload($event, key, field.type)" /></label>
+              <label class="production-file-picker bz-btn bz-btn--ghost"><span class="material-symbols-outlined" aria-hidden="true">upload</span>{{ $t(field.type === 'audio' ? 'agentScreen.chooseSong' : 'agentScreen.addPanels') }}<input type="file" :accept="field.type === 'audio' ? 'audio/*' : 'image/*'" :multiple="field.type === 'images'" @change="handleMediaUpload($event, key, field.type)" /></label>
               <div v-if="field.type === 'images'" class="production-panels">
-                <div v-for="(panel, index) in localInputs[key]" :key="index"><img :src="getImagePreview(panel)" :alt="'Panel ' + (index + 1)" /><span>{{ index + 1 }}</span><button type="button" :disabled="index === 0" aria-label="Move panel earlier" @click="movePanel(key, index)">←</button><button type="button" aria-label="Remove panel" @click="localInputs[key].splice(index, 1)">×</button></div>
+                <div v-for="(panel, index) in localInputs[key]" :key="index"><img :src="getImagePreview(panel)" :alt="$t('agentScreen.panelAlt', { n: index + 1 })" /><span>{{ index + 1 }}</span><button type="button" :disabled="index === 0" :aria-label="$t('agentScreen.movePanel')" v-tip="{ name: $t('agentScreen.movePanel'), text: index === 0 ? $t('agentScreen.movePanelFirst') : '' }" @click="movePanel(key, index)"><span aria-hidden="true">←</span></button><button type="button" :aria-label="$t('agentScreen.removePanel')" v-tip="{ name: $t('agentScreen.removePanel') }" @click="localInputs[key].splice(index, 1)"><span aria-hidden="true">×</span></button></div>
               </div>
-              <div v-else-if="localInputs[key]" class="production-attached">Song attached <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="localInputs[key] = ''">Remove</button></div>
+              <div v-else-if="localInputs[key]" class="production-attached">{{ $t('agentScreen.songAttached') }} <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" v-tip="$t('agentScreen.removeSongTip')" @click="localInputs[key] = ''">{{ $t('agentScreen.remove') }}</button></div>
             </div>
-            <a v-if="key === 'h3Accepted'" href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Review MiniMax H3 License</a>
+            <a v-if="key === 'h3Accepted'" href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">{{ $t('agentScreen.h3License') }}</a>
             <p v-if="field.description && field.type !== 'boolean'" class="skill-help">
               {{ field.description }}
             </p>
@@ -187,8 +174,10 @@
       <!-- Run Button -->
       <div class="skill-run-actions">
         <button
+          type="button"
           class="bz-btn bz-btn--agent-cta bz-btn--lg fira-sans-condensed-black-italic"
           :disabled="!canRun || isExecuting"
+          v-tip="$t(isExecuting ? 'agentScreen.busy' : canRun ? 'agentScreen.runTip' : 'agentScreen.runWhy')"
           @click="executeSkill"
           :class="{ 'bz-btn--running': isExecuting }"
         >
@@ -220,7 +209,7 @@
         <div class="bz-notice bz-notice--stacked" :class="executionResult.success === false ? 'bz-notice--danger' : 'bz-notice--info'">
           <h4 class="skill-panel__title fira-sans-condensed-black-italic">
             <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-            {{ executionResult.success === false ? 'Needs attention' : executionResult.queued ? 'Task queued' : 'Workflow result' }}
+            {{ $t(executionResult.success === false ? 'agentScreen.resultAttention' : executionResult.queued ? 'agentScreen.resultQueued' : 'agentScreen.resultDone') }}
           </h4>
           <pre class="skill-result-code">{{ JSON.stringify(executionResult, null, 2) }}</pre>
         </div>
@@ -235,6 +224,7 @@ import DownloadRequirement from '../DownloadRequirement.vue';
 import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import { remoteInference, refreshRemoteInference, remoteRequirementSatisfied } from '../../stores/remoteInference.js';
 import { getSkillModelRequirements, MODEL_REQUIREMENTS } from '../../skills/flagship.js';
+import { i18n } from '../../i18n/index.js';
 
 export default {
   name: 'SkillRunner',
@@ -309,6 +299,13 @@ export default {
       // Check if LLM model is available for auto-fill
       const llmModel = modelRequirements.value.find(m => m.type === 'llm');
       return llmModel ? isModelAvailable(llmModel) : false;
+    });
+    // Fill in: what it does, or why it is off.
+    const autoFillTip = computed(() => {
+      if (isAutoFilling.value) return i18n.t('agentScreen.busy');
+      if (!canAutoFill.value) return i18n.t(modelRequirements.value.some(m => m.type === 'llm') ? 'agentScreen.autofillWhyModel' : 'agentScreen.autofillWhyNone');
+      if (!autoFillPrompt.value) return i18n.t('agentScreen.autofillWhyEmpty');
+      return i18n.t('agentScreen.autofillTip');
     });
 
     // Methods
@@ -562,6 +559,7 @@ Return ONLY the JSON, no explanation.`;
       isChatBased,
       canRun,
       canAutoFill,
+      autoFillTip,
       isModelAvailable,
       getModelIcon,
       isWideField,
@@ -652,18 +650,6 @@ Return ONLY the JSON, no explanation.`;
   font-size: var(--bz-size-meta);
 }
 
-.available-models {
-  margin-top: 1rem;
-}
-
-.skill-chip-list {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--bz-space-2);
-}
-
-.skill-chip,
 .skill-price-pill {
   display: inline-flex;
   align-items: center;
@@ -675,18 +661,6 @@ Return ONLY the JSON, no explanation.`;
   background: var(--bz-panel);
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-meta);
-}
-
-.skill-chip--success {
-  border-color: color-mix(in srgb, var(--bz-emerald-500) 46%, var(--bz-border));
-  background: var(--bz-emerald-soft);
-  color: var(--bz-emerald-300);
-}
-
-.skill-chip--danger {
-  border-color: color-mix(in srgb, var(--bz-danger) 46%, var(--bz-border));
-  background: var(--bz-danger-soft);
-  color: var(--bz-danger);
 }
 
 .skill-price-pill {

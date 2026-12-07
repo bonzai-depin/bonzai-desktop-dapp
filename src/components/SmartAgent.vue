@@ -38,9 +38,9 @@
       @toggle-rail="toggleAgentRail"
     >
       <template v-if="!companyWorkflowId && !isAgentRailCollapsed" #rail>
-        <aside class="agent-command-rail" aria-label="Agent workspace navigation">
+        <aside class="agent-command-rail" :aria-label="$t('agentScreen.menuLabel')" data-tour="agent-modes">
           <div class="agent-command-rail__head">
-            <span class="bz-eyebrow">Menu</span>
+            <span class="bz-eyebrow">{{ $t('agentScreen.menu') }}</span>
           </div>
 
           <div class="agent-command-rail__section">
@@ -50,6 +50,8 @@
               type="button"
               class="agent-rail-item"
               :class="{ 'is-active': activeTab === item.value }"
+              :aria-pressed="activeTab === item.value"
+              v-tip="item.title"
               @click="selectAgentMode(item.value)"
             >
               <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
@@ -76,15 +78,22 @@
             <button
               type="button"
               class="bz-iconbtn"
-              :title="isAgentRailCollapsed ? 'Show agent rail' : 'Hide agent rail'"
-              :aria-label="isAgentRailCollapsed ? 'Show agent rail' : 'Hide agent rail'"
+              :aria-expanded="!isAgentRailCollapsed"
+              v-tip="{ name: $t(isAgentRailCollapsed ? 'agentScreen.railShow' : 'agentScreen.railHide') }"
               @click="toggleAgentRail"
             >
               <span class="material-symbols-outlined" aria-hidden="true">
                 {{ isAgentRailCollapsed ? 'left_panel_open' : 'left_panel_close' }}
               </span>
             </button>
-            <button type="button" class="bz-iconbtn" title="Refresh skills" aria-label="Refresh skills" @click="refreshSkills">
+            <button
+              v-if="activeTab === 'my-skills'"
+              type="button"
+              class="bz-iconbtn"
+              :disabled="skillsLoading"
+              v-tip="{ name: $t('agentScreen.refreshSkills'), text: $t(skillsLoading ? 'agentScreen.refreshing' : 'agentScreen.refreshSkillsTip') }"
+              @click="refreshSkills"
+            >
               <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
             </button>
           </div>
@@ -94,9 +103,9 @@
       <template #stream>
         <div class="agent-command-stream">
           <section class="agent-mode-surface">
-          <ModeChipBar v-if="!companyWorkflowId && isAgentRailCollapsed" class="agent-mode-tabs" :model-value="activeTab" :items="agentRailItems" compact @update:model-value="selectAgentMode" />
+          <ModeChipBar v-if="!companyWorkflowId && isAgentRailCollapsed" class="agent-mode-tabs" data-tour="agent-modes" :model-value="activeTab" :items="agentRailItems" compact @update:model-value="selectAgentMode" />
           <!-- BROWSE AGENTS TAB -->
-          <div v-if="activeTab === 'browseAgents'" class="agent-agents-view">
+          <div v-if="activeTab === 'browseAgents'" class="agent-agents-view" data-tour="agent-create">
             <RoleplayChat
               ref="companionCreator"
               :skill="roleplayCompanion"
@@ -124,7 +133,7 @@
             </RoleplayChat>
           </div>
 
-          <MyAgents v-if="activeTab === 'my-agents'" :agents="personalAgents" @use="startAgentRoleplay" @staff="hireCompanion" @augment="augmentAgentId = $event.id; offeringService = true" @create="selectAgentMode('browseAgents')" @setup="setupOwnedAgent" />
+          <MyAgents v-if="activeTab === 'my-agents'" data-tour="agent-mine" :agents="personalAgents" @use="startAgentRoleplay" @staff="hireCompanion" @augment="augmentAgentId = $event.id; offeringService = true" @create="selectAgentMode('browseAgents')" @setup="setupOwnedAgent" />
           <!-- MY SKILLS TAB -->
           <div v-if="activeTab === 'my-skills' && !companyWorkflowFinished" class="agent-runner-view">
             <!-- Always show skill UI - gating happens inside the skill component -->
@@ -161,7 +170,7 @@
                   <p class="agent-runner-cockpit__promise">
                     {{ selectedSkillProfile.promise }}
                   </p>
-                  <div class="agent-runner-pipeline" aria-label="Workflow pipeline">
+                  <div class="agent-runner-pipeline" :aria-label="$t('agentScreen.pipeline')">
                     <span
                       v-for="(step, index) in selectedSkillProfile.steps"
                       :key="step"
@@ -174,26 +183,26 @@
                   </div>
                 </div>
 
-                <aside class="agent-runner-cockpit__panel" aria-label="Runner profile">
+                <aside class="agent-runner-cockpit__panel" :aria-label="$t('agentScreen.profile')">
                   <div class="agent-runner-metric agent-runner-metric--hero">
                     <span>{{ selectedSkillProfile.confidenceLabel }}</span>
                     <strong class="fira-sans-condensed-black-italic">{{ selectedSkillReadiness }}</strong>
                   </div>
                   <div class="agent-runner-metric-grid">
                     <div class="agent-runner-metric">
-                      <span>Mode</span>
+                      <span>{{ $t('agentScreen.mode') }}</span>
                       <strong>{{ selectedSkillProfile.mode }}</strong>
                     </div>
                     <div class="agent-runner-metric">
-                      <span>Output</span>
+                      <span>{{ $t('agentScreen.output') }}</span>
                       <strong>{{ selectedSkillProfile.primaryOutput }}</strong>
                     </div>
                     <div class="agent-runner-metric">
-                      <span>Cadence</span>
+                      <span>{{ $t('agentScreen.cadence') }}</span>
                       <strong>{{ selectedSkillProfile.cadence }}</strong>
                     </div>
                     <div class="agent-runner-metric">
-                      <span>Models</span>
+                      <span>{{ $t('agentScreen.models') }}</span>
                       <strong>{{ selectedSkillModelCount }}</strong>
                     </div>
                   </div>
@@ -658,8 +667,8 @@ export default {
     const isCompanionDemo = new URLSearchParams(window.location.search).get("demo")?.startsWith("companion-") || false;
     const isAgentRailCollapsed = ref(true);
     const agentTabs = [
-      { value: "browseAgents", label: "Create Agent", icon: "person_add" },
-      { value: "my-agents", label: "My Agents", icon: "groups" },
+      { value: "browseAgents", key: "create", icon: "person_add" },
+      { value: "my-agents", key: "mine", icon: "groups" },
     ];
 
     // Notifications
@@ -1667,22 +1676,18 @@ Return ONLY the JSON, no explanation.`;
         return { name, category: model.type, size: value.size || value.filesize || known?.size || '' };
       });
     }));
-    const agentRailItems = computed(() => [
-      { value: "browseAgents", label: "Create Agent", icon: "person_add", count: null },
-      { value: "my-agents", label: "My Agents", icon: "groups", count: null },
-    ]);
+    const agentRailItems = computed(() => agentTabs.map((tab) => ({
+      value: tab.value, icon: tab.icon, count: null,
+      label: t(`agentScreen.${tab.key}`), title: t(`agentScreen.${tab.key}Tip`),
+    })));
     const activeAgentTab = computed(() => agentTabs.find((tab) => tab.value === activeTab.value) || agentTabs[0]);
-    const agentModeEyebrow = computed(() => {
-      if (["browseAgents", "my-agents"].includes(activeTab.value)) return "Smart Agents";
-      if (activeTab.value === "my-skills") return "Roleplay";
-      return "Automate";
-    });
+    const agentModeEyebrow = computed(() => t(activeTab.value === "my-skills" ? "agentScreen.eyebrowWorkflow" : "agentScreen.eyebrow"));
     const agentModeIcon = computed(() => activeAgentTab.value.icon);
     const agentModeTitle = computed(() => {
-      if (activeTab.value === "browseAgents") return "Create Agent";
-      if (activeTab.value === "my-agents") return "My Agents";
-      if (activeTab.value === "my-skills") return selectedSkill.value?.name || "Roleplay";
-      return "Workflows";
+      if (activeTab.value === "browseAgents") return t("agentScreen.create");
+      if (activeTab.value === "my-agents") return t("agentScreen.mine");
+      if (activeTab.value === "my-skills") return selectedSkill.value?.name || t("agentScreen.workflows");
+      return t("agentScreen.workflows");
     });
     const selectedSkillProfile = computed(() => ({
       ...DEFAULT_SKILL_PROFILE,

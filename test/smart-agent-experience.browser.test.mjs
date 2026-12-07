@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 
 const url = process.env.BONZAI_UI_URL;
 
-test('Agents opens the existing generator beside its preview and preserves canonical skills and token state', { skip: !url, timeout: 90000 }, async () => {
+test('Smart Agents opens the existing generator beside its preview and preserves canonical skills and token state', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -80,7 +80,7 @@ test('Agents opens the existing generator beside its preview and preserves canon
         return companion;
       };
     });
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     const management = page.locator('.is-agent-management');
     await management.waitFor();
     const creator = management.locator('.custom-companion-form');
@@ -214,7 +214,7 @@ test('Agents opens the existing generator beside its preview and preserves canon
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     await savedAgents.waitFor();
     await savedAgents.selectOption('custom-maya');
     assert.equal(await preview.locator('.companion-workflow-option').filter({ hasText: 'Video Captioning' }).locator('input').isChecked(), true, 'Workflow assignment survives reloading the canonical roster');
@@ -276,7 +276,7 @@ test('an unread saved roster blocks writes until retry recovers it without losin
         return companion;
       };
     }, original);
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     const management = page.locator('.is-agent-management');
     const loadError = management.getByRole('alert').filter({ hasText: 'Unable to load your saved agents' });
     await loadError.waitFor();
@@ -363,7 +363,7 @@ test('leaving generation or resetting during save cannot revive an abandoned pre
         return companion;
       };
     });
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     const management = page.locator('.is-agent-management');
     const creator = management.locator('.custom-companion-form');
     const preview = management.locator('.custom-companion-preview');
@@ -376,10 +376,10 @@ test('leaving generation or resetting during save cannot revive an abandoned pre
     await management.waitFor({ state: 'detached' });
     await page.evaluate(() => window.__finishProfile());
     await page.waitForFunction(() => window.__profileReturned);
-    assert.equal(await page.evaluate(() => window.__portraitRequests), 0, 'Leaving Agents prevents a late profile result from starting portrait inference');
+    assert.equal(await page.evaluate(() => window.__portraitRequests), 0, 'Leaving Smart Agents prevents a late profile result from starting portrait inference');
 
     await page.evaluate(() => { window.__deferProfile = false; window.__delayRosterSave = true; });
-    await page.getByRole('button', { name: 'Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     await prompt.fill('A creative director for product campaigns.');
     await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
     const save = preview.getByRole('button', { name: /(?:^|\s)Save$/ });

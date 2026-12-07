@@ -12,12 +12,6 @@
       "unnamed": 0,
       "uncatalogued": 11
     },
-    "src/components/AgentServiceOfferEditor.vue": {
-      "untipped": 4,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
     "src/components/AgentWorkersPanel.vue": {
       "untipped": 11,
       "titles": 0,
@@ -150,12 +144,6 @@
       "unnamed": 0,
       "uncatalogued": 0
     },
-    "src/components/MyAgents.vue": {
-      "untipped": 1,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
     "src/components/NetworkSettings.vue": {
       "untipped": 10,
       "titles": 2,
@@ -209,12 +197,6 @@
       "titles": 0,
       "unnamed": 0,
       "uncatalogued": 6
-    },
-    "src/components/SmartAgent.vue": {
-      "untipped": 2,
-      "titles": 2,
-      "unnamed": 0,
-      "uncatalogued": 5
     },
     "src/components/SmartAgentHireModal.vue": {
       "untipped": 3,
@@ -731,12 +713,6 @@
       "titles": 40,
       "unnamed": 16,
       "uncatalogued": 148
-    },
-    "src/components/skills/SkillRunner.vue": {
-      "untipped": 4,
-      "titles": 0,
-      "unnamed": 5,
-      "uncatalogued": 13
     },
     "src/components/smartagent/DormantFinanceModals.vue": {
       "untipped": 3,

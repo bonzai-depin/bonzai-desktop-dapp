@@ -7,12 +7,12 @@
         <p v-if="!agents.length" class="bz-meta">{{ $ui('Tokenize a custom agent and issue its social token to offer paid services.') }}</p>
         <div class="service-editor__pair"><label>{{ $ui('Service title') }}<input v-model="draft.title" maxlength="100" required :placeholder="$ui('Maintenance specialist')" /></label><label>{{ $ui('Price per job · agent tokens') }}<input v-model="draft.price" required inputmode="decimal" placeholder="100" /></label></div>
         <label>{{ $ui('What the customer receives') }}<textarea v-model="draft.outcome" maxlength="600" required :placeholder="$ui('A diagnosis grounded in my maintenance library, with cited sources and a recommended action plan.')" /></label>
-        <div class="service-editor__heading"><h3 class="bz-h3">{{ $ui('Tokenized expertise') }}</h3><button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="loadAssets">{{ $ui('Refresh assets') }}</button></div>
+        <div class="service-editor__heading"><h3 class="bz-h3">{{ $ui('Tokenized expertise') }}</h3><button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" v-tip="$t(busy ? 'agentScreen.busy' : 'agentScreen.refreshAssetsTip')" @click="loadAssets">{{ $ui('Refresh assets') }}</button></div>
         <p class="bz-meta">{{ $ui('Select the originals this agent may use. Only the package description is advertised.') }}</p>
         <p v-if="!inventory.length" class="service-editor__empty">{{ $ui('Tokenize your models or original content first. Your local assets will appear here.') }}</p>
         <div class="service-editor__assets">
           <article v-for="item in inventory" :key="item.id" :class="{chosen:choices[item.id]}">
-            <button type="button" class="service-asset-choice" :aria-pressed="!!choices[item.id]" :disabled="busy || !!inspecting" @click="choose(item)">
+            <button type="button" class="service-asset-choice" :aria-pressed="!!choices[item.id]" :disabled="busy || !!inspecting" v-tip="$t(busy || inspecting ? 'agentScreen.busy' : choices[item.id] ? 'agentScreen.assetRemoveTip' : 'agentScreen.assetAddTip')" @click="choose(item)">
               <span class="material-symbols-outlined" aria-hidden="true">{{ choices[item.id] ? 'check_circle' : item.contentType==='training' ? 'neurology' : 'library_books' }}</span>
               <span><strong>{{ sources[item.id]?.title || item.title || $ui(item.contentType==='training' ? 'Tokenized model' : 'Tokenized content') }}</strong><small>{{ item.contentType }} · #{{ item.tokenId }}</small></span><span v-if="inspecting===item.id">{{ $ui('Checking…') }}</span>
             </button>
@@ -23,7 +23,7 @@
         <label class="service-editor__consent"><input type="checkbox" v-model="draft.rightsConfirmed" required /> <span>{{ $ui('I have the rights to provide the selected access under these license terms.') }}</span></label>
         <p class="bz-meta">{{ $ui('Access covers one approved job. Knowledge and model weights stay on your device unless original delivery is explicitly selected. Keep Provider mode enabled to accept work.') }}</p>
         <p v-if="error" class="service-editor__error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ $ui(notice) }}</p>
-        <footer><button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !agentId" @click="save">{{ $ui('Save draft') }}</button><button class="bz-btn bz-btn--primary" :disabled="busy || !!inspecting || !agentId || !selected.length">{{ $ui(busy ? 'Checking package…' : 'Sign and offer service') }}</button></footer>
+        <footer><button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !agentId" v-tip="$t(busy ? 'agentScreen.busy' : !agentId ? 'agentScreen.whyAgent' : 'agentScreen.saveDraftTip')" @click="save">{{ $ui('Save draft') }}</button><button class="bz-btn bz-btn--primary" :disabled="busy || !!inspecting || !agentId || !selected.length" v-tip="$t(busy || inspecting ? 'agentScreen.busy' : !agentId ? 'agentScreen.whyAgent' : !selected.length ? 'agentScreen.whyAsset' : 'agentScreen.publishTip')">{{ $ui(busy ? 'Checking package…' : 'Sign and offer service') }}</button></footer>
       </form>
     </section>
   </div></Teleport>
