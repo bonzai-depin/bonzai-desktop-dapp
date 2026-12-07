@@ -5323,7 +5323,15 @@
     "Send an invoice": "cmms_8f3847a26",
     "Exporter un registre": "cmms_9b9cad06f",
     "Export a register": "cmms_9b9cad06f",
-    "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.": "cmms_810cc0014"
+    "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.": "cmms_810cc0014",
+    "Refuser cette semaine": "cmms_5bd738a5c",
+    "Decline this week": "cmms_5bd738a5c",
+    "Elle ne sera plus proposée. Chaque demande reste traitée par vos consignes.": "cmms_44187e35b",
+    "It will not be proposed again. Each request is still handled by your instructions.": "cmms_44187e35b",
+    "Remplacer votre texte par le texte de base": "cmms_a60141ce3",
+    "Replace your text with the basic wording": "cmms_a60141ce3",
+    "Ce que vous avez tapé sera perdu.": "cmms_dafea1f39",
+    "What you typed will be lost.": "cmms_dafea1f39"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8679,7 +8687,11 @@
     "cmms_eb1495036": "Prepare an invoice",
     "cmms_8f3847a26": "Send an invoice",
     "cmms_9b9cad06f": "Export a register",
-    "cmms_810cc0014": "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device."
+    "cmms_810cc0014": "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.",
+    "cmms_5bd738a5c": "Decline this week",
+    "cmms_44187e35b": "It will not be proposed again. Each request is still handled by your instructions.",
+    "cmms_a60141ce3": "Replace your text with the basic wording",
+    "cmms_dafea1f39": "What you typed will be lost."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12035,6 +12047,10 @@
     "cmms_eb1495036": "Préparer une facture",
     "cmms_8f3847a26": "Envoyer une facture",
     "cmms_9b9cad06f": "Exporter un registre",
-    "cmms_810cc0014": "Activé, ce que cette équipe envoie part chez le fournisseur choisi dans Réseau, et un modèle trop grand pour cet appareil peut tourner sur vos appareils associés. Désactivé, tout reste sur cet appareil."
+    "cmms_810cc0014": "Activé, ce que cette équipe envoie part chez le fournisseur choisi dans Réseau, et un modèle trop grand pour cet appareil peut tourner sur vos appareils associés. Désactivé, tout reste sur cet appareil.",
+    "cmms_5bd738a5c": "Refuser cette semaine",
+    "cmms_44187e35b": "Elle ne sera plus proposée. Chaque demande reste traitée par vos consignes.",
+    "cmms_a60141ce3": "Remplacer votre texte par le texte de base",
+    "cmms_dafea1f39": "Ce que vous avez tapé sera perdu."
   }
 }

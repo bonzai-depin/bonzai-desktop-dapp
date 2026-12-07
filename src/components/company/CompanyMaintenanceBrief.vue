@@ -728,10 +728,12 @@ async function decide(l, decision) {
                 <div class="brief-actions">
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft == null ? ui("Retenir ce créneau") : r.kind === "acknowledge" ? ui("Approuver : prendre en compte") : ui("Approuver le message") }}</button>
                   <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
-                  <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="baseText(r)">{{ ui("Revenir au texte de base") }}</button>
+                  <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="typed(r) ? armed === 'base:' + r.id : undefined" @click="typed(r) ? arm('base:' + r.id) : baseText(r)">{{ ui("Revenir au texte de base") }}</button>
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'dismiss:' + r.id" @click="arm('dismiss:' + r.id)">{{ ui("Écarter") }}</button>
                 </div>
                 <SecondStep v-if="armed === 'dismiss:' + r.id" :busy="busy" :label="ui('Écarter cette proposition')" @confirm="decideAction(r, 'dismiss')" @cancel="armed = ''" />
+                <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
+                <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">
                 <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>

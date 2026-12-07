@@ -2,6 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
+import SecondStep from "./SecondStep.vue";
 
 /**
  * The coming week as the main process laid it out by fixed rules. The owner keeps it, moves a visit
@@ -11,6 +12,8 @@ import { operationText } from "../../i18n/operations.js";
 const props = defineProps({ proposal: { type: Object, required: true }, busy: { type: Boolean, default: false }, problems: { type: Array, default: () => [] } });
 const emit = defineEmits(["accept", "decline", "open-order"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
+// Refusing the week takes two steps, as every act that takes something away (`SecondStep.vue`).
+const declining = ref(false);
 const picks = ref({});
 const reset = () => { picks.value = Object.fromEntries(props.proposal.placed.map((p) => [p.orderId, { day: p.day, technician: p.technician, kept: true }])); };
 watch(() => props.proposal, reset, { immediate: true });
@@ -86,8 +89,9 @@ const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId,
     <div class="week-actions">
       <button class="bz-btn bz-btn--primary" :disabled="busy || !kept.length" @click="accept">{{ changed ? ui("Accepter avec mes changements ({count})", { count: kept.length }) : ui("Accepter la semaine ({count})", { count: kept.length }) }}</button>
       <button v-if="changed" class="bz-btn bz-btn--ghost" :disabled="busy" @click="reset">{{ ui("Revenir à la proposition") }}</button>
-      <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="emit('decline')">{{ ui("Refuser la semaine") }}</button>
+      <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="declining" @click="declining = !declining">{{ ui("Refuser la semaine") }}</button>
     </div>
+    <SecondStep v-if="declining" :busy="busy" :label="ui('Refuser cette semaine')" :note="ui('Elle ne sera plus proposée. Chaque demande reste traitée par vos consignes.')" @confirm="declining = false; emit('decline')" @cancel="declining = false" />
   </div>
 </template>
 
