@@ -83,8 +83,14 @@ test('identity-conditioned generation sends the portrait to Qwen Image 2.1 editi
   await context.generateImage('Walking in the garden wearing a green coat', { referenceImage: 'saved-avatar' });
   assert.equal(calls[0].endpoint, '/image/image/turbo');
   assert.equal(calls[0].payload.image_base64, 'avatar-base64');
-  assert.match(calls[0].payload.prompt, /Preserve the same face/);
-  assert.match(calls[0].payload.prompt, /Clothing, pose and setting may change/);
+  const prompt = calls[0].payload.prompt;
+  // A companion stays recognisable from scene to scene: the portrait fixes who they are...
+  assert.match(prompt, /Preserve the same face/);
+  // ...not what they wear, how they stand or where they are: those follow the scene being played.
+  const adapts = prompt.split(/(?<=[.;])\s+/).find(sentence => /current scene/i.test(sentence)) || '';
+  for (const trait of ['clothing', 'pose', 'setting']) assert.match(adapts, new RegExp(`\\b${trait}\\b`, 'i'), `${trait} does not follow the scene`);
+  assert.match(prompt, /do not copy the portrait/i, "the portrait's styling or background carries over into the scene");
+  assert.ok(prompt.endsWith('Walking in the garden wearing a green coat'), 'the scene is not sent with the identity');
 });
 
 test('roleplay streaming isolates tokens from other agents and releases its subscription', async () => {
