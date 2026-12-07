@@ -80,7 +80,7 @@ test("a call needs the owner's confirmation unless the tool is known to only rea
 
 test("the screen says what leaves the device before it does, and holds no secret", () => {
   // Connecting opens the broker's sign-in and each run sends the parameters to the broker: both are said on the page.
-  assert.match(template, /robinhoodScreen\.networkNote/);
+  assert.match(template, /<p v-if="state\.status !== 'connected'" class="rh-note">\{\{ \$t\('robinhoodScreen\.networkNote'\) \}\}<\/p>/);
   assert.match(catalog.networkNote, /agent\.robinhood\.com/);
   assert.match(template, /v-tip="runTip"/);
   // The access is granted in the browser and kept by the main process: the screen has no field for it and stores nothing.

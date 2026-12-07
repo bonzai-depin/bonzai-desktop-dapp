@@ -10,6 +10,8 @@
           <strong>{{ statusLabel }}</strong>
         </p>
         <p class="rh-now">{{ nowText }}</p>
+        <!-- Said before the connection is made; once connected, the run button and the parameters field say where a call goes. -->
+        <p v-if="state.status !== 'connected'" class="rh-note">{{ $t('robinhoodScreen.networkNote') }}</p>
       </div>
       <button
         v-if="state.status !== 'connected'"
@@ -27,7 +29,6 @@
         <span class="material-symbols-outlined" aria-hidden="true">link_off</span>
         {{ $t('robinhoodScreen.disconnect') }}
       </button>
-      <p class="rh-note">{{ $t('robinhoodScreen.networkNote') }}</p>
 
       <dl v-if="state.tools.length" class="rh-figures">
         <div v-for="figure in figures" :key="figure.key" v-tip="$t(figure.tip)" class="rh-figure" tabindex="0">
@@ -268,15 +269,15 @@ onUnmounted(() => unsubscribe?.());
 /* One page: where the connection stands, the tool and its parameters, the confirmation, the result.
    Unframed sections under hairlines; sizes, spacing and weights come from the roles in tokens.css. */
 .rh, .rh * { box-sizing: border-box; }
-.rh { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.rh { container-type: inline-size; display: grid; gap: 0; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .rh :where(p, h3, dl, dd, ul, pre) { margin: 0; padding: 0; }
 .rh ul { list-style: none; }
 .rh .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .rh .bz-btn { width: auto; flex: none; }
 .rh :is(.bz-btn, .rh-input, summary, pre, [tabindex="0"]):focus-visible, .rh-approval input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
 
-/* Head */
-.rh-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3) var(--bz-space-5); align-items: start; }
+/* Head. Sections sit 32px apart (48px before the console on wide views); groups inside one 24px. */
+.rh-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-5); align-items: start; }
 .rh-head__text { display: grid; gap: var(--bz-space-2); min-width: 0; justify-items: start; }
 .rh-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --rh-tone: var(--bz-fg-low); }
 .rh-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); }
@@ -286,30 +287,30 @@ onUnmounted(() => unsubscribe?.());
 .rh-state.is-disconnected .rh-state__dot { background: none; border: 1px solid var(--rh-tone); }
 .rh-state .material-symbols-outlined { color: var(--bz-accent); }
 .rh-now { color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
-.rh-note { grid-column: 1 / -1; max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.rh-note { max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* Figures side by side, no frame around them. */
-.rh-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.rh-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rh-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); }
 .rh-figure:first-child { padding-left: 0; border-left: 0; }
 .rh-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .rh-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* What went wrong, said once. */
-.rh-alert { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.rh-alert { margin-top: var(--bz-space-6); display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
 .rh-alert .material-symbols-outlined { color: var(--bz-danger); }
-.rh-empty { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); color: var(--bz-fg-mid); }
+.rh-empty { margin-top: var(--bz-space-7); max-width: 72ch; color: var(--bz-fg-mid); }
 
 /* The console: the form on one column, the answer on the other. */
-.rh-console { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); align-items: start; }
-.rh-column { display: grid; gap: var(--bz-space-5); min-width: 0; }
+.rh-console { margin-top: var(--bz-space-6); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6) var(--bz-space-7); align-items: start; }
+.rh-column { display: grid; gap: var(--bz-space-6); min-width: 0; }
 .rh-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
-.rh-section h3 { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.rh-section h3 { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .rh-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .rh-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* Fields */
-.rh-field { display: grid; gap: var(--bz-space-1); min-width: 0; }
+.rh-field { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .rh-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .rh-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .rh-field code { font-family: var(--bz-font-mono); color: var(--bz-fg); background: none; padding: 0; font-size: inherit; }
@@ -348,8 +349,11 @@ onUnmounted(() => unsubscribe?.());
 .rh-spin { animation: rh-turn 1s linear infinite; }
 @keyframes rh-turn { to { transform: rotate(360deg); } }
 
+@container (min-width: 1100px) {
+  .rh-console { margin-top: var(--bz-space-7); }
+}
 @container (max-width: 900px) {
-  .rh-console { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5); }
+  .rh-console { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 620px) {
   .rh-head { grid-template-columns: minmax(0, 1fr); }
