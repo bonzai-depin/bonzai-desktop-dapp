@@ -209,6 +209,7 @@ dialog{width:420px;height:260px;padding:24px;border:0;background:rgb(255,0,0)} d
 <button id="off" class="bz-btn" disabled>Publier</button>
 <button id="edge" class="bz-btn">Plus</button>
 <button id="tall" class="bz-btn">Colonne</button>
+<div id="list" style="position:fixed;left:200px;top:300px;width:220px;height:90px;overflow:auto"><div style="height:300px"></div><button id="deep" class="bz-btn">Plus bas</button><div style="height:40px"></div></div>
 <dialog id="modal"><h2 tabindex="-1" autofocus>Message</h2><button id="inside" class="bz-btn">Envoyer</button></dialog>
 <script type="module">
 import { attachTip } from "/tooltip.js";
@@ -218,6 +219,7 @@ attachTip(document.getElementById("off"), "Choisissez une image pour publier.");
 attachTip(document.getElementById("edge"), "Les autres actions de cette vue, dans un menu.");
 attachTip(document.getElementById("tall"), "Toute la colonne.");
 attachTip(document.getElementById("inside"), "Envoie le message après votre accord.");
+attachTip(document.getElementById("deep"), "Le bas de la liste.");
 </script></body></html>`;
 
 test("the app's tooltip names an icon, explains a disabled action and shows over a modal dialog", { timeout: 60000 }, async () => {
@@ -268,6 +270,35 @@ test("the app's tooltip names an icon, explains a disabled action and shows over
       context.drawImage(image, 0, 0); return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
     }, shot);
     assert.ok(!(pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40) && !(pixel[2] > 200 && pixel[0] < 40), `the tooltip is drawn over the dialog and its backdrop, not under them: ${pixel}`);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); await web.close(); }
+});
+
+test("a tooltip opened from the keyboard follows its control when focus scrolls it into view", { timeout: 60000 }, async () => {
+  const web = await site(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 720, height: 520 } })).newPage(), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/controls", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: CONTROLS }));
+    await page.goto(`${web.url}controls`);
+    const tip = page.locator("#bz-tip"), shown = () => tip.evaluate((el) => el.matches(":popover-open"));
+    // Tab reaches a button at the bottom of a list: the list scrolls to it, and its tooltip stays, beside it.
+    await page.locator("#tall").focus();
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.id === "deep" && document.querySelector("#bz-tip").innerText === "Le bas de la liste.");
+    await page.waitForTimeout(300);
+    assert.ok(await page.locator("#list").evaluate((el) => el.scrollTop > 0), "focus scrolled the list");
+    assert.equal(await shown(), true, "the scroll that focus caused does not take the tooltip away");
+    const t = await box(tip), c = await box(page.locator("#deep"));
+    assert.ok(within(t, 720, 520) && apart(t, c), JSON.stringify([t, c]));
+    // Scrolled out of sight, its control takes the tooltip with it.
+    await page.locator("#list").evaluate((el) => { el.scrollTop = 0; });
+    await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
+    // One opened by the pointer still leaves on any scroll.
+    await page.locator("#edge").hover();
+    await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open"));
+    await page.locator("#list").evaluate((el) => { el.scrollTop = 60; });
+    await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await web.close(); }
 });

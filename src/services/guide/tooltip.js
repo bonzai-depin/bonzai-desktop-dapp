@@ -6,7 +6,8 @@
  *   what a mark or a figure means and how it is counted. Never the visible label again.
  * - It names a control that has no name of its own (an icon, a ×), and describes one that has.
  * - It appears after a short hover and at once on keyboard focus, and leaves on Escape, a click,
- *   a scroll, a resize or when the window loses focus.
+ *   a scroll, a resize or when the window loses focus. One opened by keyboard focus follows its
+ *   control through the scroll that focus causes, and leaves once the control is out of sight.
  * - It never covers its control and stays inside the window, down to 720 px wide.
  * - It is drawn in the top layer, so it shows over a modal dialog or an open popover too.
  * - It replaces a native `title`: one control never shows two tooltips.
@@ -95,14 +96,30 @@ function show(el) {
   for (const part of ["name", "text", "badge"]) { const p = node.querySelector(`.bz-tip__${part}`); p.textContent = content[part]; p.hidden = !content[part]; }
   // Shown again each time, so it enters the top layer above whatever opened since.
   if (canPop(node)) { if (node.matches(":popover-open")) node.hidePopover(); node.showPopover(); } else node.hidden = false;
-  const at = tipPosition(el.getBoundingClientRect(), node.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
-  node.style.top = `${at.top}px`; node.style.left = `${at.left}px`;
+  place(el, node);
   owner = el;
   // A tooltip that only says the control's name adds nothing to it: describing it would read it twice.
   const said = !content.badge && !(content.name && content.text) ? content.name || content.text : "";
   const onlyName = Boolean(said) && (el.__bzTipName === said || (el.getAttribute("aria-label") || "").trim() === said);
   el.__bzTipDescribed = el.getAttribute("aria-describedby");
   if (!onlyName) el.setAttribute("aria-describedby", [el.__bzTipDescribed, ID].filter(Boolean).join(" "));
+}
+function place(el, node) {
+  const at = tipPosition(el.getBoundingClientRect(), node.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+  node.style.top = `${at.top}px`; node.style.left = `${at.left}px`;
+}
+// Whether the control can be seen: not scrolled out of its container or the window, nor covered.
+function inSight(el) {
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return false;
+  const hit = document.elementFromPoint(x, y);
+  return Boolean(hit) && (hit === el || el.contains(hit));
+}
+// Moving focus scrolls the page to the control: the tooltip that focus opened follows it.
+function scrolled() {
+  if (!owner) return;
+  if (owner !== document.activeElement || !owner.matches(":focus-visible") || !tip || !inSight(owner)) return hide();
+  place(owner, tip);
 }
 function release() {
   if (owner.__bzTipDescribed) owner.setAttribute("aria-describedby", owner.__bzTipDescribed); else owner.removeAttribute("aria-describedby");
@@ -120,7 +137,7 @@ function once() {
   if (bound) return;
   bound = true;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); }, true);
-  document.addEventListener("scroll", hide, true);
+  document.addEventListener("scroll", scrolled, true);
   document.addEventListener("pointerdown", hide, true);
   window.addEventListener("resize", hide);
   window.addEventListener("blur", hide);
