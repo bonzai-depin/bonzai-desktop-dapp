@@ -6,6 +6,7 @@ import { parse } from "@vue/compiler-sfc";
 import { massChatScreenMessages } from "../src/i18n/screen-mass-chat.js";
 import { featureMessages } from "../src/i18n/features.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 
 const source = readFileSync(new URL("../src/components/skills/MassChatSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -19,13 +20,16 @@ function mount(api) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");
   const mounted = [];
-  const i18n = { t: (key, params = {}) => String(catalog("en")[key.split(".")[1]] ?? key).replace(/\{(\w+)\}/g, (_, n) => params[n] ?? `{${n}}`), number: (v) => String(v) };
+  const messages = { massChatScreen: catalog("en"), ...workflowFailureMessages.en };
+  const i18n = { t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, n) => params[n] ?? `{${n}}`), number: (v) => String(v) };
+  // The shared failure rules, as the screen imports them.
+  const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
   const catalogue = [
     { filename: "big.gguf", name: "Big", size: "20 GB", filesizeBytes: 20e9, parameters: 30e9, context: 131072 },
     { filename: "small.gguf", name: "Small", size: "1 GB", filesizeBytes: 1e9, parameters: 1e9, context: 32768 },
     { filename: "absent.gguf", name: "Absent", size: "5 GB", filesizeBytes: 5e9, parameters: 8e9, context: 65536 },
   ];
-  const bindings = { ...vue, onMounted: (fn) => mounted.push(fn), onBeforeUnmount: () => {}, window: { electronAPI: api }, listAllLLMs: () => catalogue, VueMarkdown: {}, vTip: {}, i18n, startGeneration: () => true, stopGeneration: () => {}, console: { warn() {}, error() {}, log() {} } };
+  const bindings = { ...vue, onMounted: (fn) => mounted.push(fn), onBeforeUnmount: () => {}, window: { electronAPI: api }, listAllLLMs: () => catalogue, VueMarkdown: {}, vTip: {}, i18n, ...failureRules, startGeneration: () => true, stopGeneration: () => {}, console: { warn() {}, error() {}, log() {} } };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const state = component.setup({ skill: null }, { emit: () => {} });
@@ -186,4 +190,13 @@ test("headline figures use the metric role of DESIGN.md, as on every workflow sc
   // One size for every workflow's headline figures: a screen set apart at 28px reads as a different product.
   assert.match(style, /\.mass-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
   assert.doesNotMatch(style, /dd b \{[^}]*font-size: var\(--bz-type-28\)/);
+});
+
+test("a missing image model is a download requirement, never fetched from the screen", () => {
+  // One set of failure rules for every workflow screen.
+  assert.match(script, /import \{ screenError, responseFailure, failureText, failureDetail \} from "\.\/serviceError\.js";/);
+  assert.doesNotMatch(script, /const (?:screenError|serviceDetail) =/, "a second copy of the shared failure rules");
+  assert.match(script, /auto_download: false,/);
+  assert.match(script, /throw responseFailure\('massChatScreen\.errorImage', imgRes, body\);/);
+  assert.match(script, /result\.imageError = failureText\(e, 'massChatScreen\.errorImage'\);\s*result\.imageErrorDetail = failureDetail\(e\);/);
 });

@@ -213,9 +213,7 @@ import { listAllLLMs } from "../../skills/flagship.js";
 import { startGeneration, stopGeneration } from "../../stores/generationStore.js";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
-
-// A failure the screen already words in the reader's language: shown as is, with no engine detail behind it.
-const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
+import { screenError, responseFailure, failureText, failureDetail } from "./serviceError.js";
 
 // How each state of a model's turn is marked, and what the mark means.
 const STATUS_MARKS = {
@@ -486,8 +484,8 @@ export default {
       } catch (e) {
         console.error("[MassChat] run failed on", entry.filename, e);
         result.status = "error";
-        result.error = e?.screenText ? e.message : i18n.t(stage === "load" ? "massChatScreen.errorLoad" : "massChatScreen.errorAnswer");
-        result.errorDetail = e?.screenText ? null : String(e?.message || e || "").trim() || null;
+        result.error = failureText(e, stage === "load" ? "massChatScreen.errorLoad" : "massChatScreen.errorAnswer");
+        result.errorDetail = failureDetail(e);
       } finally {
         // A failed model must never receive tokens from the next model.
         if (typeof unsubToken === "function") unsubToken();
@@ -509,11 +507,13 @@ export default {
             height: 512,
             num_inference_steps: 4,
             guidance_scale: 0.0,
+            // A missing image model is listed under Download Required, never fetched from here.
+            auto_download: false,
           }),
         });
-        const body = await imgRes.json();
-        if (body.error) throw new Error(body.error);
-        if (!imgRes.ok || imgRes.status === 202) throw screenError('massChatScreen.errorImage');
+        const body = await imgRes.json().catch(() => ({}));
+        // A missing image model reads as Download Required; any other refusal as this picture's failure.
+        if (!imgRes.ok || imgRes.status === 202 || body.error) throw responseFailure('massChatScreen.errorImage', imgRes, body);
         if (body?.image_base64) {
           result.imageUrl = `data:image/png;base64,${body.image_base64}`;
         } else if (body?.image_path) {
@@ -523,8 +523,8 @@ export default {
         }
       } catch (e) {
         console.warn("[MassChat] Image gen failed:", e?.message);
-        result.imageError = e?.screenText ? e.message : i18n.t('massChatScreen.errorImage');
-        result.imageErrorDetail = e?.screenText ? null : String(e?.message || e || "").trim() || null;
+        result.imageError = failureText(e, 'massChatScreen.errorImage');
+        result.imageErrorDetail = failureDetail(e);
       }
     };
 
