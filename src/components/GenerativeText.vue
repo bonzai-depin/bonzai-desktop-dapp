@@ -574,6 +574,8 @@ export default {
     const mintTarget = ref(null);
 
     const openMint = (inference) => {
+      // An answer that is already a token is never minted a second time.
+      if (inference?.nft) return;
       const visibleAnswer = stripThinkBlocks(inference.answer?.text || "");
       mintTarget.value = {
         inferenceType: "text",

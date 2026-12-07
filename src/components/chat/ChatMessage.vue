@@ -71,6 +71,7 @@
         v-if="role === 'assistant' && !error && mintable"
         type="button"
         class="bz-msg__action bz-msg__action--label"
+        :disabled="minted"
         :aria-label="i18n.t(minted ? 'chatScreen.tokenizedName' : 'chatScreen.tokenizeName')"
         v-tip="i18n.t(minted ? 'chatScreen.tokenizedTip' : 'chatScreen.tokenizeTip')"
         @click="$emit('mint')"
@@ -384,9 +385,13 @@ function copyWithTextarea(text) {
   cursor: pointer;
   transition: background var(--bz-dur-fast), color var(--bz-dur-fast);
 }
-.bz-msg__action:hover {
+.bz-msg__action:hover:not(:disabled) {
   background: var(--bz-raised);
   color: var(--bz-fg);
+}
+/* A token already made: a fact, not an action. */
+.bz-msg__action:disabled {
+  cursor: default;
 }
 .bz-msg__action .material-symbols-outlined {
   font-size: 16px !important;

@@ -366,6 +366,8 @@ export default {
     const mintTarget = ref(null);
 
     const openMint = (inference) => {
+      // An image that is already a token is never minted a second time.
+      if (inference?.nft) return;
       mintTarget.value = {
         inferenceType: "image",
         inferenceId: inference.id,
