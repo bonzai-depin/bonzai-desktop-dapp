@@ -167,7 +167,8 @@ function decide(stage) {
 // An order the team does not carry out is said once; it is not offered again as a record, an instruction or work.
 const refusedOrder = computed(() => heard.value?.kind === "nothing" && String(heard.value.reason).startsWith("cannot_"));
 // Other ways to take the same words, offered when the first reading was not what the owner meant.
-const otherReadings = computed(() => (refusedOrder.value ? [] : [["question", ui("C’est une question")], ...(hasTrade.value ? [["record", ui("C’est un nouveau dossier client")]] : []), ["rule", ui("C’est une consigne à garder")], ["task", ui("C’est un travail à confier")]].filter(([key]) => key !== ({ answer: "question", proposal: "record" }[heard.value?.kind] || heard.value?.kind))));
+// A sentence about a customer whose case is open is a new case only on the owner's word that it is a new request.
+const otherReadings = computed(() => (refusedOrder.value ? [] : [["question", ui("C’est une question")], ...(hasTrade.value ? [["record", heard.value?.customer ? ui("C’est une nouvelle demande de {customer}", { customer: heard.value.customer }) : ui("C’est un nouveau dossier client")]] : []), ["rule", ui("C’est une consigne à garder")], ["task", ui("C’est un travail à confier")]].filter(([key]) => key !== ({ answer: "question", proposal: "record" }[heard.value?.kind] || heard.value?.kind))));
 // An instruction of the same kind is replaced, not added: the confirmation says which one, and what it had prepared that goes with it.
 const replaced = computed(() => (heard.value?.kind === "rule" ? standing.value.rules.find((r) => r.rule === heard.value.rule.rule) || null : null));
 const replacedWaiting = computed(() => {
@@ -176,7 +177,7 @@ const replacedWaiting = computed(() => {
   return (brief.value?.sections?.decide || []).filter((l) => l.code === "actions_proposed" && l.params?.kind === kind).reduce((n, l) => n + l.count, 0);
 });
 const keepRule = () => run(() => team.saveRule(props.companyId, { rule: heard.value.rule.rule, params: { ...heard.value.rule.params, act: heard.value.act }, sentence: heard.value.text, approvedBy: owner.value, confirmed: true }), () => done(ui("Consigne enregistrée. Elle s’applique dès maintenant.")));
-const fileProposal = (fields) => run(() => team.fileProposal(props.companyId, { domain: heard.value.proposal.domain, fields, proposed: heard.value.proposal.fields, text: heard.value.text, confirmed: true }), (r) => done(r?.learned?.length ? ui("Dossier enregistré. Votre correction est retenue pour la prochaine fois.") : ui("Dossier enregistré.")));
+const fileProposal = (fields, kind = heard.value.proposal.kind) => run(() => team.fileProposal(props.companyId, { domain: heard.value.proposal.domain, fields, proposed: heard.value.proposal.fields, text: heard.value.text, confirmed: true }), (r) => done(r?.learned?.length ? ui("Dossier enregistré. Votre correction est retenue pour la prochaine fois.") : kind === "followup" ? ui("Prochain suivi enregistré. L’équipe prépare la relance ce jour-là ; l’envoyer reste votre décision.") : ui("Dossier enregistré.")));
 async function handOver() {
   if (busy.value || !heard.value) return;
   busy.value = true;

@@ -123,6 +123,12 @@ export function questionChips(ui, u) {
  */
 export function proposalSchema(ui, proposal, values = {}) {
   if (proposal?.domain !== "sales") return [];
+  const nextAt = (required) => ({ key: "nextAt", label: ui("Prochain suivi"), type: "date", required, question: ui("Quel jour pour le prochain suivi ?") });
+  // A follow-up on an open case changes its day alone; preparing and sending the follow-up stay the owner's.
+  if (proposal.kind === "followup") return [
+    { key: "recordId", label: ui("Dossier client"), type: "select", required: true, options: proposal.cases.map((c) => ({ value: c.id, label: c.label })), question: ui("De quel dossier s’agit-il ?") },
+    nextAt(true),
+  ];
   if (proposal.kind === "update") {
     // The rows follow the state as the owner has it now, so a corrected state asks for what it needs.
     const stage = "stage" in values ? values.stage : proposal.fields.stage.value;
@@ -130,6 +136,7 @@ export function proposalSchema(ui, proposal, values = {}) {
       { key: "recordId", label: ui("Dossier client"), type: "select", required: true, options: proposal.cases.map((c) => ({ value: c.id, label: c.label })), question: ui("De quel dossier s’agit-il ?") },
       { key: "stage", label: ui("Nouvel état"), type: "select", required: true, options: ["proposal", "accepted", "lost"].map((value) => ({ value, label: ui(SALES_STAGE_LABELS[value]) })), question: ui("La phrase dit à la fois un accord et un refus : lequel vaut pour ce dossier ?") },
       ...(stage === "lost" ? [] : [{ key: "amountCents", label: ui("Montant hors taxes"), type: "money", required: true, question: ui("Quel est le montant hors taxes de l’offre envoyée ?") }]),
+      ...(stage === "proposal" && proposal.fields.nextAt ? [nextAt(false)] : []),
       ...(stage === "proposal" || !stage ? [] : [{ key: "evidenceReference", label: ui("Preuve de la décision du client"), type: "text", required: true, question: ui("Quelle preuve garde-t-on de la décision du client : devis signé, bon de commande, message écrit ?"), offer: { label: ui("Je n’ai que sa parole"), value: ui("Dit par le dirigeant, sans écrit du client") } }]),
     ];
   }
@@ -141,7 +148,7 @@ export function proposalSchema(ui, proposal, values = {}) {
     { key: "stage", label: ui("État"), type: "select", options: options(SALES_STAGE_LABELS, feedback ? ["enquiry", "qualified"] : ["enquiry", "qualified", "proposal"]) },
     { key: "title", label: ui("Objet"), type: "text", required: true },
     ...(feedback ? [] : [{ key: "amountCents", label: ui("Montant hors taxes"), type: "money", question: ui("Quel est le montant hors taxes de l’offre envoyée ?") }]),
-    { key: "nextAt", label: ui("Prochain suivi"), type: "date", question: ui("Quel jour pour le prochain suivi ?") },
+    nextAt(false),
     { key: "scope", label: ui("Demande"), type: "longtext", required: true },
   ];
 }
@@ -149,7 +156,7 @@ export function proposalSchema(ui, proposal, values = {}) {
 /** Why a value read from the sentence is asked instead of proposed, in the owner's words. */
 export function questionWhy(ui, q) {
   if (q?.code === "which_day")
-    return { past: ui("« {quote} » n’est pas après aujourd’hui.", q), far: ui("« {quote} » tombe dans plus d’un an : confirmez ce jour ou choisissez-en un autre.", q), conflict: ui("« {quote} » : le jour de la semaine et la date ne tombent pas le même jour.", q), unread: ui("L’équipe n’a pas su lire le jour dans « {quote} ».", q) }[q.reason] || "";
+    return { past: ui("« {quote} » n’est pas après aujourd’hui.", q), far: ui("« {quote} » tombe dans plus d’un an : confirmez ce jour ou choisissez-en un autre.", q), conflict: ui("« {quote} » : le jour de la semaine et la date ne tombent pas le même jour.", q), several: ui("« {quote} » donne plusieurs jours : lequel pour le suivi ?", q), unread: ui("L’équipe n’a pas su lire le jour dans « {quote} ».", q) }[q.reason] || "";
   if (q?.code === "which_amount") return ui("Votre phrase donne plusieurs montants : lequel est celui de l’offre ?");
   return "";
 }

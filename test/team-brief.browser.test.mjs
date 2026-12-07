@@ -338,3 +338,67 @@ test("a decision read without its customer asks for which customer before anythi
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// A customer the team already follows is followed up on its own case: a follow-up day is a change of
+// that case, filed on the owner's click, and with no model to read the words the team never opens a
+// second case for that customer unless the owner says it is a new request.
+test("a follow-up of a customer with an open case is a day on that case, and without a model a second case waits for the owner's word", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      const { takeSentence } = await import("/src/shared/teamSentence.js");
+      const { readSentence } = await import("/src/shared/salesDesk.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []);
+      const records = [{ id: "case-1", type: "opportunity", stage: "proposal", customer: "Garage Martin", title: "Climatisation", amountCents: 1200000, updatedAt: now - 86400000, createdAt: now - 5 * 86400000 }];
+      const trade = { read: (words, options) => readSentence(words, { ...options, records, clients: [], customers: ["Garage Martin"], corrections: [], now }) };
+      // What the loaded model gave for the follow-up; the other sentence is read as if no model were loaded.
+      const R = (o) => ({ kind: "case_change", customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null, ...o });
+      const modelSaid = { "Relancer Garage Martin vendredi": R({ customer: "Garage Martin", follow_up: { span: "vendredi" } }) };
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: false,
+          outcome: { domain: "sales", days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 1, cents: 1200000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+          sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
+        rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+        understand: (input) => takeSentence(input.text, { reading: input.reading || modelSaid[input.text] || null, as: input.as, decided: input.decided, now, domains: ["team", "sales"], trade }),
+        file: () => ({ ref: { type: "case", id: "case-1", label: "Garage Martin · Climatisation" }, learned: [] }),
+      };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} },
+        companySales: { snapshot: async () => ({ records, teams: [] }), onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const ask = page.locator('[data-tour="overview-ask"] input');
+    await ask.fill("Relancer Garage Martin vendredi");
+    await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
+    const proposal = page.locator(".brief-proposal");
+    await proposal.waitFor();
+    const rows = await proposal.locator(".brief-proposal__row dt").allInnerTexts();
+    assert.deepEqual(rows, ["Dossier client", "Prochain suivi"], "a follow-up changes the day of the open case, nothing else");
+    assert.match(await proposal.locator(".brief-proposal__row").nth(1).innerText(), /vendredi/);
+    await proposal.getByRole("button", { name: "Confirmer et enregistrer", exact: true }).click();
+    await page.getByText("Prochain suivi enregistré. L’équipe prépare la relance ce jour-là ; l’envoyer reste votre décision.").waitFor();
+    const filed = await page.evaluate(() => window.__calls.find((c) => c.method === "file").input);
+    assert.deepEqual([Object.keys(filed.fields).sort(), filed.fields.recordId, new Date(filed.fields.nextAt).getDay()], [["nextAt", "recordId"], "case-1", 5]);
+
+    await ask.fill("Garage Martin a rappelé pour une autre pompe");
+    await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
+    const choose = page.locator(".brief-choose");
+    await choose.waitFor();
+    assert.equal(await page.locator(".brief-proposal").count(), 0, "no second case is proposed for a customer with an open one");
+    await choose.getByRole("button", { name: "C’est une nouvelle demande de Garage Martin", exact: true }).click();
+    await page.locator(".brief-proposal").waitFor();
+    assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.method === "understand").pop().input.as), "record");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

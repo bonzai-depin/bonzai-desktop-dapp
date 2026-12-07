@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CORPUS, RECORDS, CUSTOMERS, NOW, take, judge, safe } from "./fixtures/sentence-corpus.mjs";
 import { checkReading, readingPrompt } from "../src/shared/sentenceReading.js";
-import { readSentence } from "../src/shared/salesDesk.js";
+import { readSentence, updateInput } from "../src/shared/salesDesk.js";
 import { takeSentence } from "../src/shared/teamSentence.js";
 import { orderIn, readOrder } from "../src/shared/teamOrders.js";
 import { questionFrom, answerQuestion } from "../src/shared/teamQuestions.js";
@@ -239,6 +239,62 @@ test("a proof or an amount belongs to the customer whose clause names it, and on
   }
   // The offer's own figure, said as its price, is taken when it agrees with the record.
   assert.equal(amountIn("Dupont a signé le devis de 12 000 €", "12 000 €").value, 1200000);
+});
+
+test("a follow-up is a day on the customer's open case, taken where the model and the code read the same day, and an offer counts as sent only where the code reads it sent", () => {
+  // A team that opens a second case for a customer it already follows splits that customer's history and its figures;
+  // a follow-up day read from a phone number or a fraction calls a customer on a day nobody chose.
+  const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : ms);
+  const monday = "2026-12-07", tuesday = "2026-12-08", friday = "2026-12-11";
+  // "relancer Martin lundi" moves the day of Martin's open case, whatever kind the model gave the sentence: never a new case, never nothing.
+  for (const kind of ["case_change", "instruction", "new_case", "none"]) {
+    const r = take("relancer Martin lundi", R({ kind, customer: "Martin", follow_up: kind === "case_change" || kind === "new_case" ? { span: "lundi" } : null }));
+    assert.deepEqual([r.kind, r.proposal?.kind, r.proposal?.cases.map((c) => c.label.split(" · ")[0])], ["proposal", "followup", ["Martin"]], kind);
+    // Where the model gave no day, the code's day is offered, not taken.
+    const next = r.proposal.fields.nextAt, asked = r.proposal.questions.find((q) => q.code === "which_day");
+    if (kind === "case_change" || kind === "new_case") assert.equal(day(next.value), monday, kind);
+    else assert.deepEqual([next.value, asked.choices.map(day)], [null, [monday]], kind);
+  }
+  assert.equal(take("Ne pas relancer Martin lundi", R({ customer: "Martin", follow_up: { span: "lundi" } })).proposal?.kind, undefined, "a follow-up said not to be made is not planned");
+  // A new request said with it is a new case, with its day.
+  const asking = take("Martin demande aussi un devis pour la cuisine, relancer lundi", R({ kind: "new_case", customer: "Martin", case_type: "opportunity", follow_up: { span: "lundi" } }));
+  assert.deepEqual([asking.proposal.kind, day(asking.proposal.fields.nextAt.value)], ["case", monday]);
+  // A day the model reads where the code reads none, or another one, is never taken.
+  const fresh = (text, span) => take(text, R({ kind: "new_case", customer: "Durand", case_type: "opportunity", follow_up: { span } })).proposal;
+  for (const [text, span] of [["Durand demande un devis, surtout ne pas rappeler lundi", "lundi"], ["Durand demande un devis, tel 06.12.34.56.78", "06.12.34"], ["Durand veut 3/4 de palette, relancer", "3/4"]]) {
+    const p = fresh(text, span);
+    assert.deepEqual([p.fields.nextAt.value, p.questions.filter((q) => q.code === "which_day").length], [null, 0], text);
+  }
+  const inside = fresh("Durand demande un devis, relancer après-demain", "demain");
+  assert.deepEqual([inside.fields.nextAt.value, inside.questions.find((q) => q.code === "which_day").choices.map(day)], [null, [monday]], "'demain' inside 'après-demain' is not tomorrow");
+  const two = fresh("Durand demande un devis, relancer lundi ou mardi", "lundi");
+  assert.deepEqual([two.fields.nextAt.value, two.questions.find((q) => q.code === "which_day").choices.map(day)], [null, [monday, tuesday]], "two days are the owner's to choose between");
+  assert.equal(day(fresh("Durand demande un devis, relancer vendredi", "vendredi").fields.nextAt.value), friday);
+
+  // An offer is sent only in a finished form the code reads, not denied, not still to send, not a supplier's quote.
+  const sent = (text, span, o = {}) => take(text, R({ kind: "new_case", customer: "Durand", case_type: "opportunity", offer_sent: span, amount: { span: "8 000 €", of: "offer" }, ...o })).proposal.fields.stage.value;
+  for (const [text, span] of [["Devis pas encore envoyé à Durand, 8 000 €", "Devis pas encore envoyé"], ["Devis à envoyer à Durand, 8 000 €", "Devis à envoyer"], ["J'envoie le devis à Durand demain, 8 000 €", "J'envoie le devis"], ["Devis fournisseur reçu pour Durand, 8 000 €", "Devis fournisseur reçu"], ["Devis fournisseur envoyé à Durand, 8 000 €", "Devis fournisseur envoyé"]]) assert.equal(sent(text, span), "enquiry", text);
+  assert.equal(sent("Devis envoyé à Durand, 8 000 €", "Devis envoyé"), "proposal");
+  for (const [text, span] of [["We sent Durand the quote, 8 000 €", "sent Durand the quote"], ["We emailed the quote to Durand, 8 000 €", "emailed the quote"], ["J'ai transmis à Durand notre offre, 8 000 €", "transmis à Durand notre offre"]]) assert.equal(sent(text, span), "proposal", text);
+  assert.equal(sent("Devis envoyé à Durand, 8 000 €", "Durand"), "enquiry", "the model's words must stand where the code reads the offer sent");
+  // An offer sent on a case still open at the enquiry stage moves it, with the follow-up day said with it.
+  const enquiry = [{ id: "c1", type: "opportunity", stage: "enquiry", customer: "Martin", title: "Pompe", amountCents: null, updatedAt: NOW - 86400000, createdAt: NOW - 86400000 }];
+  const moved = readSentence("Devis envoyé à Martin, 8 000 €, relancer vendredi", { reading: checkReading("Devis envoyé à Martin, 8 000 €, relancer vendredi", R({ customer: "Martin", offer_sent: "Devis envoyé", amount: { span: "8 000 €", of: "offer" }, follow_up: { span: "vendredi" } })), records: enquiry, customers: ["Martin"], now: NOW })[0];
+  assert.deepEqual([moved.kind, moved.fields.stage.value, moved.fields.amountCents.value, day(moved.fields.nextAt.value)], ["update", "proposal", 800000, friday]);
+  // A confirmed follow-up changes the day alone.
+  const kept = updateInput({ ...RECORDS[1], evidenceReference: "BC-1", nextAt: null }, { recordId: RECORDS[1].id, nextAt: NOW + 2 * 86400000 });
+  assert.deepEqual([kept.stage, kept.amountCents, kept.evidenceReference, kept.nextAt], [RECORDS[1].stage, RECORDS[1].amountCents, "BC-1", NOW + 2 * 86400000]);
+});
+
+test("with no model, the patterns never open a second case for a customer who has one open", () => {
+  // The words wait for the model or for the owner's word that this is a new request from that customer.
+  for (const text of ["Dupont ne veut plus du devis", "Dupont abandonne le projet", "Dupont renonce", "Dupont isn't interested", "Dupont turned the quote down", "Dupont pulled out", "Dupont ordered", "Dupont accepeted the quote"]) {
+    const r = take(text, null);
+    assert.deepEqual([r.kind, r.ask?.customer], ["ask", "Dupont"], text);
+  }
+  for (const text of ["relancer Martin lundi", "Martin a appelé pour une autre pompe"]) assert.deepEqual([take(text, null).kind, take(text, null).customer], ["choose", "Martin"], text);
+  // A customer nobody follows yet still gets a case from the patterns, to confirm.
+  assert.deepEqual([take("Durand demande un devis pour une pompe", null).proposal?.kind, take("Durand demande un devis pour une pompe", null).proposal?.fields.customer.value], ["case", "Durand"]);
 });
 
 test("what is shown as read is the owner's own words, and the owner's own answer is marked as theirs", () => {

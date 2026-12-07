@@ -4997,7 +4997,13 @@
     "L’équipe y lit une décision sans savoir de quel client elle parle : choisissez-le, puis dites ce qu’il a décidé.": "cmms_977b68ba9",
     "The team reads a decision in it without knowing which customer it is about: choose the customer, then say what they decided.": "cmms_977b68ba9",
     "Rien n’est changé.": "cmms_1a1290774",
-    "Nothing is changed.": "cmms_1a1290774"
+    "Nothing is changed.": "cmms_1a1290774",
+    "C’est une nouvelle demande de {customer}": "cmms_94ddd6b51",
+    "It is a new request from {customer}": "cmms_94ddd6b51",
+    "Prochain suivi enregistré. L’équipe prépare la relance ce jour-là ; l’envoyer reste votre décision.": "cmms_69589b2be",
+    "Next follow-up saved. The team prepares the follow-up on that day; sending it stays your decision.": "cmms_69589b2be",
+    "« {quote} » donne plusieurs jours : lequel pour le suivi ?": "cmms_0f3f851d7",
+    "“{quote}” gives several days: which one for the follow-up?": "cmms_0f3f851d7"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8145,7 +8151,10 @@
     "cmms_af233dc95": "A route imports or ignores a message.",
     "cmms_89c5463fe": "Unknown document type.",
     "cmms_977b68ba9": "The team reads a decision in it without knowing which customer it is about: choose the customer, then say what they decided.",
-    "cmms_1a1290774": "Nothing is changed."
+    "cmms_1a1290774": "Nothing is changed.",
+    "cmms_94ddd6b51": "It is a new request from {customer}",
+    "cmms_69589b2be": "Next follow-up saved. The team prepares the follow-up on that day; sending it stays your decision.",
+    "cmms_0f3f851d7": "“{quote}” gives several days: which one for the follow-up?"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11293,6 +11302,9 @@
     "cmms_af233dc95": "Une règle de tri importe ou ignore un message.",
     "cmms_89c5463fe": "Type de document inconnu.",
     "cmms_977b68ba9": "L’équipe y lit une décision sans savoir de quel client elle parle : choisissez-le, puis dites ce qu’il a décidé.",
-    "cmms_1a1290774": "Rien n’est changé."
+    "cmms_1a1290774": "Rien n’est changé.",
+    "cmms_94ddd6b51": "C’est une nouvelle demande de {customer}",
+    "cmms_69589b2be": "Prochain suivi enregistré. L’équipe prépare la relance ce jour-là ; l’envoyer reste votre décision.",
+    "cmms_0f3f851d7": "« {quote} » donne plusieurs jours : lequel pour le suivi ?"
   }
 }
