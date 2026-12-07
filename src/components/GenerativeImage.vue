@@ -56,7 +56,7 @@
           </div>
 
           <p v-if="remoteMedia" class="bz-meta bz-image-remote">
-            <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('imageScreen.remoteNote') }}
+            <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t(isEditMode ? 'imageScreen.remoteNoteEdit' : 'imageScreen.remoteNote') }}
           </p>
           <AccessRequirements v-if="!remoteMedia"
             ref="accessRef"
