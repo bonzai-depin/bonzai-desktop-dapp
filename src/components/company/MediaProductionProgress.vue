@@ -151,15 +151,16 @@ async function resume() {
 </script>
 <style scoped>
 .production, .production * { box-sizing: border-box; }
-.production { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; padding-top: var(--bz-space-6); border-top: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); text-align: start; }
+/* Sections 32px apart, groups 24px, items 16px; the title sits closer to what it names than to what came before. */
+.production { container-type: inline-size; display: grid; gap: 0; min-width: 0; padding-top: var(--bz-space-6); border-top: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); text-align: start; }
 .production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .production :is(h3, h4, p, dl, dd, ol) { margin: 0; }
 .production__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-5); }
 .production h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
 .production__task { display: flex; align-items: center; gap: var(--bz-space-3); min-width: 0; max-width: 100%; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .production__task select { width: 360px; max-width: 100%; min-width: 0; color: var(--bz-fg); }
-.production__standing { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--bz-space-5) var(--bz-space-6); }
-.production__now { display: grid; gap: var(--bz-space-3); min-width: 0; justify-items: start; }
+.production__standing { margin-top: var(--bz-space-5); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--bz-space-5) var(--bz-space-6); }
+.production__now { display: grid; gap: var(--bz-space-2); min-width: 0; justify-items: start; }
 .production__headline { display: flex; align-items: start; gap: var(--bz-space-3); font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); overflow-wrap: anywhere; }
 .production__headline strong { font-weight: var(--bz-weight-strong); }
 .production__headline .material-symbols-outlined { flex-shrink: 0; font-size: var(--bz-type-24); line-height: inherit; color: var(--bz-fg-mid); }
@@ -169,11 +170,11 @@ async function resume() {
 .is-ready .production__headline .material-symbols-outlined { color: var(--bz-success); }
 .production__where { max-width: 72ch; color: var(--bz-fg-mid); }
 .production__error { max-width: 72ch; color: var(--bz-danger); overflow-wrap: anywhere; }
-.production__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); margin-top: var(--bz-space-2); }
+.production__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); margin-top: var(--bz-space-4); }
 .production__figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-6); }
 .production__figures dt { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
 .production__figures dd { margin-top: var(--bz-space-1); font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); white-space: nowrap; }
-.production__stages { display: grid; gap: var(--bz-space-2); min-width: 0; padding-top: var(--bz-space-5); border-top: 1px solid var(--bz-border); }
+.production__stages { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-2); min-width: 0; }
 .production h4 { font-family: var(--bz-font-body); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-regular); }
 .production ol { max-height: 336px; overflow: auto; padding: 0; list-style: none; }
 .production li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); padding-block: var(--bz-space-3); }
