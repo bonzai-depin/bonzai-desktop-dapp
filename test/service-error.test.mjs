@@ -8,18 +8,35 @@ import { supportedLocales } from "../src/i18n/messages.js";
 Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => "fr", setItem() {} }, configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: { language: "fr" }, configurable: true, writable: true });
 const { i18n } = await import("../src/i18n/index.js");
-const { isMissingFile, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY } = await import("../src/components/skills/serviceError.js");
+const { isMissingFile, isBusy, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY, BUSY_KEY } = await import("../src/components/skills/serviceError.js");
 i18n.state.locale = "fr";
 const fr = workflowFailureMessages.fr.workflowFailure;
 const path = "/Users/someone/bonzai-models/vision/hand_landmarker.task";
 
-test("a missing file reads as the Download Required sentence, from a 409, a 412 or the service's code", () => {
-  for (const answer of [{ status: 409 }, { status: 412 }, { code: "model_missing" }, { code: "assets_missing" }, { status: 500, code: "repos_missing" }]) {
+test("a missing file reads as the Download Required sentence, from a 412 or the service's code", () => {
+  for (const answer of [{ status: 409, code: "model_missing" }, { status: 412 }, { code: "model_missing" }, { code: "assets_missing" }, { status: 500, code: "repos_missing" }]) {
     assert.equal(isMissingFile(answer.status, answer.code), true, JSON.stringify(answer));
     assert.equal(serviceFailure("tcgScreen.errorReading", { ...answer, error: path }).message, fr.missingFile);
   }
   assert.equal(isMissingFile(500, "internal"), false);
   assert.equal(isMissingFile(undefined, undefined), false);
+});
+
+// A busy device answers 409 too: telling its reader to download a file they already have sends them the wrong way.
+test("a 409 that names no missing file says the device is busy, never Download Required", async () => {
+  const busy = responseFailure("tcgScreen.errorReading", { status: 409 }, { error: "Local inference is busy" });
+  assert.equal(busy.message, fr.busy);
+  assert.equal(busy.detail, "Local inference is busy");
+  assert.equal(serviceFailure("tcgScreen.errorReading", { status: 409, error: "An image generation is already running" }).message, fr.busy);
+  assert.equal(failureText(Object.assign(new Error("Conflict"), { status: 409 }), "tcgScreen.errorReading"), fr.busy);
+  assert.equal(isBusy(409, "model_missing"), false);
+  assert.equal(isBusy(412), false);
+  assert.equal(isMissingFile(409), false);
+  assert.equal(BUSY_KEY, "workflowFailure.busy");
+  for (const { code } of supportedLocales) {
+    const sentence = workflowFailureMessages[code]?.workflowFailure?.busy;
+    assert.ok(sentence && !/\{/.test(sentence), code);
+  }
 });
 
 test("any other failure is the screen's own sentence, and the service's words wait only in the detail", () => {
@@ -48,7 +65,7 @@ test("a thrown error the screen did not write is never shown as is", () => {
   assert.equal(failureText(thrown, "tcgScreen.errorReading"), i18n.t("tcgScreen.errorReading"));
   assert.equal(failureDetail(thrown), thrown.message);
   // An error that carries a missing-file status still reads as a download.
-  assert.equal(failureText(Object.assign(new Error("Conflict"), { status: 409 }), "tcgScreen.errorReading"), fr.missingFile);
+  assert.equal(failureText(Object.assign(new Error("Precondition failed"), { status: 412 }), "tcgScreen.errorReading"), fr.missingFile);
   // The screen's own sentence has nothing behind it.
   const own = screenError("tcgScreen.errorReading");
   assert.equal(failureText(own, "tcgScreen.errorUnreachable"), i18n.t("tcgScreen.errorReading"));
