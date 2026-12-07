@@ -5209,7 +5209,8 @@
     "This proposal is not complete: the price as the provider posted it.": "cmms_38462ed36",
     "This proposal is not complete: what would leave.": "cmms_483fa1981",
     "This proposal is not complete: the size of each frame.": "cmms_ccfb139e8",
-    "This proposal is not complete: the length of each motion prompt.": "cmms_28f97306f"
+    "This proposal is not complete: the length of each motion prompt.": "cmms_28f97306f",
+    "Give a whole number of minutes between 5 and 1440.": "cmms_1e901b0ef"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8492,7 +8493,7 @@
     "cmms_0a23bfc11": "A paid run on a given model cannot be bought on the market: a job cannot name its model.",
     "cmms_f2c4e063b": "When the shots left of a production would take this device more than {minutes} minutes, the team proposes buying their rendering; the purchase always waits for your approval.",
     "cmms_87f5ac883": "Rendering purchases",
-    "cmms_8f6c04760": "{count} rendering purchase(s) proposed: this device would go over your time limit",
+    "cmms_8f6c04760": "{count} [[count|one=rendering purchase|other=rendering purchases]] proposed: this device would go over your time limit",
     "cmms_aee359ad4": "This team takes no such proposal.",
     "cmms_024161b7c": "A purchase is taken back where it is funded.",
     "cmms_24e974e0f": "This proposal is not complete: the production.",
@@ -8505,7 +8506,8 @@
     "cmms_38462ed36": "This proposal is not complete: the price as the provider posted it.",
     "cmms_483fa1981": "This proposal is not complete: what would leave.",
     "cmms_ccfb139e8": "This proposal is not complete: the size of each frame.",
-    "cmms_28f97306f": "This proposal is not complete: the length of each motion prompt."
+    "cmms_28f97306f": "This proposal is not complete: the length of each motion prompt.",
+    "cmms_1e901b0ef": "Give a whole number of minutes between 5 and 1440."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11788,7 +11790,7 @@
     "cmms_0a23bfc11": "Un passage payant sur un modèle précis ne s’achète pas sur le marché : une mission ne peut pas nommer son modèle.",
     "cmms_f2c4e063b": "Quand les plans restants d’une production prendraient plus de {minutes} minutes sur cet appareil, l’équipe propose d’acheter leur rendu ; l’achat attend toujours votre accord.",
     "cmms_87f5ac883": "Achats de rendu",
-    "cmms_8f6c04760": "{count} achat(s) de rendu proposé(s) : cet appareil dépasserait votre limite de temps",
+    "cmms_8f6c04760": "{count} [[count|one=achat de rendu proposé|other=achats de rendu proposés]] : cet appareil dépasserait votre limite de temps",
     "cmms_aee359ad4": "Cette équipe ne reçoit pas ce genre de proposition.",
     "cmms_024161b7c": "Un achat se reprend là où il est financé.",
     "cmms_24e974e0f": "Cette proposition est incomplète : la production.",
@@ -11801,6 +11803,7 @@
     "cmms_38462ed36": "Cette proposition est incomplète : le prix tel que le fournisseur l’a publié.",
     "cmms_483fa1981": "Cette proposition est incomplète : ce qui partirait.",
     "cmms_ccfb139e8": "Cette proposition est incomplète : la taille de chaque image.",
-    "cmms_28f97306f": "Cette proposition est incomplète : la longueur de chaque consigne de mouvement."
+    "cmms_28f97306f": "Cette proposition est incomplète : la longueur de chaque consigne de mouvement.",
+    "cmms_1e901b0ef": "Indiquez un nombre entier de minutes entre 5 et 1440."
   }
 }
