@@ -136,6 +136,12 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     const [openedRecord] = await page.evaluate(() => window.__opened);
     assert.equal(openedRecord.kind, "purchaseRequest", "a request under a blocker opens that request, not the list it is in");
     assert.ok(openedRecord.id);
+    // Measured by: the outcome's own measures under the figures. A job with no selling price is said as not checked, and each measure opens the records it counts.
+    const measures = page.locator(".brief-measures");
+    assert.match((await measures.innerText()).replace(/\s+/g, " "), /Mesuré par.*Payé 960,00 € pour 960,00 € au devis, sur 2 commandes.*2 sur 2 factures rapprochées à la première lecture.*2 sans prix de vente : marge non vérifiée/);
+    await measures.getByRole("button", { name: /marge non vérifiée/ }).click();
+    await measures.getByRole("button", { name: /Compresseur scroll/ }).click();
+    assert.equal((await page.evaluate(() => window.__opened)).at(-1).kind, "purchaseRequest");
     // Kept for a person to look at, when asked: the brief at a desktop and at a constrained width.
     if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/purchasing-brief-${width}.png`, fullPage: true }); }
     // The same brief in a language that puts the count last.

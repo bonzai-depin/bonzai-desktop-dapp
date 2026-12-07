@@ -142,6 +142,11 @@
 .brief-blockers strong { display: inline-flex; gap: var(--bz-space-2); align-items: center; align-self: center; font-weight: var(--bz-weight-strong); color: var(--bz-warning); }
 .brief-blockers strong .material-symbols-outlined { font-size: var(--bz-type-18); }
 .brief-blockers .brief-link { text-align: left; text-decoration-color: var(--bz-warning); text-underline-offset: 3px; }
+/* "Measured by": the outcome's own measures, one line under the figures, each opening its records. */
+.brief-measures p { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bz-space-1) var(--bz-space-4); margin: 0; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.brief-measures strong { font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.brief-measures .brief-link { text-align: left; }
+.brief-measures__records { list-style: none; margin: var(--bz-space-2) 0 0; padding: 0; border-bottom: 1px solid var(--bz-border); }
 
 /* Where the team stands, to read at a glance: a few figures side by side, no frame around them. */
 .brief-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--bz-space-5) 0; margin: 0; }

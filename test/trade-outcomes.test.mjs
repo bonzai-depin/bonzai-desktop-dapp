@@ -225,3 +225,68 @@ test("a tenders team sees what waits for its owner and which deadlines are close
   // What the team holds in all is counted by the database, not by the rows read.
   assert.equal(tendersStanding({ responses: [], notices: [], counts: { notices: 2600, responses: 2300 } }, now).outcome.first, false);
 });
+
+// ── "Measured by": the outcome's own measures, each with the records it counts, the ones that miss it first ──
+const measured = (outcome, code) => outcome.measures.find((m) => m.code === code);
+const ids = (m) => m.refs.map((r) => r.id);
+
+test("a purchasing team measures the price paid against the quote, invoices right the first time, and the margin against its target", () => {
+  // One order paid at its quote; one invoiced 30 € above (beyond rounding) after a first invoice that was mistyped; one job with no selling price.
+  const right = purchase({ id: "r1" }), dear = purchase({ id: "r2" }), unsold = purchase({ id: "r3" });
+  Object.assign(dear.invoices[0], { totalCents: 51000, differenceCents: 3000, createdAt: now - DAY });
+  dear.invoices.unshift({ id: "i-r2-typo", orderId: "o-r2", totalCents: 4800, differenceCents: -43200, status: "disputed", createdAt: now - 2 * DAY });
+  Object.assign(right.invoices[0], { differenceCents: 0, createdAt: now - DAY });
+  // Selling prices on the logistics plans: the first job keeps its 30 % margin, the second loses it to the higher invoice.
+  for (const [snap, sale] of [[right, 80000], [dear, 60000]]) {
+    snap.quotes[0] = { ...snap.quotes[0], subtotalCents: 40000, shippingCents: 0 };
+    snap.orders[0].vatRate = 20;
+    snap.logistics = [{ requestId: snap.requests[0].id, salePriceCents: sale, targetMarginPct: 30, costs: ["freight", "insurance", "handling", "customs", "duties", "storage", "lastMile"].map((category) => ({ category, status: "confirmed", amountCents: 0 })) }];
+  }
+  const all = { ...merge(right, dear, unsold), logistics: [...right.logistics, ...dear.logistics] };
+  const { outcome } = purchasingStanding(all, now);
+  const price = measured(outcome, "price_paid");
+  assert.deepEqual([price.count, price.paidCents, price.quotedCents, price.above, price.unchecked], [3, 48000 + 51000 + 48000, 3 * 48000, 1, 0]);
+  assert.equal(ids(price)[0], "r2", "the order paid above its quote is listed first");
+  const first = measured(outcome, "invoices_first");
+  assert.deepEqual([first.matched, first.count, ids(first)], [2, 3, ["r2"]], "a supplier's first invoice that did not match counts, even once a right one followed");
+  const margin = measured(outcome, "margin");
+  // 60 000 sold: 33 % on the quote (40 000 before VAT), 29 % on what was invoiced (42 500 before VAT).
+  assert.deepEqual([margin.met, margin.count, margin.unchecked], [1, 2, 1], "a job with no selling price is not checked, never counted as missed or met");
+  assert.deepEqual(ids(margin), ["r2", "r3"]);
+  // Nothing received: nothing to measure, and nothing said as zero.
+  const none = purchasingStanding(purchase({ received: null, invoice: null }), now).outcome.measures;
+  assert.ok(none.every((m) => m.count === 0 && !m.unchecked && !m.refs.length));
+});
+
+test("a grants team measures filing inside the 12 months after the works invoice, corrections, and the days to filing and to payment", () => {
+  const dossiers = [
+    // Invoiced 10 months before filing, paid 58 days after.
+    dossier({ id: "in", invoiceDay: localDay(now - 60 * DAY - 300 * DAY), estimatedCents: 260000 }),
+    // Filed 13 months after its invoice, with two corrections asked.
+    dossier({ id: "late", stage: "instruction", invoiceDay: localDay(now - 30 * DAY - 400 * DAY), corrections: [{ reference: "C1" }, { reference: "C2" }], history: [stage("submitted", now - 30 * DAY, "receipt")] }),
+    // Filed with no invoice day recorded: the window is not checked.
+    dossier({ id: "nodate", stage: "submitted", history: [stage("submitted", now - 10 * DAY, "receipt")] }),
+  ];
+  const { outcome } = grantsStanding({ dossiers }, now);
+  const window = measured(outcome, "filed_in_window");
+  assert.deepEqual([window.inside, window.count, window.unchecked, ids(window)], [1, 2, 1, ["late", "nodate"]]);
+  const corrections = measured(outcome, "corrections");
+  assert.deepEqual([corrections.corrections, corrections.count, corrections.dossiers, ids(corrections)], [2, 3, 1, ["late"]]);
+  assert.equal(measured(outcome, "invoice_to_filing").days, Math.round((300 + 400) / 2));
+  assert.deepEqual([measured(outcome, "filing_to_payment").count, measured(outcome, "filing_to_payment").days], [1, 58]);
+  assert.deepEqual([measured(outcome, "amounts").estimatedCents, measured(outcome, "amounts").awardedCents, measured(outcome, "amounts").receivedCents], [260000, 250000, 250000]);
+});
+
+test("a tenders team measures its deposits against the notices it kept, and how soon a notice is kept after publication", () => {
+  const notices = [
+    { id: "n1", title: "Écoles", buyer: "Ville A", publishedAt: new Date(now - 20 * DAY).toISOString(), savedAt: now - 16 * DAY },
+    { id: "n2", title: "Collège", buyer: "Département B", publishedAt: new Date(now - 9 * DAY).toISOString(), savedAt: now - 7 * DAY },
+    { id: "n3", title: "Sans date", buyer: "Ville C", savedAt: now - 2 * DAY },
+  ];
+  const { outcome } = tendersStanding({ responses: [response()], notices }, now);
+  const per = measured(outcome, "deposits_per_notice");
+  assert.deepEqual([per.deposited, per.count, ids(per)], [1, 3, ["t1"]]);
+  const kept = measured(outcome, "publication_to_kept");
+  assert.deepEqual([kept.count, kept.days, kept.unchecked], [2, 3, 1]);
+  assert.deepEqual(kept.refs.map((r) => r.type), ["notice", "notice"]);
+});

@@ -7,11 +7,19 @@
  * Each function returns `{ outcome, lines }`: the outcome leads the team's brief, the lines join
  * its sections (`decide`, `watch`, `arrived`, `done`) and are what a blocker opens on.
  */
-import { dayOf, localDay, addDays, daysBetween } from "./calendarDay.js";
+import { dayOf, localDay, addDays, addMonths, daysBetween } from "./calendarDay.js";
+import { assessLogistics } from "./purchasingLogistics.js";
 
 const DAY = 86400000;
 const SOON_DAYS = 7;
 const said = (v) => !!String(v ?? "").trim();
+const mean = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+/**
+ * A "Measured by" figure of docs/TEAM_OUTCOMES.md: its values, and the records behind it (those
+ * that miss it first). `unchecked` counts the records the figure could not be computed on, and
+ * why is said by its code; a figure is never computed on a part and shown as the whole.
+ */
+const measure = (code, values, refs) => ({ code, ...values, refs: refs.slice(0, 50) });
 const build = (ref) => {
   const lines = { arrived: [], done: [], decide: [], watch: [] };
   // One record, one blocker: a record already listed under an earlier line of "decide" or "watch" is not listed again,
@@ -75,6 +83,8 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
     const order = orders.get(request.id) || null, got = order ? receipts.get(order.id) || [] : [], bills = order ? invoices.get(order.id) || [] : [];
     const full = !!order && request.status === "received" && got.length > 0;
     const paid = bills.find((i) => (payments.get(i.id) || []).some((p) => said(p.providerReference)));
+    // Invoices in the order they were recorded: the first is what the supplier sent first.
+    const firstBill = [...bills].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0] || null;
     const matched = bills.find((i) => ["matched", "paid"].includes(i.status));
     const quote = quotes.get(request.selectedQuoteId) || null;
     const promised = order ? promisedFor(request, order, quotes.get(order.quoteId) || quote, null) : { day: null, source: null };
@@ -82,8 +92,16 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
     const approved = !!order && (order.approvals || []).some((a) => a.decision === "approved" && said(a.approverName));
     // Each proof the outcome asks of a closed request, by name.
     const missing = !full ? [] : [!quote || !said(quote.evidenceReference) ? "quote_evidence" : null, !approved ? "approval" : null, !said(order.number) ? "order_number" : null, !matched ? "invoice" : null, !paid ? "payment" : null].filter(Boolean);
+    const settledBill = paid || matched || null, quoted = quote?.totalCents ?? order?.totalCents ?? null;
+    // The margin the job made, by the same reckoning as at ordering, with the price actually invoiced in place of the quote's.
+    const plan = plans.get(request.id), margin = (() => {
+      if (!full || !plan || !(plan.salePriceCents > 0) || !quote || !settledBill) return null;
+      const extra = Math.round((settledBill.totalCents - (order.totalCents ?? settledBill.totalCents)) / (1 + Number(order.vatRate || 0) / 100));
+      const pct = assessLogistics(plan, { ...quote, validUntil: null, subtotalCents: quote.subtotalCents + extra }, now).marginPct;
+      return pct == null ? null : { pct, target: plan.targetMarginPct ?? 30 };
+    })();
     return {
-      request, order, full, receivedDay, receivedAt: full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null, promisedDay: promised.day, promisedSource: promised.source, paid: !!paid, matched: !!matched, missing,
+      request, order, full, receivedDay, plan, margin, firstBill, quoted, settledBill, receivedAt: full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null, promisedDay: promised.day, promisedSource: promised.source, paid: !!paid, matched: !!matched, missing,
       approval: !order && request.status === "awaiting_approval" ? approvalState(request, quote, snap.approvals || [], snap.settings || {}, now) : null,
       // A disputed invoice stops blocking once another invoice of the same order is matched or paid.
       differs: matched ? [] : bills.filter((i) => i.status !== "paid" && Math.abs(i.totalCents - order.totalCents) > INVOICE_TOLERANCE_CENTS),
@@ -108,6 +126,17 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
   push("arrived", "requests_opened", all.filter((x) => (x.request.createdAt || 0) >= since));
   push("done", "orders_received", all.filter((x) => x.full && x.receivedAt >= since));
   const dated = closed.filter((x) => x.onTime != null), lead = closed.filter((x) => x.request.createdAt).map((x) => Math.max(0, daysBetween(localDay(x.request.createdAt), x.receivedDay)));
+  // Price paid against the quote: on the orders whose invoice was matched; above means beyond the one-euro rounding.
+  const priced = closed.filter((x) => x.settledBill && x.quoted != null), above = priced.filter((x) => x.settledBill.totalCents - x.quoted > INVOICE_TOLERANCE_CENTS);
+  // Matched at first reading: the first invoice recorded agrees with the order within the rounding.
+  const billed = closed.filter((x) => x.firstBill), firstWrong = billed.filter((x) => Math.abs(x.firstBill.differenceCents ?? x.firstBill.totalCents - x.order.totalCents) > INVOICE_TOLERANCE_CENTS);
+  const margined = closed.filter((x) => x.margin), under = margined.filter((x) => x.margin.pct < x.margin.target);
+  const measures = [
+    measure("price_paid", { count: priced.length, paidCents: priced.reduce((n, x) => n + x.settledBill.totalCents, 0), quotedCents: priced.reduce((n, x) => n + x.quoted, 0), above: above.length, unchecked: closed.length - priced.length }, [...above, ...closed.filter((x) => !priced.includes(x))].map(ref)),
+    measure("invoices_first", { count: billed.length, matched: billed.length - firstWrong.length, unchecked: closed.length - billed.length }, firstWrong.map(ref)),
+    // A job with no selling price on its logistics plan has no margin to compare: it is counted as not checked.
+    measure("margin", { count: margined.length, met: margined.length - under.length, unchecked: closed.length - margined.length }, [...under, ...closed.filter((x) => !x.margin)].map(ref)),
+  ];
   return {
     lines,
     outcome: {
@@ -116,6 +145,7 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
       leadDays: lead.length ? Math.round(lead.reduce((a, b) => a + b, 0) / lead.length) : null,
       waiting: { count: waiting.length }, open: { count: all.filter((x) => !x.order).length },
       blockers: blockers(),
+      measures,
       delivered: closed.length > 0 && closed.every((x) => x.complete),
     },
   };
@@ -128,6 +158,8 @@ const reached = (record, stage) => [...(record.history || [])].reverse().find((h
 /** The day the premium offer was accepted, and the day the customer signed the quote: calendar days, as recorded in the dossier. */
 export const offerAcceptedDay = (d) => d.offerAcceptedDay || dayOf(d.offerAcceptedAt);
 export const quoteSignedDay = (d) => d.quoteSignedDay || dayOf(d.quoteSignedAt);
+/** The day of the works invoice, which dates the end of the operation: the file is lodged within 12 months of it. */
+export const GRANT_FILING_MONTHS = 12;
 /** The premium was agreed before the customer signed the quote: both days are recorded, in that order. */
 export const agreedBeforeSigning = (d) => !!offerAcceptedDay(d) && !!quoteSignedDay(d) && offerAcceptedDay(d) <= quoteSignedDay(d);
 /**
@@ -157,6 +189,16 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
   push("done", "grants_filed", all.filter((d) => at(d, "submitted") >= since));
   push("done", "grants_settled", all.filter((d) => d.stage === "settled" && at(d, "settled") >= since));
   const sum = (rows, key) => rows.reduce((n, d) => n + (Number.isSafeInteger(d[key]) ? d[key] : 0), 0);
+  const filedDay = (d) => localDay(at(d, "submitted")), invoiced = filed.filter((d) => d.invoiceDay);
+  const late = invoiced.filter((d) => filedDay(d) > addMonths(d.invoiceDay, GRANT_FILING_MONTHS)), asked = filed.filter((d) => (d.corrections || []).length);
+  const paidAfter = settled.filter((d) => at(d, "submitted"));
+  const measures = [
+    measure("filed_in_window", { count: invoiced.length, inside: invoiced.length - late.length, unchecked: filed.length - invoiced.length }, [...late, ...filed.filter((d) => !d.invoiceDay)].map(ref)),
+    measure("corrections", { count: filed.length, corrections: filed.reduce((n, d) => n + (d.corrections || []).length, 0), dossiers: asked.length }, asked.map(ref)),
+    measure("invoice_to_filing", { count: invoiced.length, days: mean(invoiced.map((d) => daysBetween(d.invoiceDay, filedDay(d)))), unchecked: filed.length - invoiced.length }, invoiced.map(ref)),
+    measure("filing_to_payment", { count: paidAfter.length, days: mean(paidAfter.map((d) => daysBetween(filedDay(d), localDay(at(d, "settled"))))) }, paidAfter.map(ref)),
+    measure("amounts", { count: settled.length, estimatedCents: sum(settled, "estimatedCents"), awardedCents: sum(settled, "awardedCents"), receivedCents: sum(settled, "receivedCents") }, settled.map(ref)),
+  ];
   return {
     lines,
     outcome: {
@@ -167,6 +209,7 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
       awarded: { count: awarded.length, cents: sum(awarded, "awardedCents") - sum(awarded, "receivedCents") },
       preparing: { count: unfiled.length },
       blockers: blockers(),
+      measures,
       delivered: settled.length > 0 && settled.every((d) => proof(d, "submitted") && proof(d, "awarded") && proof(d, "settled") && d.receivedCents >= d.awardedCents && agreedBeforeSigning(d)),
     },
   };
@@ -211,6 +254,12 @@ export function tendersStanding(snap, now = Date.now(), since = now - DAY) {
   push("done", "tenders_deposited", all.filter((r) => r.deposit && depositedAt(r) >= since));
   const margins = deposited.filter((r) => deadline(r) != null && depositedAt(r) < deadline(r)).map((r) => (deadline(r) - depositedAt(r)) / 60000);
   const count = (key, rows) => (Number.isSafeInteger(snap.counts?.[key]) ? snap.counts[key] : rows.length);
+  const keptNow = notices.filter((n) => (n.savedAt || 0) >= from), published = keptNow.filter((n) => time(n.publishedAt) != null);
+  const noticeRef = (n) => ({ type: "notice", id: n.id, label: `${n.buyer || ""} · ${n.title || ""}`.replace(/^ · /, "").slice(0, 160) });
+  const measures = [
+    measure("deposits_per_notice", { count: keptNow.length, deposited: deposited.length }, deposited.map(ref)),
+    measure("publication_to_kept", { count: published.length, days: mean(published.map((n) => Math.max(0, daysBetween(localDay(time(n.publishedAt)), localDay(n.savedAt))))), unchecked: keptNow.length - published.length }, published.map(noticeRef)),
+  ];
   return {
     lines,
     outcome: {
@@ -224,6 +273,7 @@ export function tendersStanding(snap, now = Date.now(), since = now - DAY) {
       preparing: { count: before.filter((r) => !passed(r)).length },
       kept: { count: notices.filter((n) => !all.some((r) => r.noticeId === n.id) && !(time(n.deadline) != null && time(n.deadline) < now)).length },
       blockers: blockers(),
+      measures,
       delivered: deposited.length > 0 && deposited.every((r) => depositedInTime(r) && depositedAsApproved(r)),
     },
   };

@@ -6,7 +6,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, outcomeMeasures, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { useTeamModels } from "../../services/company/teamModels.js";
 import { readingPrompt } from "../../shared/sentenceReading.js";
@@ -194,6 +194,9 @@ const toggle = (key) => { opened.value = opened.value === key ? "" : key; };
 // The brief opens on where the team stands against what it exists for; what it did comes after.
 const standingText = computed(() => outcomeText(ui, brief.value?.outcome, money));
 const figures = computed(() => outcomeFigures(ui, brief.value?.outcome, money));
+// The "Measured by" figures, each opening the records it counts.
+const measures = computed(() => outcomeMeasures(ui, brief.value?.outcome, money));
+const measureOpen = ref(""), openMeasure = computed(() => measures.value.find((m) => m.code === measureOpen.value) || null);
 // One part of the brief can be looked at alone; the same click brings the others back.
 const only = ref("");
 const shown = computed(() => (only.value && sections.value.some((s) => s.id === only.value) ? sections.value.filter((s) => s.id === only.value) : sections.value));
@@ -212,7 +215,7 @@ const share = (r) => run(() => {
   return window.electronAPI.db.companySales.handoff(props.companyId, { id: r.id, revision: r.revision, targetTeamId: peer.id, targetRole: peer.roles.includes("CEO") ? "CEO" : peer.roles[0], confirmed: true });
 }, ui("Travaux transmis. Ils comptent comme livrés quand l’équipe choisie a créé son intervention : elle les trouve sous « À décider »."));
 const peerName = (id) => peers.value.find((t) => t.id === id)?.name || ui("l’équipe qui réalise");
-const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors", request: "purchasing", dossier: "grants", response: "tenders" };
+const DESTINATION = { approval: "approvals", goal: "issues", source: "intake", proposal: "intake", case: "sales", result: "deliverables", tool: "connectors", request: "purchasing", dossier: "grants", response: "tenders", notice: "tenders" };
 // A record listed under a figure opens on that record where its view can show one; elsewhere on the view that lists it.
 const RECORD = { request: "purchaseRequest", dossier: "grant", response: "tenderResponse" };
 function openRef(r) {
@@ -301,6 +304,13 @@ const examples = computed(() => (hasTrade.value
         <p v-if="brief.empty && !standingText.first" class="brief-sub">{{ ui("Rien à signaler.") }}</p>
         <p v-if="standingText.action && standingText.first" class="brief-actions"><button class="bz-btn" @click="emit('open-view', standingText.action.view)">{{ standingText.action.label }}</button></p>
         <p v-if="standingText.needsGoal" class="brief-actions"><button class="bz-btn" @click="emit('open-view', 'mission')">{{ ui("Fixer un objectif") }}</button></p>
+        <div v-if="measures.length" class="brief-measures">
+          <p><strong v-tip="ui('Les mesures de ce que l’équipe livre, sur la même période. Chacune ouvre les dossiers qu’elle compte, d’abord ceux qui la manquent.')">{{ ui("Mesuré par") }}</strong>
+            <template v-for="m in measures" :key="m.code"><button v-if="m.refs.length" type="button" class="brief-link" :aria-expanded="measureOpen === m.code" @click="measureOpen = measureOpen === m.code ? '' : m.code">{{ m.text }}</button><span v-else>{{ m.text }}</span></template></p>
+          <ul v-if="openMeasure" class="brief-measures__records">
+            <li v-for="r in openMeasure.refs" :key="r.id"><button type="button" class="brief-ref" @click="openRef(r)"><strong>{{ visibleText(r.label) }}</strong><small v-if="missingText(r)">{{ missingText(r) }}</small></button></li>
+          </ul>
+        </div>
         <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong><span class="material-symbols-outlined" aria-hidden="true">block</span>{{ ui("Ce qui bloque") }}</strong>
           <button v-for="b in brief.outcome.blockers" :key="b.code" class="brief-link" @click="openLine(b.code)">{{ sentence(b) }}</button></p>
       </template>

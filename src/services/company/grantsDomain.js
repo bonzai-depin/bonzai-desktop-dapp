@@ -77,14 +77,15 @@ export function validateDossier(input, previous) {
   value.revision = (previous?.revision || 0) + 1;
   // The day the premium offer was accepted and the day the customer signed the quote: calendar days, each with the
   // document it was read on. The outcome rests on their order, so they are locked once the dossier is filed.
-  for (const key of ["offerAcceptedDay", "quoteSignedDay"]) {
+  // The day of the works invoice dates the end of the operation, from which the 12-month filing window runs: kept the same way.
+  for (const key of ["offerAcceptedDay", "quoteSignedDay", "invoiceDay"]) {
     const source = key.replace("Day", "Source");
     value[key] = value[key] || null;
     value[source] = value[key] ? String(value[source] || "").slice(0, 200) : "";
     if (previous && GRANT_STAGES.indexOf(previous.stage) >= 3 && ((value[key] || null) !== (previous[key] || null) || (value[source] || "") !== (previous[source] || "")))
-      throw new Error("The offer and signature days are locked once the dossier is filed.");
+      throw new Error("The offer, signature and invoice days are locked once the dossier is filed.");
   }
-  for (const key of ["dueDate", "offerAcceptedDay", "quoteSignedDay"])
+  for (const key of ["dueDate", "offerAcceptedDay", "quoteSignedDay", "invoiceDay"])
     if (
       value[key] &&
       (!/^\d{4}-\d{2}-\d{2}$/.test(value[key]) ||

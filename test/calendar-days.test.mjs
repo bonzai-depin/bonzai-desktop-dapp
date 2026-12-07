@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dayOf, localDay, addDays, daysBetween, instantOf, localInput, isDay } from "../src/shared/calendarDay.js";
+import { dayOf, localDay, addDays, addMonths, daysBetween, instantOf, localInput, isDay } from "../src/shared/calendarDay.js";
 import { purchasingStanding, grantsStanding } from "../src/shared/tradeOutcomes.js";
 
 // A day a person typed is a calendar day. The customers are in the overseas departments: a request
@@ -20,6 +20,8 @@ test("a stored day reads as the same calendar day in every zone", () => {
   assert.deepEqual([dayOf(null), dayOf(""), dayOf(0), dayOf("soon")], [null, null, null, null]);
   assert.deepEqual([isDay("2026-02-30"), isDay("2026-02-28")], [false, true]);
   assert.equal(addDays("2026-12-30", 3), "2027-01-02");
+  // The 12-month filing window of a grant: the same day a year on, or the month's last day when that day does not exist.
+  assert.deepEqual([addMonths("2025-12-15", 12), addMonths("2026-01-31", 1), addMonths("2028-02-29", 12)], ["2026-12-15", "2026-02-28", "2029-02-28"]);
   // Across a clock change the count of days does not move.
   assert.deepEqual([addDays("2027-03-27", 1), daysBetween("2027-03-27", "2027-03-29"), addDays("2027-10-30", 2)], ["2027-03-28", 2, "2027-11-01"]);
 });

@@ -42,6 +42,11 @@ export function addDays(day, n) {
   const [y, m, d] = day.split("-").map(Number);
   return localDay(new Date(y, m - 1, d + n, 12).getTime());
 }
+/** The day `n` calendar months after `day`; the 31st of a shorter month falls on its last day. */
+export function addMonths(day, n) {
+  const [y, m, d] = day.split("-").map(Number), last = new Date(y, m - 1 + n + 1, 0, 12).getDate();
+  return localDay(new Date(y, m - 1 + n, Math.min(d, last), 12).getTime());
+}
 /** Whole calendar days from `a` to `b` (negative when `b` is before `a`). */
 export const daysBetween = (a, b) => Math.round((dayNoon(b) - dayNoon(a)) / DAY);
 /** A typed local date and time ("2026-12-10T11:00", as a datetime-local field gives it) as its instant; null when it is none. */

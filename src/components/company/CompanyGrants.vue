@@ -130,6 +130,8 @@ function create() {
     offerAcceptedSource: "",
     quoteSignedDay: "",
     quoteSignedSource: "",
+    invoiceDay: "",
+    invoiceSource: "",
     documentIds: [],
     stage: "qualification",
     estimatedCents: 0,
@@ -360,8 +362,8 @@ async function reconcile() {
             ><label
               >{{ $ui("Due date") }}<input v-model="draft.dueDate" type="date"
             /></label>
-            <template v-for="[day, source, label] in [['offerAcceptedDay', 'offerAcceptedSource', 'Offre de prime acceptée le'], ['quoteSignedDay', 'quoteSignedSource', 'Devis signé par le client le']]" :key="day">
-              <label v-tip="$ui('La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.')"
+            <template v-for="[day, source, label, tip] in [['offerAcceptedDay', 'offerAcceptedSource', 'Offre de prime acceptée le', 'La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.'], ['quoteSignedDay', 'quoteSignedSource', 'Devis signé par le client le', 'La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.'], ['invoiceDay', 'invoiceSource', 'Facture des travaux du', 'Le jour de la facture des travaux date la fin de l’opération : le dossier se dépose dans les 12 mois qui suivent. Il ne change plus une fois le dossier déposé.']]" :key="day">
+              <label v-tip="$ui(tip)"
                 >{{ $ui(label) }}<input v-model="draft[day]" type="date" :disabled="daysLocked" /></label
               ><label
                 >{{ $ui("Lu sur") }}<select v-model="draft[source]" :disabled="daysLocked || !draft[day]"><option value="">{{ $ui("Saisi sans pièce") }}</option><option v-for="doc in documents.filter((d) => !d.draft && draft.documentIds?.includes(d.id))" :key="doc.id" :value="doc.label">{{ doc.label }}</option></select></label
