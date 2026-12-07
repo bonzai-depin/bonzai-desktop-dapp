@@ -108,7 +108,7 @@ async function run(fn, done) {
 }
 
 // ── One field: what the owner says is read, shown back, and only then acted on ──
-const said = ref(""), heard = ref(null), role = ref(""), queue = ref([]);
+const said = ref(""), heard = ref(null), role = ref(""), queue = ref([]), whose = ref("");
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(cents / 100);
 // The local model reads the sentence; the main process holds the reading to the sentence and alone
@@ -158,8 +158,10 @@ const close = () => { heard.value = queue.value.shift() || null; if (!heard.valu
 const done = (text) => { close(); if (!heard.value) said.value = ""; return text; };
 // The owner's own answer when the team could not hold a decision to the sentence.
 function decide(stage) {
-  const customer = heard.value.ask.customer;
-  if (!stage) { notice.value = ui("Rien n’est changé dans le dossier de {customer}.", { customer }); close(); return; }
+  // A decision read without its customer: the owner says whose it is before saying what it is.
+  const customer = heard.value.ask.customer || whose.value;
+  whose.value = "";
+  if (!stage) { notice.value = customer ? ui("Rien n’est changé dans le dossier de {customer}.", { customer }) : ui("Rien n’est changé."); close(); return; }
   read(null, { decided: { customer, stage } });
 }
 // An order the team does not carry out is said once; it is not offered again as a record, an instruction or work.
@@ -346,11 +348,19 @@ const examples = computed(() => (hasTrade.value
     <CompanyProposal v-if="heard?.kind === 'proposal'" :proposal="heard.proposal" :busy="busy" @confirm="fileProposal" @cancel="close" />
     <article v-else-if="heard?.kind === 'ask'" class="brief-line open brief-nothing brief-decision" data-tour="brief-decision">
       <div class="brief-line__body">
-        <p class="brief-command__text">{{ ui("{customer} a-t-il accepté ou refusé votre offre ?", { customer: heard.ask.customer }) }}</p>
-        <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }} {{ ui("L’équipe n’y lit pas une décision ferme du client sur l’offre : elle vous le demande plutôt que de le supposer.") }}</p>
+        <template v-if="heard.ask.customer">
+          <p class="brief-command__text">{{ ui("{customer} a-t-il accepté ou refusé votre offre ?", { customer: heard.ask.customer }) }}</p>
+          <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }} {{ ui("L’équipe n’y lit pas une décision ferme du client sur l’offre : elle vous le demande plutôt que de le supposer.") }}</p>
+        </template>
+        <template v-else>
+          <p class="brief-command__text">{{ ui("Pour quel client ?") }}</p>
+          <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }} {{ ui("L’équipe y lit une décision sans savoir de quel client elle parle : choisissez-le, puis dites ce qu’il a décidé.") }}</p>
+          <label class="brief-request"><span>{{ ui("Client") }}</span>
+            <select v-model="whose"><option value="" disabled>{{ ui("Choisir un client") }}</option><option v-for="c in heard.ask.choices" :key="c" :value="c">{{ c }}</option></select></label>
+        </template>
         <div class="brief-actions">
-          <button class="bz-btn" :disabled="busy" @click="decide('accepted')">{{ ui("Accepté") }}</button>
-          <button class="bz-btn" :disabled="busy" @click="decide('lost')">{{ ui("Refusé") }}</button>
+          <button class="bz-btn" :disabled="busy || (!heard.ask.customer && !whose)" @click="decide('accepted')">{{ ui("Accepté") }}</button>
+          <button class="bz-btn" :disabled="busy || (!heard.ask.customer && !whose)" @click="decide('lost')">{{ ui("Refusé") }}</button>
           <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="decide(null)">{{ ui("Pas encore de décision") }}</button>
         </div>
       </div>

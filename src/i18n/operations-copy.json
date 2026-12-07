@@ -4993,7 +4993,11 @@
     "A mapped register is a corrective register or a preventive campaign.": "cmms_07f416f6f",
     "Unknown register field.": "cmms_fbeab7529",
     "A route imports or ignores a message.": "cmms_af233dc95",
-    "Unknown document type.": "cmms_89c5463fe"
+    "Unknown document type.": "cmms_89c5463fe",
+    "L’équipe y lit une décision sans savoir de quel client elle parle : choisissez-le, puis dites ce qu’il a décidé.": "cmms_977b68ba9",
+    "The team reads a decision in it without knowing which customer it is about: choose the customer, then say what they decided.": "cmms_977b68ba9",
+    "Rien n’est changé.": "cmms_1a1290774",
+    "Nothing is changed.": "cmms_1a1290774"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8139,7 +8143,9 @@
     "cmms_07f416f6f": "A mapped register is a corrective register or a preventive campaign.",
     "cmms_fbeab7529": "Unknown register field.",
     "cmms_af233dc95": "A route imports or ignores a message.",
-    "cmms_89c5463fe": "Unknown document type."
+    "cmms_89c5463fe": "Unknown document type.",
+    "cmms_977b68ba9": "The team reads a decision in it without knowing which customer it is about: choose the customer, then say what they decided.",
+    "cmms_1a1290774": "Nothing is changed."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11285,6 +11291,8 @@
     "cmms_07f416f6f": "Un registre associé est un registre correctif ou une campagne préventive.",
     "cmms_fbeab7529": "Champ de registre inconnu.",
     "cmms_af233dc95": "Une règle de tri importe ou ignore un message.",
-    "cmms_89c5463fe": "Type de document inconnu."
+    "cmms_89c5463fe": "Type de document inconnu.",
+    "cmms_977b68ba9": "L’équipe y lit une décision sans savoir de quel client elle parle : choisissez-le, puis dites ce qu’il a décidé.",
+    "cmms_1a1290774": "Rien n’est changé."
   }
 }

@@ -53,7 +53,7 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
     if (!results?.length) return null;
     const [first, ...rest] = results.map((r) =>
       r.kind === "none" ? nothing(r.reason, { customer: r.customer || "", stage: r.stage || "" })
-        : r.kind === "ask" ? { kind: "ask", text: words, ask: { domain: r.domain, customer: r.customer, quote: r.quote || "", stated: r.stated || null } }
+        : r.kind === "ask" ? { kind: "ask", text: words, ask: { domain: r.domain, customer: r.customer, quote: r.quote || "", stated: r.stated || null, choices: r.choices || [] } }
           : r.kind === "unread" ? { kind: "choose", text: words }
             : { kind: "proposal", text: words, proposal: r });
     return rest.length ? { ...first, rest } : first;
@@ -63,6 +63,9 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   // No model has read the sentence: the patterns may open a new case from a sentence that holds no
   // decision word, and a decision is asked of the owner. Anything else is theirs to say how to take.
   if (!reading) return (looksLikeQuestion(words) || standingRule ? null : tradeReads({})) || { kind: "choose", text: words };
+  // The patterns read a customer's decision where the model read a rule, a question or nothing at all: one question to the
+  // owner, never a rule kept, an answer "no" or work handed to an agent.
+  if (trade && !["new_case", "case_change"].includes(reading.kind) && !reading.decisions.length) { const read = tradeReads({ reading }); if (read?.kind === "ask") return read; }
   // An instruction is kept only when it is one of this team's rules, with a delay in the rule's range; any other is work to hand over, shown as such.
   if (reading.kind === "instruction" && (described || standingRule)) return { kind: "rule", text: words, rule: described || standingRule };
   if (reading.kind === "question") return answer();

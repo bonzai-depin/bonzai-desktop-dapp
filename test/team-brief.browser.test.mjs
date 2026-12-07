@@ -292,3 +292,49 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// A decision read without its customer is never given one by guesswork: the owner chooses whose it
+// is among the customers with an offer open, and only then says what was decided.
+test("a decision read without its customer asks for which customer before anything else", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []);
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: true,
+          outcome: { domain: "sales", days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 2, cents: 2400000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+          sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
+        rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+        understand: (input) => (input.decided ? { kind: "nothing", text: input.text, reason: "no_case", params: { customer: input.decided.customer, stage: input.decided.stage } }
+          : { kind: "ask", text: input.text, ask: { domain: "sales", customer: "", quote: "a signé le devis", stated: "who", choices: ["Atelier Roux", "Garage Martin"] } }),
+      };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} },
+        companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    await page.locator('[data-tour="overview-ask"] input').fill("Vu avec le voisin : il a signé le devis");
+    await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
+    const ask = page.locator(".brief-decision");
+    await ask.getByText("Pour quel client ?", { exact: true }).waitFor();
+    const accepted = ask.getByRole("button", { name: "Accepté", exact: true });
+    assert.equal(await accepted.isDisabled(), true, "no decision is said before its customer is chosen");
+    await ask.getByLabel("Client").selectOption("Garage Martin");
+    await accepted.click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "understand" && c.input.decided));
+    const decided = await page.evaluate(() => window.__calls.find((c) => c.method === "understand" && c.input.decided).input.decided);
+    assert.deepEqual(decided, { customer: "Garage Martin", stage: "accepted" });
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
