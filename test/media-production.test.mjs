@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { runMediaProduction, productionKey, validateProduction } from '../src/services/company/mediaProduction.js';
 import { podcastStudio, musicVideoForge, mangaToAnime, MEDIA_TEAM_ROLES } from '../src/skills/mediaProduction.js';
 import { flagshipSkills, getSkillModelRequirements } from '../src/skills/flagship.js';
@@ -164,4 +165,27 @@ test('cached completed stages do not bypass a pause or cancellation on resumptio
   f.deps.checkActive = async () => { throw new Error('Team paused'); };
   await assert.rejects(runMediaProduction(mangaToAnime.id, inputs, context, f.deps), /Team paused/);
   assert.equal(f.calls.length, count);
+});
+
+test('a stage refused for a missing file keeps the refusal, so the panel can say Download Required', async () => {
+  // The creation engine refuses with 412 and assets_missing rather than fetching a model; the journal must not keep
+  // only the English words, or the panel can no longer tell a missing file from any other stop.
+  const f = fixture([song, storyboard]);
+  const create = f.deps.create;
+  f.deps.create = async (action, role) => {
+    if (action.pipeline === 'video') throw Object.assign(new Error('Required assets missing: h3-video'), { status: 412, code: 'assets_missing' });
+    return create(action, role);
+  };
+  await assert.rejects(runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps), /Required assets missing/);
+  const state = f.store.get(productionKey(musicVideoForge.id, context));
+  assert.deepEqual([state.status, state.error, state.errorStatus, state.errorCode], ['failed', 'Required assets missing: h3-video', 412, 'assets_missing']);
+  assert.deepEqual([state.stages['video-0'].status, state.stages['video-0'].errorStatus, state.stages['video-0'].errorCode], ['failed', 412, 'assets_missing']);
+  // Once the file is there, resuming clears the stop and restarts at that stage only.
+  f.deps.create = create;
+  await runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps);
+  const done = f.store.get(productionKey(musicVideoForge.id, context));
+  assert.deepEqual([done.status, done.error, done.errorStatus, done.errorCode], ['completed', '', null, null]);
+  // The local creation engine is where the refusal starts: it must not drop the status and code either.
+  const creation = readFileSync(new URL('../src/services/company/createCapabilities.js', import.meta.url), 'utf8');
+  assert.match(creation, /if \(!response\.ok\) throw Object\.assign\(new Error\([^\n]*\), \{ status: response\.status, code: result\.code \}\);/);
 });

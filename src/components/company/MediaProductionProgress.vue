@@ -42,7 +42,7 @@ import { productionKey } from '../../services/company/mediaProduction.js';
 import { getIssue, reopenIssue, tickRoleNow } from '../../services/company.service.js';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
-import { screenError, failureText, failureDetail } from '../skills/serviceError.js';
+import { screenError, failureText, failureDetail, isMissingFile, MISSING_FILE_KEY } from '../skills/serviceError.js';
 const props = defineProps({ companyId: String, workflowId: String, tasks: { type: Array, default: () => [] } });
 const emit = defineEmits(['review', 'review-task', 'refresh']);
 const panel = ref(null);
@@ -106,7 +106,9 @@ const standing = computed(() => {
     : at('ready', 'play_circle', i18n.t('productionScreen.headWatch'), i18n.t('productionScreen.whereWatch'));
   if (journal.status === 'failed') {
     const failed = stages.value.find(stage => stage.status === 'failed');
-    const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting');
+    // A stage refused for a file that is not on this device says where to get it; the finished stages are kept either way.
+    const missing = isMissingFile((failed || journal).errorStatus, (failed || journal).errorCode);
+    const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : missing ? i18n.t(MISSING_FILE_KEY) : canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting');
     return at('fail', 'error_outline', failed ? i18n.t('productionScreen.headFailed', { stage: failed.name }) : i18n.t('productionScreen.headFailedNoStage'), where, failureDetail(failed?.error || journal.error));
   }
   const running = stages.value.find(stage => stage.status !== 'completed');

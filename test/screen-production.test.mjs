@@ -121,6 +121,14 @@ test("a stop is said in the screen's words; the journal's and the services' own 
   assert.doesNotMatch(script, /error\.value = cause\.message/);
   assert.match(script, /error\.value = failureText\(cause, 'productionScreen\.errResume'\); errorDetail\.value = failureDetail\(cause\);/);
   // One set of failure rules for every workflow screen.
-  assert.match(script, /import \{ screenError, failureText, failureDetail \} from '\.\.\/skills\/serviceError\.js';/);
+  assert.match(script, /import \{ screenError, failureText, failureDetail(?:, [A-Za-z_, ]+)? \} from '\.\.\/skills\/serviceError\.js';/);
   assert.doesNotMatch(script, /new Error\(i18n\.t\(/);
+});
+
+test("a stage refused for a missing file says where to get it, as every workflow screen does", () => {
+  // The journal keeps the refusal's status and code beside its words (mediaProduction.js); a 412 or a missing-model
+  // code reads as the Download Required sentence, unless the task first needs the owner's review.
+  assert.match(script, /import \{ screenError, failureText, failureDetail, isMissingFile, MISSING_FILE_KEY \} from '\.\.\/skills\/serviceError\.js';/);
+  assert.match(script, /const missing = isMissingFile\(\(failed \|\| journal\)\.errorStatus, \(failed \|\| journal\)\.errorCode\);/);
+  assert.match(script, /const where = needsReview\.value \? i18n\.t\('productionScreen\.whereFailedReview'\) : missing \? i18n\.t\(MISSING_FILE_KEY\) : canResume\.value/);
 });

@@ -11,6 +11,12 @@ const json = value => {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('The director returned an invalid storyboard. Retry this stage.');
   return parsed;
 };
+// What the journal keeps of a failure: the engine's words, and the status and code that say whether a file is missing.
+const failureOf = error => ({
+  error: error?.message || String(error || ''),
+  errorStatus: Number.isInteger(error?.status) ? error.status : null,
+  errorCode: typeof error?.code === 'string' ? error.code : null,
+});
 const requireText = (value, label) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is missing. Retry this stage.`);
   return value.trim();
@@ -51,7 +57,7 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
       context.signal?.throwIfAborted();
       await deps.checkActive?.();
       if (state.stages[id]?.status === 'completed') return state.stages[id].value;
-      state.current = id; state.status = 'running'; state.error = '';
+      state.current = id; state.status = 'running'; Object.assign(state, { error: '', errorStatus: null, errorCode: null });
       state.stages[id] = { label, status: 'running', startedAt: Date.now() };
       context.updateStatus?.(label); await save();
       try {
@@ -61,8 +67,8 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
         await save();
         return value;
       } catch (error) {
-        state.status = 'failed'; state.error = error.message;
-        state.stages[id] = { ...state.stages[id], status: 'failed', error: error.message };
+        state.status = 'failed'; Object.assign(state, failureOf(error));
+        state.stages[id] = { ...state.stages[id], status: 'failed', ...failureOf(error) };
         await save(); throw error;
       }
     };
@@ -175,7 +181,7 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
     return result;
   } catch (error) {
     if (journal && journal.status !== 'failed') {
-      journal.status = 'failed'; journal.error = error.message; journal.updatedAt = Date.now();
+      journal.status = 'failed'; Object.assign(journal, failureOf(error)); journal.updatedAt = Date.now();
       await dependencies.save(key, journal).catch(() => {});
     }
     throw error;

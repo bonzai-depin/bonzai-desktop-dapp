@@ -131,7 +131,8 @@ async function defaultDependencies() {
       const post = async () => {
         const response = await fetch(`${base}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || result.message || `Creation failed (${response.status}). Check the required downloads in Create.`);
+        // The refusal keeps its status and code: a 412 or a missing-model code means Download Required to whoever reads it.
+        if (!response.ok) throw Object.assign(new Error(result.error || result.message || `Creation failed (${response.status}). Check the required downloads in Create.`), { status: response.status, code: result.code });
         return result;
       };
       return endpoint.startsWith('/training/') ? await completeTraining(base, post) : await post();
