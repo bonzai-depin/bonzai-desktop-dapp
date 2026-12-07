@@ -54,11 +54,20 @@ export const APP_TOURS = Object.freeze({
       { target: "audio-history", key: "history" },
     ],
   },
+  // GenerativeVideo.vue. The image step shows when the clip starts from an image.
+  video: {
+    steps: [
+      { target: "video-settings", key: "settings" },
+      { target: "video-image", key: "image" },
+      { target: "video-prompt", key: "prompt" },
+      { target: "video-history", key: "history" },
+    ],
+  },
 });
 
 /** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
 // Keyed by App.vue's modes: the Audio view is the "music" mode.
-export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image", music: "audio" });
+export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image", music: "audio", video: "video" });
 
 /** The tour the "Guided tour" control starts on a view. */
 export function tourForView(mode) {

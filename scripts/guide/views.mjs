@@ -25,7 +25,7 @@ export const VIEWS = [
   { id: "chat", kind: "view", name: "Chat", files: at("GenerativeText.vue", "chat/ChatHistoryRail.vue", "chat/ChatInput.vue", "chat/ChatLayout.vue", "chat/ChatMessage.vue", "chat/EmptyChat.vue"), state: "swept", tour: "chat" },
   { id: "image", kind: "view", name: "Image", files: at("GenerativeImage.vue", "generative/GenerativeWorkspace.vue"), state: "swept", tour: "image" },
   { id: "audio", kind: "view", name: "Audio", files: at("GenerativeAudio.vue"), state: "swept", tour: "audio" },
-  { id: "video", kind: "view", name: "Video", files: at("GenerativeVideo.vue"), state: "pending", reason: PENDING },
+  { id: "video", kind: "view", name: "Video", files: at("GenerativeVideo.vue"), state: "swept", tour: "video" },
   { id: "generation-parts", kind: "part", name: "Generation pieces: prompt box, actions, drafts, modes, history, requirements", files: at("generative/GenerativeInput.vue", "generative/GenerativeActions.vue", "generative/GenerationDrafts.vue", "generative/ModeChipBar.vue", "TaskHistoryRows.vue", "RoleplayHistoryToggle.vue", "AccessRequirements.vue", "DownloadRequirement.vue", "BonzaiWaveform.vue"), state: "swept", reason: "drawn inside Chat, Image, Audio, Video, 3D, Training, Smart Agents and the team screens; their tours cover them" },
   // The 3D player gets control hints, not a tour (G3); the player itself is drawn by gen3d's runtime.
   { id: "3d", kind: "view", name: "3D: generate, edit and build", files: at("Generative3D.vue", "ThreeViewer.vue", "gen3d/ExampleLibrary.vue", "gen3d/SceneEditor.vue", "gen3d/LevelEditor.vue", "gen3d/GameRulesPanel.vue"), state: "pending", reason: PENDING },

@@ -39,13 +39,13 @@
           <div class="models__activity--payouts">
             <div class="columns">
               <div class="column is-12">
-                <div v-if="remoteMedia" class="video-control-stack">
-                  <div class="video-control-row"><span class="bz-eyebrow">Duration</span><ModeChipBar v-model="duration" :items="remoteVideoOptions.durations.map(value => ({ value, label: `${value}s` }))" compact /></div>
-                  <div class="video-control-row"><span class="bz-eyebrow">Aspect Ratio</span><ModeChipBar v-model="remoteRatio" :items="remoteVideoOptions.ratios.map(value => ({ value, label: value }))" compact /></div>
-                  <div class="video-control-row"><span class="bz-eyebrow">Resolution</span><ModeChipBar v-model="remoteResolution" :items="remoteVideoOptions.resolutions.map(value => ({ value, label: value }))" compact /></div>
-                  <div class="video-control-row"><span class="bz-eyebrow">Mode</span><ModeChipBar v-model="mode" :items="videoModeItems" compact /></div>
+                <div v-if="remoteMedia" class="video-control-stack" data-tour="video-settings">
+                  <div class="video-control-row"><span class="bz-eyebrow">{{ $t('create.duration') }}</span><ModeChipBar v-model="duration" :items="remoteVideoOptions.durations.map(value => ({ value, label: `${value}s` }))" compact /></div>
+                  <div class="video-control-row"><span class="bz-eyebrow">{{ $t('videoScreen.aspectRatio') }}</span><ModeChipBar v-model="remoteRatio" :items="remoteVideoOptions.ratios.map(value => ({ value, label: value }))" compact /></div>
+                  <div class="video-control-row"><span class="bz-eyebrow">{{ $t('videoScreen.resolution') }}</span><ModeChipBar v-model="remoteResolution" :items="remoteVideoOptions.resolutions.map(value => ({ value, label: value }))" compact /></div>
+                  <div class="video-control-row"><span class="bz-eyebrow">{{ $t('create.mode') }}</span><ModeChipBar v-model="mode" :items="videoModeItems" compact /></div>
                 </div>
-                <div v-else class="video-control-stack">
+                <div v-else class="video-control-stack" data-tour="video-settings">
                   <div class="video-control-row">
                     <span class="bz-eyebrow">{{ $t('create.quality') }}</span>
                     <ModeChipBar v-model="videoModel" :items="videoModelItems" compact />
@@ -56,21 +56,21 @@
                   </div>
                   <div v-else class="video-control-row">
                     <span class="bz-eyebrow">{{ $t('create.mode') }}</span>
-                    <span class="bz-pill">Image to video only</span>
+                    <span class="bz-pill" tabindex="0" v-tip="$t('videoScreen.imageOnlyTip')">{{ $t('videoScreen.imageOnly') }}</span>
                   </div>
                   <div class="video-control-row">
                     <span class="bz-eyebrow">{{ $t('create.duration') }}</span>
                     <ModeChipBar v-model="duration" :items="durationItems" compact />
                   </div>
                   <div class="video-control-row">
-                    <span class="bz-eyebrow">FPS</span>
+                    <span class="bz-eyebrow">{{ $t('videoScreen.frameRate') }}</span>
                     <ModeChipBar
                       v-if="videoModel === 'fast'"
                       v-model="fps"
                       :items="fpsItems"
                       compact
                     />
-                    <span v-else-if="videoModel === 'sota'" class="bz-pill">24fps + audio</span>
+                    <span v-else-if="videoModel === 'sota'" class="bz-pill">{{ $t('videoScreen.sotaFps') }}</span>
                     <ModeChipBar
                       v-else
                       v-model="wanFps"
@@ -79,7 +79,7 @@
                     />
                   </div>
                   <div class="video-control-row">
-                    <span class="bz-eyebrow">Resolution</span>
+                    <span class="bz-eyebrow">{{ $t('videoScreen.resolution') }}</span>
                     <ModeChipBar v-model="quality" :items="qualityItems" compact />
                   </div>
                 </div>
@@ -94,6 +94,7 @@
                   :progress="downloads.total_progress || downloads.progress || 0"
                   :tasks="downloadTaskList"
                   :disabled="readiness.authRequired"
+                  :disabled-reason="$t('rcDownloads.authRequired')"
                   :error="readiness.authRequired ? $t('rcDownloads.authRequired') : downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
                   @download="prefetchForMode"
                 />
@@ -105,11 +106,11 @@
                 >
                   <div class="video-notice__body">
                     <strong class="video-notice__title fira-sans-condensed-black-italic">Generation failed</strong>
-                    <span>{{ generation.error }}</span>
+                    <span tabindex="0" v-tip="generation.error">{{ $t('videoScreen.failedText') }}</span>
                   </div>
                 </div>
                 <!-- IMAGE PICKER (only for I2V mode) -->
-                <div v-if="mode === 'i2v' || videoModel === 'quality'" class="video-image-picker">
+                <div v-if="mode === 'i2v' || videoModel === 'quality'" class="video-image-picker" data-tour="video-image">
                   <div class="video-image-picker__input file is-fullwidth is-medium">
                     <label class="file-label video-image-picker__label">
                       <input
@@ -120,10 +121,10 @@
                       />
                       <span class="file-cta">
                         <span class="file-icon">
-                          <span class="material-symbols-outlined">image</span>
+                          <span class="material-symbols-outlined" aria-hidden="true">image</span>
                         </span>
                         <span class="file-label">
-                          {{ pickedImageName || 'Browse image' }}
+                          {{ pickedImageName || $t('videoScreen.browseImage') }}
                         </span>
                       </span>
                     </label>
@@ -133,13 +134,15 @@
                     <img
                       :src="imagePreviewUrl"
                       class="video-image-picker__image"
-                      alt="preview"
+                      :alt="$t('videoScreen.imageAlt')"
                     />
                   </div>
                 </div>
 
                 <!-- ACCESS REQUIREMENTS -->
-                <p v-if="remoteMedia" class="bz-eyebrow">OpenRouter · {{ remoteInference.mediaModels?.video }}</p>
+                <p v-if="remoteMedia" class="bz-meta video-remote">
+                  <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('videoScreen.remoteNote') }}
+                </p>
           <AccessRequirements v-if="!remoteMedia"
                   ref="accessRef"
                   level="LVL4"
@@ -149,22 +152,27 @@
                 <!-- Composer — Milestone 6 unified <GenerativeInput>. -->
                 <GenerativeInput
                   v-model="form.prompt"
-                  :placeholder="
-                    mode === 't2v'
-                      ? 'Describe your video…'
-                      : 'Describe your animation…'
-                  "
-                  :submit-label="mode === 't2v' ? 'Generate' : 'Animate'"
-                  running-label="Crafting"
+                  data-tour="video-prompt"
+                  :placeholder="$t(needsImage ? 'videoScreen.placeholderAnimate' : 'videoScreen.placeholder')"
+                  :submit-label="needsImage ? $t('videoScreen.animate') : ''"
                   :running="isLoading"
+                  :remote="remoteMedia"
                   :disabled="!canGenerate || (!remoteMedia && !hasAccess)"
+                  :disabled-reason="submitWhy"
                   shortcut-hint="⌘⏎"
                   @submit="sendMessage(form.prompt)"
                 >
                   <template #before-submit><GenerationDrafts kind="video" :controller="generationDraft" :disabled="isLoading" /></template>
                   <template #tools>
-                    <button v-if="hasAnyImage" type="button" class="bz-btn bz-btn--sm bz-btn--ghost video-prompt-create" :disabled="isEnhancingPrompt || isLoading" @click="createVideoPrompt">
-                      <span class="material-symbols-outlined" aria-hidden="true">movie_edit</span>{{ $ui(isEnhancingPrompt ? 'Creating prompt…' : 'Create Video Prompt') }}
+                    <button
+                      v-if="hasAnyImage"
+                      type="button"
+                      class="bz-btn bz-btn--sm bz-btn--ghost video-prompt-create"
+                      :disabled="isEnhancingPrompt || isLoading"
+                      v-tip="$t(isEnhancingPrompt || isLoading ? 'videoScreen.busy' : 'videoScreen.createPromptTip')"
+                      @click="createVideoPrompt"
+                    >
+                      <span class="material-symbols-outlined" aria-hidden="true">movie_edit</span>{{ $t(isEnhancingPrompt ? 'videoScreen.creatingPrompt' : 'videoScreen.createPrompt') }}
                     </button>
                     <span v-if="promptFeedback" role="status" class="video-prompt-feedback">{{ $ui(promptFeedback) }}</span>
                     <button
@@ -172,24 +180,23 @@
                       class="bz-btn bz-btn--sm bz-btn--ghost fira-sans-condensed-black-italic"
                       :class="{ 'bz-btn--running': isEnhancingPrompt }"
                       :disabled="isEnhancingPrompt || !form.prompt.trim()"
-                      title="Rewrite prompt for LTX/Wan video models"
+                      v-tip="$t(isEnhancingPrompt ? 'videoScreen.busy' : form.prompt.trim() ? 'videoScreen.enrichTip' : 'videoScreen.enrichWhy')"
                       @click="enrichPrompt"
                     >
                       <span class="material-symbols-outlined" aria-hidden="true">auto_fix_high</span>
-                      {{ isEnhancingPrompt ? 'Enriching' : 'Enrich prompt' }}
+                      {{ $t(isEnhancingPrompt ? 'videoScreen.enriching' : 'videoScreen.enrich') }}
                     </button>
                   </template>
                 </GenerativeInput>
               </div>
             </div>
-            <hr class="mt-5" />
 
             <!-- GENERATION HISTORY HEADER -->
-            <div class="level pt-5 mt-5">
+            <div class="level video-history-head" data-tour="video-history">
               <div class="level-left">
                 <div class="level-item">
                   <h2 class="bz-h2 fira-sans-condensed-black-italic" v-if="inferences">
-                    <span class="material-symbols-outlined bz-section-icon">
+                    <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">
                       history
                     </span>
                     Generation History
@@ -199,11 +206,10 @@
               <div class="level-right">
                 <div class="level-item buttons">
                   <RoleplayHistoryToggle v-model="includeRoleplay" />
-<button
+                  <button
                     type="button"
                     class="bz-iconbtn"
-                    title="Import history"
-                    aria-label="Import history"
+                    v-tip="{ name: $t('videoScreen.importHistory'), text: $t('videoScreen.importTip') }"
                     @click="importHistory()"
                   >
                     <span class="material-symbols-outlined" aria-hidden="true">upload</span>
@@ -211,18 +217,17 @@
                   <button
                     type="button"
                     class="bz-iconbtn"
-                    title="Export history"
-                    aria-label="Export history"
+                    v-tip="{ name: $t('videoScreen.exportHistory'), text: $t(inferences.length ? 'videoScreen.exportTip' : 'videoScreen.exportEmpty') }"
                     @click="exportHistory()"
-                    :disabled="!inferences || inferences.length === 0"
+                    :disabled="inferences.length === 0"
                   >
                     <span class="material-symbols-outlined" aria-hidden="true">download</span>
                   </button>
                   <button
                     type="button"
                     class="bz-iconbtn bz-iconbtn--danger"
-                    title="Clear history"
-                    aria-label="Clear history"
+                    :disabled="inferences.length === 0"
+                    v-tip="{ name: $t('videoScreen.clearHistory'), text: $t(inferences.length ? 'videoScreen.clearTip' : 'videoScreen.clearEmpty') }"
                     @click="clearHistory()"
                   >
                     <span class="material-symbols-outlined" aria-hidden="true">
@@ -232,7 +237,7 @@
                 </div>
               </div>
             </div>
-            <div class="mt-5">
+            <div>
               <!-- GENERATION HISTORY HEADER -->
               <div>
                 <TaskHistoryRows :tasks="unfinishedTasks" :busy="isLoading" @resume="retryTask" @dismiss="dismissTask" />
@@ -267,17 +272,22 @@
                         :style="videoAspectStyle(entry.inference)"
                       ></video>
                       <div class="bz-img-meta" v-if="entry.inference.networkMode && entry.inference.networkMode !== 'local'">
-                        <span class="bz-origin-pill" :class="`bz-origin-pill--${entry.inference.networkMode}`">
-                          <span class="bz-origin-pill__dot"></span>
-                          {{ entry.inference.networkMode === 'private' ? 'Private' : 'Remote' }}
+                        <span
+                          class="bz-origin-pill"
+                          :class="`bz-origin-pill--${entry.inference.networkMode}`"
+                          tabindex="0"
+                          v-tip="$t(entry.inference.networkMode === 'private' ? 'videoScreen.madePrivateTip' : 'videoScreen.madeRemoteTip')"
+                        >
+                          <span class="bz-origin-pill__dot" aria-hidden="true"></span>
+                          {{ $t(entry.inference.networkMode === 'private' ? 'videoScreen.madePrivate' : 'videoScreen.madeRemote') }}
                         </span>
                       </div>
                       <p v-if="enhancementStatus[entry.inference.id]?.stage === 'downloading' && !enhancementErrors[entry.inference.id]"
                          class="bz-video-enhance-status" role="status">
-                        {{ $t('rcDownloads.downloading') }} SeedVR2 · {{ enhancementStatus[entry.inference.id].percent }}%
+                        {{ $t('videoScreen.enhancerDownloading', { percent: enhancementStatus[entry.inference.id].percent }) }}
                       </p>
                       <p v-if="enhancementErrors[entry.inference.id] || entry.inference.answer?.data?.enhancement_error" class="bz-video-enhance-status bz-video-enhance-status--error" role="alert">
-                        {{ enhancementErrors[entry.inference.id] || entry.inference.answer?.data?.enhancement_error }}
+                        <span tabindex="0" v-tip="enhancementErrors[entry.inference.id] || entry.inference.answer?.data?.enhancement_error">{{ $t('videoScreen.enhanceFailed') }}</span>
                       </p>
                       <GenerativeActions
                         :actions="actionsFor(entry.inference)"
@@ -295,7 +305,7 @@
                   class="load-more-sentinel has-text-centered p-4"
                 >
                   <span v-if="isLoadingMore" class="has-text-grey">
-                    Loading more...
+                    {{ $t('videoScreen.loadingMore') }}
                   </span>
                 </div>
               </div>
@@ -318,30 +328,34 @@
   <div v-if="showH3Terms" ref="h3Dialog" class="bz-h3-terms" role="dialog" aria-modal="true" aria-labelledby="h3-terms-title">
     <div class="bz-h3-terms__panel">
       <span class="material-symbols-outlined bz-h3-terms__mark" aria-hidden="true">movie</span>
-      <h2 id="h3-terms-title" class="bz-h2 fira-sans-condensed-black-italic">MiniMax H3</h2>
-      <p>
-        H3 is a third-party model governed by the MiniMax H3 Community License and acceptable-use restrictions.
-        Generated video and audio remain on this device. Quantized weights and standalone VAEs are Unsloth
-        derivatives and are not an official MiniMax product.
-      </p>
+      <h2 id="h3-terms-title" class="bz-h2 fira-sans-condensed-black-italic">{{ $t('videoScreen.h3Title') }}</h2>
+      <p>{{ $t('videoScreen.h3Body') }}</p>
       <label class="bz-h3-terms__check">
         <input v-model="h3TermsChecked" type="checkbox" />
-        <span>I have read and agree to the model terms.</span>
+        <span>{{ $t('videoScreen.h3Agree') }}</span>
       </label>
-      <a
-        href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE"
-        target="_blank"
-        rel="noreferrer"
-      >Read the license</a>
-      <a
-        href="https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE"
-        target="_blank"
-        rel="noreferrer"
-      >Read the Unsloth notice</a>
+      <div class="bz-h3-terms__links">
+        <a
+          href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE"
+          target="_blank"
+          rel="noreferrer"
+        >{{ $t('videoScreen.h3License') }}</a>
+        <a
+          href="https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE"
+          target="_blank"
+          rel="noreferrer"
+        >{{ $t('videoScreen.h3Notice') }}</a>
+      </div>
       <div class="bz-h3-terms__actions">
-        <button type="button" class="bz-btn bz-btn--ghost" @click="showH3Terms = false">Cancel</button>
-        <button type="button" class="bz-btn bz-btn--primary" :disabled="!h3TermsChecked" @click="acceptH3Terms">
-          Agree and continue
+        <button type="button" class="bz-btn bz-btn--ghost" @click="showH3Terms = false">{{ $t('videoScreen.cancel') }}</button>
+        <button
+          type="button"
+          class="bz-btn bz-btn--primary"
+          :disabled="!h3TermsChecked"
+          v-tip="$t(h3TermsChecked ? 'videoScreen.h3ContinueTip' : 'videoScreen.h3Why')"
+          @click="acceptH3Terms"
+        >
+          {{ $t('videoScreen.h3Continue') }}
         </button>
       </div>
     </div>
@@ -358,13 +372,13 @@
     >
       <span class="material-symbols-outlined" aria-hidden="true">delete</span>
       <span class="bz-image-delete-toast__body">
-        {{ pendingDelete.all ? 'Clear video history?' : 'Delete this video?' }}
+        {{ $t(pendingDelete.all ? 'videoScreen.clearAsk' : 'videoScreen.deleteAsk') }}
       </span>
       <button type="button" class="bz-image-delete-toast__ghost" @click="dismissDeleteToast">
-        Cancel
+        {{ $t('videoScreen.cancel') }}
       </button>
       <button type="button" class="bz-image-delete-toast__danger" @click="confirmDeleteVideo">
-        {{ pendingDelete.all ? 'Clear' : 'Delete' }}
+        {{ $t(pendingDelete.all ? 'videoScreen.deleteAll' : 'videoScreen.delete') }}
       </button>
     </div>
   </Transition>
@@ -553,15 +567,15 @@ export default {
     // /video/quality completes. Default off; cost depends on size and device.
     const autoEnhance = ref(false);
     const reusedSampling = ref({});
-    const videoModelItems = [
-      { value: "fast", label: "Turbo", icon: "bolt" },
-      { value: "quality", label: "Quality", icon: "auto_awesome" },
-      { value: "sota", label: "Max", icon: "movie" },
-    ];
-    const videoModeItems = [
-      { value: "t2v", label: "From Prompt", icon: "text_fields" },
-      { value: "i2v", label: "From Image", icon: "image" },
-    ];
+    const videoModelItems = computed(() => [
+      { value: "fast", label: i18n.t("videoScreen.modelTurbo"), title: i18n.t("videoScreen.modelTurboTip"), icon: "bolt" },
+      { value: "quality", label: i18n.t("videoScreen.modelQuality"), title: i18n.t("videoScreen.modelQualityTip"), icon: "auto_awesome" },
+      { value: "sota", label: i18n.t("videoScreen.modelMax"), title: i18n.t("videoScreen.modelMaxTip"), icon: "movie" },
+    ]);
+    const videoModeItems = computed(() => [
+      { value: "t2v", label: i18n.t("videoScreen.modeT2v"), title: i18n.t("videoScreen.modeT2vTip"), icon: "text_fields" },
+      { value: "i2v", label: i18n.t("videoScreen.modeI2v"), title: i18n.t("videoScreen.modeI2vTip"), icon: "image" },
+    ]);
     const fastDurationItems = [
       { value: 2, label: "2s" },
       { value: 3, label: "3s" },
@@ -860,6 +874,19 @@ export default {
       if (!remoteMedia.value && videoModel.value === "quality") return hasAnyImage.value; // Wan2.2 is always I2V
       if (mode.value === "t2v") return true;
       return hasAnyImage.value;
+    });
+
+    // The clip starts from an image: From Image, or Quality on this device, which is image-to-video only.
+    const needsImage = computed(() => mode.value === "i2v" || (!remoteMedia.value && videoModel.value === "quality"));
+    // Why Generate cannot start, for its tooltip. A running generation and an empty prompt are said by
+    // GenerativeInput itself; a model still to download is a requirement, listed in the card above.
+    const submitWhy = computed(() => {
+      if (needsImage.value && !hasAnyImage.value) return i18n.t("videoScreen.whyImage");
+      if (remoteMedia.value) return "";
+      if (readiness.checking) return i18n.t("videoScreen.whyChecking");
+      if (readiness.authRequired) return i18n.t("rcDownloads.authRequired");
+      if (!readiness.ok) return i18n.t("videoScreen.whyDownload");
+      return "";
     });
 
     const readiness = reactive({
@@ -2168,28 +2195,33 @@ export default {
       const enhanced = inference?.answer?.data?.enhancement_backend === 'seedvr2';
       const enhancing = !!enhancingIds.value[inference.id];
       const minted = !!inference?.nft;
+      const t = (key) => i18n.t(`videoScreen.${key}`);
+      const noVideo = t("noVideoWhy");
       return [
-        { id: "inspect", icon: "info", label: "", variant: "default", title: "Open inspector" },
-        { id: "download", icon: "save", label: "Download", variant: "primary", disabled: !hasVideo, title: "Save video" },
+        { id: "inspect", icon: "info", label: t("inspect"), variant: "default", title: t("inspectTip") },
+        { id: "download", icon: "save", label: t("download"), variant: "default", disabled: !hasVideo,
+          title: t("downloadTip"), why: noVideo },
         { id: "copy",     icon: hasCopy.value[inference._originalIndex] ? "check" : "content_copy",
-          label: hasCopy.value[inference._originalIndex] ? "Copied" : "Reuse",
-          title: "Reuse", variant: "default" },
+          label: t(hasCopy.value[inference._originalIndex] ? "copied" : "reuse"),
+          title: t("reuseTip"), variant: "default" },
         { id: "enhance",
           icon: enhanced ? "check_circle" : (enhancing ? "progress_activity" : "high_quality"),
-          label: enhanced ? "Enhanced" : (enhancing ? "Enhancing…" : "Enhance"),
+          label: t(enhanced ? "enhanced" : enhancing ? "enhancing" : "enhance"),
           variant: enhanced ? "success" : "default",
           disabled: enhanced || enhancing || !hasVideo,
-          title: enhanced ? "Enhanced" : "SeedVR2" },
+          title: t("enhanceTip"),
+          why: enhanced ? t("enhancedWhy") : enhancing ? t("enhancing") : noVideo },
         { id: "mint",
           icon: minted ? "check_circle" : "token",
-          label: minted ? "Tokenized" : "Tokenize",
+          label: t(minted ? "tokenized" : "tokenize"),
           variant: minted ? "success" : "default",
-          disabled: minted },
+          disabled: minted,
+          title: t("tokenizeTip"), why: t("tokenizedWhy") },
         { id: "delete",
           icon: "delete",
-          label: "Delete",
+          label: t("delete"),
           variant: "destructive",
-          title: "Remove this result" },
+          title: t("deleteTip") },
       ];
     };
     const reuseInference = async (inference) => {
@@ -2290,6 +2322,8 @@ export default {
       onAccessChanged,
       canGenerateWithAccess,
       canGenerate,
+      needsImage,
+      submitWhy,
       // actions
       sendMessage,
       copy,
@@ -2356,9 +2390,34 @@ export default {
   font-size: 32px;
 }
 
+.bz-h3-terms__panel h2 {
+  margin: var(--bz-space-3) 0 0;
+}
+
 .bz-h3-terms__panel p {
-  color: var(--bz-fg-muted);
-  line-height: 1.55;
+  max-width: var(--bz-measure);
+  margin: var(--bz-space-3) 0 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-body);
+  line-height: var(--bz-leading-body);
+}
+
+.bz-h3-terms__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bz-space-2) var(--bz-space-4);
+}
+
+.bz-h3-terms__links a {
+  color: var(--bz-fg);
+  font-size: var(--bz-type-body);
+  text-decoration: underline;
+  text-decoration-color: var(--bz-border-brand);
+  text-underline-offset: 3px;
+}
+
+.bz-h3-terms__links a:hover {
+  text-decoration-color: currentColor;
 }
 
 .bz-h3-terms__check {
@@ -2540,6 +2599,33 @@ h2.bz-h2 {
   box-shadow: none !important;
 }
 
+/* The native input covers its label, invisible: the picker does not depend on Bulma being loaded. */
+.video-image-picker__label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.video-image-picker__label .file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.video-image-picker__label:focus-within .file-cta {
+  outline: 2px solid var(--bz-border-brand);
+  outline-offset: 2px;
+}
+
+.video-image-picker__label .file-cta {
+  gap: var(--bz-space-2);
+  padding: 0 var(--bz-space-3);
+}
+
 .video-image-picker__input :deep(.file-cta) {
   display: flex;
   align-items: center;
@@ -2667,17 +2753,6 @@ h1 {
   color: var(--bz-fg);
   text-align: right;
 }
-p {
-  margin-bottom: 1em;
-  font-size: 24px;
-  color: var(--bz-fg);
-  text-align: justify;
-  font-family: "Fira Sans", sans-serif;
-  font-weight: 100;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  transform: translate3d(0, 0, 0);
-}
 div.question {
   position: relative;
   padding: var(--bz-space-4);
@@ -2693,18 +2768,6 @@ div.question {
   object-fit: contain;
   border-radius: var(--bz-content-radius);
   display: block;
-}
-hr {
-  margin: 12px 0;
-  width: 100%;
-  border: none;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--bz-fg),
-    transparent
-  );
 }
 .input {
   color: var(--bz-fg);
@@ -2799,7 +2862,8 @@ ol.chat li {
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
-  max-width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  max-width: min(calc(var(--bz-measure) * 0.7), calc(100vw - 2 * var(--bz-space-4)));
   padding: var(--bz-space-3);
   background: var(--bz-panel);
   border: 1px solid var(--bz-border-strong);
@@ -2814,14 +2878,17 @@ ol.chat li {
 }
 
 .bz-image-delete-toast__body {
+  flex: 1 1 auto;
   min-width: 0;
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-meta);
-  white-space: nowrap;
+  line-height: var(--bz-leading-meta);
 }
 
 .bz-image-delete-toast__ghost,
 .bz-image-delete-toast__danger {
+  flex: 0 0 auto;
+  white-space: nowrap;
   height: 30px;
   border-radius: var(--bz-r-sm);
   padding: 0 var(--bz-space-3);
@@ -3009,6 +3076,13 @@ ol.chat li {
 .bz-origin-pill--private  { color: var(--bz-purple-300); border-color: var(--bz-border-brand); background: var(--bz-purple-soft); }
 .bz-origin-pill--private .bz-origin-pill__dot { background: var(--bz-purple-300); }
 
-.bz-video-enhance-status { padding: .75rem 1rem; font-size: .875rem; color: var(--bz-muted); }
-.bz-video-enhance-status--error { color: var(--bz-danger, #e67575); }
+.bz-video-enhance-status { margin: 0; padding: var(--bz-space-3) var(--bz-space-4); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.bz-video-enhance-status--error { color: var(--bz-danger); }
+
+.video-remote { display: flex; align-items: center; gap: var(--bz-space-2); margin: 0 0 var(--bz-space-3); color: var(--bz-fg-mid); }
+.video-remote .material-symbols-outlined { font-size: var(--bz-type-body); }
+.video-history-head { display: flex; justify-content: space-between; align-items: center; gap: var(--bz-space-4); flex-wrap: wrap; margin: var(--bz-space-6) 0 var(--bz-space-3); padding: 0; }
+.video-history-head h2 { margin: 0; text-align: left; }
+.video-history-head .buttons { display: flex; gap: var(--bz-space-2); margin: 0; }
+.bz-origin-pill:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 </style>
