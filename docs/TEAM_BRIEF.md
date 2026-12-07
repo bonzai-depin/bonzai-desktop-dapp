@@ -69,6 +69,7 @@ A proposal is written from a state of its case: stage, next follow-up day, amoun
 - A waiting proposal is withdrawn and prepared again when its case changed, the case no longer breaks the instruction, or the instruction's numbers changed (`teamSales.stands`). A waiting date that has passed is moved in place (`refreshed`).
 - `decide` checks the same at approval: a proposal whose records changed is withdrawn, a new one is prepared, and the owner is told why (`CHANGED`). Nothing stale is filed, and the withdrawal counts neither for nor against the earned rule. Every decision is taken under a name; a chosen day is in the future and within a year.
 - At most `MAX_WAITING` proposals of a kind wait. Cases already decided for their state take no place, and actions that go alone are all carried out in one pass. Candidates are listed first; the text and the facts are built only for those inserted, and the cases are read once per pass.
+- Saving an instruction of a kind the team already has replaces it: the confirmation shows "Replaces: <old sentence>" and, when the new one no longer prepares the action, how many waiting proposals go with the old one.
 - Keys written by earlier code (`sales:<kind>:<id>:<revision>`) are read as the same subject (`subjectOf`), and a state stored as a number is compared as that code compared it.
 
 A prepared text is fixed wording over the record (`salesDesk.salesNotice`). The model may reword it; `grounding.checkGrounding` then compares every date, amount, time, reference and name against the record's facts, and a text that fails is shown with what it asserts and cannot be approved as it stands. Approving a customer text files it in the case. Nothing is sent: the application has no outbox for these teams.
@@ -114,6 +115,7 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 | `services/company/teamModels.js` | the download requirement of a team's missing models |
 | `components/company/company-brief.css` | both briefs |
 | `components/company/CompanyProposal.vue` | `CompanyBrief.vue`, `CompanySales.vue` |
+| `components/company/SecondStep.vue` | both briefs: every act that takes something away (dismiss, undo, remove, forget, reject, withdraw) opens a second step below the first button, whose button names the act and hears no click for 400 ms |
 
 ## Tests
 

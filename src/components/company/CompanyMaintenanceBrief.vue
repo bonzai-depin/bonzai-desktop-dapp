@@ -22,6 +22,7 @@ import { formatRoleTitle } from "../../services/company/presentation.js";
 import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
+import SecondStep from "./SecondStep.vue";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -160,6 +161,10 @@ const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { day: "n
 const windowLabel = computed(() => (brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: day(brief.value.since) }) : ui("Sur les dernières 24 heures")));
 // The name the owner signs decisions with, typed once for this visit.
 const owner = ref(""), pending = ref(""), requestSite = ref({});
+// Taking something away takes two steps: the first button opens the second below it, a separate button that
+// names the act and hears nothing for its first 400 ms (`SecondStep.vue`). The same first click closes it again.
+const armed = ref("");
+const arm = (key) => { armed.value = armed.value === key ? "" : key; };
 // The coming week: accepted as proposed or with the owner's changes, checked again by the fixed rules in the main process.
 const weekDay = (dayKey) => { const [y, m, d] = dayKey.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }); };
 const weekProblems = ref([]);
@@ -223,6 +228,7 @@ async function run(fn, done) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  armed.value = "";
   try {
     const result = await fn();
     notice.value = typeof done === "function" ? done(result) : done;
@@ -430,6 +436,7 @@ async function decide(l, decision) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  armed.value = "";
   try {
     const done = await window.electronAPI.db.companyIntake.decideGroup(props.companyId, { key: l.group.key, decision, confirmed: true, expected: l.group.expected });
     notice.value =
@@ -591,9 +598,10 @@ async function decide(l, decision) {
           <div v-else-if="l.code === 'week_accepted'" class="brief-decision">
             <p class="brief-sub">{{ ui("Les créneaux sont dans votre planning. Annuler retire ceux qui n’ont pas été modifiés depuis.") }}</p>
             <div class="brief-actions">
-              <button class="bz-btn" :disabled="busy" @click="undoWeek">{{ ui("Annuler la semaine acceptée") }}</button>
+              <button class="bz-btn" :disabled="busy" :aria-expanded="armed === 'week'" @click="arm('week')">{{ ui("Annuler la semaine acceptée") }}</button>
               <button class="bz-btn bz-btn--ghost" @click="emit('go', 'planning')">{{ ui("Voir le planning") }}</button>
             </div>
+            <SecondStep v-if="armed === 'week'" :busy="busy" :label="ui('Retirer ces créneaux du planning')" @confirm="undoWeek" @cancel="armed = ''" />
           </div>
           <ul>
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
@@ -651,8 +659,9 @@ async function decide(l, decision) {
                 <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 <div class="brief-actions">
                   <button v-if="r.sales?.state !== 'open'" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="dismissQuote(r)">{{ ui("Pas de devis pour ce constat") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'quote:' + r.workOrderId" @click="arm('quote:' + r.workOrderId)">{{ ui("Pas de devis pour ce constat") }}</button>
                 </div>
+                <SecondStep v-if="armed === 'quote:' + r.workOrderId" :busy="busy" :label="ui('Ne proposer aucun devis pour ce constat')" @confirm="dismissQuote(r)" @cancel="armed = ''" />
                 <div v-if="r.sales?.state === 'open'" class="brief-actions">
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" v-tip="ui('Ajoute ce constat au dossier client déjà ouvert pour cette intervention. Aucun second dossier n’est créé.')" @click="proposeToSales(r)">{{ ui("Ajouter au dossier de {team}", r.sales) }}</button>
                 </div>
@@ -673,14 +682,16 @@ async function decide(l, decision) {
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
                   <template v-if="!r.published">
                     <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideReport(r, 'approve')">{{ ui("Publier sur la page du client") }}</button>
-                    <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideReport(r, 'dismiss')">{{ ui("Ne pas publier") }}</button>
+                    <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'report:' + r.id" @click="arm('report:' + r.id)">{{ ui("Ne pas publier") }}</button>
                   </template>
                   <template v-else>
-                    <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" @click="withdrawReport(r)">{{ ui("Retirer de la page du client") }}</button>
+                    <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'withdraw:' + r.id" @click="arm('withdraw:' + r.id)">{{ ui("Retirer de la page du client") }}</button>
                     <button v-if="!r.standing" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="standingReport(r, true)">{{ ui("Publier les prochains sans me consulter") }}</button>
                     <button v-else class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="standingReport(r, false)">{{ ui("Me redemander pour ce client") }}</button>
                   </template>
                 </div>
+                <SecondStep v-if="armed === 'report:' + r.id" :busy="busy" :label="ui('Ne pas publier ce rapport')" @confirm="decideReport(r, 'dismiss')" @cancel="armed = ''" />
+                <SecondStep v-if="armed === 'withdraw:' + r.id" :busy="busy" :label="ui('Retirer ce rapport de la page du client')" @confirm="withdrawReport(r)" @cancel="armed = ''" />
               </div>
               <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
                 <small>{{ actionEvidence(r) }}</small>
@@ -701,19 +712,22 @@ async function decide(l, decision) {
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft == null ? ui("Retenir ce créneau") : r.kind === "acknowledge" ? ui("Approuver : prendre en compte") : ui("Approuver le message") }}</button>
                   <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
                   <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="baseText(r)">{{ ui("Revenir au texte de base") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="decideAction(r, 'dismiss')">{{ ui("Écarter") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'dismiss:' + r.id" @click="arm('dismiss:' + r.id)">{{ ui("Écarter") }}</button>
                 </div>
+                <SecondStep v-if="armed === 'dismiss:' + r.id" :busy="busy" :label="ui('Écarter cette proposition')" @confirm="decideAction(r, 'dismiss')" @cancel="armed = ''" />
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">
                 <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>
                 <div v-if="r.reversible" class="brief-actions">
-                  <button v-if="pending !== 'undo:' + r.id" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = 'undo:' + r.id">{{ ui("Annuler ce créneau") }}</button>
-                  <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undoAction(r)">{{ ui("Confirmer l’annulation") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce créneau") }}</button>
                 </div>
+                <SecondStep v-if="r.reversible && armed === 'undo:' + r.id" :busy="busy" :label="ui('Retirer ce créneau du planning')" :note="ui('Ce type d’action attend ensuite de nouveau votre accord.')" @confirm="undoAction(r)" @cancel="armed = ''" />
               </div>
-              <div v-else-if="r.type === 'auto'" class="brief-actions">
-                <button v-if="pending !== 'undo:' + r.id" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="pending = 'undo:' + r.id">{{ ui("Annuler ce classement") }}</button>
-                <button v-else class="bz-btn bz-btn--destructive bz-btn--sm" :disabled="busy" @click="undo(r)">{{ ui("Confirmer l’annulation") }}</button>
+              <div v-else-if="r.type === 'auto'" class="brief-action">
+                <div class="brief-actions">
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce classement") }}</button>
+                </div>
+                <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Défaire ce classement')" :note="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" @confirm="undo(r)" @cancel="armed = ''" />
               </div>
               <div v-else-if="r.type === 'repeat'" class="brief-action">
                 <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>
@@ -741,8 +755,9 @@ async function decide(l, decision) {
                 <label>{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 <div class="brief-actions">
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim() || r.changed" @click="decideApproval(r, 'accept')">{{ ui("Accepter le devis") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideApproval(r, 'decline')">{{ ui("Ne pas retenir cet accord") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'decline:' + r.id" @click="arm('decline:' + r.id)">{{ ui("Ne pas retenir cet accord") }}</button>
                 </div>
+                <SecondStep v-if="armed === 'decline:' + r.id" :busy="busy" :label="ui('Écarter l’accord de {name}', { name: r.signer })" :note="ui('Le devis reste en attente.')" @confirm="decideApproval(r, 'decline')" @cancel="armed = ''" />
               </div>
               <div v-else-if="r.type === 'client_request'" class="brief-request">
                 <small>{{ ui("Texte saisi par le client, non vérifié.") }}</small>
@@ -750,8 +765,9 @@ async function decide(l, decision) {
                 <label>{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 <div class="brief-actions">
                   <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim() || !sitesOf(r.clientId).length" @click="decideRequest(r, 'accept')">{{ ui("Accepter : créer l’intervention") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideRequest(r, 'reject')">{{ ui("Rejeter") }}</button>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'reject:' + r.id" @click="arm('reject:' + r.id)">{{ ui("Rejeter") }}</button>
                 </div>
+                <SecondStep v-if="armed === 'reject:' + r.id" :busy="busy" :label="ui('Rejeter la demande de ce client')" @confirm="decideRequest(r, 'reject')" @cancel="armed = ''" />
               </div>
             </li>
           </ul>
@@ -762,8 +778,9 @@ async function decide(l, decision) {
             <div class="brief-actions">
               <button class="bz-btn bz-btn--primary" :disabled="busy || checked !== lineKey(s.id, l)" @click="decide(l, 'apply')">{{ ui("Confirmer les {count}", { count: l.count }) }}</button>
               <button class="bz-btn bz-btn--ghost" @click="emit('go', 'documents')">{{ ui("Revoir une par une") }}</button>
-              <button class="bz-btn bz-btn--ghost" :disabled="busy || checked !== lineKey(s.id, l)" @click="decide(l, 'dismiss')">{{ ui("Écarter les {count}", { count: l.count }) }}</button>
+              <button class="bz-btn bz-btn--ghost" :disabled="busy || checked !== lineKey(s.id, l)" :aria-expanded="armed === 'group:' + lineKey(s.id, l)" @click="arm('group:' + lineKey(s.id, l))">{{ ui("Écarter les {count}", { count: l.count }) }}</button>
             </div>
+            <SecondStep v-if="armed === 'group:' + lineKey(s.id, l)" :busy="busy" :label="ui('Écarter les {count} proposition(s)', { count: l.count })" @confirm="decide(l, 'dismiss')" @cancel="armed = ''" />
           </div>
           <div v-else-if="l.code === 'autonomy_offered'" class="brief-decision">
             <p class="brief-sub">{{ ui("Vous avez confirmé cette catégorie {count} fois de suite sans rien corriger. Activé, le classement se fait sans vous ; chaque enregistrement reste annulable, et une annulation désactive le classement automatique.", { count: l.count }) }}</p>

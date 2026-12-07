@@ -59,7 +59,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     const filed = (await wrote())[0];
     assert.deepEqual([filed.method, filed.input.confirmed, filed.input.fields.customer, filed.input.fields.amountCents, filed.input.text], ["file", true, "Garage Martin", 1200000, "Garage Martin demande un devis pour trois climatiseurs, 12 000 €"], "what is filed is what was shown, with the owner's words");
 
-    // A decision: dismissing asks twice, approving is one deliberate click.
+    // A decision: dismissing takes a second step, approving is one deliberate click.
     await page.locator(".brief-section--decide .brief-line__head").click();
     const dismiss = page.locator(".brief-section--decide").getByRole("button", { name: "Écarter", exact: true });
     // A proposal asked again says when the owner set it aside.
@@ -68,8 +68,14 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     assert.equal(await dismiss.isDisabled(), true, "a decision waits for the owner's name");
     await page.locator(".brief-section--decide").getByLabel("Votre nom, pour le journal").fill("Camille");
     await dismiss.click();
-    assert.equal((await wrote()).length, 1, "the first click on Dismiss only arms it");
-    await page.locator(".brief-section--decide").getByRole("button", { name: "Confirmer", exact: true }).waitFor();
+    const second = page.locator(".brief-section--decide").getByRole("button", { name: "Écarter cette proposition", exact: true });
+    await second.waitFor();
+    assert.equal((await wrote()).length, 1, "the first click on Dismiss only opens the second step");
+    // The second step is a separate button below, naming the act, and it hears nothing for its first 400 ms.
+    await second.click({ force: true });
+    assert.equal((await wrote()).some((c) => c.method === "decide"), false, "a click right after the first one dismisses nothing");
+    await page.locator(".brief-section--decide").getByRole("button", { name: "Garder", exact: true }).click();
+    assert.equal(await second.count(), 0, "Keep closes the second step");
     // An emptied date cannot be approved as if it were the proposed one.
     const date = page.locator('.brief-section--decide input[type="date"]'), approve = page.locator(".brief-section--decide").getByRole("button", { name: "Approuver", exact: true });
     const proposed = await date.inputValue();
@@ -152,6 +158,92 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     // The same brief in a language that puts the count last.
     await page.evaluate(() => window.__i18n.setLocale("ru"));
     await page.getByText("За 30 дней получено полностью заказов: 2.").waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Taking something away is never one click, nor a double click: removing an instruction, forgetting a
+// correction and undoing an action each open a second step that names the act. Replacing an instruction
+// says which one it replaces and what it had prepared.
+test("removing, forgetting and undoing take a second step that names the act, and a replaced instruction is named", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      try { localStorage.setItem("bz.owner.name", "Camille"); } catch { /* none */ }
+      const now = Date.now(), calls = (window.__calls = []);
+      const sentence = "Toujours préparer la relance d’un devis sans réponse sous 7 jours";
+      const state = {
+        rules: [{ id: "rule1", rule: "followup_within", domain: "sales", params: { days: 7, act: true }, sentence }],
+        corrections: [{ domain: "sales", field: "customer", heard: "Dupon", meant: "Dupont" }],
+        done: [{ code: "actions_carried_out", count: 1, params: { kind: "plan_followup" }, refs: [{ type: "action", id: "d1", kind: "plan_followup", recordId: "r1", label: "Atelier Roux · Pompe à chaleur", nextAt: now + 5 * 86400000, decision: "auto", reversible: true, external: false }] }],
+      };
+      const proposed = { code: "actions_proposed", count: 2, params: { kind: "followup" }, refs: [] };
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: false,
+          outcome: { domain: "sales", days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 0, cents: 0 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+          sections: { arrived: [], done: state.done, decide: [proposed], unplaced: [], watch: [] } }),
+        rules: () => state.rules, autonomy: () => [], corrections: () => state.corrections, seen: () => ({}),
+        understand: (input) => ({ kind: "rule", text: input.text, rule: { rule: "followup_within", domain: "sales", params: { days: 14, act: false } } }),
+        removeRule: () => { state.rules = []; return []; },
+        forget: () => { state.corrections = []; return []; },
+        undo: () => { state.done = []; return { id: "d1" }; },
+      };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} },
+        companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand"].includes(c.method)).map((c) => c.method));
+    const standing = page.locator('[data-tour="overview-standing"]');
+    await standing.waitFor();
+
+    // A new instruction of the same kind says what it replaces, and that the proposals the old one prepared go with it.
+    await page.locator('[data-tour="overview-ask"] input').fill("Toujours préparer la relance d’un devis sans réponse sous 14 jours");
+    await page.getByRole("button", { name: "Dire à l’équipe", exact: true }).click();
+    const rule = page.locator(".brief-rule");
+    await rule.getByText(`Remplace : « ${"Toujours préparer la relance d’un devis sans réponse sous 7 jours"} »`).waitFor();
+    await rule.getByText("Les 2 propositions qu’elle a préparées sont retirées.").waitFor();
+    await rule.getByRole("button", { name: "Remplacer la consigne", exact: true }).waitFor();
+    await rule.getByRole("button", { name: "Annuler", exact: true }).click();
+
+    // Removing an instruction: the second step names it, and a click in its first 400 ms is not heard.
+    await standing.getByRole("button", { name: "Retirer", exact: true }).click();
+    const remove = standing.getByRole("button", { name: "Retirer cette consigne", exact: true });
+    await remove.click({ force: true });
+    assert.deepEqual(await wrote(), [], "the first click and a click right after it take nothing away");
+    if (process.env.BONZAI_SHOTS) await standing.screenshot({ path: `${process.env.BONZAI_SHOTS}/brief-second-step.png` });
+    await page.waitForTimeout(450);
+    await remove.click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "removeRule"));
+    assert.deepEqual((await page.evaluate(() => window.__calls.find((c) => c.method === "removeRule").input)), { id: "rule1", confirmed: true });
+
+    // Forgetting a correction.
+    await standing.getByRole("button", { name: "Oublier", exact: true }).click();
+    assert.deepEqual(await wrote(), ["removeRule"]);
+    await page.waitForTimeout(450);
+    await standing.getByRole("button", { name: "Oublier cette correction", exact: true }).click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "forget"));
+
+    // Undoing what went alone.
+    await page.locator(".brief-section--done .brief-line__head").click();
+    const done = page.locator(".brief-section--done");
+    await done.getByRole("button", { name: "Annuler", exact: true }).click();
+    assert.deepEqual(await wrote(), ["removeRule", "forget"]);
+    await page.waitForTimeout(450);
+    await done.getByRole("button", { name: "Annuler cette action", exact: true }).click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "undo"));
+    assert.deepEqual((await page.evaluate(() => window.__calls.find((c) => c.method === "undo").input)), { id: "d1", confirmed: true, decidedBy: "Camille" });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
