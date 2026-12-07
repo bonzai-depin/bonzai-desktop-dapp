@@ -1,0 +1,257 @@
+"""Every component a pipeline reads from a downloaded folder is downloaded, and checked before it is read.
+
+The generation routes load their models from the folders the downloader fills, with local_files_only. A
+component the download leaves out, or that readiness does not check, passes Download Required and then
+fails the generation: LTX-2 once read a text encoder it never downloaded. This reads every load in
+diffuser.py and holds each one to its repository's download patterns and readiness spec. The LTX-2 files
+are pinned to their Hub sizes, so a shard cut short by an interrupted download is reported as missing.
+"""
+import ast
+import builtins
+import json
+import os
+import sys
+import tempfile
+import unittest
+from fnmatch import fnmatch
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src" / "server"))
+DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
+TREE = ast.parse(DIFFUSER)
+LOADERS = {"from_pretrained", "from_single_file", "load_config"}
+
+# The components each pipeline class cannot be built without (diffusers 0.44: the signature keys less
+# `_optional_components`). `test_the_component_table_matches_diffusers` keeps this table honest.
+REQUIRED_COMPONENTS = {
+    "LTX2Pipeline": {"audio_vae", "connectors", "scheduler", "text_encoder", "tokenizer", "transformer", "vae", "vocoder"},
+    "LTX2ImageToVideoPipeline": {"audio_vae", "connectors", "scheduler", "text_encoder", "tokenizer", "transformer", "vae", "vocoder"},
+    "StableDiffusionXLPipeline": {"scheduler", "unet", "vae"},
+    "StableDiffusionXLImg2ImgPipeline": {"scheduler", "unet", "vae"},
+    "ZImagePipeline": {"scheduler", "text_encoder", "tokenizer", "transformer", "vae"},
+    "WanImageToVideoPipeline": {"scheduler", "text_encoder", "tokenizer", "vae"},
+    "QwenImage21Pipeline": {"processor", "scheduler", "text_encoder", "transformer", "vae"},
+    "AceStepPipeline": {"condition_encoder", "scheduler", "text_encoder", "tokenizer", "transformer", "vae"},
+}
+# A fine-tune picks its pipeline from the base model's own index, which this file cannot see.
+UNCHECKED_CLASSES = {"AutoPipelineForText2Image"}
+NOT_WEIGHTS = {"scheduler", "tokenizer", "tokenizer_2", "processor", "feature_extractor", "image_processor"}
+# The test route reads what an earlier run left in the Hugging Face cache, never a downloaded folder.
+CACHE_ROUTES = {"wan_i2v_video_test"}
+
+
+def module_scope() -> Dict[str, Any]:
+    """The module's literal constants, its repository specs and its download patterns."""
+    scope: Dict[str, Any] = {"Optional": Optional, "List": List, "Dict": Dict, "Any": Any}
+    for node in TREE.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                scope[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    wanted = {"REPO_SPECS", "_sdxl_patterns", "allow_patterns_for_repo"}
+    body = [node for node in TREE.body
+            if (isinstance(node, ast.FunctionDef) and node.name in wanted)
+            or (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in wanted)]
+    # Names the pattern chain compares against but this file imports: a stand-in no repository id equals.
+    for node in body:
+        for name in ast.walk(node):
+            if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Load) and name.id not in scope \
+                    and not hasattr(builtins, name.id) and name.id not in wanted:
+                scope[name.id] = f"<{name.id}>"
+    exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), scope)
+    return scope
+
+
+def repos_of(expr, local: Dict[str, List[str]], scope: Dict[str, Any]) -> List[str]:
+    """The repository ids an expression names: a constant, `repo_local_dir(...)`, `str(...)` or a local."""
+    if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id in ("str", "repo_local_dir") and expr.args:
+        return repos_of(expr.args[0], local, scope)
+    if isinstance(expr, ast.IfExp):
+        return repos_of(expr.body, local, scope) + repos_of(expr.orelse, local, scope)
+    if isinstance(expr, ast.Name):
+        if expr.id in local:
+            return local[expr.id]
+        value = scope.get(expr.id)
+        if isinstance(value, str) and "/" in value and not value.startswith(("http", "/")):
+            return [value]
+    return []
+
+
+def subfolders_of(call, function) -> List[str]:
+    """The literal subfolder a load names, or each value of the loop variable it names."""
+    for keyword in call.keywords:
+        if keyword.arg != "subfolder":
+            continue
+        if isinstance(keyword.value, ast.Constant):
+            return [keyword.value.value]
+        if isinstance(keyword.value, ast.Name):
+            for loop in ast.walk(function):
+                if isinstance(loop, ast.For) and isinstance(loop.target, ast.Name) and loop.target.id == keyword.value.id:
+                    return list(ast.literal_eval(loop.iter))
+        raise AssertionError(f"line {call.lineno}: a subfolder this test cannot read")
+    return []
+
+
+def loads(scope: Dict[str, Any]):
+    """Every (line, repo, what, component, kind) a loader in diffuser.py reads from a repository folder."""
+    found = []
+    for function in TREE.body:
+        if not isinstance(function, ast.FunctionDef) or function.name in CACHE_ROUTES:
+            continue
+        local: Dict[str, List[str]] = {}
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                named = repos_of(node.value, local, scope)
+                if named:
+                    local[node.targets[0].id] = named
+        for call in ast.walk(function):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in LOADERS):
+                continue
+            source = next((k.value for k in call.keywords if k.arg == "config"), call.args[0] if call.args else None)
+            if call.func.attr == "from_single_file":
+                source = next((k.value for k in call.keywords if k.arg == "config"), None)
+            if source is None:
+                continue
+            owner = ast.unparse(call.func.value)
+            for repo in repos_of(source, local, scope):
+                subfolders = subfolders_of(call, function)
+                if subfolders:
+                    # A config read, or a single component's weights.
+                    found += [(call.lineno, repo, owner, sub,
+                               "weights" if call.func.attr == "from_pretrained" and sub not in NOT_WEIGHTS else "config")
+                              for sub in subfolders]
+                    continue
+                if owner in UNCHECKED_CLASSES:
+                    continue
+                assert owner in REQUIRED_COMPONENTS, f"line {call.lineno}: add {owner} to REQUIRED_COMPONENTS"
+                given = {k.arg for k in call.keywords}
+                for component in sorted(REQUIRED_COMPONENTS[owner] - given):
+                    found.append((call.lineno, repo, owner, component, "config" if component in NOT_WEIGHTS else "weights"))
+    return found
+
+
+class PipelineComponentsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scope = module_scope()
+        cls.loads = loads(cls.scope)
+
+    def test_the_scan_finds_the_video_and_image_loads(self):
+        lines = {(repo, owner) for _, repo, owner, _, _ in self.loads}
+        for expected in [("Lightricks/LTX-2", "LTX2Pipeline"), ("Lightricks/LTX-2", "LTX2ImageToVideoPipeline"),
+                         ("Wan-AI/Wan2.2-I2V-A14B-Diffusers", "WanImageToVideoPipeline"),
+                         ("Tongyi-MAI/Z-Image-Turbo", "ZImagePipeline"),
+                         ("stabilityai/stable-diffusion-xl-base-1.0", "StableDiffusionXLPipeline")]:
+            self.assertIn(expected, lines)
+
+    def test_every_component_read_is_downloaded(self):
+        for line, repo, owner, component, _ in self.loads:
+            allow = self.scope["allow_patterns_for_repo"](repo)
+            with self.subTest(line=line, repo=repo, owner=owner, component=component):
+                self.assertTrue(allow is None or any(p.startswith((f"{component}/", "**/")) for p in allow),
+                                f"{repo} never downloads {component}/, which line {line} reads")
+
+    def test_every_component_read_is_checked_before_it_is_read(self):
+        for line, repo, owner, component, kind in self.loads:
+            spec = self.scope["REPO_SPECS"].get(repo)
+            with self.subTest(line=line, repo=repo, owner=owner, component=component):
+                self.assertIsNotNone(spec, f"{repo} has no readiness spec")
+                files = spec.get("must_files", [])
+                if component in ("tokenizer", "tokenizer_2", "processor"):
+                    held = component in spec.get("must_tokenizers", [])
+                elif kind == "config":
+                    held = (component in spec.get("extra_dirs", []) or component in spec.get("must_weight_dirs", [])
+                            or any(f.startswith(f"{component}/") for f in files))
+                else:
+                    held = component in spec.get("must_weight_dirs", [])
+                self.assertTrue(held, f"readiness for {repo} never checks the {kind} of {component}/, which line {line} reads")
+
+    def test_ltx2_downloads_its_text_encoder_and_not_the_weights_the_gguf_replaces(self):
+        allow = self.scope["allow_patterns_for_repo"]("Lightricks/LTX-2")
+        listed = lambda name: any(fnmatch(name, pattern) for pattern in allow)
+        self.assertTrue(listed("text_encoder/model-00011-of-00011.safetensors"))
+        self.assertTrue(listed("text_encoder/model.safetensors.index.json"))
+        self.assertTrue(listed("transformer/config.json"))
+        # The same text encoder weights a second time, the transformer the GGUF replaces, the root checkpoints.
+        self.assertFalse(listed("text_encoder/diffusion_pytorch_model-00001-of-00012.safetensors"))
+        self.assertFalse(listed("transformer/diffusion_pytorch_model-00001-of-00008.safetensors"))
+        self.assertFalse(listed("ltx-2-19b-dev.safetensors"))
+
+    def test_the_component_table_matches_diffusers(self):
+        try:
+            import diffusers
+        except ImportError:
+            self.skipTest("diffusers is not installed here")
+        for name, required in REQUIRED_COMPONENTS.items():
+            cls = getattr(diffusers, name, None)
+            if cls is None:
+                continue
+            expected, _ = cls._get_signature_keys(cls)
+            with self.subTest(pipeline=name):
+                self.assertEqual(set(expected) - set(cls._optional_components), required)
+
+
+class Ltx2ReadinessTest(unittest.TestCase):
+    """Readiness reads the folder only: no request, and every pinned file at its full size."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.models = Path(folder.name)
+        self.scope = module_scope()
+        names = ("repo_local_dir", "_repo_completeness", "_has_any_weights", "_tokenizer_ok", "_nonzero",
+                 "_is_valid_safetensors", "_is_valid_gguf")
+        body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
+                          KOKORO_REPO="hexgrad/Kokoro-82M", DEFAULT_SPEC={"must_files": ["model_index.json"]})
+        exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
+        self.root = self.scope["repo_local_dir"]("Lightricks/LTX-2")
+        pinned = self.scope["LTX2_PINNED_FILES"]
+        for name in self.scope["LTX2_CONFIG_FILES"]:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shards = {f"layer.{n}": Path(shard).name for n, shard in enumerate(pinned) if shard.startswith("text_encoder/")}
+            path.write_text(json.dumps({"weight_map": shards}) if name.endswith(".index.json") else "{}")
+        for name, (size, _) in pinned.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.truncate(size)
+            if getattr(os.stat(path), "st_blocks", 1 << 40) * 512 > (1 << 20):
+                self.skipTest("this file system writes every byte of a sparse file")
+
+    def readiness(self):
+        return self.scope["_repo_completeness"]("Lightricks/LTX-2")
+
+    def test_a_complete_folder_is_ready_without_the_transformer_weights(self):
+        report = self.readiness()
+        self.assertEqual(report["missing"], [])
+        self.assertTrue(report["ok"])
+
+    def test_a_folder_without_its_text_encoder_is_not_ready(self):
+        for shard in (self.root / "text_encoder").glob("model-*.safetensors"):
+            shard.unlink()
+        report = self.readiness()
+        self.assertFalse(report["ok"])
+        self.assertIn("text_encoder/*(weights)", report["missing"])
+
+    def test_a_shard_cut_short_is_not_ready(self):
+        shard = self.root / "text_encoder" / "model-00004-of-00011.safetensors"
+        with open(shard, "r+b") as handle:
+            handle.truncate(shard.stat().st_size - 1)
+        report = self.readiness()
+        self.assertFalse(report["ok"])
+        self.assertIn("text_encoder/model-00004-of-00011.safetensors (incomplete)", report["missing"])
+
+    def test_every_pinned_file_carries_its_sha256(self):
+        for name, (size, sha256) in self.scope["LTX2_PINNED_FILES"].items():
+            with self.subTest(name=name):
+                self.assertGreater(size, 0)
+                self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -240,6 +240,41 @@ Z_LOCAL_CHECKPOINT_NAME = "z_image_turbo-lora.safetensors"
 # Uses from_single_file with GGUF quantization (~10GB)
 LTX2_REPO = "Lightricks/LTX-2"
 LTX2_QUANTO_CACHE_DIR = MODEL_DIR / "ltx2_quanto_cache"
+# The files of Lightricks/LTX-2 that /video reads. The transformer comes from the GGUF, so only its config is
+# read here; transformers reads the Gemma text encoder from model-*.safetensors, so the diffusers copy of the
+# same weights in that folder is not downloaded. Sizes and SHA-256 as the Hub listed them on 2026-12-07:
+# https://huggingface.co/api/models/Lightricks/LTX-2/tree/main?recursive=true
+LTX2_CONFIG_FILES = [
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "transformer/config.json",
+    "text_encoder/config.json",
+    "text_encoder/generation_config.json",
+    "text_encoder/model.safetensors.index.json",
+    "connectors/config.json",
+    "vae/config.json",
+    "audio_vae/config.json",
+    "vocoder/config.json",
+]
+LTX2_PINNED_FILES = {
+    "text_encoder/model-00001-of-00011.safetensors": (1_685_223_128, "cbc6e8132e4998652d4c8c219f0ca8da10a143606c806c8728a7513d49bbcdb3"),
+    "text_encoder/model-00002-of-00011.safetensors": (4_987_027_384, "b95e7ab472b88860e53c71ef078fe8ba4c85e3727b8f0a0bcc130c1f4a2b9ab9"),
+    "text_encoder/model-00003-of-00011.safetensors": (4_844_749_824, "3731e7c18280d0e9dcbcfadaecaeb8b81fa7f7f15e702ea3d1b4f8eb1b5919f7"),
+    "text_encoder/model-00004-of-00011.safetensors": (4_954_909_736, "e9d1ce8b472f2cc6d70c7885388f50fb3a5f233cf1d4784f6a4be1732547a74c"),
+    "text_encoder/model-00005-of-00011.safetensors": (4_907_664_584, "cb478659a67b2e34a920f237387a1d7a8208325aa2fc285198a97603f15af1e6"),
+    "text_encoder/model-00006-of-00011.safetensors": (4_954_909_792, "a190581d871980f9309f40d5c2b4db99d76737d7ed743d531bac95443f6b7145"),
+    "text_encoder/model-00007-of-00011.safetensors": (4_907_664_584, "c347de789ff34be642e4fe7ab8e142ca5e3d833d70cb9ec5127a86af0e2ecfed"),
+    "text_encoder/model-00008-of-00011.safetensors": (4_954_909_792, "2ec7525b89b083d774f4abbdd1f2d7ee190f0475658875cf700530a2faa84a4f"),
+    "text_encoder/model-00009-of-00011.safetensors": (4_907_664_584, "2b0117ecf1d83691bb875c66a9f2b47e450a87fdfe90915bc7b9e9946c37a650"),
+    "text_encoder/model-00010-of-00011.safetensors": (4_954_909_792, "d9f665a743589231adb812c61c9d8e295c9a68c31d3e87976ae032f1de4e46b6"),
+    "text_encoder/model-00011-of-00011.safetensors": (2_689_808_472, "999bf4706d4f616e558eec486667fc2b66f8d0f9c106e1d1f802458fb349b0db"),
+    "tokenizer/tokenizer.json": (33_384_568, "4667f2089529e8e7657cfb6d1c19910ae71ff5f28aa7ab2ff2763330affad795"),
+    "tokenizer/tokenizer.model": (4_689_074, "1299c11d7cf632ef3b4e11937501358ada021bbdf7c47638d13c0ee982f2e79c"),
+    "connectors/diffusion_pytorch_model.safetensors": (2_862_957_976, "c7c0ad36c2d0706fb229193d5c698f0ef50c9b33678140b4ee84723a047b4032"),
+    "vae/diffusion_pytorch_model.safetensors": (2_444_982_370, "107cc359e3c4bce18c53d98686f4b3fe10c4207b6665d89b38b0741270514bfb"),
+    "audio_vae/diffusion_pytorch_model.safetensors": (106_507_972, "b36ce4066065ce0aa5ff4d7cf96a3e3bc0859c6fefcf864663e3fe686c5c181c"),
+    "vocoder/diffusion_pytorch_model.safetensors": (111_204_124, "15855fc59233b9cac50bdd1f0d2ccea4a5eaedbd7fd7549b16d5ebd6cc47d92a"),
+}
 
 # LTX-2 GGUF (for /video endpoint) - Distilled Q3_K_S quantization
 # LTX2_GGUF_REPO = "vantagewithai/LTX-2-GGUF"
@@ -1614,18 +1649,8 @@ def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
         return ["model_index.json", "scheduler/**", "tokenizer/**", "text_encoder/**",
                 "transformer/config.json", "vae/**"]
     if repo_id == LTX2_REPO:
-        # Only download subfolders needed for quanto quantization
-        # Skip root safetensors files (43GB+)
-        return [
-            "model_index.json",
-            "tokenizer/**",
-            "transformer/**",
-            "scheduler/**",
-            "connectors/**",
-            "vocoder/**",
-            "vae/**",
-            "audio_vae/**",
-        ]
+        # Only what /video reads: neither the root checkpoints nor the transformer weights the GGUF replaces.
+        return [*LTX2_CONFIG_FILES, "tokenizer/**", *LTX2_PINNED_FILES]
     if repo_id == KOKORO_REPO:
         # The weights, their config and only the voices /audio/turbo offers.
         return kokoro_repo_files(KOKORO_VOICES)
@@ -1718,13 +1743,20 @@ REPO_SPECS = {
         "must_weight_dirs": ["vae", "text_encoder"],
         "extra_dirs": ["scheduler"],
     },
-    # LTX-2: Only download subfolders needed for quanto quantization
-    # Skip root safetensors files (43GB+)
-    "Lightricks/LTX-2": {
-        "must_files": ["model_index.json"],
+    # LTX-2: every component LTX2Pipeline reads; the transformer weights come from the GGUF.
+    LTX2_REPO: {
+        "must_files": LTX2_CONFIG_FILES,
         "must_tokenizers": ["tokenizer"],
-        "must_weight_dirs": ["transformer", "vae", "audio_vae"],
-        "extra_dirs": ["scheduler", "connectors", "vocoder"],
+        "must_weight_dirs": ["text_encoder", "connectors", "vae", "audio_vae", "vocoder"],
+        # A shard cut short by an interrupted download is missing, not ready.
+        "file_sizes": {name: size for name, (size, _sha256) in LTX2_PINNED_FILES.items()},
+    },
+    # Wan 2.2: the transformers come from the GGUFs, which read only their configs here.
+    WAN_REPO: {
+        "must_files": ["model_index.json", "scheduler/scheduler_config.json",
+                       "transformer/config.json", "transformer_2/config.json", "vae/config.json"],
+        "must_tokenizers": ["tokenizer"],
+        "must_weight_dirs": ["text_encoder", "vae"],
     },
     "MiniMaxAI/MiniMax-H3": {
         "must_files": [
@@ -1908,6 +1940,12 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     for d in spec.get("must_weight_dirs", []):
         if not _has_any_weights(root / d):
             report["missing"].append(f"{d}/*(weights)")
+    for name, size in spec.get("file_sizes", {}).items():
+        pinned = root / name
+        if not pinned.is_file():
+            report["missing"].append(name)
+        elif pinned.stat().st_size != size:
+            report["missing"].append(f"{name} (incomplete)")
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):

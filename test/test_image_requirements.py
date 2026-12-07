@@ -22,8 +22,14 @@ class ImageRequirementsTest(unittest.TestCase):
         nodes = [n for n in TREE.body if
                  isinstance(n, ast.FunctionDef) and n.name in names or
                  isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in {'REPO_SPECS', 'DEFAULT_SPEC'} for t in n.targets)]
-        # Constants used by unrelated repository specifications.
-        self.env.update(QWEN_IMAGE_21_TURBO_REPO='Qwen/Qwen-Image-2.1-Turbo', QWEN_IMAGE_21_REPO='Qwen/Qwen-Image-2.1', CHATTERBOX_T3_MODEL='t3.safetensors', FLUX_KLEIN_9B_REPO='black-forest-labs/FLUX.2-klein-9B')
+        # The module's literal constants, which the repository specifications are written with.
+        for n in TREE.body:
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                try:
+                    self.env[n.targets[0].id] = ast.literal_eval(n.value)
+                except ValueError:
+                    pass
+        self.env['KOKORO_REPO'] = 'hexgrad/Kokoro-82M'  # imported from kokoro_assets
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), 'exec'), self.env)
 
     def write(self, name, data='{}'):
