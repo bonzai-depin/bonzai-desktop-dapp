@@ -15,8 +15,8 @@
       "spacing": 12
     },
     "app": {
-      "fontSize": 1055,
-      "spacing": 1792
+      "fontSize": 1038,
+      "spacing": 1774
     }
   },
   "clean": [
@@ -28,6 +28,7 @@
     "src/components/skills/PolymarketSkill.vue",
     "src/components/skills/MassChatSkill.vue",
     "src/components/skills/ChartForecasterSkill.vue",
-    "src/components/skills/TCGScannerSkill.vue"
+    "src/components/skills/TCGScannerSkill.vue",
+    "src/components/skills/VideoCaptioningSkill.vue"
   ]
 }

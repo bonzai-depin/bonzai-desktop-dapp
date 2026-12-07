@@ -1,351 +1,179 @@
 <template>
-  <div class="captioning-skill">
-    <!-- Model Loading Status -->
-    <div v-if="!isFullscreen && modelLoading" class="bz-notice bz-notice--info">
-      <span class="bz-notice__icon"><span class="material-symbols-outlined">progress_activity</span></span>
-      <div class="bz-notice__body">
-        <div class="bz-notice__title">Loading vision model</div>
-        <BonzaiPulse variant="strip" />
-      </div>
-    </div>
-
-    <p v-if="analysisError" role="alert" class="bz-notice bz-notice--danger">{{ analysisError }}</p>
-
-    <!-- Video Source Selector + Reset -->
-    <section v-if="!isFullscreen && !videoLoaded" class="caption-source-lab skill-panel source-panel">
-      <span class="category-selector">
-        <template v-for="mode in captionModes" :key="mode.id">
-          <input
-            type="radio"
-            name="caption_mode"
-            :id="'caption_' + mode.id"
-            :value="mode.id"
-            :checked="selectedMode === mode.id"
-            @change="selectedMode = mode.id"
-          />
-          <label :for="'caption_' + mode.id" class="radio category">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 18px"
-            >
-              {{ mode.icon }}
-            </span>
-            {{ mode.name }}
-          </label>
-        </template>
-      </span>
-
-      <!-- File Select -->
-      <div v-if="selectedMode === 'file'" class="skill-action-row">
-        <button
-          class="bz-btn bz-btn--agent-cta bz-btn--lg"
-          @click="selectVideoFile"
-        >
-          <span class="material-symbols-outlined">folder_open</span>
-          Select Video File
-        </button>
-      </div>
-
-      <!-- URL Input -->
-      <div v-else class="source-url-row">
-        <div class="skill-field skill-field--grow">
-          <label class="skill-label">Direct video URL</label>
-          <input
-            class="skill-input"
-            type="text"
-            v-model="videoUrl"
-            placeholder="Paste direct video URL (.mp4, .webm)..."
-            @keyup.enter="loadVideoFromUrl"
-          />
-        </div>
-        <div class="skill-field skill-field--action">
-          <button
-            class="bz-btn bz-btn--agent-cta bz-btn--lg"
-            @click="loadVideoFromUrl"
-            :disabled="!videoUrl"
-          >
-            <span class="material-symbols-outlined">download</span>
-            Load Video
+  <!-- Every label comes from the catalog (`captioningScreen.*`): the phrase bridge for older screens stays out. -->
+  <div class="cap" data-i18n-skip>
+    <!-- Where the work stands: the video, its state, and how much of it has a description. -->
+    <section class="cap-head" :class="{ 'is-open': videoLoaded }">
+      <figure ref="captionDisplay" class="cap-stage" :class="{ 'is-fullscreen': isFullscreen }" :aria-label="$t('captioningScreen.stage')">
+        <div class="cap-screen">
+          <video
+            v-if="videoSrc"
+            ref="videoPlayer"
+            class="cap-video"
+            :src="videoSrc"
+            crossorigin="anonymous"
+            @loadedmetadata="onVideoLoaded"
+            @timeupdate="onTimeUpdate"
+            @ended="onVideoEnded"
+            @play="onVideoPlay"
+            @pause="onVideoPause"
+            @error="onVideoError"
+          ></video>
+          <!-- A click on the picture plays or pauses; the named control for it stands beside the state. -->
+          <div v-if="videoLoaded" class="cap-screen__toggle" :class="{ 'is-shown': showOverlayIcon || !hasEverPlayed || !isPlaying }" aria-hidden="true" @click="togglePlayPause">
+            <span class="material-symbols-outlined">{{ isPlaying ? 'pause' : 'play_arrow' }}</span>
+          </div>
+          <canvas ref="captureCanvas" hidden></canvas>
+          <p v-if="isGenerating && !videoLoaded" class="cap-screen__wait">
+            <span class="material-symbols-outlined cap-spin" aria-hidden="true">progress_activity</span>
+            <span>{{ generationStatus }}</span>
+          </p>
+          <!-- Before a video is open, the stage is where one is chosen: one way in, not two. -->
+          <button v-else-if="!videoLoaded" type="button" class="cap-drop" @click="selectVideoFile">
+            <span class="material-symbols-outlined" aria-hidden="true">video_file</span>
+            <strong>{{ $t('captioningScreen.chooseFile') }}</strong>
           </button>
+          <button v-if="videoLoaded" v-tip="fullscreenLabel" type="button" class="cap-tool cap-screen__full" :aria-label="fullscreenLabel" @click="toggleFullscreen"><span class="material-symbols-outlined" aria-hidden="true">{{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span></button>
         </div>
-      </div>
-    </section>
-
-    <div v-if="!isFullscreen" class="caption-telemetry">
-      <div class="caption-telemetry-cell">
-        <span>Source</span>
-        <strong>{{ selectedMode === 'file' ? 'File' : 'URL' }}</strong>
-      </div>
-      <div class="caption-telemetry-cell">
-        <span>Capture</span>
-        <strong>{{ captureInterval }}s</strong>
-      </div>
-      <div class="caption-telemetry-cell">
-        <span>Cues</span>
-        <strong>{{ transcript.length }}</strong>
-      </div>
-      <div class="caption-telemetry-cell">
-        <span>Status</span>
-        <strong>{{ videoLoaded ? (isPlaying ? 'Live' : 'Ready') : 'Idle' }}</strong>
-      </div>
-    </div>
-
-    <!-- Video Display Area -->
-    <div
-      ref="captionDisplay"
-      class="caption-display-wrapper caption-stage"
-      :class="{ 'is-fullscreen': isFullscreen }"
-    >
-      <div class="caption-display" :class="{ 'is-active': videoLoaded }">
-        <!-- Video Element -->
-        <video
-          v-if="videoSrc"
-          ref="videoPlayer"
-          class="caption-video"
-          :src="videoSrc"
-          @loadedmetadata="onVideoLoaded"
-          @timeupdate="onTimeUpdate"
-          @ended="onVideoEnded"
-          @play="onVideoPlay"
-          @pause="onVideoPause"
-          crossorigin="anonymous"
-        ></video>
-
-        <!-- Play/Pause Overlay -->
-        <div
-          v-if="videoLoaded"
-          class="video-overlay"
-          :class="{ 'show-icon-persistent': !hasEverPlayed || !isPlaying }"
-          @click="togglePlayPause"
-        >
-          <transition name="overlay-fade">
-            <span
-              v-if="showOverlayIcon || !hasEverPlayed || !isPlaying"
-              class="material-symbols-outlined overlay-icon"
-            >
-              {{ isPlaying ? "pause" : "play_arrow" }}
-            </span>
-          </transition>
+        <div v-if="videoLoaded && totalDuration > 0" class="cap-progress">
+          <span>{{ formatTime(currentTime) }}</span>
+          <span class="cap-progress__track" role="progressbar" :aria-label="$t('captioningScreen.position')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(playbackProgress)"><span :style="{ width: playbackProgress + '%' }"></span></span>
+          <span>{{ formatTime(totalDuration) }}</span>
         </div>
+        <figcaption v-if="videoLoaded" class="cap-caption" :class="{ 'is-idle': !currentCaption }" aria-live="polite">{{ currentCaption || captionIdleText }}</figcaption>
+      </figure>
 
-        <!-- Hidden Canvas for Frame Extraction -->
-        <canvas ref="captureCanvas" class="is-hidden"></canvas>
-
-        <!-- Loading State -->
-        <div class="caption-content" v-if="isGenerating && !videoLoaded">
-          <span
-            class="material-symbols-outlined rotating"
-            style="font-size: 64px; opacity: 0.8"
-          >
-            progress_activity
-          </span>
-          <p class="caption-status bz-h3">{{ generationStatus }}</p>
-          <BonzaiPulse variant="bar" :percent="generationProgress" width="300px" />
-        </div>
-
-        <!-- Idle State -->
-        <div class="caption-content" v-if="!videoLoaded && !isGenerating">
-          <span
-            class="material-symbols-outlined"
-            style="font-size: 120px; opacity: 0.15"
-          >
-            videocam
-          </span>
-          <p class="caption-status bz-body">
-            Load a video to begin captioning
+      <div class="cap-status">
+        <div class="cap-where">
+          <p class="cap-state" :class="`is-${stageState}`" role="status">
+            <span class="cap-state__dot" aria-hidden="true"></span>
+            <strong>{{ stateLabel }}</strong>
+          </p>
+          <p v-if="(videoLoaded || isGenerating) && videoFilename" class="cap-file">
+            <span class="material-symbols-outlined" aria-hidden="true">movie</span>
+            <span>{{ videoFilename }}</span>
+          </p>
+          <p class="cap-now">
+            <span v-if="isAnalyzing || isGenerating" class="material-symbols-outlined cap-spin" aria-hidden="true">progress_activity</span>
+            <span>{{ nowText }}</span>
+          </p>
+          <!-- The list becomes a result to review when it is saved: the owner sees whether what is listed is what was saved. -->
+          <p v-if="transcript.length" v-tip="$t('captioningScreen.savedTip')" class="cap-saved" :class="{ 'is-on': isSaved }" tabindex="0">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ isSaved ? 'check_circle' : 'pending' }}</span>
+            <span>{{ isSaved ? $t('captioningScreen.savedYes') : $t('captioningScreen.savedNo') }}</span>
           </p>
         </div>
 
-        <!-- Fullscreen Toggle -->
-        <button
-          v-if="videoLoaded"
-          class="fullscreen-toggle"
-          :class="{ 'fullscreen-offset': isFullscreen }"
-          @click="toggleFullscreen"
-          :title="isFullscreen ? 'Exit Fullscreen (ESC)' : 'Enter Fullscreen'"
-        >
-          <span class="material-symbols-outlined">
-            {{ isFullscreen ? "fullscreen_exit" : "fullscreen" }}
-          </span>
-        </button>
-      </div>
+        <p v-if="analysisError" class="cap-notice" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <span>{{ analysisError }}</span>
+        </p>
 
-      <!-- Caption Bar — below the video, always visible -->
-      <div class="caption-bar" v-if="videoLoaded">
-        <div class="caption-bar-inner" v-if="currentCaption">
-          <span class="caption-bar-text caption-bar-text--active">
-            {{ currentCaption }}
-          </span>
-        </div>
-        <div class="caption-bar-inner caption-bar-idle" v-else>
-          <span
-            class="material-symbols-outlined"
-            style="font-size: 18px; opacity: 0.4"
-          >
-            closed_caption
-          </span>
-          <span class="caption-bar-text caption-bar-text--muted">
-            {{
-              captioningActive
-                ? "Waiting for next frame..."
-                : "Captioning paused"
-            }}
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Analyzing Notification (top-right toast — matches SmartAgent notification style) -->
-    <Transition name="notification-slide">
-      <div v-if="isAnalyzing" class="status-notification status-notification--info bz-shout">
-        <span class="material-symbols-outlined rotating">
-          progress_activity
-        </span>
-        Analyzing frame...
-      </div>
-    </Transition>
-
-    <!-- Controls (visible only when video is loaded) -->
-    <div class="controls-section caption-console" v-if="!isFullscreen && videoLoaded">
-      <!-- Capture Interval + Progress -->
-      <section class="skill-panel">
-        <div class="skill-panel-head">
-          <h3 class="bz-h2 skill-section-title">Capture</h3>
-          <button
-            class="bz-btn bz-btn--destructive"
-            @click="resetAll"
-            title="Reset"
-          >
-            <span class="material-symbols-outlined">restart_alt</span>
-            Start Over
+        <div v-if="videoLoaded" class="cap-actions">
+          <button type="button" class="bz-btn bz-btn--primary" @click="togglePlayPause">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ isPlaying ? 'pause' : 'play_arrow' }}</span>
+            {{ playLabel }}
+          </button>
+          <button v-tip="$t('captioningScreen.startOverTip')" type="button" class="bz-btn bz-btn--destructive" @click="resetAll">
+            <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+            {{ $t('captioningScreen.startOver') }}
           </button>
         </div>
-        <div class="volume-control skill-field">
-          <span class="skill-label">Frame capture interval <span class="bz-mono">{{ captureInterval }}s</span></span>
-          <input
-            class="skill-range"
-            type="range"
-            min="1"
-            max="10"
-            step="1"
-            v-model.number="captureInterval"
-          />
-        </div>
 
-        <!-- Progress Bar -->
-        <div class="skill-field" v-if="totalDuration > 0">
-          <div
-            style="
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 4px;
-            "
-          >
-            <span class="bz-meta bz-mono">
-              {{ formatTime(currentTime) }}
+        <!-- The other source fetches from the network: it says so beside the address, before anything is downloaded. -->
+        <details v-else class="cap-more" :open="selectedMode === 'url'" @toggle="selectedMode = $event.target.open ? 'url' : 'file'">
+          <summary><span class="material-symbols-outlined cap-more__mark" aria-hidden="true">chevron_right</span>{{ $t('captioningScreen.sourceUrl') }}</summary>
+          <div class="cap-field">
+            <label for="caption_url">{{ $t('captioningScreen.urlLabel') }}</label>
+            <span class="cap-inline">
+              <input id="caption_url" v-model="videoUrl" type="text" class="cap-input" :placeholder="$t('captioningScreen.urlPlaceholder')" autocomplete="off" spellcheck="false" aria-describedby="caption_url_notice" @keyup.enter="loadVideoFromUrl" />
+              <button v-tip="videoUrl ? '' : $t('captioningScreen.downloadTip')" type="button" class="bz-btn" :disabled="!videoUrl" aria-describedby="caption_url_notice" @click="loadVideoFromUrl">
+                <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                {{ $t('captioningScreen.download') }}
+              </button>
             </span>
-            <span class="bz-meta bz-mono">
-              {{ formatTime(totalDuration) }}
-            </span>
+            <p id="caption_url_notice" class="cap-network">
+              <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
+              <span>{{ urlNotice }}</span>
+            </p>
           </div>
-          <BonzaiPulse variant="bar" :percent="playbackProgress" />
+        </details>
+
+        <p v-if="sourceError && !videoLoaded" class="cap-notice" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <span>{{ sourceError }}</span>
+        </p>
+
+        <details class="cap-more">
+          <summary><span class="material-symbols-outlined cap-more__mark" aria-hidden="true">chevron_right</span><span id="caption_interval_label">{{ $t('captioningScreen.interval') }}</span> <b class="bz-metric">{{ captureInterval }}</b> {{ $t('captioningScreen.secondsUnit') }}</summary>
+          <div class="cap-field">
+            <input v-model.number="captureInterval" class="cap-range" type="range" min="1" max="10" step="1" aria-labelledby="caption_interval_label" />
+            <small>{{ $t('captioningScreen.intervalHelp') }}</small>
+          </div>
+        </details>
+
+        <p class="cap-scope">{{ $t('captioningScreen.scope') }}</p>
+      </div>
+
+      <dl v-if="figures.length" class="cap-figures">
+        <div v-for="figure in figures" :key="figure.key" v-tip="figure.tip" class="cap-figure" :class="{ 'is-warn': figure.warn }" tabindex="0">
+          <dd>
+            <b class="bz-metric">{{ figure.value }}</b>
+            <span v-if="figure.warn" class="material-symbols-outlined" aria-hidden="true">warning</span>
+            <span v-if="figure.unit">{{ figure.unit }}</span>
+          </dd>
+          <dt>{{ $t(figure.key) }}</dt>
         </div>
+      </dl>
+    </section>
+
+    <div class="cap-body">
+      <!-- The timed account itself, and the file other tools open. -->
+      <section class="cap-section">
+        <header class="cap-section__head">
+          <h3>{{ $t('captioningScreen.cuesTitle') }}</h3>
+          <button v-if="transcript.length" type="button" class="bz-btn bz-btn--sm" :class="{ 'bz-btn--primary': stageState === 'ended' || stageState === 'session' }" @click="exportTranscript">
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            {{ $t('captioningScreen.exportSrt') }}
+          </button>
+        </header>
+        <div v-if="!transcript.length" class="cap-empty">
+          <strong>{{ $t('captioningScreen.cuesEmpty') }}</strong>
+          <p>{{ $t('captioningScreen.cuesEmptyHelp') }}</p>
+        </div>
+        <ol v-else ref="transcriptContainer" class="cap-list cap-list--cues">
+          <li v-for="(entry, index) in transcript" :key="index" class="cap-line" :class="{ 'is-current': activeCueIndex === index }">
+            <component :is="videoLoaded ? 'button' : 'div'" class="cap-cue" :type="videoLoaded ? 'button' : null" @click="seekToEntry(entry)">
+              <time>{{ formatTime(entry.timestamp) }}</time>
+              <span>{{ entry.text }}</span>
+            </component>
+            <button v-tip="$t('captioningScreen.cueRemove')" type="button" class="cap-tool" :aria-label="$t('captioningScreen.cueRemove')" @click="deleteEntry(index)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+          </li>
+        </ol>
       </section>
-    </div>
 
-    
-
-    <!-- Transcript Panel -->
-    <div
-      class="transcript-panel caption-timeline skill-panel"
-      v-if="transcript.length > 0 && !isFullscreen"
-    >
-      <h3 class="bz-h2 skill-section-title">
-        <span class="material-symbols-outlined">description</span>
-        {{ $ui("Visual captions") }} <span class="bz-meta bz-mono">{{ transcript.length }} entries</span>
-      </h3>
-      <div class="transcript-entries" ref="transcriptContainer">
-        <div
-          v-for="(entry, index) in transcript"
-          :key="index"
-          class="transcript-entry"
-          :class="{ 'is-current': activeCueIndex === index }"
-          @click="seekToEntry(entry)"
-        >
-          <span class="timestamp fira-sans-condensed-black-italic">
-            {{ formatTime(entry.timestamp) }}
-          </span>
-          <span class="entry-text">{{ entry.text }}</span>
-          <button
-            class="delete-entry"
-            @click.stop="deleteEntry(index)"
-            title="Delete entry"
-          >
-            <span class="material-symbols-outlined" style="font-size: 16px">
-              close
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Export SRT (below transcript) -->
-      <button
-        class="bz-btn bz-btn--primary transcript-export"
-        @click="exportTranscript"
-      >
-        <span class="material-symbols-outlined">download</span>
-        Export SRT
-      </button>
-    </div>
-
-    <!-- Session History -->
-    <div
-      class="session-history caption-session-strip skill-panel"
-      v-if="sessionHistory.length > 0 && !isFullscreen"
-    >
-      <h4 class="bz-h2 skill-section-title">
-        <span class="material-symbols-outlined">history</span>
-        Recent Sessions
-      </h4>
-      <div class="session-list">
-        <div
-          v-for="(session, index) in sessionHistory.slice(0, 5)"
-          :key="index"
-          class="session-card"
-          @click="loadSession(session)"
-        >
-          <div class="session-card-icon">
-            <span class="material-symbols-outlined">closed_caption</span>
-          </div>
-          <div class="session-card-info">
-            <p class="session-card-title fira-sans-condensed-black-italic">
-              {{ session.filename || "Video Session" }}
-            </p>
-            <p class="session-card-meta">
-              {{ session.entryCount }} captions ·
-              {{ formatDuration(session.duration) }} ·
-              {{ formatDate(session.createdAt) }}
-            </p>
-          </div>
-          <button
-            class="bz-iconbtn bz-iconbtn--sm danger-icon"
-            @click.stop="deleteSession(index)"
-            title="Delete session"
-          >
-            <span class="material-symbols-outlined" style="font-size: 18px">
-              delete
-            </span>
-          </button>
-        </div>
-      </div>
+      <section v-if="sessionHistory.length" class="cap-section">
+        <header class="cap-section__head">
+          <h3>{{ $t('captioningScreen.sessionsTitle') }}</h3>
+        </header>
+        <ul class="cap-list">
+          <li v-for="(session, index) in sessionHistory.slice(0, 5)" :key="index" class="cap-line">
+            <button type="button" class="cap-cue cap-cue--session" @click="loadSession(session)">
+              <strong>{{ session.filename || $t('captioningScreen.sessionUntitled') }}</strong>
+              <small>{{ sessionMeta(session) }}</small>
+            </button>
+            <button v-tip="$t('captioningScreen.sessionRemove')" type="button" class="cap-tool" :aria-label="$t('captioningScreen.sessionRemove')" @click="deleteSession(index)"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 </template>
 
 <script>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
-import BonzaiPulse from "../BonzaiPulse.vue";
 import { getAuthHeaders } from "../../services/auth.service.js";
+import { i18n } from "../../i18n/index.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
 
 const STORAGE_KEY = "video-captioning-sessions";
 const MAX_FRAME_WIDTH = 960;
@@ -384,7 +212,7 @@ function textSimilarity(a, b) {
 
 export default {
   name: "VideoCaptioningSkill",
-  components: { BonzaiPulse },
+  directives: { tip: vTip },
 
   props: {
     skill: { type: Object, default: null },
@@ -413,6 +241,10 @@ export default {
     const isGenerating = ref(false);
     const isAnalyzing = ref(false);
     const analysisError = ref("");
+    // Why a source could not be opened, said beside the source until the next attempt.
+    const sourceError = ref("");
+    // The cues as last saved: the screen says whether what is listed is what was saved.
+    const savedSnapshot = ref("");
     const generationStatus = ref("");
     const generationProgress = ref(0);
     const showOverlayIcon = ref(false);
@@ -459,24 +291,7 @@ export default {
       },
     );
 
-    // ─── Caption Modes ───────────────────────────────────────────────
-    const captionModes = [
-      {
-        id: "file",
-        name: "Local File",
-        icon: "folder_open",
-        description: "Select from disk",
-      },
-      {
-        id: "url",
-        name: "Direct Video URL",
-        icon: "link",
-        description: ".mp4 / .webm links",
-      },
-    ];
-
     // ─── Computed ────────────────────────────────────────────────────
-    const backgroundStyle = computed(() => ({}));
     const playbackProgress = computed(() => {
       if (!totalDuration.value) return 0;
       return (currentTime.value / totalDuration.value) * 100;
@@ -484,6 +299,7 @@ export default {
 
     // ─── Video Loading ───────────────────────────────────────────────
     const selectVideoFile = async () => {
+      sourceError.value = "";
       try {
         const filePath = await window.electronAPI?.selectVideoFile?.();
         if (filePath) {
@@ -515,17 +331,13 @@ export default {
     const loadVideoFromUrl = async () => {
       if (!videoUrl.value) return;
       const url = videoUrl.value.trim();
+      sourceError.value = "";
 
       let urlPath;
       try {
         urlPath = new URL(url).pathname.toLowerCase();
       } catch {
-        generationStatus.value = "Invalid URL.";
-        isGenerating.value = true;
-        setTimeout(() => {
-          isGenerating.value = false;
-          generationStatus.value = "";
-        }, 3000);
+        sourceError.value = i18n.t("captioningScreen.errorUrl");
         return;
       }
 
@@ -541,19 +353,13 @@ export default {
       const isDirect = directExts.some((ext) => urlPath.endsWith(ext));
 
       if (!isDirect) {
-        generationStatus.value =
-          "Only direct video URLs (.mp4, .webm, etc.) are supported. YouTube and streaming pages are not supported.";
-        isGenerating.value = true;
-        setTimeout(() => {
-          isGenerating.value = false;
-          generationStatus.value = "";
-        }, 4000);
+        sourceError.value = i18n.t("captioningScreen.errorNotDirect");
         return;
       }
 
       videoFilename.value = url.split("/").pop()?.split("?")[0] || "video";
       isGenerating.value = true;
-      generationStatus.value = "Downloading video...";
+      generationStatus.value = i18n.t("captioningScreen.downloading");
       generationProgress.value = 20;
 
       try {
@@ -563,15 +369,13 @@ export default {
           videoSrc.value = `local-video://${tempPath}`;
           generationProgress.value = 100;
         } else {
-          throw new Error("Download returned no path");
+          throw new Error(i18n.t("captioningScreen.errorNoFile"));
         }
       } catch (e) {
         console.error("[VideoCaptioning] Failed to download video:", e);
-        generationStatus.value = `Download failed: ${e.message}`;
-        setTimeout(() => {
-          isGenerating.value = false;
-          generationStatus.value = "";
-        }, 3000);
+        isGenerating.value = false;
+        generationStatus.value = "";
+        sourceError.value = i18n.t("captioningScreen.errorDownload", { message: e.message });
       }
     };
 
@@ -617,7 +421,7 @@ export default {
 
         const data = await response.json();
         if (!response.ok || response.status === 202 || data.success === false || !data.response) {
-          throw new Error(data.error || "The vision model could not describe this frame. Check the required models and retry playback.");
+          throw new Error(data.error || i18n.t("captioningScreen.errorFrame"));
         }
         modelReady.value = true;
         const text = data.response.trim();
@@ -636,7 +440,7 @@ export default {
         return text;
       } catch (e) {
         console.error("[VideoCaptioning] Frame analysis error:", e);
-        analysisError.value = e.message || "Frame analysis failed. Retry playback.";
+        analysisError.value = e.message || i18n.t("captioningScreen.errorFrame");
         videoPlayer.value?.pause();
         stopCaptionLoop();
         return null;
@@ -763,6 +567,16 @@ export default {
       }
     };
 
+    // A file the player cannot read is said beside the source, and the source is offered again.
+    const onVideoError = () => {
+      if (videoLoaded.value) return;
+      if (videoSrc.value?.startsWith("blob:")) URL.revokeObjectURL(videoSrc.value);
+      videoSrc.value = "";
+      isGenerating.value = false;
+      generationStatus.value = "";
+      sourceError.value = i18n.t("captioningScreen.errorPlay");
+    };
+
     const onVideoEnded = () => {
       isPlaying.value = false;
       videoEnded.value = true;
@@ -859,15 +673,14 @@ export default {
 
     const formatDuration = (seconds) => {
       if (!seconds || isNaN(seconds)) return "";
-      const m = Math.floor(seconds / 60);
-      const s = Math.floor(seconds % 60);
-      if (m > 0) return `${m}m${s}s`;
-      return `${s}s`;
+      return formatTime(seconds);
     };
 
     const formatDate = (iso) => {
       try {
-        return new Date(iso).toLocaleDateString(undefined, {
+        // A session saved without a date shows none, not "Invalid Date".
+        if (!iso || Number.isNaN(new Date(iso).getTime())) return "";
+        return new Date(iso).toLocaleDateString(i18n.state.locale, {
           month: "short",
           day: "numeric",
           hour: "2-digit",
@@ -898,6 +711,7 @@ export default {
       const signature = JSON.stringify({ ...session, createdAt: undefined });
       if (signature === lastSavedSession) return;
       lastSavedSession = signature;
+      savedSnapshot.value = JSON.stringify(session.transcript);
 
       sessionHistory.value.unshift(session);
       if (sessionHistory.value.length > 10) {
@@ -919,6 +733,7 @@ export default {
         transcript.value.length > 0
           ? transcript.value[transcript.value.length - 1].text
           : "";
+      savedSnapshot.value = JSON.stringify(transcript.value);
     };
 
     const deleteSession = (index) => {
@@ -984,7 +799,103 @@ export default {
       currentTime.value = 0;
       totalDuration.value = 0;
       lastSavedSession = "";
+      savedSnapshot.value = "";
     };
+
+    // ─── Where the work stands ───────────────────────────────────────
+    // The team exists to deliver a timed written account of the picture: the head says how much of
+    // the video has one. Every figure is counted here from the cues, never written by a model.
+    const STATE_KEYS = {
+      idle: "captioningScreen.stateIdle",
+      loading: "captioningScreen.stateLoading",
+      session: "captioningScreen.stateSession",
+      ready: "captioningScreen.stateReady",
+      live: "captioningScreen.stateLive",
+      paused: "captioningScreen.statePaused",
+      ended: "captioningScreen.stateEnded",
+    };
+    const stageState = computed(() => {
+      if (videoLoaded.value) return isPlaying.value ? "live" : videoEnded.value ? "ended" : hasEverPlayed.value ? "paused" : "ready";
+      if (isGenerating.value) return "loading";
+      return transcript.value.length ? "session" : "idle";
+    });
+    const stateLabel = computed(() => i18n.t(STATE_KEYS[stageState.value]));
+    const nowText = computed(() => {
+      const seconds = captureInterval.value;
+      if (stageState.value === "live") {
+        if (modelLoading.value) return i18n.t("captioningScreen.nowFirst");
+        return isAnalyzing.value ? i18n.t("captioningScreen.nowReading") : i18n.t("captioningScreen.nowLive", { seconds });
+      }
+      if (stageState.value === "session") return i18n.t("captioningScreen.nowSession", { name: videoFilename.value });
+      return i18n.t({
+        idle: "captioningScreen.nowIdle",
+        loading: "captioningScreen.nowLoading",
+        ready: "captioningScreen.nowReady",
+        paused: "captioningScreen.nowPaused",
+        ended: "captioningScreen.nowEnded",
+      }[stageState.value], { seconds });
+    });
+    const playLabel = computed(() => i18n.t(
+      isPlaying.value ? "captioningScreen.pause"
+        : videoEnded.value ? "captioningScreen.replay"
+          : hasEverPlayed.value ? "captioningScreen.resume" : "captioningScreen.play",
+    ));
+    const fullscreenLabel = computed(() => i18n.t(isFullscreen.value ? "captioningScreen.fullscreenExit" : "captioningScreen.fullscreenEnter"));
+    const captionIdleText = computed(() => i18n.t(
+      isAnalyzing.value ? "captioningScreen.nowReading"
+        : isPlaying.value ? "captioningScreen.captionWaiting" : "captioningScreen.captionIdle",
+    ));
+    const isSaved = computed(() => transcript.value.length > 0 && savedSnapshot.value === JSON.stringify(transcript.value));
+    // A description stands until the next one, for at most twice the capture interval: beyond that
+    // the stretch counts as left undescribed, which is the team's own test of a delivered file.
+    const describedSeconds = computed(() => {
+      const limit = captureInterval.value * 2, entries = transcript.value, end = totalDuration.value || Infinity;
+      return entries.reduce((sum, entry, index) => {
+        const until = entries[index + 1]?.timestamp ?? Math.min(end, entry.timestamp + captureInterval.value);
+        return sum + Math.max(0, Math.min(until - entry.timestamp, limit));
+      }, 0);
+    });
+    const longestGap = computed(() => {
+      const marks = [0, ...transcript.value.map((entry) => entry.timestamp), totalDuration.value || 0];
+      return marks.reduce((longest, mark, index) => (index ? Math.max(longest, mark - marks[index - 1]) : 0), 0);
+    });
+    const figures = computed(() => {
+      const total = totalDuration.value, limit = captureInterval.value * 2, list = [];
+      // Until a first description arrives the list says so; figures of nothing would only repeat it.
+      if (!transcript.value.length) return list;
+      if (total > 0) list.push({
+        key: "captioningScreen.figureDescribed",
+        value: i18n.number(Math.min(1, describedSeconds.value / total), { style: 'percent', maximumFractionDigits: 0 }),
+        unit: i18n.t("captioningScreen.describedUnit", { done: formatTime(describedSeconds.value), total: formatTime(total) }),
+        tip: i18n.t("captioningScreen.figureDescribedTip", { limit }),
+      });
+      list.push({ key: "captioningScreen.figureCues", value: transcript.value.length, tip: i18n.t("captioningScreen.figureCuesTip") });
+      if (total > 0) list.push({
+        key: "captioningScreen.figureGap",
+        value: formatTime(longestGap.value),
+        warn: longestGap.value > limit,
+        tip: i18n.t("captioningScreen.figureGapTip", { limit }),
+      });
+      return list;
+    });
+    // A count in the grammar of the screen's language, 0 included: French says "0 description", English
+    // "0 descriptions". A row lists its forms as "one | other"; a language without plural forms gives one.
+    const countText = (key, count) => {
+      const forms = i18n.t(key, { count }).split("|").map((form) => form.trim());
+      const one = new Intl.PluralRules(i18n.state.locale).select(count) === "one";
+      return forms[one || forms.length === 1 ? 0 : 1];
+    };
+    // The source that downloads names the host it downloads from, as soon as the address can be read.
+    const urlNotice = computed(() => {
+      let host = "";
+      try { host = new URL(videoUrl.value.trim()).host; } catch { host = ""; }
+      return host ? i18n.t("captioningScreen.urlNoticeHost", { host }) : i18n.t("captioningScreen.urlNotice");
+    });
+    const sessionMeta = (session) => [
+      countText("captioningScreen.sessionCount", Number(session.entryCount || 0)),
+      formatDuration(session.duration),
+      formatDate(session.createdAt),
+    ].filter(Boolean).join(" · ");
 
     // ─── Watchers ────────────────────────────────────────────────────
     watch(sessionHistory, saveSessionHistory, { deep: true });
@@ -1025,7 +936,6 @@ export default {
       transcriptContainer,
       activeCueEl,
       selectedMode,
-      captionModes,
       videoSrc,
       videoUrl,
       videoFilename,
@@ -1036,6 +946,7 @@ export default {
       isGenerating,
       isAnalyzing,
       analysisError,
+      sourceError,
       generationStatus,
       generationProgress,
       showOverlayIcon,
@@ -1050,7 +961,17 @@ export default {
       transcript,
       activeCueIndex,
       sessionHistory,
-      backgroundStyle,
+      stageState,
+      stateLabel,
+      nowText,
+      playLabel,
+      fullscreenLabel,
+      captionIdleText,
+      isSaved,
+      figures,
+      urlNotice,
+      sessionMeta,
+      playbackProgress,
       selectVideoFile,
       loadVideoFromUrl,
       playVideo,
@@ -1069,6 +990,7 @@ export default {
       formatDate,
       onVideoLoaded,
       onTimeUpdate,
+      onVideoError,
       onVideoEnded,
       onVideoPlay,
       onVideoPause,
@@ -1078,660 +1000,158 @@ export default {
 </script>
 
 <style scoped>
-.captioning-skill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-5);
-  color: var(--bz-fg);
-}
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon {
-  color: var(--bz-purple-300);
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  margin: 0 0 var(--bz-space-4);
-  color: var(--bz-fg);
-}
-.skill-panel-head,
-.source-url-row,
-.skill-action-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--bz-space-4);
-  flex-wrap: wrap;
-}
-.source-panel,
-.controls-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-4);
-}
-.skill-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-2);
-  min-width: 0;
-}
-.skill-field--grow { flex: 1 1 320px; }
-.skill-field--action { flex: 0 0 auto; }
-.skill-label {
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-}
-.skill-input {
-  width: 100%;
-  height: 44px;
-  padding: 0 var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-input:focus {
-  outline: none;
-  border-color: var(--bz-border-brand);
-}
-.skill-range {
-  -webkit-appearance: none;
-  width: 100%;
-  height: 8px;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-border-strong);
-  outline: none;
-}
-.skill-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-purple-300);
-  border: 2px solid var(--bz-fg);
-  cursor: pointer;
-}
-.caption-status {
-  margin-top: var(--bz-space-3);
-  color: var(--bz-fg-mid);
-}
-.caption-bar-text--active { color: var(--bz-fg); }
-.caption-bar-text--muted { color: var(--bz-fg-low); }
-.transcript-export { margin-top: var(--bz-space-4); }
-.danger-icon { color: var(--bz-danger); }
+/* One page: a head that says where the description of the video stands, then the timed account and past
+   sessions as rows under hairlines. Sections stand apart (32px, 48px on wide views); a title sits with its
+   content. Sizes, spacing and weights come from the roles in tokens.css. */
+.cap, .cap * { box-sizing: border-box; }
+.cap { --cap-columns: minmax(0, 3fr) minmax(0, 2fr); container-type: inline-size; display: block; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.cap :where(p, h3, dl, dd, ul, ol, figure) { margin: 0; padding: 0; }
+.cap :where(ul, ol) { list-style: none; }
+.cap .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.cap .bz-btn { width: auto; flex: none; }
+.cap :is(.bz-btn, .cap-tool, .cap-cue, .cap-drop, .cap-input, .cap-range, .cap-figure, .cap-saved, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
+/* Head: the video and, beside it, the state and the next step; the figures under both. */
+.cap-head { display: grid; grid-template-columns: var(--cap-columns); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.cap-stage { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.cap-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.cap-video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.cap-drop, .cap-screen__wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); width: 100%; padding: var(--bz-space-4); color: var(--bz-fg-mid); text-align: center; overflow-wrap: anywhere; }
+.cap-drop { background: none; border: 0; border-radius: var(--bz-r); font: inherit; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
+.cap-drop .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
+.cap-drop strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.cap-drop:hover { background: var(--bz-card); }
+.cap-drop:focus-visible { outline-offset: -2px; }
+.cap-screen__wait { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.cap-screen__wait .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
+.cap-screen__toggle { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; }
+.cap-screen__toggle .material-symbols-outlined { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--bz-accent); color: var(--bz-on-accent); font-size: var(--bz-type-28); opacity: 0; transition: opacity var(--bz-dur-base) var(--bz-ease); }
+.cap-screen__toggle:hover .material-symbols-outlined, .cap-screen__toggle.is-shown .material-symbols-outlined { opacity: 1; }
+.cap-screen__full { position: absolute; right: var(--bz-space-3); bottom: var(--bz-space-3); border: 1px solid var(--bz-border-strong); background: var(--bz-card); color: var(--bz-fg); }
+.cap-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); font-variant-numeric: tabular-nums; }
+.cap-progress__track { height: var(--bz-space-1); border-radius: var(--bz-r-sm); background: var(--bz-border-strong); overflow: hidden; }
+.cap-progress__track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-base) linear; }
+/* What the picture shows now, on the page and not over the picture. Two lines are kept so the page does not jump. */
+.cap-caption { min-height: calc(2 * var(--bz-type-reading) * var(--bz-leading-reading)); padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-accent); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.cap-caption.is-idle { border-left-color: var(--bz-border-strong); color: var(--bz-fg-mid); }
 
-/* ─── Category Selector (MeditationForge pattern) ────────────────── */
-.category-selector {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5em;
-}
+/* On the whole screen: the picture, its position and its description, nothing else. */
+.cap-stage.is-fullscreen { position: fixed; inset: 0; z-index: var(--bz-z-modal); grid-template-rows: minmax(0, 1fr) auto auto; gap: 0; background: var(--bz-canvas); }
+.cap-stage.is-fullscreen .cap-screen { aspect-ratio: auto; border: 0; border-radius: 0; }
+.cap-stage.is-fullscreen .cap-progress { padding: var(--bz-space-3) var(--bz-space-5) 0; }
+.cap-stage.is-fullscreen .cap-caption { margin: var(--bz-space-3) var(--bz-space-5) var(--bz-space-4); font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); }
 
-@media (max-width: 768px) {
-  .category-selector {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
+/* The state, then what to do: groups 16px apart, the lines of a group closer. */
+.cap-status { display: grid; gap: var(--bz-space-4); min-width: 0; align-content: start; }
+.cap-where { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.cap-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --cap-tone: var(--bz-fg-low); }
+.cap-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.cap-state.is-live { --cap-tone: var(--bz-accent); }
+.cap-state.is-paused, .cap-state.is-loading { --cap-tone: var(--bz-warning); }
+.cap-state.is-ended, .cap-state.is-ready { --cap-tone: var(--bz-success); }
+.cap-state__dot { position: relative; flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--cap-tone); }
+.cap-state:is(.is-idle, .is-session) .cap-state__dot { background: none; border: 1px solid var(--cap-tone); }
+/* While frames are being described a ring leaves the dot; it stops with the video. */
+.cap-state.is-live .cap-state__dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--cap-tone); animation: cap-running 1.6s var(--bz-ease-out) infinite; }
+.cap-file { display: flex; gap: var(--bz-space-2); align-items: flex-start; min-width: 0; color: var(--bz-fg); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.cap-file .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+.cap-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 60ch; min-width: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.cap-now .material-symbols-outlined { color: var(--bz-accent); }
+.cap-saved { display: inline-flex; gap: var(--bz-space-2); align-items: center; justify-self: start; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.cap-saved .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+.cap-saved.is-on { color: var(--bz-fg); }
+.cap-saved.is-on .material-symbols-outlined { color: var(--bz-success); }
+.cap-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
-.category-selector input[type="radio"] {
-  display: none;
-}
+/* Options that are seldom needed stay folded: the summary says what is set. */
+.cap-more { min-width: 0; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.cap-more summary { display: flex; flex-wrap: wrap; gap: var(--bz-space-1); align-items: baseline; width: fit-content; max-width: 100%; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); cursor: pointer; list-style: none; }
+.cap-more summary::-webkit-details-marker { display: none; }
+.cap-more__mark { align-self: center; color: var(--bz-fg-low); transition: transform var(--bz-dur-fast) var(--bz-ease); }
+.cap-more .cap-more__mark { font-size: var(--bz-type-18); }
+.cap-more[open] .cap-more__mark { transform: rotate(90deg); }
+.cap-more summary:hover { color: var(--bz-fg); }
+.cap-more summary .bz-metric { font-size: var(--bz-type-label); color: var(--bz-fg); }
+.cap-more > .cap-field { margin-top: var(--bz-space-3); }
+.cap-scope { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
-.category-selector input[type="radio"] + label.radio.category {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px;
-  font-family: "Fira Sans", sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  background: transparent;
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 4px;
-  color: var(--bz-fg-faint);
-  cursor: pointer;
-  transition: all 0.3s ease;
-  white-space: nowrap;
-}
+/* Figures side by side, no frame around them. */
+.cap-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cap-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); }
+.cap-figure:first-child { padding-left: 0; border-left: 0; }
+.cap-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
+.cap-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.cap-figure dd span { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.cap-figure dd .material-symbols-outlined { align-self: center; font-size: var(--bz-type-18); color: var(--bz-warning); }
+.cap-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-.category-selector input[type="radio"] + label.radio.category:hover {
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-fg-low);
-  color: var(--bz-fg-mid);
-}
+/* What went wrong, said once where it happened. */
+.cap-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.cap-notice .material-symbols-outlined { color: var(--bz-danger); }
 
-.category-selector input[type="radio"]:checked + label.radio.category {
-  color: var(--bz-control-selected-fg);
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
+/* Body: the same two columns as the head. */
+.cap-body { display: grid; grid-template-columns: var(--cap-columns); gap: var(--bz-space-6); align-items: start; min-width: 0; margin-top: var(--bz-space-6); }
+.cap-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.cap-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; justify-content: space-between; min-height: 44px; }
+.cap-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 
-/* ─── Model Status Bar ────────────────────────────────────────────── */
-.model-status-bar {
-  display: flex;
-  align-items: center;
-  padding: 0.75rem 1rem;
-  background: rgba(155, 109, 200, 0.1);
-  border: 1px solid rgba(155, 109, 200, 0.3);
-  border-radius: 8px;
-  color: var(--bz-fg-mid);
-  font-size: 0.9rem;
-}
+/* Fields */
+.cap-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: 520px; }
+.cap-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.cap-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.cap-inline { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; min-width: 0; }
+.cap-input { flex: 1 1 200px; width: 100%; min-width: 0; min-height: 40px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; }
+.cap-input::placeholder { color: var(--bz-fg-low); }
+.cap-range { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--bz-accent); cursor: pointer; border-radius: var(--bz-r-sm); }
+.cap-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
+.cap-network .material-symbols-outlined { font-size: var(--bz-type-16); color: var(--bz-fg-low); }
 
-/* ─── Video Display Wrapper ───────────────────────────────────────── */
-.caption-display-wrapper {
-  border-radius: 12px;
-  overflow: hidden;
-}
+/* Rows under hairlines, starting right under the rule of their section. */
+.cap-list { display: grid; margin-top: calc(-1 * var(--bz-space-4)); min-width: 0; }
+.cap-list--cues { max-height: 420px; overflow-y: auto; }
+.cap-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-2); align-items: center; min-width: 0; border-bottom: 1px solid var(--bz-border); }
+.cap-cue { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--bz-space-1) var(--bz-space-4); align-items: baseline; width: 100%; min-width: 0; padding: var(--bz-space-3) 0; background: none; border: 0; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font: inherit; text-align: start; overflow-wrap: anywhere; }
+button.cap-cue { cursor: pointer; transition: color var(--bz-dur-fast) var(--bz-ease); }
+button.cap-cue:hover { color: var(--bz-fg); }
+.cap-cue time { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); font-variant-numeric: tabular-nums; }
+/* The description of the moment on screen stands out from the others. */
+.cap-line.is-current .cap-cue { color: var(--bz-fg); }
+.cap-line.is-current time { color: var(--bz-accent); font-weight: var(--bz-weight-strong); }
+.cap-cue--session { grid-template-columns: minmax(0, 1fr); }
+.cap-cue--session strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.cap-cue--session small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.cap-tool { display: inline-grid; place-items: center; width: 36px; height: 36px; background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.cap-tool:hover { background: var(--bz-raised); color: var(--bz-fg); }
 
-.caption-display-wrapper.is-fullscreen {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 9999;
-  border-radius: 0;
-  display: flex;
-  flex-direction: column;
-  background: #000;
-}
+/* Nothing to show yet: what is missing, and how it arrives. */
+.cap-empty { display: grid; gap: var(--bz-space-1); justify-items: start; margin-top: calc(-1 * var(--bz-space-4)); padding: var(--bz-space-4) 0; border-bottom: 1px solid var(--bz-border); }
+.cap-empty strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
+.cap-empty p { max-width: 60ch; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-/* ─── Caption Display ─────────────────────────────────────────────── */
-.caption-display {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--bz-card) 0%, #16213e 50%, #0f3460 100%);
-  transition: all 0.3s ease;
-}
+.cap-spin { animation: cap-turn 1s linear infinite; }
+@keyframes cap-turn { to { transform: rotate(360deg); } }
+@keyframes cap-running { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
 
-.caption-display-wrapper.is-fullscreen .caption-display {
-  flex: 1;
-  min-height: 0;
-  border-radius: 0;
+/* Wide: the head and the body are the two major sections, 48px apart. Before a video is open, the frame
+   where one is chosen takes the height of the column beside it, so no empty band opens under it. */
+@container (min-width: 901px) {
+  .cap-body { margin-top: var(--bz-space-7); }
+  .cap-head:not(.is-open) { align-items: stretch; }
+  .cap-head:not(.is-open) .cap-screen { width: 100%; height: 100%; }
+}
+@container (max-width: 900px) {
+  /* Before a video is open the stage is a small frame beside the state; once open it takes the width. */
+  .cap-head { grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); }
+  .cap-head.is-open, .cap-body { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 620px) {
+  .cap-head { grid-template-columns: minmax(0, 1fr); }
+  .cap-head:not(.is-open) .cap-stage { max-width: 320px; }
+  .cap-figure { padding: 0 var(--bz-space-3); }
+  .cap-actions .bz-btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cap-spin, .cap-state.is-live .cap-state__dot::after { animation: none; }
+  .cap-progress__track span, .cap-screen__toggle .material-symbols-outlined, .cap-drop, .cap-more__mark, button.cap-cue, .cap-tool { transition: none; }
 }
-
-.caption-display.is-active {
-  box-shadow: 0 0 60px rgba(155, 109, 200, 0.15);
-}
-
-.caption-video {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.caption-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 2rem;
-  z-index: 10;
-  position: relative;
-}
-
-/* ─── Play/Pause Overlay ─────────────────────────────────────────── */
-.video-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.video-overlay .overlay-icon {
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-/* Show icon on hover when playing */
-.video-overlay:hover .overlay-icon {
-  opacity: 1;
-}
-
-/* Always show icon when paused or never played */
-.video-overlay.show-icon-persistent .overlay-icon {
-  opacity: 1;
-}
-
-.overlay-icon {
-  font-size: 72px;
-  color: var(--bz-fg);
-  background: var(--bz-scrim);
-  border-radius: 50%;
-  width: 96px;
-  height: 96px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.overlay-fade-enter-active {
-  transition: opacity 0.15s ease;
-}
-.overlay-fade-leave-active {
-  transition: opacity 0.4s ease;
-}
-.overlay-fade-enter-from,
-.overlay-fade-leave-to {
-  opacity: 0;
-}
-
-hr {
-  margin: 12px 0;
-  width: 100%;
-  border: none;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--bz-fg),
-    transparent
-  );
-}
-
-/* ─── Caption Bar (below video) ───────────────────────────────────── */
-.caption-bar {
-  background: rgba(0, 0, 0, 0.9);
-  border-top: 2px solid rgba(155, 109, 200, 0.3);
-  padding: 0.75rem 1.25rem;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.caption-bar-inner {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: 90%;
-}
-
-.caption-bar-idle {
-  opacity: 0.5;
-}
-
-.caption-bar-text {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 1rem;
-  line-height: 1.4;
-  text-align: center;
-}
-
-/* ─── Status Notification (matches SmartAgent notification style) ── */
-.status-notification {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 9999;
-  padding: 1em 1.5em;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  color: var(--bz-fg);
-  box-shadow: 0 4px 20px var(--bz-scrim);
-}
-.status-notification--info { background: rgba(62, 142, 208, 0.95); }
-.status-notification--success { background: rgba(57, 213, 130, 0.95); }
-.status-notification--danger { background: rgba(255, 56, 96, 0.95); }
-
-.notification-slide-enter-active { animation: notification-fade-slide-in 0.4s ease-out; }
-.notification-slide-leave-active { animation: notification-fade-slide-out 0.4s ease-in; }
-@keyframes notification-fade-slide-in { 0% { opacity: 0; transform: translateX(100px); } 100% { opacity: 1; transform: translateX(0); } }
-@keyframes notification-fade-slide-out { 0% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(100px); } }
-
-/* ─── Buttons Row ────────────────────────────────────────────────── */
-.buttons-row {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-/* ─── Fullscreen Toggle (MeditationForge pattern) ─────────────────── */
-.fullscreen-toggle {
-  position: absolute;
-  bottom: 1rem;
-  right: 1rem;
-  z-index: 20;
-  background: var(--bz-scrim-strong);
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 8px;
-  padding: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  color: var(--bz-fg);
-}
-
-.fullscreen-toggle:hover {
-  background: var(--bz-border-brand);
-  border-color: var(--bz-fg-mid);
-}
-
-.fullscreen-toggle.fullscreen-offset {
-  bottom: 1.25rem;
-  right: 1.25rem;
-}
-
-/* ─── Range Slider (MeditationForge pattern) ──────────────────────── */
-.volume-control input[type="range"] {
-  -webkit-appearance: none;
-  width: 100%;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--bz-border-strong);
-  outline: none;
-}
-
-.volume-control input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--bulma-primary, rgb(155, 109, 200));
-  cursor: pointer;
-}
-
-/* ─── Transcript Panel ────────────────────────────────────────────── */
-.transcript-panel {
-  background: rgba(10, 5, 20, 0.4);
-  border: 1px solid rgba(155, 109, 200, 0.15);
-  border-radius: 12px;
-  padding: 1.25rem;
-}
-
-.transcript-entries {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 300px;
-  overflow-y: auto;
-}
-
-.transcript-entry {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.transcript-entry:hover {
-  background: rgba(155, 109, 200, 0.08);
-  border-color: rgba(155, 109, 200, 0.25);
-}
-
-.transcript-entry:hover .delete-entry {
-  opacity: 1;
-}
-
-.transcript-entry.is-current {
-  background: rgba(155, 109, 200, 0.15);
-  border-color: rgba(155, 109, 200, 0.5);
-}
-
-.transcript-entry .timestamp {
-  color: rgba(155, 109, 200, 0.9);
-  white-space: nowrap;
-  font-size: 0.8rem;
-  min-width: 3.5em;
-  padding-top: 1px;
-}
-
-.transcript-entry .entry-text {
-  color: var(--bz-fg);
-  font-size: 0.85rem;
-  line-height: 1.4;
-  flex: 1;
-}
-
-.delete-entry {
-  opacity: 0;
-  background: none;
-  border: none;
-  color: rgba(255, 80, 80, 0.7);
-  cursor: pointer;
-  padding: 2px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  flex-shrink: 0;
-}
-
-.delete-entry:hover {
-  color: rgba(255, 80, 80, 1);
-  background: rgba(255, 80, 80, 0.1);
-}
-
-/* ─── Session List ────────────────────────────────────────────────── */
-.session-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.session-card {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--bz-canvas);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.session-card:hover {
-  background: rgba(155, 109, 200, 0.1);
-  border-color: rgba(155, 109, 200, 0.3);
-}
-
-.session-card-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: rgba(155, 109, 200, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.session-card-icon .material-symbols-outlined {
-  font-size: 20px;
-  color: rgba(155, 109, 200, 0.7);
-}
-
-.session-card-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.session-card-title {
-  font-size: 0.85rem;
-  color: var(--bz-fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-card-meta {
-  font-size: 0.75rem;
-  color: var(--bz-fg-low);
-  margin-top: 2px;
-}
-
-/* ─── Shared Styles (MeditationForge) ─────────────────────────────── */
-.models__activity--payouts {
-  padding: 2em;
-  border: 1px solid var(--bz-border);
-  border-radius: 12px;
-}
-
-.skill-name {
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  -webkit-text-fill-color: transparent;
-}
-
-.has-text-brand {
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  -webkit-text-fill-color: transparent;
-}
-
-.skill-description {
-  color: var(--bz-fg-mid);
-  text-align: left;
-}
-
-.rotating {
-  animation: bz-spin 1s linear infinite;
-}
-
-@keyframes rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.progress::-webkit-progress-value {
-  background: linear-gradient(90deg, rgb(155, 109, 200), rgb(255, 153, 51));
-  transition: width 0.3s ease;
-}
-
-/* Agentic redesign: Caption Lab */
-.caption-source-lab {
-  display: grid;
-  gap: var(--bz-space-4);
-  background:
-    linear-gradient(135deg, rgba(24, 144, 255, 0.12), transparent 44%),
-    var(--bz-panel);
-}
-.caption-source-lab .category-selector {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-.caption-stage {
-  border: 1px solid var(--bz-border-strong);
-  background: #050507;
-}
-.caption-stage .caption-display {
-  min-height: clamp(380px, 52vh, 700px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.caption-stage .caption-video {
-  max-height: 70vh;
-  object-fit: contain;
-}
-.caption-console .skill-panel {
-  background: var(--bz-panel);
-}
-.caption-console .skill-panel-head {
-  margin-bottom: var(--bz-space-3);
-}
-.caption-timeline {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--bz-space-4);
-  align-items: start;
-}
-.caption-timeline .skill-section-title,
-.caption-timeline .transcript-entries {
-  grid-column: 1;
-}
-.caption-timeline .transcript-export {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: end;
-}
-.caption-timeline .transcript-entry {
-  min-height: 42px;
-  border-left: 2px solid transparent;
-}
-.caption-timeline .transcript-entry.is-current {
-  border-left-color: var(--bz-info);
-}
-.caption-session-strip .session-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-}
-@media (max-width: 780px) {
-  .caption-timeline {
-    grid-template-columns: 1fr;
-  }
-  .caption-timeline .transcript-export {
-    grid-column: 1;
-    grid-row: auto;
-  }
-}
-
-
-/* Signature upgrade: caption lab telemetry */
-.caption-telemetry {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(130px, 1fr));
-  gap: var(--bz-space-3);
-}
-.caption-telemetry-cell {
-  min-height: 82px;
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.caption-telemetry-cell span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.caption-telemetry-cell strong {
-  color: var(--bz-fg);
-  font-size: 20px;
-  line-height: 1.1;
-}
-.caption-source-lab {
-  grid-template-columns: minmax(0, 0.8fr) minmax(280px, 1fr);
-  align-items: end;
-}
-.caption-source-lab > .category-selector { align-self: stretch; }
-.caption-source-lab > .skill-action-row,
-.caption-source-lab > .source-url-row { min-width: 0; }
-@media (max-width: 900px) {
-  .caption-telemetry,
-  .caption-source-lab { grid-template-columns: 1fr; }
-}
-
 </style>
