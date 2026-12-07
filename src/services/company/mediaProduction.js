@@ -165,14 +165,19 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
           shots.push({ motion, image, duration: Number(inputs.secondsPerPanel) });
         }
       }
-      // The shot list, with each shot's settings, is kept with the production: what is left to render is read from it.
-      const planned = shots.map((shot, index) => ({ index, duration: shot.duration, settings: shotSettings(shotParams(workflowId, shot.duration)) }));
+      // Every frame first: the shots left can only be weighed, and offered to a provider, once their frames exist.
+      const images = [];
+      for (const [index, shot] of shots.entries()) images.push(shot.image || await stage(`image-${index}`, `Illustrating shot ${index + 1} of ${shots.length}`, () => media({
+        pipeline: 'image', mode: 'turbo', prompt: `${shot.imagePrompt}. ${inputs.visualStyle || ''}`, params: { width: 1024, height: 576 },
+      }, 'Producer:image')));
+      // The shot list is kept with the production, each shot with its settings, motion and frame: what is left to render is read from it.
+      const planned = shots.map((shot, index) => ({ index, duration: shot.duration, settings: shotSettings(shotParams(workflowId, shot.duration)), prompt: shot.motion, frame: images[index].payload }));
       if (JSON.stringify(state.shots) !== JSON.stringify(planned)) { state.shots = planned; await save(); }
+      // The shots left are weighed against the owner's limit; the local render never waits for it.
+      deps.weigh?.(state);
       const clips = [];
       for (const [index, shot] of shots.entries()) {
-        const image = shot.image || await stage(`image-${index}`, `Illustrating shot ${index + 1} of ${shots.length}`, () => media({
-          pipeline: 'image', mode: 'turbo', prompt: `${shot.imagePrompt}. ${inputs.visualStyle || ''}`, params: { width: 1024, height: 576 },
-        }, 'Producer:image'));
+        const image = images[index];
         const clip = await stage(`video-${index}`, `Animating shot ${index + 1} of ${shots.length} · H3`, async () => {
           const params = shotParams(workflowId, shot.duration), bytes = await deps.imageBytes(image.payload), began = Date.now();
           const made = await media({ pipeline: 'video', mode: 'sota', prompt: shot.motion,
@@ -181,6 +186,7 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
           await deps.recordShot?.(shotSettings(params), (Date.now() - began) / 1000);
           return made;
         });
+        deps.weigh?.(state);
         clips.push({ source: clip.payload, duration: shot.duration });
         assets.push({ title: `${title} · Shot ${index + 1}`, image_path: image.payload, video_path: clip.payload });
       }
@@ -228,6 +234,15 @@ async function defaultDependencies(context) {
       const current = await getCompany(context.companyId);
       const task = await api.db.issues.get(context.companyId, context.issueId);
       if (current?.status !== 'active' || !task || task.status === 'cancelled') throw new Error('Production paused. Resume the team task to continue from saved stages.');
+    },
+    // Weighs the shots left against the owner's limit and keeps the market proposal in step, without blocking the render.
+    weigh(state) {
+      const snapshot = JSON.parse(JSON.stringify(state));
+      void (async () => {
+        const { weighRendering, defaultMarketDeps } = await import('./renderingMarket.js');
+        await weighRendering({ charter, companyId: context.companyId, issueId: context.issueId, workflowId: snapshot.workflowId,
+          productionKey: productionKey(snapshot.workflowId, context), title: context.title || charter?.name || '', state: snapshot }, await defaultMarketDeps());
+      })().catch((error) => console.warn('[market] Could not weigh this production:', error?.message || error));
     },
     async recordShot(settings, seconds) { await api.store.set(RENDER_TIMINGS_KEY, withShotTime(await api.store.get(RENDER_TIMINGS_KEY, {}), settings, seconds)); },
     probe: source => api.mediaProduction.probe(source),

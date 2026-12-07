@@ -48,7 +48,8 @@ test('music video uses the complete measured song, ordered H3 shots, and a final
   const result = await runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps);
   const actions = f.calls.filter(item => item.action).map(item => item.action);
   assert.equal(actions.filter(a => a.pipeline === 'music').length, 0, 'reuse an existing song without regenerating it');
-  assert.deepEqual(actions.slice(2).map(a => a.pipeline), ['image','video','image','video','image','video']);
+  // Every frame is illustrated before any shot is animated: the shots left are weighed, and can be bought, with their frames.
+  assert.deepEqual(actions.slice(2).map(a => a.pipeline), ['image','image','image','video','video','video']);
   for (const action of actions.filter(a => a.pipeline === 'video')) {
     assert.equal(action.mode, 'sota');
     assert.equal(action.params.license_accepted, true);
