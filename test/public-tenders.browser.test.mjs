@@ -80,6 +80,12 @@ test('tender browsing, review, approval and receipt at desktop and narrow widths
     await page.getByLabel('Référence de l’accusé').fill('PLACE-2026-1');
     await page.getByLabel('Déposé par').fill('Camille');
     await page.getByLabel('J’ai déposé les fichiers validés').check();
+    // The deposit is judged on the time printed on the platform's receipt: none, or one still to come, records nothing.
+    assert.ok(await record.isDisabled(), 'no deposit record without the time on the receipt');
+    const when = page.getByLabel('Date et heure de l’accusé de la plateforme');
+    await when.fill('2099-01-01T10:00');
+    assert.ok(await record.isDisabled(), 'a receipt time still to come is refused');
+    await when.fill('2026-11-20T10:00');
     await record.click();
     await page.getByText('Dépôt enregistré').waitFor();
     await noOverflow('deposited');
