@@ -136,3 +136,48 @@ test("icon-only controls are named, controls that can be held back say why, and 
   assert.match(template, /v-tip="\$t\('massChatScreen\.durationTip'\)"/);
   assert.match(template, /v-tip="\$t\(statusMark\(r\)\.tipKey\)"/);
 });
+
+test("an answer is named by the model that wrote it, and only a local answer carries speed on this device", async () => {
+  // With remote routing on, the main process sends every question to the remote model: naming the answer after the
+  // local model selected, or showing a speed measured around a remote call, would tell the reader something false.
+  let chats = 0;
+  const api = {
+    checkModel: async () => true,
+    store: { get: async (_k, d) => d, set: async () => {} },
+    openRouter: { status: async () => ({ active: true, model: "provider/remote-model" }), onChanged: () => () => {} },
+    loadModel: async () => ({ ok: true, remote: true }),
+    zhcChatStream: async () => { chats += 1; if (chats === 2) throw new Error("HTTP 429: Too Many Requests"); return "An answer."; },
+    onZhcChatToken: () => () => {},
+  };
+  const { state, ready } = mount(api);
+  await ready;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  state.selectAll();
+  state.prompt.value = "Why is the sky blue?";
+  await state.runMassChat();
+  const [first, second] = state.results.value;
+  assert.equal(first.status, "done");
+  assert.equal(first.answeredBy, "provider/remote-model");
+  assert.equal(state.answerer(first), "provider/remote-model");
+  assert.match(template, /<strong>\{\{ answerer\(r\) \}\}<\/strong>\s*<small v-if="r\.answeredBy">\{\{ \$t\('massChatScreen\.inPlaceOf', \{ model: r\.modelname \}\) \}\}<\/small>/);
+  assert.match(template, /<dl v-if="r\.status === 'done' && !r\.answeredBy" class="mass-figures mass-figures--answer">/, "a remote answer shows a speed on this device");
+  assert.match(script, /if \(!r\.answeredBy\) lines\.push\(/, "the export gives a remote answer a speed on this device");
+  assert.match(script, /lines\.push\(`## \$\{answerer\(r\)\}`\)/, "the export names an answer after the local model");
+  // A failure is said in the screen's language; the engine's own words wait in the tooltip.
+  assert.equal(second.status, "error");
+  assert.equal(second.error, catalog("en").errorAnswer);
+  assert.equal(second.errorDetail, "HTTP 429: Too Many Requests");
+  assert.match(template, /<p v-if="r\.status === 'error'" v-tip="r\.errorDetail \|\| ''" class="mass-notice is-error" role="alert" :tabindex="r\.errorDetail \? 0 : null">/);
+  for (const { code } of supportedLocales) assert.ok(catalog(code).nowDoneRemote.includes("{model}") && catalog(code).inPlaceOf.includes("{model}"), `${code}: a remote answer is not named`);
+});
+
+test("section titles take the item-title role, sit 12px over what they name, and no margin pulls a list closer", () => {
+  assert.match(style, /\.mass-section__head h3 \{ font-family: var\(--bz-font-body\); font-size: var\(--bz-type-item-title\); line-height: var\(--bz-leading-item-title\); font-weight: var\(--bz-weight-strong\); color: var\(--bz-fg\); \}/);
+  assert.match(style, /\.mass-section \{ display: grid; gap: var\(--bz-space-3\);/);
+  assert.doesNotMatch(style, /margin[^;]*calc\(-1/, "a negative margin pulls a list into its title");
+  // In the light theme panel and card are white on a near-white canvas: hover and notices need a surface or a tint that shows.
+  assert.doesNotMatch(style, /var\(--bz-panel\)|var\(--bz-card\)/);
+  assert.match(style, /\.mass-line--model:hover \{ background: var\(--bz-raised\); \}/);
+  assert.match(style, /\.mass-notice\.is-error \{ --mass-tone: var\(--bz-danger\); --mass-tint: var\(--bz-danger-soft\); \}/);
+  assert.doesNotMatch(style, /max-width: \d+ch/, "running text set wider or narrower than the measure");
+});

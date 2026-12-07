@@ -85,26 +85,29 @@
               <button v-if="selectedModels.length" type="button" class="bz-btn bz-btn--ghost" @click="clearSelection">{{ $t('massChatScreen.clearSelection') }}</button>
             </div>
           </header>
-          <div class="mass-line mass-line--model mass-line--cols" aria-hidden="true">
-            <span></span>
-            <span>{{ $t('massChatScreen.colModel') }}</span>
-            <span v-tip="$t('massChatScreen.colParamsTip')">{{ $t('massChatScreen.colParams') }}</span>
-            <span v-tip="$t('massChatScreen.colContextTip')">{{ $t('massChatScreen.colContext') }}</span>
-            <span v-tip="$t('massChatScreen.colSizeTip')">{{ $t('massChatScreen.colSize') }}</span>
-          </div>
-          <div class="mass-models" role="group" aria-labelledby="mass-models-title">
-            <label
-              v-for="m in availableModels"
-              :key="m.filename"
-              class="mass-line mass-line--model"
-              :class="{ 'is-selected': selectedModels.includes(m.filename) }"
-            >
-              <input v-model="selectedModels" type="checkbox" :value="m.filename" />
-              <strong>{{ m.modelname }}</strong>
-              <span>{{ paramsText(m) }}</span>
-              <span>{{ contextText(m) }}</span>
-              <span>{{ sizeText(m) }}</span>
-            </label>
+          <!-- The column names and the rows they name, one table. -->
+          <div class="mass-table">
+            <div class="mass-line mass-line--model mass-line--cols" aria-hidden="true">
+              <span></span>
+              <span>{{ $t('massChatScreen.colModel') }}</span>
+              <span v-tip="$t('massChatScreen.colParamsTip')">{{ $t('massChatScreen.colParams') }}</span>
+              <span v-tip="$t('massChatScreen.colContextTip')">{{ $t('massChatScreen.colContext') }}</span>
+              <span v-tip="$t('massChatScreen.colSizeTip')">{{ $t('massChatScreen.colSize') }}</span>
+            </div>
+            <div class="mass-models" role="group" aria-labelledby="mass-models-title">
+              <label
+                v-for="m in availableModels"
+                :key="m.filename"
+                class="mass-line mass-line--model"
+                :class="{ 'is-selected': selectedModels.includes(m.filename) }"
+              >
+                <input v-model="selectedModels" type="checkbox" :value="m.filename" />
+                <strong>{{ m.modelname }}</strong>
+                <span>{{ paramsText(m) }}</span>
+                <span>{{ contextText(m) }}</span>
+                <span>{{ sizeText(m) }}</span>
+              </label>
+            </div>
           </div>
         </section>
 
@@ -159,14 +162,19 @@
           </header>
           <div class="mass-answers" :style="gridStyle">
             <article v-for="r in results" :key="r.filename" class="mass-answer" :class="`is-${r.status}`">
+              <!-- Named by the model that wrote the answer: with a remote source on, that is the remote model. -->
               <header class="mass-answer__head">
-                <strong>{{ r.modelname }}</strong>
+                <div class="mass-answer__who">
+                  <strong>{{ answerer(r) }}</strong>
+                  <small v-if="r.answeredBy">{{ $t('massChatScreen.inPlaceOf', { model: r.modelname }) }}</small>
+                </div>
                 <span v-tip="$t(statusMark(r).tipKey)" class="mass-mark" tabindex="0">
                   <span class="material-symbols-outlined" :class="{ 'mass-spin': r.status === 'running' }" aria-hidden="true">{{ statusMark(r).icon }}</span>
                   {{ $t(statusMark(r).key) }}
                 </span>
               </header>
-              <dl v-if="r.status === 'done'" class="mass-figures mass-figures--answer">
+              <!-- Speed and time on this device mean nothing for an answer written elsewhere. -->
+              <dl v-if="r.status === 'done' && !r.answeredBy" class="mass-figures mass-figures--answer">
                 <div v-tip="$t('massChatScreen.speedTip')" class="mass-figure" tabindex="0">
                   <dd><b class="bz-metric">{{ speedText(r) }}</b><span>{{ $t('massChatScreen.unitSpeed') }}</span></dd>
                   <dt>{{ $t('massChatScreen.speed') }}</dt>
@@ -176,14 +184,15 @@
                   <dt>{{ $t('massChatScreen.duration') }}</dt>
                 </div>
               </dl>
-              <p v-if="r.status === 'error'" class="mass-notice is-error" role="alert">
+              <!-- Said in the screen's language; the engine's own words wait in the tooltip. -->
+              <p v-if="r.status === 'error'" v-tip="r.errorDetail || ''" class="mass-notice is-error" role="alert" :tabindex="r.errorDetail ? 0 : null">
                 <span class="material-symbols-outlined" aria-hidden="true">error</span>
                 <span>{{ r.error }}</span>
               </p>
               <template v-else>
                 <p v-if="!r.response && r.status === 'running'" class="mass-help">{{ $t('massChatScreen.writing') }}</p>
                 <vue-markdown v-else-if="r.response" :source="r.response" class="mass-text" />
-                <p v-if="r.imageError" class="mass-notice is-warning">
+                <p v-if="r.imageError" v-tip="r.imageErrorDetail || ''" class="mass-notice is-warning" :tabindex="r.imageErrorDetail ? 0 : null">
                   <span class="material-symbols-outlined" aria-hidden="true">warning</span>
                   <span>{{ r.imageError }}</span>
                 </p>
@@ -204,6 +213,9 @@ import { listAllLLMs } from "../../skills/flagship.js";
 import { startGeneration, stopGeneration } from "../../stores/generationStore.js";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
+
+// A failure the screen already words in the reader's language: shown as is, with no engine detail behind it.
+const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
 
 // How each state of a model's turn is marked, and what the mark means.
 const STATUS_MARKS = {
@@ -320,6 +332,8 @@ export default {
     // When remote routing is on, the questions go to that model instead of the local ones: said before they leave.
     const remoteModel = ref("");
     const readRemote = (status) => { remoteModel.value = status?.active ? String(status.model || "").trim() || "OpenRouter" : ""; };
+    // The model that wrote an answer: the remote one when the question went there, otherwise the one selected.
+    const answerer = (r) => r.answeredBy || r.modelname;
     // A model counts as answered once its turn is over with a text, not while it is still writing.
     const answered = computed(() => results.value.filter((r) => r.status === "done").length);
     const failed = computed(() => results.value.filter((r) => r.status === "error").length);
@@ -329,12 +343,16 @@ export default {
         const index = results.value.findIndex((r) => r.status === "running");
         return {
           tone: "run", icon: "progress_activity", title: i18n.t("massChatScreen.stateRunning"),
-          text: index >= 0 ? i18n.t("massChatScreen.nowRunning", { model: results.value[index].modelname, index: index + 1, total }) : i18n.t("massChatScreen.nowStarting"),
+          text: index >= 0 ? i18n.t("massChatScreen.nowRunning", { model: answerer(results.value[index]), index: index + 1, total }) : i18n.t("massChatScreen.nowStarting"),
         };
       }
       if (total) {
         // The counts are the figures below; the sentence says where to read the rest.
-        if (answered.value === total) return { tone: "ok", icon: "check_circle", title: i18n.t("massChatScreen.stateDone"), text: i18n.t("massChatScreen.nowDone") };
+        if (answered.value === total) {
+          // Speed and time on this device are only promised for answers written on it.
+          const remote = results.value.every((r) => r.answeredBy) ? results.value[0].answeredBy : "";
+          return { tone: "ok", icon: "check_circle", title: i18n.t("massChatScreen.stateDone"), text: remote ? i18n.t("massChatScreen.nowDoneRemote", { model: remote }) : i18n.t("massChatScreen.nowDone") };
+        }
         if (answered.value) return { tone: "warn", icon: "error", title: i18n.t("massChatScreen.statePartial"), text: i18n.t("massChatScreen.nowPartial") };
         return { tone: "fail", icon: "error", title: i18n.t("massChatScreen.stateFailed"), text: i18n.t("massChatScreen.nowFailed") };
       }
@@ -408,7 +426,11 @@ export default {
       const result = results.value.find((r) => r.filename === entry.filename);
       if (!result) return;
       result.status = "running";
+      // The main process sends the question to the remote model whenever remote routing is on.
+      result.answeredBy = remoteModel.value;
       const startedAt = performance.now();
+      // Where the turn failed decides what the screen says; the engine's words are kept for the tooltip.
+      let stage = "load";
 
       // Build a plain-object spec for IPC. This is critical — passing the
       // reactive `entry` (or anything derived from a Vue ref) triggers
@@ -427,7 +449,9 @@ export default {
       try {
         const api = window.electronAPI;
         const loaded = await api.loadModel(modelSpec);
-        if (loaded === false || loaded?.ok === false || loaded?.error) throw new Error(loaded?.error || i18n.t('massChatScreen.errorLoad'));
+        if (loaded?.error) throw new Error(loaded.error);
+        if (loaded === false || loaded?.ok === false) throw screenError('massChatScreen.errorLoad');
+        stage = "answer";
         let tokenCount = 0;
         let reply;
         if (typeof api.zhcChatStream === 'function' && typeof api.onZhcChatToken === 'function') {
@@ -446,7 +470,7 @@ export default {
         const finalText = typeof reply === 'string' ? reply : reply?.text || reply?.response || '';
         if (finalText.trim()) result.response = finalText;
         tokenCount = Number(reply?.tokenCount) || tokenCount || result.response.split(/\s+/).filter(Boolean).length;
-        if (!result.response.trim()) throw new Error(i18n.t('massChatScreen.errorEmpty'));
+        if (!result.response.trim()) throw screenError('massChatScreen.errorEmpty');
         if (typeof unsubToken === "function") unsubToken();
         unsubToken = null;
 
@@ -462,7 +486,8 @@ export default {
       } catch (e) {
         console.error("[MassChat] run failed on", entry.filename, e);
         result.status = "error";
-        result.error = e?.message || String(e);
+        result.error = e?.screenText ? e.message : i18n.t(stage === "load" ? "massChatScreen.errorLoad" : "massChatScreen.errorAnswer");
+        result.errorDetail = e?.screenText ? null : String(e?.message || e || "").trim() || null;
       } finally {
         // A failed model must never receive tokens from the next model.
         if (typeof unsubToken === "function") unsubToken();
@@ -487,17 +512,19 @@ export default {
           }),
         });
         const body = await imgRes.json();
-        if (!imgRes.ok || imgRes.status === 202 || body.error) throw new Error(body.error || i18n.t('massChatScreen.errorImage'));
+        if (body.error) throw new Error(body.error);
+        if (!imgRes.ok || imgRes.status === 202) throw screenError('massChatScreen.errorImage');
         if (body?.image_base64) {
           result.imageUrl = `data:image/png;base64,${body.image_base64}`;
         } else if (body?.image_path) {
           result.imageUrl = `${API_BASE}/media/stream?path=${encodeURIComponent(body.image_path)}`;
         } else {
-          throw new Error(i18n.t('massChatScreen.errorImageEmpty'));
+          throw screenError('massChatScreen.errorImageEmpty');
         }
       } catch (e) {
         console.warn("[MassChat] Image gen failed:", e?.message);
-        result.imageError = e?.message || i18n.t('massChatScreen.errorImage');
+        result.imageError = e?.screenText ? e.message : i18n.t('massChatScreen.errorImage');
+        result.imageErrorDetail = e?.screenText ? null : String(e?.message || e || "").trim() || null;
       }
     };
 
@@ -532,13 +559,17 @@ export default {
             durationMs: 0,
             tokensPerSecond: 0,
             imageUrl: null,
+            imageError: null,
+            imageErrorDetail: null,
+            answeredBy: "",
             error: null,
+            errorDetail: null,
           };
         });
 
         // Sequential — loading multiple GGUFs concurrently would OOM on macOS.
         for (const entry of results.value) {
-          emit("status-update", i18n.t('massChatScreen.statusAsking', { model: entry.modelname }));
+          emit("status-update", i18n.t('massChatScreen.statusAsking', { model: remoteModel.value || entry.modelname }));
           await runOneModel(entry, runPrompt, withImage);
         }
 
@@ -606,9 +637,11 @@ export default {
         ``,
       ];
       for (const r of results.value) {
-        lines.push(`## ${r.modelname}`);
+        // Named by the model that wrote it; speed and time only for an answer written on this device.
+        lines.push(`## ${answerer(r)}`);
+        if (r.answeredBy) lines.push(`_${i18n.t('massChatScreen.inPlaceOf', { model: r.modelname })}_`);
         if (r.status === "done") {
-          lines.push(
+          if (!r.answeredBy) lines.push(
             `_${speedText(r)} ${i18n.t('massChatScreen.unitSpeed')} · ${durationText(r)} ${i18n.t('massChatScreen.unitSeconds')}_`,
           );
           lines.push("");
@@ -643,7 +676,7 @@ export default {
       votes,
       gridStyle,
       remoteModel, standing, figures, allSelected, selectAll, clearSelection, runLabel, runTip,
-      paramsText, contextText, sizeText, speedText, durationText, statusMark, excerpt,
+      paramsText, contextText, sizeText, speedText, durationText, statusMark, excerpt, answerer,
       runMassChat,
       vote,
       saveCurrentPrompt,
@@ -657,8 +690,8 @@ export default {
 
 <style scoped>
 /* One page: a head that says where the comparison stands, then the models, the question and the answers as
-   unframed sections, each under its own titled hairline. Sections stand 32px apart, 48px on a wide page; inside
-   a section the title sits 12px over what it names. Sizes, spacing and weights come from tokens.css. */
+   unframed sections. Sections stand 32px apart, 48px on a wide page; inside a section the title sits 12px over
+   what it names, with no margin pulling anything closer. Sizes, spacing and weights come from tokens.css. */
 .mass-chat-skill, .mass-chat-skill * { box-sizing: border-box; }
 .mass-chat-skill { container-type: inline-size; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .mass-chat-skill.is-fullscreen { position: fixed; inset: 0; z-index: var(--bz-z-modal); overflow-y: auto; padding: var(--bz-space-6) var(--bz-space-7); background: var(--bz-canvas); }
@@ -680,10 +713,10 @@ export default {
 .mass-state.is-ok { --mass-tone: var(--bz-success); }
 .mass-state.is-warn { --mass-tone: var(--bz-warning); }
 .mass-state.is-fail { --mass-tone: var(--bz-danger); }
-.mass-now { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.mass-now { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .mass-tools { display: flex; gap: var(--bz-space-2); }
 .mass-tool { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; background: none; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease); }
-.mass-tool:hover, .mass-tool.is-on { background: var(--bz-panel); color: var(--bz-fg); border-color: var(--bz-border-strong); }
+.mass-tool:hover, .mass-tool.is-on { background: var(--bz-raised); color: var(--bz-fg); border-color: var(--bz-border-strong); }
 
 /* Figures side by side, no frame around them. */
 .mass-figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) 0; }
@@ -694,33 +727,33 @@ export default {
 .mass-figure dd span, .mass-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .mass-figures--answer .mass-figure dd b { font-size: var(--bz-type-metric); }
 
-/* Notices: one line, a rule of colour on the side that starts the text. */
-.mass-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: 96ch; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--mass-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+/* Notices: a rule of colour on the side that starts the text, over a tint of the same tone in either theme. */
+.mass-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--mass-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--mass-tint, var(--bz-info-soft)); overflow-wrap: anywhere; }
 .mass-notice .material-symbols-outlined { color: var(--mass-tone, var(--bz-info)); }
-.mass-notice.is-warning { --mass-tone: var(--bz-warning); }
-.mass-notice.is-error { --mass-tone: var(--bz-danger); }
+.mass-notice.is-warning { --mass-tone: var(--bz-warning); --mass-tint: var(--bz-warning-soft); }
+.mass-notice.is-error { --mass-tone: var(--bz-danger); --mass-tint: var(--bz-danger-soft); }
+.mass-notice[tabindex]:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Sections: a title over a hairline, then what it names. */
 .mass-section { display: grid; gap: var(--bz-space-3); min-width: 0; align-content: start; }
 .mass-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; min-height: 36px; }
-.mass-section__head h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.mass-section__head h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .mass-section__head h3 label { cursor: pointer; }
 .mass-section__head .mass-row { margin-left: auto; }
 .mass-count { display: inline-flex; gap: var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); border-radius: var(--bz-r-xs); }
 .mass-count b { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
-.mass-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.mass-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .mass-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; min-width: 0; }
 .mass-row--run { justify-content: flex-end; }
 .mass-row--run .mass-help { flex: 1 1 240px; max-width: none; }
 
-/* Rows under hairlines; a list starts right on the hairline of its title. */
-.mass-section__head + :is(.mass-rows, .mass-line--cols, .mass-answers) { margin-top: calc(-1 * var(--bz-space-3)); }
+/* Rows under hairlines, 12px under the title that names them. */
 .mass-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-2) 0; border-bottom: 1px solid var(--bz-border); }
 .mass-line--model { grid-template-columns: var(--bz-space-5) minmax(0, 1fr) 96px 96px 96px; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
 .mass-line--model > span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 .mass-line--model strong { min-width: 0; font-weight: var(--bz-weight-regular); overflow-wrap: anywhere; }
 .mass-line--model.is-selected strong { font-weight: var(--bz-weight-strong); }
-.mass-line--model:hover { background: var(--bz-panel); }
+.mass-line--model:hover { background: var(--bz-raised); }
 .mass-line--model input { width: var(--bz-space-4); height: var(--bz-space-4); margin: 0; accent-color: var(--bz-accent); cursor: pointer; }
 .mass-line--model input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 /* The column names, over a list that scrolls on its own: the gutter keeps them in line with its figures. */
@@ -728,7 +761,8 @@ export default {
 .mass-line--cols:hover { background: none; }
 .mass-line--cols > span { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
 .mass-line--cols > span:nth-child(2) { text-align: start; }
-.mass-models { display: grid; max-height: 372px; margin-top: calc(-1 * var(--bz-space-3)); overflow-y: auto; border-bottom: 1px solid var(--bz-border-strong); scrollbar-gutter: stable; overscroll-behavior: contain; }
+.mass-table { display: grid; min-width: 0; }
+.mass-models { display: grid; max-height: 372px; overflow-y: auto; border-bottom: 1px solid var(--bz-border-strong); scrollbar-gutter: stable; overscroll-behavior: contain; }
 .mass-line--saved { grid-template-columns: minmax(0, 1fr) auto; }
 .mass-saved { display: grid; gap: var(--bz-space-1); min-width: 0; padding: 0; background: none; border: 0; border-radius: var(--bz-r-xs); color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; }
 .mass-saved__text { overflow-wrap: anywhere; }
@@ -741,9 +775,11 @@ export default {
 .mass-input:disabled { color: var(--bz-fg-mid); cursor: default; }
 
 /* Answers: one column per model, each under its own hairline. */
-.mass-answers { display: grid; grid-template-columns: repeat(var(--mass-cols, 2), minmax(0, 1fr)); gap: 0 var(--bz-space-6); align-items: start; }
-.mass-answer { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; padding: var(--bz-space-4) 0 var(--bz-space-5); border-bottom: 1px solid var(--bz-border); }
+.mass-answers { display: grid; grid-template-columns: repeat(var(--mass-cols, 2), minmax(0, 1fr)); gap: var(--bz-space-4) var(--bz-space-6); align-items: start; }
+.mass-answer { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; padding: 0 0 var(--bz-space-5); border-bottom: 1px solid var(--bz-border); }
 .mass-answer__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-3); align-items: baseline; justify-content: space-between; min-width: 0; }
+.mass-answer__who { display: grid; gap: var(--bz-space-1); min-width: 0; }
+.mass-answer__who small { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
 .mass-answer__head strong { min-width: 0; font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .mass-mark { display: inline-flex; gap: var(--bz-space-1); align-items: center; align-self: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); border-radius: var(--bz-r-xs); --mass-tone: var(--bz-fg-low); }
 .mass-mark .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--mass-tone); }
@@ -762,8 +798,8 @@ export default {
 .mass-text :deep(ul) { padding-left: var(--bz-space-5); list-style: disc; }
 .mass-text :deep(ol) { padding-left: var(--bz-space-5); list-style: decimal; }
 .mass-text :deep(li) { margin: var(--bz-space-1) 0; }
-.mass-text :deep(code) { padding: 0 var(--bz-space-1); border: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); background: var(--bz-panel); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-type-label); }
-.mass-text :deep(pre) { padding: var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+.mass-text :deep(code) { padding: 0 var(--bz-space-1); border: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); background: var(--bz-raised); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-type-label); }
+.mass-text :deep(pre) { padding: var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-raised); color: var(--bz-fg); overflow-x: auto; white-space: pre; overflow-wrap: normal; }
 .mass-text :deep(pre code) { padding: 0; border: 0; background: none; }
 .mass-text :deep(blockquote) { padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-border-strong); color: var(--bz-fg-mid); }
 .mass-text :deep(a) { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
