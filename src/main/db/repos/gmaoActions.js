@@ -320,12 +320,13 @@ export function undo(companyId, input = {}) {
 
 /** The owner's most recent decisions on a kind, newest first, until one was not "approved unchanged". */
 function streak(companyId, kind, clientId) {
-  const decisions = db().prepare("SELECT decision FROM gmao_actions WHERE company_id=? AND kind=? AND (?='' OR client_id=?) AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind, clientId, clientId);
+  // A decision imported with a restored copy was taken in the original: it counts for nothing here.
+  const decisions = db().prepare("SELECT decision FROM gmao_actions WHERE company_id=? AND kind=? AND (?='' OR client_id=?) AND json_extract(payload,'$.imported') IS NULL AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind, clientId, clientId);
   return unchangedStreak(decisions);
 }
 /** How the owner decided each kind so far: approved as prepared, corrected, or turned down. */
 function record(companyId, kind) {
-  const n = Object.fromEntries(db().prepare("SELECT decision, count(*) n FROM gmao_actions WHERE company_id=? AND kind=? AND decision IS NOT NULL GROUP BY decision").all(companyId, kind).map((r) => [r.decision, r.n]));
+  const n = Object.fromEntries(db().prepare("SELECT decision, count(*) n FROM gmao_actions WHERE company_id=? AND kind=? AND json_extract(payload,'$.imported') IS NULL AND decision IS NOT NULL GROUP BY decision").all(companyId, kind).map((r) => [r.decision, r.n]));
   return { unchanged: n.owner_unchanged || 0, corrected: (n.owner_edited || 0) + (n.owner_read || 0), rejected: (n.owner_dismissed || 0) + (n.undone || 0), alone: n.auto || 0 };
 }
 export function autonomy(companyId) {

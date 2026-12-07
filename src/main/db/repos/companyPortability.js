@@ -10,6 +10,10 @@ import { isOperationalTable } from '../../../shared/companyOperations.js';
 import { validateOperationalBackup, detachRestoredPurchasing } from './operationalBackup.js';
 
 const CORE = ['team_conversation_archives', 'goals', 'issues', 'company_schedules', 'issue_attempts', 'treasury_state', 'treasury_entries', 'pending_approvals', 'published_content', 'connectors', 'human_roster', 'audit_entries', 'company_automation_state', 'company_automation_runs'];
+// Standing approvals: a restored copy starts with nothing going without asking, and earns each again.
+const AUTONOMY = new Set(['company_team_autonomy', 'gmao_autonomy', 'gmao_action_autonomy']);
+// Where each table of prepared actions keeps its JSON: a decision travels there marked imported.
+const DECIDED = { company_team_actions: 'payload', gmao_actions: 'payload', company_intake_actions: 'data' };
 const MEMORY = ['memory_instances', 'memory_sources', 'memory_notes', 'memory_pages', 'memory_links', 'memory_review_queue', 'memory_contribution_parents'];
 const sensitive = /^(secret_ref|secretRef|apiKey|api_key|accessToken|refreshToken|access_token|refresh_token|privateKey|private_key|mnemonic|password|credentials)$/i;
 function redact(value) {
@@ -159,7 +163,10 @@ export function importBundle(bundle, options = {}) {
         const row = structured(original, remap);
         if (table === 'audit_entries') { row.seq = null; row.prev_hash = null; row.hash = null; }
         // A restored copy starts with nothing going without asking: standing approvals are earned again, in the copy.
-        if (table === 'company_team_autonomy') continue;
+        if (AUTONOMY.has(table)) continue;
+        // What the owner decided travels as history, marked imported: it still holds for its record, and counts toward
+        // no approval in a row, no record of decisions and no standing approval in the copy.
+        if (DECIDED[table] && row.decision != null) { const data = parse(row[DECIDED[table]]); row[DECIDED[table]] = JSON.stringify({ ...(data && typeof data === 'object' && !Array.isArray(data) ? data : {}), imported: true }); }
         // A proposal's key names its record: it follows the record's new id, so what was decided stays decided.
         if (table === 'company_team_actions') row.request_key = String(row.request_key || '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, key => ids.get(key) || key);
         if (table === 'company_sales_records') { const saved=parse(row.data); if(saved.handoff){saved.archivedHandoff=saved.handoff;delete saved.handoff;} row.data=JSON.stringify(saved); }

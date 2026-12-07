@@ -121,7 +121,7 @@ export function setStanding(companyId, { clientId, enabled, confirmed, enabledBy
   const by = who(enabledBy);
   if (confirmed !== true) throw new Error("Confirmation is required.");
   // The owner has to have seen and approved one report for this client before letting the next ones go.
-  if (!db().prepare("SELECT 1 FROM gmao_actions WHERE company_id=? AND kind=? AND client_id=? AND status='done' AND decision='owner_approved'").get(companyId, REPORT_KIND, client.id))
+  if (!db().prepare("SELECT 1 FROM gmao_actions WHERE company_id=? AND kind=? AND client_id=? AND status='done' AND decision='owner_approved' AND json_extract(payload,'$.imported') IS NULL").get(companyId, REPORT_KIND, client.id))
     throw new Error("Approve one report for this client before letting the next ones go.");
   db().prepare("INSERT INTO gmao_action_autonomy(company_id,kind,client_id,enabled_at,enabled_by) VALUES(?,?,?,?,?) ON CONFLICT(company_id,kind,client_id) DO UPDATE SET enabled_at=excluded.enabled_at, enabled_by=excluded.enabled_by").run(companyId, REPORT_KIND, client.id, now, by);
   audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "enabled", note: client.name, approvedBy: by });

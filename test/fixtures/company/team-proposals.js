@@ -4,6 +4,9 @@ import * as companies from "../../../src/main/db/repos/companies.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
+import * as gmaoActions from "../../../src/main/db/repos/gmaoActions.js";
+import * as intake from "../../../src/main/db/repos/companyIntake.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, understand as understandWith } from "../../../src/main/db/repos/teamBrief.js";
 import { standIn } from "./stand-in-reader.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
@@ -153,5 +156,25 @@ const overdue = b.sections.watch.find((l) => l.code === "tasks_overdue");
 assert.ok(overdue.refs.some((r) => r.id === "task-0") && stalled.refs.some((r) => r.id === "task-0"));
 assert.equal(b.subjects.watch, b.sections.watch.reduce((n, l) => n + l.count, 0) - 1);
 assert.equal(b.sections.watch.some((l) => "keys" in l), false, "keys stay in the main process");
+
+// ── A restored copy earns every standing approval again (U16) ─────────────────────────────
+// Maintenance and document intake keep their own decisions; in a copy they are history, marked imported.
+team("maint", "maintenance");
+const at = Date.now();
+db.transaction(() => {
+  for (let i = 0; i < 11; i++) db.prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(`ack-${i}`, "maint", "acknowledge", `ack:${i}`, "{}", "done", "owner_unchanged", "Camille", at - i, at - i, at - i);
+  db.prepare("INSERT INTO company_intake_sources(id,company_id,fingerprint,name,data,status,created_at,updated_at) VALUES('src-1','maint','f1','Export','{}','done',?,?)").run(at, at);
+  for (let i = 0; i < 11; i++) db.prepare("INSERT INTO company_intake_actions(id,company_id,source_id,ordinal,data,status,decision,decided_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)").run(`in-${i}`, "maint", "src-1", i, JSON.stringify({ type: "client", data: { name: `Client ${i}` } }), "applied", "owner_unchanged", at - i, at - i);
+  db.prepare("INSERT INTO gmao_autonomy(company_id,kind,enabled_at,enabled_by) VALUES('maint','client',?,'Camille')").run(at);
+  db.prepare("INSERT INTO gmao_action_autonomy(company_id,kind,client_id,enabled_at,enabled_by) VALUES('maint','acknowledge','',?,'Camille')").run(at);
+})();
+assert.equal(gmaoActions.autonomy("maint").find((k) => k.kind === "acknowledge").streak, 11);
+assert.equal(intake.autonomy("maint").find((k) => k.kind === "client").streak, 11);
+const restoredMaint = portability.importBundle(JSON.parse(JSON.stringify(portability.exportBundle("maint"))));
+const ack = gmaoActions.autonomy(restoredMaint.id).find((k) => k.kind === "acknowledge"), filing = intake.autonomy(restoredMaint.id).find((k) => k.kind === "client");
+assert.deepEqual([ack.streak, ack.scopes.length, ack.offered, ack.record.unchanged], [0, 0, false, 0], "maintenance actions go alone again only once earned in the copy");
+assert.deepEqual([filing.streak, filing.enabled, filing.offered], [0, false, false], "document filing goes alone again only once earned in the copy");
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_actions WHERE company_id=? AND json_extract(payload,'$.imported')=1").get(restoredMaint.id).n, 11, "the decisions travel as history");
+assert.equal(db.prepare("SELECT count(*) n FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.imported')=1").get(restoredMaint.id).n, 11);
 
 console.log("Team proposals passed");

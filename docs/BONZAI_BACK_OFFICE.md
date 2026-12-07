@@ -228,7 +228,7 @@ Browser fixtures mock desktop APIs and inference; the timing suite additionally 
 
 Version 2 backups read the current SQLite repositories in one snapshot: charter, goals, tasks and attempts, approvals, ledger, artifacts, audit, public connector metadata, human roster, maintenance records, scheduling history and company memory. Referenced binary attachments are included and checksum-validated. Export reports missing attachments explicitly. Credentials are excluded.
 
-Restore creates a separate company, remaps linked records, validates company scope and foreign references, and commits transactionally. It never overwrites an existing company. Restored companies are paused, connector authentication must be renewed, prior approvals expire, and interrupted steps require review. Legacy version 1 bundles are rejected because they lack the current task database; export a fresh backup from the original company.
+Restore creates a separate company, remaps linked records, validates company scope and foreign references, and commits transactionally. It never overwrites an existing company. Restored companies are paused, connector authentication must be renewed, prior approvals expire, standing approvals to act without asking are earned again (earlier decisions travel as history marked imported and count for nothing), and interrupted steps require review. Legacy version 1 bundles are rejected because they lack the current task database; export a fresh backup from the original company.
 
 ## Validated business workflow
 

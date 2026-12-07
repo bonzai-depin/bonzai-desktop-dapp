@@ -862,7 +862,7 @@ export function autonomy(id) {
   return AUTONOMY_KINDS.map((kind) => {
     // The streak is the owner's most recent decisions on this kind, newest first, until one was not "confirmed unchanged".
     const decisions = db()
-      .prepare("SELECT decision FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision IN ('owner_unchanged','owner_edited','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200")
+      .prepare("SELECT decision FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND json_extract(data,'$.imported') IS NULL AND decision IN ('owner_unchanged','owner_edited','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200")
       .all(id, kind);
     const streak = unchangedStreak(decisions);
     const row = enabled.get(kind);

@@ -95,7 +95,7 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 
 ## Earned approval
 
-`shared/earnedRule.js` is the one rule for every team, maintenance included. A kind of action is offered to go without asking after `ACTION_STREAK` approvals in a row without a change, only when `TEAM_ACTIONS` declares it internal and reversible, and only after the owner turns it on by name. One edit or dismissal restarts the count; a proposal withdrawn because its records changed is not a decision and leaves the count as it was. Undoing an action withdraws the permission, whoever approved it. A kind that writes to a customer, moves money, publishes or deletes is never offered.
+`shared/earnedRule.js` is the one rule for every team, maintenance included. A kind of action is offered to go without asking after `ACTION_STREAK` approvals in a row without a change, only when `TEAM_ACTIONS` declares it internal and reversible, and only after the owner turns it on by name. One edit or dismissal restarts the count; a proposal withdrawn because its records changed is not a decision and leaves the count as it was. Undoing an action withdraws the permission, whoever approved it. A kind that writes to a customer, moves money, publishes or deletes is never offered. In a restored copy no standing approval is restored (`company_team_autonomy`, `gmao_autonomy`, `gmao_action_autonomy`), and every decision of the original travels as history marked `imported`: it still holds for its record, and counts toward no streak, no record of decisions and no report standing.
 
 ## Domain handlers
 

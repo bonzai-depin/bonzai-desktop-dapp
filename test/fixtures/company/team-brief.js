@@ -269,6 +269,12 @@ for (let i = 0; i < 10; i++) { make(200 + i); standing.propose("sales", { now })
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
 const copy = portability.importBundle(JSON.parse(JSON.stringify(portability.exportBundle("sales"))));
 assert.equal(standing.autonomy(copy.id).some((k) => k.enabled), false, "a standing approval is earned again in the copy");
+// What the owner decided travels as history, marked imported, and counts for nothing in the copy: no run of approvals, no offer.
+const copied = standing.autonomy(copy.id).find((k) => k.kind === "plan_followup");
+assert.deepEqual([copied.streak, copied.offered, copied.record.unchanged], [0, false, 0]);
+assert.throws(() => standing.setAutonomy(copy.id, { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" }), /after 10 approvals/);
+assert.ok(db.prepare("SELECT count(*) n FROM company_team_actions WHERE company_id=? AND decision IS NOT NULL AND json_extract(payload,'$.imported')=1").get(copy.id).n >= 10);
+assert.equal(db.prepare("SELECT count(*) n FROM company_team_actions WHERE company_id=? AND decision IS NOT NULL AND json_extract(payload,'$.imported') IS NULL").get(copy.id).n, 0);
 assert.deepEqual(standing.propose(copy.id, { now }), { prepared: 0, applied: 0, withdrawn: 0, refreshed: 0 }, "what the owner dismissed or approved is not asked again after a restore");
 // A long backlog does not flood the brief or freeze the app: a bounded number waits, the rest stay counted under the instruction.
 for (let i = 0; i < 60; i++) make(300 + i);

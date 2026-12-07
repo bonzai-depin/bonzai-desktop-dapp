@@ -163,8 +163,8 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
 }
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
 /** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */
-export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
-export const carriedOutCounts = (companyId, { since = 0 } = {}) => Object.fromEntries(db().prepare("SELECT kind, count(*) n FROM company_team_actions WHERE company_id=? AND status='done' AND decided_at>=? GROUP BY kind").all(companyId, since).map((r) => [r.kind, r.n]));
+export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
+export const carriedOutCounts = (companyId, { since = 0 } = {}) => Object.fromEntries(db().prepare("SELECT kind, count(*) n FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? GROUP BY kind").all(companyId, since).map((r) => [r.kind, r.n]));
 
 /** Replaces the text of a draft: the owner's own words, or a rewording, checked again against the record. */
 export function setDraft(companyId, input = {}) {
@@ -244,13 +244,14 @@ export function undo(companyId, input = {}) {
 }
 
 // ── The earned rule ──────────────────────────────────────────────────────────
-const streak = (companyId, kind) => unchangedStreak(db().prepare("SELECT decision FROM company_team_actions WHERE company_id=? AND kind=? AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind));
+// A decision imported with a restored copy was taken in the original: it counts for nothing here.
+const streak = (companyId, kind) => unchangedStreak(db().prepare("SELECT decision FROM company_team_actions WHERE company_id=? AND kind=? AND json_extract(payload,'$.imported') IS NULL AND decision IN ('owner_unchanged','owner_edited','owner_read','owner_dismissed','undone') ORDER BY decided_at DESC, rowid DESC LIMIT 200").all(companyId, kind));
 /** How each kind of action stands for this team: its streak, whether it is offered, whether it goes alone. */
 export function autonomy(companyId) {
   const mine = domains(companyId);
   return Object.entries(TEAM_ACTIONS).filter(([, spec]) => mine.includes(spec.domain)).map(([kind, spec]) => {
     const on = standing(companyId, kind), run = streak(companyId, kind);
-    const n = Object.fromEntries(db().prepare("SELECT decision, count(*) n FROM company_team_actions WHERE company_id=? AND kind=? AND decision IS NOT NULL GROUP BY decision").all(companyId, kind).map((x) => [x.decision, x.n]));
+    const n = Object.fromEntries(db().prepare("SELECT decision, count(*) n FROM company_team_actions WHERE company_id=? AND kind=? AND json_extract(payload,'$.imported') IS NULL AND decision IS NOT NULL GROUP BY decision").all(companyId, kind).map((x) => [x.decision, x.n]));
     return { kind, earnable: earnable(spec), effect: spec.effect, streak: run, needed: ACTION_STREAK, enabled: !!on, enabledAt: on?.enabledAt || null, enabledBy: on?.enabledBy || null, offered: offered({ streak: run, needed: ACTION_STREAK, enabled: !!on, spec }),
       record: { unchanged: n.owner_unchanged || 0, corrected: (n.owner_edited || 0) + (n.owner_read || 0), rejected: (n.owner_dismissed || 0) + (n.undone || 0), alone: n.auto || 0 } };
   });
