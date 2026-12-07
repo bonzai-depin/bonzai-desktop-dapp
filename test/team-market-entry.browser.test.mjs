@@ -22,6 +22,8 @@ async function mountTeam(page, configured) {
     const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale('en');
     const charter = reactive(makeCharter({ name: 'Episode Studio', mission: 'Publish one podcast episode a week.', roles: { CEO: { companion: 'alex' } } }));
     charter.id = 'studio'; charter.status = 'paused';
+    // Configured, the fixture is a live-streaming team: the market says what it cannot buy for it.
+    if (configured) charter.template = { id: 'live-streaming-v1.0.0' };
     const state = reactive({ ...store.state, audit: [], issues: [], goals: [], approvals: [], catalog: [] });
     store.refreshActive = async () => {};
     window.fixture = { i18n };
@@ -49,6 +51,7 @@ test('the market is no tab of a team and shows only in the organisation view whe
         await hire.click();
         await page.locator('[data-tour="org-market"]').waitFor();
         assert.equal(await hire.getAttribute('aria-expanded'), 'true');
+        await page.locator('[data-tour="org-market"]').getByText('Paid viewer requests are not offered: the market has no settlement for them.').waitFor();
         assert.ok(await page.locator('[data-tour="org-market"]').evaluate(el => el.closest('.team-members') !== null), 'the specialists open in the organisation view, beside the roles');
         await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
         await page.locator('[data-tour="org-actions"]').getByRole('button', { name: 'Faire appel à un spécialiste' }).waitFor();

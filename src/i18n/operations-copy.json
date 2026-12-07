@@ -5184,7 +5184,13 @@
     "Les rôles qui utilisent ce modèle passent à sa version plus petite ; elle s’ajoute ensuite aux téléchargements requis.": "cmms_b92af8ae1",
     "The roles that use this model move to its smaller version; it is then added to the required downloads.": "cmms_b92af8ae1",
     "Utiliser la version plus petite": "cmms_1bb268d11",
-    "Use the smaller version": "cmms_1bb268d11"
+    "Use the smaller version": "cmms_1bb268d11",
+    "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne traite la parole, et une demande ne peut pas transporter d’audio.": "cmms_3b2cae245",
+    "Speech captions cannot be bought on the market: no provider handles speech, and a request cannot carry audio.": "cmms_3b2cae245",
+    "Les demandes payantes du public ne sont pas proposées : le marché n’a aucun règlement pour elles.": "cmms_e66997f37",
+    "Paid viewer requests are not offered: the market has no settlement for them.": "cmms_e66997f37",
+    "Un passage payant sur un modèle précis ne s’achète pas sur le marché : une mission ne peut pas nommer son modèle.": "cmms_0a23bfc11",
+    "A paid run on a given model cannot be bought on the market: a job cannot name its model.": "cmms_0a23bfc11"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8461,7 +8467,10 @@
     "cmms_0747dda1e": "A model of this team does not fit this device. Its smaller version does: {size} to download.",
     "cmms_7aba9111a": "A model of this team does not fit this device, and no smaller version does.",
     "cmms_b92af8ae1": "The roles that use this model move to its smaller version; it is then added to the required downloads.",
-    "cmms_1bb268d11": "Use the smaller version"
+    "cmms_1bb268d11": "Use the smaller version",
+    "cmms_3b2cae245": "Speech captions cannot be bought on the market: no provider handles speech, and a request cannot carry audio.",
+    "cmms_e66997f37": "Paid viewer requests are not offered: the market has no settlement for them.",
+    "cmms_0a23bfc11": "A paid run on a given model cannot be bought on the market: a job cannot name its model."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11738,6 +11747,9 @@
     "cmms_0747dda1e": "Un modèle de l’équipe ne tient pas sur cet appareil. Sa version plus petite y tient : {size} à télécharger.",
     "cmms_7aba9111a": "Un modèle de l’équipe ne tient pas sur cet appareil, et aucune version plus petite n’y tient.",
     "cmms_b92af8ae1": "Les rôles qui utilisent ce modèle passent à sa version plus petite ; elle s’ajoute ensuite aux téléchargements requis.",
-    "cmms_1bb268d11": "Utiliser la version plus petite"
+    "cmms_1bb268d11": "Utiliser la version plus petite",
+    "cmms_3b2cae245": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne traite la parole, et une demande ne peut pas transporter d’audio.",
+    "cmms_e66997f37": "Les demandes payantes du public ne sont pas proposées : le marché n’a aucun règlement pour elles.",
+    "cmms_0a23bfc11": "Un passage payant sur un modèle précis ne s’achète pas sur le marché : une mission ne peut pas nommer son modèle."
   }
 }
