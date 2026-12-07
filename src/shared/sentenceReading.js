@@ -82,6 +82,17 @@ function folded(text) {
  * or a title. Read in the owner's words or folded.
  */
 export const ABBREVIATED = /(?:^|[^\p{L}\p{N}])(?:\p{L}|inc|ltd|llc|plc|cie|co|corp|ets|ste|sté|bros|gmbh|mr|mrs|ms|dr|me|mme|mlle|st)$/iu;
+// One number as written: thousands grouped by a space, a stop or an apostrophe ("1 200", "1.200", "1'200"), or a
+// decimal ("12,50"). A day before an amount ("le 12/01 950 €") groups nothing.
+const NUMBER = /(?<![\p{N}/])\p{N}{1,3}(?:[\s.'\u2019]\p{N}{3})+(?:,\p{N}+)?(?!\p{N})|\p{N}+[.,]\p{N}+/gu;
+/** Whether `[start, end)` of `text` cuts a number in two: "200 €" in "1 200 €", "50 €" in "12,50 €". */
+export function splitsNumber(text, start, end) {
+  for (const m of String(text).matchAll(NUMBER)) {
+    const from = m.index, to = m.index + m[0].length;
+    if ((from < start && start < to) || (from < end && end < to)) return true;
+  }
+  return false;
+}
 // What a model adds around the words it quotes: quotation marks, and the sentence's final stop.
 const QUOTES = "\"'\u00AB\u00BB\u201C\u201D\u2018\u2019\u300C\u300D";
 const TRIM = new RegExp(`^[\\s${QUOTES}]+|[\\s${QUOTES}.,;:!?\u2026\u3002\uFF0C\uFF01\uFF1F]+$`, "gu");
@@ -118,6 +129,7 @@ function placesIn(text, want) {
     // subject pronoun ends the verb: "Paie" is a word of "Paie-le", "Efface" of "Efface-les".
     const joined = (c, beyond, at) => WORDISH.test(c) || (HYPHENS.test(c) && WORDISH.test(beyond ?? "") && !(at != null && CLITIC.test(words.slice(at))));
     const before = start > 0 ? words[start - 1] : "", after = words[end] ?? "", first = words[start], last = words[end - 1];
+    if (splitsNumber(words, start, end)) continue;
     const open = !(joined(before, words[start - 2]) && WORDISH.test(first)) || UNSPACED.test(before) || UNSPACED.test(first);
     const close = !(joined(after, words[end + 1], end + 1) && WORDISH.test(last)) || UNSPACED.test(after) || UNSPACED.test(last);
     if (open && close && !places.some((p) => p.at === start)) places.push({ at: start, end, text: words.slice(start, end) });

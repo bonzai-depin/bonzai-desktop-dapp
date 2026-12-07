@@ -5,7 +5,7 @@
  * from, so the owner sees where it came from before confirming it.
  */
 import { delayAfter, amountCovered } from "./ruleDelays.js";
-import { ABBREVIATED } from "./sentenceReading.js";
+import { ABBREVIATED, splitsNumber } from "./sentenceReading.js";
 const DAY = 86400000;
 // The owner's typographic apostrophe is the same apostrophe: "500 € d’acompte" is a deposit.
 const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
@@ -481,11 +481,12 @@ const BOUND = /[\p{L}\p{N}]/u, UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{
 function placesIn(f, span) {
   const n = folded(span).t.trim().replace(/^["'\u00AB\u00BB\u201C\u201D]+|["'\u00AB\u00BB\u201C\u201D.,;:!?\u2026]+$/gu, "").trim(), out = [];
   if (!n) return out;
-  // Two letters side by side are one word, and so are two joined by a hyphen ("après-demain").
+  // Two letters side by side are one word, and so are two joined by a hyphen ("après-demain"); a number is read whole:
+  // "200 €" is not a figure of "1 200 €", "12,50 €" or "1'200 €".
   const glued = (a, b, beyond) => !UNSPACED.test(a) && !UNSPACED.test(b) && BOUND.test(b) && (BOUND.test(a) || (a === "-" && BOUND.test(beyond || "")));
   for (let at = f.t.indexOf(n); at >= 0; at = f.t.indexOf(n, at + 1)) {
     const end = at + n.length;
-    if (glued(f.t[at - 1] || "", n[0], f.t[at - 2]) || glued(f.t[end] || "", n[n.length - 1], f.t[end + 1])) continue;
+    if (glued(f.t[at - 1] || "", n[0], f.t[at - 2]) || glued(f.t[end] || "", n[n.length - 1], f.t[end + 1]) || splitsNumber(f.t, at, end)) continue;
     out.push({ index: at, end });
   }
   return out;
@@ -606,8 +607,8 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     // The figure must stand in the sentence as an amount where the model read it, whole: "12 000 €" is not in "112 000 €".
     const at = [];
     for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) if (!/[\p{N}.,]/u.test(text[i - 1] || "") && !(/\p{N}$/u.test(needle) && /\p{N}/u.test(text[i + needle.length] || ""))) at.push(i);
-    // The words quoted begin the figure: "200 000 €" is not the figure "1 200 000 €".
-    const within = (x) => at.some((i) => i <= x.index && x.index < i + needle.length);
+    // The words quoted hold the whole figure: "200 000 €" is not the figure "1 200 000 €", nor "12 000" a piece of it.
+    const within = (x) => at.some((i) => i <= x.index && x.index + x.quote.length <= i + needle.length);
     // Nor is a figure said of another customer.
     const mine = all.find((x) => within(x) && !x.deposit && priced(x) && owns(lower, x.index, names));
     // The model's figure is not the price, and the code reads one: the two readings disagree, the owner is asked, the code's figure offered.

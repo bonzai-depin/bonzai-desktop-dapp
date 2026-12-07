@@ -482,3 +482,28 @@ test("an abbreviation's stop belongs to the name: it is kept, and it ends no cla
     assert.equal(result.proposal.fields.stage.value, "accepted", text);
   }
 });
+
+test("a figure is read whole, and a price the model did not read as the offer's is asked beside the recorded one", () => {
+  // Digits grouped by a space, a stop, a comma or an apostrophe are one number.
+  for (const [text, quoted] of [["Dupont a accepté 1 200 €", "200 €"], ["Dupont a accepté 1.200 €", "200 €"], ["acompte de 12,50 €", "50 €"], ["Dupont a accepté 1'200 €", "200 €"]]) assert.deepEqual(placesOf(text, quoted), [], `${quoted} in ${text}`);
+  assert.deepEqual(placesOf("Dupont a accepté 1 200 €", "1 200 €").map((p) => p.text), ["1 200 €"]);
+  assert.deepEqual(placesOf("articles 3, 4 et 5", "4").map((p) => p.text), ["4"], "a list is not a grouped number");
+  const amount = (text, read) => take(text, accepted("Dupont", text.includes("signé") ? "a signé le devis" : "a accepté le devis", "made", { amount: read })).proposal;
+  const choices = (p) => p.questions.find((q) => q.code === "which_amount")?.choices.map((c) => c.value);
+  // The model quoted a piece of the figure: the whole figure is offered beside the recorded one, never taken.
+  for (const text of ["Dupont a accepté le devis à 1 200 €", "Dupont a accepté le devis à 1.200 €"]) assert.deepEqual(choices(amount(text, { span: "200 €", of: "offer" })), [1200000, 120000], text);
+  // The model gave no price, or read the figure as something else: the code's figure is asked with the recorded one.
+  for (const read of [null, { span: "13 000 €", of: "other" }, { span: "13 000 €", of: "deposit" }]) {
+    const p = amount("Dupont a signé le devis à 13 000 €", read);
+    assert.equal(p.fields.amountCents.value, null, JSON.stringify(read));
+    assert.deepEqual(choices(p), [1200000, 1300000], JSON.stringify(read));
+  }
+  // The recorded figure said again changes nothing and asks nothing.
+  const same = amount("Dupont a signé le devis à 12 000 €", null);
+  assert.deepEqual([same.fields.amountCents.value, choices(same)], [1200000, undefined]);
+  // A reference inside a longer one is not a proof in hand: "BC 12" of "BC 123", the "mail du 1" of "mail du 12 mars".
+  const proof = (text, span) => take(text, accepted("Dupont", "a accepté", "made", { proofs: [{ span, status: "in_hand" }] })).proposal.fields.evidenceReference.value;
+  assert.equal(proof("Dupont a accepté, BC 123 reçu ; BC 12 : aucun", "BC 12"), "");
+  assert.equal(proof("Dupont a accepté, mail du 12 mars reçu, mais pas de mail du 1", "mail du 1"), "");
+  assert.equal(proof("Dupont a accepté, BC 123 reçu", "BC 123 reçu"), "BC 123 reçu");
+});
