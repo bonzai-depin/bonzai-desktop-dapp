@@ -1,213 +1,166 @@
 <template>
-  <div class="chart-forecaster-skill">
-    <div class="forecast-tape">
-      <div class="forecast-tape-cell">
-        <span>Universe</span>
-        <strong>{{ assetType === 'crypto' ? 'Crypto' : 'Stocks' }}</strong>
-      </div>
-      <div class="forecast-tape-cell">
-        <span>Symbols</span>
-        <strong>{{ selectedSymbols.join(' / ') }}</strong>
-      </div>
-      <div class="forecast-tape-cell">
-        <span>Mode</span>
-        <strong>{{ mode }}</strong>
-      </div>
-      <div class="forecast-tape-cell">
-        <span>Horizon</span>
-        <strong>{{ horizonDays }}d</strong>
-      </div>
-      <div class="forecast-tape-cell">
-        <span>Output</span>
-        <strong>{{ assetResults.length ? 'Ready' : 'Empty' }}</strong>
-      </div>
-    </div>
+  <!-- Every label comes from the catalog (`chartScreen.*`): the phrase bridge for older screens stays out.
+       This screen informs its owner. A projection is a model's output, shown with what it rests on; nothing here advises. -->
+  <div class="chart-forecaster-skill" data-i18n-skip>
+    <!-- The page measures its own width: the gap between its sections opens on wide views. -->
+    <div class="chart-page">
+      <!-- Where the run stands, the one action, what running sends out, and why a run stopped. -->
+      <section class="chart-head">
+        <div class="chart-status">
+          <div class="chart-status__text">
+            <p v-tip="$t('chartScreen.stateTip')" class="chart-state" :class="`is-${runState}`" role="status" tabindex="0">
+              <span class="chart-state__dot" aria-hidden="true"></span>
+              <strong>{{ stateLabel }}</strong>
+            </p>
+            <p class="chart-now">
+              <span v-if="isForecasting" class="material-symbols-outlined chart-spin" aria-hidden="true">progress_activity</span>
+              <span>{{ nowText }}</span>
+            </p>
+          </div>
+          <div class="chart-actions">
+            <button v-tip="runTip" type="button" class="bz-btn bz-btn--primary" :class="{ 'is-off': !canRun }" :aria-disabled="!canRun" :aria-busy="isForecasting" @click="runForecast">
+              <!-- The one action: after a run that stopped, it is the retry, with whatever the form now holds. -->
+              <span class="material-symbols-outlined" :class="{ 'chart-spin': isForecasting }" aria-hidden="true">{{ isForecasting ? 'progress_activity' : error ? 'refresh' : 'auto_graph' }}</span>
+              {{ error ? $t('chartScreen.retry') : mode === 'backtest' ? $t('chartScreen.runBacktest') : $t('chartScreen.run') }}
+            </button>
+          </div>
+        </div>
+        <p class="chart-network">
+          <span class="material-symbols-outlined" aria-hidden="true">public</span>
+          <span>{{ networkText }}</span>
+        </p>
+        <div v-if="error" class="chart-notice" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <!-- The state above already says the run did not complete: the notice gives the reason and what to try. -->
+          <div class="chart-notice__body">
+            <p>{{ error }}</p>
+            <p v-if="errorHint">{{ errorHint }}</p>
+          </div>
+        </div>
+      </section>
 
-    <!-- Asset Selector —
-         TimesFM readiness is handled by SmartAgent's standard
-         "Download Required" banner (SKILL_MODEL_REQUIREMENTS maps the
-         forecast_quality pipeline to this skill). No bespoke UI needed. -->
-    <section class="forecast-asset-deck skill-panel">
-      <div class="skill-panel-head">
-        <h2 class="bz-h2">Assets <span class="bz-meta bz-mono">{{ selectedSymbols.length }}/3</span></h2>
-        <div class="skill-panel-actions">
-          <span class="category-selector asset-type-selector">
+      <!-- What to project: the symbols, then the settings of the run. The forecasting model is a download requirement
+           listed by the workflow above this screen, and nowhere here. -->
+      <section class="chart-section">
+        <header class="chart-section__head">
+          <h3>
+            <span>{{ $t('chartScreen.assets') }}</span>
+            <b v-tip="$t('chartScreen.countTip', { max: maxSymbols })" class="bz-metric" tabindex="0">{{ selectionCount }}</b>
+          </h3>
+          <div class="chart-choices" role="radiogroup" :aria-label="$t('chartScreen.universe')">
             <template v-for="t in ['crypto', 'stock']" :key="t">
-              <input
-                type="radio"
-                name="cf_asset_type"
-                :id="'cf_type_' + t"
-                :value="t"
-                :checked="assetType === t"
-                @change="setAssetType(t)"
-              />
-              <label :for="'cf_type_' + t" class="radio category">
-                {{ t === 'crypto' ? 'Crypto' : 'Stocks' }}
-              </label>
+              <input :id="'cf_type_' + t" type="radio" name="cf_asset_type" :value="t" :checked="assetType === t" @change="setAssetType(t)" />
+              <label :for="'cf_type_' + t">{{ t === 'crypto' ? $t('chartScreen.crypto') : $t('chartScreen.stocks') }}</label>
             </template>
-          </span>
-        </div>
-      </div>
-      <!-- Checkbox semantics (not radio) so the user can deselect a ticker
-           by clicking it again, and pick up to three at once. -->
-      <div class="category-selector ticker-grid">
-        <button
-          v-for="a in activeAssetList"
-          :key="a.symbol"
-          type="button"
-          class="radio category ticker-pill"
-          :class="{ 'is-selected': selectedSymbols.includes(a.symbol) }"
-          :disabled="!selectedSymbols.includes(a.symbol) && selectedSymbols.length >= 3"
-          @click="toggleSymbol(a.symbol)"
-        >
-          <strong class="ticker-symbol">{{ a.symbol }}</strong>
-          <span class="ticker-name bz-meta">{{ a.name }}</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Mode + Parameters -->
-    <section class="forecast-parameter-deck skill-panel">
-      <div class="forecast-grid">
-        <div class="skill-field">
-          <label class="skill-label">Lookback (days)</label>
-          <input type="number" class="skill-input" v-model.number="lookbackDays" min="90" max="1825" />
-        </div>
-        <div class="skill-field">
-          <label class="skill-label">Horizon (days)</label>
-          <input type="number" class="skill-input" v-model.number="horizonDays" min="7" max="180" />
-        </div>
-        <div class="skill-field skill-field--wide">
-          <label class="skill-label">
-            Mode
-            <span class="skill-label-hint">{{ modeHelp }}</span>
-          </label>
-          <span class="category-selector mode-selector">
-            <template v-for="m in ['forecast', 'backtest']" :key="m">
-              <input
-                type="radio"
-                name="cf_mode"
-                :id="'cf_mode_' + m"
-                :value="m"
-                :checked="mode === m"
-                @change="mode = m"
-              />
-              <label :for="'cf_mode_' + m" class="radio category">
-                {{ m === 'forecast' ? 'Forecast' : 'Backtest' }}
-              </label>
-            </template>
-          </span>
-        </div>
-        <div v-if="mode === 'backtest'" class="skill-field">
-          <label class="skill-label">Backtest offset</label>
-          <input type="number" class="skill-input" v-model.number="backtestOffsetDays" min="7" :max="180" />
-        </div>
-        <div class="skill-field skill-field--action">
-          <button
-            class="bz-btn bz-btn--agent-cta bz-btn--lg forecast-cta"
-            :class="{ 'bz-btn--running': isForecasting }"
-            :disabled="isForecasting || selectedSymbols.length === 0"
-            @click="runForecast"
-          >
-            <span class="material-symbols-outlined">auto_graph</span>
-            {{ mode === 'backtest' ? 'Run backtest' : 'Forecast' }}
-            {{ selectedSymbols.join(', ') || '—' }}
-            <span v-if="isForecasting" class="bz-btn__progress"></span>
-          </button>
-        </div>
-      </div>
-      <div v-if="error" class="bz-notice bz-notice--danger skill-notice">
-        <span class="bz-notice__icon"><span class="material-symbols-outlined">error</span></span>
-        <div class="bz-notice__body">
-          <div class="bz-notice__title">Forecast couldn't complete</div>
-          <p class="bz-notice__text">{{ error }}</p>
-          <p class="bz-notice__text" v-if="errorHint">{{ errorHint }}</p>
-        </div>
-        <button class="bz-btn bz-btn--sm" @click="runForecast">
-          <span class="material-symbols-outlined">refresh</span>
-          Retry
-        </button>
-      </div>
-    </section>
-
-    <!-- Chart -->
-    <section
-      v-if="assetResults.length > 0"
-      class="forecast-chart-stage skill-panel"
-    >
-      <h2 class="bz-h2 skill-section-title">
-        {{ chartTitle }}
-      </h2>
-
-      <!-- Per-asset legend with start→end change (makes multi-asset intuitive) -->
-      <div class="asset-legend">
-        <div
-          v-for="(r, idx) in assetResults"
-          :key="r.symbol"
-          class="asset-legend-row"
-        >
-          <span
-            class="legend-swatch"
-            :style="{ background: legendColor(idx) }"
-          ></span>
-          <strong class="legend-symbol">{{ r.symbol }}</strong>
-          <span class="legend-price">{{ formatPrice(assetSummary(r).last) }}</span>
-          <span v-if="mode !== 'backtest' && assetSummary(r).forecastEnd != null">
-            →
-            <span
-              class="legend-change"
-              :class="{
-                'is-up': assetSummary(r).pctChange >= 0,
-                'is-down': assetSummary(r).pctChange < 0,
-              }"
+          </div>
+        </header>
+        <div class="chart-section__body">
+          <!-- Toggle buttons, not radios: a symbol is deselected by pressing it again, and up to three are held at once. -->
+          <div class="chart-tickers" role="group" :aria-label="$t('chartScreen.assets')">
+            <button
+              v-for="a in activeAssetList"
+              :key="a.symbol"
+              v-tip="isTickerOff(a.symbol) ? $t('chartScreen.tickerLimitTip', { max: maxSymbols }) : null"
+              type="button"
+              class="chart-ticker"
+              :class="{ 'is-selected': selectedSymbols.includes(a.symbol), 'is-off': isTickerOff(a.symbol) }"
+              :aria-pressed="selectedSymbols.includes(a.symbol)"
+              :aria-disabled="isTickerOff(a.symbol)"
+              @click="toggleSymbol(a.symbol)"
             >
-              {{ formatPrice(assetSummary(r).forecastEnd) }}
-              ({{ assetSummary(r).pctChange >= 0 ? '+' : '' }}{{ assetSummary(r).pctChange.toFixed(1) }}%)
-            </span>
-          </span>
+              <strong>{{ a.symbol }}</strong>
+              <span v-if="a.name !== a.symbol">{{ a.name }}</span>
+            </button>
+          </div>
+
+          <!-- Settings of the run: only what the chosen mode uses; the window of past prices is kept behind a disclosure. -->
+          <div class="chart-settings">
+            <div class="chart-fields">
+              <div class="chart-field">
+                <span id="cf_mode_label" class="chart-field__label">{{ $t('chartScreen.mode') }}</span>
+                <div class="chart-choices" role="radiogroup" aria-labelledby="cf_mode_label">
+                  <template v-for="m in ['forecast', 'backtest']" :key="m">
+                    <input :id="'cf_mode_' + m" type="radio" name="cf_mode" :value="m" :checked="mode === m" @change="mode = m" />
+                    <label :for="'cf_mode_' + m">{{ m === 'forecast' ? $t('chartScreen.modeForecast') : $t('chartScreen.modeBacktest') }}</label>
+                  </template>
+                </div>
+              </div>
+              <div v-if="mode === 'forecast'" class="chart-field">
+                <label class="chart-field__label" for="cf_horizon">{{ $t('chartScreen.horizon') }}</label>
+                <span class="chart-number"><input id="cf_horizon" v-model.number="horizonDays" type="number" class="chart-input" min="7" max="180" /><span>{{ $t('chartScreen.days') }}</span></span>
+              </div>
+              <div v-else class="chart-field">
+                <label class="chart-field__label" for="cf_offset">{{ $t('chartScreen.offset') }}</label>
+                <span class="chart-number"><input id="cf_offset" v-model.number="backtestOffsetDays" type="number" class="chart-input" min="7" max="180" /><span>{{ $t('chartScreen.days') }}</span></span>
+              </div>
+            </div>
+            <p class="chart-help">{{ modeHelp }}</p>
+            <details class="chart-more">
+              <summary>{{ $t('chartScreen.moreSettings') }}</summary>
+              <div class="chart-field">
+                <label class="chart-field__label" for="cf_lookback">{{ $t('chartScreen.lookback') }}</label>
+                <span class="chart-number"><input id="cf_lookback" v-model.number="lookbackDays" type="number" class="chart-input" min="90" max="1825" /><span>{{ $t('chartScreen.days') }}</span></span>
+              </div>
+            </details>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div ref="chartContainer" class="chart-container"></div>
-      <div class="chart-helper bz-meta">
-        <template v-if="selectedSymbols.length > 1">
-          Multi-asset: values rebased so <em>day 0 = 100</em>, so lines show
-          <strong>percentage change</strong> — not dollar price. A reading of
-          110 means +10% since the window started.
-        </template>
-        <template v-else-if="mode === 'backtest'">
-          <span style="color: var(--bz-warning)">Orange</span> = forecast from {{ backtestOffsetDays }} days ago ·
-          <span style="color: var(--bz-emerald-500)">Green</span> = what actually happened ·
-          MAPE: <strong>{{ backtestAccuracy.mape.toFixed(2) }}%</strong> over {{ backtestAccuracy.n }} days
-        </template>
-        <template v-else>
-          Past: solid · forecast: dashed · shaded band = 80% confidence interval.
-        </template>
-      </div>
-    </section>
+      <!-- The result: each series with its source and the time it was retrieved, the chart, and what the projection rests on. -->
+      <section v-if="assetResults.length > 0" class="chart-section">
+        <h3>{{ chartTitle }}</h3>
+        <div class="chart-section__body">
+          <div class="chart-assets">
+            <div v-for="row in rows" :key="row.symbol" class="chart-asset">
+              <p class="chart-asset__head">
+                <span class="chart-swatch" :class="`is-s${row.tone}`" aria-hidden="true"></span>
+                <strong>{{ row.symbol }}</strong>
+                <span>{{ row.source }}</span>
+              </p>
+              <dl class="chart-figures">
+                <div v-for="figure in row.figures" :key="figure.key" v-tip="figure.tip" class="chart-figure" tabindex="0">
+                  <dt>{{ figure.label }}</dt>
+                  <dd><b class="bz-metric">{{ figure.value }}</b></dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+          <figure class="chart-plot">
+            <div ref="chartContainer" class="chart-canvas" role="img" :aria-label="chartTitle"></div>
+            <figcaption class="chart-help">{{ readingText }}</figcaption>
+          </figure>
+          <div class="chart-group">
+            <h4>{{ $t('chartScreen.assumptions') }}</h4>
+            <dl class="chart-facts">
+              <div v-for="fact in assumptions" :key="fact.key">
+                <dt>{{ fact.label }}</dt>
+                <dd>{{ fact.text }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
 
-    <!-- LLM Narrative -->
-    <section
-      v-if="narrative || isGeneratingNarrative"
-      class="forecast-narrative-panel skill-panel"
-    >
-      <h2 class="bz-h2 skill-section-title">
-        <span class="material-symbols-outlined">neurology</span>
-        Analysis
-      </h2>
-      <BonzaiPulse
-        v-if="isGeneratingNarrative"
-        variant="dot"
-        label="Generating narrative with Qwen3.5 4B MTP"
-      />
-      <div v-else class="narrative-body">{{ narrative }}</div>
-    </section>
+      <!-- The description written on this device from the figures. -->
+      <section v-if="narrative || isGeneratingNarrative" class="chart-section">
+        <h3>{{ $t('chartScreen.description') }}</h3>
+        <div class="chart-section__body">
+          <BonzaiPulse v-if="isGeneratingNarrative" variant="dot" :label="$t('chartScreen.stageDescribing')" />
+          <template v-else>
+            <p class="chart-narrative">{{ narrative }}</p>
+            <p class="chart-help">{{ $t('chartScreen.descriptionNote') }}</p>
+          </template>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <script>
-import { ref, computed, onBeforeUnmount, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import BonzaiPulse from '../BonzaiPulse.vue';
+import { i18n } from '../../i18n/index.js';
+import { vTip } from '../../services/company/guide/tooltip.js';
 
 
 const API_BASE =
@@ -256,22 +209,38 @@ const STOCK_ASSETS = [
   { symbol: 'AVGO', name: 'Broadcom' },
 ];
 
-const SERIES_COLORS = ['#1890ff', '#52c41a', '#faad14'];
-const FORECAST_COLORS = ['#91caff', '#95de64', '#ffd666'];
+const MAX_SYMBOLS = 3;
+// The outside service each market's prices come from. It is named before the call and on every series.
+const SOURCES = { crypto: 'CoinGecko', stock: 'Yahoo Finance' };
+// One tone per series, taken from the theme: the swatch in the page and the line in the chart read the same token.
+const SERIES_TONES = ['--chart-s0', '--chart-s1', '--chart-s2'];
+const DAY = 86400;
+
+// An error the screen can explain: its sentence, and the key of what to try next.
+const fail = (key, params, hintKey) => Object.assign(new Error(i18n.t(key, params)), { hintKey });
+
+// Every call goes to the local service on this device; it is the one that reaches the price source.
+async function post(path, payload) {
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw fail('chartScreen.errService');
+  }
+}
 
 // Route both crypto + stocks through the Flask /forecast/history proxy.
 // Yahoo Finance returns 401 to renderer-side `fetch` because of CORS; the
 // proxy sidesteps that (and also normalizes the response shape so the
 // component only parses one payload format).
 async function fetchHistoryViaProxy(symbol, assetType, days) {
-  const r = await fetch(`${API_BASE}/forecast/history`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ symbol, assetType, days }),
-  });
+  const r = await post('/forecast/history', { symbol, assetType, days });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) {
-    throw new Error(body.error || `history fetch ${r.status}`);
+    throw Object.assign(new Error(body.error || i18n.t('chartScreen.errHistory', { status: r.status })), { hintKey: 'chartScreen.hintSource' });
   }
   return body.series || [];
 }
@@ -279,6 +248,7 @@ async function fetchHistoryViaProxy(symbol, assetType, days) {
 export default {
   name: 'ChartForecasterSkill',
   components: { BonzaiPulse },
+  directives: { tip: vTip },
   props: {
     skill: { type: Object, default: null },
   },
@@ -297,6 +267,9 @@ export default {
     const assetResults = ref([]);
     const narrative = ref('');
     const isGeneratingNarrative = ref(false);
+    // What the run on screen was asked for: the result keeps describing it while the form is changed for the next one.
+    const lastRun = ref(null);
+    const stage = ref('');
 
     const chartContainer = ref(null);
     // Chart instance is destroyed + recreated on every render to avoid the
@@ -307,23 +280,20 @@ export default {
       assetType.value === 'crypto' ? CRYPTO_ASSETS : STOCK_ASSETS
     );
 
-    const modeHelp = 'forecast: predict next N days · backtest: rewind N days, re-forecast, overlay actual';
+    const modeHelp = computed(() => mode.value === 'backtest'
+      ? i18n.t('chartScreen.modeBacktestHelp', { days: backtestOffsetDays.value })
+      : i18n.t('chartScreen.modeForecastHelp', { days: horizonDays.value, lookback: lookbackDays.value }));
 
-    const chartTitle = computed(() => {
-      if (mode.value === 'backtest') {
-        return `${selectedSymbols.value.join(', ')} — backtest from ${backtestOffsetDays.value}d ago`;
-      }
-      if (selectedSymbols.value.length > 1) {
-        return `${selectedSymbols.value.join(' vs ')} — ${horizonDays.value}d forecast`;
-      }
-      return `${selectedSymbols.value[0]} — ${horizonDays.value}-day forecast`;
-    });
+    const titleFor = (run, symbols) => i18n.t(
+      run.mode === 'backtest' ? 'chartScreen.titleBacktest' : 'chartScreen.titleForecast',
+      { symbols: symbols.join(', '), days: run.days },
+    );
+    const chartTitle = computed(() => (lastRun.value && assetResults.value.length
+      ? titleFor(lastRun.value, assetResults.value.map((r) => r.symbol))
+      : titleFor({ mode: mode.value, days: mode.value === 'backtest' ? backtestOffsetDays.value : horizonDays.value }, selectedSymbols.value)));
 
-    const backtestAccuracy = computed(() => {
-      if (mode.value !== 'backtest' || assetResults.value.length === 0) {
-        return { mape: 0, n: 0 };
-      }
-      const r = assetResults.value[0];
+    // Mean absolute gap between what was projected and what was recorded, over the days held back.
+    const errorOf = (r) => {
       if (!r?.actualOverlay || !r?.forecast) return { mape: 0, n: 0 };
       const n = Math.min(r.actualOverlay.length, r.forecast.length);
       if (n === 0) return { mape: 0, n: 0 };
@@ -334,14 +304,23 @@ export default {
         if (actual != null && actual !== 0) sum += Math.abs((actual - pred) / actual);
       }
       return { mape: (sum / n) * 100, n };
+    };
+
+    const backtestAccuracy = computed(() => {
+      if ((lastRun.value?.mode ?? mode.value) !== 'backtest' || assetResults.value.length === 0) {
+        return { mape: 0, n: 0 };
+      }
+      return errorOf(assetResults.value[0]);
     });
 
     // ─── Symbol selection ───────────────────────────────────────────────
     const toggleSymbol = (symbol) => {
       const idx = selectedSymbols.value.indexOf(symbol);
       if (idx >= 0) selectedSymbols.value.splice(idx, 1);
-      else if (selectedSymbols.value.length < 3) selectedSymbols.value.push(symbol);
+      else if (selectedSymbols.value.length < MAX_SYMBOLS) selectedSymbols.value.push(symbol);
     };
+    const isTickerOff = (symbol) => !selectedSymbols.value.includes(symbol) && selectedSymbols.value.length >= MAX_SYMBOLS;
+    const selectionCount = computed(() => `${selectedSymbols.value.length}/${MAX_SYMBOLS}`);
 
     const setAssetType = (t) => {
       assetType.value = t;
@@ -355,14 +334,15 @@ export default {
     };
 
     // ─── Presentation helpers ────────────────────────────────────────────
-    const legendColor = (idx) => SERIES_COLORS[idx % SERIES_COLORS.length];
-
     const formatPrice = (v) => {
       if (v == null || !isFinite(v)) return '—';
-      if (Math.abs(v) >= 1000) return '$' + v.toLocaleString(undefined, { maximumFractionDigits: 0 });
-      if (Math.abs(v) >= 1) return '$' + v.toFixed(2);
-      return '$' + v.toFixed(4);
+      const digits = Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 1 ? 2 : 4;
+      return new Intl.NumberFormat(i18n.state.locale, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
     };
+    const formatPercent = (v, signed) => new Intl.NumberFormat(i18n.state.locale, { style: 'percent', minimumFractionDigits: signed ? 1 : 2, maximumFractionDigits: signed ? 1 : 2, signDisplay: signed ? 'exceptZero' : 'auto' }).format(v / 100);
+    // A daily price is dated by its day; the retrieval is dated to the minute.
+    const formatDay = (seconds) => (seconds ? new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(seconds * 1000)) : '—');
+    const formatTime = (ms) => (ms ? new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms)) : '—');
 
     const assetSummary = (r) => {
       const last = r.history?.[r.history.length - 1]?.v ?? null;
@@ -371,17 +351,82 @@ export default {
       return { last, forecastEnd, pctChange };
     };
 
+    // One block per series: its source and dates, then the figures of the mode that was run.
+    const rows = computed(() => assetResults.value.map((r, index) => {
+      const summary = assetSummary(r);
+      const lastAt = r.history?.[r.history.length - 1]?.t;
+      const endAt = lastAt ? lastAt + (r.forecast?.length || 0) * DAY : null;
+      const figures = [
+        { key: 'last', label: i18n.t('chartScreen.figLast'), value: formatPrice(summary.last), tip: i18n.t('chartScreen.figLastTip', { date: formatDay(lastAt) }) },
+        { key: 'end', label: i18n.t('chartScreen.figEnd'), value: formatPrice(summary.forecastEnd), tip: i18n.t('chartScreen.figEndTip', { date: formatDay(endAt) }) },
+      ];
+      if (lastRun.value?.mode === 'backtest') {
+        const accuracy = errorOf(r);
+        figures.push(
+          { key: 'actual', label: i18n.t('chartScreen.figActual'), value: formatPrice(r.actualOverlay?.[r.actualOverlay.length - 1]), tip: i18n.t('chartScreen.figActualTip') },
+          { key: 'error', label: i18n.t('chartScreen.figError'), value: accuracy.n ? formatPercent(accuracy.mape, false) : '—', tip: i18n.t('chartScreen.figErrorTip', { days: accuracy.n }) },
+        );
+      } else {
+        figures.push({ key: 'change', label: i18n.t('chartScreen.figChange'), value: summary.forecastEnd != null ? formatPercent(summary.pctChange, true) : '—', tip: i18n.t('chartScreen.figChangeTip') });
+        if (r.lower80?.length && r.upper80?.length) {
+          figures.push({ key: 'range', label: i18n.t('chartScreen.figRange'), value: `${formatPrice(r.lower80[r.lower80.length - 1])} – ${formatPrice(r.upper80[r.upper80.length - 1])}`, tip: i18n.t('chartScreen.figRangeTip') });
+        }
+      }
+      return {
+        symbol: r.symbol,
+        tone: index % SERIES_TONES.length,
+        source: i18n.t('chartScreen.sourceLine', { source: r.source, time: formatTime(r.retrievedAt), date: formatDay(r.lastDataAt || lastAt) }),
+        figures,
+      };
+    }));
+
+    const readingText = computed(() => {
+      const run = lastRun.value || { mode: mode.value, days: backtestOffsetDays.value };
+      const single = assetResults.value.length === 1;
+      return [
+        run.mode === 'backtest' ? i18n.t('chartScreen.readBacktest', { days: run.days }) : i18n.t('chartScreen.readLines'),
+        single && assetResults.value[0].upper80?.length ? i18n.t('chartScreen.readRange') : '',
+        single ? '' : i18n.t('chartScreen.readRebased'),
+      ].filter(Boolean).join(' ');
+    });
+
+    const assumptions = computed(() => [
+      { key: 'data', label: i18n.t('chartScreen.factData'), text: i18n.t('chartScreen.factDataText', { source: SOURCES[lastRun.value?.assetType || assetType.value], lookback: lastRun.value?.lookback ?? lookbackDays.value }) },
+      { key: 'method', label: i18n.t('chartScreen.factMethod'), text: i18n.t('chartScreen.factMethodText') },
+      { key: 'range', label: i18n.t('chartScreen.factRange'), text: i18n.t('chartScreen.factRangeText') },
+      { key: 'limits', label: i18n.t('chartScreen.factLimits'), text: i18n.t('chartScreen.factLimitsText') },
+    ]);
+
+    // ─── Where the run stands ────────────────────────────────────────────
+    const runState = computed(() => {
+      if (isForecasting.value) return 'running';
+      if (error.value) return 'error';
+      if (!assetResults.value.length) return 'idle';
+      return lastRun.value?.mode === 'backtest' ? 'backtest' : 'ready';
+    });
+    const stateLabel = computed(() => i18n.t({
+      idle: 'chartScreen.stateIdle', running: 'chartScreen.stateRunning', ready: 'chartScreen.stateReady', backtest: 'chartScreen.stateBacktest', error: 'chartScreen.stateError',
+    }[runState.value]));
+    const nowText = computed(() => {
+      if (runState.value === 'running') return stage.value;
+      if (runState.value === 'error') return i18n.t('chartScreen.nowError');
+      if (runState.value === 'idle') return i18n.t('chartScreen.nowIdle', { max: MAX_SYMBOLS });
+      // The result's own title names the symbols and the days: the head says only what the result is.
+      return runState.value === 'backtest' ? i18n.t('chartScreen.nowBacktest') : i18n.t('chartScreen.nowReady');
+    });
+    // Said before the call is made: which outside service is asked, and what leaves the device.
+    const networkText = computed(() => i18n.t('chartScreen.network', { source: SOURCES[assetType.value] }));
+    const canRun = computed(() => !isForecasting.value && selectedSymbols.value.length > 0);
+    const runTip = computed(() => (isForecasting.value ? i18n.t('chartScreen.runTipBusy') : selectedSymbols.value.length ? null : i18n.t('chartScreen.runTipEmpty')));
+    const say = (text) => { stage.value = text; emit('status-update', text); };
+
     const callForecast = async (series, horizon) => {
-      const r = await fetch(`${API_BASE}/forecast`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          series: series.map((p) => p.v),
-          horizon,
-          freq: 1,
-        }),
+      const r = await post('/forecast', {
+        series: series.map((p) => p.v),
+        horizon,
+        freq: 1,
       });
-      if (!r.ok) throw new Error(`Forecast failed: ${r.status}`);
+      if (!r.ok) throw fail('chartScreen.errForecast', { status: r.status }, 'chartScreen.hintModel');
       return r.json();
     };
 
@@ -400,76 +445,112 @@ export default {
       destroyChart();
 
       const { createChart, LineStyle } = await import('lightweight-charts');
-      chart = createChart(chartContainer.value, {
+      // A theme change can ask for a drawing while another one waits on the import: only one chart is kept.
+      destroyChart();
+      if (!chartContainer.value) return;
+      // The chart is drawn on a canvas: it takes its colours, type size and face from the theme's tokens when it is
+      // drawn, and is drawn again when the theme changes. A token is resolved through the element's own colour so
+      // the canvas receives a plain computed colour whatever the theme writes.
+      const element = chartContainer.value;
+      const tone = (name) => {
+        element.style.color = `var(${name})`;
+        const value = getComputedStyle(element).color;
+        element.style.color = '';
+        return value;
+      };
+      const type = getComputedStyle(element);
+      const rule = tone('--bz-border');
+      chart = createChart(element, {
         autoSize: true,
-        layout: { background: { type: 'solid', color: 'transparent' }, textColor: '#cfd2d6' },
+        // Prices on the axis read like the figures above it, in the screen's language.
+        localization: { locale: i18n.state.locale, priceFormatter: (v) => new Intl.NumberFormat(i18n.state.locale, { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 1 ? 2 : 4 }).format(v) },
+        layout: { background: { type: 'solid', color: 'transparent' }, textColor: tone('--bz-fg-mid'), fontFamily: type.fontFamily, fontSize: parseFloat(type.fontSize) || undefined },
         grid: {
-          vertLines: { color: 'rgba(255,255,255,0.04)' },
-          horzLines: { color: 'rgba(255,255,255,0.04)' },
+          vertLines: { color: rule },
+          horzLines: { color: rule },
         },
-        rightPriceScale: { borderColor: 'rgba(255,255,255,0.1)' },
-        timeScale: { borderColor: 'rgba(255,255,255,0.1)', timeVisible: true },
+        rightPriceScale: { borderColor: rule },
+        timeScale: { borderColor: rule, timeVisible: true },
       });
 
-      const isMulti = selectedSymbols.value.length > 1;
-      const isBacktest = mode.value === 'backtest';
+      const isMulti = assetResults.value.length > 1;
+      const isBacktest = (lastRun.value?.mode ?? mode.value) === 'backtest';
       const dashed = LineStyle?.Dashed ?? 2;
+      const dotted = LineStyle?.Dotted ?? 1;
 
       assetResults.value.forEach((r, idx) => {
-        const color = SERIES_COLORS[idx % SERIES_COLORS.length];
-        const forecastColor = FORECAST_COLORS[idx % FORECAST_COLORS.length];
+        const color = tone(SERIES_TONES[idx % SERIES_TONES.length]);
         const base = isMulti ? (r.history[0]?.v || 1) : 1;
         const norm = (v) => isMulti ? (v / base) * 100 : v;
 
         const historicalData = r.history.map((p) => ({ time: p.t, value: norm(p.v) }));
-        const hist = chart.addLineSeries({ color, lineWidth: 2, title: r.symbol });
+        // No horizontal price line across the plot: dotted lines are kept for the model's range alone.
+        const hist = chart.addLineSeries({ color, lineWidth: 2, title: r.symbol, priceLineVisible: false });
         hist.setData(historicalData);
 
         if (r.forecast?.length > 0) {
-          const dayStep = 86400;
           const startT = historicalData[historicalData.length - 1]?.time || Math.floor(Date.now() / 1000);
-          const fc = r.forecast.map((v, i) => ({ time: startT + (i + 1) * dayStep, value: norm(v) }));
+          const ahead = (values) => values.map((v, i) => ({ time: startT + (i + 1) * DAY, value: norm(v) }));
+          // The model's path is dashed: a projection never looks like a recorded price.
           const fcSeries = chart.addLineSeries({
-            color: forecastColor,
+            color,
             lineWidth: 2,
             lineStyle: dashed,
-            title: `${r.symbol} forecast`,
+            priceLineVisible: false,
+            title: i18n.t('chartScreen.seriesProjection', { symbol: r.symbol }),
           });
-          fcSeries.setData(fc);
+          fcSeries.setData(ahead(r.forecast));
 
+          // Its 10% to 90% range, as two dotted bounds.
           if (!isMulti && r.upper80?.length && r.lower80?.length) {
-            const up = r.upper80.map((v, i) => ({ time: startT + (i + 1) * dayStep, value: v }));
-            const upSeries = chart.addAreaSeries({
-              topColor: 'rgba(250, 173, 20, 0.2)',
-              bottomColor: 'rgba(250, 173, 20, 0.02)',
-              lineColor: 'rgba(250, 173, 20, 0)',
-            });
-            upSeries.setData(up);
+            for (const bound of [r.upper80, r.lower80]) {
+              chart.addLineSeries({ color, lineWidth: 1, lineStyle: dotted, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }).setData(ahead(bound));
+            }
           }
 
           if (isBacktest && r.actualOverlay?.length > 0) {
-            const actual = r.actualOverlay.map((v, i) => ({ time: startT + (i + 1) * dayStep, value: norm(v) }));
             const actSeries = chart.addLineSeries({
-              color: '#52c41a',
+              color,
               lineWidth: 2,
-              title: `${r.symbol} actual`,
+              title: i18n.t('chartScreen.seriesActual', { symbol: r.symbol }),
+              priceLineVisible: false,
             });
-            actSeries.setData(actual);
+            actSeries.setData(ahead(r.actualOverlay));
           }
         }
       });
 
       chart.timeScale().fitContent();
+      // The days the run is about are opened wide enough to read: the projected days and four times as many before them
+      // (at least ninety). The earlier prices stay a scroll away.
+      const ends = assetResults.value.map((r) => (r.history[r.history.length - 1]?.t || 0) + (r.forecast?.length || 0) * DAY).filter(Boolean);
+      const firsts = assetResults.value.map((r) => r.history[0]?.t).filter(Boolean);
+      const ahead = Math.max(...assetResults.value.map((r) => r.forecast?.length || 0), 0);
+      if (ends.length && firsts.length) {
+        const to = Math.max(...ends);
+        const from = Math.max(Math.min(...firsts), to - (ahead + Math.max(90, ahead * 4)) * DAY);
+        try { chart.timeScale().setVisibleRange({ from, to }); } catch {}
+      }
     };
 
     watch(assetResults, () => { renderChart(); }, { deep: true });
+
+    // Dark or light, or another theme: the canvas does not follow the stylesheet by itself, so it is drawn again.
+    let themeWatch = null;
+    onMounted(() => {
+      if (typeof MutationObserver === 'undefined') return;
+      themeWatch = new MutationObserver(() => { if (assetResults.value.length) renderChart(); });
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    });
 
     // ─── LLM Narrative ──────────────────────────────────────────────────
     const generateNarrative = async () => {
       if (assetResults.value.length === 0) return;
       isGeneratingNarrative.value = true;
       narrative.value = '';
+      say(i18n.t('chartScreen.stageDescribing'));
       try {
+        const days = lastRun.value?.days ?? horizonDays.value;
         const summaries = assetResults.value.map((r) => {
           const lastPrice = r.history[r.history.length - 1]?.v;
           const forecastEnd = r.forecast?.[r.forecast.length - 1];
@@ -478,14 +559,22 @@ export default {
             : 0;
           const bandEnd = (r.upper80?.[r.upper80.length - 1] ?? 0) - (r.lower80?.[r.lower80.length - 1] ?? 0);
           const bandPct = lastPrice ? (bandEnd / lastPrice) * 100 : 0;
-          return `${r.symbol}: last=$${lastPrice?.toFixed(2)}, ${horizonDays.value}d forecast=$${forecastEnd?.toFixed(2)} (${pctChange >= 0 ? '+' : ''}${pctChange.toFixed(1)}%), 80% CI width=${bandPct.toFixed(1)}%`;
+          // In a backtest every series carries its own error, as the screen shows it, not the first one's only.
+          const accuracy = lastRun.value?.mode === 'backtest' ? errorOf(r) : null;
+          const errorPart = accuracy?.n ? `, error on past data=${accuracy.mape.toFixed(2)}% mean absolute over ${accuracy.n} days` : '';
+          return `${r.symbol}: last=$${lastPrice?.toFixed(2)}, ${days}d projection=$${forecastEnd?.toFixed(2)} (${pctChange >= 0 ? '+' : ''}${pctChange.toFixed(1)}%), 10%-90% model range width=${bandPct.toFixed(1)}%${errorPart}`;
         }).join('\n');
 
-        const backtestPart = mode.value === 'backtest'
-          ? `\n\nBacktest MAPE: ${backtestAccuracy.value.mape.toFixed(2)}% over ${backtestAccuracy.value.n} days.`
+        const backtestPart = lastRun.value?.mode === 'backtest'
+          ? '\n\nBacktest over one window only: another period can give a very different error.'
           : '';
 
-        const llmPrompt = `You are a concise financial analyst. Given this TimesFM forecast summary, write a 3-5 sentence analysis for a retail trader. Explain what the forecast is saying, flag any unusual patterns (wide confidence band = high uncertainty), and note the key risk. Be honest — if boring, say so. No disclaimers.\n\n${summaries}${backtestPart}`;
+        // The screen is read in the owner's language; so is the description.
+        let language = 'English';
+        try { language = new Intl.DisplayNames(['en'], { type: 'language' }).of(i18n.state.locale) || language; } catch {}
+
+        // The description informs the person who ran the projection. It addresses nobody as a trader and advises nothing.
+        const llmPrompt = `You describe the output of a statistical time-series model to the person who ran it, for their own research. In 3 to 5 sentences, say what the projection shows, how wide the model's range is (a wide range means high uncertainty), and the error on past data when it is given. The range is the model's own uncalibrated 10% to 90% range, not a confidence interval. State plainly that this is a model's projection from past prices alone and that it can be wrong. Do not address the reader as a trader or an investor. Give no recommendation, no price target and no opinion on buying, selling or holding. Write in ${language}.\n\n${summaries}${backtestPart}`;
 
         // Load with a plain object that carries the full spec — without
         // context/filesizeBytes the loader sizes n_ctx too small and chat()
@@ -499,22 +588,13 @@ export default {
         narrative.value = typeof reply === 'string' ? reply : (reply?.text || '');
       } catch (e) {
         console.warn('[ChartForecaster] Narrative generation failed:', e?.message);
-        narrative.value = `(Narrative unavailable: ${e?.message || 'unknown error'})`;
+        narrative.value = i18n.t('chartScreen.descriptionFailed', { message: e?.message || '—' });
       } finally {
         isGeneratingNarrative.value = false;
       }
     };
 
     // ─── Main action ────────────────────────────────────────────────────
-    const hintForError = (msg) => {
-      const s = (msg || '').toLowerCase();
-      if (s.includes('not enough historical')) return 'Try a shorter lookback or a different symbol.';
-      if (s.includes('coingecko') || s.includes('yahoo')) return 'Data source rejected the request — wait a minute and retry, or pick a different symbol.';
-      if (s.includes('forecast')) return 'TimesFM may still be loading. Retry in a moment.';
-      if (s.includes('timesfm') || s.includes('timesfm')) return 'Open the download module and ensure TimesFM finished fetching.';
-      return null;
-    };
-
     const runForecast = async () => {
       if (isForecasting.value || !selectedSymbols.value.length) return;
       isForecasting.value = true;
@@ -522,32 +602,44 @@ export default {
       errorHint.value = null;
       assetResults.value = [];
       narrative.value = '';
+      const run = {
+        mode: mode.value,
+        assetType: assetType.value,
+        lookback: lookbackDays.value,
+        days: mode.value === 'backtest' ? backtestOffsetDays.value : horizonDays.value,
+      };
+      const source = SOURCES[run.assetType];
 
       try {
         const results = [];
         for (const symbol of selectedSymbols.value) {
-          emit('status-update', `Fetching ${symbol} history…`);
-          const fullHistory = await fetchHistory(symbol, lookbackDays.value);
-          if (fullHistory.length < 30) throw new Error(`${symbol}: not enough historical data`);
+          say(i18n.t('chartScreen.stageFetching', { symbol, source }));
+          const fullHistory = await fetchHistory(symbol, run.lookback);
+          const retrievedAt = Date.now();
+          if (fullHistory.length < 30) throw fail('chartScreen.errNotEnough', { symbol }, 'chartScreen.hintWindow');
 
           let contextHistory = fullHistory;
           let actualOverlay = null;
-          if (mode.value === 'backtest') {
-            const cutoff = fullHistory.length - backtestOffsetDays.value;
-            if (cutoff < 30) throw new Error('Lookback too small for this backtest offset');
+          if (run.mode === 'backtest') {
+            const cutoff = fullHistory.length - run.days;
+            if (cutoff < 30) throw fail('chartScreen.errOffset', {}, 'chartScreen.hintWindow');
             contextHistory = fullHistory.slice(0, cutoff);
             actualOverlay = fullHistory.slice(cutoff).map((p) => p.v);
           }
 
-          emit('status-update', `Forecasting ${symbol} with TimesFM…`);
-          const forecastHorizon = mode.value === 'backtest' ? backtestOffsetDays.value : horizonDays.value;
+          say(i18n.t('chartScreen.stageProjecting', { symbol }));
+          const forecastHorizon = run.days;
           const body = await callForecast(contextHistory, forecastHorizon);
           if (!Array.isArray(body.forecast) || body.forecast.length !== forecastHorizon || body.forecast.some(value => !Number.isFinite(value))) {
-            throw new Error(`${symbol}: the model returned an incomplete forecast. Retry before using it.`);
+            throw fail('chartScreen.errIncomplete', { symbol });
           }
 
           results.push({
             symbol,
+            // Where the series came from and when: kept with it on screen and in the saved result.
+            source,
+            retrievedAt,
+            lastDataAt: fullHistory[fullHistory.length - 1]?.t ?? null,
             history: contextHistory,
             forecast: body.forecast || [],
             lower80: body.lower80 || [],
@@ -557,20 +649,21 @@ export default {
             actualOverlay,
           });
         }
+        lastRun.value = run;
         assetResults.value = results;
         await generateNarrative();
-        emit('result-created', { title: chartTitle.value, mode: mode.value, lookbackDays: lookbackDays.value, horizonDays: mode.value === 'backtest' ? backtestOffsetDays.value : horizonDays.value, results, narrative: narrative.value });
-        emit('status-update', 'Forecast complete.');
+        emit('result-created', { title: chartTitle.value, mode: run.mode, lookbackDays: run.lookback, horizonDays: run.days, results, narrative: narrative.value });
+        say(i18n.t('chartScreen.statusDone'));
       } catch (e) {
         console.error('[ChartForecaster]', e);
         error.value = e?.message || String(e);
-        errorHint.value = hintForError(error.value);
+        errorHint.value = e?.hintKey ? i18n.t(e.hintKey) : null;
       } finally {
         isForecasting.value = false;
       }
     };
 
-    onBeforeUnmount(() => { destroyChart(); });
+    onBeforeUnmount(() => { themeWatch?.disconnect(); destroyChart(); });
 
     return {
       assetType,
@@ -593,443 +686,148 @@ export default {
       toggleSymbol,
       setAssetType,
       runForecast,
-      legendColor,
       formatPrice,
       assetSummary,
+      maxSymbols: MAX_SYMBOLS,
+      isTickerOff,
+      selectionCount,
+      lastRun,
+      rows,
+      readingText,
+      assumptions,
+      runState,
+      stateLabel,
+      nowText,
+      networkText,
+      canRun,
+      runTip,
     };
   },
 };
 </script>
 
 <style scoped>
-.chart-forecaster-skill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-5);
-  color: var(--bz-fg);
-}
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-}
-.skill-panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--bz-space-4);
-  margin-bottom: var(--bz-space-4);
-}
-.skill-panel-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  flex-wrap: wrap;
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon {
-  color: var(--bz-purple-300);
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  margin: 0 0 var(--bz-space-4);
-  color: var(--bz-fg);
-}
-.forecast-grid {
-  display: grid;
-  grid-template-columns: minmax(120px, 0.65fr) minmax(120px, 0.65fr) minmax(260px, 1.2fr) minmax(180px, 0.8fr) minmax(240px, 1.4fr);
-  gap: var(--bz-space-4);
-  align-items: end;
-}
-.skill-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-2);
-  min-width: 0;
-}
-.skill-field--wide { min-width: 240px; }
-.skill-field--action { justify-content: flex-end; }
-.skill-label {
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-  line-height: 1.35;
-}
-.skill-label-hint {
-  display: block;
-  margin-top: var(--bz-space-1);
-  color: var(--bz-fg-low);
-}
-.skill-input {
-  width: 100%;
-  height: 44px;
-  padding: 0 var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-input:focus {
-  outline: none;
-  border-color: var(--bz-border-brand);
-}
-.skill-notice { margin-top: var(--bz-space-4); }
-.chart-helper {
-  margin-top: var(--bz-space-3);
-  color: var(--bz-fg-mid);
-}
+/* One page under hairlines: a head that says where the run stands, then what to project, the result and its description.
+   Sections sit 32px apart, 48px on wide views; a title sits closer to its content than to the section above.
+   Sizes, spacing and weights come from the roles in tokens.css; the three series tones come from the theme. */
+.chart-forecaster-skill, .chart-forecaster-skill * { box-sizing: border-box; }
+.chart-forecaster-skill { --chart-s0: var(--bz-info); --chart-s1: var(--bz-success); --chart-s2: var(--bz-warning); container-type: inline-size; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.chart-page { display: grid; gap: var(--bz-space-6); min-width: 0; }
+.chart-forecaster-skill :where(p, h3, h4, dl, dt, dd, figure, figcaption) { margin: 0; padding: 0; }
+.chart-forecaster-skill .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.chart-forecaster-skill .bz-btn { width: auto; flex: none; }
+.chart-forecaster-skill :is(.bz-btn, .chart-ticker, .chart-state, .chart-figure, .chart-input, .bz-metric, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
+.chart-forecaster-skill .bz-btn.is-off { opacity: 0.5; cursor: default; }
 
-.chart-container {
-  height: 420px;
-  width: 100%;
-}
-.narrative-body {
-  font-size: 15px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  color: rgba(255, 255, 255, 0.92);
-  background: var(--bz-scrim);
-  border-left: 3px solid var(--bz-purple-500);
-  padding: 16px 20px;
-  border-radius: 4px;
-}
+/* Head: the state and the one action, the notice of what leaves the device, and why a run stopped. */
+.chart-head { display: grid; gap: var(--bz-space-4); min-width: 0; }
+.chart-status { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-5); align-items: flex-start; justify-content: space-between; min-width: 0; }
+.chart-status__text { display: grid; gap: var(--bz-space-2); justify-items: start; min-width: 0; flex: 1 1 320px; }
+.chart-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --chart-tone: var(--bz-fg-low); }
+.chart-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); }
+.chart-state.is-running { --chart-tone: var(--bz-accent); }
+.chart-state.is-ready, .chart-state.is-backtest { --chart-tone: var(--bz-success); }
+.chart-state.is-error { --chart-tone: var(--bz-danger); }
+.chart-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--chart-tone); }
+.chart-state.is-idle .chart-state__dot { background: none; border: 1px solid var(--chart-tone); }
+.chart-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.chart-now .material-symbols-outlined { color: var(--bz-accent); }
+.chart-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 96ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.chart-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+.chart-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
+.chart-notice { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-3) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.chart-notice > .material-symbols-outlined { color: var(--bz-danger); }
+.chart-notice__body { display: grid; gap: var(--bz-space-1); flex: 1 1 280px; min-width: 0; }
+.chart-notice__body p { color: var(--bz-fg); line-height: var(--bz-leading-body); }
+.chart-notice__body p + p { color: var(--bz-fg-mid); font-size: var(--bz-type-label); }
 
-/* Ticker grid — button-based toggle so clicks deselect correctly. */
-.ticker-grid {
-  grid-template-columns: repeat(5, 1fr) !important;
-}
-.ticker-pill {
-  background: var(--bz-scrim-soft);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 4px;
-  padding: 10px 14px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
-}
-.ticker-pill:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.6);
-  background: var(--bz-purple-soft);
-}
-.ticker-pill:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-.ticker-pill.is-selected {
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-  color: var(--bz-control-selected-fg);
-}
-.ticker-pill.is-selected .ticker-symbol,
-.ticker-pill.is-selected .ticker-name {
-  background: none;
-  color: var(--bz-control-selected-fg);
-  -webkit-text-fill-color: currentColor;
-}
-/* Brand-gradient ticker labels — match the skill title color treatment. */
-.ticker-symbol {
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-weight: 900;
-  font-style: italic;
-  font-size: 18px;
-  letter-spacing: 0.5px;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
-.ticker-name {
-  color: var(--bz-fg-mid);
-}
+/* Sections: set apart by space alone, the title close to what it heads, groups 24px apart inside. */
+.chart-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.chart-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-5); align-items: center; justify-content: space-between; min-width: 0; }
+.chart-section__body { display: grid; gap: var(--bz-space-5); min-width: 0; }
+.chart-section h3 { display: flex; gap: var(--bz-space-3); align-items: baseline; font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); overflow-wrap: anywhere; min-width: 0; }
+.chart-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
+.chart-group { display: grid; gap: var(--bz-space-3); min-width: 0; }
+.chart-section h4 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.chart-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
-/* Forecast CTA — green (success), full brand treatment. */
-.forecast-cta {
-  box-shadow: 0 0 0 1px rgba(82, 196, 26, 0.4), 0 4px 16px rgba(82, 196, 26, 0.2);
-}
+/* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
+.chart-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
+.chart-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.chart-choices label { display: inline-flex; align-items: center; min-height: 40px; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.chart-choices label:hover { color: var(--bz-fg); border-color: var(--bz-fg-low); }
+.chart-choices input:checked + label { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
+.chart-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-/* Beautiful error card. */
-.error-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, rgba(209, 83, 76, 0.18), rgba(209, 83, 76, 0.08));
-  border: 1px solid rgba(209, 83, 76, 0.4);
-  border-radius: 6px;
-  color: var(--bz-fg);
-}
-.error-card-icon {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(209, 83, 76, 0.3);
-}
-.error-card-icon .material-symbols-outlined {
-  font-size: 24px;
-  color: #ff8a7d;
-}
-.error-card-body {
-  flex: 1;
-}
-.error-card-title {
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-weight: 900;
-  font-style: italic;
-  font-size: 18px;
-  margin-bottom: 2px;
-}
-.error-card-message {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
-}
-.error-card-hint {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.65);
-  margin-top: 4px;
-  font-style: italic;
-}
+/* Symbols: ten tiles on one even grid, every tile the same height, its symbol on the same line as its neighbours'. */
+.chart-tickers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--bz-space-2); }
+.chart-ticker { display: grid; grid-template-rows: auto auto; align-content: start; gap: var(--bz-space-1); justify-items: start; min-width: 0; min-height: 60px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.chart-ticker strong { font-weight: var(--bz-weight-strong); letter-spacing: var(--bz-track-mono); }
+.chart-ticker span { max-width: 100%; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-ticker:hover { border-color: var(--bz-fg-low); }
+.chart-ticker.is-selected { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); }
+.chart-ticker.is-selected span { color: var(--bz-control-selected-fg); }
+.chart-ticker.is-off { cursor: default; border-color: var(--bz-border); }
+.chart-ticker.is-off strong { color: var(--bz-fg-mid); }
+.chart-ticker.is-off:hover { border-color: var(--bz-border); }
 
-/* Asset legend above chart — one row per selected asset. */
-.asset-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-}
-.asset-legend-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.9);
-}
-.legend-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-}
-.legend-symbol {
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-weight: 900;
-  font-style: italic;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
-.legend-price {
-  font-family: monospace;
-  color: rgba(255, 255, 255, 0.85);
-}
-.legend-change.is-up {
-  color: #52c41a;
-  font-weight: 600;
-}
-.legend-change.is-down {
-  color: #d1534c;
-  font-weight: 600;
-}
+/* Settings of the run: the fields on one row, one width; the window of past prices behind a disclosure. */
+.chart-settings { display: grid; gap: var(--bz-space-3); justify-items: start; min-width: 0; }
+.chart-fields { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-6); align-items: flex-start; }
+.chart-field { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.chart-field__label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.chart-number { display: flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.chart-input { width: 104px; flex: none; min-height: 40px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; font-variant-numeric: tabular-nums; }
+.chart-more { display: grid; gap: var(--bz-space-3); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.chart-more summary { justify-self: start; color: var(--bz-fg-mid); cursor: pointer; }
+.chart-more summary:hover { color: var(--bz-fg); }
+.chart-more[open] > .chart-field { padding-bottom: var(--bz-space-1); }
 
-/* Asset-type toggle — narrow version of category-selector. */
-.asset-type-selector {
-  grid-template-columns: repeat(2, 1fr) !important;
-  gap: 0.4em !important;
-  min-width: 180px;
-}
-.mode-selector {
-  grid-template-columns: repeat(2, 1fr) !important;
-  gap: 0.4em !important;
-}
+/* The result: a block per series, its figures side by side, no frame around them. */
+.chart-assets { display: grid; }
+.chart-asset { display: grid; gap: var(--bz-space-3); padding: var(--bz-space-4) 0; border-top: 1px solid var(--bz-border); }
+.chart-asset:first-child { padding-top: 0; border-top: 0; }
+.chart-asset:last-child { padding-bottom: 0; }
+.chart-asset__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-3); align-items: center; min-width: 0; }
+.chart-asset__head strong { font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); font-weight: var(--bz-weight-strong); letter-spacing: var(--bz-track-mono); }
+.chart-asset__head span:last-child { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
+.chart-swatch { flex: none; width: var(--bz-space-4); height: 2px; background: var(--chart-s0); }
+.chart-swatch.is-s1 { background: var(--chart-s1); }
+.chart-swatch.is-s2 { background: var(--chart-s2); }
+.chart-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; }
+.chart-figure { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); }
+.chart-figure:first-child { padding-left: 0; border-left: 0; }
+.chart-figure dd b { font-size: var(--bz-type-20); line-height: var(--bz-leading-section-title); color: var(--bz-fg); overflow-wrap: anywhere; }
+.chart-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.chart-plot { display: grid; gap: var(--bz-space-3); min-width: 0; }
+/* The canvas reads its type size and face from here when it is drawn. */
+.chart-canvas { width: 100%; height: 420px; min-width: 0; font-family: var(--bz-font-body); font-size: var(--bz-type-meta); }
+.chart-facts { display: grid; }
+.chart-facts > div { display: grid; grid-template-columns: minmax(96px, 160px) minmax(0, 1fr); gap: var(--bz-space-1) var(--bz-space-4); padding: var(--bz-space-2) 0; border-bottom: 1px solid var(--bz-border); }
+.chart-facts > div:first-child { padding-top: 0; }
+.chart-facts > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.chart-facts dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); }
+.chart-facts dd { max-width: 72ch; overflow-wrap: anywhere; }
+.chart-narrative { max-width: 72ch; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* ===== Shared skill styles (mirrors DSLASkill / PolymarketSkill) ===== */
+/* The only motion says a run is in progress, and stops with it. */
+.chart-spin { animation: chart-spin 1s linear infinite; }
+@keyframes chart-spin { to { transform: rotate(360deg); } }
 
-.category-selector {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0.5em;
+@container (min-width: 960px) {
+  .chart-page { gap: var(--bz-space-7); }
 }
-.category-selector input[type='radio'] {
-  display: none;
+@container (max-width: 800px) {
+  .chart-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-figure:nth-child(odd) { padding-left: 0; border-left: 0; }
 }
-.category-selector input[type='radio'] + label.radio.category {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 12px;
-  font-family: 'Fira Sans', sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  background: transparent;
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 4px;
-  color: var(--bz-fg-faint);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
+@container (max-width: 560px) {
+  .chart-tickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-facts > div { grid-template-columns: minmax(0, 1fr); }
+  .chart-canvas { height: 320px; }
 }
-.category-selector input[type='radio'] + label.radio.category:hover {
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-fg-low);
-  color: var(--bz-fg-mid);
+@media (prefers-reduced-motion: reduce) {
+  .chart-spin { animation: none; }
+  .chart-choices label, .chart-ticker { transition: none; }
 }
-.category-selector input[type='radio']:checked + label.radio.category {
-  color: var(--bz-control-selected-fg);
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
-.category-selector input[type='radio']:disabled + label.radio.category {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.input {
-  background: var(--bz-scrim);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: var(--bz-fg);
-}
-.input::placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
-.label { font-weight: normal; }
-
-.models__activity--payouts {
-  padding: 2em;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px !important;
-}
-
-.skill-name {
-  font-size: 1.5rem;
-  margin: 0;
-  font-family: 'Fira Sans Condensed', sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51)) text;
-}
-.skill-description {
-  color: var(--bz-fg-mid);
-  margin-bottom: 0.5em;
-  text-align: left;
-}
-
-.rotating {
-  animation: bz-spin 1s linear infinite;
-  display: inline-block;
-}
-@keyframes rotate {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* Agentic redesign: Forecast Terminal */
-.forecast-asset-deck,
-.forecast-parameter-deck,
-.forecast-chart-stage,
-.forecast-narrative-panel {
-  background: var(--bz-panel);
-}
-.forecast-asset-deck {
-  background:
-    linear-gradient(135deg, rgba(24, 144, 255, 0.12), transparent 42%),
-    var(--bz-panel);
-}
-.forecast-asset-deck .skill-panel-head {
-  align-items: center;
-}
-.forecast-asset-deck .ticker-grid {
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)) !important;
-}
-.forecast-parameter-deck .forecast-grid {
-  grid-template-columns: minmax(120px, 0.6fr) minmax(120px, 0.6fr) minmax(260px, 1.1fr) minmax(170px, 0.7fr) minmax(260px, 1.2fr);
-  align-items: stretch;
-}
-.forecast-parameter-deck .skill-field {
-  padding: var(--bz-space-3);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-canvas);
-}
-.forecast-parameter-deck .skill-field--action {
-  display: flex;
-  justify-content: flex-end;
-}
-.forecast-chart-stage .asset-legend {
-  margin-bottom: var(--bz-space-3);
-  padding: var(--bz-space-3);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-canvas);
-}
-.forecast-chart-stage .chart-container {
-  min-height: clamp(420px, 56vh, 680px);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-canvas);
-}
-.forecast-narrative-panel .narrative-body {
-  border-left-color: var(--bz-info);
-}
-@media (max-width: 1120px) {
-  .forecast-parameter-deck .forecast-grid {
-    grid-template-columns: repeat(2, minmax(180px, 1fr));
-  }
-  .forecast-parameter-deck .skill-field--wide,
-  .forecast-parameter-deck .skill-field--action {
-    grid-column: 1 / -1;
-  }
-}
-
-
-/* Signature upgrade: forecast tape */
-.forecast-tape {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(120px, 1fr));
-  gap: var(--bz-space-3);
-}
-.forecast-tape-cell {
-  min-height: 88px;
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background:
-    linear-gradient(135deg, rgba(24, 144, 255, 0.1), transparent 52%),
-    var(--bz-panel);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.forecast-tape-cell span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.forecast-tape-cell strong {
-  color: var(--bz-fg);
-  font-size: 18px;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-  text-transform: capitalize;
-}
-.forecast-asset-deck,
-.forecast-parameter-deck {
-  border-color: var(--bz-border-strong);
-}
-@media (max-width: 980px) {
-  .forecast-tape { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 </style>
