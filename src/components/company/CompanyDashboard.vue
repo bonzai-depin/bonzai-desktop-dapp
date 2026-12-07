@@ -5618,26 +5618,29 @@ code {
 <style src="./company-guide.css"></style>
 
 <style scoped>
+/* The dock floats over the bottom of a team view. One measure, set on the scrolling shell, gives the strip
+   that is the dock's own ground, the workspace's bottom padding (the last line scrolls clear of it) and the
+   scroll stop (whatever is focused or scrolled into view stops above it). Only a view that has the dock
+   reserves the room. The shell belongs to Company.vue: the rule that reaches it is global. */
+:global(.bz-tab-shell:has(.company-view-nav__team)) {
+ --team-dock-room: calc(var(--bz-space-8) + var(--bz-space-6) + var(--bz-space-2));
+ --team-dock-stop: calc(var(--team-dock-room) + var(--bz-space-4));
+ scroll-padding-bottom: var(--team-dock-stop);
+}
+@media (max-width: 720px) {
+ :global(.bz-tab-shell:has(.company-view-nav__team)) { --team-dock-room: calc(var(--bz-space-8) + var(--bz-space-5) + var(--bz-space-1)); }
+ .company-workspace .company-view-nav__team { bottom: var(--bz-space-4); padding: var(--bz-space-1); }
+}
 .company-workspace .company-view-nav__team {
- position:fixed;bottom:24px;z-index:40;margin:0;width:max-content;
- flex-wrap:nowrap;overflow-x:auto;box-sizing:border-box;padding:8px;gap:4px;
- border:1px solid var(--bz-border);border-radius:16px;background:var(--bz-panel);
- box-shadow:0 8px 28px rgb(0 0 0 / .18);
+ position: fixed; bottom: var(--bz-space-5); z-index: 40; margin: 0; width: max-content;
+ flex-wrap: nowrap; overflow-x: auto; box-sizing: border-box; padding: var(--bz-space-2); gap: var(--bz-space-1);
+ border: 1px solid var(--bz-border); border-radius: var(--bz-radius-lg); background: var(--bz-panel);
+ box-shadow: var(--bz-shadow-lg);
 }
-.company-workspace .company-view-nav__team button {flex:0 0 auto;min-height:42px}
-/* The dock floats over the bottom of every team view. Text, cards and lists scrolling there showed
-   through and around it; this strip gives the dock its own ground. The workspace keeps its bottom
-   padding, so the last line of any view still scrolls clear of it. */
-.company-workspace .team-dock-band {
- position:fixed;bottom:0;height:104px;z-index:39;pointer-events:none;
- background:linear-gradient(to bottom, transparent, var(--bz-canvas) 26px);
-}
-@media(max-width:720px){.company-workspace .team-dock-band{height:92px}}
-.company-workspace {padding-bottom:104px!important}
-/* Whatever is focused or scrolled into view stops above the dock, in every team view. */
-.bz-tab-shell:has(.company-workspace .company-view-nav__team) {scroll-padding-bottom:120px}
-.company-workspace :is(.brief-proposal,.brief-nothing,.brief-rule,.brief-answer,.brief-command) {scroll-margin-bottom:120px}
-@media(max-width:720px){.company-workspace .company-view-nav__team{bottom:16px;padding:6px}}
+.company-workspace .company-view-nav__team button { flex: 0 0 auto; min-height: calc(var(--bz-space-6) + var(--bz-space-3)); }
+.company-workspace .team-dock-band { position: fixed; bottom: 0; height: var(--team-dock-room); z-index: 39; pointer-events: none; background: var(--bz-canvas); }
+.company-workspace:has(.company-view-nav__team) { padding-bottom: var(--team-dock-room) !important; }
+.company-workspace :is(.brief-proposal, .brief-nothing, .brief-rule, .brief-answer, .brief-command) { scroll-margin-bottom: var(--team-dock-stop); }
 </style>
 
 <style scoped>

@@ -1,6 +1,6 @@
 <script setup>
 import "./company-brief.css";
-import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import { i18n } from "../../i18n/index.js";
@@ -361,6 +361,9 @@ const readback = computed(() => (answer.value?.understood?.kind === "query" ? qu
 // the words by fixed patterns and shown before anything is handed over; the task then runs through
 // the team's own task loop, and this view only follows it.
 const command = ref(null);
+// What the team understood opens below the question box: it is brought into view, above the dock.
+const root = ref(null);
+watch([answer, command], ([a, c]) => { if (a || c) nextTick(() => root.value?.querySelector(".brief-nothing, .brief-command, .brief-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); });
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 // An order to pay, send, publish or delete is never handed to an agent: the verbs are read at once,
 // and a loaded local model reads the sentence too. Either signal refuses, as on every team's brief.
@@ -457,7 +460,7 @@ async function decide(l, decision) {
 </script>
 
 <template>
-  <section class="brief" :aria-label="ui('Point du jour')" :aria-busy="loading">
+  <section ref="root" class="brief" :aria-label="ui('Point du jour')" :aria-busy="loading">
     <header class="brief-head">
       <div class="brief-head__top">
         <p class="brief-overline">{{ ui("POINT DU JOUR") }} · {{ clientName || ui("Tous vos clients") }} · {{ windowLabel }}</p>

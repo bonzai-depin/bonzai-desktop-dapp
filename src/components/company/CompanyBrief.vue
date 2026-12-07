@@ -40,6 +40,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["open-view", "open-record", "open-result", "changed"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
+const root = ref(null);
 const brief = ref(null), loading = ref(false), error = ref(""), notice = ref(""), opened = ref(""), busy = ref(false);
 const standing = ref({ rules: [], autonomy: [], corrections: [] });
 let serial = 0, unread = false, stop = null;
@@ -146,7 +147,7 @@ async function read(as = null, { asked = false, decided = null, again = false } 
     if (!decided) queue.value = (result.rest || []).map((r) => ({ ...r, text }));
     heard.value = result;
     // What the team understood is brought into view, clear of the dock, wherever the page was scrolled.
-    nextTick(() => document.querySelector(".brief-proposal, .brief-nothing, .brief-rule, .brief-answer, .brief-command")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    nextTick(() => root.value?.querySelector(".brief-proposal, .brief-nothing, .brief-rule, .brief-answer, .brief-command")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     if (heard.value.kind === "task") role.value = props.roles.includes("CEO") ? "CEO" : props.roles[0] || "";
     if (heard.value.kind === "rule") heard.value.act = !!heard.value.rule.params.act;
   } catch (e) { if (mine === readSerial) error.value = operationError(e, i18n.state.locale); }
@@ -286,7 +287,7 @@ const examples = computed(() => (hasTrade.value
   : [ui("Prépare la synthèse des demandes de la semaine"), ui("Signale toute tâche en cours sans changement depuis 3 jours"), ui("Combien de tâches bloquées ?")]));
 </script>
 <template>
-  <section class="brief company-screen" :aria-label="ui('Point du jour')" :aria-busy="loading" data-i18n-skip>
+  <section ref="root" class="brief company-screen" :aria-label="ui('Point du jour')" :aria-busy="loading" data-i18n-skip>
     <header class="brief-head" data-tour="overview-brief">
       <div class="brief-head__top">
         <p class="brief-overline">{{ ui("POINT DU JOUR") }}<template v-if="brief && !standingText.first"> · {{ windowLabel }}</template><template v-if="figures"> · {{ ui("Sur {days} jours", { days: figures.days }) }}</template></p>
