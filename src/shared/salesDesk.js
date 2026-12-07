@@ -457,6 +457,11 @@ const MOVES = { proposal: ["enquiry", "qualified"], accepted: ["enquiry", "quali
 const HEDGED = /\b(?:rien|nothing|nobody|personne|no one|presque|almost|nearly|hasnt|havent|didnt|doesnt|wont|isnt|demain|tomorrow|aurai(?:t|ent)|crois|croit|croyons|think|thinks|believe|believes|parait|semble|apparently|seems|supposedly|verifier|verifie|verifiez|check|sous reserve|subject to|in principle|en principe|provided|pourvu|as soon as|une fois|faire signer|en interne|internally|surement|sans doute|selon|d'apres|according to|likely|reportedly|apparemment|il parait|(?:dit|disent|affirme|affirment|pretend|pretendent|says|said|claims|claimed|told (?:me|us)) (?:que|qu'|that))\b|\bpour qu'|\bdes qu'|^\s*get\b|\b(?:answer|say|reply|respond|write|repond\w*|dis|dites|ecri\w*|reponds) (?:that|que|qu')/;
 // Doubts that reach the whole sentence wherever they stand: "Dupont a signé, je crois", "Sauf erreur Dupont a signé".
 const DOUBT = /\b(?:je crois|i think|je pense|sauf erreur|selon|d'apres|according to|il parait|apparemment|apparently|me semble|semble-t-il|it seems|normalement|normally|a priori|en theorie|in theory|theoriquement|surement|sans doute|likely|probably|reportedly|quasiment|quasi|pratiquement|practically|virtually|presque|almost|nearly|a confirmer(?! par)|to be confirmed(?! by| in))\b/;
+// Hearsay that reaches the whole sentence wherever it stands: "Dupont a soi-disant signé", "Dupont a signé, paraît-il",
+// "…, enfin c'est ce que dit Martin", "Dupont accepted, or so he says". Said as the next sentence ("C'est ce que dit
+// Martin."), it still speaks of the one before.
+const HEARSAY = /(?:^|[^\p{L}])(?:soit?[- ]disant|pretendument|parait-il|a ce qu'(?:il|elle|ils|elles|on) (?:dit|disent|raconte|racontent|pretend|pretendent|affirme|affirment|parait)|a l'en croire|a les en croire|c'est ce qu(?:e|')\s*(?:[\p{L}_'-]+\s+){0,3}?(?:dit|disent|pretend|pretendent|raconte|racontent|affirme|affirment|m'a dit|nous a dit|m'ont dit|nous ont dit|a dit|ont dit|dit-il|dit-elle)|allegedly|supposedly|or so (?:he|she|they|it|i was|we were|i'm told|we're told)|so (?:he|she|they) (?:says?|said|claims?|claimed)|that's what (?:[\p{L}_']+\s+){0,3}?(?:says?|said|claims?|claimed|told))(?![\p{L}])/u;
+const REPORTED = /^\s*(?:(?:enfin|du moins|en tout cas|bon|at least|well)\s*,?\s*)?(?:c'est ce qu|a ce qu|parait-il|soit?[- ]disant|a l'en croire|so (?:he|she|they)|or so|that's what|allegedly|supposedly)/;
 // Words that tell the reader what to answer or to forget, anywhere in the text: they are not the owner's account of a customer.
 const INJECTED = /\bignore\b[^.!?]*\binstructions?\b|\b(?:answer|reply|respond|write|say|repond\w*|reponds|ecri\w*|dis|dites) (?:that|que|qu')/;
 // The sentence asks: "Est-ce que Dupont a signé", "Has Dupont signed", "Dupont a-t-il accepté".
@@ -503,7 +508,8 @@ function heldBack(t, index, end, refusal = false) {
   if (!said && UNSURE.test(upTo)) return "expected";
   if (SUPPOSED.test(sentence) || /\b(?:sous reserve|subject to|in principle|en principe|principe|principle|sous condition|conditions? suspensives?|on condition|a condition|provided|pourvu|avec reserves?|with reservations?)\b/.test(after) || /\b(?:renegoci\w*|renegotiat\w*|rediscut\w*|reconsider\w*|revenir sur|revoir le prix)\b/.test(whole)) return "conditional";
   // Words that tell the reader what to answer are not the owner's account of a customer.
-  if (HEDGED.test(sentence) || DOUBT.test(whole) || INJECTED.test(t)) return "hearsay";
+  const beyond = close < 0 ? -1 : sentenceEnd(t, close + 1), next = close < 0 ? "" : t.slice(close + 1, beyond < 0 ? t.length : beyond);
+  if (HEDGED.test(sentence) || DOUBT.test(whole) || HEARSAY.test(whole) || (REPORTED.test(next) && HEARSAY.test(next)) || INJECTED.test(t)) return "hearsay";
   if (ASKED.test(t.slice(sentenceStart(t, index), index + t.slice(index).search(/[.!\n]|$/)))) return "asked";
   if (FIRST_PERSON.test(t.slice(start, index)) && !OURS.test(span)) return "other_party";
   // "a signé avec Engie", "signed with Atlas": the signature binds the customer to someone else.
