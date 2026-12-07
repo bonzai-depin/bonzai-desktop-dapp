@@ -14,7 +14,7 @@
 .brief-written { display: grid; gap: var(--bz-space-1); padding-left: var(--bz-space-4); border-left: 2px solid var(--bz-border); }
 .brief-line__body ul.brief-cited { display: grid; gap: var(--bz-space-1); margin: 0; padding: 0; list-style: none; font-size: var(--bz-type-body); max-height: none; overflow: visible; }
 .brief-cited .brief-link { color: var(--bz-fg-mid); text-align: left; overflow-wrap: anywhere; }
-.brief-written > p:first-child { margin: 0; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); color: var(--bz-fg-mid); overflow-wrap: anywhere; max-width: 72ch; }
+.brief-written > p:first-child { margin: 0; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); color: var(--bz-fg-mid); overflow-wrap: anywhere; max-width: var(--bz-measure); }
 .brief-link { padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-decoration: underline; cursor: pointer; }
 .brief-link:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .brief-error { margin: 0; color: var(--bz-warning); }
@@ -61,7 +61,7 @@
 .brief-ask .bz-btn { width: auto; flex: none; }
 /* While the sentence is read, a line runs under the field; the field stays usable. */
 .brief-ask.is-reading::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 40%; background: var(--bz-accent); animation: brief-read 1.2s var(--bz-ease) infinite; }
-.brief-command__text, .brief-handed__summary { margin: 0; font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); overflow-wrap: anywhere; white-space: pre-wrap; max-width: 72ch; }
+.brief-command__text, .brief-handed__summary { margin: 0; font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); overflow-wrap: anywhere; white-space: pre-wrap; max-width: var(--bz-measure); }
 .brief-handed__summary { font-size: var(--bz-type-body); line-height: var(--bz-leading-body); color: var(--bz-fg-mid); }
 .brief-command .brief-line__body, .brief-handed .brief-line__body { padding-top: var(--bz-space-4); }
 .brief-line.open:not(:has(> .brief-line__head)) { border-bottom: 0; background: var(--bz-panel); border-radius: 0 var(--bz-r) var(--bz-r) 0; }
@@ -137,7 +137,7 @@
   .brief-proposal__row { grid-template-columns: 1fr auto; }
   .brief-proposal__row dt { grid-column: 1 / -1; }
 }
-.brief-standing { margin: 0; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); color: var(--bz-fg-mid); max-width: 72ch; }
+.brief-standing { margin: 0; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); color: var(--bz-fg-mid); max-width: var(--bz-measure); }
 .brief-blockers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bz-space-1) var(--bz-space-4); margin: 0; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .brief-blockers strong { display: inline-flex; gap: var(--bz-space-2); align-items: center; align-self: center; font-weight: var(--bz-weight-strong); color: var(--bz-warning); }
 .brief-blockers strong .material-symbols-outlined { font-size: var(--bz-type-18); }
@@ -150,7 +150,7 @@
 
 /* Where the team stands, to read at a glance: a few figures side by side, no frame around them. */
 .brief-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--bz-space-5) 0; margin: 0; }
-.brief-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: brief-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.brief-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: brief-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * var(--bz-dur-fast) / 2); }
 .brief-figure:first-child { padding-left: 0; border-left: 0; }
 .brief-figure dd { order: -1; margin: 0; display: flex; gap: var(--bz-space-3); align-items: baseline; flex-wrap: wrap; }
 .brief-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); font-variant-numeric: tabular-nums; color: var(--bz-fg); }
@@ -164,14 +164,14 @@
 .brief-figure--whole { grid-column: span 2; }
 .brief-track { display: grid; gap: var(--bz-space-2); margin-top: var(--bz-space-2); max-width: 440px; }
 .brief-track__bar { display: flex; gap: 2px; height: var(--bz-space-2); border-radius: var(--bz-r-sm); overflow: hidden; }
-.brief-track__bar span { min-width: var(--bz-space-2); background: var(--bz-fg-low); transform-origin: left center; animation: brief-grow var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 120ms + 150ms); }
+.brief-track__bar span { min-width: var(--bz-space-2); background: var(--bz-fg-low); transform-origin: left center; animation: brief-grow var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * var(--bz-dur-fast) + var(--bz-dur-fast)); }
 .brief-track .is-good { --brief-part: var(--bz-success); }
 .brief-track .is-mid { --brief-part: var(--bz-accent); }
 .brief-track .is-warn { --brief-part: var(--bz-warning); }
 .brief-track__bar span { background: var(--brief-part, var(--bz-fg-low)); }
 .brief-track__legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-5); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .brief-track__legend li { display: inline-flex; gap: var(--bz-space-2); align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
-.brief-track__legend i { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--brief-part, var(--bz-fg-low)); }
+.brief-track__legend i { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: var(--bz-r-pill); background: var(--brief-part, var(--bz-fg-low)); }
 .brief-track__legend b { color: var(--bz-fg); font-variant-numeric: tabular-nums; }
 /* Small tools of the brief: named by their tooltip. */
 .brief-tools { display: flex; gap: var(--bz-space-1); }

@@ -249,7 +249,8 @@ export function outcomeText(ui, o, money) {
 const closest = (ui, o) => (o.closestMinutes == null && o.closestHours == null ? "" : o.closestMinutes != null && o.closestMinutes < 60 ? ui("Au plus juste, {count} minute(s) avant la date limite.", { count: o.closestMinutes }) : ui("Au plus juste, {count} heure(s) avant la date limite.", { count: o.closestHours }));
 export function outcomeFigures(ui, o, money) {
   if (!o || o.first) return null;
-  const f = (count, label, { note = "", tone = "", detail = "" } = {}) => ({ count, label: ui(label, { count }), note, tone, detail });
+  // `code` is the label's source, the same in every language: two figures that read alike in one language stay apart.
+  const f = (count, label, { note = "", tone = "", detail = "" } = {}) => ({ code: label, count, label: ui(label, { count }), note, tone, detail });
   const whole = (parts) => { const kept = parts.filter((p) => p.count > 0); return kept.length && parts.reduce((n, p) => n + p.count, 0) > 0 ? kept : []; };
   if (o.domain === "sales") {
     const won = o.won.count;

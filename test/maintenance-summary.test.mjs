@@ -24,6 +24,16 @@ test("the summary is the brief's own lines, word for word, behind a fixed openin
   assert.equal(plainSummary([], openings), "");
 });
 
+test("in Chinese and Japanese each sentence ends with the ideographic full stop, with no space between sentences", () => {
+  const zh = [{ section: "decide", count: 2, text: "2 份已接受的报价待移交给执行团队" }, { section: "watch", count: 3, text: "3 项投诉已开启超过 7 天。" }];
+  const open = { decide: "等待您的决定。" };
+  assert.equal(plainSummary(zh, open, "zh"), "等待您的决定。2 份已接受的报价待移交给执行团队。3 项投诉已开启超过 7 天。");
+  assert.equal(plainSummary([{ section: "decide", count: 1, text: "1 件の承認待ち" }], {}, "ja-JP"), "1 件の承認待ち。");
+  // Korean and the alphabetic languages keep the full stop and the space.
+  assert.equal(plainSummary([{ section: "decide", count: 1, text: "결정 1건" }, { section: "watch", count: 2, text: "확인 2건" }], {}, "ko"), "결정 1건. 확인 2건.");
+  assert.equal(plainSummary(lines.slice(0, 2), openings, "fr"), "Votre décision est attendue. 2 offres acceptées à transmettre à l’équipe qui réalise. 3 réclamations ouvertes depuis plus de 7 jours.");
+});
+
 test("the count is said once, wherever the language places it", () => {
   // A translated line carries its own number where its language puts it: it is not said a second time in front.
   for (const [text, count] of [["文書 3 件を受信", 3], ["Получено документов: 12", 12], ["문서 3건 수신", 3], ["收到 3 份文件", 3], ["文書 ３ 件を受信", 3]]) {

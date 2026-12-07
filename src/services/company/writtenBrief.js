@@ -25,7 +25,7 @@ export function useWrittenBrief(lines, { prompt = summaryPrompt } = {}) {
     // An earlier call still waiting on the model no longer speaks for the screen: it is not "choosing" any more.
     composing.value = false;
     if (composed.has(key)) { written.value = composed.get(key); return; }
-    written.value = { text: plainSummary(now, openings()), by: "rules" };
+    written.value = { text: plainSummary(now, openings(), i18n.state.locale), by: "rules" };
     // With one line there is nothing to choose.
     if (now.length <= 1) return;
     try {
@@ -41,7 +41,7 @@ export function useWrittenBrief(lines, { prompt = summaryPrompt } = {}) {
       );
       const chosen = chooseSummary(json, now);
       // A choice that is not of these lines is dropped without a word: the fixed order stays.
-      const result = chosen ? { text: writeSummary(chosen, now, openings()), by: "model" } : { text: plainSummary(now, openings()), by: "rules" };
+      const result = chosen ? { text: writeSummary(chosen, now, openings(), i18n.state.locale), by: "model" } : { text: plainSummary(now, openings(), i18n.state.locale), by: "rules" };
       composed.set(key, result);
       if (composed.size > 20) composed.delete(composed.keys().next().value);
       if (mine === serial) written.value = result;
@@ -52,7 +52,7 @@ export function useWrittenBrief(lines, { prompt = summaryPrompt } = {}) {
     }
   }
   function keepPlain() {
-    written.value = { text: plainSummary(lines.value, openings()), by: "rules", kept: true };
+    written.value = { text: plainSummary(lines.value, openings(), i18n.state.locale), by: "rules", kept: true };
     composed.set(summaryKey(lines.value, i18n.state.locale), written.value);
   }
   watch(() => summaryKey(lines.value, i18n.state.locale), () => compose(), { immediate: true });

@@ -30,7 +30,8 @@ export function useTeamModels(keys) {
       try {
         const result = await window.electronAPI.downloadModel(s.url, s.filename);
         available[s.filename] = Boolean(result === true || result?.savedPath);
-        if (result?.error) error.value = `Model download failed: ${result.error}`;
+        // The cause is kept as it came; the download requirement says the failure in the owner's language.
+        if (result?.error) error.value = String(result.error);
       } catch (e) { error.value = e.message; }
       finally { off?.(); delete downloading[s.key]; }
     }

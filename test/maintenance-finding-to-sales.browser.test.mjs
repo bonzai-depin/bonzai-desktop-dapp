@@ -107,7 +107,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     await open.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).click();
     await page.getByText("Constat ajouté au dossier de Ventes Froid.").waitFor();
     // Accepted work comes back on the work order the finding was made on.
-    await page.locator(".brief-line__head").filter({ hasText: /travaux acceptés par un client/ }).first().click();
+    await page.locator(".brief-line__head").filter({ hasText: /chantiers? acceptés? par un client/ }).first().click();
     const back = page.locator(".brief-item").filter({ hasText: "ACME · Condenseur C-2" });
     assert.equal(await back.getByText("Site où les travaux sont réalisés").count(), 0, "no site to choose");
     await back.getByRole("button", { name: "Reprendre sur l’intervention OI-2026-0051" }).click();

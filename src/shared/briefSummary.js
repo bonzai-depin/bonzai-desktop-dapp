@@ -55,16 +55,18 @@ export const plainChoice = (lines) => lines.map((l, i) => [rank(l), i]).sort((a,
 /**
  * The summary, written from the chosen lines. `openings` gives the four opening sentences in the
  * reader's language (`decide`, `watch`, `arrived`, `done`); without them the lines stand alone.
+ * Chinese and Japanese end each sentence with the ideographic full stop and set no space between them.
  */
-export function writeSummary(chosen, lines, openings = {}) {
+export function writeSummary(chosen, lines, openings = {}, locale = "") {
   const picked = chosen.map((i) => lines[i]).filter(Boolean);
   if (!picked.length) return "";
-  const opening = openings[OPENING_OF[picked[0].section]] || "";
-  return [opening, ...picked.map((l) => `${said(l).trim().replace(/[.。]$/u, "")}.`)].filter(Boolean).join(" ");
+  const opening = openings[OPENING_OF[picked[0].section]] || "", ideographic = /^(zh|ja)\b/i.test(locale);
+  const stop = ideographic ? "\u3002" : ".";
+  return [opening, ...picked.map((l) => `${said(l).trim().replace(/[.\u3002]$/u, "")}${stop}`)].filter(Boolean).join(ideographic ? "" : " ");
 }
 
 /** The fixed wording: what the summary reads with no model at all. */
-export const plainSummary = (lines, openings = {}) => writeSummary(plainChoice(lines), lines, openings);
+export const plainSummary = (lines, openings = {}, locale = "") => writeSummary(plainChoice(lines), lines, openings, locale);
 
 /** A key that changes whenever a line or a count changes: a summary is composed once per state of the brief. */
 export const summaryKey = (lines, locale) => `${locale}|${lines.map((l) => `${l.section}:${l.count}:${l.text}`).join("|")}`;

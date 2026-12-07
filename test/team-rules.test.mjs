@@ -346,6 +346,29 @@ test("one late task reads as one late task, and the brief emphasises the count, 
   assert.deepEqual(countParts("3 questions wait", 3), { lead: true, found: true, before: "", after: "questions wait" });
 });
 
+test("a figure of the brief agrees with its number in Russian, and figures stay apart when two labels read alike", async () => {
+  const { operationText: t } = await import("../src/i18n/operations.js");
+  const { outcomeFigures } = await import("../src/services/company/teamCopy.js");
+  // The figure is read as the number over its label: "1 offers accepted" in any language reads as a slip in a report sent on.
+  const ru = (source, params) => t(source, "ru", params);
+  const sales = (won, waiting, lost, complaints) => ({ domain: "sales", days: 30, won: { count: won, cents: 0, taken: 0, handed: 0 }, waiting: { count: waiting, cents: 0 }, lost: { count: lost }, complaints: { open: complaints } });
+  const said = (o) => outcomeFigures(ru, o, String).figures.map((f) => `${f.count} ${f.label}`);
+  assert.deepEqual(said(sales(1, 2, 5, 21)), ["1 предложение принято", "2 предложения ждут ответа клиента", "5 предложений потеряно", "21 жалоба к решению"]);
+  assert.deepEqual(said(sales(21, 22, 11, 3)), ["21 предложение принято", "22 предложения ждут ответа клиента", "11 предложений потеряно", "3 жалобы к решению"]);
+  const goals = outcomeFigures(ru, { domain: "goals", days: 30, goals: { met: 1, active: 3, late: 7 } }, String).figures.map((f) => `${f.count} ${f.label}`);
+  assert.deepEqual(goals, ["1 цель достигнута", "3 цели в работе", "7 целей с просроченным сроком"]);
+  // The period agrees too: one day, two days, five days.
+  assert.equal(t("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", "ru", { count: 2, days: 1, amount: "100 €" }), "За 1 день принято предложений: 2, на 100 €.");
+  assert.equal(t("{count} offre(s) acceptée(s) en {days} jours, pour {amount}.", "ru", { count: 2, days: 30, amount: "100 €" }), "За 30 дней принято предложений: 2, на 100 €.");
+  // A figure is known by what it counts, not by how a language words it: the screen keys it by code.
+  for (const o of [sales(1, 1, 1, 1), { domain: "purchasing", days: 30, received: { count: 1, paid: 1, onTime: 1, late: 0, undated: 0, proven: 1 }, waiting: { count: 1 }, open: { count: 1 } }]) {
+    const figures = outcomeFigures(() => "même texte", o, String);
+    const codes = [...figures.figures, ...figures.track].map((f) => f.code);
+    assert.equal(new Set(codes).size, codes.length, `${o.domain}: every figure has its own code`);
+    assert.ok(codes.every((c) => c && c !== "même texte"));
+  }
+});
+
 test("every refusal of the briefs and of the sales desk reaches the owner in his language, without the transport's prefix", async () => {
   const fs = await import("node:fs");
   const { operationError } = await import("../src/i18n/operations.js");

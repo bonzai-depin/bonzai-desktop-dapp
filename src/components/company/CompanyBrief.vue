@@ -304,14 +304,14 @@ const examples = computed(() => (hasTrade.value
         <!-- Without figures the standing is said in words; with them, each figure carries its own. -->
         <p v-if="!figures && (lead || standingText.next || standingText.tail)" class="brief-standing">{{ [lead ? standingText.head : "", standingText.tail, standingText.next].filter(Boolean).join(" ") }}</p>
         <dl v-if="figures" class="brief-figures" :aria-label="ui('Où en est l’équipe')">
-          <div v-for="(f, i) in figures.figures" :key="f.label" class="brief-figure" :class="[f.count ? 'is-' + (f.tone || 'plain') : 'is-none', { 'brief-figure--whole': i === 0 && figures.track.length }]" :style="{ '--i': i }">
+          <div v-for="(f, i) in figures.figures" :key="f.code" class="brief-figure" :class="[f.count ? 'is-' + (f.tone || 'plain') : 'is-none', { 'brief-figure--whole': i === 0 && figures.track.length }]" :style="{ '--i': i }">
             <dt>{{ f.label }}</dt>
             <dd><b v-count="f.count" class="bz-metric">{{ f.count }}</b><span v-if="f.note" class="bz-metric">{{ f.note }}</span></dd>
             <small v-if="f.detail">{{ f.detail }}</small>
             <!-- The parts of the first figure: how much of it has reached the outcome. -->
             <div v-if="i === 0 && figures.track.length" class="brief-track">
-              <div class="brief-track__bar" aria-hidden="true"><span v-for="(t, n) in figures.track" :key="t.label" :class="'is-' + t.tone" :style="{ flexGrow: t.count, '--i': n }" /></div>
-              <ul class="brief-track__legend"><li v-for="t in figures.track" :key="t.label" :class="'is-' + t.tone"><i aria-hidden="true" /><span><b class="bz-metric">{{ t.count }}</b> {{ t.label }}</span></li></ul>
+              <div class="brief-track__bar" aria-hidden="true"><span v-for="(t, n) in figures.track" :key="t.code" :class="'is-' + t.tone" :style="{ flexGrow: t.count, '--i': n }" /></div>
+              <ul class="brief-track__legend"><li v-for="t in figures.track" :key="t.code" :class="'is-' + t.tone"><i aria-hidden="true" /><span><b class="bz-metric">{{ t.count }}</b> {{ t.label }}</span></li></ul>
             </div>
           </div>
         </dl>

@@ -727,6 +727,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Read by assistive technology, not drawn: the final value of a figure that rolls to it. */
+.bz-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Modeless destructive confirmations keep their controls sharp above the blur. */
 .bz-confirmation-backdrop {
   position: fixed;
