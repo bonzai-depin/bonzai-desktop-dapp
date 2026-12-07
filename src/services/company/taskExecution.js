@@ -114,6 +114,11 @@ export async function runTaskExecution({ execution, save, gate, dispatch, canRun
         step.status = 'requires_input';
         step.error = output.error || output.message || 'Open the workflow workspace to provide the required input.';
         step.safeToRevise = false;
+      } else if (output?.status === 'ready_for_review') {
+        // Received, not delivered: the result waits for the owner's review before the step is done.
+        step.status = 'requires_input';
+        step.error = 'Received: review the result before it counts as delivered.';
+        step.safeToRevise = false;
       } else if (['unknown', 'running', 'queued', 'processing', 'pending'].includes(output?.status)) {
         step.status = 'unknown';
         step.error = output.error || output.message || 'The action has not confirmed its outcome. Check its receipt before continuing.';

@@ -495,4 +495,48 @@ assert.equal(scheduler.goalsChanged(idleTeam.id), false, 'and only once');
 scheduler.stop(idleTeam.id);
 console.log('PASS: a team asked nothing plans nothing on schedule, and plans as soon as it is given a goal');
 
+// What a provider agent sends back is received, not delivered. It is kept against its task step, checked
+// by code, and the task is done only when the owner approves exactly what was shown. An answer that fails
+// its checks stays as evidence, cannot be approved, and the owner can send the step back for a new attempt.
+const hireTeam = { ...structuredClone(nativeTeam), id: 'hire-team', name: 'Hiring team', status: 'active' };
+companies.save(hireTeam);
+let workerAnswer = { text: 'Fixture summary: the tender closes in three weeks and asks for two references.', artifacts: [], pipeline: 'text' };
+const workerCalls = [];
+globalThis.__fixtureWorker = async action => { workerCalls.push(action); return { ...workerAnswer, requestId: action.requestId }; };
+const workerStep = { type: 'smartAgent.runWorker', worker: { key: 'fixture-worker', peerId: 'fixture-peer' }, capability: 'text', input: { prompt: 'Summarise the fixture tender.' } };
+const hired = issues.create(hireTeam.id, { title: 'Summarise the tender with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([workerStep]) });
+assert.equal((await tickRole(hireTeam, 'CEO')).queued, 1, 'a worker call waits for the owner before anything is shared');
+assert.equal(workerCalls.length, 0);
+await resumeApprovedTask(hireTeam, approvals.pending(hireTeam.id).find(row => row.issueId === hired.id));
+assert.equal(workerCalls.length, 1);
+let hiredTask = issues.getById(hireTeam.id, hired.id);
+assert.equal(hiredTask.status, 'blocked', 'a received answer is not a delivered one');
+const receivedStep = hiredTask.execution.steps[0];
+assert.equal(receivedStep.status, 'requires_input');
+assert.equal(receivedStep.output.status, 'ready_for_review');
+assert.match(receivedStep.error, /review the result before it counts as delivered/);
+const receivedRecord = distribution.getRecord(hireTeam.id, receivedStep.output.contentIds[0]);
+assert.equal(receivedRecord.meta.received, true);
+assert.equal(receivedRecord.meta.stepId, receivedStep.id);
+assert.equal(receivedRecord.meta.issueId, hired.id);
+assert.throws(() => issues.reviewWorkflowResult(hireTeam.id, hired.id, receivedStep.id, { contentIds: [] }), /result changed/, 'only what the owner was shown can be approved');
+hiredTask = issues.reviewWorkflowResult(hireTeam.id, hired.id, receivedStep.id, { contentIds: receivedStep.output.contentIds });
+assert.equal(hiredTask.execution.steps[0].status, 'completed');
+assert.equal(hiredTask.execution.steps[0].output.verifiedBy, 'owner');
+assert.equal(audit.all(hireTeam.id).some(row => row.action === 'reviewWorkflowResult' && row.issueId === hired.id), true);
+workerAnswer = { text: '', artifacts: [], pipeline: 'image' };
+const emptyStep = { ...workerStep, capability: 'image', input: { prompt: 'Draw the fixture site plan.' } };
+const empty = issues.create(hireTeam.id, { title: 'Draw the site plan with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([emptyStep]) });
+assert.equal((await tickRole(hireTeam, 'CEO')).queued, 1);
+await resumeApprovedTask(hireTeam, approvals.pending(hireTeam.id).find(row => row.issueId === empty.id));
+const failedStep = issues.getById(hireTeam.id, empty.id).execution.steps[0];
+assert.equal(failedStep.status, 'requires_input');
+assert.notEqual(failedStep.output?.status, 'ready_for_review', 'an answer that fails its checks is never offered for approval');
+assert.match(failedStep.error, /Nothing came back/);
+assert.throws(() => issues.reviewWorkflowResult(hireTeam.id, empty.id, failedStep.id, { contentIds: failedStep.output.contentIds }), /no saved result awaiting review/);
+const sentBack = issues.reconcileExecution(hireTeam.id, empty.id, failedStep.id, { decision: 'not_performed', evidence: 'The specialist sent nothing back; ask again.' });
+assert.equal(sentBack.execution.steps[0].status, 'planned', 'sent back, the step is tried again under a fresh approval');
+delete globalThis.__fixtureWorker;
+console.log('PASS: a provider answer is received, checked and approved by the owner before it counts; a failed one is sent back');
+
 db.close();

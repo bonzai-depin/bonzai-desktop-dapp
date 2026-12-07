@@ -129,8 +129,8 @@ function visibleTasks(bundle) { return (bundle.issues || []).filter(issue => bel
 function visibleResults(bundle) { return (bundle.catalog || []).filter(result => belongsTo(bundle, result)); }
 function taskDestination(company, task) {
   if (task.status === 'done') return 'deliverables';
-  if (!company.workspace?.executionWorkflowId) return 'issues';
-  return workflowReviewTasks({ issues: [task] }, company).length ? 'approvals' : 'studio';
+  if (workflowReviewTasks({ issues: [task] }, company).length) return 'approvals';
+  return company.workspace?.executionWorkflowId ? 'studio' : 'issues';
 }
 function workflowSummary(company){
   const workflowId=company.workspace?.executionWorkflowId;

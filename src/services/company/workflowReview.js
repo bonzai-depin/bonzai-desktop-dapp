@@ -1,4 +1,8 @@
 import { isAutonomousWorkflowTask } from '../../shared/companyAutomation.js';
+import { awaitsReview } from '../../shared/receivedResults.js';
+
+// A received result in this team's scope: a production of its workflow, or a provider agent's answer.
+const inScope = (step, workflowId) => step.action?.type === 'smartAgent.runWorker' || (step.action?.type === 'runWorkflow' && (!workflowId || step.action.workflowId === workflowId));
 
 // Earlier autonomous plans cannot be resumed by the dispatcher. Do not offer
 // their approvals as actionable reviews, while preserving standalone owner
@@ -23,18 +27,13 @@ export function workflowReviewTasks(state = {}, charter = {}) {
     if (charter.id && issue.companyId && issue.companyId !== charter.id) return false;
     if (['done', 'cancelled'].includes(issue.status)) return false;
     if (isAutonomousWorkflowTask(charter, issue, (state.goals || []).find(goal => goal.id === issue.goalId))) return false;
-    return issue.execution?.steps?.some(step => step.action?.type === 'runWorkflow'
-      && (!workflowId || step.action.workflowId === workflowId)
-      && step.status === 'requires_input' && step.output?.status === 'ready_for_review'
-      && step.output.contentIds?.length);
+    return issue.execution?.steps?.some(step => inScope(step, workflowId) && awaitsReview(step));
   });
 }
 
 export function workflowReviewItems(state, charter) {
   return workflowReviewTasks(state, charter).map(issue => {
-    const steps = issue.execution.steps.filter(step => step.action?.type === 'runWorkflow'
-      && (!charter.workspace?.executionWorkflowId || step.action.workflowId === charter.workspace.executionWorkflowId)
-      && step.status === 'requires_input' && step.output?.status === 'ready_for_review');
+    const steps = issue.execution.steps.filter(step => inScope(step, charter.workspace?.executionWorkflowId) && awaitsReview(step));
     const ids = new Set(steps.flatMap(step => step.output.contentIds || []));
     return { key: `result:${issue.id}`, id: issue.id, kind: 'result', title: issue.title,
       subtitle: '', status: 'Ready for review', pending: true, record: issue,

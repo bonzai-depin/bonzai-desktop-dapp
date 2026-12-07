@@ -14,7 +14,7 @@ test('company business workflow, recovery and full backup use the production SQL
     const outfile = path.join(folder, 'integration.mjs');
     await build({ entryPoints: ['test/fixtures/company/integration.js'], outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent', plugins: [{ name: 'isolated-company-database', setup(builder) {
       const stubs = {
-        'agentWorkers.service.js': 'export async function executeCompanyWorker() { throw new Error("No peer execution in persistence fixture"); }',
+        'agentWorkers.service.js': 'export async function executeCompanyWorker(action) { if (globalThis.__fixtureWorker) return globalThis.__fixtureWorker(action); throw new Error("No peer execution in persistence fixture"); }',
         'memory.service.js': 'export const memoryService = { buildRecallContext: async () => "" };',
         'smartAgentCatalog.js': 'export async function loadSmartAgents() {} export const smartAgentCatalog = { agents: [{ id: "fixture-agent", assignedWorkflowIds: [] }] };',
         'agentWorkflows.js': 'export async function getAvailableAgentWorkflows() { return []; } export function getAgentWorkflowIds() { return []; }',

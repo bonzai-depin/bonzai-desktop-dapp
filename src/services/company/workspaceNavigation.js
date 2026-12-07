@@ -129,7 +129,7 @@ export function workspaceNavigation(channels, state = {}, charter = {}) {
   const purchasing = channels.some(item => item.key === 'purchasing-room' || (item.view || item.value) === 'purchasing');
   const inbox = { ...viewByValue('approvals'), section: 'approvals',
     ...(workflow ? { label: 'Review', icon: 'fact_check' } : {}),
-    badge: workflow ? workflowReviewApprovals(state, charter).length + workflowReviewTasks(state, charter).length : reviewCount(state) };
+    badge: workflow ? workflowReviewApprovals(state, charter).length + workflowReviewTasks(state, charter).length : reviewCount(state) + workflowReviewTasks(state, charter).length };
   const teamViews = (workflow ? ['org', 'issues', 'activity', 'connectors', 'charter'] : ['org', 'mission', 'issues', 'command', 'activity', 'connectors', 'charter']).map(value => ({
     ...viewByValue(value), section: value, utility: true,
   }));

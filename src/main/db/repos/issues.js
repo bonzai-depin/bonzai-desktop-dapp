@@ -20,6 +20,7 @@ import { issues, issueAttempts } from "../schema/companies.js";
 import { retryDelayMs, AUTOMATION_DEFAULTS } from "../../../shared/companyAutomation.js";
 import { routeCompanyWork } from '../../../shared/companyWorkRouting.js';
 import { taskOrigin } from '../../../shared/taskOrigin.js';
+import { awaitsReview } from '../../../shared/receivedResults.js';
 
 function workspaceChannels(companyId) {
   const row = get().db.prepare('SELECT charter FROM companies WHERE id=?').get(companyId);
@@ -538,12 +539,18 @@ function acceptsWorkflowResult(step) {
     || (step.status === 'failed' && step.output?.status === 'requires_input'));
 }
 
+// A received result the owner reviews: a workflow's (interactive or a finished production) or a
+// provider agent's answer. Only a step holding such a result is reviewed here.
+function acceptsReview(step) {
+  return awaitsReview(step) || (acceptsWorkflowResult(step) && step.output?.status === 'ready_for_review');
+}
+
 function workflowResultRecords(companyId, issueId, step, sourceId, contentIds) {
   if (!Array.isArray(contentIds) || !contentIds.length || new Set(contentIds).size !== contentIds.length) throw new Error('Saved workflow results are unavailable.');
   return contentIds.map(id => {
     const record = distribution.getRecord(companyId, id);
     if (!record || record.meta?.issueId !== issueId || record.meta?.stepId !== step.id
-      || record.meta?.workflowId !== step.action.workflowId || record.meta?.sourceId !== sourceId
+      || (record.meta?.workflowId ?? null) !== (step.action.workflowId ?? null) || record.meta?.sourceId !== sourceId
       || (record.blobId && !blobs.exists(record.blobId, record.blobExt))) throw new Error('A saved workflow result is missing or belongs to another task.');
     return record;
   });
@@ -630,7 +637,7 @@ export function reviewWorkflowResult(companyId, issueId, stepId, input) {
     const issue = workflowResultTask(companyId, issueId);
     const execution = issue.execution;
     const step = execution?.steps?.find(item => item.id === stepId);
-    if (!step || !acceptsWorkflowResult(step) || step.output?.status !== 'ready_for_review') throw new Error('This workflow has no saved result awaiting review.');
+    if (!step || !acceptsReview(step)) throw new Error('This workflow has no saved result awaiting review.');
     const contentIds = step.output.contentIds;
     if (!Array.isArray(input?.contentIds) || JSON.stringify(input.contentIds) !== JSON.stringify(contentIds)) throw new Error('The workflow result changed. Review the latest saved results.');
     workflowResultRecords(companyId, issueId, step, step.output.sourceId, contentIds);
@@ -646,7 +653,7 @@ export function reviewWorkflowResult(companyId, issueId, stepId, input) {
     orm.update(issues).set({ execution, executionRevision: issue.executionRevision + 1, status: completed ? 'done' : blocked ? 'blocked' : 'open', lastError: null, nextAttemptAt: null, updatedAt: now })
       .where(and(eq(issues.companyId, companyId), eq(issues.id, issueId))).run();
     orm.insert(issueAttempts).values({ id: uuid(), issueId, role: 'owner', status: 'reviewed', startedAt: now, finishedAt: now, result: {
-      summary: 'Owner reviewed the saved workflow results.', contentIds, actions: [{ type: 'runWorkflow', status: 'completed', contentId: contentIds[0], output: step.output }],
+      summary: 'Owner reviewed the saved workflow results.', contentIds, actions: [{ type: step.action.type, status: 'completed', contentId: contentIds[0], output: step.output }],
     } }).run();
     audit.append(companyId, { kind: 'review', role: 'owner', action: 'reviewWorkflowResult', status: 'executed', issueId, contentId: contentIds[0], contentIds, note: 'Owner approved the saved workflow results.' });
     if (completed && issue.goalId) goalsRepo.maybeComplete(companyId, issue.goalId);

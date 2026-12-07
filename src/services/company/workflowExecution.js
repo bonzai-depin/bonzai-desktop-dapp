@@ -103,7 +103,7 @@ async function saveResults(charter, roleKey, companion, workflow, inputs, contex
     try {
       const durable = await durableArtifact(artifact, runtime, context);
       const record = await runtime.save(charter.id, { ...durable, role: roleKey, companion, issueId: context.issueId,
-        meta: { ...durable.meta, ...context, workflowId: workflow.id, inputs, ...(failures.length ? { incomplete: true } : {}) } });
+        meta: { ...durable.meta, ...context, workflowId: workflow.id, inputs, ...(context.stepId ? { stepId: context.stepId, sourceId: context.sourceId } : {}), ...(failures.length ? { incomplete: true } : {}) } });
       if (!record?.id) throw new Error('The workflow deliverable could not be saved.');
       records.push(record);
     } catch (cause) { errors.push({ pipeline: artifact?.pipeline, error: cause.message || 'The workflow deliverable could not be saved.' }); }
@@ -112,6 +112,8 @@ async function saveResults(charter, roleKey, companion, workflow, inputs, contex
   const result = { ...(records[0] || {}), records, contentIds, scope: 'local_draft', workflowId: workflow.id };
   if (errors.length || !records.length) return { ...result, ok: false, status: 'requires_input', partialResult: { contentIds, failures: errors },
     error: `${records.length ? 'Some workflow results were saved, but the task is incomplete.' : 'No workflow deliverable was saved.'} ${errors.map(item => item.error).join(' ')}` };
+  // A finished production made in a task is received, not delivered: it waits for the owner's review.
+  if (context.stepId && workflow.execution?.managesGeneration) return { ...result, ok: true, status: 'ready_for_review', sourceId: context.sourceId };
   return { ...result, ok: true, status: 'completed' };
 }
 
@@ -148,7 +150,8 @@ export async function executeCompanyWorkflow(charter, roleKey, companion, action
   const validation = service.validateSkillInputs(workflow, action.inputs || {});
   if (!validation.valid) return { ok: false, beforeDispatch: true, error: validation.errors.join('; ') };
   await runtime.checkModels(workflow, validation.normalizedInputs);
-  const context = { companyId: charter.id, issueId: ctx.issueId, role: roleKey, agentId: companion, approved: Boolean(ctx.pendingId) };
+  const context = { companyId: charter.id, issueId: ctx.issueId, role: roleKey, agentId: companion, approved: Boolean(ctx.pendingId),
+    ...(ctx.stepId && !ctx.workerExecution ? { stepId: ctx.stepId, sourceId: ctx.idempotencyKey || `${charter.id}:${ctx.issueId}:${ctx.stepId}` } : {}) };
   let artifacts, failures = [];
   if (mode === 'prompt') {
     const prepared = service.prepareSkillExecution(workflow.id, validation.normalizedInputs);

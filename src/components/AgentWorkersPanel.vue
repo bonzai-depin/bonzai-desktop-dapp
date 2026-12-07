@@ -37,6 +37,11 @@
       <CompanyMarkdown v-if="ticket.result?.text" :source="ticket.result.text" />
       <button v-for="artifact in ticket.result?.artifacts || []" :key="artifact.id" class="bz-btn bz-btn--ghost" :disabled="busy" @click="download(artifact)"><span class="material-symbols-outlined" aria-hidden="true">download</span>{{ artifact.name || artifact.mimeType }}</button>
       <template v-for="file in received" :key="file.id"><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="exportFile(file)">{{ $ui('Save file') }} · {{ file.name || file.mimeType }}</button><img v-if="file.mimeType.startsWith('image/')" :src="file.uri" :alt="$ui('Worker delivery')" class="worker-image" /><audio v-else-if="file.mimeType.startsWith('audio/')" :src="file.uri" controls /><video v-else-if="file.mimeType.startsWith('video/')" :src="file.uri" controls class="worker-image" /></template>
+      <template v-if="ticket.status === 'completed' && companyId">
+        <ul v-if="ticketChecks.length" class="worker-error worker-checks"><li v-for="check in ticketChecks" :key="check">{{ $ui(check) }}</li></ul>
+        <p v-else-if="kept" class="bz-meta">{{ $ui('Kept in team Results.') }}</p>
+        <div v-else class="worker-actions"><span class="bz-meta">{{ $ui(allReceived ? 'Check the delivery, then keep it in Results.' : 'Open each file before keeping the delivery.') }}</span><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !allReceived" @click="keepDelivery">{{ $ui('Keep in Results') }}</button></div>
+      </template>
     </div>
     <details v-if="providerRuns.length" class="worker-owner"><summary>{{ $ui('Work on this device') }}</summary>
       <article v-for="run in providerRuns" :key="run.requestId" class="worker-ticket">
@@ -96,6 +101,7 @@ import { ethers } from 'ethers';
 import SmartAgentHireModal from './SmartAgentHireModal.vue';
 import CompanyMarkdown from './company/CompanyMarkdown.vue';
 import { workerDeliveryEvidence } from '../services/workerOutputs.js';
+import { receivedProblems } from '../shared/receivedResults.js';
 const i18n=useI18n();
 const deliveryEvidence = run => JSON.stringify(workerDeliveryEvidence(run));
 const emit = defineEmits(['request-agent-action']);
@@ -109,7 +115,7 @@ const accessLabels={knowledge:'Private knowledge · used for this job',model:'Pr
 const capabilityLabels={text:'Text answers',image:'Image creation',audio:'Speech creation',music:'Music creation',video:'Video creation',vision:'Image analysis','3d':'3D creation',skill:'Skill drafting',workflow:'Workflow',fineTune:'Training',assets:'Deliver licensed originals'};
 const filteredWorkers=computed(()=>workers.value.filter(w=>JSON.stringify([w.grant.name,w.grant.offer?.title,w.grant.offer?.outcome,w.grant.offer?.assets?.map(a=>[a.title,a.kind])]).toLocaleLowerCase().includes(query.value.toLocaleLowerCase())));
 const providerRuns = ref([]);
-const acceptedJobs = ref([]), received = ref([]), delegatePeer = ref(''), authorization = ref('');
+const acceptedJobs = ref([]), received = ref([]), kept = ref(false), delegatePeer = ref(''), authorization = ref('');
 const workers = ref([]), agents = ref([]), selected = ref(null), agentId = ref(''), scopes = ref(['text', 'image', 'audio']), busy = ref(false), error = ref(''), notice = ref(''), prompt = ref(''), capability = ref('text'), hiring = ref(false), ticket = ref(null), recipient = ref(''), executionWallet = ref('');
 const allowedCaps = ['text', 'image', 'audio', 'music', 'video', 'vision', '3d', 'skill', 'workflow', 'fineTune'];
 // Workflows are offered one by one, none until ticked; those never offered to others are not listed.
@@ -145,26 +151,41 @@ async function runJob(job) { await work(async () => {
   const requestId = ethers.id(`bonzai-worker:${job.terms.chainId}:${job.terms.escrow}:${job.jobId}`);
   // Save before dispatch; the same job always uses the same ticket even after restart.
   await window.electronAPI.store.set(`workerTicket:${props.companyId}`, { worker:JSON.parse(JSON.stringify(worker)), requestId });
+  received.value = []; kept.value = false;
   ticket.value = await callWorker(worker, 'execute', { requestId, ...job.execution, job: createJobPacket(job) });
 }); }
 async function exportFile(file) { await work(() => window.electronAPI.agentWorkerExportMedia(file)); }
 async function copyDelivery(run) { await work(() => navigator.clipboard.writeText(deliveryEvidence(run))); }
+// What a worker sends back is received, not delivered: code checks it, the owner looks at it, and
+// only the owner's "Keep in Results" makes it a team result.
+const ticketChecks = computed(() => ticket.value?.status === 'completed' ? receivedProblems({ capability: ticket.value.result?.pipeline, text: ticket.value.result?.text, artifacts: ticket.value.result?.artifacts }) : []);
+const allReceived = computed(() => (ticket.value?.result?.artifacts || []).every(artifact => received.value.some(file => file.artifactId === artifact.id)));
+const keptKey = () => `workerResult:${props.companyId}:${ticket.value.requestId}`;
 async function checkTicket() { await work(async () => { ticket.value = await callWorker(selected.value, 'status', { requestId: ticket.value.requestId });
-  if (ticket.value.status === 'completed' && ticket.value.result?.text && props.companyId) {
-    const key = `workerResult:${props.companyId}:${ticket.value.requestId}`;
-    if (!await window.electronAPI.store.get(key)) {
-      const { publishContent } = await import('../services/company/distribution.solo.js');
-      const saved = await publishContent(props.companyId,{pipeline:'text',prompt:selected.value.grant.offer?.title || selected.value.grant.name,payload:ticket.value.result.text,meta:{kind:'peer-worker-result',requestId:ticket.value.requestId,serviceReceipt:ticket.value.result.serviceReceipt}});
-      if (!saved?.id) throw new Error('The result could not be saved to this team. Refresh the delivery to retry.');
-      await window.electronAPI.store.set(key,saved.id);
-    }
-    notice.value='Delivery saved in team Results.';
-  }
+  kept.value = Boolean(props.companyId && ticket.value.status === 'completed' && await window.electronAPI.store.get(keptKey()));
 }); }
-async function download(artifact) { await work(async () => { const file = await receiveWorkerMedia(selected.value, ticket.value.requestId, artifact); received.value.push({ ...artifact, ...file });
-    const { publishContent } = await import('../services/company/distribution.solo.js');
-    if (props.companyId) { const saved = await publishContent(props.companyId, { pipeline: artifact.pipeline || (ticket.value.result.pipeline === 'workflow' ? (artifact.mimeType.startsWith('application/') ? 'fineTune' : artifact.mimeType.startsWith('model/') ? '3d' : artifact.mimeType.split('/')[0]) : ticket.value.result.pipeline), prompt: selected.value.grant.name, blobId: file.id, blobExt: artifact.ext, payload: file.uri, meta: { serviceReceipt:ticket.value.result.serviceReceipt, payloadEncoding: 'text', kind: 'peer-worker-media', artifacts: [{ ...artifact, ...file }], requestId: ticket.value.requestId } }); if (!saved) throw new Error('Media downloaded, but could not be added to company deliverables.'); }
+async function download(artifact) { await work(async () => { const file = await receiveWorkerMedia(selected.value, ticket.value.requestId, artifact);
+    received.value = [...received.value.filter(item => item.artifactId !== artifact.id), { ...artifact, ...file, artifactId: artifact.id }];
     notice.value = 'Media saved locally.'; }); }
+async function keepDelivery() { await work(async () => {
+  if (!props.companyId || ticket.value?.status !== 'completed' || ticketChecks.value.length || !allReceived.value) return;
+  if (await window.electronAPI.store.get(keptKey())) { kept.value = true; return; }
+  const { publishContent } = await import('../services/company/distribution.solo.js');
+  const result = ticket.value.result, meta = { serviceReceipt: result.serviceReceipt, requestId: ticket.value.requestId, received: true, keptBy: 'owner' }, ids = [];
+  if (result.text) {
+    const saved = await publishContent(props.companyId, { pipeline: 'text', prompt: selected.value.grant.offer?.title || selected.value.grant.name, payload: result.text, meta: { ...meta, kind: 'peer-worker-result' } });
+    if (!saved?.id) throw new Error('The result could not be saved to this team. Refresh the delivery to retry.');
+    ids.push(saved.id);
+  }
+  for (const file of received.value) {
+    const pipeline = file.pipeline || (result.pipeline === 'workflow' ? (file.mimeType.startsWith('application/') ? 'fineTune' : file.mimeType.startsWith('model/') ? '3d' : file.mimeType.split('/')[0]) : result.pipeline);
+    const saved = await publishContent(props.companyId, { pipeline, prompt: selected.value.grant.name, blobId: file.id, blobExt: file.ext, payload: file.uri, meta: { ...meta, payloadEncoding: 'text', kind: 'peer-worker-media', artifacts: [file] } });
+    if (!saved?.id) throw new Error('Media downloaded, but could not be added to company deliverables.');
+    ids.push(saved.id);
+  }
+  await window.electronAPI.store.set(keptKey(), ids);
+  kept.value = true; notice.value = 'Kept in team Results.';
+}); }
 defineExpose({openOffer:()=>{offering.value=true;}});
 onMounted(async () => { try { workflowCatalog.value = await (await import('../services/agentWorkflows.js')).getAvailableAgentWorkflows(); agents.value = (await loadSmartAgents()).filter(a => !a.isLocal); const saved = await window.electronAPI?.store?.get(`workerTicket:${props.companyId}`); if (saved) { selected.value = saved.worker; ticket.value = { requestId: saved.requestId, status: 'Saved request' }; } } catch(e) { error.value = e.message; } });
 </script>
@@ -186,7 +207,7 @@ onMounted(async () => { try { workflowCatalog.value = await (await import('../se
 .worker-scopes { display:flex; flex-wrap:wrap; gap:var(--bz-space-3); }.worker-scopes label { display:flex; align-items:center; }.worker-scopes input { appearance:none; width:32px; height:18px; padding:0; border-radius:20px; position:relative; cursor:pointer; background:var(--bz-raised); transition:background .15s; }
 .worker-scopes input::after { content:''; position:absolute; width:12px; height:12px; border-radius:50%; top:2px; left:2px; background:var(--bz-fg-mid); transition:transform .15s; }
 .worker-scopes input:checked { background:var(--bz-accent); border-color:var(--bz-accent); }.worker-scopes input:checked::after { transform:translateX(14px); background:var(--bz-canvas); }
-.worker-image { max-width:100%; max-height:360px; border-radius:var(--bz-radius-sm); }.worker-ticket audio { max-width:100%; }.worker-error { color:var(--bz-danger); overflow-wrap:anywhere; }.worker-ticket { overflow-wrap:anywhere; }
+.worker-image { max-width:100%; max-height:360px; border-radius:var(--bz-radius-sm); }.worker-ticket audio { max-width:100%; }.worker-error { color:var(--bz-danger); overflow-wrap:anywhere; }.worker-checks { margin:var(--bz-space-3) 0; padding-inline-start:var(--bz-space-5); }.worker-ticket { overflow-wrap:anywhere; }
 </style>
 <style scoped>
 .agent-market-heading h3{font-family:var(--bz-font-metric);font-size:30px;margin:6px 0 0}.worker-panel{border:0;padding:0;gap:24px}.worker-grid{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:16px}.worker-choice{padding:24px;gap:16px;border-radius:var(--bz-r-lg);cursor:pointer;transition:background .2s,border-color .2s}.worker-choice:hover{background:var(--bz-raised)}.worker-choice.selected{background:var(--bz-accent-soft)}.worker-choice__identity{display:flex;align-items:center;gap:10px;font-size:13px}.worker-choice__identity>.material-symbols-outlined{color:var(--bz-accent)}.worker-choice__identity small{margin-left:auto}.worker-choice>p{font-size:14px;line-height:1.6;color:var(--bz-fg-mid)}.worker-asset-tags{display:flex;flex-wrap:wrap;gap:6px}.worker-asset-tags>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 8px;background:var(--bz-canvas);border-radius:var(--bz-r-sm);font-size:12px}.worker-choice__price{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--bz-border);padding-top:16px;font-size:13px}.worker-choice__price b{font-size:24px}.market-empty{padding:36px 24px;border:1px dashed var(--bz-border-strong);border-radius:var(--bz-r-lg);display:grid;justify-items:center;text-align:center;gap:12px;color:var(--bz-fg-mid)}.market-empty>.material-symbols-outlined{font-size:36px;color:var(--bz-accent)}.market-empty p{max-width:62ch;line-height:1.6}.market-search{position:relative}.market-search>span{position:absolute;left:12px;top:12px}.market-search input{padding-left:44px}.worker-request{max-width:900px;background:var(--bz-panel);padding:24px;border:1px solid var(--bz-border);border-radius:var(--bz-r-lg);gap:20px}.worker-request textarea{min-height:150px;resize:vertical}.worker-request select{padding-right:40px}.service-package{display:grid;gap:16px}.service-package__title{display:flex;justify-content:space-between;gap:16px;align-items:center}.service-package article{display:flex;gap:14px;padding-block:12px;border-top:1px solid var(--bz-border)}.service-package article>.material-symbols-outlined{color:var(--bz-accent)}.service-package small{display:block;color:var(--bz-fg-mid);margin:4px 0 8px}.service-package p{line-height:1.6}.worker-advanced{border-top:1px solid var(--bz-border);font-size:13px}@media(max-width:600px){.worker-request{padding:16px}.agent-market-heading{align-items:flex-start}.agent-market-heading>.worker-actions{width:100%}.service-package__title{align-items:flex-start;flex-direction:column}}

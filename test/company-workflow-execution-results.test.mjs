@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executeCompanyWorkflow } from '../src/services/company/workflowExecution.js';
 import { createTaskExecution, executionOutcome, runTaskExecution } from '../src/services/company/taskExecution.js';
+import { awaitsReview } from '../src/shared/receivedResults.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlSAAAAAASUVORK5CYII=';
 function fixture(payload, overrides = {}) {
@@ -180,4 +181,31 @@ test('asynchronous workflow receipts are not deliverables', async () => {
     assert.equal(output.ok, false, status);
     assert.equal(sample.calls.saved.length, 0, status);
   }
+});
+
+test('a managed production finished inside a task is received, not delivered, until the owner approves it', async () => {
+  const managed = { id: 'fixture-workflow', name: 'Podcast studio', execution: { type: 'javascript', execute() {}, managesGeneration: true } };
+  const sample = fixture({ story: { title: 'Episode', scenes: [{ narrative: 'The episode opens.', image: png }] } }, { catalog: async () => [managed] });
+  const output = await sample.run({ stepId: 'step1', idempotencyKey: 'team:task:step1' });
+  assert.equal(output.ok, true);
+  assert.equal(output.status, 'ready_for_review');
+  assert.equal(output.sourceId, 'team:task:step1');
+  for (const record of sample.calls.saved) {
+    assert.equal(record.meta.stepId, 'step1', 'each saved file names the step whose review approves it');
+    assert.equal(record.meta.sourceId, 'team:task:step1');
+  }
+  const execution = await runTaskExecution({
+    execution: createTaskExecution([{ type: 'runWorkflow', workflowId: managed.id }, { type: 'publishContent' }]),
+    save: async () => {}, gate: async () => ({ pass: true }), dispatch: async action => {
+      assert.equal(action.type, 'runWorkflow', 'nothing is published from a result the owner has not approved'); return output;
+    },
+  });
+  assert.equal(executionOutcome(execution), 'blocked');
+  assert.equal(execution.steps[0].status, 'requires_input');
+  assert.equal(execution.steps[0].output.status, 'ready_for_review');
+  assert.equal(awaitsReview(execution.steps[0]), true);
+  assert.equal(execution.steps[1].status, 'planned');
+  // Run outside a task, or a workflow that does not manage its own production, keeps its own outcome.
+  assert.equal((await fixture({ answer: 'Done.' }, { catalog: async () => [managed] }).run()).status, 'completed');
+  assert.equal((await fixture({ answer: 'Done.' }).run({ stepId: 'step1' })).status, 'completed');
 });

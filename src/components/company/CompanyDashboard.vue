@@ -345,7 +345,7 @@
               </select>
               <button v-if="item.type==='issue' && item.issue.labels?.includes('record-reminder')" class="bz-btn bz-btn--ghost" @click="openOperationalRecord({kind:item.issue.labels[1],id:item.issue.labels[2]})">{{ $ui('Open record') }}<span class="material-symbols-outlined">arrow_forward</span></button>
               <button v-if="item.type === 'issue' && interactiveWorkflowStep(item.issue) && !isEarlierPlanningItem(item)" class="bz-btn bz-btn--sm bz-btn--primary" @click="continueWorkflowTask(item.issue)">{{ $ui(interactiveWorkflowStep(item.issue).output?.status === 'ready_for_review' ? 'Review results' : 'Continue') }}</button>
-              <button v-else-if="item.type === 'issue' && !isEarlierPlanningItem(item) && item.issue.status === 'blocked' && item.issue.execution?.steps?.some(step => ['unknown','failed','unsupported','rejected','requires_input','simulated'].includes(step.status))" class="bz-btn bz-btn--sm bz-btn--primary" @click="taskReview = item.issue">Review outcome</button>
+              <button v-else-if="item.type === 'issue' && !isEarlierPlanningItem(item) && item.issue.status === 'blocked' && item.issue.execution?.steps?.some(step => ['unknown','failed','unsupported','rejected','requires_input','simulated'].includes(step.status))" class="bz-btn bz-btn--sm bz-btn--primary" @click="taskReview = item.issue">{{ $ui(item.issue.execution.steps.some(awaitsReview) ? 'Review results' : 'Review outcome') }}</button>
               <button v-if="item.type === 'issue' && !isEarlierPlanningItem(item) && item.issue.status === 'blocked' && !['waiting_owner', 'waiting_team'].includes(item.issue.execution?.agent?.status) && (!item.issue.execution || item.issue.execution.steps.every(step => ['planned','completed','superseded'].includes(step.status)))" class="bz-btn bz-btn--sm bz-btn--ghost" @click="reopenIssue(item.issue.id)">Resume task</button>
               <button
                 v-if="item.type === 'issue' && item.issue.status === 'open' && !isEarlierPlanningItem(item)"
@@ -470,7 +470,7 @@
       <div v-else-if="active === 'approvals'" class="company-inbox">
         <CompanyInbox ref="inboxWorkspace" :key="charter.id" :state="state" :charter="charter" :store="store" :maintenance="hasMaintenance" :role-name="roleDisplayName"
           @open-operational-record="openOperationalRecord" @open-view="openChannelByKey"
-          @open-workflow-result="task => openChannelByKey({ view: 'studio', issueId: task.id })"
+          @open-workflow-result="reviewReceived"
           @open-tools="active = 'connectors'" @review="item => inboxReview?.openReview(item.kind, item.id)" />
         <p v-if="hasMaintenance && !state.gmao" role="status">{{ $ui('Initialisation du référentiel GMAO…') }}</p>
         <CompanyGmao v-if="hasMaintenance && state.gmao" ref="inboxReview" :gmao="state.gmao" :store="store" initial-view="review" embedded review-queue review-dialogs-only
@@ -1223,6 +1223,7 @@ import SmartAgentJobsPanel from "../SmartAgentJobsPanel.vue";
 import { requestSmartAgentJobAction } from '../../services/company.service.js';
 import { loadSmartAgents, smartAgentCatalog, SMART_AGENT_CREATE_CAPABILITIES } from "../../services/smartAgentCatalog.js";
 import CompanyTaskReview from './CompanyTaskReview.vue';
+import { awaitsReview } from '../../shared/receivedResults.js';
 import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
@@ -2128,6 +2129,14 @@ export default {
       if (issue.status !== 'blocked') return null;
       return issue.execution?.steps?.find(step => step.action?.type === 'runWorkflow' && (step.status === 'requires_input' || (step.status === 'failed' && step.output?.status === 'requires_input')));
     }
+    // A received result opens where it can be approved: a workflow team's own production in its
+    // studio, anything else (a provider agent's answer, another team's production) in the task review.
+    function reviewReceived(task) {
+      const issue = displayState.value.issues.find(item => item.id === task.id) || task;
+      const workflowId = props.charter.workspace?.executionWorkflowId;
+      if (workflowId && issue.execution?.steps?.some(step => awaitsReview(step) && step.action?.workflowId === workflowId)) return openChannelByKey({ view: 'studio', issueId: issue.id });
+      taskReview.value = issue;
+    }
     async function continueWorkflowTask(issue) {
       const step = interactiveWorkflowStep(issue);
       if (!step) return;
@@ -2641,7 +2650,7 @@ export default {
 
     return {
       workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
-      inboxReview, inboxWorkspace, openCompanyIntake, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
+      inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,

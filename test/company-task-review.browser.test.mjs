@@ -43,3 +43,65 @@ test('outcome review requires evidence, keeps exact task identity and surfaces p
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// What a provider sends back is received, not delivered: the owner sees it here and approves exactly that,
+// and an answer that failed its checks says what is wrong and can only be sent back.
+test('a received answer is shown before approval, and a failed one can only be sent back', { skip: !url, timeout: 45000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const shots = process.env.BONZAI_SHOTS;
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
+    await page.goto(new URL('/src/assets/tokens.css', url).href);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"></head><body style="margin:0;background:var(--bz-canvas)"><div id="fixture"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h, ref } = await import('/node_modules/.vite/deps/vue.js');
+      const { default: Review } = await import('/src/components/company/CompanyTaskReview.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      window.fixtureI18n = i18n;
+      window.reviewFixture = { calls: [], saved: 0 };
+      const records = { answer: { id: 'answer', pipeline: 'text', prompt: 'Summarise the tender', payload: 'The tender closes in three weeks and asks for two references.', meta: { issueId: 'hired-task', received: true } },
+        empty: { id: 'empty', pipeline: 'text', prompt: 'Draw the site plan', payload: '', meta: { issueId: 'hired-task', received: true } } };
+      window.electronAPI = { db: {
+        distribution: { getRecord: async (_company, id) => records[id] },
+        issues: { reviewWorkflowResult: async (...args) => { window.reviewFixture.calls.push(['approve', ...args]); }, reconcileExecution: async (...args) => { window.reviewFixture.calls.push(['reconcile', ...args]); } },
+      } };
+      const worker = { type: 'smartAgent.runWorker', worker: { key: 'fixture-worker', peerId: 'fixture-peer' }, capability: 'text' };
+      const issue = { id: 'hired-task', title: 'Summarise the tender with a hired specialist', lastError: 'Received: review the result before it counts as delivered.', execution: { version: 1, steps: [
+        { id: 'answer-step', status: 'requires_input', action: worker, output: { status: 'ready_for_review', contentIds: ['answer'], received: true } },
+        { id: 'empty-step', status: 'requires_input', action: { ...worker, capability: 'image' }, output: { status: 'requires_input', contentIds: ['empty'], received: true, checks: ['Nothing came back: the answer is empty.'] } },
+      ] } };
+      createApp({ setup() { const open = ref(true); window.reopen = () => { open.value = false; setTimeout(() => open.value = true); }; return () => open.value ? h(Review, { companyId: 'fixture-company', issue, onClose: () => open.value = false, onSaved: () => window.reviewFixture.saved++ }) : h('p', 'Review closed'); } }).use(createI18nPlugin(i18n)).mount('#fixture');
+    });
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Review received result' }).waitFor();
+    await dialog.getByText('The tender closes in three weeks').waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Send back' }).isDisabled(), true, 'sending back says why');
+    for (const theme of ['default', 'light']) for (const width of [1280, 360]) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), `${theme}/${width} fits`);
+      if (shots) await page.screenshot({ path: `${shots}/received-review-${theme}-${width}.png` });
+    }
+    await dialog.getByRole('button', { name: 'Approve result' }).click();
+    await page.getByText('Review closed', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.reviewFixture.calls), [['approve', 'fixture-company', 'hired-task', 'answer-step', { contentIds: ['answer'] }]]);
+    // The answer that failed its checks: what is wrong is said, and it cannot be approved.
+    await page.evaluate(() => window.reopen());
+    await dialog.getByRole('combobox').selectOption('empty-step');
+    await dialog.getByText('Nothing came back: the answer is empty.', { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Approve result' }).count(), 0);
+    if (shots) await page.screenshot({ path: `${shots}/received-review-failed.png` });
+    await dialog.getByRole('textbox').fill('The specialist sent nothing back; ask again.');
+    await dialog.getByRole('button', { name: 'Send back' }).click();
+    await page.getByText('Review closed', { exact: true }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.reviewFixture.calls))[1], ['reconcile', 'fixture-company', 'hired-task', 'empty-step', { decision: 'not_performed', evidence: 'The specialist sent nothing back; ask again.' }]);
+    // In the owner's language.
+    await page.evaluate(() => { window.fixtureI18n.setLocale('fr'); window.reopen(); });
+    await dialog.getByRole('heading', { name: 'Vérifier le résultat reçu' }).waitFor();
+    await dialog.getByText('Reçu : vérifiez le résultat avant qu’il compte comme livré.').waitFor();
+    await dialog.getByRole('button', { name: 'Valider le résultat' }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

@@ -31,7 +31,7 @@
           >
             <option value="all">{{ ui("All items") }}</option>
             <option value="approval">{{ ui("Approvals") }}</option>
-            <option v-if="workflowMode" value="result">{{ ui('Results') }}</option>
+            <option v-if="workflowMode || resultItems.length" value="result">{{ ui('Results') }}</option>
             <option v-if="maintenance" value="document">
               {{ ui("Documents") }}
             </option>
@@ -361,11 +361,13 @@ const query = ref(""),
   error = ref(""),
   rejecting = ref(false),
   reason = ref("");
+// Received results wait here in every team: a production to approve, or a provider agent's answer.
+const resultItems = computed(() => workflowReviewItems(props.state, props.charter).map(item => ({ ...item, status: ui(item.status) })));
 const items = computed(() =>
-  workflowMode.value ? [...workflowReviewItems(props.state, props.charter).map(item=>({...item,status:ui(item.status)})), ...inboxItems({ ...props.state, approvals: workflowReviewApprovals(props.state, props.charter) }, i18n.state.locale, false).filter(item=>item.kind==='approval')]
-    : inboxItems(props.state, i18n.state.locale, history.value),
+  workflowMode.value ? [...resultItems.value, ...inboxItems({ ...props.state, approvals: workflowReviewApprovals(props.state, props.charter) }, i18n.state.locale, false).filter(item=>item.kind==='approval')]
+    : [...resultItems.value, ...inboxItems(props.state, i18n.state.locale, history.value)],
 );
-const hasQueueContent = computed(() => workflowMode.value ? items.value.length > 0 : !!intakeReviewCount.value || inboxItems(props.state, i18n.state.locale, true).length > 0);
+const hasQueueContent = computed(() => workflowMode.value ? items.value.length > 0 : !!intakeReviewCount.value || resultItems.value.length > 0 || inboxItems(props.state, i18n.state.locale, true).length > 0);
 const pendingCount = computed(
   () => items.value.filter((item) => item.pending).length + intakeReviewCount.value,
 );

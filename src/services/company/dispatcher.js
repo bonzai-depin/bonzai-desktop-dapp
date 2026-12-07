@@ -54,6 +54,7 @@ import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL } from
 import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
+import { receivedProblems } from '../../shared/receivedResults.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
 // Legacy queue storage key — kept only for migration cleanup on dissolve.
@@ -460,7 +461,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
         error.beforeDispatch = true; throw error;
       }
       return dispatchAction(charter, roleKey, companion, action, {
-        cap: effectiveRoleBudget(charter, roleKey), issueId: issue.id, pendingId,
+        cap: effectiveRoleBudget(charter, roleKey), issueId: issue.id, stepId: step.id, pendingId,
         idempotencyKey: `${companyId}:${issue.id}:${step.id}`,
         harness,
       });
@@ -581,18 +582,26 @@ export async function dispatchAction(charter, roleKey, companion, action, ctx = 
       const { ethers } = await import('ethers');
       const scopedAction = { ...action, requestId: action.requestId || ethers.id(`worker:${ctx.idempotencyKey || `${companyId}:${ctx.issueId}`}`) };
       const result = await executeCompanyWorker(scopedAction, companion, Boolean(ctx.pendingId));
+      // What a provider sends back is received, not delivered: it is kept against this task's step,
+      // checked by code, and waits for the owner's review before the task counts it as done.
+      const received = { issueId: ctx.issueId, stepId: ctx.stepId, sourceId: ctx.idempotencyKey || result.requestId, received: true, requestId: result.requestId, serviceReceipt: result.serviceReceipt };
       // Media has its own blob-backed deliverables below; this record is the
       // readable execution report, never image/audio bytes.
       const record = await dist.publishContent(companyId, { pipeline: result.pipeline === '3d' ? '3d' : 'text',
         prompt: action.input?.prompt || action.capability, payload: result.text || JSON.stringify(result.artifacts),
-        role: roleKey, companion, issueId: ctx.issueId, meta: { payloadEncoding: 'text', kind: 'peer-worker-result', artifacts: result.artifacts, requestId: result.requestId, serviceReceipt: result.serviceReceipt } });
+        role: roleKey, companion, issueId: ctx.issueId, meta: { ...received, payloadEncoding: 'text', kind: 'peer-worker-result', artifacts: result.artifacts } });
+      if (!record) throw new Error('Worker result could not be saved to company deliverables.');
+      const contentIds = [record.id];
       for (const artifact of result.artifacts || []) {
         const saved = await dist.publishContent(companyId, { pipeline: artifact.pipeline || (artifact.mimeType.startsWith('application/') ? 'fineTune' : artifact.mimeType.startsWith('model/') ? '3d' : artifact.mimeType.split('/')[0]), prompt: action.input?.prompt || 'Worker delivery', blobId: artifact.id, blobExt: artifact.ext,
-          role: roleKey, companion, issueId: ctx.issueId, meta: { kind: 'peer-worker-media', requestId: result.requestId, serviceReceipt: result.serviceReceipt } });
+          role: roleKey, companion, issueId: ctx.issueId, meta: { ...received, kind: 'peer-worker-media' } });
         if (!saved) throw new Error('Worker media could not be saved to company deliverables.');
+        contentIds.push(saved.id);
       }
-      if (!record) throw new Error('Worker result could not be saved to company deliverables.');
-      return { ...record, ok: true, status: 'completed', scope: 'local_draft' };
+      const problems = receivedProblems({ capability: action.capability, text: result.text, artifacts: result.artifacts });
+      const output = { ...record, contentIds, sourceId: received.sourceId, scope: 'local_draft', received: true };
+      if (problems.length) return { ...output, ok: false, status: 'requires_input', checks: problems, error: problems.join(' ') };
+      return { ...output, ok: true, status: 'ready_for_review' };
     }
 
     case 'smartAgent.acceptJob':
