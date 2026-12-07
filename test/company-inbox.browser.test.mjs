@@ -19,7 +19,7 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
   await page.goto(`${url}/src/assets/tokens.css`);
-  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
+  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>');
   await page.evaluate(async()=>{
    window.feed={threads:[],replies:[],fail:true,changed:()=>{}};
    window.electronAPI={localExecutionStatus:async()=>({observedAt:Date.now(),loaded:1,loading:0,activeRequests:1,activityComplete:true}),store:{get:async()=>[]},db:{companions:{list:async()=>[]},teams:{list:async()=>structuredClone(window.feed.threads),directory:async()=>[],onChanged:fn=>{window.feed.changed=fn;return()=>{window.feed.changed=()=>{}}},reply:async(id,input)=>{if(window.feed.fail)throw new Error('Reply not saved');window.feed.replies.push({id,input});window.feed.threads[0].messages.push({id:'reply',company_id:id,team_name:'Martin HVAC',author_role:'owner',body:input.body,created_at:Date.now()});}}}};
@@ -98,8 +98,11 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
       assert.ok(await more.evaluate(el => el === document.activeElement), 'Escape gives focus back to the menu button');
     } else assert.equal(inRow, 10, `${locale}/${width}: with room, every view is in the row`);
     assert.equal(await page.locator('.company-view-nav__team').evaluate(el=>getComputedStyle(el).position),'fixed','team command dock stays available at the bottom');
-    const padding = await page.locator('.ops-metrics > button').evaluateAll(buttons => buttons.map(button => { const css = getComputedStyle(button); return [css.paddingTop,css.paddingRight,css.paddingBottom,css.paddingLeft].map(parseFloat); }));
-    assert.ok(padding.flat().every(value => value >= 16), `${locale}/${width}: metric navigation has padding on every edge`);
+    // The metric strip is unboxed: figures separated by hairlines. Each figure stays a comfortable click
+    // target, and none touches the hairline before it.
+    const metrics = await page.locator('.ops-metrics > button').evaluateAll(buttons => buttons.map(button => { const css = getComputedStyle(button); return { height: button.getBoundingClientRect().height, rule: parseFloat(css.borderLeftWidth), inset: parseFloat(css.paddingLeft) }; }));
+    assert.ok(metrics.length && metrics.every(metric => metric.height >= 44), `${locale}/${width}: every metric is a comfortable click target`);
+    assert.ok(metrics.every(metric => !metric.rule || metric.inset >= 12), `${locale}/${width}: no figure touches the hairline before it`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'translations never widen the page');
   }
   await page.evaluate(() => window.fixture.i18n.setLocale('en'));
