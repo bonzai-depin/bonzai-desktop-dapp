@@ -1,278 +1,198 @@
 <template>
-  <!-- When fullscreen is active we teleport the whole skill to <body> so no
-       ancestor transform (tabs, smart-agent container, etc.) collapses the
-       `position: fixed` layer and the background leaks through. -->
+  <!-- When fullscreen is active the whole screen is teleported to <body>, so no ancestor
+       transform collapses the fixed layer. Every label comes from the catalog (`massChatScreen.*`). -->
   <Teleport to="body" :disabled="!isFullscreen">
-    <div
-      class="mass-chat-skill"
-      :class="{ fullscreen: isFullscreen }"
-      :style="
-        isFullscreen
-          ? {
-              position: 'fixed',
-              inset: '0',
-              zIndex: 9999,
-              background: 'var(--bz-canvas)',
-              overflowY: 'auto',
-              padding: '24px',
-            }
-          : null
-      "
-    >
-      <div class="arena-scoreboard">
-        <div class="arena-score-card">
-          <span>Ready Models</span>
-          <strong>{{ availableModels.length }}</strong>
-        </div>
-        <div class="arena-score-card">
-          <span>Selected</span>
-          <strong>{{ selectedModels.length }}</strong>
-        </div>
-        <div class="arena-score-card">
-          <span>Responses</span>
-          <strong>{{ results.length }}</strong>
-        </div>
-        <div class="arena-score-card">
-          <span>State</span>
-          <strong>{{ isRunning ? 'Running' : 'Idle' }}</strong>
-        </div>
-      </div>
-
-      <div class="arena-toolbar">
-        <button
-          class="bz-iconbtn"
-          @click="showLibrary = !showLibrary"
-          title="Prompt library"
-        >
-          <span class="material-symbols-outlined">library_books</span>
-        </button>
-        <button
-          class="bz-iconbtn"
-          @click="isFullscreen = !isFullscreen"
-          :title="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'"
-        >
-          <span class="material-symbols-outlined">
-            {{ isFullscreen ? "fullscreen_exit" : "fullscreen" }}
-          </span>
-        </button>
-      </div>
-
-      <!-- Prompt Library -->
-      <div
-        v-if="showLibrary"
-        class="arena-library skill-panel"
-      >
-        <h2
-          class="bz-h2 skill-section-title"
-        >
-          <span
-            class="material-symbols-outlined"
-            style="vertical-align: middle"
-          >
-            library_books
-          </span>
-          Prompt Library
-        </h2>
-        <p
-          v-if="savedPrompts.length === 0"
-          class="bz-meta"
-        >
-          No saved prompts yet. Run a comparison and click "Save to library".
-        </p>
-        <div v-else class="library-grid">
-          <div v-for="(p, i) in savedPrompts" :key="p.id" class="library-card">
-            <div class="library-card-body" @click="loadSavedPrompt(p)">
-              <div class="bz-meta library-card-meta">
-                {{ $d(p.savedAt, { dateStyle: 'medium' }) }} ·
-                {{ p.models?.length || 0 }} models
-              </div>
-              <div class="library-card-prompt">
-                {{ p.prompt.slice(0, 140)
-                }}{{ p.prompt.length > 140 ? "…" : "" }}
-              </div>
-            </div>
+    <div class="mass-chat-skill" :class="{ 'is-fullscreen': isFullscreen }" data-i18n-skip>
+      <div class="mass-page">
+        <!-- Where the comparison stands: its state, its figures, and what is said before the question leaves. -->
+        <section class="mass-head">
+          <div class="mass-standing">
+            <p class="mass-state" :class="`is-${standing.tone}`" role="status">
+              <span class="material-symbols-outlined" :class="{ 'mass-spin': isRunning }" aria-hidden="true">{{ standing.icon }}</span>
+              <strong>{{ standing.title }}</strong>
+            </p>
+            <p v-if="standing.text" class="mass-now">{{ standing.text }}</p>
+          </div>
+          <div class="mass-tools">
             <button
-              class="bz-iconbtn bz-iconbtn--sm danger-icon"
-              @click.stop="deleteSavedPrompt(i)"
+              v-tip="$t('massChatScreen.libraryTip')"
+              type="button"
+              class="mass-tool"
+              :class="{ 'is-on': showLibrary }"
+              :aria-label="$t('massChatScreen.library')"
+              :aria-expanded="showLibrary"
+              @click="showLibrary = !showLibrary"
+            ><span class="material-symbols-outlined" aria-hidden="true">library_books</span></button>
+            <button
+              v-tip="isFullscreen ? $t('massChatScreen.fullscreenExit') : $t('massChatScreen.fullscreenEnter')"
+              type="button"
+              class="mass-tool"
+              :aria-label="isFullscreen ? $t('massChatScreen.fullscreenExit') : $t('massChatScreen.fullscreenEnter')"
+              @click="isFullscreen = !isFullscreen"
+            ><span class="material-symbols-outlined" aria-hidden="true">{{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span></button>
+          </div>
+          <dl v-if="figures.length" class="mass-figures">
+            <div v-for="figure in figures" :key="figure.key" v-tip="$t(figure.tipKey)" class="mass-figure" tabindex="0">
+              <dd><b class="bz-metric">{{ figure.value }}</b></dd>
+              <dt>{{ $t(figure.key) }}</dt>
+            </div>
+          </dl>
+          <!-- Said before the question leaves this device, not after. -->
+          <p v-if="remoteModel" class="mass-notice is-warning" role="status">
+            <span class="material-symbols-outlined" aria-hidden="true">cloud_upload</span>
+            <span>{{ $t('massChatScreen.remoteNotice', { model: remoteModel }) }}</span>
+          </p>
+          <p v-if="runError" class="mass-notice is-warning" role="alert">
+            <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+            <span>{{ runError }}</span>
+          </p>
+        </section>
+
+        <!-- Saved questions, kept on this device -->
+        <section v-if="showLibrary" class="mass-section">
+          <header class="mass-section__head">
+            <h3>{{ $t('massChatScreen.library') }}</h3>
+          </header>
+          <p v-if="!savedPrompts.length" class="mass-help">{{ $t('massChatScreen.libraryEmpty') }}</p>
+          <ul v-else class="mass-rows">
+            <li v-for="(p, i) in savedPrompts" :key="p.id" class="mass-line mass-line--saved">
+              <button v-tip="$t('massChatScreen.savedLoadTip')" type="button" class="mass-saved" @click="loadSavedPrompt(p)">
+                <span class="mass-saved__text">{{ excerpt(p.prompt) }}</span>
+                <small>{{ $d(p.savedAt, { dateStyle: 'medium' }) }} · {{ $t('massChatScreen.savedModels', { count: p.models?.length || 0 }) }}</small>
+              </button>
+              <button
+                v-tip="$t('massChatScreen.savedDelete')"
+                type="button"
+                class="mass-tool"
+                :aria-label="$t('massChatScreen.savedDelete')"
+                @click.stop="deleteSavedPrompt(i)"
+              ><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+            </li>
+          </ul>
+        </section>
+
+        <!-- The models that can answer: only those on this device. One that is not downloaded is a download
+             requirement of the workflow, listed by its parent, never a dead choice here. -->
+        <section v-if="availableModels.length" class="mass-section">
+          <header class="mass-section__head">
+            <h3 id="mass-models-title">{{ $t('massChatScreen.models') }}</h3>
+            <p v-tip="$t('massChatScreen.selectedTip')" class="mass-count" tabindex="0">
+              <b class="bz-metric">{{ selectedModels.length }}</b>
+              <span>{{ $t('massChatScreen.selectedOf', { total: availableModels.length }) }}</span>
+            </p>
+            <div class="mass-row">
+              <button v-if="!allSelected" type="button" class="bz-btn bz-btn--ghost" @click="selectAll">{{ $t('massChatScreen.selectAll') }}</button>
+              <button v-if="selectedModels.length" type="button" class="bz-btn bz-btn--ghost" @click="clearSelection">{{ $t('massChatScreen.clearSelection') }}</button>
+            </div>
+          </header>
+          <div class="mass-line mass-line--model mass-line--cols" aria-hidden="true">
+            <span></span>
+            <span>{{ $t('massChatScreen.colModel') }}</span>
+            <span v-tip="$t('massChatScreen.colParamsTip')">{{ $t('massChatScreen.colParams') }}</span>
+            <span v-tip="$t('massChatScreen.colContextTip')">{{ $t('massChatScreen.colContext') }}</span>
+            <span v-tip="$t('massChatScreen.colSizeTip')">{{ $t('massChatScreen.colSize') }}</span>
+          </div>
+          <div class="mass-models" role="group" aria-labelledby="mass-models-title">
+            <label
+              v-for="m in availableModels"
+              :key="m.filename"
+              class="mass-line mass-line--model"
+              :class="{ 'is-selected': selectedModels.includes(m.filename) }"
             >
-              <span class="material-symbols-outlined" style="font-size: 14px">
-                delete
-              </span>
+              <input v-model="selectedModels" type="checkbox" :value="m.filename" />
+              <strong>{{ m.modelname }}</strong>
+              <span>{{ paramsText(m) }}</span>
+              <span>{{ contextText(m) }}</span>
+              <span>{{ sizeText(m) }}</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- The question, asked once -->
+        <section v-if="availableModels.length" class="mass-section">
+          <header class="mass-section__head">
+            <h3><label for="mass_prompt">{{ $t('massChatScreen.question') }}</label></h3>
+          </header>
+          <textarea
+            id="mass_prompt"
+            v-model="prompt"
+            v-tip="isRunning ? $t('massChatScreen.questionLockedTip') : ''"
+            :disabled="isRunning"
+            class="mass-input"
+            rows="3"
+            :placeholder="$t('massChatScreen.questionPlaceholder')"
+          ></textarea>
+          <div class="mass-row mass-row--run">
+            <p class="mass-help">{{ $t('massChatScreen.settingsLine') }}</p>
+            <button
+              v-if="prompt.trim()"
+              v-tip="$t('massChatScreen.saveQuestionTip')"
+              type="button"
+              class="mass-tool"
+              :aria-label="$t('massChatScreen.saveQuestion')"
+              @click="saveCurrentPrompt"
+            ><span class="material-symbols-outlined" aria-hidden="true">bookmark_add</span></button>
+            <button
+              v-tip="runTip"
+              type="button"
+              class="bz-btn bz-btn--primary"
+              :disabled="isRunning || !prompt.trim() || selectedModels.length === 0"
+              :aria-busy="isRunning"
+              @click="runMassChat"
+            >
+              <span class="material-symbols-outlined" :class="{ 'mass-spin': isRunning }" aria-hidden="true">{{ isRunning ? 'progress_activity' : 'play_arrow' }}</span>
+              {{ runLabel }}
             </button>
           </div>
-        </div>
-      </div>
+        </section>
 
-      <!-- Model selection — only shows LLMs that are downloaded locally.
-         Ungettable/undownloaded models are hidden to keep the selector
-         focused on what the user can actually run right now. Download
-         gaps are handled by SmartAgent's standard "Download Required"
-         banner earlier in the flow. -->
-      <div
-        class="arena-models skill-panel"
-      >
-        <h2
-          class="bz-h2 skill-section-title"
-        >
-          Select Models
-          <span class="bz-meta bz-mono title-count">
-            ({{ selectedModels.length }} /
-            {{ availableModels.length }} selected)
-          </span>
-        </h2>
-
-        <div
-          v-if="availableModels.length === 0"
-          class="bz-meta"
-        >
-          No LLMs downloaded yet. Use the Chat tab to download at least two
-          models, then come back to compare them.
-        </div>
-        <div v-else class="mass-chat-model-grid">
-          <label
-            v-for="m in availableModels"
-            :key="m.filename"
-            class="mass-chat-model-card"
-            :class="{ selected: selectedModels.includes(m.filename) }"
-          >
-            <input
-              type="checkbox"
-              :value="m.filename"
-              v-model="selectedModels"
-              class="mass-chat-checkbox"
-            />
-            <div class="model-card-content">
-              <strong class="model-card-name">{{ m.modelname }}</strong>
-              <div class="model-card-meta bz-meta bz-mono">
-                {{ m.parameters ? (m.parameters / 1e9).toFixed(1) + "B" : "" }}
-                {{
-                  m.context
-                    ? " • " + (m.context / 1024).toFixed(0) + "K ctx"
-                    : ""
-                }}
-                · {{ m.filesize || "—" }}
-              </div>
+        <!-- The answers, side by side -->
+        <section v-if="results.length > 0" class="mass-section">
+          <header class="mass-section__head">
+            <h3>{{ $t('massChatScreen.answers') }}</h3>
+            <div class="mass-row">
+              <button v-tip="$t('massChatScreen.exportTip')" type="button" class="bz-btn bz-btn--ghost" @click="exportMarkdown">
+                <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                {{ $t('massChatScreen.export') }}
+              </button>
             </div>
-          </label>
-        </div>
-      </div>
-
-      <!-- Prompt + Run -->
-      <section class="arena-prompt skill-panel">
-        <h2
-          class="bz-h2 skill-section-title"
-        >
-          Prompt
-        </h2>
-        <textarea
-          v-model="prompt"
-          :disabled="isRunning"
-          class="skill-textarea"
-          rows="3"
-          placeholder="Ask every selected model the same question..."
-        ></textarea>
-
-        <div
-          class="skill-action-row"
-        >
-          <div style="flex: 1"></div>
-          <button
-            v-if="prompt.trim()"
-            class="bz-iconbtn"
-            @click="saveCurrentPrompt"
-          >
-            <span class="material-symbols-outlined">save</span>
-          </button>
-          <button
-            class="bz-btn bz-btn--agent-cta bz-btn--lg mass-chat-cta"
-            :class="{ 'bz-btn--running': isRunning }"
-            :disabled="
-              isRunning || !prompt.trim() || selectedModels.length === 0
-            "
-            @click="runMassChat"
-          >
-            <span class="material-symbols-outlined">play_arrow</span>
-            Run Mass Chat ({{ selectedModels.length || 0 }})
-            <span v-if="isRunning" class="bz-btn__progress"></span>
-          </button>
-        </div>
-      </section>
-
-      <p v-if="runError" class="bz-notice bz-notice--warning" role="alert">{{ runError }}</p>
-
-      <!-- Split View Results -->
-      <section
-        v-if="results.length > 0"
-        class="arena-responses skill-panel"
-      >
-        <div
-          class="skill-panel-head"
-        >
-          <h2
-            class="bz-h2 skill-section-title"
-          >
-            Responses
-          </h2>
-          <button
-            class="bz-btn"
-            :disabled="results.length === 0"
-            @click="exportMarkdown"
-            title="Export comparison to markdown"
-          >
-            <span class="material-symbols-outlined">download</span>
-            Export
-          </button>
-        </div>
-        <div class="mass-chat-grid" :style="gridStyle">
-          <div v-for="r in results" :key="r.filename" class="mass-chat-panel">
-            <header class="panel-header">
-              <div class="response-title-row">
-                <span
-                  class="material-symbols-outlined"
-                  style="font-size: 18px; color: var(--bz-info)"
-                >
-                  neurology
+          </header>
+          <div class="mass-answers" :style="gridStyle">
+            <article v-for="r in results" :key="r.filename" class="mass-answer" :class="`is-${r.status}`">
+              <header class="mass-answer__head">
+                <strong>{{ r.modelname }}</strong>
+                <span v-tip="$t(statusMark(r).tipKey)" class="mass-mark" tabindex="0">
+                  <span class="material-symbols-outlined" :class="{ 'mass-spin': r.status === 'running' }" aria-hidden="true">{{ statusMark(r).icon }}</span>
+                  {{ $t(statusMark(r).key) }}
                 </span>
-                <strong class="response-modelname">{{ r.modelname }}</strong>
-              </div>
-              <span class="bz-meta bz-mono">
-                <template v-if="r.status === 'running'">generating…</template>
-                <template v-else-if="r.status === 'done'">
-                  {{ r.tokensPerSecond.toFixed(1) }} tok/s ·
-                  {{ r.durationMs }}ms
-                </template>
-                <template v-else-if="r.status === 'pending'">queued</template>
-                <template v-else-if="r.status === 'error'">error</template>
-              </span>
-            </header>
-            <div class="panel-body">
-              <template v-if="r.status === 'error'">
-                <div class="bz-notice bz-notice--danger"><p class="bz-notice__text">{{ r.error }}</p></div>
-              </template>
-              <template v-else>
-                <div
-                  v-if="!r.response && r.status === 'running'"
-                  class="response-text"
-                >
-                  …
+              </header>
+              <dl v-if="r.status === 'done'" class="mass-figures mass-figures--answer">
+                <div v-tip="$t('massChatScreen.speedTip')" class="mass-figure" tabindex="0">
+                  <dd><b class="bz-metric">{{ speedText(r) }}</b><span>{{ $t('massChatScreen.unitSpeed') }}</span></dd>
+                  <dt>{{ $t('massChatScreen.speed') }}</dt>
                 </div>
-                <vue-markdown
-                  v-else
-                  :source="r.response"
-                  class="response-text"
-                />
-                <p v-if="r.imageError" class="bz-notice bz-notice--warning">{{ r.imageError }}</p>
-                <img
-                  v-if="r.imageUrl"
-                  :src="r.imageUrl"
-                  class="response-image"
-                  alt="Visualization"
-                />
+                <div v-tip="$t('massChatScreen.durationTip')" class="mass-figure" tabindex="0">
+                  <dd><b class="bz-metric">{{ durationText(r) }}</b><span>{{ $t('massChatScreen.unitSeconds') }}</span></dd>
+                  <dt>{{ $t('massChatScreen.duration') }}</dt>
+                </div>
+              </dl>
+              <p v-if="r.status === 'error'" class="mass-notice is-error" role="alert">
+                <span class="material-symbols-outlined" aria-hidden="true">error</span>
+                <span>{{ r.error }}</span>
+              </p>
+              <template v-else>
+                <p v-if="!r.response && r.status === 'running'" class="mass-help">{{ $t('massChatScreen.writing') }}</p>
+                <vue-markdown v-else-if="r.response" :source="r.response" class="mass-text" />
+                <p v-if="r.imageError" class="mass-notice is-warning">
+                  <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+                  <span>{{ r.imageError }}</span>
+                </p>
+                <img v-if="r.imageUrl" :src="r.imageUrl" class="mass-image" :alt="$t('massChatScreen.illustrationAlt')" />
               </template>
-            </div>
+            </article>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   </Teleport>
 </template>
@@ -282,6 +202,16 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import VueMarkdown from "vue-markdown-render";
 import { listAllLLMs } from "../../skills/flagship.js";
 import { startGeneration, stopGeneration } from "../../stores/generationStore.js";
+import { i18n } from "../../i18n/index.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
+
+// How each state of a model's turn is marked, and what the mark means.
+const STATUS_MARKS = {
+  pending: { icon: "schedule", key: "massChatScreen.statusQueued", tipKey: "massChatScreen.statusQueuedTip" },
+  running: { icon: "progress_activity", key: "massChatScreen.statusRunning", tipKey: "massChatScreen.statusRunningTip" },
+  done: { icon: "check_circle", key: "massChatScreen.statusDone", tipKey: "massChatScreen.statusDoneTip" },
+  error: { icon: "error", key: "massChatScreen.statusError", tipKey: "massChatScreen.statusErrorTip" },
+};
 
 const PROMPT_LIBRARY_KEY = "bonzai.mass-chat.library";
 const VOTE_KEY = "bonzai.mass-chat.votes";
@@ -311,6 +241,7 @@ function specFromCatalog(entry) {
 export default {
   name: "MassChatSkill",
   components: { VueMarkdown },
+  directives: { tip: vTip },
   props: {
     skill: { type: Object, default: null },
   },
@@ -330,6 +261,8 @@ export default {
     // Only the LLMs currently downloaded on disk. Undownloaded models
     // are hidden — the standard SmartAgent download banner handles gaps.
     const availableModels = ref([]);
+    // Whether the device has been looked at yet: until then "no model" would be a guess.
+    const catalogChecked = ref(false);
 
     // ─── Catalog + library loading ───────────────────────────────────────
     const hydrateCatalog = async () => {
@@ -356,6 +289,7 @@ export default {
       // Sort by size ascending (fastest first).
       ready.sort((a, b) => (a.filesizeBytes || 0) - (b.filesizeBytes || 0));
       availableModels.value = ready;
+      catalogChecked.value = true;
     };
 
     const loadLibrary = async () => {
@@ -379,14 +313,79 @@ export default {
     const gridStyle = computed(() => {
       const n = Math.max(1, results.value.length);
       const cols = isFullscreen.value ? Math.min(3, n) : Math.min(2, n);
-      return { "grid-template-columns": `repeat(${cols}, minmax(0, 1fr))` };
+      return { "--mass-cols": cols };
     });
+
+    // ─── What the screen says ────────────────────────────────────────────
+    // When remote routing is on, the questions go to that model instead of the local ones: said before they leave.
+    const remoteModel = ref("");
+    const readRemote = (status) => { remoteModel.value = status?.active ? String(status.model || "").trim() || "OpenRouter" : ""; };
+    // A model counts as answered once its turn is over with a text, not while it is still writing.
+    const answered = computed(() => results.value.filter((r) => r.status === "done").length);
+    const failed = computed(() => results.value.filter((r) => r.status === "error").length);
+    const standing = computed(() => {
+      const total = results.value.length;
+      if (isRunning.value) {
+        const index = results.value.findIndex((r) => r.status === "running");
+        return {
+          tone: "run", icon: "progress_activity", title: i18n.t("massChatScreen.stateRunning"),
+          text: index >= 0 ? i18n.t("massChatScreen.nowRunning", { model: results.value[index].modelname, index: index + 1, total }) : i18n.t("massChatScreen.nowStarting"),
+        };
+      }
+      if (total) {
+        // The counts are the figures below; the sentence says where to read the rest.
+        if (answered.value === total) return { tone: "ok", icon: "check_circle", title: i18n.t("massChatScreen.stateDone"), text: i18n.t("massChatScreen.nowDone") };
+        if (answered.value) return { tone: "warn", icon: "error", title: i18n.t("massChatScreen.statePartial"), text: i18n.t("massChatScreen.nowPartial") };
+        return { tone: "fail", icon: "error", title: i18n.t("massChatScreen.stateFailed"), text: i18n.t("massChatScreen.nowFailed") };
+      }
+      if (!catalogChecked.value) return { tone: "idle", icon: "hourglass_empty", title: i18n.t("massChatScreen.stateChecking"), text: "" };
+      // A missing model is the workflow's download requirement, listed by its parent: this only points there.
+      if (!availableModels.value.length) return { tone: "idle", icon: "download", title: i18n.t("massChatScreen.stateNoModels"), text: i18n.t("massChatScreen.nowNoModels") };
+      return { tone: "idle", icon: "compare_arrows", title: i18n.t("massChatScreen.stateIdle"), text: i18n.t("massChatScreen.nowIdle") };
+    });
+    // Figures of the last comparison only: the models on the device are counted once, in the list's head.
+    const figures = computed(() => results.value.length ? [
+      { key: "massChatScreen.figureAsked", tipKey: "massChatScreen.figureAskedTip", value: results.value.length },
+      { key: "massChatScreen.figureAnswered", tipKey: "massChatScreen.figureAnsweredTip", value: answered.value },
+      ...(failed.value ? [{ key: "massChatScreen.figureFailed", tipKey: "massChatScreen.figureFailedTip", value: failed.value }] : []),
+    ] : []);
+    const allSelected = computed(() => availableModels.value.length > 0 && availableModels.value.every((m) => selectedModels.value.includes(m.filename)));
+    const selectAll = () => { selectedModels.value = availableModels.value.map((m) => m.filename); };
+    const clearSelection = () => { selectedModels.value = []; };
+    const runLabel = computed(() => isRunning.value ? i18n.t("massChatScreen.running") : i18n.t("massChatScreen.runCount", { count: selectedModels.value.length || 0 }));
+    // Why the comparison cannot start, and what starts it; nothing when it can.
+    const runTip = computed(() => {
+      if (isRunning.value) return i18n.t("massChatScreen.runTipRunning");
+      if (selectedModels.value.length === 0) return i18n.t("massChatScreen.runTipModels");
+      if (!prompt.value.trim()) return i18n.t("massChatScreen.runTipQuestion");
+      return "";
+    });
+    const figure = (value, digits) => i18n.number(value, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const paramsText = (m) => m.parameters ? i18n.t("massChatScreen.paramsValue", { n: figure(m.parameters / 1e9, 1) }) : "–";
+    const contextText = (m) => m.context ? i18n.t("massChatScreen.contextValue", { n: figure(m.context / 1024, 0) }) : "–";
+    // The size on disk in the reader's own units and decimal mark (3,8 Go in French), from the byte count when known.
+    const sizeText = (m) => {
+      const bytes = Number(m.filesizeBytes) || 0;
+      if (!bytes) return m.filesize || "–";
+      const gb = bytes / 1e9;
+      return gb >= 1
+        ? i18n.number(gb, { style: "unit", unit: "gigabyte", unitDisplay: "short", maximumFractionDigits: 1 })
+        : i18n.number(bytes / 1e6, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 0 });
+    };
+    const speedText = (r) => figure(r.tokensPerSecond, 1);
+    const durationText = (r) => figure(r.durationMs / 1000, 1);
+    const statusMark = (r) => STATUS_MARKS[r.status] || STATUS_MARKS.pending;
+    const excerpt = (text) => (text.length > 140 ? `${text.slice(0, 140)}…` : text);
 
     // Refresh catalog when a download finishes elsewhere in the app so the
     // selector picks up newly-available models without requiring a tab
     // switch. No per-row download UI — just hydrate on completion.
     let unsubDownload = null;
+    let unsubRemote = null;
     onMounted(async () => {
+      const remote = window.electronAPI?.openRouter;
+      try { unsubRemote = remote?.onChanged?.(readRemote); } catch {}
+      Promise.resolve(remote?.status?.()).then(readRemote).catch(() => {});
       unsubDownload = window.electronAPI?.onDownloadProgress?.((_e, data) => {
         if (data?.done || data?.percent >= 1 || data?.percent >= 100) {
           hydrateCatalog();
@@ -398,6 +397,9 @@ export default {
     onBeforeUnmount(() => {
       try {
         if (typeof unsubDownload === "function") unsubDownload();
+      } catch {}
+      try {
+        if (typeof unsubRemote === "function") unsubRemote();
       } catch {}
     });
 
@@ -425,7 +427,7 @@ export default {
       try {
         const api = window.electronAPI;
         const loaded = await api.loadModel(modelSpec);
-        if (loaded === false || loaded?.ok === false || loaded?.error) throw new Error(loaded?.error || 'The selected model could not be loaded.');
+        if (loaded === false || loaded?.ok === false || loaded?.error) throw new Error(loaded?.error || i18n.t('massChatScreen.errorLoad'));
         let tokenCount = 0;
         let reply;
         if (typeof api.zhcChatStream === 'function' && typeof api.onZhcChatToken === 'function') {
@@ -444,7 +446,7 @@ export default {
         const finalText = typeof reply === 'string' ? reply : reply?.text || reply?.response || '';
         if (finalText.trim()) result.response = finalText;
         tokenCount = Number(reply?.tokenCount) || tokenCount || result.response.split(/\s+/).filter(Boolean).length;
-        if (!result.response.trim()) throw new Error("The model returned no answer. Retry this comparison.");
+        if (!result.response.trim()) throw new Error(i18n.t('massChatScreen.errorEmpty'));
         if (typeof unsubToken === "function") unsubToken();
         unsubToken = null;
 
@@ -485,17 +487,17 @@ export default {
           }),
         });
         const body = await imgRes.json();
-        if (!imgRes.ok || imgRes.status === 202 || body.error) throw new Error(body.error || 'The illustration could not be generated.');
+        if (!imgRes.ok || imgRes.status === 202 || body.error) throw new Error(body.error || i18n.t('massChatScreen.errorImage'));
         if (body?.image_base64) {
           result.imageUrl = `data:image/png;base64,${body.image_base64}`;
         } else if (body?.image_path) {
           result.imageUrl = `${API_BASE}/media/stream?path=${encodeURIComponent(body.image_path)}`;
         } else {
-          throw new Error('The image model returned no illustration.');
+          throw new Error(i18n.t('massChatScreen.errorImageEmpty'));
         }
       } catch (e) {
         console.warn("[MassChat] Image gen failed:", e?.message);
-        result.imageError = e?.message || 'The illustration could not be generated.';
+        result.imageError = e?.message || i18n.t('massChatScreen.errorImage');
       }
     };
 
@@ -503,7 +505,7 @@ export default {
       if (isRunning.value || !prompt.value.trim() || selectedModels.value.length === 0) return;
       runError.value = '';
       if (!startGeneration('text')) {
-        runError.value = 'Another creation is running. Try again when the device is available.';
+        runError.value = i18n.t('massChatScreen.errorBusy');
         emit('status-update', runError.value);
         return;
       }
@@ -511,7 +513,7 @@ export default {
       const withImage = generateImages.value;
 
       isRunning.value = true;
-      emit("status-update", "Starting mass chat...");
+      emit("status-update", i18n.t('massChatScreen.statusStarting'));
 
       try {
         // Build plain-object rows from the downloaded-model catalog. Each row
@@ -536,12 +538,12 @@ export default {
 
         // Sequential — loading multiple GGUFs concurrently would OOM on macOS.
         for (const entry of results.value) {
-          emit("status-update", `Running ${entry.modelname}…`);
+          emit("status-update", i18n.t('massChatScreen.statusAsking', { model: entry.modelname }));
           await runOneModel(entry, runPrompt, withImage);
         }
 
         const successful = results.value.filter(entry => entry.response && !entry.error).length;
-        emit("status-update", successful === results.value.length ? "Mass chat complete." : `${successful} of ${results.value.length} answers generated. Review the failed models.`);
+        emit("status-update", successful === results.value.length ? i18n.t('massChatScreen.statusComplete') : i18n.t('massChatScreen.statusPartial', { answered: successful, total: results.value.length }));
         if (successful) emit('result-created', { prompt: runPrompt, requestedModels: results.value.length, successfulModels: successful, partial: successful < results.value.length, results: JSON.parse(JSON.stringify(results.value)) });
       } finally {
         isRunning.value = false;
@@ -594,11 +596,11 @@ export default {
     const exportMarkdown = () => {
       if (results.value.length === 0) return;
       const lines = [
-        `# Mass Chat Comparison`,
+        `# ${i18n.t('massChatScreen.exportTitle')}`,
         ``,
-        `**Prompt:** ${prompt.value}`,
+        `**${i18n.t('massChatScreen.question')}:** ${prompt.value}`,
         ``,
-        `Generated: ${new Date().toISOString()}`,
+        `${i18n.t('massChatScreen.exportGenerated')}: ${new Date().toISOString()}`,
         ``,
         `---`,
         ``,
@@ -607,12 +609,12 @@ export default {
         lines.push(`## ${r.modelname}`);
         if (r.status === "done") {
           lines.push(
-            `_${r.tokensPerSecond.toFixed(1)} tok/s · ${r.durationMs}ms_`,
+            `_${speedText(r)} ${i18n.t('massChatScreen.unitSpeed')} · ${durationText(r)} ${i18n.t('massChatScreen.unitSeconds')}_`,
           );
           lines.push("");
-          lines.push(r.response || "_(no response)_");
+          lines.push(r.response || `_${i18n.t('massChatScreen.exportNoAnswer')}_`);
         } else if (r.status === "error") {
-          lines.push(`**Error:** ${r.error}`);
+          lines.push(`**${i18n.t('massChatScreen.statusError')}:** ${r.error}`);
         }
         lines.push("");
         lines.push("---");
@@ -640,6 +642,8 @@ export default {
       savedPrompts,
       votes,
       gridStyle,
+      remoteModel, standing, figures, allSelected, selectAll, clearSelection, runLabel, runTip,
+      paramsText, contextText, sizeText, speedText, durationText, statusMark, excerpt,
       runMassChat,
       vote,
       saveCurrentPrompt,
@@ -652,431 +656,142 @@ export default {
 </script>
 
 <style scoped>
-.mass-chat-skill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bz-space-5);
-  color: var(--bz-fg);
-}
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-}
-.skill-panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--bz-space-4);
-  margin-bottom: var(--bz-space-4);
-}
-.skill-panel-actions,
-.skill-action-row,
-.response-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  flex-wrap: wrap;
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon {
-  color: var(--bz-purple-300);
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  margin: 0 0 var(--bz-space-4);
-  color: var(--bz-fg);
-}
-.skill-textarea {
-  width: 100%;
-  min-height: 132px;
-  padding: var(--bz-space-4);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-  resize: vertical;
-}
-.skill-textarea:focus {
-  outline: none;
-  border-color: var(--bz-border-brand);
-}
-.danger-icon { color: var(--bz-danger); }
-.title-count { margin-left: var(--bz-space-2); }
+/* One page: a head that says where the comparison stands, then the models, the question and the answers as
+   unframed sections, each under its own titled hairline. Sections stand 32px apart, 48px on a wide page; inside
+   a section the title sits 12px over what it names. Sizes, spacing and weights come from tokens.css. */
+.mass-chat-skill, .mass-chat-skill * { box-sizing: border-box; }
+.mass-chat-skill { container-type: inline-size; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.mass-chat-skill.is-fullscreen { position: fixed; inset: 0; z-index: var(--bz-z-modal); overflow-y: auto; padding: var(--bz-space-6) var(--bz-space-7); background: var(--bz-canvas); }
+.mass-page { display: grid; gap: var(--bz-space-6); min-width: 0; align-content: start; }
+.mass-chat-skill :where(p, h3, dl, dd, ul) { margin: 0; padding: 0; }
+.mass-chat-skill :where(ul) { list-style: none; }
+.mass-chat-skill .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.mass-chat-skill .bz-btn { width: auto; flex: none; }
+.mass-chat-skill :is(.bz-btn, .mass-tool, .mass-saved, .mass-figure, .mass-count, .mass-mark, .mass-input):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-.mass-chat-skill.fullscreen {
-  background: rgba(18, 18, 22, 0.5) !important;
-  border-color: rgba(255, 255, 255, 0.08);
-}
+/* Head: the state, then its figures and notices, close together. */
+.mass-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-5); align-items: start; min-width: 0; }
+.mass-head > :is(.mass-figures, .mass-notice) { grid-column: 1 / -1; }
+.mass-standing { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.mass-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); min-width: 0; --mass-tone: var(--bz-fg-low); }
+.mass-state .material-symbols-outlined { color: var(--mass-tone); }
+.mass-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.mass-state.is-run { --mass-tone: var(--bz-accent); }
+.mass-state.is-ok { --mass-tone: var(--bz-success); }
+.mass-state.is-warn { --mass-tone: var(--bz-warning); }
+.mass-state.is-fail { --mass-tone: var(--bz-danger); }
+.mass-now { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.mass-tools { display: flex; gap: var(--bz-space-2); }
+.mass-tool { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; background: none; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease); }
+.mass-tool:hover, .mass-tool.is-on { background: var(--bz-panel); color: var(--bz-fg); border-color: var(--bz-border-strong); }
 
-/* Run CTA — same green treatment as Chart Forecaster's forecast button. */
-.mass-chat-cta {
-  box-shadow:
-    0 0 0 1px rgba(82, 196, 26, 0.4),
-    0 4px 16px rgba(82, 196, 26, 0.2);
-}
+/* Figures side by side, no frame around them. */
+.mass-figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) 0; }
+.mass-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); }
+.mass-figure:first-child { padding-left: 0; border-left: 0; }
+.mass-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
+.mass-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
+.mass-figure dd span, .mass-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.mass-figures--answer .mass-figure dd b { font-size: var(--bz-type-metric); }
 
-/* Model grid — compact cards for downloaded LLMs only. */
-.mass-chat-model-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-}
-.mass-chat-model-card {
-  background: var(--bz-scrim-soft);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 4px;
-  padding: 12px 14px;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
-  cursor: pointer;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  text-align: left;
-}
-.mass-chat-model-card:hover {
-  border-color: rgba(255, 255, 255, 0.6);
-  background: var(--bz-purple-soft);
-}
-.mass-chat-model-card.selected {
-  border: 1px solid var(--bz-fg);
-  background: var(--bz-purple-soft);
-}
-.mass-chat-checkbox {
-  margin-top: 4px;
-  flex: 0 0 auto;
-  accent-color: rgb(155, 109, 200);
-}
-.model-card-content {
-  flex: 1;
-  text-align: left;
-}
-/* Model name — matches the skill-title gradient + Fira Sans Condensed italic 900. */
-.model-card-name {
-  font-family: "Fira Sans Condensed", sans-serif;
-  font-weight: 900;
-  font-style: italic;
-  font-size: 16px;
-  letter-spacing: 0.3px;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-}
+/* Notices: one line, a rule of colour on the side that starts the text. */
+.mass-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: 96ch; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--mass-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.mass-notice .material-symbols-outlined { color: var(--mass-tone, var(--bz-info)); }
+.mass-notice.is-warning { --mass-tone: var(--bz-warning); }
+.mass-notice.is-error { --mass-tone: var(--bz-danger); }
 
-/* Response panels */
-.mass-chat-grid {
-  display: grid;
-  gap: 16px;
-}
-.mass-chat-panel {
-  background: var(--bz-scrim);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  max-height: 60vh;
-}
-.mass-chat-panel .panel-header {
-  padding: 10px 14px;
-  background: rgba(255, 255, 255, 0.05);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-/* Model name in each response panel — matches the skill title treatment. */
-.response-modelname {
-  font-family: "Fira Sans Condensed", sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: 0.3px;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-}
-.mass-chat-panel .panel-body {
-  padding: 14px 16px;
-  overflow-y: auto;
-  flex: 1;
-  color: rgba(255, 255, 255, 0.92);
-}
-/* Markdown response — mirrors GenerativeText's rendering. */
-.response-text {
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 14px;
-  line-height: 1.6;
-  text-align: left;
-}
-.response-text :deep(p) {
-  margin: 0 0 0.75em;
-}
-.response-text :deep(p:last-child) {
-  margin-bottom: 0;
-}
-.response-text :deep(h1),
-.response-text :deep(h2),
-.response-text :deep(h3),
-.response-text :deep(h4) {
-  font-family: "Fira Sans Condensed", sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  margin: 1em 0 0.5em;
-  color: rgba(255, 255, 255, 0.95);
-}
-.response-text :deep(h1) {
-  font-size: 20px;
-}
-.response-text :deep(h2) {
-  font-size: 18px;
-}
-.response-text :deep(h3) {
-  font-size: 16px;
-}
-.response-text :deep(strong) {
-  color: var(--bz-fg);
-}
-.response-text :deep(em) {
-  color: rgba(255, 255, 255, 0.85);
-}
-.response-text :deep(ul),
-.response-text :deep(ol) {
-  padding-left: 1em;
-  margin: 0 0 2em;
-}
-.response-text :deep(li) {
-  margin: 0.75em 0 0.75em;
-}
-.response-text :deep(code) {
-  background: rgba(155, 109, 200, 0.18);
-  border: 1px solid rgba(155, 109, 200, 0.3);
-  border-radius: 3px;
-  padding: 1px 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  color: rgba(255, 200, 140, 0.95);
-}
-.response-text :deep(pre) {
-  background: var(--bz-scrim);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-  padding: 10px 12px;
-  overflow-x: auto;
-  margin: 0.75em 0;
-}
-.response-text :deep(pre code) {
-  background: transparent;
-  border: none;
-  padding: 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-.response-text :deep(blockquote) {
-  border-left: 3px solid rgba(155, 109, 200, 0.6);
-  padding-left: 10px;
-  margin: 0.5em 0;
-  color: var(--bz-fg-mid);
-}
-.response-text :deep(a) {
-  color: #91caff;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.response-text :deep(table) {
-  border-collapse: collapse;
-  margin: 0.75em 0;
-}
-.response-text :deep(th),
-.response-text :deep(td) {
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  padding: 4px 8px;
-  font-size: 13px;
-}
-.response-image {
-  margin-top: 10px;
-  width: 100%;
-  max-width: 320px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.vote-row {
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  padding-top: 10px;
-}
+/* Sections: a title over a hairline, then what it names. */
+.mass-section { display: grid; gap: var(--bz-space-3); min-width: 0; align-content: start; }
+.mass-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; min-height: 36px; }
+.mass-section__head h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.mass-section__head h3 label { cursor: pointer; }
+.mass-section__head .mass-row { margin-left: auto; }
+.mass-count { display: inline-flex; gap: var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); border-radius: var(--bz-r-xs); }
+.mass-count b { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.mass-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.mass-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; min-width: 0; }
+.mass-row--run { justify-content: flex-end; }
+.mass-row--run .mass-help { flex: 1 1 240px; max-width: none; }
 
-/* Prompt library */
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-}
-.library-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 10px 12px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.library-card-body {
-  flex: 1;
-  cursor: pointer;
-}
-.library-card-prompt {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
-}
+/* Rows under hairlines; a list starts right on the hairline of its title. */
+.mass-section__head + :is(.mass-rows, .mass-line--cols, .mass-answers) { margin-top: calc(-1 * var(--bz-space-3)); }
+.mass-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-2) 0; border-bottom: 1px solid var(--bz-border); }
+.mass-line--model { grid-template-columns: var(--bz-space-5) minmax(0, 1fr) 96px 96px 96px; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
+.mass-line--model > span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.mass-line--model strong { min-width: 0; font-weight: var(--bz-weight-regular); overflow-wrap: anywhere; }
+.mass-line--model.is-selected strong { font-weight: var(--bz-weight-strong); }
+.mass-line--model:hover { background: var(--bz-panel); }
+.mass-line--model input { width: var(--bz-space-4); height: var(--bz-space-4); margin: 0; accent-color: var(--bz-accent); cursor: pointer; }
+.mass-line--model input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+/* The column names, over a list that scrolls on its own: the gutter keeps them in line with its figures. */
+.mass-line--cols { cursor: default; overflow: hidden; scrollbar-gutter: stable; }
+.mass-line--cols:hover { background: none; }
+.mass-line--cols > span { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.mass-line--cols > span:nth-child(2) { text-align: start; }
+.mass-models { display: grid; max-height: 372px; margin-top: calc(-1 * var(--bz-space-3)); overflow-y: auto; border-bottom: 1px solid var(--bz-border-strong); scrollbar-gutter: stable; overscroll-behavior: contain; }
+.mass-line--saved { grid-template-columns: minmax(0, 1fr) auto; }
+.mass-saved { display: grid; gap: var(--bz-space-1); min-width: 0; padding: 0; background: none; border: 0; border-radius: var(--bz-r-xs); color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; }
+.mass-saved__text { overflow-wrap: anywhere; }
+.mass-saved small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.mass-saved:hover .mass-saved__text { text-decoration: underline; text-underline-offset: 3px; }
 
-/* Form inputs */
-.input,
-.textarea {
-  background: var(--bz-scrim);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: var(--bz-fg);
-}
-.input::placeholder,
-.textarea::placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
+/* The question */
+.mass-input { display: block; width: 100%; min-width: 0; min-height: 96px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; resize: vertical; }
+.mass-input::placeholder { color: var(--bz-fg-low); }
+.mass-input:disabled { color: var(--bz-fg-mid); cursor: default; }
 
-/* ===== Shared skill styles (match DSLASkill / PolymarketSkill) ===== */
+/* Answers: one column per model, each under its own hairline. */
+.mass-answers { display: grid; grid-template-columns: repeat(var(--mass-cols, 2), minmax(0, 1fr)); gap: 0 var(--bz-space-6); align-items: start; }
+.mass-answer { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; padding: var(--bz-space-4) 0 var(--bz-space-5); border-bottom: 1px solid var(--bz-border); }
+.mass-answer__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-3); align-items: baseline; justify-content: space-between; min-width: 0; }
+.mass-answer__head strong { min-width: 0; font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.mass-mark { display: inline-flex; gap: var(--bz-space-1); align-items: center; align-self: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); border-radius: var(--bz-r-xs); --mass-tone: var(--bz-fg-low); }
+.mass-mark .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--mass-tone); }
+.is-running > .mass-answer__head .mass-mark { --mass-tone: var(--bz-accent); }
+.is-done > .mass-answer__head .mass-mark { --mass-tone: var(--bz-success); }
+.is-error > .mass-answer__head .mass-mark { --mass-tone: var(--bz-danger); }
+.mass-image { display: block; width: 100%; max-width: 320px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); }
 
-.models__activity--payouts {
-  padding: 2em;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px !important;
-}
+/* The answer itself, as the model wrote it, in the colours of the theme. */
+.mass-text { min-width: 0; color: var(--bz-fg); overflow-wrap: anywhere; }
+.mass-text :deep(:is(p, ul, ol, pre, blockquote, table)) { margin: 0 0 var(--bz-space-3); }
+.mass-text :deep(:last-child) { margin-bottom: 0; }
+.mass-text :deep(:is(h1, h2, h3, h4)) { margin: var(--bz-space-4) 0 var(--bz-space-2); font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.mass-text :deep(:is(h1, h2, h3, h4):first-child) { margin-top: 0; }
+.mass-text :deep(strong) { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
+.mass-text :deep(ul) { padding-left: var(--bz-space-5); list-style: disc; }
+.mass-text :deep(ol) { padding-left: var(--bz-space-5); list-style: decimal; }
+.mass-text :deep(li) { margin: var(--bz-space-1) 0; }
+.mass-text :deep(code) { padding: 0 var(--bz-space-1); border: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); background: var(--bz-panel); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-type-label); }
+.mass-text :deep(pre) { padding: var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+.mass-text :deep(pre code) { padding: 0; border: 0; background: none; }
+.mass-text :deep(blockquote) { padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-border-strong); color: var(--bz-fg-mid); }
+.mass-text :deep(a) { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
+.mass-text :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.mass-text :deep(:is(th, td)) { padding: var(--bz-space-1) var(--bz-space-2); border: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-label); text-align: start; }
+.mass-text :deep(th) { color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
 
-.skill-name {
-  font-size: 1.5rem;
-  margin: 0;
-  font-family: "Fira Sans Condensed", sans-serif;
-  font-style: italic;
-  font-weight: 900;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-}
-.skill-description {
-  color: var(--bz-fg-mid);
-  margin-bottom: 0.5em;
-  text-align: left;
-}
+/* The turning mark says a model is at work, and stops with it. */
+.mass-spin { animation: mass-turn 1s linear infinite; }
+@keyframes mass-turn { to { transform: rotate(360deg); } }
 
-/* Agentic redesign: Model Arena */
-.arena-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--bz-space-2);
+@container (min-width: 900px) {
+  .mass-page { gap: var(--bz-space-7); }
 }
-.arena-library,
-.arena-models,
-.arena-prompt,
-.arena-responses {
-  background: var(--bz-panel);
+/* Side by side, a long answer scrolls in its own column so the next row of answers stays in reach. */
+@container (min-width: 761px) {
+  .mass-answers .mass-text { max-height: 600px; overflow-y: auto; overscroll-behavior: contain; padding-right: var(--bz-space-2); }
 }
-.arena-models {
-  position: relative;
+@container (max-width: 760px) {
+  .mass-answers { grid-template-columns: minmax(0, 1fr); }
 }
-.arena-models::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--bz-gradient-brand);
-  border-radius: var(--bz-r-pill);
+@container (max-width: 620px) {
+  .mass-figure { padding: 0 var(--bz-space-3); }
+  .mass-line--model { grid-template-columns: var(--bz-space-5) minmax(0, 1fr) 56px 56px 64px; gap: var(--bz-space-1) var(--bz-space-2); }
+  .mass-row--run .bz-btn { flex: 1 1 auto; }
 }
-.arena-prompt {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--bz-space-4);
-  align-items: end;
+@media (prefers-reduced-motion: reduce) {
+  .mass-spin { animation: none; }
+  .mass-tool, .mass-line--model { transition: none; }
 }
-.arena-prompt .skill-section-title,
-.arena-prompt .skill-textarea {
-  grid-column: 1 / -1;
-}
-.arena-prompt .skill-action-row {
-  grid-column: 1 / -1;
-  justify-content: flex-end;
-}
-.mass-chat-model-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-.mass-chat-model-card {
-  min-height: 88px;
-}
-.arena-responses .mass-chat-grid {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)) !important;
-}
-.mass-chat-panel {
-  min-height: 360px;
-  max-height: 68vh;
-}
-.mass-chat-panel .panel-header {
-  min-height: 58px;
-}
-@media (max-width: 780px) {
-  .arena-prompt {
-    grid-template-columns: 1fr;
-  }
-}
-
-
-/* Signature upgrade: arena scoreboard */
-.arena-scoreboard {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(130px, 1fr));
-  gap: var(--bz-space-3);
-}
-.arena-score-card {
-  min-height: 92px;
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background:
-    linear-gradient(135deg, rgba(155, 109, 200, 0.12), transparent 50%),
-    var(--bz-panel);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.arena-score-card span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.arena-score-card strong {
-  color: var(--bz-fg);
-  font-size: clamp(22px, 3vw, 36px);
-  line-height: 1;
-}
-.arena-toolbar {
-  margin-top: calc(var(--bz-space-3) * -1);
-}
-.arena-models,
-.arena-prompt,
-.arena-responses {
-  border-color: var(--bz-border-strong);
-}
-@media (max-width: 820px) {
-  .arena-scoreboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 </style>

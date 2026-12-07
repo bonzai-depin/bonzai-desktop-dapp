@@ -15,8 +15,8 @@
       "spacing": 12
     },
     "app": {
-      "fontSize": 1128,
-      "spacing": 1870
+      "fontSize": 1114,
+      "spacing": 1842
     }
   },
   "clean": [
@@ -25,6 +25,7 @@
     "src/components/RobinhoodCouncil.vue",
     "src/components/skills/FingerFrameSkill.vue",
     "src/components/company/MediaProductionProgress.vue",
-    "src/components/skills/PolymarketSkill.vue"
+    "src/components/skills/PolymarketSkill.vue",
+    "src/components/skills/MassChatSkill.vue"
   ]
 }
