@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 const FILES = {
   "/tokens.css": ["src/assets/tokens.css", "text/css"], "/themes.css": ["src/assets/themes.css", "text/css"], "/buttons.css": ["src/assets/buttons.css", "text/css"],
   "/guide.css": ["src/assets/guide.css", "text/css"], "/company-guide.css": ["src/components/company/company-guide.css", "text/css"],
-  "/tour.js": ["src/services/company/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/guide/tooltip.js", "text/javascript"],
+  "/tour.js": ["src/services/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/guide/tooltip.js", "text/javascript"],
   "/memory.js": ["src/services/company/guide/tourMemory.js", "text/javascript"],
 };
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -19,8 +19,9 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 <section data-tour="demo-list">La liste des dossiers.</section>
 <section id="detail" data-tour="demo-detail" hidden>Le détail d’un dossier.</section>
 <section id="far" data-tour="demo-far">Tout en bas.</section>
+<dialog id="modal"><p>Un dialogue.</p></dialog>
 <script type="module">
-import { startTour, presentSteps } from "/tour.js";
+import { startTour, presentSteps, modalOpen } from "/tour.js";
 import { attachTip } from "/tooltip.js";
 import { tourState, setTourState } from "/memory.js";
 window.saved = 0; window.ended = [];
@@ -40,6 +41,7 @@ window.run = (t = tour) => startTour(t, { labels, onEnd: (r) => { window.ended.p
 window.empty = () => window.run({ id: "none", title: "Résultats", intro: "Ce que l’équipe a produit.", steps: [{ target: "nowhere", title: "x", text: "y" }] });
 window.state = (id) => tourState("team", id);
 window.present = () => presentSteps(tour).length;
+window.modalOpen = () => modalOpen();
 document.getElementById("launch").addEventListener("click", () => window.run());
 </script></body></html>`;
 
@@ -121,7 +123,8 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       assert.equal(await card.getByRole("button", { name: "Terminer" }).count(), 1);
       await card.getByRole("button", { name: "Terminer" }).click();
       await card.waitFor({ state: "detached" });
-      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: true }]);
+      // The end says how far the person got: what decides whether the tour counts as seen.
+      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: true, reached: 5 }]);
       assert.equal(await page.evaluate(() => document.activeElement.id), "launch", "focus returns to the launcher");
       // Seen is remembered on this device, per team and tour, and survives a reload.
       await page.reload();
@@ -130,9 +133,11 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       // Escape closes at any step.
       await page.locator("#launch").click();
       await shows("demo-list", "La liste");
+      // The tour is drawn in the top layer, above everything the page draws.
+      assert.equal(await page.locator(".bz-tour").evaluate((el) => el.matches(":popover-open")), true);
       await page.keyboard.press("Escape");
       await card.waitFor({ state: "detached" });
-      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: false }]);
+      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: false, reached: 1 }]);
 
       // No element of the tour on the page: one centred card says what the view is for.
       await page.evaluate(() => { window.empty(); });
@@ -142,6 +147,15 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640
       const c = await box(card);
       assert.ok(within(c, width, height) && Math.abs(c.x + c.width / 2 - width / 2) < 2);
       await card.getByRole("button", { name: "Terminer" }).click();
+      // A tour never runs across an open modal: it does not start under one, and ends when one opens.
+      await page.evaluate(() => { window.ended = []; document.getElementById("modal").showModal(); window.run(); });
+      assert.deepEqual(await page.evaluate(() => [window.ended, document.querySelectorAll(".bz-tour").length]), [[{ completed: false, reached: 0, refused: true }], 0]);
+      await page.evaluate(() => { document.getElementById("modal").close(); window.ended = []; window.run(); });
+      await shows("demo-list", "La liste");
+      await page.evaluate(() => document.getElementById("modal").showModal());
+      await page.locator(".bz-tour").waitFor({ state: "detached" });
+      assert.deepEqual(await page.evaluate(() => window.ended), [{ completed: false, reached: 1 }]);
+      await page.evaluate(() => document.getElementById("modal").close());
       assert.deepEqual(errors, []);
     } finally { await browser.close(); await web.close(); }
   });

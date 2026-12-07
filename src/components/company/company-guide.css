@@ -1,4 +1,4 @@
-/* Navigation and guided tours of the team screens. Tokens only; both themes. The tooltip is the app's: src/assets/guide.css. */
+/* Navigation and tour invitations of the team screens. Tokens only; both themes. The tooltip and the tour are the app's: src/assets/guide.css. */
 
 /* ── A row that fits: what has no room goes into a labelled menu ─────────── */
 .bz-more { position: relative; display: inline-flex; flex: 0 0 auto; }
@@ -61,26 +61,6 @@
 .company-screen.company-tab .company-toolbar__fold.is-icon { width: 42px; min-width: 42px; padding-inline: 0; justify-content: center; }
 .company-screen.company-tab .company-toolbar__fold.is-icon .company-toolbar__fold-label,
 .company-screen.company-tab .company-switcher__chip--all.is-icon .company-switcher__name { display: none; }
-
-/* ── Guided tour ─────────────────────────────────────────────────────────── */
-.bz-tour { position: fixed; inset: 0; z-index: var(--bz-z-modal); pointer-events: none; }
-.bz-tour__shade { position: fixed; inset: 0; background: color-mix(in srgb, var(--bz-canvas) 72%, transparent); pointer-events: auto; }
-.bz-tour__block { position: fixed; box-sizing: border-box; display: none; pointer-events: auto; }
-.bz-tour__ring { position: fixed; box-sizing: border-box; display: none; border: 2px solid var(--bz-accent); border-radius: var(--bz-r); box-shadow: 0 0 0 4px var(--bz-accent-soft); pointer-events: none; }
-/* Margins are reset: a page's own rule for sections must not move the card off its place. */
-.bz-tour__card { position: fixed; box-sizing: border-box; margin: 0; display: grid; gap: 8px; width: min(340px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-lg); background: var(--bz-panel); color: var(--bz-fg); box-shadow: var(--bz-shadow-xl); font: 400 14px/1.5 var(--bz-font-body); pointer-events: auto; overflow-wrap: anywhere; }
-.bz-tour__card:focus { outline: none; }
-.bz-tour__card:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
-.bz-tour__card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
-.bz-tour__count { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); font-variant-numeric: tabular-nums; }
-.bz-tour__close { width: 28px; height: 28px; margin: -4px -6px 0 auto; border: 0; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg-mid); font-size: 20px; line-height: 1; cursor: pointer; }
-.bz-tour__close:hover { background: var(--bz-raised); color: var(--bz-fg); }
-.bz-tour__close:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
-.bz-tour__title { margin: 0; font: 600 16px/1.3 var(--bz-font-body); color: var(--bz-fg); }
-.bz-tour__text { margin: 0; color: var(--bz-fg); }
-.bz-tour__hint { margin: 0; color: var(--bz-accent); font-size: var(--bz-size-meta); font-weight: 500; }
-.bz-tour__hint[hidden], .bz-tour__card [hidden] { display: none; }
-.bz-tour__card footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
 /* ── Tour invitation and launcher ────────────────────────────────────────── */
 .company-tour-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 var(--bz-space-4); padding: 10px 14px; border: 1px solid var(--bz-border-brand); border-radius: var(--bz-r); background: var(--bz-accent-soft); color: var(--bz-fg); font: 400 14px/1.45 var(--bz-font-body); }

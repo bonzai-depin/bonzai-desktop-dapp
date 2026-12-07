@@ -27,3 +27,24 @@
 .bz-tip__name { font-weight: var(--bz-weight-strong); }
 .bz-tip__text { color: var(--bz-fg-mid); }
 .bz-tip__badge { color: var(--bz-fg); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+
+/* ── Guided tour ─────────────────────────────────────────────────────────── */
+.bz-tour { position: fixed; inset: 0; z-index: var(--bz-z-modal); width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; overflow: visible; border: 0; background: transparent; color: var(--bz-fg); pointer-events: none; }
+.bz-tour[popover]:not(:popover-open) { display: none; }
+.bz-tour__shade { position: fixed; inset: 0; background: color-mix(in srgb, var(--bz-canvas) 72%, transparent); pointer-events: auto; }
+.bz-tour__block { position: fixed; box-sizing: border-box; display: none; pointer-events: auto; }
+.bz-tour__ring { position: fixed; box-sizing: border-box; display: none; border: 2px solid var(--bz-accent); border-radius: var(--bz-r); box-shadow: 0 0 0 var(--bz-space-1) var(--bz-accent-soft); pointer-events: none; }
+/* Margins are reset: a page's own rule for sections must not move the card off its place. */
+.bz-tour__card { position: fixed; box-sizing: border-box; margin: 0; display: grid; gap: var(--bz-space-2); width: min(calc(var(--bz-measure) * 0.6), calc(100vw - 2 * var(--bz-space-3))); padding: var(--bz-space-4); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-lg); background: var(--bz-panel); color: var(--bz-fg); box-shadow: var(--bz-shadow-xl); font: var(--bz-weight-regular) var(--bz-type-body) / var(--bz-leading-body) var(--bz-font-body); pointer-events: auto; overflow-wrap: anywhere; }
+.bz-tour__card:focus { outline: none; }
+.bz-tour__card:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.bz-tour__card header { display: flex; align-items: center; justify-content: space-between; gap: var(--bz-space-2); min-height: var(--bz-space-5); }
+.bz-tour__count { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); font-variant-numeric: tabular-nums; }
+.bz-tour__close { display: inline-grid; place-items: center; width: calc(var(--bz-space-6) - var(--bz-space-1)); height: calc(var(--bz-space-6) - var(--bz-space-1)); margin: 0 0 0 auto; padding: 0; border: 0; border-radius: var(--bz-r-sm); background: transparent; color: var(--bz-fg-mid); font-size: var(--bz-type-20); line-height: var(--bz-leading-metric); cursor: pointer; }
+.bz-tour__close:hover { background: var(--bz-raised); color: var(--bz-fg); }
+.bz-tour__close:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.bz-tour__title { margin: 0; color: var(--bz-fg); font: var(--bz-weight-strong) var(--bz-type-item-title) / var(--bz-leading-item-title) var(--bz-font-body); }
+.bz-tour__text { margin: 0; color: var(--bz-fg); }
+.bz-tour__hint { margin: 0; color: var(--bz-accent); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); font-weight: var(--bz-weight-strong); }
+.bz-tour__hint[hidden], .bz-tour__card [hidden] { display: none; }
+.bz-tour__card footer { display: flex; justify-content: flex-end; gap: var(--bz-space-2); margin-top: var(--bz-space-1); }
