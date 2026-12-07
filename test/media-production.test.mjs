@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runMediaProduction, productionKey, validateProduction } from '../src/services/company/mediaProduction.js';
+import { executeCreation, localChat, postCreation } from '../src/services/company/createCapabilities.js';
 import { podcastStudio, musicVideoForge, mangaToAnime, MEDIA_TEAM_ROLES } from '../src/skills/mediaProduction.js';
 import { flagshipSkills, getSkillModelRequirements } from '../src/skills/flagship.js';
 import { applyTemplate } from '../src/services/company/templates.js';
@@ -186,7 +186,31 @@ test('a stage refused for a missing file keeps the refusal, so the panel can say
   await runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps);
   const done = f.store.get(productionKey(musicVideoForge.id, context));
   assert.deepEqual([done.status, done.error, done.errorStatus, done.errorCode], ['completed', '', null, null]);
-  // The local creation engine is where the refusal starts: it must not drop the status and code either.
-  const creation = readFileSync(new URL('../src/services/company/createCapabilities.js', import.meta.url), 'utf8');
-  assert.match(creation, /if \(!response\.ok\) throw Object\.assign\(new Error\([^\n]*\), \{ status: response\.status, code: result\.code \}\);/);
+});
+
+test('the local engines keep a refusal\'s status and code, and a text model missing here says so', async () => {
+  // The creation server refuses with 412 and a code: the request must not drop them, or no screen can say Download Required.
+  const refusal = async () => ({ ok: false, status: 412, json: async () => ({ error: 'Required assets missing: h3-video', code: 'assets_missing' }) });
+  await assert.rejects(postCreation('http://127.0.0.1:65000', '/video', {}, refusal), error => error.status === 412 && error.code === 'assets_missing');
+  const answer = async () => ({ ok: true, status: 200, json: async () => ({ video_path: '/tmp/clip.mp4' }) });
+  assert.deepEqual(await postCreation('http://127.0.0.1:65000', '/video', {}, answer), { video_path: '/tmp/clip.mp4' });
+  // A production's text model that is not on the device, or not loaded, is a download requirement, by its code (serviceError.js).
+  const engine = (ensure, chat) => ({ ensureModel: async () => ensure, chat });
+  const run = (api) => executeCreation({ pipeline: 'text', prompt: 'Write the storyboard.' }, { llm: 'llm_story_q4' }, { acquire: () => true, release: () => {}, chat: (prompt, options) => localChat(api, prompt, options) });
+  const failed = async (api) => { try { await run(api); } catch (error) { return error; } assert.fail('the creation went through'); };
+  const notOnDisk = await failed(engine({ ok: false, error: 'model file not found on disk: /models/llm_story_q4.gguf' }));
+  assert.equal(notOnDisk.code, 'model_missing');
+  const notLoaded = await failed(engine({ ok: true, cached: true }, async () => { throw new Error("Error invoking remote method 'chat': Error: Model not loaded"); }));
+  assert.equal(notLoaded.code, 'model_missing');
+  // The main process's own code is kept, and a failure that is no missing file stays one.
+  assert.equal((await failed(engine({ ok: false, code: 'model_too_large', error: 'Too large for this device.' }))).code, 'model_too_large');
+  const other = await failed(engine({ ok: true }, async () => { throw new Error('context window exceeded'); }));
+  assert.deepEqual([other.status, other.code], [undefined, undefined]);
+  // In a production the stopped stage keeps that code, so the panel says Download Required.
+  const f = fixture([song, storyboard]);
+  const create = f.deps.create;
+  f.deps.create = async (action, role) => (action.pipeline === 'video' ? run(engine({ ok: false, error: 'model file not found on disk: /models/llm_story_q4.gguf' })) : create(action, role));
+  await assert.rejects(runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps), /model file not found on disk/);
+  const state = f.store.get(productionKey(musicVideoForge.id, context));
+  assert.equal(state.stages['video-0'].errorCode, 'model_missing');
 });

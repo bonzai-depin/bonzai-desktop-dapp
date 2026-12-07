@@ -133,6 +133,42 @@ test('failed production resumes via owner recovery while uncertain outcomes requ
   } finally { await browser.close(); }
 });
 
+test('a stage stopped for a file missing on this device says where to get it, unless the task needs review first', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage();
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    const where = async (stopped, step = 'failed') => {
+      await page.setContent(`${styles}<div id="test"></div>`);
+      await page.evaluate(async ({ stopped, step }) => {
+        const { createApp, h, reactive } = await import('/node_modules/.vite/deps/vue.js');
+        const { createI18nPlugin } = await import('/src/i18n/index.js');
+        const { default: Progress } = await import('/src/components/company/MediaProductionProgress.vue');
+        const task = reactive({ id: 'production-1', status: 'blocked', assigneeRole: 'CEO', execution: { steps: [{ id: 'step', status: step, action: { workflowId: 'music-video-forge-v1.0.0' } }] } });
+        window.electronAPI = {
+          store: { get: async () => ({ status: 'failed', error: stopped.error, stages: { image: { status: 'completed', label: 'Illustration' }, video: { status: 'failed', label: 'Animation', ...stopped } } }) },
+          db: { issues: { get: async () => JSON.parse(JSON.stringify(task)), reopen: async () => ({ ...task, status: 'open' }) }, audit: { append: async () => ({}) } },
+          companyRuntime: { invoke: async () => {} },
+        };
+        createApp({ render: () => h(Progress, { companyId: 'team', workflowId: 'music-video-forge-v1.0.0', tasks: [task] }) }).use(createI18nPlugin()).mount('#test');
+      }, { stopped, step });
+      await page.locator('.production__headline').waitFor();
+      return page.locator('.production__where').innerText();
+    };
+    const missing = 'A file this step needs is not on this device yet. Download it under Download Required, then try again.';
+    // The text model the stage needs is not on this device: the code the engine attached says so, whatever its words.
+    assert.equal(await where({ error: 'model file not found on disk: /models/story.gguf', errorStatus: null, errorCode: 'model_missing' }), missing);
+    assert.equal(await where({ error: 'Required assets missing: h3-video', errorStatus: 412, errorCode: 'assets_missing' }), missing);
+    // Any other stop keeps the resume sentence, and a stop whose outcome is uncertain is reviewed first.
+    assert.equal(await where({ error: 'Interrupted', errorStatus: null, errorCode: null }), 'The finished stages are kept. Resuming restarts at the stopped stage, without redoing the others.');
+    assert.equal(await where({ error: 'model file not found on disk: /models/story.gguf', errorStatus: null, errorCode: 'model_missing' }, 'unknown'), 'The finished stages are kept. What the stopped step did is uncertain: review the task before it can resume.');
+    // The engine's own words, with the path, never stand on the panel.
+    assert.doesNotMatch(await page.locator('#test').innerText(), /\/models\/story\.gguf/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('actual chat and music history expose working production handoffs', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   try {

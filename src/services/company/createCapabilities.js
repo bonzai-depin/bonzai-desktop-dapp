@@ -112,6 +112,37 @@ async function threeDTier(deps) {
   } catch { return DEFAULT_3D_LLM_TIER; }
 }
 
+// A text model that is not on this device, or not loaded, is a download requirement: its code makes whoever reads the
+// failure say Download Required, as a creation server's 412 does.
+const MODEL_ABSENT = /model file not found on disk|model not loaded/i;
+const absent = (message) => !message || MODEL_ABSENT.test(message);
+
+/** The local text engine as a creation uses it: the chosen model is loaded first, and a model missing here says so by its code. */
+export async function localChat(api, prompt, options = {}) {
+  if (options.serviceModel) return api.agentServiceAssetUse(options.serviceModel.binding, options.serviceModel.asset, prompt);
+  if (options.llmModel && api?.ensureModel) {
+    const loaded = await api.ensureModel(options.llmModel, { team: options.team });
+    if (loaded?.ok === false || loaded?.success === false || loaded?.error) {
+      const code = loaded.code || (absent(loaded.error) ? 'model_missing' : null);
+      throw Object.assign(new Error(loaded.error || `Download and load ${options.llmModel.toLowerCase()} before running this smart agent.`), code ? { code } : {});
+    }
+  }
+  try {
+    return await api.chat(prompt, { ...options, team: options.team, ...heldRun(), isolated: true, returnMetadata: true });
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.code && MODEL_ABSENT.test(error.message || '')) error.code = 'model_missing';
+    throw error;
+  }
+}
+
+/** One request to the local creation server. A refusal keeps its status and code: a 412 or a missing-model code means Download Required. */
+export async function postCreation(base, endpoint, payload, request = fetch) {
+  const response = await request(`${base}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error || result.message || `Creation failed (${response.status}). Check the required downloads in Create.`), { status: response.status, code: result.code });
+  return result;
+}
+
 async function defaultDependencies() {
   const generation = await import('../../stores/generationStore.js');
   const history = await import('../../stores/inferenceStore.js');
@@ -120,14 +151,7 @@ async function defaultDependencies() {
     acquire: pipeline => generation.startGeneration(modality(pipeline)),
     release: pipeline => generation.stopGeneration(modality(pipeline)),
     hardware: () => window.electronAPI?.systemInformation?.(),
-    async chat(prompt, options) {
-      if (options.serviceModel) return window.electronAPI.agentServiceAssetUse(options.serviceModel.binding,options.serviceModel.asset,prompt);
-      if (options.llmModel && window.electronAPI?.ensureModel) {
-        const loaded = await window.electronAPI.ensureModel(options.llmModel, { team: options.team });
-        if (loaded?.ok === false || loaded?.success === false || loaded?.error) throw new Error(loaded.error || `Download and load ${options.llmModel.toLowerCase()} before running this smart agent.`);
-      }
-      return window.electronAPI.chat(prompt, { ...options, team: options.team, ...heldRun(), isolated: true, returnMetadata: true });
-    },
+    chat: (prompt, options) => localChat(window.electronAPI, prompt, options),
     async request(endpoint, payload, options = {}) {
       if (!options.localOnly && !endpoint.startsWith('/training/')) {
         const routed = await routeFlaskRequest(endpoint, payload, { team: options.team });
@@ -135,13 +159,7 @@ async function defaultDependencies() {
       }
       const base = window.electronAPI?.env?.API_BASE || import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:65000';
       // Company data stays local by default. Remote providers are not selected implicitly.
-      const post = async () => {
-        const response = await fetch(`${base}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        const result = await response.json();
-        // The refusal keeps its status and code: a 412 or a missing-model code means Download Required to whoever reads it.
-        if (!response.ok) throw Object.assign(new Error(result.error || result.message || `Creation failed (${response.status}). Check the required downloads in Create.`), { status: response.status, code: result.code });
-        return result;
-      };
+      const post = () => postCreation(base, endpoint, payload);
       return endpoint.startsWith('/training/') ? await completeTraining(base, post) : await post();
     },
     async save(pipeline, prompt, payload, metadata) {

@@ -6570,7 +6570,7 @@ async function ensureModel(_event, modelOrKey, options = {}) {
     // friendlier error than a llama-server start failure.
     const onDisk = path.join(MODEL_DIR, normalizeModelFilename(spec.filename));
     if (!fs.existsSync(onDisk)) {
-      return { ok: false, error: `model file not found on disk: ${onDisk}` };
+      return { ok: false, code: "model_missing", error: `model file not found on disk: ${onDisk}` };
     }
 
     // Delegate to the existing loadModel — it stops any active subprocess,
