@@ -13,5 +13,8 @@
     <div role="button" tabindex="0" @click="open" @keydown.enter="open">Open</div>
     <BzThing title="A component's own prop" />
     <p data-tour="sample-result">Words with no catalog entry</p>
+    <span>{{ mode === 'image' ? 'Picture' : code.split('').join(' ') }}</span>
+    <code-hint>ABCD-EFGH</code-hint>
+    <div class="backdrop" @click.self="close"></div>
   </section>
 </template>

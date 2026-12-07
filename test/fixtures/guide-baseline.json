@@ -3,7 +3,7 @@
     "src/App.vue": {
       "untipped": 8,
       "titles": 20,
-      "unnamed": 5,
+      "unnamed": 2,
       "uncatalogued": 54
     },
     "src/components/AccessRequirements.vue": {
@@ -22,12 +22,12 @@
       "untipped": 10,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 12
+      "uncatalogued": 11
     },
     "src/components/AgentServiceOfferEditor.vue": {
       "untipped": 4,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/AgentWorkersPanel.vue": {
@@ -40,30 +40,24 @@
       "untipped": 5,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 7
+      "uncatalogued": 6
     },
     "src/components/BonzaiBottomBar.vue": {
       "untipped": 8,
       "titles": 12,
-      "unnamed": 5,
+      "unnamed": 3,
       "uncatalogued": 23
     },
     "src/components/BonzaiDataTable.vue": {
       "untipped": 2,
       "titles": 1,
       "unnamed": 3,
-      "uncatalogued": 2
+      "uncatalogued": 1
     },
     "src/components/BzDatePicker.vue": {
       "untipped": 6,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
-    },
-    "src/components/CommandPalette.vue": {
-      "untipped": 0,
-      "titles": 0,
-      "unnamed": 1,
       "uncatalogued": 0
     },
     "src/components/Company.vue": {
@@ -75,7 +69,7 @@
     "src/components/ConnectionModal.vue": {
       "untipped": 2,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/ContextBanner.vue": {
@@ -88,7 +82,7 @@
       "untipped": 5,
       "titles": 3,
       "unnamed": 0,
-      "uncatalogued": 64
+      "uncatalogued": 62
     },
     "src/components/DownloadRequirement.vue": {
       "untipped": 2,
@@ -123,7 +117,7 @@
     "src/components/Generative3D.vue": {
       "untipped": 21,
       "titles": 18,
-      "unnamed": 9,
+      "unnamed": 8,
       "uncatalogued": 52
     },
     "src/components/GenerativeAudio.vue": {
@@ -177,8 +171,8 @@
     "src/components/LegacyRewardsModal.vue": {
       "untipped": 6,
       "titles": 1,
-      "unnamed": 1,
-      "uncatalogued": 35
+      "unnamed": 0,
+      "uncatalogued": 34
     },
     "src/components/LlmModelPickerModal.vue": {
       "untipped": 2,
@@ -190,7 +184,7 @@
       "untipped": 8,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 91
+      "uncatalogued": 86
     },
     "src/components/MemoryGraph.vue": {
       "untipped": 4,
@@ -202,7 +196,7 @@
       "untipped": 5,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 0
     },
     "src/components/MeshPresence.vue": {
       "untipped": 1,
@@ -213,7 +207,7 @@
     "src/components/MintModal.vue": {
       "untipped": 9,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 77
     },
     "src/components/ModelLicenses.vue": {
@@ -244,7 +238,7 @@
       "untipped": 10,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 127
+      "uncatalogued": 126
     },
     "src/components/PipelineStatus.vue": {
       "untipped": 0,
@@ -256,7 +250,7 @@
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 8
+      "uncatalogued": 7
     },
     "src/components/ProtocolRecovery.vue": {
       "untipped": 18,
@@ -285,13 +279,13 @@
     "src/components/SmartAgent.vue": {
       "untipped": 5,
       "titles": 2,
-      "unnamed": 10,
+      "unnamed": 8,
       "uncatalogued": 20
     },
     "src/components/SmartAgentHireModal.vue": {
       "untipped": 3,
       "titles": 1,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 35
     },
     "src/components/SmartAgentJobsPanel.vue": {
@@ -309,14 +303,14 @@
     "src/components/ThemeGallery.vue": {
       "untipped": 1,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/ThreeViewer.vue": {
       "untipped": 1,
       "titles": 2,
       "unnamed": 1,
-      "uncatalogued": 3
+      "uncatalogued": 2
     },
     "src/components/TokenizationProgress.vue": {
       "untipped": 0,
@@ -370,7 +364,7 @@
       "untipped": 8,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 48
+      "uncatalogued": 46
     },
     "src/components/company/CompanyAccountingExport.vue": {
       "untipped": 4,
@@ -388,13 +382,13 @@
       "untipped": 13,
       "titles": 2,
       "unnamed": 2,
-      "uncatalogued": 12
+      "uncatalogued": 11
     },
     "src/components/company/CompanyBrief.vue": {
       "untipped": 23,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 0
     },
     "src/components/company/CompanyBrowserPanel.vue": {
       "untipped": 5,
@@ -406,7 +400,7 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 0
     },
     "src/components/company/CompanyCasework.vue": {
       "untipped": 3,
@@ -417,14 +411,14 @@
     "src/components/company/CompanyConnectors.vue": {
       "untipped": 4,
       "titles": 1,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/company/CompanyDashboard.vue": {
       "untipped": 11,
       "titles": 5,
-      "unnamed": 15,
-      "uncatalogued": 81
+      "unnamed": 12,
+      "uncatalogued": 77
     },
     "src/components/company/CompanyDeliverableLibrary.vue": {
       "untipped": 2,
@@ -460,7 +454,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 0
     },
     "src/components/company/CompanyFluidForms.vue": {
       "untipped": 1,
@@ -478,7 +472,7 @@
       "untipped": 36,
       "titles": 5,
       "unnamed": 0,
-      "uncatalogued": 6
+      "uncatalogued": 4
     },
     "src/components/company/CompanyGmaoSettings.vue": {
       "untipped": 7,
@@ -508,18 +502,18 @@
       "untipped": 27,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 5
+      "uncatalogued": 1
     },
     "src/components/company/CompanyIntakeWizard.vue": {
       "untipped": 5,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/company/CompanyLiveFeed.vue": {
       "untipped": 1,
       "titles": 1,
-      "unnamed": 2,
+      "unnamed": 1,
       "uncatalogued": 4
     },
     "src/components/company/CompanyLogistics.vue": {
@@ -604,19 +598,19 @@
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 0
     },
     "src/components/company/CompanyProviderConnect.vue": {
       "untipped": 1,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 1
     },
     "src/components/company/CompanyPurchasing.vue": {
       "untipped": 10,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 5
+      "uncatalogued": 4
     },
     "src/components/company/CompanyQuestion.vue": {
       "untipped": 1,
@@ -646,7 +640,7 @@
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 1
     },
     "src/components/company/CompanySales.vue": {
       "untipped": 4,
@@ -663,7 +657,7 @@
     "src/components/company/CompanyTaskReview.vue": {
       "untipped": 2,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 14
     },
     "src/components/company/CompanyTeamDossiers.vue": {
@@ -705,7 +699,7 @@
     "src/components/company/CompanyWorkerModel.vue": {
       "untipped": 5,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/company/CompanyWorkflowContext.vue": {
@@ -747,7 +741,7 @@
     "src/components/company/SendToAgentModal.vue": {
       "untipped": 2,
       "titles": 0,
-      "unnamed": 1,
+      "unnamed": 0,
       "uncatalogued": 0
     },
     "src/components/company/WorkflowDemo.vue": {
@@ -772,7 +766,7 @@
       "untipped": 12,
       "titles": 3,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 0
     },
     "src/components/gen3d/SceneEditor.vue": {
       "untipped": 6,
@@ -844,13 +838,13 @@
       "untipped": 9,
       "titles": 5,
       "unnamed": 27,
-      "uncatalogued": 67
+      "uncatalogued": 65
     },
     "src/components/skills/DSLASkill.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 14,
-      "uncatalogued": 15
+      "uncatalogued": 14
     },
     "src/components/skills/LiveStreamerSkill.vue": {
       "untipped": 3,
@@ -862,7 +856,7 @@
       "untipped": 62,
       "titles": 40,
       "unnamed": 16,
-      "uncatalogued": 150
+      "uncatalogued": 148
     },
     "src/components/skills/SkillRunner.vue": {
       "untipped": 4,

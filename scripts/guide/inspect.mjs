@@ -30,7 +30,6 @@ export async function bridgePhrases() {
 
 const LETTERS = /\p{L}{2,}/u, ALNUM = /[\p{L}\p{N}]/u;
 const TRANSLATED = /(\$ui|\$t|\$tc|\$d|\$n|\bi18n\.tc?|\bui|\bt|\btc|\bmt|\btr|\btx|\boperationText|\blabel|\bcopy|\btext)\s*\(/;
-const STRING = /(['"`])(?:(?!\1).)*\p{L}{3,}(?:(?!\1).)*\1/u;
 const ROLES = new Set(["button", "tab", "menuitem", "switch", "link", "menuitemradio", "menuitemcheckbox", "option", "checkbox", "radio"]);
 const attr = (el, name) => el.props.find((p) => p.type === 6 && p.name === name);
 const bind = (el, name) => el.props.find((p) => p.type === 7 && p.name === "bind" && p.arg?.content === name);
@@ -40,9 +39,43 @@ const has = (el, name) => attr(el, name) || bind(el, name);
 const classes = (el) => `${attr(el, "class")?.value?.content || ""} ${bind(el, "class")?.exp?.content || ""}`;
 const isIcon = (el) => /material-(symbols|icons)/.test(classes(el)) || el.tag === "svg" || attr(el, "aria-hidden")?.value?.content === "true";
 const isComponent = (el) => /^[A-Z]/.test(el.tag) || el.tag.includes("-") || el.tag === "component";
-// An address, a host or a JSON example is shown as it is in every language: it is not words.
-const TECHNICAL = /^(?:[a-z][\w+.-]*:\/\/\S*|[\w-]+(?:\.[\w-]+)+(?:[/:]\S*)?|\{[\s\S]*\}|\[[\s\S]*\])$/i;
-const words = (text) => LETTERS.test(text) && !TECHNICAL.test(text.trim());
+// An address, a host, a JSON example or the shape of a code to type (ABCD-EFGH) is shown as it is
+// in every language: it is not words.
+const TECHNICAL = /^(?:[a-z][\w+.-]*:\/\/\S*|[\w-]+(?:\.[\w-]+)+(?:[/:]\S*)?|\{[\s\S]*\}|\[[\s\S]*\])$/i, CODE = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/;
+const words = (text) => LETTERS.test(text) && !TECHNICAL.test(text.trim()) && !CODE.test(text.trim());
+
+/** The strings of an expression, each with what stands before and after it. */
+function stringsIn(expression) {
+  const out = [];
+  for (let i = 0; i < expression.length; i++) {
+    const quote = expression[i];
+    if (quote !== "'" && quote !== '"' && quote !== "`") continue;
+    let j = i + 1, text = "";
+    while (j < expression.length && expression[j] !== quote) {
+      if (expression[j] === "\\") { text += expression[j + 1] || ""; j += 2; continue; }
+      if (quote === "`" && expression[j] === "$" && expression[j + 1] === "{") {
+        let depth = 1; j += 2;
+        while (j < expression.length && depth) { if (expression[j] === "{") depth++; else if (expression[j] === "}") depth--; j++; }
+        text += " "; continue;
+      }
+      text += expression[j++];
+    }
+    out.push({ text, before: expression.slice(0, i), after: expression.slice(j + 1) });
+    i = j;
+  }
+  return out;
+}
+/**
+ * Words an expression shows with no translation call: not a value it compares against
+ * (mode === 'image'), not an argument of a method or a key (list.includes('state'), row['name']),
+ * not an identifier (maxMessages, left_panel_open), not an address or a file extension.
+ */
+function shownStrings(expression) {
+  if (TRANSLATED.test(expression)) return [];
+  return stringsIn(expression).filter(({ text, before, after }) => words(text)
+    && !/(?:===?|!==?)\s*$/.test(before) && !/^\s*(?:===?|!==?)/.test(after) && !/(?:\.\w+\(|\[)\s*$/.test(before)
+    && !/^[a-z]+(?:[A-Z][a-z0-9]*)+$/.test(text) && !/^\w+(?:[-_.:/]\w+)+$/.test(text) && !/^\.\w+$/.test(text)).map((s) => s.text);
+}
 
 function textState(el) {
   const order = ["none", "symbol", "uncertain", "text"];
@@ -86,7 +119,8 @@ export function inspect(path, phrases = new Set()) {
       }
       if (c.type === 5) {
         const e = c.content?.content || "";
-        if (!ctx.icon && STRING.test(e) && !TRANSLATED.test(e)) out.literals.push({ line: c.loc.start.line + offset, kind: "expression", text: e.slice(0, 80), skip: ctx.skip });
+        const shown = ctx.icon ? [] : shownStrings(e);
+        if (shown.length) out.literals.push({ line: c.loc.start.line + offset, kind: "expression", text: shown.join(" | "), skip: ctx.skip });
         continue;
       }
       if (c.type !== 1) continue;
@@ -95,11 +129,13 @@ export function inspect(path, phrases = new Set()) {
       for (const name of ["title", "placeholder", "aria-label", "alt", "label"]) {
         const a = attr(c, name);
         if (a && words(a.value?.content || "")) out.literals.push({ line, kind: `attribute:${name}`, text: a.value.content, skip });
-        const b = bind(c, name), e = b?.exp?.content || "";
-        if (b && STRING.test(e) && !TRANSLATED.test(e)) out.literals.push({ line, kind: `expression:${name}`, text: e.slice(0, 80), skip });
+        const shown = shownStrings(bind(c, name)?.exp?.content || "");
+        if (shown.length) out.literals.push({ line, kind: `expression:${name}`, text: shown.join(" | "), skip });
       }
       const tip = dir(c, "tip");
-      if (tip) for (const m of (tip.exp?.content || "").matchAll(/\$t\(\s*['"`]([\w.]+)['"`]/g)) out.tipKeys.push({ line, key: m[1] });
+      const tipShown = shownStrings(tip?.exp?.content || "");
+      if (tipShown.length) out.literals.push({ line, kind: "expression:tip", text: tipShown.join(" | "), skip });
+      if (tip) for (const m of (tip.exp?.content || "").matchAll(/(?:\$t|\bi18n\.t|\bt)\(\s*['"`]([\w.]+)['"`]/g)) out.tipKeys.push({ line, key: m[1] });
       const native = !isComponent(c);
       if (native && has(c, "title") && c.tag !== "title") out.titles.push({ line, tag: c.tag });
       const tour = attr(c, "data-tour")?.value?.content;
@@ -126,9 +162,11 @@ export function inspect(path, phrases = new Set()) {
           out.fields.push({ line, tag: c.tag, type, named, tip: Boolean(tip), disableable: Boolean(has(c, "disabled")) });
         }
       } else if (native && on(c, "click") && !["label", "option", "form", "details", "dialog", "template", "input", "select", "textarea"].includes(c.tag)) {
-        // A click handler on an element that is neither a button nor reachable by the keyboard. One
-        // hidden from assistive technology is a pointer shortcut for an action a control already offers.
-        if (!role && !has(c, "tabindex") && attr(c, "aria-hidden")?.value?.content !== "true") out.clickables.push({ line, tag: c.tag });
+        // A click handler on an element that is neither a button nor reachable by the keyboard. Two
+        // are pointer shortcuts for an action the keyboard reaches elsewhere: one hidden from
+        // assistive technology, and a backdrop that closes its dialog (@click.self; Escape does too).
+        const backdrop = on(c, "click").modifiers?.some((m) => (m.content ?? m) === "self");
+        if (!role && !has(c, "tabindex") && !backdrop && attr(c, "aria-hidden")?.value?.content !== "true") out.clickables.push({ line, tag: c.tag });
       }
       walk(c, { icon: ctx.icon || isIcon(c), code: ctx.code || ["pre", "code", "style", "script"].includes(c.tag), skip, label: ctx.label || c.tag === "label" });
     }

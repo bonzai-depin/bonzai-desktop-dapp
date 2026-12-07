@@ -33,7 +33,9 @@ test("the guard reads a template the way the owner meets it", () => {
   assert.deepEqual(owed.titles, [9]);
   // The unnamed icon, the field with only a placeholder, and a clickable element the keyboard cannot reach.
   assert.deepEqual(owed.unnamed, [5, 10, 12]);
-  assert.equal(owed.uncatalogued, 2);
+  // Words in an expression count; a value it compares against, a method's argument and a code's shape do not.
+  assert.deepEqual(sample.literals.filter((l) => !l.catalogued).map((l) => l.text), ["A component's own prop", "Words with no catalog entry", "Picture"]);
+  assert.equal(owed.uncatalogued, 3);
   assert.deepEqual(sample.anchors.map((a) => a.target), ["sample-purpose", "sample-result"]);
   assert.deepEqual(sample.tipKeys.map((k) => k.key), ["guide.close", "guide.next"]);
 });
