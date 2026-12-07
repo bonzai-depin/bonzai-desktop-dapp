@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseWorkerCall, verifyWorkerGrant, workerKey, workerCallMessage, validateWorkerInput, sameAddress, grantableWorkflow } from '../services/agentWorkerProtocol.js';
+import { parseWorkerCall, verifyWorkerGrant, workerKey, workerCallMessage, validateWorkerInput, sameAddress, grantableWorkflow, videoBatch } from '../services/agentWorkerProtocol.js';
 import { ethers } from 'ethers';
 
 /** One durable execution journal on the existing peer transport. No discovery-triggered execution. */
@@ -68,6 +68,12 @@ export function createAgentWorkerHost({ store, journal, peerId, mode, resolveIde
       if (!grant.capabilities.includes(call.capability)) throw new Error('Capability is outside this delegation.');
       if (call.capability === 'workflow' && (!grant.workflows.includes(call.input?.workflowId) || !grantableWorkflow(call.input?.workflowId))) throw new Error('Workflow is outside this delegation.');
       validateWorkerInput(call.input);
+      // A batch is held to the rendering offer before anything is recorded or paid for: every shot at the
+      // offer's settings, and the model's terms accepted by this provider's owner, never by the buyer.
+      if (call.capability === 'video' && call.input?.shots) {
+        if (record.binding?.defaults?.video?.license_accepted !== true) throw new Error('The provider has not accepted the MiniMax H3 terms for its rendering offer.');
+        videoBatch(call.input, grant.offer?.rendering?.settings);
+      }
       // A caller-agent may consume a worker, but cannot impersonate a different agent.
       if (call.callerAgent) {
         const source = await resolveIdentity(call.callerAgent);

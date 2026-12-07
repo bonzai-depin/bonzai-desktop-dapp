@@ -74,6 +74,15 @@ export function createWorkerMedia({ blobs, roots, trainedRoot }) {
         }
         if (Buffer.byteLength(result.text) > 1024 * 1024) throw new Error('Text delivery exceeds 1 MiB.');
         if (result.artifacts.reduce((sum, a) => sum + a.size, 0) > (output.artifacts.some(a => a.pipeline === 'fineTune') ? 32 * 1024 ** 3 : LIMIT)) throw new Error('Delivery exceeds its size limit.');
+        // A batch says what became of each shot: a rendered shot names its clip, a failed one says why.
+        if (Array.isArray(output.shots)) {
+          const rendered = output.shots.filter(s => s?.status === 'rendered');
+          if (output.shots.length > 12 || rendered.length !== result.artifacts.length) throw new Error('The shots of a batch do not match its clips.');
+          let next = 0;
+          result.shots = output.shots.map((s, index) => s?.status === 'rendered'
+            ? { index, status: 'rendered', sha256: result.artifacts[next++].sha256 }
+            : { index, status: 'failed', error: String(s?.error || 'Not rendered.').slice(0, 200) });
+        }
         return result;
       }
       const payload = output?.payload ?? output?.text;
