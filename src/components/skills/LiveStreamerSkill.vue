@@ -82,7 +82,7 @@
 
     <!-- What just happened, said once where the eye already is. -->
     <Transition name="stream-fade">
-      <p v-if="statusMessage" class="stream-notice" :class="`is-${statusType}`" role="status">
+      <p v-if="statusMessage" v-tip="statusDetail" class="stream-notice" :class="`is-${statusType}`" role="status" :tabindex="statusDetail ? 0 : null">
         <span class="material-symbols-outlined" aria-hidden="true">{{ statusType === 'success' ? 'check_circle' : statusType === 'error' ? 'error' : 'info' }}</span>
         <span>{{ statusMessage }}</span>
       </p>
@@ -293,7 +293,7 @@
             <li v-for="entry in activityLog.slice(-20).reverse()" :key="entry.id" class="stream-line stream-line--log">
               <time>{{ formatTime(entry.timestamp) }}</time>
               <span class="stream-line__who"><strong>{{ entry.user === 'system' ? $t('liveStream.logSystem') : entry.user }}</strong><small>{{ platformName(entry.platform) }}</small></span>
-              <span class="stream-line__text">{{ logText(entry) }}</span>
+              <span v-tip="entry.detail || null" class="stream-line__text" :tabindex="entry.detail ? 0 : null">{{ logText(entry) }}</span>
             </li>
           </ol>
         </div>
@@ -318,6 +318,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
+import { screenError, responseFailure, failureText, failureDetail } from './serviceError.js';
 
 const API_BASE = window.electronAPI?.env?.API_BASE || `http://127.0.0.1:${window.BONZAI_SERVER_PORT || 65000}`;
 const TYPE_KEYS = { image: 'liveStream.typeImage', audio: 'liveStream.typeAudio', music: 'liveStream.typeMusic', video: 'liveStream.typeVideo' };
@@ -557,12 +558,16 @@ export default {
     // ═══ STATUS ═══
     const statusMessage = ref('');
     const statusType = ref('info');
+    // What a service said behind a failure (English, perhaps a path): only in the notice's tooltip.
+    const statusDetail = ref(null);
     let statusTimeout = null;
-    function showStatus(message, type = 'info') {
+    function showStatus(message, type = 'info', detail = null) {
       statusMessage.value = message;
       statusType.value = type;
+      statusDetail.value = detail;
       if (statusTimeout) clearTimeout(statusTimeout);
-      statusTimeout = setTimeout(() => { statusMessage.value = ''; }, 4000);
+      // A notice with words behind it stays until the next one, so its tooltip can be reached; the others fade.
+      statusTimeout = detail ? null : setTimeout(() => { statusMessage.value = ''; statusDetail.value = null; }, 4000);
     }
 
     // ═══ CHAT CONNECTION ═══
@@ -586,7 +591,8 @@ export default {
           });
           await chatClient.connect();
 
-        } else if (chatPlatform.value === 'tiktok') {
+        } else {
+          // TikTok: the only other platform offered, and the only one a saved setting can restore.
           const username = tiktokUsername.value.replace('@', '').trim();
           if (!username) { activeTab.value = 'setup'; showStatus(i18n.t('liveStream.noticeTiktokField'), 'error'); return; }
           const { WebcastPushConnection } = await import('tiktok-live-connector');
@@ -603,10 +609,6 @@ export default {
             showStatus(i18n.t('liveStream.noticeDisconnected', { platform: 'TikTok' }), 'info');
           });
           await chatClient.connect();
-
-        } else {
-          showStatus(i18n.t('liveStream.noticeSoon', { platform }), 'info');
-          return;
         }
         chatConnected.value = true;
         isLive.value = true;
@@ -616,7 +618,7 @@ export default {
         logActivity('system', chatPlatform.value, 'liveStream.logConnected', { platform });
         saveConfig();
       } catch (err) {
-        showStatus(err.message, 'error');
+        showStatus(failureText(err, 'liveStream.noticeConnectFailed', { platform }), 'error', failureDetail(err));
       } finally {
         chatConnecting.value = false;
         emit('status-update', '');
@@ -649,7 +651,7 @@ export default {
         logActivity('system', 'obs', 'liveStream.logConnected', { platform: 'OBS Studio' });
         saveConfig();
       } catch (err) {
-        showStatus(i18n.t('liveStream.noticeObsError', { message: err.message }), 'error');
+        showStatus(failureText(err, 'liveStream.noticeObsError'), 'error', failureDetail(err));
       } finally {
         obsConnecting.value = false;
       }
@@ -742,7 +744,7 @@ export default {
         else if (item.type === 'music') result = await generateMusic(item.prompt);
         else if (item.type === 'video') result = await generateVideo(item.prompt);
 
-        if (!result) throw new Error(i18n.t('liveStream.errorNoMedia'));
+        if (!result) throw screenError('liveStream.errorNoMedia');
         if (item.discarded || !isLive.value) return;
         if (result) {
           lastOutput.value = { id: item.id, type: item.type, data: result, user: item.user, platform: item.platform, prompt: item.prompt };
@@ -753,7 +755,8 @@ export default {
           logActivity(item.user, item.platform, 'liveStream.logGenerated', { type: item.type });
         }
       } catch (err) {
-        logActivity(item.user, item.platform, 'liveStream.logFailed', { message: err.message });
+        // The log says the screen's sentence (a missing file reads as Download Required); the service's words wait in its tooltip.
+        logActivity(item.user, item.platform, 'liveStream.logFailed', {}, { text: failureText(err, 'liveStream.logFailed'), detail: failureDetail(err) });
       } finally {
         currentGeneration.value = null;
         isProcessing = false;
@@ -765,15 +768,15 @@ export default {
     // ═══ GENERATION FUNCTIONS ═══
     async function requestMedia(endpoint, body, type) {
       const res = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (res.status === 202) throw new Error(i18n.t('liveStream.errorModels'));
-      if (!res.ok || data.error || data.success === false) throw new Error(data.error || `${type}: ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 202) throw screenError('liveStream.errorModels');
+      if (!res.ok || data.error || data.success === false) throw responseFailure('liveStream.logFailed', res, data);
       if (data[`${type}_path`]) return data[`${type}_path`];
       if (data[`${type}_base64`]) {
         const mime = { image: 'image/png', audio: 'audio/wav', video: 'video/mp4' }[type];
         return `data:${mime};base64,${data[`${type}_base64`].replace(/^data:[^,]+,/, '')}`;
       }
-      throw new Error(i18n.t('liveStream.errorNoMedia'));
+      throw screenError('liveStream.errorNoMedia');
     }
     async function generateImage(prompt) {
       return requestMedia('/image/turbo', { prompt, width: 1024, height: 1024 }, 'image');
@@ -801,12 +804,12 @@ export default {
           const mime = data.slice(5, data.indexOf(';'));
           const ext = { 'image/png': 'png', 'audio/wav': 'wav', 'video/mp4': 'mp4' }[mime];
           const saved = ext && await window.electronAPI?.db?.blobs?.write(data.split(',')[1], ext, { source: 'stream', mimeType: mime });
-          if (!saved?.path) throw new Error(i18n.t('liveStream.errorObsPrepare'));
+          if (!saved?.path) throw screenError('liveStream.errorObsPrepare');
           data = saved.path;
         }
         if (type === 'image') await obsWs.call('SetInputSettings', { inputName: mapping.sourceName, inputSettings: { file: data } });
         else if (['audio', 'music', 'video'].includes(type)) await obsWs.call('SetInputSettings', { inputName: mapping.sourceName, inputSettings: { local_file: data, is_local_file: true } });
-      } catch (err) { showStatus(i18n.t('liveStream.noticeObsDelivery', { message: err.message }), 'error'); logActivity('system', 'obs', 'liveStream.logObsFailed', { message: err.message }); }
+      } catch (err) { showStatus(failureText(err, 'liveStream.noticeObsDelivery'), 'error', failureDetail(err)); logActivity('system', 'obs', 'liveStream.logObsFailed', {}, { detail: failureDetail(err) }); }
     }
 
     // ═══ POLL ═══
@@ -837,8 +840,9 @@ export default {
     function toggleContentType(id) { const idx = enabledTypes.value.indexOf(id); if (idx >= 0) enabledTypes.value.splice(idx, 1); else enabledTypes.value.push(id); }
     function banUser() { const u = banInput.value.trim().replace('@', '').toLowerCase(); if (u && !bannedUsers.value.includes(u)) { bannedUsers.value.push(u); banInput.value = ''; } }
     // A line of the log keeps its catalog key, so it reads in the language of the screen, not of the moment it was written.
-    function logActivity(user, platform, key, params = {}) { activityLog.value.push({ id: Date.now() + Math.random(), user, platform, key, params, timestamp: Date.now() }); }
-    function logText(entry) { return i18n.t(entry.key, entry.params?.type ? { ...entry.params, type: typeLabel(entry.params.type) } : entry.params); }
+    // An entry is said from its catalog key, or by the sentence a failure was given; `detail` is a service's own words, for the tooltip.
+    function logActivity(user, platform, key, params = {}, { text = null, detail = null } = {}) { activityLog.value.push({ id: Date.now() + Math.random(), user, platform, key, params, text, detail, timestamp: Date.now() }); }
+    function logText(entry) { return entry.text || i18n.t(entry.key, entry.params?.type ? { ...entry.params, type: typeLabel(entry.params.type) } : entry.params); }
     function formatTime(ts) { return new Date(ts).toLocaleTimeString(i18n.state.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
 
     // ═══ PERSISTENCE ═══
@@ -903,7 +907,7 @@ export default {
       maxQueueSize, contentTypes, enabledTypes, toggleContentType,
       stats, figures, activityLog, logText, formatTime,
       streamState, stateLabel, nowText, screenIcon, monitorEl, pipShown,
-      statusMessage, statusType,
+      statusMessage, statusType, statusDetail,
     };
   },
 };
@@ -918,7 +922,7 @@ export default {
 .stream :where(ul, ol) { list-style: none; }
 .stream .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .stream .bz-btn { width: auto; flex: none; }
-.stream :is(.bz-btn, .stream-tool, .stream-switch, a):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.stream :is(.bz-btn, .stream-tool, .stream-switch, .stream-notice, .stream-line__text, a):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Head */
 .stream-head { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "monitor status" "monitor figures" "poll poll"; gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
@@ -957,14 +961,14 @@ export default {
 .stream-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
 .stream-figure:first-child { padding-left: 0; border-left: 0; }
 .stream-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
-.stream-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.stream-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .stream-figure dd span { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .stream-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* Poll */
 .stream-poll { grid-area: poll; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-2); }
 /* The poll's rule spans the page like every other; its lines keep a readable measure. */
-.stream-poll > * { max-width: 640px; }
+.stream-poll > * { max-width: var(--bz-measure); }
 .stream-poll__title { display: flex; gap: var(--bz-space-2); align-items: center; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
 .stream-poll__title .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-accent); }
 .stream-poll__option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-1) var(--bz-space-3); align-items: baseline; }
@@ -975,10 +979,10 @@ export default {
 .stream-poll__track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-base) var(--bz-ease-out); }
 
 /* Notice */
-.stream-notice { margin-top: var(--bz-space-5); display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--stream-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.stream-notice { margin-top: var(--bz-space-5); display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--stream-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--stream-tint, var(--bz-info-soft)); overflow-wrap: anywhere; }
 .stream-notice .material-symbols-outlined { color: var(--stream-tone, var(--bz-info)); }
-.stream-notice.is-success { --stream-tone: var(--bz-success); }
-.stream-notice.is-error { --stream-tone: var(--bz-danger); }
+.stream-notice.is-success { --stream-tone: var(--bz-success); --stream-tint: var(--bz-success-soft); }
+.stream-notice.is-error { --stream-tone: var(--bz-danger); --stream-tint: var(--bz-danger-soft); }
 
 /* The small picture: stays at the top of the page while the head is out of sight, takes no room. */
 .stream-pip { position: sticky; top: var(--bz-space-4); z-index: var(--bz-z-raised); height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
@@ -1008,11 +1012,11 @@ export default {
 .stream-section__body { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
 .stream-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .stream-section h4 { margin-top: var(--bz-space-2); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
-.stream-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.stream-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .stream-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 
 /* Fields */
-.stream-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: 520px; }
+.stream-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: var(--bz-measure); }
 .stream-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .stream-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .stream-field a { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
@@ -1051,7 +1055,7 @@ export default {
 .stream-line--count { grid-template-columns: auto minmax(0, 1fr) auto; }
 .stream-line--count .material-symbols-outlined { color: var(--bz-fg-low); }
 .stream-line--count .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); }
-.stream-line--field { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); border-bottom: 0; padding: 0; max-width: 520px; }
+.stream-line--field { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); border-bottom: 0; padding: 0; max-width: var(--bz-measure); }
 .stream-line--field label { display: inline-flex; gap: var(--bz-space-2); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .stream-line--field label .material-symbols-outlined { font-size: var(--bz-type-18); }
 .stream-line__who { display: grid; min-width: 0; }
@@ -1059,13 +1063,13 @@ export default {
 .stream-line__who small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .stream-line__text { min-width: 0; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .stream-tool { display: inline-grid; place-items: center; width: 36px; height: 36px; background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
-.stream-tool:hover { background: var(--bz-panel); color: var(--bz-fg); }
+.stream-tool:hover { background: var(--bz-raised); color: var(--bz-fg); }
 
 /* Banned viewers */
 .stream-chips { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 .stream-chips li { display: inline-flex; align-items: center; gap: var(--bz-space-1); padding-left: var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 .stream-chips button { display: inline-grid; place-items: center; width: 32px; height: 32px; background: none; border: 0; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); cursor: pointer; }
-.stream-chips button:hover { color: var(--bz-fg); background: var(--bz-panel); }
+.stream-chips button:hover { color: var(--bz-fg); background: var(--bz-raised); }
 .stream-chips button:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: -2px; }
 .stream-chips .material-symbols-outlined { font-size: var(--bz-type-16); }
 
@@ -1073,7 +1077,7 @@ export default {
 .stream-empty { display: grid; gap: var(--bz-space-2); justify-items: start; padding: var(--bz-space-7) 0; }
 .stream-empty .material-symbols-outlined { font-size: var(--bz-type-24); color: var(--bz-fg-low); }
 .stream-empty strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
-.stream-empty p { max-width: 72ch; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.stream-empty p { max-width: var(--bz-measure); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 .stream-spin { animation: stream-turn 1s linear infinite; }
 .stream-fade-enter-active, .stream-fade-leave-active { transition: opacity var(--bz-dur-base) var(--bz-ease); }

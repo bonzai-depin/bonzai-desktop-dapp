@@ -81,3 +81,37 @@ test("a section's title sits 12px over what it names, and no margin pulls a list
   assert.equal((template.match(/<section class="stream-section">\s*<h3>[^\n]*<\/h3>\s*<div class="stream-section__body">/g) || []).length, (template.match(/<section class="stream-section">/g) || []).length, "a section has no body under its title");
   assert.doesNotMatch(style, /margin[^;]*calc\(-1/, "a negative margin pulls a list into the rail or its title");
 });
+
+test("a failure is said in the playground's words; what a service or platform said waits in a tooltip", () => {
+  // Chat platforms, OBS and the local services answer in English, sometimes with a path: never on the notice or the log.
+  const script = source.slice(source.indexOf("<script"), source.indexOf("<style"));
+  assert.doesNotMatch(script, /err\.message|showStatus\(err/, "a service's own words reach the notice or the log");
+  assert.match(script, /import \{ screenError, responseFailure, failureText, failureDetail \} from '\.\/serviceError\.js';/);
+  assert.doesNotMatch(script, /new Error\(/, "a sentence thrown outside the shared failure rules");
+  assert.match(script, /showStatus\(failureText\(err, 'liveStream\.noticeConnectFailed', \{ platform \}\), 'error', failureDetail\(err\)\);/);
+  assert.match(script, /showStatus\(failureText\(err, 'liveStream\.noticeObsError'\), 'error', failureDetail\(err\)\);/);
+  assert.match(script, /throw responseFailure\('liveStream\.logFailed', res, data\);/);
+  assert.match(template, /<p v-if="statusMessage" v-tip="statusDetail" class="stream-notice" :class="`is-\$\{statusType\}`" role="status" :tabindex="statusDetail \? 0 : null">/);
+  assert.match(template, /<span v-tip="entry\.detail \|\| null" class="stream-line__text" :tabindex="entry\.detail \? 0 : null">/);
+  // A notice with words behind it stays until the next one, so its tooltip can be reached by keyboard.
+  assert.match(script, /statusTimeout = detail \? null : setTimeout\(/);
+  const catalog = (code) => liveStreamMessages[code]?.liveStream || {};
+  for (const { code } of supportedLocales) for (const [key, value] of Object.entries(catalog(code))) assert.doesNotMatch(value, /\{message\}/, `${code}: liveStream.${key} carries a service's raw words`);
+  // A platform that is never offered has no notice of its own.
+  assert.equal(catalog("en").noticeSoon, undefined);
+  assert.doesNotMatch(script, /noticeSoon/);
+});
+
+test("notices take their tone's tint, hovers the raised surface, figures the metric size, text the measure", () => {
+  // Panel and card are white on a near-white canvas in the light theme: only a tint or the raised surface shows.
+  assert.match(style, /\.stream-notice \{[^}]*background: var\(--stream-tint, var\(--bz-info-soft\)\);/);
+  assert.match(style, /\.stream-notice\.is-error \{ --stream-tone: var\(--bz-danger\); --stream-tint: var\(--bz-danger-soft\); \}/);
+  assert.match(style, /\.stream-tool:hover \{ background: var\(--bz-raised\);/);
+  assert.match(style, /\.stream-chips button:hover \{[^}]*background: var\(--bz-raised\);/);
+  assert.doesNotMatch(style, /:hover[^{]*\{[^}]*background: var\(--bz-panel\)/);
+  assert.match(style, /\.stream-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  for (const selector of ["stream-notice", "stream-help", "stream-empty p"]) assert.match(style, new RegExp(`\\.${selector} \\{[^}]*max-width: var\\(--bz-measure\\)`), `${selector}: running text is not capped at the measure`);
+  for (const [, selector, body] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/\.stream-monitor\s*$/.test(selector.trim())) assert.doesNotMatch(body, /(?:^|;)\s*max-width: \d+(?:ch|px)/, `${selector.trim()}: a width written by hand`);
+  }
+});
