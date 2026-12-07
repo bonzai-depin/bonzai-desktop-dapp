@@ -338,7 +338,7 @@ assert.deepEqual([fresh.status, fresh.body, view().boundAt], [428, JSON.stringif
 const again = await call(`${base}jobs`, { device: false });
 assert.deepEqual([again.status, view().boundAt, view().otherDeviceCount], [428, null, 0]);
 // A device that never returns the secret (a script, a browser that refuses cookies) gets no job,
-// files nothing and searches nothing, however often it asks. Wilhem's rule is "the first phone",
+// files nothing and searches nothing, however often it asks. The owner's rule is "the first phone",
 // not "any device until some phone confirms": data only ever goes to the phone that holds the link.
 {
   const entriesBefore = db.prepare("SELECT count(*) n FROM gmao_field_entries").get().n, sourcesBefore = db.prepare("SELECT count(*) n FROM company_intake_sources").get().n;

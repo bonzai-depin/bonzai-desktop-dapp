@@ -42,11 +42,11 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
     const propose = page.getByRole("button", { name: "Proposer à Ventes Froid" });
     await propose.waitFor();
     assert.equal(await propose.isDisabled(), true, "nothing leaves without the owner's name");
-    await page.getByLabel("Votre nom").first().fill("W. Pujar");
+    await page.getByLabel("Votre nom").first().fill("C. Morel");
     if (process.env.BONZAI_SHOTS) await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-to-sales-1280.png`, fullPage: true });
     await propose.click();
     await page.getByText(/Constat proposé à Ventes Froid/).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__calls), [{ companyId: "maintenance", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "W. Pujar", confirmed: true } }]);
+    assert.deepEqual(await page.evaluate(() => window.__calls), [{ companyId: "maintenance", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "C. Morel", confirmed: true } }]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -102,7 +102,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     assert.equal(await open.getByRole("button", { name: "Préparer le devis" }).count(), 0, "one fault, one price");
     assert.equal(await lost.getByRole("button", { name: "Préparer le devis" }).count(), 1);
     assert.equal(await lost.getByRole("button", { name: "Proposer à Ventes Froid" }).count(), 1, "a lost case lets the finding be proposed again");
-    await open.getByLabel("Votre nom").fill("W. Pujar");
+    await open.getByLabel("Votre nom").fill("C. Morel");
     if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-case-${width}.png`, fullPage: true }); }
     await open.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).click();
     await page.getByText("Constat ajouté au dossier de Ventes Froid.").waitFor();
@@ -113,7 +113,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     await back.getByRole("button", { name: "Reprendre sur l’intervention OI-2026-0051" }).click();
     await page.getByText(/Travaux repris sur l’intervention OI-2026-0051/).waitFor();
     assert.deepEqual(await page.evaluate(() => window.__calls), [
-      { call: "propose", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "W. Pujar", confirmed: true } },
+      { call: "propose", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "C. Morel", confirmed: true } },
       { call: "takeOn", input: { conversationId: "t1", confirmed: true } }]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
