@@ -6558,8 +6558,8 @@ def video_enhance():
 # Model: google/timesfm-2.0-500m-pytorch — 500M params, context up to 2048,
 # horizon up to 128 per call (we chunk if the caller asks for more).
 #
-# Cached under MODEL_DIR via HF_HOME so the first /forecast call downloads,
-# subsequent calls load instantly.
+# Read from the downloaded checkpoint only: a missing one is refused and listed
+# under Download Required, never fetched by the forecast itself.
 
 _TIMESFM_CACHE = {"model": None}
 TIMESFM_REPO = "google/timesfm-2.0-500m-pytorch"
@@ -6567,7 +6567,17 @@ TIMESFM_CONTEXT_LEN = 2048
 TIMESFM_HORIZON_PER_CALL = 128
 
 
-def _get_timesfm(local_only=False):
+def _timesfm_checkpoint() -> Path:
+    """The downloaded checkpoint: BonzAI's folder, or the Hugging Face cache an earlier install left, read in place."""
+    local = repo_local_dir(TIMESFM_REPO) / "torch_model.ckpt"
+    if _nonzero(local):
+        return local
+    from huggingface_hub import try_to_load_from_cache
+    cached = try_to_load_from_cache(TIMESFM_REPO, filename="torch_model.ckpt")
+    return Path(cached) if isinstance(cached, str) else local
+
+
+def _get_timesfm():
     """Lazy-load TimesFM 2.0 into the cache. Returns the TimesFm instance."""
     if _TIMESFM_CACHE["model"] is not None:
         return _TIMESFM_CACHE["model"]
@@ -6591,8 +6601,7 @@ def _get_timesfm(local_only=False):
             use_positional_embedding=False,
             context_len=TIMESFM_CONTEXT_LEN,
         ),
-        checkpoint=timesfm.TimesFmCheckpoint(path=str(repo_local_dir(TIMESFM_REPO) / "torch_model.ckpt"))
-        if local_only else timesfm.TimesFmCheckpoint(huggingface_repo_id=TIMESFM_REPO),
+        checkpoint=timesfm.TimesFmCheckpoint(path=str(_timesfm_checkpoint())),
     )
     _TIMESFM_CACHE["model"] = tfm
     logger.info("[TimesFM] Ready")
@@ -6718,8 +6727,13 @@ def forecast_timeseries():
     horizon = max(1, min(512, horizon))
     freq = int(data.get("freq", 1))  # 0 hourly, 1 daily, 2 weekly
 
+    # Only a JSON true starts a download; otherwise a missing checkpoint is refused and listed.
+    guard = _ensure_files_present_or_start("forecast", auto_download=data.get("auto_download") is True)
+    if guard:
+        return guard
+
     try:
-        tfm = _get_timesfm(local_only=data.get("_benchmark") is True)
+        tfm = _get_timesfm()
     except Exception as e:
         logger.exception("[TimesFM] Failed to load model")
         return jsonify({"error": str(e)}), 500

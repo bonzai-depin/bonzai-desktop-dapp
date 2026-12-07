@@ -259,6 +259,8 @@ export default {
   directives: { tip: vTip },
   props: {
     skill: { type: Object, default: null },
+    /** False while a model listed under Download Required is missing; null while that is being checked. */
+    modelAvailable: { type: Boolean, default: null },
   },
   emits: ['status-update', 'result-created'],
   setup(props, { emit }) {
@@ -430,8 +432,12 @@ export default {
     });
     // Said before the call is made: which outside service is asked, and what leaves the device.
     const networkText = computed(() => i18n.t('chartScreen.network', { source: SOURCES[assetType.value] }));
-    const canRun = computed(() => !isForecasting.value && selectedSymbols.value.length > 0);
-    const runTip = computed(() => (isForecasting.value ? i18n.t('chartScreen.runTipBusy') : selectedSymbols.value.length ? null : i18n.t('chartScreen.runTipEmpty')));
+    // Only a model known to be missing holds the run: the forecast would be refused.
+    const waitsForDownload = computed(() => props.modelAvailable === false);
+    const canRun = computed(() => !isForecasting.value && !waitsForDownload.value && selectedSymbols.value.length > 0);
+    const runTip = computed(() => (isForecasting.value ? i18n.t('chartScreen.runTipBusy')
+      : waitsForDownload.value ? i18n.t('workflowFailure.waitForDownload')
+      : selectedSymbols.value.length ? null : i18n.t('chartScreen.runTipEmpty')));
     const say = (text) => { stage.value = text; emit('status-update', text); };
 
     const callForecast = async (series, horizon) => {
@@ -620,7 +626,7 @@ export default {
 
     // ─── Main action ────────────────────────────────────────────────────
     const runForecast = async () => {
-      if (isForecasting.value || !selectedSymbols.value.length) return;
+      if (!canRun.value) return;
       isForecasting.value = true;
       error.value = null;
       errorHint.value = null;

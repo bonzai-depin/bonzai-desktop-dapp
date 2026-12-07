@@ -16,7 +16,7 @@ const catalog = (code) => chartScreenMessages[code]?.chartScreen || {};
 const rule = (selector) => style.match(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] || "";
 
 // The real setup function, with the network and the device stubbed: a made-up price series and projection, no model.
-function mount({ fetch, chat = async () => "A description." } = {}) {
+function mount({ fetch, chat = async () => "A description.", props = {} } = {}) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");
   const en = chartScreenMessages.en;
@@ -30,7 +30,7 @@ function mount({ fetch, chat = async () => "A description." } = {}) {
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const events = [];
-  const state = component.setup({ skill: null }, { emit: (event, payload) => events.push([event, payload]) });
+  const state = component.setup(vue.reactive({ skill: null, modelAvailable: null, ...props }), { emit: (event, payload) => events.push([event, payload]) });
   return { state, events, prompts };
 }
 const reply = (data, status = 200) => ({ ok: status < 300, status, json: async () => data });
@@ -170,6 +170,22 @@ test("a run that stopped says why, in the screen's words, and saves nothing", as
   assert.equal(missing.state.error.value, workflowFailureMessages.en.workflowFailure.missingFile);
   assert.equal(missing.state.errorHint.value, null);
   assert.equal(missing.state.errorDetail.value, "Missing /models/forecast/model.safetensors");
+});
+
+// The forecast refuses a missing model: a run started anyway would only fail after fetching prices.
+test("a model missing under Download Required holds the run and says why; a check under way holds nothing", async () => {
+  const calls = [];
+  const fetch = async (url, options) => { calls.push(url); return madeUp(url, options); };
+  const held = mount({ fetch, props: { modelAvailable: false } });
+  assert.equal(held.state.canRun.value, false);
+  assert.equal(held.state.runTip.value, workflowFailureMessages.en.workflowFailure.waitForDownload);
+  await held.state.runForecast();
+  assert.deepEqual(calls, [], "a held run asked a service");
+  for (const modelAvailable of [null, true]) {
+    const free = mount({ fetch, props: { modelAvailable } });
+    assert.equal(free.state.canRun.value, true, String(modelAvailable));
+    assert.equal(free.state.runTip.value, null, String(modelAvailable));
+  }
 });
 
 test("a description that could not be written says so in its place; its engine's words wait in a tooltip", async () => {

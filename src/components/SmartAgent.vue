@@ -334,6 +334,7 @@
               <div v-else-if="selectedSkillId === 'chart-forecaster-v1.0.0'" class="agent-skill-runtime">
                 <ChartForecasterSkill
                   :skill="selectedSkill"
+                  :model-available="modelAvailabilityChecked ? !hasMissingModels : null"
                   @result-created="captureWorkflowResult('chart-forecaster-v1.0.0', $event)"
                   @status-update="loadingMessage = $event"
                 />
