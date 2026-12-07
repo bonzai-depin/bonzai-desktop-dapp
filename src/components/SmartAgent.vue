@@ -252,7 +252,7 @@
               >
                 <MeditationForgeSkill
                   :skill="selectedSkill"
-                  :model-available="isModelAvailable"
+                  :model-available="modelAvailabilityChecked && !hasMissingModels"
                   @meditation-created="handleWorkflowResult('meditation-forge-v1.0.0', $event, 'Meditation session created!')"
                   :company-task="companyTaskContext"
                   @status-update="loadingMessage = $event"

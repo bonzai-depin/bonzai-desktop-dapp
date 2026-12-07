@@ -50,7 +50,8 @@
             <button
               v-if="isPlaying"
               type="button"
-              class="bz-btn bz-btn--agent-cta"
+              class="bz-btn"
+              :class="{ 'bz-btn--agent-cta': !useSessionLeads }"
               @click="pauseMeditation"
             >
               <span class="material-symbols-outlined" aria-hidden="true">pause</span>
@@ -60,7 +61,8 @@
               v-else
               v-tip="playTip"
               type="button"
-              class="bz-btn bz-btn--agent-cta"
+              class="bz-btn"
+              :class="{ 'bz-btn--agent-cta': !useSessionLeads }"
               :disabled="isGenerating || !meditationData || !audioSrc"
               @click="playMeditation"
             >
@@ -145,7 +147,7 @@
 
           <div v-if="meditationData" class="med-actions">
             <button
-              v-if="companyTask && loadedFromHistory && audioSrc"
+              v-if="useSessionLeads"
               v-tip="busy ? $t('meditationScreen.lockedTip') : $t('meditationScreen.useSessionTip')"
               type="button"
               class="bz-btn bz-btn--primary"
@@ -168,6 +170,7 @@
               {{ isRetryingArtwork ? $t('meditationScreen.retryingArtwork') : $t('meditationScreen.retryArtwork') }}
             </button>
             <button
+              v-if="canExportVideo"
               v-tip="busy ? $t('meditationScreen.busyTip') : $t('meditationScreen.exportTip')"
               type="button"
               class="bz-btn"
@@ -240,7 +243,7 @@
             v-tip="createTip"
             type="button"
             class="bz-btn bz-btn--agent-cta bz-btn--lg"
-            :disabled="!selectedScenario || isGenerating"
+            :disabled="!selectedScenario || isGenerating || !modelsReady"
             :aria-busy="isGenerating"
             @click="generateMeditation"
           >
@@ -260,10 +263,18 @@
         <p>{{ meditationData.script }}</p>
       </details>
 
-      <section v-if="!isFullscreen && sessionHistory.length > 0" class="med-history">
+      <section v-if="!isFullscreen && historyRows.length > 0" class="med-history">
         <h3>{{ $t('meditationScreen.history') }}</h3>
-        <ul>
-          <li v-for="session in historyRows" :key="session.id" :class="{ 'is-current': meditationData?.id === session.id }">
+        <ul ref="historyList">
+          <li v-for="session in historyRows" :key="session.id" :class="{ 'is-current': !session.removed && meditationData?.id === session.id, 'is-removed': session.removed }">
+            <template v-if="session.removed">
+              <p class="med-removed" role="status">{{ $t('meditationScreen.historyRemoved') }}</p>
+              <button v-tip="$t('meditationScreen.historyUndoTip')" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="undoRemoveSession">
+                <span class="material-symbols-outlined" aria-hidden="true">undo</span>
+                {{ $t('meditationScreen.historyUndo') }}
+              </button>
+            </template>
+            <template v-else>
             <button
               v-tip="$t('meditationScreen.historyOpenTip')"
               type="button"
@@ -286,6 +297,7 @@
             >
               <span class="material-symbols-outlined" aria-hidden="true">delete</span>
             </button>
+            </template>
           </li>
         </ul>
       </section>
@@ -294,7 +306,7 @@
 </template>
 
 <script>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import BonzaiPulse from '../BonzaiPulse.vue';
 import { getAuthHeaders } from '../../services/auth.service.js';
 import { meditationTiming, writeTimedMeditation } from '../../services/meditation/timing.js';
@@ -303,6 +315,7 @@ import { meditationArtworkSource, validateMeditationArtwork } from '../../servic
 import { startGeneration, stopGeneration } from '../../stores/generationStore.js';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
+import { screenError, serviceFailure, responseFailure, failureText, failureDetail } from './serviceError.js';
 
 const STORAGE_KEY = 'meditation-forge-sessions';
 
@@ -345,19 +358,12 @@ const SERVICE_ERRORS = [
   [/^The narration does not yet fit this session/, 'meditationScreen.errScriptFit'],
   [/^(?:The narration (?:duration|file|contains)|The generated narration|Opening the narration)/, 'meditationScreen.errMeasure'],
 ];
-// A failure the screen already words itself: shown as is, with no service detail behind it.
-const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
-// A service's own words, with the sentence the screen says when it does not know them.
-const serviceError = (raw, key) => (raw ? Object.assign(new Error(String(raw)), { stepKey: key }) : screenError(key));
-// What the reader is told, in the screen's language: never the service's English.
+// What the reader is told, in the screen's language: a known local failure by its own sentence, anything else
+// by the shared rules (a missing file is a download). The service's words wait in a tooltip (failureDetail).
 const explain = (error, fallbackKey) => {
-  const message = String(error?.message || '').trim();
-  if (error?.screenText) return message;
-  const known = SERVICE_ERRORS.find(([pattern]) => pattern.test(message));
-  return i18n.t(known ? known[1] : error?.stepKey || fallbackKey);
+  const known = !error?.screenText && SERVICE_ERRORS.find(([pattern]) => pattern.test(String(error?.message || '').trim()));
+  return known ? i18n.t(known[1]) : failureText(error, fallbackKey);
 };
-// The service's own words wait in a tooltip, for whoever needs them.
-const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || '').trim() || null);
 
 // A script ends properly when its last character closes a sentence.
 const ENDS_ON_SENTENCE = /[.!?…。！？]["'”’」』)]?\s*$/;
@@ -921,13 +927,20 @@ You are lighter now. Namaste.`,
     const stateLabel = computed(() => i18n.t(STATE_LABELS[sessionState.value]));
     const nowText = computed(() => {
       if (sessionState.value === 'preparing') return generationStatus.value;
+      if (sessionState.value === 'none' && !modelsReady.value) return i18n.t('workflowFailure.waitForDownload');
       return NOW_TEXTS[sessionState.value] ? i18n.t(NOW_TEXTS[sessionState.value]) : '';
     });
     // Three steps make a session: the script, the picture, the voice. The figure says how many are done.
     const stepsFigure = computed(() => `${generationProgress.value >= 100 ? 3 : generationProgress.value >= 70 ? 2 : generationProgress.value >= 40 ? 1 : 0} / 3`);
     const playLabel = computed(() => i18n.t(audioEnded.value ? 'meditationScreen.replay' : elapsedTime.value > 0 ? 'meditationScreen.resume' : 'meditationScreen.begin'));
     const playTip = computed(() => (isGenerating.value ? i18n.t('meditationScreen.lockedTip') : !audioSrc.value ? i18n.t('meditationScreen.beginTip') : null));
-    const createTip = computed(() => (isGenerating.value ? i18n.t('meditationScreen.lockedTip') : selectedScenario.value ? null : i18n.t('meditationScreen.createTip')));
+    // Create waits for Download Required: a run never starts while its models are still listed there.
+    const modelsReady = computed(() => props.modelAvailable !== false);
+    const createTip = computed(() => (isGenerating.value ? i18n.t('meditationScreen.lockedTip') : !modelsReady.value ? i18n.t('workflowFailure.waitForDownload') : selectedScenario.value ? null : i18n.t('meditationScreen.createTip')));
+    // A saved session opened for a task: using it is the one strong action, so the player steps back.
+    const useSessionLeads = computed(() => !!(props.companyTask && loadedFromHistory.value && audioSrc.value));
+    // Only the desktop app can render the video: elsewhere the action is not offered.
+    const canExportVideo = typeof window !== 'undefined' && !!window.electronAPI?.exportMeditationVideo;
     const fullscreenLabel = computed(() => i18n.t(isFullscreen.value ? 'meditationScreen.fullscreenExit' : 'meditationScreen.fullscreenEnter'));
     const volumeFigure = computed(() => i18n.number(volume.value, { style: 'percent', maximumFractionDigits: 0 }));
     // The narration is written and spoken in English: the limit is said when the screen is in another language.
@@ -1045,7 +1058,7 @@ You are lighter now. Namaste.`,
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 202) throw screenError('meditationScreen.errArtworkPending');
-      if (!response.ok || data.error) throw serviceError(data.error, 'meditationScreen.errArtwork');
+      if (!response.ok || data.error) throw responseFailure('meditationScreen.errArtwork', response, data);
       return validateMeditationArtwork(meditationArtworkSource(data, baseUrl));
     };
 
@@ -1071,7 +1084,7 @@ You are lighter now. Namaste.`,
         emit('status-update', i18n.t('meditationScreen.statusArtworkDone'));
       } catch (error) {
         artworkError.value = explain(error, 'meditationScreen.errArtwork');
-        artworkErrorDetail.value = serviceDetail(error);
+        artworkErrorDetail.value = failureDetail(error);
         emit('status-update', artworkError.value);
       } finally {
         isRetryingArtwork.value = false;
@@ -1080,7 +1093,7 @@ You are lighter now. Namaste.`,
     };
 
     const generateMeditation = async () => {
-      if (!selectedScenario.value || isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
+      if (!selectedScenario.value || !modelsReady.value || isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
       if (!startGeneration('text')) {
         generationError.value = i18n.t('meditationScreen.errBusyCreate');
         return;
@@ -1114,7 +1127,7 @@ You are lighter now. Namaste.`,
           if (!window.electronAPI?.ensureModel) throw screenError('meditationScreen.errModelLoad');
           const ready = await window.electronAPI.ensureModel(assignedModel);
           if (ready?.declined) throw screenError('meditationScreen.errModelWaiting');
-          if (!ready || ready.ok === false || ready.success === false || ready.error) throw serviceError(ready?.error, 'meditationScreen.errModelDownload');
+          if (!ready || ready.ok === false || ready.success === false || ready.error) throw serviceFailure('meditationScreen.errModelDownload', { error: ready?.error });
         }
 
         const requestedMinutes = selectedDuration.value;
@@ -1157,7 +1170,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           imageSrc.value = await createArtwork(scenario);
         } catch (error) {
           artworkError.value = explain(error, 'meditationScreen.errArtwork');
-          artworkErrorDetail.value = serviceDetail(error);
+          artworkErrorDetail.value = failureDetail(error);
         }
         const sessionImageSrc = imageSrc.value;
 
@@ -1172,7 +1185,8 @@ Write only what the narrator should say, in short paragraphs. No headings, label
             target_duration_seconds: timing.seconds, auto_download: false }),
         });
         const audioData = await audioResponse.json();
-        if (!audioResponse.ok || audioData.error) throw serviceError(audioData.error, 'meditationScreen.errVoice');
+        // A 409 model_missing reads as the Download Required sentence: the narration files are never fetched here.
+        if (!audioResponse.ok || audioData.error) throw responseFailure('meditationScreen.errVoice', audioResponse, audioData);
         if (audioData.audio_path) audioSrc.value = `http://localhost:${port}/media/stream?path=${encodeURIComponent(audioData.audio_path)}`;
         else if (audioData.audio_base64) audioSrc.value = `data:audio/wav;base64,${audioData.audio_base64}`;
         if (!audioSrc.value) throw screenError('meditationScreen.errNoAudio');
@@ -1206,6 +1220,8 @@ Write only what the narrator should say, in short paragraphs. No headings, label
         };
 
         // Retain the actual script, timing and media so a prior session can be reused.
+        // A new session moves every row: an undo still waiting would put the removed one back in the wrong place.
+        lastRemoved.value = null;
         sessionHistory.value.unshift({
           id: sessionId,
           title: meditationData.value.title,
@@ -1239,7 +1255,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       } catch (error) {
         console.error('[MeditationForge] Generation error:', error);
         generationError.value = explain(error, 'meditationScreen.errCreate');
-        generationErrorDetail.value = serviceDetail(error);
+        generationErrorDetail.value = failureDetail(error);
         generationStatus.value = generationError.value;
         emit('status-update', generationError.value);
       } finally {
@@ -1356,10 +1372,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 
     const exportMeditationVideo = async () => {
       if (!meditationData.value || !audioSrc.value || !imageSrc.value || isGenerating.value || isRetryingArtwork.value || isExportingVideo.value) return;
-      if (!window.electronAPI?.exportMeditationVideo) {
-        exportStatus.value = i18n.t('meditationScreen.exportDesktopOnly');
-        return;
-      }
+      if (!canExportVideo) return;
 
       isExportingVideo.value = true;
       exportStatus.value = i18n.t('meditationScreen.exportRendering');
@@ -1395,7 +1408,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       } catch (error) {
         console.error('[MeditationForge] Video export failed:', error);
         exportStatus.value = i18n.t('meditationScreen.exportFailed');
-        exportDetail.value = String(error?.message || '').trim() || null;
+        exportDetail.value = failureDetail(error);
       } finally {
         isExportingVideo.value = false;
       }
@@ -1411,7 +1424,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
     };
 
     // An earlier session reads as its journey, its day and its length, in the screen's language.
-    const historyRows = computed(() => sessionHistory.value.slice(0, 5).map(session => {
+    const historyRows = computed(() => withRemoved(sessionHistory.value.slice(0, 5).map(session => {
       const length = Number(session.duration) > 0 ? lengthLabel(session.duration) : Number(session.durationSeconds) > 0 ? formatClock(session.durationSeconds) : '';
       return {
         id: session.id,
@@ -1420,7 +1433,15 @@ Write only what the narrator should say, in short paragraphs. No headings, label
         meta: [session.createdAt ? formatDate(session.createdAt) : '', length].filter(Boolean).join(' · '),
         source: session,
       };
-    }));
+    })));
+    // A removed session leaves "Removed · Undo" in its place until another is removed or a new one is made.
+    const lastRemoved = ref(null);
+    const historyList = ref(null);
+    const withRemoved = (rows) => {
+      const removed = lastRemoved.value;
+      if (!removed || removed.index > rows.length) return rows;
+      return [...rows.slice(0, removed.index), { id: removed.session.id, removed: true }, ...rows.slice(removed.index)];
+    };
 
     const loadSession = (session) => {
       if (isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
@@ -1446,17 +1467,27 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       }
     };
 
+    // Nothing is taken away on one click: the row becomes an undo, and the session on the stage stays.
     const deleteSession = (sessionId, event) => {
       // Stop event propagation to prevent loadSession from being triggered
       event.stopPropagation();
       if (isGenerating.value || isExportingVideo.value || isRetryingArtwork.value) return;
+      const index = sessionHistory.value.findIndex(s => s.id === sessionId);
+      if (index < 0) return;
+      lastRemoved.value = { session: sessionHistory.value[index], index };
       sessionHistory.value = sessionHistory.value.filter(s => s.id !== sessionId);
-      // If we deleted the currently loaded session, clear it
-      if (meditationData.value?.id === sessionId) {
-        meditationData.value = null;
-        audioSrc.value = '';
-        imageSrc.value = '';
-      }
+      // The removed button is gone: keyboard focus moves to the undo that replaced it.
+      nextTick(() => historyList.value?.querySelector('li.is-removed button')?.focus());
+    };
+
+    const undoRemoveSession = () => {
+      const removed = lastRemoved.value;
+      if (!removed) return;
+      lastRemoved.value = null;
+      if (sessionHistory.value.some(s => s.id === removed.session.id)) return;
+      const next = [...sessionHistory.value];
+      next.splice(Math.min(removed.index, next.length), 0, removed.session);
+      sessionHistory.value = next;
     };
 
     // Persist session history to storage
@@ -1598,6 +1629,11 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       getScenarioIcon,
       loadSession,
       deleteSession,
+      undoRemoveSession,
+      historyList,
+      modelsReady,
+      useSessionLeads,
+      canExportVideo,
       onAudioEnded,
       onTimeUpdate,
       onAudioLoaded,
@@ -1630,7 +1666,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-idle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-3); padding: var(--bz-space-5); text-align: center; color: var(--bz-fg-mid); }
 .med-idle .material-symbols-outlined { font-size: calc(var(--bz-type-28) * 2); color: var(--bz-accent); }
 .med-fullscreen { position: absolute; right: var(--bz-space-3); bottom: var(--bz-space-3); display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: color-mix(in srgb, var(--bz-panel) 88%, transparent); color: var(--bz-fg); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
-.med-fullscreen:hover { background: var(--bz-panel); border-color: var(--bz-border-strong); }
+.med-fullscreen:hover { background: var(--bz-raised); border-color: var(--bz-border-strong); }
 .med-figure figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .med-figure figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 
@@ -1653,7 +1689,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 /* Where the session stands */
 .med-status { display: grid; gap: var(--bz-space-5); align-content: start; min-width: 0; }
 .med-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; }
-.med-head:not(.has-stage) .med-status { max-width: 640px; }
+.med-head:not(.has-stage) .med-status { max-width: var(--bz-measure); }
 .med-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --med-tone: var(--bz-fg-low); }
 .med-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .med-state.is-ready, .med-state.is-paused { --med-tone: var(--bz-fg-mid); }
@@ -1734,6 +1770,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-history li.is-current .med-session__text strong { color: var(--bz-accent); }
 .med-delete { flex: none; color: var(--bz-fg-mid); }
 .med-delete:hover { color: var(--bz-danger); }
+.med-removed { flex: 1; min-width: 0; padding: var(--bz-space-2) var(--bz-space-3); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 
 @keyframes med-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes med-working { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }

@@ -140,8 +140,14 @@ test("icon-only controls are named, and a control that can be disabled says why"
 
 test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
   // The services answer in English: an unknown message is replaced by the step's sentence, never shown as is.
-  assert.match(script, /return i18n\.t\(known \? known\[1\] : error\?\.stepKey \|\| fallbackKey\);/);
+  // Known local failures by their own sentence; anything else through the shared rules, where a 409 is a download.
+  assert.match(script, /import \{ screenError, serviceFailure, responseFailure, failureText, failureDetail \} from '\.\/serviceError\.js';/);
+  assert.match(script, /return known \? i18n\.t\(known\[1\]\) : failureText\(error, fallbackKey\);/);
   assert.doesNotMatch(script, /known \? i18n\.t\(known\[1\]\) : message/, "the service's English reaches the screen");
+  assert.doesNotMatch(script, /const (?:screenError|serviceError|serviceDetail) =/, "a second copy of the shared failure rules");
+  // The narration's refusal (409 model_missing) is read from the answer, not from its English.
+  assert.match(script, /throw responseFailure\('meditationScreen\.errVoice', audioResponse, audioData\);/);
+  assert.match(script, /throw responseFailure\('meditationScreen\.errArtwork', response, data\);/);
   assert.doesNotMatch(script, /exportStatus\.value = result\?\.error \|\|/, "the exporter's English reaches the screen");
   for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).exportFailed, /\{message\}/, `${code}: the export failure carries the raw message`);
   for (const [line, detail] of [["generationError", "generationErrorDetail"], ["artworkError", "artworkErrorDetail"], ["exportStatus", "exportDetail"]])
@@ -161,5 +167,41 @@ test("one heading role for sections, labels for choices, and surfaces that show 
   assert.match(style, /\.med-notice \{[^}]*background: var\(--bz-info-soft\);/);
   assert.match(style, /\.med-notice\.is-error \{[^}]*background: var\(--bz-danger-soft\);/);
   // Running text is never set wider than the measure.
-  assert.doesNotMatch(style, /max-width: \d+ch/);
+  assert.doesNotMatch(style, /[{;]\s*max-width: \d+(?:ch|px)/, "a width written by hand, outside a container query");
+  assert.doesNotMatch(style, /:hover \{[^}]*background: var\(--bz-(?:panel|card)\)/);
+});
+
+test("a session is never created while Download Required still lists its models", () => {
+  assert.match(script, /const modelsReady = computed\(\(\) => props\.modelAvailable !== false\);/);
+  assert.match(template, /:disabled="!selectedScenario \|\| isGenerating \|\| !modelsReady"/);
+  assert.match(script, /if \(!selectedScenario\.value \|\| !modelsReady\.value \|\| isGenerating\.value/);
+  // The held button and the line under the state say why, in the shared Download Required words.
+  assert.match(script, /!modelsReady\.value \? i18n\.t\('workflowFailure\.waitForDownload'\)/);
+  assert.match(script, /if \(sessionState\.value === 'none' && !modelsReady\.value\) return i18n\.t\('workflowFailure\.waitForDownload'\);/);
+  // The team view hands the screen the Download Required state, as it does for the card scanner.
+  const agent = readFileSync(new URL("../src/components/SmartAgent.vue", import.meta.url), "utf8");
+  assert.match(agent, /<MeditationForgeSkill\s+:skill="selectedSkill"\s+:model-available="modelAvailabilityChecked && !hasMissingModels"/);
+});
+
+test("removing a past session leaves an undo in its place, and the export is offered only where it can run", () => {
+  const remove = script.slice(script.indexOf("const deleteSession"), script.indexOf("// Persist session history"));
+  assert.match(remove, /lastRemoved\.value = \{ session: sessionHistory\.value\[index\], index \};/);
+  assert.doesNotMatch(remove, /meditationData\.value = null/, "removing a row clears the stage, which undo cannot bring back");
+  assert.match(remove, /next\.splice\(Math\.min\(removed\.index, next\.length\), 0, removed\.session\);/);
+  assert.match(template, /<template v-if="session\.removed">[\s\S]*?@click="undoRemoveSession"[\s\S]*?<\/template>/);
+  assert.match(template, /<section v-if="!isFullscreen && historyRows\.length > 0" class="med-history">/, "the last row removed takes its undo with it");
+  // The undo row, behaving as the screen does: removed, shown in place, put back in place.
+  const withRemoved = new Function("lastRemoved", `${script.match(/const withRemoved = \(rows\) => \{[\s\S]*?\n    \};/)[0]}; return withRemoved;`);
+  const rows = [{ id: "a" }, { id: "c" }];
+  assert.deepEqual(withRemoved({ value: { session: { id: "b" }, index: 1 } })(rows).map((r) => r.removed ? `-${r.id}` : r.id), ["a", "-b", "c"]);
+  assert.deepEqual(withRemoved({ value: null })(rows), rows);
+  // Export: the desktop app renders the video; anywhere else the button is absent rather than refusing.
+  assert.match(template, /<button\s+v-if="canExportVideo"\s+v-tip="busy \? \$t\('meditationScreen\.busyTip'\) : \$t\('meditationScreen\.exportTip'\)"/);
+  assert.match(script, /const canExportVideo = typeof window !== 'undefined' && !!window\.electronAPI\?\.exportMeditationVideo;/);
+});
+
+test("one filled button at a time: the player steps back while using a saved session leads", () => {
+  assert.match(script, /const useSessionLeads = computed\(\(\) => !!\(props\.companyTask && loadedFromHistory\.value && audioSrc\.value\)\);/);
+  assert.match(template, /<button\s+v-if="useSessionLeads"[^>]*class="bz-btn bz-btn--primary"/);
+  for (const player of template.match(/<button\s+v-(?:if="isPlaying"|else)[^>]*>/g)) assert.match(player, /:class="\{ 'bz-btn--agent-cta': !useSessionLeads \}"/, player);
 });
