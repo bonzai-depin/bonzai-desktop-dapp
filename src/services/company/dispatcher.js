@@ -55,6 +55,7 @@ import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
 import { receivedProblems } from '../../shared/receivedResults.js';
+import { COMMAND_LABEL } from '../../shared/maintenanceCommands.js';
 import { MARKET_ACTIONS, marketServes } from '../../shared/jobMarket.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
@@ -414,6 +415,8 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
   const companyId = charter.id;
   const previousResults = new Set(issue.execution.steps.filter(step => step.status === 'completed').map(step => step.id));
   const roleKey = issue.assigneeRole;
+  // A task the owner typed on a brief: its payments, sendings, publications and deletions all wait for the owner.
+  const sentenceBorn = !!issue.labels?.includes(COMMAND_LABEL);
   let revision = issue.executionRevision || 0;
   const harness=await captureHarness(charter,roleKey,companion);
   const plannedHarness=issue.execution.harness || harness;
@@ -451,7 +454,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       if (!allowed.includes(action.type)) return { pass: false, error: 'Outside this role’s allowed actions.' };
       if (await _counselWouldVeto(charter, action)) return { pass: false, error: 'Blocked by company content policy.' };
       if (['publishFinancialReport', 'publishProductReport', 'publishComplianceReport', 'publishExperimentReport'].includes(action.type) && !String(action.text || '').trim()) return {pass:false,correctable:true,error:'Provide the report content in the text field before requesting approval.'};
-      return gov.gateAction(companyId, charter, action, { role: roleKey, companion, issueId: issue.id, stepId: step.id });
+      return gov.gateAction(companyId, charter, action, { role: roleKey, companion, issueId: issue.id, stepId: step.id, sentenceBorn });
     },
     dispatch: async (action, step, pendingId) => {
       if (!allowed.includes(action.type) || await _counselWouldVeto(charter, action)) {
@@ -464,7 +467,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
         error.beforeDispatch = true; throw error;
       }
       return dispatchAction(charter, roleKey, companion, action, {
-        cap: effectiveRoleBudget(charter, roleKey), issueId: issue.id, stepId: step.id, pendingId,
+        cap: effectiveRoleBudget(charter, roleKey), issueId: issue.id, stepId: step.id, pendingId, sentenceBorn,
         idempotencyKey: `${companyId}:${issue.id}:${step.id}`,
         harness,
       });
@@ -568,7 +571,7 @@ async function resumeApprovedTaskClaimed(charter, pending, run) {
 
 export async function dispatchAction(charter, roleKey, companion, action, ctx = {}) {
   const companyId = charter.id;
-  if ((gov.requiresOwnerApproval(action) || ctx.pendingId) && !gov.consumeOwnerApproval(companyId, ctx.pendingId, action)) throw new Error('This action requires an explicit owner approval for these exact details.');
+  if ((gov.requiresOwnerApproval(action) || (ctx.sentenceBorn && gov.actOfAction(action)) || ctx.pendingId) && !gov.consumeOwnerApproval(companyId, ctx.pendingId, action)) throw new Error('This action requires an explicit owner approval for these exact details.');
 
   // Owner approve→dispatch path passes ctx.pendingId. We log a brief
   // trail entry so the live feed clearly links the dispatch back to the

@@ -22,6 +22,27 @@ const READ_ONLY_CONNECTOR_ACTIONS = new Set([...FINANCE_READ_ACTIONS, 'qbo.repor
 export const EXTERNAL_ACTIONS = new Set(['runWorkflow', 'paySupplier', 'transfer', 'executeBuyback', 'publishContent', 'broadcastChannel', 'scheduleBroadcast', 'replyToInbox', 'sendCustomerOffer', 'publishFinancialReport', 'publishProductReport', 'publishComplianceReport', 'publishExperimentReport', 'retireOutput', 'fire', 'amendCharter', 'smartAgent.runWorker', 'smartAgent.acceptJob', 'smartAgent.submitResult', 'smartAgent.withdrawEarnings']);
 const approvedActions = new WeakMap();
 
+/**
+ * Which of the acts a team never carries out from a sentence an action performs: paying, sending
+ * outside, publishing or deleting, read from the verbs of its type ("paySupplier", "email.send",
+ * "smartAgent.withdrawEarnings", "crm.deleteContact") and from a status that sends or pays. A task
+ * the owner typed on a brief never does one on its own: each waits for the owner with its details.
+ */
+const ACT_VERBS = {
+  pay: ["pay", "transfer", "refund", "reimburse", "charge", "withdraw", "wire", "settle", "payout", "remit", "buyback", "disburse"],
+  send: ["send", "reply", "email", "mail", "dm", "sms", "text", "notify", "forward", "invite", "outreach", "deliver"],
+  publish: ["publish", "post", "tweet", "broadcast", "share", "announce", "release", "unpublish"],
+  delete: ["delete", "remove", "retire", "purge", "erase", "destroy", "wipe", "drop", "trash"],
+};
+export function actOfAction(action = {}) {
+  const words = String(action.type || "").split(/[.\-_\s]+|(?=[A-Z])/).map((w) => w.toLowerCase()).filter(Boolean);
+  for (const [act, verbs] of Object.entries(ACT_VERBS)) if (words.some((w) => verbs.includes(w))) return act;
+  if (words[0] === "payment" || words[0] === "payments") return "pay";
+  if (["sent"].includes(action.status)) return "send";
+  if (["paid"].includes(action.status)) return "pay";
+  return null;
+}
+
 export function consumeOwnerApproval(companyId, pendingId, action) {
   const approval = approvedActions.get(action);
   if (!approval || approval.companyId !== companyId || approval.pendingId !== pendingId || approval.action !== JSON.stringify(action)) return false;
@@ -107,7 +128,9 @@ function _classify(action) {
 
 export async function gateAction(companyId, charter, action, ctx = {}) {
   const cls = _classify(action);
-  const mode = requiresOwnerApproval(action) ? VETO_MODES.APPROVE : vetoModeFor(charter, cls);
+  // A task born from the owner's sentence waits for the owner before any payment, sending, publication or deletion,
+  // whatever the team's veto modes let other work do.
+  const mode = requiresOwnerApproval(action) || (ctx.sentenceBorn && actOfAction(action)) ? VETO_MODES.APPROVE : vetoModeFor(charter, cls);
 
   if (mode === VETO_MODES.AUTO) return { pass: true, mode, cls };
   if (mode === VETO_MODES.NOTIFY) return { pass: true, notify: true, mode, cls };
