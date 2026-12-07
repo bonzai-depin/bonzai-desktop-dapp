@@ -117,3 +117,12 @@ test('a team its owner has asked nothing plans nothing by itself', () => {
   assert.equal(hasSomethingToPlan({ charter: {}, triggerType: 'manual', goals: 0, tasks: 0 }), true);
   assert.equal(hasSomethingToPlan({ charter: { demoMode: true }, triggerType: 'scheduled', goals: 0, tasks: 0 }), true);
 });
+
+test('a cancelled or reached goal and finished work ask nothing more of a team', () => {
+  const scheduled = (goals, tasks) => hasSomethingToPlan({ charter: {}, triggerType: 'scheduled', goals, tasks });
+  assert.equal(scheduled([{ status: 'cancelled' }], []), false, 'a team whose only goal was cancelled is not planned from its mission');
+  assert.equal(scheduled([{ status: 'completed' }], [{ status: 'done' }, { status: 'cancelled' }]), false);
+  assert.equal(scheduled([{ status: 'active' }], []), true);
+  assert.equal(scheduled([], [{ status: 'blocked' }]), true, 'a task still open is something to plan around');
+  assert.equal(scheduled([], [{ status: 'open' }]), true);
+});

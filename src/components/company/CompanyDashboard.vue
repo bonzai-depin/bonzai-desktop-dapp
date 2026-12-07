@@ -1190,7 +1190,7 @@ import CompanyHiredSpecialists from "./CompanyHiredSpecialists.vue";
 import CompanyWorkflowStudio from "./CompanyWorkflowStudio.vue";
 import CompanyTeamStatus from "./CompanyTeamStatus.vue";
 import CompanyBackgroundSettings from "./CompanyBackgroundSettings.vue";
-import { isAutonomousWorkflowTask } from "../../shared/companyAutomation.js";
+import { isAutonomousWorkflowTask, allowsAutonomousPlanning, hasSomethingToPlan } from "../../shared/companyAutomation.js";
 import { setCompanyWorkflowHandoff } from "../../services/company/workflowHandoff.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
 import { cancelLocalDownloads } from "../../services/downloadCancellation.js";
@@ -2329,6 +2329,9 @@ export default {
       ? {level:'error',label:'Needs attention',detail:displayState.value.runtimeError}
       : props.charter.status !== 'active'
       ? { level: 'idle', label: 'Paused', detail: 'This team is paused.' }
+      // Planning waits for a live goal or an open task: where the last run is shown, the team says it was asked nothing yet.
+      : allowsAutonomousPlanning(props.charter) && !hasSomethingToPlan({ charter: props.charter, goals: displayState.value.goals || [], tasks: displayState.value.issues || [] })
+      ? { level: 'idle', label: 'Ready', detail: 'Nothing asked yet: give the team a goal or a task.' }
       : displayState.value.automation?.health || { level: 'idle', label: 'Ready', detail: 'No run recorded yet' });
     const _companionMap = Object.fromEntries(DEFAULT_COMPANIONS.map((c) => [c.id, c.name]));
     function companionName(id) { return smartAgentCatalog.agents.find(agent => agent.id === id)?.name || _companionMap[id] || id; }

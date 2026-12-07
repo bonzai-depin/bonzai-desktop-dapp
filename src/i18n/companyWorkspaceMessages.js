@@ -22,6 +22,7 @@ const rows = [
   ["Needs review", "À vérifier", "Requiere revisión", "確認が必要", "검토 필요", "需要审查", "Требует проверки"],
   ["This team is paused.", "Cette équipe est en pause.", "Este equipo está en pausa.", "このチームは一時停止中です。", "이 팀은 일시 중지되었습니다.", "此团队已暂停。", "Работа этой команды приостановлена."],
   ["No run recorded yet", "Aucune exécution enregistrée", "Aún no hay ejecuciones registradas", "実行記録はまだありません", "아직 실행 기록이 없습니다", "尚无运行记录", "Запусков пока не было"],
+  ["Nothing asked yet: give the team a goal or a task.", "Rien n’a encore été demandé : donnez à l’équipe un objectif ou un travail.", "Aún no se ha pedido nada: dé al equipo un objetivo o una tarea.", "まだ何も依頼されていません。チームに目標か作業を与えてください。", "아직 요청한 것이 없습니다. 팀에 목표나 작업을 주세요.", "尚未提出任何要求：请给团队一个目标或一项工作。", "Пока ничего не поручено: дайте команде цель или задачу."],
   ["Waiting for the next task", "En attente de la prochaine tâche", "Esperando la siguiente tarea", "次のタスクを待機中", "다음 작업 대기 중", "等待下一项任务", "Ожидание следующей задачи"],
   ["Repeated failures", "Échecs répétés", "Fallos repetidos", "繰り返し発生するエラー", "반복된 실패", "多次失败", "Повторяющиеся ошибки"],
   ["automation", "automatisation", "automatización", "自動化", "자동화", "自动化", "автоматизация"],

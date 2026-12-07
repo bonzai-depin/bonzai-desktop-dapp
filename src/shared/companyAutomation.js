@@ -22,9 +22,18 @@ export function allowsAutonomousPlanning(charter = {}) {
  * does not run and no task appears on a team minutes old. The owner's own "plan now" always runs,
  * and a demonstration team plans by itself, which is what it demonstrates.
  */
+// A goal still pursued, and a task not yet finished: what the owner asked and the team still owes. A cancelled or
+// reached goal and a finished task ask nothing more of it.
+export const liveGoal = (goal) => goal?.status === 'active';
+export const openTask = (task) => !['done', 'cancelled'].includes(task?.status);
+/**
+ * Whether a scheduled planning pass has anything to work from: a live goal or an open task. `goals` and `tasks`
+ * are the team's lists (a number is read as a count of live ones). A manual run and demo mode always plan.
+ */
 export function hasSomethingToPlan({ charter = {}, triggerType = 'scheduled', goals = 0, tasks = 0 } = {}) {
   if (triggerType !== 'scheduled' || charter.demoMode) return true;
-  return goals > 0 || tasks > 0;
+  const count = (value, live) => (Array.isArray(value) ? value.filter(live).length : Number(value) || 0);
+  return count(goals, liveGoal) > 0 || count(tasks, openTask) > 0;
 }
 
 // Keep earlier autonomous plans inspectable without running them as production

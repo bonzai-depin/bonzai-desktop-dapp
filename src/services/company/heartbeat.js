@@ -63,6 +63,9 @@ export function start(charter) {
     rolesKickoff: null,
     retryTimers: {},
     recoveryTimer: setInterval(async () => { await _recoverInterrupted(inst.charter); wake(charter.id); }, 30000),
+    // Set while the last planning pass found nothing asked: the first goal given then plans at once.
+    idle: false,
+    goalsUnsub: globalThis.window?.electronAPI?.db?.goals?.onChanged?.((change) => { if (change?.companyId === charter.id) goalsChanged(charter.id); }) || null,
   };
   _schedulers.set(charter.id, inst);
 
@@ -88,7 +91,22 @@ export function stop(companyId) {
   if (inst.wakeTimer) clearTimeout(inst.wakeTimer);
   if (inst.recoveryTimer) clearInterval(inst.recoveryTimer);
   for (const timer of Object.values(inst.retryTimers || {})) clearTimeout(timer);
+  inst.goalsUnsub?.();
   _schedulers.delete(companyId);
+}
+
+/**
+ * A team that had nothing to plan is planned soon after it is given a goal, not at the next interval: the
+ * first pass can run before the creation wizard has written the team's starter goals.
+ */
+export function goalsChanged(companyId) {
+  const inst = _schedulers.get(companyId);
+  if (!inst?.idle || !allowsAutonomousPlanning(inst.charter)) return false;
+  inst.idle = false;
+  if (inst.ceoKickoff) clearTimeout(inst.ceoKickoff);
+  const ceoMs = inst.demoMode ? 75_000 : (inst.charter.heartbeat?.ceoMin ?? 60) * 60 * 1000;
+  inst.ceoKickoff = setTimeout(() => _runLane(inst.charter, "ceo", "scheduled", ceoMs), 1500);
+  return true;
 }
 
 /** Stop every scheduler. Used on app teardown. */
@@ -141,7 +159,10 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
   if (charter.status !== "active") return { skipped: true, reason: "paused" };
   if (lane === 'ceo' && !allowsAutonomousPlanning(charter)) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'workflow_tasks_only' };
   // Nothing asked, nothing planned: counted before the run opens, so an idle new team shows no activity and gains no task.
-  const asked = lane !== 'ceo' || hasSomethingToPlan({ charter, triggerType, goals: (await goals.list(charter.id)).length, tasks: (await issues.list(charter.id)).length });
+  // A live goal or an open task: a cancelled goal or finished work asks nothing more.
+  const asked = lane !== 'ceo' || hasSomethingToPlan({ charter, triggerType, goals: await goals.list(charter.id), tasks: await issues.list(charter.id) });
+  const inst = _schedulers.get(charter.id);
+  if (lane === 'ceo' && inst) inst.idle = !asked;
   // The fixed reviews of purchasing and sales read records, not goals: those teams keep their pass.
   if (!asked && !charter.roles?.PurchasingManager && !charter.roles?.BusinessDevelopment) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'nothing_asked' };
   const policy = automationPolicy(charter);

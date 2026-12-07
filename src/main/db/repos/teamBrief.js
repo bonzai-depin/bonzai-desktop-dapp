@@ -140,8 +140,9 @@ function teamOutcome(companyId, now, sections) {
   const count = (code) => [...sections.decide, ...sections.watch].filter((l) => l.code === code).reduce((n, l) => n + l.count, 0);
   return {
     domain: "team", days: 30,
-    // Nothing asked yet, no goal and no task: the brief says what to give the team first.
-    first: !rows.length && !db.prepare("SELECT 1 FROM issues WHERE company_id=? LIMIT 1").get(companyId),
+    // Nothing asked yet, no goal, no task, and nothing in the brief either: only then does it say the team has received
+    // nothing and what to give it first. A team that already received documents or waits on an approval has received something.
+    first: !rows.length && !db.prepare("SELECT 1 FROM issues WHERE company_id=? LIMIT 1").get(companyId) && Object.values(sections).every((x) => !x.length),
     goals: { active: active.length, met: rows.filter((g) => g.status === "completed" && (g.completed_at || 0) >= now - 30 * DAY).length, late: active.filter((g) => g.deadline_at && g.deadline_at < now).length, none: !rows.length },
     blockers: ["questions_waiting", "approvals_waiting", "tasks_blocked", "tasks_overdue", "tools_failing"].map((code) => ({ code, count: count(code) })).filter((b) => b.count),
   };

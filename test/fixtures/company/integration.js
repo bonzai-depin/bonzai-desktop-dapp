@@ -476,4 +476,23 @@ assert.notEqual(issues.create('unrelated-company', paidInput).id, firstPaidTask.
 assert.throws(() => issues.create(charter.id, { ...paidInput, externalJobReference: '../../private' }), /Invalid funded job/);
 console.log('PASS: paid worker assignments are idempotent per company and isolated across teams');
 
+// A team whose only goal was cancelled and whose work is finished has been asked nothing: the scheduled pass plans
+// nothing and takes no lease. Found idle, it is planned again as soon as it is given a goal, not at the next interval.
+const idleTeam = { ...structuredClone(nativeTeam), id: 'idle-team', name: 'Idle', status: 'active' };
+companies.save(idleTeam);
+const dropped = goals.create(idleTeam.id, { title: 'Dropped goal', createdBy: 'user' });
+goals.cancel(idleTeam.id, dropped.id, 'owner');
+const finished = issues.create(idleTeam.id, { title: 'Finished work', assigneeRole: 'CEO', createdBy: 'user' });
+get().db.prepare("UPDATE issues SET status='done' WHERE id=?").run(finished.id);
+const decisionsBeforeIdle = decisions;
+assert.equal(scheduler.goalsChanged(idleTeam.id), false, 'a team not yet found idle is left to its schedule');
+scheduler.start(idleTeam);
+await new Promise((resolve) => setTimeout(resolve, 1800));
+assert.equal(automation.recent(idleTeam.id).length, 0, 'a cancelled goal and finished work ask nothing: no planning pass, no lease');
+assert.equal(decisions, decisionsBeforeIdle, 'nothing asked calls no model');
+assert.equal(scheduler.goalsChanged(idleTeam.id), true, 'given a goal, the idle team is planned at once');
+assert.equal(scheduler.goalsChanged(idleTeam.id), false, 'and only once');
+scheduler.stop(idleTeam.id);
+console.log('PASS: a team asked nothing plans nothing on schedule, and plans as soon as it is given a goal');
+
 db.close();

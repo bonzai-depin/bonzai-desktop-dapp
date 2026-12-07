@@ -201,6 +201,8 @@ const handed = computed(() =>
 );
 const stateLabel = (state) => ({ done: ui("Terminé"), cancelled: ui("Annulé"), blocked: ui("À revoir"), waiting: ui("Vous attend"), running: ui("En cours"), queued: ui("En file") })[state];
 const waiting = computed(() => total("decide"));
+// Before the first record the head says what to bring; a decision that already waits for the owner is said first.
+const lead = computed(() => (brief.value && standingText.value.first && waiting.value ? ui("{count} décision(s) vous attendent.", { count: waiting.value }) : ""));
 
 // ── Lines open on their records; a decision that is the owner's is taken in place ──
 const toggle = (key) => { opened.value = opened.value === key ? "" : key; };
@@ -298,9 +300,9 @@ const examples = computed(() => (hasTrade.value
       </div>
       <h3 v-if="!brief">{{ error ? ui("Le point du jour n’a pas pu être lu.") : ui("Lecture de vos dossiers…") }}</h3>
       <template v-else>
-        <h3>{{ standingText.head }}</h3>
+        <h3>{{ lead || standingText.head }}</h3>
         <!-- Without figures the standing is said in words; with them, each figure carries its own. -->
-        <p v-if="!figures && (standingText.next || standingText.tail)" class="brief-standing">{{ [standingText.tail, standingText.next].filter(Boolean).join(" ") }}</p>
+        <p v-if="!figures && (lead || standingText.next || standingText.tail)" class="brief-standing">{{ [lead ? standingText.head : "", standingText.tail, standingText.next].filter(Boolean).join(" ") }}</p>
         <dl v-if="figures" class="brief-figures" :aria-label="ui('Où en est l’équipe')">
           <div v-for="(f, i) in figures.figures" :key="f.label" class="brief-figure" :class="[f.count ? 'is-' + (f.tone || 'plain') : 'is-none', { 'brief-figure--whole': i === 0 && figures.track.length }]" :style="{ '--i': i }">
             <dt>{{ f.label }}</dt>

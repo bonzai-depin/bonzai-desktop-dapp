@@ -247,3 +247,38 @@ test("removing, forgetting and undoing take a second step that names the act, an
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Before its first case a sales brief says what to bring, but a decision that already waits for the owner
+// is said first: the first-day words never hide it.
+test("a first-day brief leads with a decision that already waits", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><main id="app"></main></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), approval = { code: "approvals_waiting", count: 1, params: {}, refs: [{ type: "approval", id: "p1", label: "Payer le fournisseur" }] };
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: false,
+          outcome: { domain: "sales", days: 30, first: true, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 0, cents: 0 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+          sections: { arrived: [], done: [], decide: [approval], unplaced: [], watch: [] } }),
+        rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+      };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone(methods[method](input)), onChanged: () => () => {} },
+        companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
+      const app = createApp({ render: () => h(Brief, { companyId: "sales-team", tasks: [], roles: ["CEO"] }) });
+      app.use(createI18nPlugin());
+      app.mount("#app");
+    });
+    await page.locator(".brief-head h3").getByText("1 décision vous attend.", { exact: true }).waitFor();
+    assert.match(await page.locator(".brief-standing").innerText(), /^Aucun dossier client n’est encore suivi ici\./);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

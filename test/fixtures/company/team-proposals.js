@@ -157,6 +157,14 @@ assert.ok(overdue.refs.some((r) => r.id === "task-0") && stalled.refs.some((r) =
 assert.equal(b.subjects.watch, b.sections.watch.reduce((n, l) => n + l.count, 0) - 1);
 assert.equal(b.sections.watch.some((l) => "keys" in l), false, "keys stay in the main process");
 
+// ── "Has received nothing" is said only of a brief with nothing in it (U21) ─────────────────
+team("fresh", "support");
+assert.deepEqual([brief("fresh").empty, brief("fresh").outcome.first], [true, true]);
+db.prepare("INSERT INTO company_intake_sources(id,company_id,fingerprint,name,data,status,created_at,updated_at) VALUES('fresh-src','fresh','f','Devis.pdf','{}','queued',?,?)").run(Date.now(), Date.now());
+const received = brief("fresh");
+assert.equal(received.empty, false);
+assert.equal(received.outcome.first, false, "a team that received a document has received something");
+
 // ── A restored copy earns every standing approval again (U16) ─────────────────────────────
 // Maintenance and document intake keep their own decisions; in a copy they are history, marked imported.
 team("maint", "maintenance");
