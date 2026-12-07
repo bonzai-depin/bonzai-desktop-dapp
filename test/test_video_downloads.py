@@ -1,0 +1,128 @@
+"""LTX-2 and Wan 2.2 read only what is on this device.
+
+A generation whose files are missing is refused and lists them, so the screen can show them under
+Download Required: it never fetches them, never asks the network for their size, and writes nothing.
+The models are read from the folders the downloader fills, never through a repository id, which
+would read the Hugging Face cache instead, or download into it.
+"""
+import ast
+import math
+import secrets
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src" / "server"))
+DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
+TREE = ast.parse(DIFFUSER)
+GUARD = ("_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
+         "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
+         "_json_sanitize", "_nonzero")
+ROUTES = {"/video": ("ltx2_gguf_video", "ltx2_video_gguf", {"prompt": "A harbour at dawn", "mode": "t2v"}),
+          "/video/quality": ("wan_i2v_video", "video_quality", {"prompt": "A harbour at dawn", "image_base64": "aGk="})}
+LOADERS = {"from_pretrained", "from_single_file", "load_config"}
+
+
+def functions(tree, *names):
+    found = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names}
+    assert sorted(found) == sorted(names), sorted(set(names) - set(found))
+    return [found[name] for name in names]
+
+
+class VideoRefusalTest(unittest.TestCase):
+    def setUp(self):
+        from flask import Flask, jsonify, request
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+                     and isinstance(node.targets[0], ast.Name)
+                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES"))]
+        self.app = Flask(__name__)
+        self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
+        # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.
+        self.lookups = mock.Mock(side_effect=OSError("no network in this test"))
+        self.connections = []
+        scope = dict(
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math, secrets=secrets,
+            time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
+            Tuple=Tuple, _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, REPO_SPECS={},
+            DEFAULT_SPEC={"must_files": ["model_index.json"]}, KOKORO_REPO="hexgrad/Kokoro-82M", _hf_token=lambda: None,
+            _start_prefetch_pipeline=self.prefetch, requests=mock.Mock(head=self.lookups), _mps_clear_memory=lambda: None,
+            genbus=mock.Mock(**{"new.side_effect": AssertionError("a refused request started a generation")}),
+            DeviceManager=mock.Mock(**{"get_device.side_effect": AssertionError("a refused request reached the device")}),
+        )
+        names = [name for name, _, _ in ROUTES.values()]
+        exec(compile(ast.Module(body=constants + functions(TREE, *GUARD, *names), type_ignores=[]), "diffuser", "exec"), scope)
+
+        def connect(_socket, address):
+            self.connections.append(address)
+            raise OSError("no network in this test")
+        patcher = mock.patch.object(socket.socket, "connect", connect)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = self.app.test_client()
+
+    def assertNothingFetched(self):
+        self.prefetch.assert_not_called()
+        self.lookups.assert_not_called()
+        self.assertEqual(self.connections, [], "a refused request opened a connection")
+        self.assertEqual(list(self.root.rglob("*")), [], "a refused request wrote to the model directory")
+
+    def test_a_generation_without_its_files_refuses_and_lists_them(self):
+        for path, (_, _, body) in ROUTES.items():
+            for flag in ({}, {"auto_download": False}, {"auto_download": "true"}, {"auto_download": 1}):
+                with self.subTest(path=path, flag=flag):
+                    response = self.client.post(path, json={**body, **flag})
+                    self.assertEqual(response.status_code, 412, response.json)
+                    self.assertEqual(response.json["error"], "assets_missing")
+                    self.assertTrue(response.json["missing_files"] or response.json["missing_repos"])
+        self.assertNothingFetched()
+
+    def test_only_a_json_true_starts_the_download(self):
+        for path, (_, pipeline, body) in ROUTES.items():
+            with self.subTest(path=path):
+                self.prefetch.reset_mock()
+                self.assertEqual(self.client.post(path, json={**body, "auto_download": True}).status_code, 202)
+                self.prefetch.assert_called_once_with(pipeline)
+
+
+class LocalFoldersTest(unittest.TestCase):
+    def loads(self, tree, *names):
+        for node in functions(tree, *names):
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in LOADERS:
+                    yield node.name, call
+
+    def test_every_load_reads_the_downloaded_folder_only(self):
+        server = ast.parse((ROOT / "src" / "server" / "wan_residency.py").read_text(encoding="utf-8"))
+        wan_class = [node for node in server.body if isinstance(node, ast.ClassDef) and node.name == "WanResidency"]
+        loads = [*self.loads(TREE, "ltx2_gguf_video", "wan_i2v_video", "_encode_audio_to_latents",
+                             "image_standard_sdxl", "z_image_quality"),
+                 *self.loads(ast.Module(body=wan_class[0].body, type_ignores=[]), "activate")]
+        self.assertGreaterEqual(len(loads), 12)
+        for name, call in loads:
+            with self.subTest(function=name, line=call.lineno):
+                local = [k for k in call.keywords if k.arg == "local_files_only"]
+                self.assertTrue(local and isinstance(local[0].value, ast.Constant) and local[0].value.value is True,
+                                f"{name}:{call.lineno} may reach the Hub")
+                first = call.args[0] if call.args else None
+                self.assertFalse(isinstance(first, ast.Name) and first.id.endswith("_REPO"),
+                                 f"{name}:{call.lineno} loads by repository id")
+
+    def test_no_route_switches_the_hub_offline_at_run_time(self):
+        # Flipping a process-wide variable while other requests run lets one route's download slip into another's.
+        self.assertNotIn("HF_HUB_OFFLINE", DIFFUSER)
+        self.assertNotIn("offline_mode_if_complete", DIFFUSER)
+
+
+if __name__ == "__main__":
+    unittest.main()

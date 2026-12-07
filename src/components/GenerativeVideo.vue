@@ -1734,7 +1734,8 @@ export default {
             // Anything else produces broken output.
             num_inference_steps: 4,
             guidance_scale: 1.0,
-            auto_download: true,
+            // Generate is held until the model is downloaded; a stale check is refused, not downloaded.
+            auto_download: false,
           }
         : {
             mode: mode.value,
@@ -1745,7 +1746,7 @@ export default {
             frame_rate: frameRate,
             steps: 10,
             guidance_scale: 1,
-            auto_download: true,
+            auto_download: false,
           };
 
       Object.assign(payload, reusedSampling.value);

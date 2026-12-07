@@ -564,9 +564,10 @@ def _encode_audio_to_latents(audio_data: bytes, pipe, target_duration: float, de
         logger.warning("[LTX-2] Pipeline does not have audio_vae, loading separately...")
         # Load audio VAE separately
         audio_vae = AutoencoderKLLTX2Audio.from_pretrained(
-            LTX2_REPO,
+            str(repo_local_dir(LTX2_REPO)),
             subfolder="audio_vae",
             torch_dtype=dtype,
+            local_files_only=True,
         ).to(device)
     else:
         audio_vae = pipe.audio_vae
@@ -1957,45 +1958,6 @@ def _is_pipeline_complete(pipeline: str) -> bool:
         return False
 
 
-from contextlib import contextmanager
-
-@contextmanager
-def offline_mode_if_complete(pipeline: str):
-    """
-    Context manager that enables offline mode if the pipeline is fully downloaded.
-
-    Usage:
-        with offline_mode_if_complete("video_fast"):
-            pipe = Pipeline.from_pretrained(...)
-
-    - If complete: blocks ALL HTTP requests (HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1)
-    - If incomplete: allows HTTP for downloading missing files
-    """
-    is_complete = _is_pipeline_complete(pipeline)
-    old_hf_offline = os.environ.get("HF_HUB_OFFLINE")
-    old_transformers_offline = os.environ.get("TRANSFORMERS_OFFLINE")
-
-    if is_complete:
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        os.environ["TRANSFORMERS_OFFLINE"] = "1"
-        logger.info(f"[{pipeline}] Running in offline mode (all files present)")
-    else:
-        logger.info(f"[{pipeline}] Running in online mode (downloading may occur)")
-
-    try:
-        yield is_complete
-    finally:
-        # Restore original environment
-        if old_hf_offline is None:
-            os.environ.pop("HF_HUB_OFFLINE", None)
-        else:
-            os.environ["HF_HUB_OFFLINE"] = old_hf_offline
-        if old_transformers_offline is None:
-            os.environ.pop("TRANSFORMERS_OFFLINE", None)
-        else:
-            os.environ["TRANSFORMERS_OFFLINE"] = old_transformers_offline
-
-
 # =============================================================================
 # PLAN CACHE & DEFINITIONS
 # =============================================================================
@@ -3287,15 +3249,14 @@ def image_standard_sdxl():
                 logger.warning(f"[sdxl] Single-file load failed; falling back to repo: {e}")
 
         if base is None:
-            # Use offline mode if pipeline is fully downloaded
-            with offline_mode_if_complete("sdxl_intermediate") as is_offline:
-                base = StableDiffusionXLPipeline.from_pretrained(
-                    str(repo_local_dir(SDXL_BASE_REPO)),
-                    torch_dtype=dtype,
-                    use_safetensors=True,
-                    variant="fp16",
-                    local_files_only=is_offline,
-                )
+            # The guard has checked the downloaded folder: read it, never the Hub.
+            base = StableDiffusionXLPipeline.from_pretrained(
+                str(repo_local_dir(SDXL_BASE_REPO)),
+                torch_dtype=dtype,
+                use_safetensors=True,
+                variant="fp16",
+                local_files_only=True,
+            )
 
         def _apply_lora(pipe, lora_path: Path, strength: float, tag: str):
             try:
@@ -3410,17 +3371,16 @@ def image_standard_sdxl():
         from inference_memory import reclaim
         reclaim(device)
 
-        # Use offline mode if pipeline is fully downloaded
-        with offline_mode_if_complete("sdxl_intermediate") as is_offline:
-            refiner = StableDiffusionXLImg2ImgPipeline.from_pretrained(
-                str(repo_local_dir(SDXL_REFINER_REPO)),
-                text_encoder_2=shared_encoder,
-                vae=shared_vae,
-                torch_dtype=dtype,
-                use_safetensors=True,
-                variant="fp16",
-                local_files_only=is_offline,
-            )
+        # The guard has checked the downloaded folder: read it, never the Hub.
+        refiner = StableDiffusionXLImg2ImgPipeline.from_pretrained(
+            str(repo_local_dir(SDXL_REFINER_REPO)),
+            text_encoder_2=shared_encoder,
+            vae=shared_vae,
+            torch_dtype=dtype,
+            use_safetensors=True,
+            variant="fp16",
+            local_files_only=True,
+        )
 
         if lora_filename:
             lp = (MODEL_DIR / lora_filename).resolve()
@@ -3547,29 +3507,30 @@ def z_image_quality():
 
         tr_cfg = repo_local_dir(Z_REPO) / "transformer" / "config.json"
 
-        # Use offline mode if pipeline is fully downloaded
-        with offline_mode_if_complete("z_image_turbo") as is_offline:
-            if has_local_checkpoint:
-                transformer = ZImageTransformer2DModel.from_single_file(
-                    str(local_checkpoint),
-                    config=str(tr_cfg),
-                    torch_dtype=compute_dtype,
-                )
-                logger.info("[z-image] Loaded local transformer checkpoint %s", local_checkpoint.name)
-            else:
-                transformer = ZImageTransformer2DModel.from_single_file(
-                    str(MODEL_DIR / Z_GGUF_NAME),
-                    config=str(tr_cfg),
-                    quantization_config=GGUFQuantizationConfig(compute_dtype=compute_dtype),
-                    dtype=compute_dtype,
-                )
-
-            pipe = ZImagePipeline.from_pretrained(
-                str(repo_local_dir(Z_REPO)),
-                transformer=transformer,
-                dtype=compute_dtype,
-                local_files_only=is_offline,
+        # The guard has checked the downloaded files: read them, never the Hub.
+        if has_local_checkpoint:
+            transformer = ZImageTransformer2DModel.from_single_file(
+                str(local_checkpoint),
+                config=str(tr_cfg),
+                torch_dtype=compute_dtype,
+                local_files_only=True,
             )
+            logger.info("[z-image] Loaded local transformer checkpoint %s", local_checkpoint.name)
+        else:
+            transformer = ZImageTransformer2DModel.from_single_file(
+                str(MODEL_DIR / Z_GGUF_NAME),
+                config=str(tr_cfg),
+                quantization_config=GGUFQuantizationConfig(compute_dtype=compute_dtype),
+                dtype=compute_dtype,
+                local_files_only=True,
+            )
+
+        pipe = ZImagePipeline.from_pretrained(
+            str(repo_local_dir(Z_REPO)),
+            transformer=transformer,
+            dtype=compute_dtype,
+            local_files_only=True,
+        )
 
         from inference_memory import configure_pipeline, release_on_first_forward, release_before_decode
         configure_pipeline(pipe, device, None if has_local_checkpoint else MODEL_DIR / Z_GGUF_NAME)
@@ -5001,7 +4962,8 @@ def ltx2_gguf_video():
     """
     data = request.get_json(force=True) or {}
 
-    benchmark_repo = str(repo_local_dir(LTX2_REPO)) if data.get("_benchmark") is True else LTX2_REPO
+    # The downloaded folder, which the guard checks: a repo id would read the Hub cache, or download into it.
+    ltx_repo = str(repo_local_dir(LTX2_REPO))
     mode = (data.get("mode") or "i2v").strip().lower()  # "t2v" or "i2v"
     prompt = (data.get("prompt") or "").strip()
     negative_prompt = (data.get("negative_prompt") or "").strip() or "worst quality, inconsistent motion, blurry, jittery, distorted"
@@ -5012,7 +4974,8 @@ def ltx2_gguf_video():
     steps = int(data.get("steps", 8))  # Distilled model: 8-10 steps optimal
     guidance = float(data.get("guidance_scale", 1.0))  # Distilled model: CFG=1
     seed = data.get("seed")
-    auto_dl = bool(data.get("auto_download", False))
+    # Only a JSON true starts a download; anything else refuses missing files and lists them.
+    auto_dl = data.get("auto_download") is True
     image_b64 = (data.get("image_base64") or "").strip()
     image_url = (data.get("image_url") or "").strip()
     # Audio conditioning - provide custom audio to sync with generated video
@@ -5034,15 +4997,6 @@ def ltx2_gguf_video():
     gen_id = genbus.new("ltx2_video", {
         "endpoint": "/video", "mode": mode, "w": W, "h": H, "frames": frames_count,
     })
-
-    # Check if we should run in offline mode
-    _ltx_offline = _is_pipeline_complete("ltx2_video_gguf")
-    _ltx_old_hf_offline = os.environ.get("HF_HUB_OFFLINE")
-    _ltx_old_transformers_offline = os.environ.get("TRANSFORMERS_OFFLINE")
-    if _ltx_offline:
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        os.environ["TRANSFORMERS_OFFLINE"] = "1"
-        logger.info("[LTX-2 GGUF] Running in offline mode")
 
     pipe = None
 
@@ -5131,28 +5085,31 @@ def ltx2_gguf_video():
 
         transformer = LTX2VideoTransformer3DModel.from_single_file(
             str(gguf_path),
-            config=benchmark_repo,
+            config=ltx_repo,
             subfolder="transformer",
             quantization_config=quantization_config,
             torch_dtype=model_dtype,
+            local_files_only=True,
         )
 
         # Load the appropriate pipeline based on mode
         if mode == "t2v":
             # Text-to-Video pipeline
             pipe = LTX2Pipeline.from_pretrained(
-                benchmark_repo,
+                ltx_repo,
                 transformer=transformer,
                 torch_dtype=model_dtype,
                 low_cpu_mem_usage=False,
+                local_files_only=True,
             )
         else:
             # Image-to-Video pipeline
             pipe = LTX2ImageToVideoPipeline.from_pretrained(
-                benchmark_repo,
+                ltx_repo,
                 transformer=transformer,
                 torch_dtype=model_dtype,
                 low_cpu_mem_usage=False,
+                local_files_only=True,
             )
 
             # Load I2V Adapter LoRA for better image-to-video quality
@@ -5176,7 +5133,8 @@ def ltx2_gguf_video():
                 if any(p.device.type == "meta" for p in component.parameters()):
                     logger.info(f"[LTX-2 GGUF] Reloading {attr_name} to fix meta tensors")
                     reloaded = type(component).from_pretrained(
-                        benchmark_repo, subfolder=attr_name, torch_dtype=model_dtype, low_cpu_mem_usage=False,
+                        ltx_repo, subfolder=attr_name, torch_dtype=model_dtype, low_cpu_mem_usage=False,
+                        local_files_only=True,
                     )
                     setattr(pipe, attr_name, reloaded)
 
@@ -5362,16 +5320,6 @@ def ltx2_gguf_video():
             torch.cuda.empty_cache()
         if torch.backends.mps.is_available():
             torch.mps.empty_cache()
-
-        # Restore offline mode
-        if _ltx_old_hf_offline is None:
-            os.environ.pop("HF_HUB_OFFLINE", None)
-        else:
-            os.environ["HF_HUB_OFFLINE"] = _ltx_old_hf_offline
-        if _ltx_old_transformers_offline is None:
-            os.environ.pop("TRANSFORMERS_OFFLINE", None)
-        else:
-            os.environ["TRANSFORMERS_OFFLINE"] = _ltx_old_transformers_offline
 
 
 # =============================================================================
@@ -5989,7 +5937,8 @@ def wan_i2v_video():
     """
     data = request.get_json(force=True) or {}
 
-    benchmark_repo = str(repo_local_dir(WAN_REPO)) if data.get("_benchmark") is True else WAN_REPO
+    # The downloaded folder, which the guard checks: a repo id would read the Hub cache, or download into it.
+    wan_repo = str(repo_local_dir(WAN_REPO))
     prompt = (data.get("prompt") or "").strip()
     negative_prompt = (data.get("negative_prompt") or "").strip() or \
         "Bright tones, overexposed, static, blurry details, subtitles, style, artwork, painting, picture, still, gray overall, worst quality, low quality, JPEG artifacts, ugly, incomplete, extra fingers, poorly drawn hands, poorly drawn face, deformed, disfigured, malformed limbs, fused fingers, still image, messy background, three legs, many people in background, walking backwards"
@@ -6007,7 +5956,8 @@ def wan_i2v_video():
     steps = int(data.get("num_inference_steps", 4))
     guidance = float(data.get("guidance_scale", 1.0))
     seed = data.get("seed")
-    auto_dl = bool(data.get("auto_download", False))
+    # Only a JSON true starts a download; anything else refuses missing files and lists them.
+    auto_dl = data.get("auto_download") is True
 
     if not prompt:
         return jsonify({"error": "Missing 'prompt'"}), 400
@@ -6023,13 +5973,6 @@ def wan_i2v_video():
     gen_id = genbus.new("wan_i2v", {
         "endpoint": "/video/quality", "w": W, "h": H, "frames": num_frames,
     })
-
-    _wan_offline = _is_pipeline_complete("video_quality")
-    _wan_old_hf_offline = os.environ.get("HF_HUB_OFFLINE")
-    _wan_old_transformers_offline = os.environ.get("TRANSFORMERS_OFFLINE")
-    if _wan_offline:
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
     pipe = residency = transformer = transformer_2 = vae = None
 
@@ -6095,23 +6038,24 @@ def wan_i2v_video():
         logger.info(f"[Wan2.2] Q5_K_M GGUF shards ready: high={high_path.name} low={low_path.name}")
 
         from wan_residency import WanExpert, WanResidency
-        high_config = WanTransformer3DModel.load_config(benchmark_repo, subfolder="transformer")
-        low_config = WanTransformer3DModel.load_config(benchmark_repo, subfolder="transformer_2")
+        high_config = WanTransformer3DModel.load_config(wan_repo, subfolder="transformer", local_files_only=True)
+        low_config = WanTransformer3DModel.load_config(wan_repo, subfolder="transformer_2", local_files_only=True)
         from diffusers.configuration_utils import FrozenDict
         transformer = WanExpert(FrozenDict(high_config), model_dtype)
         transformer_2 = WanExpert(FrozenDict(low_config), model_dtype)
 
         # This VAE checkpoint is distributed in fp32 and is not quantized.
         vae = AutoencoderKLWan.from_pretrained(
-            benchmark_repo, subfolder="vae", torch_dtype=torch.float32,
+            wan_repo, subfolder="vae", torch_dtype=torch.float32, local_files_only=True,
         )
 
         pipe = WanImageToVideoPipeline.from_pretrained(
-            benchmark_repo,
+            wan_repo,
             vae=vae,
             transformer=transformer,
             transformer_2=transformer_2,
             torch_dtype=model_dtype,
+            local_files_only=True,
         )
         # boundary_ratio: 0.5 (50/50 split between high/low noise experts)
         # — matches the 4-step distillation regime baked into dasiwa.
@@ -6127,7 +6071,7 @@ def wan_i2v_video():
 
         residency = WanResidency(pipe, transformer, transformer_2,
                                  (high_path, low_path), MODEL_DIR, data, device,
-                                 model_dtype, logger, benchmark_repo)
+                                 model_dtype, logger, wan_repo)
         # Encoders run once; expert weights and their LoRAs load only on use.
         if device.type != "cpu":
             apply_group_offloading(pipe.text_encoder, onload_device=device, offload_device="cpu", offload_type="leaf_level")
@@ -6212,15 +6156,6 @@ def wan_i2v_video():
             torch.cuda.empty_cache()
         if torch.backends.mps.is_available():
             torch.mps.empty_cache()
-
-        if _wan_old_hf_offline is None:
-            os.environ.pop("HF_HUB_OFFLINE", None)
-        else:
-            os.environ["HF_HUB_OFFLINE"] = _wan_old_hf_offline
-        if _wan_old_transformers_offline is None:
-            os.environ.pop("TRANSFORMERS_OFFLINE", None)
-        else:
-            os.environ["TRANSFORMERS_OFFLINE"] = _wan_old_transformers_offline
 
 
 # =============================================================================

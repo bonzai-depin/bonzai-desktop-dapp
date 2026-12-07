@@ -156,18 +156,24 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
         self.assertEqual(sorted(node.name for node in functions), sorted(self.ROUTE))
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading", "pipeline_id": "video_sota"}, "http_status": 202})
+        # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.
+        self.lookups = mock.Mock(side_effect=OSError("no network in this test"))
+        self.connections = []
         scope = dict(
             app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path,
             math=math, secrets=secrets, time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, REPO_SPECS={},
             DEFAULT_SPEC={"must_files": ["model_index.json"]}, KOKORO_REPO="hexgrad/Kokoro-82M",
             _hf_token=lambda: None, _start_prefetch_pipeline=self.prefetch,
-            requests=mock.Mock(**{"head.side_effect": AssertionError("a size was looked up online")}),
+            requests=mock.Mock(head=self.lookups),
             DeviceManager=mock.Mock(**{"get_device.side_effect": AssertionError("a refused request reached the device")}),
         )
         exec(compile(ast.Module(body=constants + functions, type_ignores=[]), "diffuser", "exec"), scope)
-        # Any connection, by any library, fails the test.
-        patcher = mock.patch.object(socket.socket, "connect", side_effect=AssertionError("a request opened a connection"))
+        # Any connection, by any library, is recorded and fails the test.
+        def connect(_socket, address):
+            self.connections.append(address)
+            raise OSError("no network in this test")
+        patcher = mock.patch.object(socket.socket, "connect", connect)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.client = self.app.test_client()
@@ -185,6 +191,8 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
         })
         self.assertEqual([entry["repo"] for entry in response.json["missing_repos"]], ["MiniMaxAI/MiniMax-H3"])
         self.prefetch.assert_not_called()
+        self.lookups.assert_not_called()
+        self.assertEqual(self.connections, [], "a refused request opened a connection")
         self.assertEqual(list(self.root.rglob("*")), [], "a refused request wrote to the model directory")
 
     def test_only_a_json_true_starts_the_download(self):

@@ -66,7 +66,8 @@ class WanResidency:
         from wan_adapters import load_wan_adapters
         model = WanTransformer3DModel.from_single_file(
             str(self.paths[int(low)]), quantization_config=GGUFQuantizationConfig(compute_dtype=self.dtype),
-            config=self.repo, subfolder='transformer_2' if low else 'transformer', torch_dtype=self.dtype)
+            config=self.repo, subfolder='transformer_2' if low else 'transformer', torch_dtype=self.dtype,
+            local_files_only=True)
         self.current, self.current_low = model, low
         # LoRA loader works against the real expert. The absent expert is None,
         # so PEFT never tries to attach adapters to the lightweight proxy.
