@@ -139,7 +139,7 @@ class MiniMaxH3AssetContractTest(unittest.TestCase):
 class MiniMaxH3DownloadConsentTest(unittest.TestCase):
     """H3 is about 27 GB: a generation downloads it only when the request asks, otherwise it refuses and lists what is missing."""
 
-    ROUTE = ("minimax_h3_video", "_h3_image_canvas", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for",
+    ROUTE = ("minimax_h3_video", "_auto_download", "_h3_image_canvas", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for",
              "_sf", "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness",
              "_repo_completeness", "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_nonzero")
 

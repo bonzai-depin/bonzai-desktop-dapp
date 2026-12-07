@@ -2287,6 +2287,15 @@ def _repos_ready_or_resp(*repo_ids: str):
     })), 412
 
 
+def _auto_download(data) -> bool:
+    """Whether a request asked to download what it is missing: only a JSON `true` does.
+
+    "true", 1 or any other value is a request that did not say so plainly; it refuses and lists
+    the missing files under Download Required instead of starting a download nobody chose.
+    """
+    return isinstance(data, dict) and data.get("auto_download") is True
+
+
 def _ensure_files_present_or_start(pipeline: str, auto_download: bool = False):
     plan = _cached_plan_for(pipeline)
     missing_repos = []
@@ -3373,7 +3382,7 @@ def image_standard_sdxl():
     steps_ref  = int(data.get("steps_refiner", 40))
     denoising_split = float(data.get("denoising_split", 0.9))
     cb_steps = int(data.get("callback_steps", 5))
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = _auto_download(data)
 
     guard = _repos_ready_or_resp(SDXL_BASE_REPO, SDXL_REFINER_REPO)
     if guard:
@@ -3626,7 +3635,7 @@ def z_image_quality():
     W = int(data.get("width", 512))
     steps = int(data.get("steps", 9))
     seed = data.get("seed", None)
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = _auto_download(data)
 
     # Private mode (Consumer + Privacy in the networking modal). Main.js
     # injects these three keys when the user has selected providers and
@@ -3823,7 +3832,7 @@ def image_qwen_21(edit=False, turbo=False):
     # A cancel is for the image that was running when it was asked, never for the next one.
     IMAGE_CANCEL.clear()
     try:
-        guard = _ensure_files_present_or_start("image_turbo" if turbo else "image_standard", auto_download=data.get("auto_download", False))
+        guard = _ensure_files_present_or_start("image_turbo" if turbo else "image_standard", auto_download=_auto_download(data))
         if guard:
             return guard
         # Lazy import keeps existing image endpoints usable on older installations.
@@ -4305,7 +4314,7 @@ def audio_quality_design():
     instruct = (data.get("instruct") or "").strip()
     language = (data.get("language") or "English").strip()
     voice_id = (data.get("voice_id") or "").strip()
-    auto_dl = data.get("auto_download") is True
+    auto_dl = _auto_download(data)
 
     if not text:
         return jsonify({"error": "Missing 'text' - sample text for the voice"}), 400
@@ -4418,7 +4427,7 @@ def audio_quality_clone():
     ref_audio_path = (data.get("ref_audio_path") or "").strip()
     ref_text = (data.get("ref_text") or "").strip()
     language = (data.get("language") or "English").strip()
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = _auto_download(data)
 
     if not text:
         return jsonify({"error": "Missing 'text' to synthesize"}), 400
@@ -4561,7 +4570,7 @@ def audio_quality_persona():
     language = (data.get("language") or "English").strip()
     force_redesign = bool(data.get("force_redesign", False))
     return_sample = bool(data.get("return_sample", False))
-    auto_dl = data.get("auto_download") is True
+    auto_dl = _auto_download(data)
 
     if not text:
         return jsonify({"error": "Missing 'text' to synthesize"}), 400
@@ -4864,7 +4873,7 @@ def audio_music():
     vocal_language = (data.get("vocal_language") or "en").strip()
     semantic = bool(data.get("semantic", False))
     offload_to_cpu = bool(data["offload"]) if "offload" in data else None  # Adaptive placement by default
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = _auto_download(data)
 
     if semantic:
         logger.info("[ACE-Step] Semantic mode is unavailable in the official Diffusers pipeline; using DiT conditioning")
@@ -5135,7 +5144,7 @@ def ltx2_gguf_video():
     guidance = float(data.get("guidance_scale", 1.0))  # Distilled model: CFG=1
     seed = data.get("seed")
     # Only a JSON true starts a download; anything else refuses missing files and lists them.
-    auto_dl = data.get("auto_download") is True
+    auto_dl = _auto_download(data)
     image_b64 = (data.get("image_base64") or "").strip()
     image_url = (data.get("image_url") or "").strip()
     # Audio conditioning - provide custom audio to sync with generated video
@@ -5799,7 +5808,7 @@ def minimax_h3_video():
     # H3 is ~27 GB: only a request that asks with a JSON true starts the download.
     # Without it, missing files are refused and listed so the screen can show them.
     guard = _ensure_files_present_or_start(
-        "video_sota", auto_download=data.get("auto_download") is True
+        "video_sota", auto_download=_auto_download(data)
     )
     if guard is not None:
         return guard
@@ -6119,7 +6128,7 @@ def wan_i2v_video():
     guidance = float(data.get("guidance_scale", 1.0))
     seed = data.get("seed")
     # Only a JSON true starts a download; anything else refuses missing files and lists them.
-    auto_dl = data.get("auto_download") is True
+    auto_dl = _auto_download(data)
 
     if not prompt:
         return jsonify({"error": "Missing 'prompt'"}), 400
@@ -6904,7 +6913,7 @@ def forecast_timeseries():
     freq = int(data.get("freq", 1))  # 0 hourly, 1 daily, 2 weekly
 
     # Only a JSON true starts a download; otherwise a missing checkpoint is refused and listed.
-    guard = _ensure_files_present_or_start("forecast", auto_download=data.get("auto_download") is True)
+    guard = _ensure_files_present_or_start("forecast", auto_download=_auto_download(data))
     if guard:
         return guard
 
@@ -7173,7 +7182,7 @@ def start_llm_finetuning():
         }), 400
 
     # The base model is read from its downloaded folder or the run is refused: training never fetches it.
-    guard = _ensure_files_present_or_start(f"llm_training_{base_model}", auto_download=data.get("auto_download") is True)
+    guard = _ensure_files_present_or_start(f"llm_training_{base_model}", auto_download=_auto_download(data))
     if guard:
         return guard
     base_dir = str(repo_local_dir(LLM_FINETUNE_MODELS[base_model]))
@@ -8817,7 +8826,7 @@ def _run_shared_vision(endpoint, pipeline, prompt, max_tokens, text_key="respons
     image_b64 = data.get("image_base64") or data.get("image")
     if not image_b64:
         return jsonify({"error": "image_base64 is required"}), 400
-    guard = _ensure_files_present_or_start(pipeline, auto_download=bool(data.get("auto_download", False)))
+    guard = _ensure_files_present_or_start(pipeline, auto_download=_auto_download(data))
     if guard:
         return guard
     gen_id = genbus.new(pipeline, {"endpoint": endpoint, "prompt": prompt[:100]})

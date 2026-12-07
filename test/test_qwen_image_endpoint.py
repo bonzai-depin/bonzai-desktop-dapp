@@ -29,7 +29,7 @@ class QwenEndpointTests(unittest.TestCase):
                     image_webp_payload=lambda *a:{'image_base64':'image'},generation_url=lambda:'ws://local')
                 env['DeviceManager'].get_device.return_value=SimpleNamespace(type='mps')
                 env['request'].get_json.return_value={'prompt':'A teapot','width':256,'height':256,'steps':4,'guidance_scale':1,'lora_scale':0.5,'image_base64':'reference'}
-                nodes=[n for n in TREE.body if isinstance(n,ast.FunctionDef) and n.name=='image_qwen_21']
+                nodes=[n for n in TREE.body if isinstance(n,ast.FunctionDef) and n.name in ('image_qwen_21','_auto_download')]
                 exec(compile(ast.Module(body=nodes,type_ignores=[]),'qwen','exec'),env)
                 modules=dict([('diffusers',SimpleNamespace(FlowMatchEulerDiscreteScheduler=Mock(),QwenImage21Transformer2DModel=loader,QwenImage21Pipeline=pipeline)),
                     ('safetensors.torch',SimpleNamespace(load_file=lambda _:{'diffusion_model.a.lora_A.weight':'tensor'})),
