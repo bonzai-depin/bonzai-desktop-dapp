@@ -1,0 +1,126 @@
+// The guide's guard (npm run test:guide). Every view the owner opens explains itself: a guided tour
+// that says what the screen is for and where its result appears, a tooltip on every control whose
+// purpose or state a glance cannot tell, a name on every control and field for the keyboard and
+// screen readers, and words from the catalogs in all seven languages. Views not swept yet are
+// listed with their reason in scripts/guide/views.mjs, and what they still owe may only go down.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import test from "node:test";
+import { ROOT, vueFiles, inspect, findings, bridgePhrases } from "../scripts/guide/inspect.mjs";
+import { VIEWS, entryOf } from "../scripts/guide/views.mjs";
+import { survey, readBaseline, rises, KINDS } from "../scripts/check-guide.mjs";
+import { APP_TOURS, tourKeys, appTour, tourLabels } from "../src/services/guide/tours.js";
+import { guideMessages, guideRows } from "../src/i18n/guide.js";
+
+const LOCALES = ["en", "zh", "ko", "ja", "es", "fr", "ru"];
+const files = vueFiles();
+const phrases = await bridgePhrases();
+const read = (path) => readFileSync(join(ROOT, path), "utf8");
+const get = (object, key) => key.split(".").reduce((value, part) => value?.[part], object);
+
+// The merged catalogs, as the app builds them (src/i18n/index.js reads the saved language on import).
+Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => null, setItem() {} }, configurable: true, writable: true });
+const { messages } = await import("../src/i18n/messages.js");
+await import("../src/i18n/index.js");
+
+test("the guard reads a template the way the owner meets it", () => {
+  const sample = inspect("test/fixtures/guide/GuideSample.vue", new Set(["Send", "Delete", "Search", "Name", "Open"]));
+  const owed = findings(sample);
+  // An icon with no tooltip, and a button that can be disabled without saying why.
+  assert.deepEqual(owed.untipped, [5, 7]);
+  // A native title is replaced by the tooltip; a component's own prop named title is not one.
+  assert.deepEqual(owed.titles, [9]);
+  // The unnamed icon, the field with only a placeholder, and a clickable element the keyboard cannot reach.
+  assert.deepEqual(owed.unnamed, [5, 10, 12]);
+  assert.equal(owed.uncatalogued, 2);
+  assert.deepEqual(sample.anchors.map((a) => a.target), ["sample-purpose", "sample-result"]);
+  assert.deepEqual(sample.tipKeys.map((k) => k.key), ["guide.close", "guide.next"]);
+});
+
+test("every Vue file belongs to one entry of the guide, and every exclusion says why", () => {
+  for (const path of files) {
+    const entries = entryOf(path);
+    assert.equal(entries.length, 1, `${path} belongs to ${entries.map((e) => e.id).join(", ") || "no entry"} of scripts/guide/views.mjs`);
+  }
+  const ids = new Set();
+  for (const view of VIEWS) {
+    assert.ok(!ids.has(view.id), `${view.id} is listed twice`); ids.add(view.id);
+    assert.ok(["view", "dialog", "part"].includes(view.kind), `${view.id}: kind`);
+    assert.ok(["swept", "pending", "company", "unmounted"].includes(view.state), `${view.id}: state`);
+    if (view.state !== "swept") assert.ok(view.reason?.trim(), `${view.id} is excluded without a reason`);
+    if (view.state === "company") assert.match(view.reason, /^company: pending/);
+    for (const path of view.files) assert.ok(existsSync(join(ROOT, path)), `${view.id} lists ${path}, which is gone`);
+  }
+});
+
+test("components no screen mounts stay unmounted, and are kept rather than deleted", () => {
+  const walk = (dir) => readdirSync(dir).flatMap((name) => { const path = join(dir, name); return statSync(path).isDirectory() ? walk(path) : /\.(vue|js|ts|mjs)$/.test(name) ? [path] : []; });
+  const importers = new Map();
+  for (const path of walk(join(ROOT, "src"))) {
+    for (const m of readFileSync(path, "utf8").matchAll(/(?:from\s+|import\s*\(\s*)["']([^"']+\.vue)["']/g)) {
+      const target = relative(ROOT, resolve(dirname(path), m[1])).split("\\").join("/");
+      importers.set(target, [...(importers.get(target) || []), relative(ROOT, path)]);
+    }
+  }
+  for (const view of VIEWS.filter((v) => v.state === "unmounted")) for (const path of view.files) {
+    assert.deepEqual(importers.get(path) || [], [], `${path} is mounted now: move it to the view that shows it`);
+  }
+});
+
+test("every swept view has a tour of three to six steps, anchored in its own files", () => {
+  const swept = VIEWS.filter((v) => v.state === "swept");
+  for (const view of swept.filter((v) => v.kind === "view")) {
+    const tour = APP_TOURS[view.tour];
+    assert.ok(tour, `${view.id} has no tour in src/services/guide/tours.js`);
+    assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${view.id}: ${tour.steps.length} steps`);
+    const anchors = new Set(view.files.flatMap((path) => inspect(path).anchors.map((a) => a.target)));
+    for (const step of tour.steps) assert.ok(anchors.has(step.target), `${view.id}: step ${step.key} points at data-tour="${step.target}", which none of its files has`);
+  }
+  // A tour belongs to a swept view, so its anchors are checked.
+  for (const id of Object.keys(APP_TOURS)) assert.ok(swept.some((v) => v.tour === id), `the tour ${id} belongs to no swept view`);
+});
+
+test("a swept view owes nothing: tips, names, no title, every word from a catalog", () => {
+  for (const view of VIEWS.filter((v) => v.state === "swept")) for (const path of view.files) {
+    const owed = findings(inspect(path, phrases));
+    assert.deepEqual(owed.untipped, [], `${path}: icon-only or disable-able controls without a tooltip, lines`);
+    assert.deepEqual(owed.titles, [], `${path}: native titles, lines`);
+    assert.deepEqual(owed.unnamed, [], `${path}: controls or fields without a name, lines`);
+    assert.equal(owed.uncatalogued, 0, `${path}: words shown with no catalog entry`);
+    for (const { line, key } of inspect(path).tipKeys) for (const locale of LOCALES) {
+      assert.equal(typeof get(messages[locale], key), "string", `${path}:${line} tooltip ${key} has no ${locale}`);
+    }
+  }
+});
+
+test("the guide's words exist in the seven languages, tour titles included", () => {
+  (function rows(group, prefix) {
+    for (const [key, value] of Object.entries(group)) {
+      if (!Array.isArray(value)) { rows(value, `${prefix}.${key}`); continue; }
+      assert.equal(value.length, 7, `${prefix}.${key}`);
+      for (const [i, text] of value.entries()) assert.ok(String(text).trim(), `${prefix}.${key} has no ${LOCALES[i]}`);
+    }
+  })(guideRows, "guide");
+  for (const id of Object.keys(APP_TOURS)) {
+    assert.ok(tourKeys(id).includes(`guideTours.${id}.title`));
+    for (const key of tourKeys(id)) for (const locale of LOCALES) assert.equal(typeof get(guideMessages[locale], key), "string", `${key} has no ${locale}`);
+  }
+  // The engine reads its buttons from the catalog, not from built-in English.
+  const t = (key) => get(guideMessages.ja, key);
+  assert.equal(tourLabels(t).next, "次へ");
+  assert.equal(appTour("no-such-view", t), null);
+});
+
+test("what pending views owe only goes down, and the legacy bridge takes no new phrase", async () => {
+  const now = await survey(), baseline = readBaseline();
+  assert.ok(Number.isFinite(baseline.bridge), "test/fixtures/guide-baseline.json is missing: node scripts/check-guide.mjs --write");
+  const up = rises(now, baseline).map((r) => `${r.path} ${r.kind}: ${r.before} -> ${r.now}`);
+  assert.deepEqual(up, [], "fix what was added; run node scripts/check-guide.mjs to see it");
+  for (const path of Object.keys(baseline.files)) assert.ok(files.includes(path), `${path} is gone: node scripts/check-guide.mjs --write`);
+  for (const counts of Object.values(baseline.files)) for (const kind of KINDS) assert.ok(Number.isInteger(counts[kind]), kind);
+  // A new file starts owing nothing, and a count that went up is reported with where it was.
+  const owes = (untipped) => ({ untipped, titles: 0, unnamed: 0, uncatalogued: 0 });
+  assert.deepEqual(rises({ files: { "src/components/New.vue": owes(1), "src/components/Old.vue": owes(2) }, bridge: 9 }, { files: { "src/components/Old.vue": owes(3) }, bridge: 8 }).map((r) => `${r.path} ${r.kind} ${r.before}->${r.now}`),
+    ["src/components/New.vue untipped 0->1", "src/i18n (legacy bridge) phrases 8->9"]);
+});

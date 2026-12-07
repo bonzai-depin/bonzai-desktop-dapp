@@ -9,16 +9,19 @@ what the place is for, and every view can be walked through, element by element.
 | --- | --- |
 | Order and groups of the navigation, and what gives way when a bar is too narrow | `src/services/company/workspaceNavigation.js` (`workspaceNavigation`, `NAVIGATION_GROUPS`, `rowLeavingOrder`, `toolbarGivingWay`) |
 | What each view is for | `src/services/company/guide/viewGuide.js` (`VIEW_DESCRIPTIONS`) |
-| Tooltip | `src/services/company/guide/tooltip.js` (`vTip`) |
+| Tooltip | `src/services/guide/tooltip.js` (`vTip`, registered once in `src/renderer.ts`) |
 | Fitting a bar to its width | `src/services/company/guide/fitRow.js` (`createFit`) |
 | Menu of what a bar has no room for | `src/components/company/OverflowMenu.vue` |
-| Tour engine | `src/services/company/guide/tour.js` (`startTour`) |
+| Tour engine | `src/services/guide/tour.js` (`startTour`) |
 | Tours | `src/services/company/guide/tours/` (`index.js` and one file per group of views) |
-| What was seen | `src/services/company/guide/tourMemory.js` (local storage, key `bz.tours.v1`) |
-| Styles | `src/components/company/company-guide.css` |
+| What was seen | `src/services/guide/tourMemory.js` (the profile's settings, key `guide.tours`) |
+| Tours of the views outside the teams | `src/services/guide/tours.js` (`APP_TOURS`), words in `src/i18n/guide.js` |
+| Styles | `src/assets/guide.css` (tooltip and tour card), `src/components/company/company-guide.css` (team bars) |
+| Guard for the whole app | `scripts/guide/` (`views.mjs`, `inspect.mjs`), `scripts/check-guide.mjs` |
 
 The engine and the tooltip are plain DOM modules with no framework and no network; the Vue
-directive only wraps the tooltip.
+directive only wraps the tooltip. The modules under `src/services/company/guide/` with the same
+names re-export them, so the team screens import them unchanged.
 
 ## Rules held
 
@@ -39,8 +42,9 @@ directive only wraps the tooltip.
   104 and 220 px.
 - **Tooltips.** One element for the whole app, shown after a short hover and at once on keyboard
   focus; it leaves on Escape, click or scroll, never covers its control, and is linked with
-  `aria-describedby`. Content: a name (for an icon-only or truncated control), one sentence, and
-  what a badge counts. Use `v-tip`, not `title=`.
+  `aria-describedby`. It is drawn in the top layer, so it shows inside a modal dialog. Content: a
+  name (for an icon-only or truncated control), one sentence, and what a badge counts. Use
+  `v-tip`, not `title=`: the directive removes a native title and names a control that has none.
 - **Tours.** A step points at a real element through its `data-tour` attribute. A step whose
   element is absent is skipped; with none present, one centred card says what the view is for.
   The page behind takes no click and no key, so a tour cannot write, send or delete. The total a
@@ -53,7 +57,12 @@ directive only wraps the tooltip.
   own, once, as a line in the page (start, later, do not offer again). Nothing opens by itself.
   The header's "Visite guidée" button starts the current view's tour; "Bien démarrer" lists them
   all with seen or not seen.
-- **Memory.** Seen and dismissed are kept per team and per tour on this device only.
+- **Tours and dialogs.** The tour layer is in the top layer too. A tour does not start while a
+  modal dialog is open, and ends when one opens.
+- **Memory.** One record per tour for the whole app, in the profile's settings: seen, dismissed, or
+  later with its day. A tour put off is offered once more after seven days, then never again.
+  Seen is written at the end, or on closing after step 2. Entries of `bz.tours.v1` are carried
+  over once. Nothing depends on the app version.
 
 ## Adding a view
 
@@ -73,12 +82,24 @@ directive only wraps the tooltip.
 in no template, when a click step is not navigation, when a text is too long, or when a string is
 missing in a language.
 
+## Views outside the teams
+
+Every Vue file belongs to one entry of `scripts/guide/views.mjs`: a view, a dialog or shared
+pieces, with its state. A swept view has a tour of three to six steps in `APP_TOURS`, a tooltip on
+every icon-only control and every control that can be disabled, no native `title`, a name on
+every control and field, and no words without a catalog entry. Every other entry says why it is
+not swept yet, and what it still owes may only go down: `node scripts/check-guide.mjs` reports it
+per view, and `--write` lowers `test/fixtures/guide-baseline.json` (it never raises a count). The
+legacy bridge takes no new phrase.
+
 ## Tests
 
 - `test/company-workspace-navigation.test.mjs`: order, groups, labels and duplicates per team type.
 - `test/guided-tours.test.mjs`: descriptions, tours, anchors, click rule, languages, placement, memory.
 - `test/guided-tour.browser.test.mjs`: the engine and the tooltip on a fixture page in Chrome
-  (spotlight, keyboard, skipped step, click step, persistence, narrow width, both themes).
+  (spotlight, keyboard, skipped step, click step, persistence, narrow width, both themes, over a
+  modal dialog).
+- `test/guide.test.mjs` (`npm run test:guide`, with `guided-tours.test.mjs`): the guard above.
 
 ## Known limits
 

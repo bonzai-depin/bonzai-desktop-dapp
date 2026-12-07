@@ -57,4 +57,4 @@ Do not add completed plans, speculative proposals, duplicate user manuals, meeti
 
 - [Roleplay relationships and scene quests](ROLEPLAY_JOURNEYS.md): local relationship tracks, quest progression, gifts, persistence and verification.
 
-- [Team navigation, tooltips and guided tours](TEAM_NAVIGATION_AND_TOURS.md): the order and groups of a team's tabs, the shared tooltip, the tour engine, and how to add a view with its description and its tour.
+- [Team navigation, tooltips and guided tours](TEAM_NAVIGATION_AND_TOURS.md): the order and groups of a team's tabs, the shared tooltip, the tour engine, how to add a view with its description and its tour, and the guard every view of the app is held to (`npm run test:guide`).
