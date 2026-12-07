@@ -123,6 +123,16 @@ from diffusers import (
 )
 from diffusers.utils import load_image, export_to_video
 from diffusers.hooks import apply_group_offloading
+from kokoro_assets import (
+    KOKORO_REPO,
+    KokoroModelMissing,
+    SPACY_WHEEL_FILE,
+    SPACY_WHEEL_URL,
+    assets_for as kokoro_assets_for,
+    missing_repo_files as kokoro_missing_files,
+    repo_files as kokoro_repo_files,
+    spacy_model_installed as kokoro_tagger_installed,
+)
 from finger_frame_workflow import (
     HAND_LANDMARKER_FILE,
     HAND_LANDMARKER_URL,
@@ -335,9 +345,8 @@ WAN_TEST_GGUF_REPO = "QuantStack/Wan2.2-I2V-A14B-GGUF"
 WAN_TEST_GGUF_HIGH = "HighNoise/Wan2.2-I2V-A14B-HighNoise-Q2_K.gguf"
 WAN_TEST_GGUF_LOW = "LowNoise/Wan2.2-I2V-A14B-LowNoise-Q2_K.gguf"
 
-# Kokoro TTS - Fast, lightweight TTS with multiple voices (ONNX)
-# Supports male and female voices with style control
-KOKORO_REPO = "hexgrad/Kokoro-82M"
+# Kokoro TTS - Fast, lightweight TTS with multiple voices
+# Supports male and female voices with style control. KOKORO_REPO comes from kokoro_assets.
 KOKORO_VOICES = {
     # Female voices
     "af_heart": {"gender": "female", "style": "warm, emotional"},
@@ -1609,6 +1618,9 @@ def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
             "vae/**",
             "audio_vae/**",
         ]
+    if repo_id == KOKORO_REPO:
+        # The weights, their config and only the voices /audio/turbo offers.
+        return kokoro_repo_files(KOKORO_VOICES)
     if repo_id == CHATTERBOX_REPO:
         # The upstream repository also contains legacy V2 and duplicate `.pt`
         # checkpoints. Download only the V3 runtime set used by BonzAI.
@@ -1840,6 +1852,10 @@ def _has_any_weights(path: Path) -> bool:
 
 def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     root = repo_local_dir(repo_id)
+    if repo_id == KOKORO_REPO:
+        # Downloaded here, or left in the Hugging Face cache by an earlier install: either is read in place.
+        missing = kokoro_missing_files(root, KOKORO_VOICES)
+        return {"repo": repo_id, "root": str(root), "exists": root.exists() or not missing, "ok": not missing, "missing": missing}
     report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": []}
     if not root.exists():
         # Some models are downloaded via `huggingface_hub.hf_hub_download` /
@@ -2061,10 +2077,12 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
         return {"repos_to_fetch": [Z_REPO], "single_files": [_sf(Z_GGUF_NAME, Z_GGUF_URL)]}
 
     # Audio pipelines
-    # Kokoro TTS auto-downloads via KPipeline - always report as ready
+    # Kokoro's files come through Download Required: the route never fetches them.
+    # The spaCy tagger misaki reads is listed only when it is not installed already.
     # "audio" is an alias for audio_turbo (used by skill requirements)
     if pipeline in ("audio", "audio_turbo", "kokoro"):
-        return {"repos_to_fetch": [], "single_files": []}
+        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)]
+        return {"repos_to_fetch": [KOKORO_REPO], "single_files": tagger}
     if pipeline in (
         "audio_quality", "audio_quality_clone", "audio_quality_design", "audio_quality_persona",
         "chatterbox", "chatterbox_clone", "chatterbox_design", "chatterbox_persona",
@@ -3848,8 +3866,8 @@ _kokoro_pipeline = None
 _kokoro_pipeline_lock = threading.Lock()
 
 
-def _load_kokoro_pipeline():
-    """Load or get cached Kokoro TTS pipeline."""
+def _load_kokoro_pipeline(assets=None):
+    """Load or get cached Kokoro TTS pipeline; from the given local files when the caller checked them."""
     global _kokoro_pipeline
 
     with _kokoro_pipeline_lock:
@@ -3861,9 +3879,18 @@ def _load_kokoro_pipeline():
 
             logger.info("[Kokoro] Loading KPipeline...")
 
-            # KPipeline auto-downloads from HuggingFace on first use
             # lang_code='a' for American English
-            _kokoro_pipeline = KPipeline(lang_code='a')
+            if assets:
+                # Weights and config read from disk: KModel makes no request when both are given.
+                from kokoro import KModel
+                # The device KPipeline picks for itself.
+                device = ("cuda" if torch.cuda.is_available() else
+                          "mps" if os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1" and torch.backends.mps.is_available() else "cpu")
+                model = KModel(repo_id=KOKORO_REPO, config=str(assets["config"]), model=str(assets["model"])).to(device).eval()
+                _kokoro_pipeline = KPipeline(lang_code='a', repo_id=KOKORO_REPO, model=model)
+            else:
+                # Other callers keep the library's own loading.
+                _kokoro_pipeline = KPipeline(lang_code='a')
 
             logger.info("[Kokoro] Pipeline loaded successfully")
             return _kokoro_pipeline
@@ -3920,14 +3947,19 @@ def audio_turbo_kokoro():
             "available_voices": list(KOKORO_VOICES.keys()),
         }), 400
 
+    # Every file the run reads is on this device, or nothing starts: the run never downloads.
+    try:
+        assets = kokoro_assets_for(repo_local_dir(KOKORO_REPO), MODEL_DIR, voice, KOKORO_VOICES)
+    except KokoroModelMissing as exc:
+        return jsonify({"error": str(exc), "code": exc.code, "pipeline": exc.pipeline, "missing": exc.missing}), 409
+
     gen_id = genbus.new("kokoro_tts", {"endpoint": "/audio/turbo", "voice": voice})
 
     try:
         gc.collect()
         genbus.progress(gen_id, "loading", 0, 3)
 
-        # Load pipeline (auto-downloads model on first use)
-        pipeline = _load_kokoro_pipeline()
+        pipeline = _load_kokoro_pipeline(assets)
 
         genbus.progress(gen_id, "generating", 1, 3)
 
@@ -3935,7 +3967,8 @@ def audio_turbo_kokoro():
         # Returns generator of (graphemes, phonemes, audio) tuples
         audio_segments = []
         narration_texts = []
-        for i, (gs, ps, audio) in enumerate(pipeline(prompt, voice=voice, speed=speed)):
+        # A voice given as a file path is read from disk, never fetched by name.
+        for i, (gs, ps, audio) in enumerate(pipeline(prompt, voice=str(assets["voice"]), speed=speed)):
             if hasattr(audio, "detach"):
                 audio = audio.detach().cpu().numpy()
             samples = np.asarray(audio, dtype=np.float32).reshape(-1)
