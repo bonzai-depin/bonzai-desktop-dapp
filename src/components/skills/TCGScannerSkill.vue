@@ -1,435 +1,291 @@
 <template>
-  <div class="tcg-skill">
-    <!-- Model Download / Loading Status -->
-    <div v-if="modelLoading" class="bz-notice bz-notice--info p-5 mb-4">
-      <p class="mb-2">
-        <span class="fira-sans-condensed-black-italic is-size-4">
-          <button disabled class="bz-iconbtn bz-btn--running"></button>
-          {{ downloadStatus || 'Preparing models...' }}
-        </span>
-        <span class="fira-sans-condensed-black-italic skill-float-right is-size-3">
-          {{ downloadProgress }}%
-        </span>
-      </p>
-      <BonzaiPulse variant="bar" :progress="downloadProgress" label="Downloading card analysis models" />
-    </div>
+  <!-- Every label comes from the catalog (`tcgScreen.*`): the phrase bridge for older screens stays out. -->
+  <div class="tcg" data-i18n-skip>
+    <div class="tcg-page">
+      <!-- Where the reading stands against what the team delivers: which card, which printing, what shape, what price. -->
+      <section class="tcg-head" :class="{ 'has-photo': !!frontPreview }">
+        <figure v-if="frontPreview" class="tcg-slab">
+          <img :src="frontPreview" :alt="$t('tcgScreen.photoAlt')" />
+        </figure>
 
-    <!-- Model Not Ready Warning -->
-    <div v-if="!downloadsManaged && !modelLoading && !modelReady" class="bz-notice bz-notice--warning p-4 mb-4">
-      <span class="material-symbols-outlined" style="font-size: 20px">warning</span>
-      Models not downloaded.
-      <button class="bz-btn bz-btn--sm bz-btn--agent-cta ml-3" @click="ensureModelLoaded">
-        <span class="material-symbols-outlined" style="font-size: 16px">download</span>
-        Download Models
-      </button>
-    </div>
+        <div class="tcg-status">
+          <div class="tcg-status__top">
+            <div class="tcg-status__text">
+              <p class="tcg-state" :class="`is-${stage}`" role="status">
+                <span class="tcg-state__dot" aria-hidden="true"></span>
+                <strong>{{ stateLabel }}</strong>
+              </p>
+              <p class="tcg-now">
+                <span v-if="isScanning || modelLoading" class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
+                <span>{{ nowText }}</span>
+              </p>
+            </div>
 
-    <!-- Status Notification (matches SmartAgent notification style) -->
-    <Transition name="notification-slide">
-      <div
-        v-if="notification.show"
-        class="status-notification fira-sans-condensed-black-italic"
-        :class="'is-' + notification.type"
-      >
-        <span class="material-symbols-outlined">
-          {{
-            notification.type === "success"
-              ? "check_circle"
-              : notification.type === "danger"
-                ? "error"
-                : "info"
-          }}
-        </span>
-        {{ notification.message }}
-      </div>
-    </Transition>
+            <div v-if="scannedCard && !isScanning" class="tcg-actions">
+              <button type="button" class="bz-btn bz-btn--primary" @click="reset">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                {{ $t('tcgScreen.newCard') }}
+              </button>
+              <button type="button" class="bz-btn bz-btn--ghost" @click="rescan">
+                <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                {{ $t('tcgScreen.readAgain') }}
+              </button>
+              <button type="button" class="bz-btn bz-btn--ghost" @click="copyResults">
+                <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+                {{ $t('tcgScreen.copy') }}
+              </button>
+              <button v-if="canMint" v-tip="pricingBusy ? $t('tcgScreen.tokenizeBusyTip') : $t('tcgScreen.tokenizeTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="pricingBusy" @click="mintCard">
+                <span class="material-symbols-outlined" aria-hidden="true">token</span>
+                {{ $t('tcgScreen.tokenize') }}
+              </button>
+            </div>
+            <div v-else-if="modelReady && !isScanning" class="tcg-actions">
+              <button type="button" class="bz-btn bz-btn--primary" @click="pickFile">
+                <span class="material-symbols-outlined" aria-hidden="true">photo_library</span>
+                {{ $t('tcgScreen.choosePhoto') }}
+              </button>
+              <button v-if="!cameraActive" type="button" class="bz-btn bz-btn--ghost" @click="openCamera">
+                <span class="material-symbols-outlined" aria-hidden="true">photo_camera</span>
+                {{ $t('tcgScreen.openCamera') }}
+              </button>
+              <button v-if="scanError && frontBase64" type="button" class="bz-btn bz-btn--ghost" @click="rescan">
+                <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                {{ $t('tcgScreen.readAgain') }}
+              </button>
+            </div>
+          </div>
 
-    <div v-if="modelReady" class="tcg-bench-status">
-      <div class="tcg-slab-preview" :class="{ 'has-card': !!frontPreview }">
-        <img v-if="frontPreview" :src="frontPreview" alt="Card preview" />
-        <span v-else class="material-symbols-outlined">style</span>
-      </div>
-      <div class="tcg-bench-cell">
-        <span>Input</span>
-        <strong>{{ selectedMode === 'camera' ? 'Camera' : 'File' }}</strong>
-      </div>
-      <div class="tcg-bench-cell">
-        <span>Collection</span>
-        <strong>{{ selectedCollectionLabel }}</strong>
-      </div>
-      <div class="tcg-bench-cell">
-        <span>Grade</span>
-        <strong>{{ scannedCard?.grading?.grade || 'Pending' }}</strong>
-      </div>
-      <div class="tcg-bench-cell">
-        <span>Market</span>
-        <strong>{{ scannedCard?.pricing?.variants?.length || 0 }}</strong>
-      </div>
-    </div>
+          <!-- Each part of the outcome and how far the reading got with it; what cannot be checked is said so. -->
+          <dl v-if="marks.length" class="tcg-marks">
+            <div v-for="mark in marks" :key="mark.key" v-tip="mark.tip" class="tcg-mark" :class="{ 'is-on': mark.on }" tabindex="0">
+              <dt>
+                <span class="material-symbols-outlined" aria-hidden="true">{{ mark.on ? 'check_circle' : 'radio_button_unchecked' }}</span>
+                {{ mark.label }}
+              </dt>
+              <dd>{{ mark.value }}</dd>
+            </div>
+          </dl>
 
-    <!-- Image Source Selector (hidden after scan, gated on model ready) -->
-    <div v-if="!scannedCard && modelReady" class="tcg-input-row mb-4">
-      <span class="category-selector mb-4">
-        <template v-for="mode in inputModes" :key="mode.id">
-          <input
-            type="radio"
-            name="input_mode"
-            :id="'input_' + mode.id"
-            :value="mode.id"
-            :checked="selectedMode === mode.id"
-            @change="selectedMode = mode.id"
-          />
-          <label :for="'input_' + mode.id" class="radio category">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 18px"
-            >
-              {{ mode.icon }}
-            </span>
-            {{ mode.label }}
-          </label>
-        </template>
-      </span>
-    </div>
+          <Transition name="tcg-fade">
+            <p v-if="notification.show" class="tcg-notice" :class="`is-${notification.type}`" role="status">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ noticeIcon(notification.type) }}</span>
+              <span>{{ notification.message }}</span>
+            </p>
+          </Transition>
+        </div>
+      </section>
 
-    <!-- Collection Selector (gated on model ready) -->
-    <div v-if="!scannedCard && modelReady" class="tcg-collection-row mb-4">
-      <span class="category-selector collection-grid mb-4">
-        <template v-for="col in collections" :key="col.id">
-          <input
-            type="radio"
-            name="collection"
-            :id="'col_' + col.id"
-            :value="col.id"
-            :checked="selectedCollection === col.id"
-            @change="selectedCollection = col.id"
-          />
-          <label :for="'col_' + col.id" class="radio category">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 18px"
-            >
-              {{ col.icon }}
-            </span>
-            {{ col.label }}
-          </label>
-        </template>
-      </span>
-    </div>
-
-    <!-- File Selector (front only) -->
-    <div v-if="!scannedCard && modelReady && selectedMode === 'file'" class="tcg-capture-bay mb-4">
-      <button
-        class="bz-btn bz-btn--agent-cta bz-btn--lg skill-fullwidth"
-        @click="selectImageFile('front')"
-      >
-        <span
-          class="material-symbols-outlined"
-          style="font-size: 20px"
-        >
-          photo_library
-        </span>
-        Select Card Image
-      </button>
-      <div v-if="frontPreview" class="card-thumb-wrap mt-3">
-        <img :src="frontPreview" alt="Card" class="card-thumb-img" />
-        <button class="delete-thumb" @click.stop="clearImage('front')">
-          <span class="material-symbols-outlined" style="font-size: 14px">
-            close
-          </span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Camera -->
-    <div v-if="!scannedCard && modelReady && selectedMode === 'camera'" class="tcg-capture-bay mb-4">
-      <div v-if="!cameraActive" class="has-text-centered">
-        <button class="bz-btn bz-btn--agent-cta bz-btn--lg" @click="startCamera">
-          <span class="material-symbols-outlined" style="font-size: 20px">
-            photo_camera
-          </span>
-          Open Camera
-        </button>
-        <p
-          class="mt-2"
-          style="color: rgba(255, 255, 255, 0.4); font-size: 0.8rem"
-        >
-          Capture card
+      <!-- The models, when this screen is the one that fetches them. -->
+      <section v-if="modelLoading" class="tcg-section tcg-download">
+        <p>
+          <span>{{ downloadStatus || $t('tcgScreen.downloadPreparing') }}</span>
+          <b v-tip="$t('tcgScreen.downloadTip')" class="bz-metric" tabindex="0">{{ downloadProgress + '%' }}</b>
         </p>
-      </div>
-      <div v-else class="camera-container">
-        <video
-          ref="cameraVideo"
-          autoplay
-          playsinline
-          class="camera-preview"
-        ></video>
-        <div class="camera-controls mt-3 has-text-centered">
-          <button
-            class="bz-btn bz-btn--agent-cta bz-btn--lg mr-2"
-            @click="captureFromCamera"
-          >
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 18px"
-            >
-              camera
-            </span>
-            Capture
-          </button>
-          <button class="bz-btn bz-btn--ghost bz-btn--lg" @click="stopCamera">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 18px"
-            >
-              close
-            </span>
-            Close
+        <BonzaiPulse variant="bar" :progress="downloadProgress" :label="$t('tcgScreen.downloadPreparing')" />
+      </section>
+      <section v-else-if="!downloadsManaged && !modelReady" class="tcg-section tcg-download">
+        <p>
+          <span>{{ downloadStatus || $t('tcgScreen.downloadNeeded') }}</span>
+        </p>
+        <div class="tcg-row">
+          <button type="button" class="bz-btn" @click="ensureModelLoaded">
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            {{ $t('tcgScreen.downloadModels') }}
           </button>
         </div>
-      </div>
-    </div>
+      </section>
 
-    <!-- ═══ RESULTS ═══ -->
-    <div v-if="scannedCard" class="tcg-grading-bench skill-panel">
-      <!-- Top row: Card image + Identification -->
-      <div class="columns is-variable is-4 mb-0">
-        <div class="column is-5">
-          <div class="card-preview-container">
-            <img :src="frontPreview" alt="Card" class="card-preview-image" />
-          </div>
+      <!-- The camera, while it is open. -->
+      <section v-if="cameraActive && !scannedCard" class="tcg-section tcg-camera">
+        <h3>{{ $t('tcgScreen.camera') }}</h3>
+        <video ref="cameraVideo" autoplay playsinline></video>
+        <div class="tcg-row">
+          <button type="button" class="bz-btn bz-btn--primary" @click="captureFromCamera">
+            <span class="material-symbols-outlined" aria-hidden="true">camera</span>
+            {{ $t('tcgScreen.capture') }}
+          </button>
+          <button type="button" class="bz-btn bz-btn--ghost" @click="stopCamera">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            {{ $t('tcgScreen.closeCamera') }}
+          </button>
         </div>
-        <div class="column is-7 has-text-left">
-          <!-- Card Title -->
-          <h3 class="card-title fira-sans-condensed-black-italic mb-2">
-            {{ scannedCard.name || "Unknown Card" }}
-          </h3>
-          <div v-if="scannedCard.game" class="card-game-badge mb-3">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 14px"
-            >
-              playing_cards
-            </span>
-            {{ scannedCard.game }}
-            <span v-if="scannedCard.set" class="ml-2" style="opacity: 0.6">
-              &middot; {{ scannedCard.set }}
-            </span>
-            <span v-if="scannedCard.rarity" class="ml-2" style="opacity: 0.6">
-              &middot; {{ scannedCard.rarity }}
-            </span>
+      </section>
+
+      <!-- Before a reading: the game, and whether a price source is asked. -->
+      <div v-if="modelReady && !scannedCard && !isScanning" class="tcg-split">
+        <section class="tcg-section">
+          <h3 id="tcg-game">{{ $t('tcgScreen.game') }}</h3>
+          <div class="tcg-choices" role="radiogroup" aria-labelledby="tcg-game">
+            <template v-for="col in collections" :key="col.id">
+              <input :id="`tcg_game_${col.id}`" type="radio" name="tcg_game" :value="col.id" :checked="selectedCollection === col.id" @change="selectedCollection = col.id" />
+              <label :for="`tcg_game_${col.id}`">{{ col.label }}</label>
+            </template>
           </div>
+        </section>
+        <section class="tcg-section">
+          <h3>{{ $t('tcgScreen.prices') }}</h3>
+          <template v-if="priceSourceAvailable">
+            <button type="button" class="tcg-switch" role="switch" :aria-checked="priceLookup" @click="setPriceLookup(!priceLookup)">
+              <span class="tcg-switch__track" aria-hidden="true"><span></span></span>
+              <span>{{ $t('tcgScreen.priceSwitch') }}</span>
+            </button>
+            <p class="tcg-help tcg-help--net">
+              <span class="material-symbols-outlined" aria-hidden="true">public</span>
+              <span>{{ $t('tcgScreen.priceSends') }}</span>
+            </p>
+          </template>
+          <p v-else class="tcg-help">{{ $t('tcgScreen.priceNoSource') }}</p>
+        </section>
+      </div>
 
-          <!-- Card details (left-aligned, branded labels) -->
-          <div v-if="scannedCard.details && scannedCard.details.length" class="card-details has-text-left">
-            <div
-              v-for="(detail, idx) in scannedCard.details"
-              :key="detail.label + idx"
-              class="detail-row"
-              :class="{
-                'detail-sub': detail.label.startsWith(' '),
-                'detail-section': /^(Attack\s?\d*|Ability|Pokémon Power|GX Attack|VSTAR Power)$/.test(detail.label.trim()),
-              }"
-            >
-              <span
-                class="has-text-brand fira-sans-condensed-black-italic detail-label"
-              >
-                {{ detail.label.trim() }}
-              </span>
-              <span class="detail-value">{{ detail.value }}</span>
-            </div>
+      <!-- The reading -->
+      <div v-if="scannedCard" class="tcg-split tcg-reading">
+        <section class="tcg-section">
+          <h3>{{ $t('tcgScreen.identification') }}</h3>
+          <div class="tcg-identity">
+            <strong>{{ cardName }}</strong>
+            <span v-if="identityLine">{{ identityLine }}</span>
           </div>
-
-          <!-- PGT Grade (inline under card info) -->
-          <div v-if="scannedCard.grading" class="grading-panel-inline mt-4">
-            <div class="grading-header">
-              <h4 class="is-size-5 has-text-brand fira-sans-condensed-black-italic">
-                <span
-                  class="material-symbols-outlined"
-                  style="font-size: 20px"
-                >
-                  verified
-                </span>
-                PGT Condition Grade
-              </h4>
-              <div class="grade-overall">
-                <div class="grade-circle" :class="gradeColorClass">
-                  <span class="grade-number">{{ scannedCard.grading.grade }}</span>
-                </div>
-                <div class="grade-meta">
-                  <span class="grade-label-text">
-                    {{ scannedCard.grading.label }}
-                  </span>
-                  <span class="grade-score">
-                    PGT {{ scannedCard.grading.score }} / 1000
-                  </span>
-                </div>
-              </div>
+          <!-- What tells one printing from another stays in view; the rest of the card's text is one click away. -->
+          <dl v-if="identityDetails.length" class="tcg-list">
+            <div v-for="(detail, idx) in identityDetails" :key="detail.label + idx" class="tcg-line tcg-line--detail">
+              <dt>{{ detailLabel(detail.label) }}</dt>
+              <dd>{{ detailValue(detail.value) }}</dd>
             </div>
-
-            <div class="sub-grades">
+          </dl>
+          <details v-if="cardTextDetails.length" class="tcg-more">
+            <summary>
+              <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+              {{ $t('tcgScreen.cardText') }}
+            </summary>
+            <dl class="tcg-list">
               <div
-                v-for="sub in scannedCard.grading.subGrades"
-                :key="sub.name"
-                class="sub-grade-row"
+                v-for="(detail, idx) in cardTextDetails"
+                :key="detail.label + idx"
+                class="tcg-line tcg-line--detail"
+                :class="{ 'is-sub': detail.label.startsWith(' ') }"
               >
-                <span class="sub-grade-name">{{ sub.name }}</span>
-                <div class="sub-grade-bar-track">
-                  <div
-                    class="sub-grade-bar-fill"
-                    :style="{ width: sub.score / 10 + '%' }"
-                    :class="subGradeColorClass(sub.score)"
-                  ></div>
+                <dt>{{ detailLabel(detail.label) }}</dt>
+                <dd>{{ detailValue(detail.value) }}</dd>
+              </div>
+            </dl>
+          </details>
+        </section>
+
+        <div class="tcg-column">
+          <section class="tcg-section">
+            <h3>{{ $t('tcgScreen.condition') }}</h3>
+            <template v-if="scannedCard.grading">
+              <p class="tcg-band">
+                <b v-tip="$t('tcgScreen.bandTip')" class="bz-metric" tabindex="0">{{ scannedCard.grading.grade }}</b>
+                <span>
+                  <strong>{{ scannedCard.grading.label }}</strong>
+                  <small>{{ $t('tcgScreen.bandScore', { score: scannedCard.grading.score }) }}</small>
+                </span>
+              </p>
+              <ul class="tcg-list">
+                <li v-for="sub in scannedCard.grading.subGrades" :key="sub.name" class="tcg-line tcg-line--score">
+                  <span>{{ subLabel(sub.name) }}</span>
+                  <span class="tcg-track" aria-hidden="true"><span :style="{ width: sub.score / 10 + '%' }"></span></span>
+                  <b v-tip="$t('tcgScreen.subTip')" class="bz-metric" tabindex="0">{{ sub.score }}</b>
+                </li>
+              </ul>
+              <p class="tcg-help">{{ $t('tcgScreen.conditionBasis') }}</p>
+            </template>
+            <p v-else class="tcg-help">{{ $t('tcgScreen.conditionNone') }}</p>
+          </section>
+
+          <section class="tcg-section">
+            <h3>{{ $t('tcgScreen.prices') }}</h3>
+            <p v-if="pricingBusy" class="tcg-now">
+              <span class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
+              <span>{{ $t('tcgScreen.stepPrices') }}</span>
+            </p>
+            <template v-else-if="priceVariants.length">
+              <ul class="tcg-list">
+                <li v-for="variant in priceVariants" :key="variant.type" class="tcg-line tcg-line--price">
+                  <span class="tcg-line__who">
+                    <strong>{{ finishLabel(variant.type) }}</strong>
+                    <small v-if="rangeText(variant)">{{ rangeText(variant) }}</small>
+                  </span>
+                  <b v-tip="$t('tcgScreen.priceTip')" class="bz-metric" tabindex="0">{{ money(variant.market) }}</b>
+                </li>
+              </ul>
+              <div class="tcg-meta">
+                <p class="tcg-help">{{ priceSourceLine }}</p>
+                <p class="tcg-help">{{ $t('tcgScreen.priceBasis') }}</p>
+                <p v-if="scannedCard.pricing.url" class="tcg-help">
+                  <a :href="scannedCard.pricing.url" target="_blank" rel="noopener noreferrer">{{ $t('tcgScreen.priceOpen') }}</a>
+                </p>
+              </div>
+            </template>
+            <template v-else>
+              <p class="tcg-none">
+                <strong>{{ $t('tcgScreen.priceNone') }}</strong>
+                <span v-if="priceReason">{{ priceReason }}</span>
+              </p>
+              <div v-if="priceCandidates.length" class="tcg-candidates">
+                <p id="tcg-candidates" class="tcg-help">{{ $t('tcgScreen.priceCandidates') }}</p>
+                <ul class="tcg-list" aria-labelledby="tcg-candidates">
+                  <li v-for="candidate in priceCandidates" :key="candidate.key" class="tcg-line tcg-line--candidate">
+                    <strong>{{ candidate.set }}</strong>
+                    <small>{{ candidate.code }}</small>
+                  </li>
+                </ul>
+              </div>
+              <template v-if="canLookUp">
+                <div class="tcg-row">
+                  <button type="button" class="bz-btn" @click="lookUpPrices">
+                    <span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>
+                    {{ $t('tcgScreen.priceLookUp') }}
+                  </button>
                 </div>
-                <span
-                  class="sub-grade-value"
-                  :class="subGradeColorClass(sub.score)"
-                >
-                  {{ sub.score }}
-                </span>
-              </div>
-            </div>
-          </div>
+                <p class="tcg-help tcg-help--net">
+                  <span class="material-symbols-outlined" aria-hidden="true">public</span>
+                  <span>{{ $t('tcgScreen.priceSends') }}</span>
+                </p>
+              </template>
+            </template>
+          </section>
         </div>
+
+        <details class="tcg-raw">
+          <summary>
+            <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+            {{ $t('tcgScreen.raw') }}
+          </summary>
+          <pre>{{ scannedCard.rawText }}</pre>
+        </details>
       </div>
 
-      <!-- Pricing Panel -->
-      <div v-if="scannedCard.pricing" class="pricing-panel mt-4 has-text-left">
-        <h4
-          class="is-size-4 has-text-brand fira-sans-condensed-black-italic mb-3"
-        >
-          <span class="has-text-brand">
-            <span
-              class="material-symbols-outlined"
-              style="font-size: 24px"
-            >
-              payments
-            </span>
-            Market Prices
-          </span>
-        </h4>
-        <div v-if="scannedCard.pricing.loading" class="price-loading">
-          <span
-            class="material-symbols-outlined rotating"
-            style="font-size: 16px"
-          >
-            progress_activity
-          </span>
-          Fetching prices...
-        </div>
-        <div v-else-if="scannedCard.pricing.error" class="price-error">
-          {{ scannedCard.pricing.error }}
-        </div>
-        <div v-else class="price-grid">
-          <div
-            v-for="variant in scannedCard.pricing.variants"
-            :key="variant.type"
-            class="price-card"
-          >
-            <span class="price-variant">{{ variant.type }}</span>
-            <div class="price-values">
-              <div class="price-main">
-                ${{ variant.market?.toFixed(2) || "—" }}
-              </div>
-              <div class="price-range">
-                <span v-if="variant.low">
-                  Low ${{ variant.low.toFixed(2) }}
-                </span>
-                <span v-if="variant.high">
-                  &middot; High ${{ variant.high.toFixed(2) }}
-                </span>
-              </div>
-            </div>
-          </div>
-          <div v-if="scannedCard.pricing.url" class="price-source mt-2">
-            <a :href="scannedCard.pricing.url" target="_blank" rel="noopener noreferrer">
-              Source: pokemontcg.io / TCGPlayer
-            </a>
-          </div>
-        </div>
-      </div>
-
-      <!-- OCR Raw Text (collapsible) -->
-      <details class="ocr-details mt-4">
-        <summary class="ocr-summary">
-          <span class="material-symbols-outlined" style="font-size: 16px">
-            description
-          </span>
-          Raw OCR Text
-        </summary>
-        <pre class="ocr-text">{{ scannedCard.rawText }}</pre>
-      </details>
-
-      <!-- Actions -->
-      <div class="actions-bar mt-4">
-
-        <button
-          class="bz-btn bz-btn--ghost"
-          @click="copyResults"
-        >
-          <span class="material-symbols-outlined">
-            content_copy
-          </span>
-        </button>
-        <button class="bz-btn bz-btn--agent-cta" @click="mintCard">
-          <span class="material-symbols-outlined" style="font-size: 18px">
-            token
-          </span>
-          Tokenize
-        </button>
-        <button class="bz-btn bz-btn--ghost" @click="rescan">
-          <span class="material-symbols-outlined" style="font-size: 18px">
-            refresh
-          </span>
-          Re-analyze
-        </button>
-        <button class="bz-btn bz-btn--destructive skill-float-right" @click="reset">
-          <span class="material-symbols-outlined" style="font-size: 18px">
-            restart_alt
-          </span>
-          New Card
-        </button>
-      </div>
-    </div>
-
-    <!-- History -->
-    <div v-if="scanHistory.length > 0" class="tcg-history-strip mt-5">
-      <hr class="gradient-hr" />
-      <h3
-        class="is-size-4 has-text-brand fira-sans-condensed-black-italic mb-3"
-      >
-        <span class="material-symbols-outlined" style="font-size: 22px">
-          history
-        </span>
-        Analysis History
-      </h3>
-      <div class="history-grid">
-        <div
-          v-for="(entry, idx) in scanHistory"
-          :key="idx"
-          class="history-card"
-          @click="loadFromHistory(entry)"
-        >
-          <img :src="entry.thumbnail" alt="Card" class="history-thumb" />
-          <div class="history-info">
-            <span class="history-name">{{ entry.name || "Unknown Card" }}</span>
-            <span class="history-meta">
-              {{ entry.date }}
-              <span v-if="entry.grade" class="ml-2 history-grade">
-                {{ entry.grade }}
+      <!-- Earlier readings, kept on this device -->
+      <section v-if="scanHistory.length > 0" class="tcg-section">
+        <h3>
+          {{ $t('tcgScreen.history') }}
+          <b v-tip="$t('tcgScreen.historyTip')" class="bz-metric" tabindex="0">{{ scanHistory.length }}</b>
+        </h3>
+        <ul class="tcg-list tcg-list--past">
+          <li v-for="(entry, idx) in shownHistory" :key="idx" class="tcg-line tcg-line--past">
+            <button type="button" class="tcg-open" @click="loadFromHistory(entry)">
+              <img :src="entry.thumbnail" alt="" />
+              <span class="tcg-line__who">
+                <strong>{{ shownName(entry.name) }}</strong>
+                <small>{{ historyMeta(entry) }}</small>
               </span>
-            </span>
-          </div>
-          <button class="delete-entry" @click.stop="removeHistory(idx)">
-            <span class="material-symbols-outlined" style="font-size: 16px">
-              close
-            </span>
+            </button>
+            <button v-tip="$t('tcgScreen.historyRemove')" type="button" class="tcg-tool" :aria-label="$t('tcgScreen.historyRemove')" @click="removeHistory(idx)">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          </li>
+        </ul>
+        <div v-if="scanHistory.length > HISTORY_SHOWN" class="tcg-row">
+          <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="historyAll" @click="historyAll = !historyAll">
+            {{ historyAll ? $t('tcgScreen.historyFewer') : $t('tcgScreen.historyAll', { count: scanHistory.length }) }}
           </button>
         </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Mint Modal -->
     <MintModal
       v-if="showMintModal"
       :visible="showMintModal"
@@ -443,7 +299,7 @@
       @minted="onMinted"
     />
 
-    <canvas ref="processingCanvas" style="display: none"></canvas>
+    <canvas ref="processingCanvas" hidden></canvas>
   </div>
 </template>
 
@@ -453,6 +309,9 @@ import { v4 as uuid } from "uuid";
 import { getAuthHeaders } from "../../services/auth.service.js";
 import BonzaiPulse from "../BonzaiPulse.vue";
 import MintModal from "../MintModal.vue";
+import { i18n } from "../../i18n/index.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
+import { web3Service } from "../../services/web3.service.js";
 
 
 const API_BASE =
@@ -693,9 +552,43 @@ const TCG_REFERENCE = {
   },
 };
 
+// What the reading stores in English is shown in the language of the screen.
+const DETAIL_KEYS = {
+  "Stage": "tcgScreen.dStage", "HP": "tcgScreen.dHp", "Energy Type": "tcgScreen.dEnergyType", "Era": "tcgScreen.dEra",
+  "Pokémon Power": "tcgScreen.dPokemonPower", "Ability": "tcgScreen.dAbility", "Effect": "tcgScreen.dEffect",
+  "Attack": "tcgScreen.dAttack", "Attack 1": "tcgScreen.dAttack1", "Attack 2": "tcgScreen.dAttack2",
+  "Energy Cost": "tcgScreen.dEnergyCost", "Damage": "tcgScreen.dDamage", "Description": "tcgScreen.dDescription",
+  "Weakness": "tcgScreen.dWeakness", "Resistance": "tcgScreen.dResistance", "Retreat Cost": "tcgScreen.dRetreatCost",
+  "Rarity": "tcgScreen.dRarity", "Collector #": "tcgScreen.dCollector", "Regulation Mark": "tcgScreen.dRegulation",
+  "Edition": "tcgScreen.dEdition", "Attribute": "tcgScreen.dAttribute", "Level / Rank": "tcgScreen.dLevel",
+  "Monster Type": "tcgScreen.dMonsterType", "ATK": "tcgScreen.dAtk", "DEF": "tcgScreen.dDef", "LINK": "tcgScreen.dLink",
+  "Link Arrows": "tcgScreen.dLinkArrows", "Pendulum Scale": "tcgScreen.dPendScale", "Pendulum Effect": "tcgScreen.dPendEffect",
+  "Set ID": "tcgScreen.dSetId", "Passcode": "tcgScreen.dPasscode", "Card Type": "tcgScreen.dCardType",
+  "Mana Cost": "tcgScreen.dManaCost", "Power / Toughness": "tcgScreen.dPowerToughness", "Loyalty": "tcgScreen.dLoyalty",
+  "Holofoil Stamp": "tcgScreen.dHolofoil", "Set Code": "tcgScreen.dSetCode", "Cost": "tcgScreen.dCost",
+  "Power": "tcgScreen.dPower", "Color": "tcgScreen.dColor", "Traits": "tcgScreen.dTraits", "Counter": "tcgScreen.dCounter",
+  "Ink Cost": "tcgScreen.dInkCost", "Inkable": "tcgScreen.dInkable", "Ink Type": "tcgScreen.dInkType",
+  "Classification": "tcgScreen.dClassification", "Strength": "tcgScreen.dStrength", "Willpower": "tcgScreen.dWillpower",
+  "Lore": "tcgScreen.dLore",
+};
+const VALUE_KEYS = { "Yes": "tcgScreen.vYes", "No": "tcgScreen.vNo", "Present": "tcgScreen.vPresent", "Absent": "tcgScreen.vAbsent" };
+const SUB_KEYS = { "Centering": "tcgScreen.subCentering", "Corners": "tcgScreen.subCorners", "Surface": "tcgScreen.subSurface", "Edges": "tcgScreen.subEdges" };
+const FINISH_KEYS = {
+  "Normal": "tcgScreen.finishNormal", "Holofoil": "tcgScreen.finishHolo", "Reverse Holofoil": "tcgScreen.finishReverse",
+  "1st Edition Holofoil": "tcgScreen.finishFirstHolo", "1st Edition Normal": "tcgScreen.finishFirstNormal",
+};
+// Why a reading carries no price. A request that failed is never told as "not found".
+const PRICE_REASONS = {
+  off: "tcgScreen.priceOff", unsupported: "tcgScreen.priceNoSource", unnamed: "tcgScreen.priceUnnamed",
+  several: "tcgScreen.priceSeveral", unreachable: "tcgScreen.priceUnreachable", notFound: "tcgScreen.priceNotFound",
+};
+const PRICE_SOURCE = "pokemontcg.io (TCGplayer)";
+const UNREAD_NAME = "Unknown Card";
+
 export default {
   name: "TCGScannerSkill",
   components: { BonzaiPulse, MintModal },
+  directives: { tip: vTip },
 
   props: {
     skill: { type: Object, default: null },
@@ -723,6 +616,21 @@ export default {
     const cameraActive = ref(false);
     const scannedCard = ref(null);
     const scanHistory = ref([]);
+    // A reading that could not run is said as such; it is never laid out as a card.
+    const scanError = ref("");
+    function setStep(text) {
+      scanStatus.value = text;
+      emit("status-update", text);
+    }
+    // Prices come from an outside service: nothing is asked of it until the person turns this on.
+    const priceLookup = ref(false);
+    const PRICE_CHOICE_KEY = "tcg-analysis-price-lookup";
+    function setPriceLookup(on) {
+      priceLookup.value = !!on;
+      try { window.electronAPI?.store?.set?.(PRICE_CHOICE_KEY, priceLookup.value); } catch (e) { /* */ }
+    }
+    function isPokemonGame(game) { return !!game?.toLowerCase()?.includes("pok"); }
+    function priceAbsent(status) { return { status, error: i18n.t(PRICE_REASONS[status]) }; }
 
     // Notification state (matches SmartAgent pattern)
     const notification = ref({ show: false, message: "", type: "info" });
@@ -827,12 +735,12 @@ export default {
 
       try {
         // One model serves OCR and visual analysis.
-        downloadStatus.value = "Downloading Vision model...";
+        downloadStatus.value = i18n.t("tcgScreen.downloadPreparing");
         const visionResult = await prefetchPipeline("vision");
-        if (visionResult.status >= 400 || visionResult.data?.error) throw new Error(visionResult.data?.error || 'Vision models could not be prepared.');
+        if (visionResult.status >= 400 || visionResult.data?.error) throw new Error(visionResult.data?.error || i18n.t("tcgScreen.downloadFailed"));
         if (visionResult.status === 202 && visionResult.data?.pipeline_id) {
           const ok = await pollPipelineComplete(visionResult.data.pipeline_id);
-          if (!ok) { downloadStatus.value = "Vision download failed"; return; }
+          if (!ok) { downloadStatus.value = i18n.t("tcgScreen.downloadFailed"); return; }
         }
 
         downloadProgress.value = 100;
@@ -841,7 +749,7 @@ export default {
         console.log("[TCGAnalysis] Vision model ready");
       } catch (e) {
         console.warn("[TCGAnalysis] Model prefetch failed:", e);
-        downloadStatus.value = "Download error: " + e.message;
+        downloadStatus.value = i18n.t("tcgScreen.downloadError", { message: e.message });
       } finally {
         modelLoading.value = false;
       }
@@ -861,6 +769,7 @@ export default {
           frontPreview.value = dataUrl;
           frontBase64.value = dataUrl;
           scannedCard.value = null;
+          scanError.value = "";
           analyzeCard();
         };
         reader.readAsDataURL(file);
@@ -872,7 +781,11 @@ export default {
       frontPreview.value = null;
       frontBase64.value = null;
       scannedCard.value = null;
+      scanError.value = "";
     }
+    // The two ways in are two buttons; the mode they stand for is still recorded.
+    function pickFile() { selectedMode.value = "file"; stopCamera(); selectImageFile("front"); }
+    function openCamera() { selectedMode.value = "camera"; startCamera(); }
 
     // ─── Camera ───────────────────────────────────────────────────────
     async function startCamera() {
@@ -889,7 +802,7 @@ export default {
         if (cameraVideo.value) cameraVideo.value.srcObject = cameraStream;
       } catch (e) {
         console.error("[TCGAnalysis] Camera error:", e);
-        showNotification("Camera access denied", "danger");
+        showNotification(i18n.t("tcgScreen.cameraDenied"), "danger");
       }
     }
 
@@ -913,6 +826,7 @@ export default {
       frontPreview.value = dataUrl;
       frontBase64.value = dataUrl;
       scannedCard.value = null;
+      scanError.value = "";
       stopCamera();
       analyzeCard();
     }
@@ -942,11 +856,11 @@ export default {
         const q = encodeURIComponent(qParts.join(" "));
         let url = `${POKEMON_TCG_API}/cards?q=${q}&select=id,name,rarity,tcgplayer,cardmarket,set&pageSize=5`;
         const res = await fetch(url);
-        if (!res.ok) return null;
+        if (!res.ok) return priceAbsent("unreachable");
         const data = await res.json();
         const candidates = Array.isArray(data.data) ? data.data : [];
         if (candidates.length > 1 || Number(data.totalCount) > 1) {
-          return { error: 'Several card editions match. Confirm the set and collector number before using a price.',
+          return { ...priceAbsent("several"),
             candidates: candidates.map(card => ({ id: card.id, name: card.name, set: card.set?.name, url: card.tcgplayer?.url })) };
         }
         // Never substitute a similarly named edition when the exact card is missing.
@@ -967,6 +881,7 @@ export default {
 
         return {
           cardId: card.id,
+          source: PRICE_SOURCE,
           checkedAt: new Date().toISOString(),
           variants,
           url: card.tcgplayer?.url || "",
@@ -975,7 +890,7 @@ export default {
         };
       } catch (e) {
         console.warn("[TCGAnalysis] Pricing fetch failed:", e);
-        return null;
+        return priceAbsent("unreachable");
       }
     }
 
@@ -1040,7 +955,8 @@ export default {
       );
       const { grade, label } = scoreToGrade(avgScore);
 
-      return { grade, label, score: avgScore, subGrades };
+      // One photo and one model call: an estimate, and saved as one.
+      return { grade, label, score: avgScore, subGrades, estimate: true };
     }
 
     // ─── Structured Extraction Prompts (per TCG) ──────────────────────
@@ -1272,16 +1188,16 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
       if (!frontBase64.value || isScanning.value || !modelReady.value) return;
 
       isScanning.value = true;
-      showNotification("Analyzing card...", "info", 0);
-      emit("status-update", "Analyzing card...");
+      scanError.value = "";
+      notification.value.show = false;
+      setStep(i18n.t("tcgScreen.stepReading", { game: TCG_REFERENCE[selectedCollection.value]?.game || "" }));
 
       try {
         // ─── Phase 1: Structured Full-Card Extraction (1 VLM call) ─────
         const col = selectedCollection.value;
         const extractionPrompt = EXTRACTION_PROMPTS[col];
-        if (!extractionPrompt) throw new Error(`Unknown collection: ${col}`);
+        if (!extractionPrompt) throw new Error(i18n.t("tcgScreen.errorGame", { game: col }));
 
-        showNotification(`Analyzing ${TCG_REFERENCE[col]?.game || col} card...`, "info", 0);
         const structuredRes = await fetch(`${API_BASE}/vision/analyze`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...getAuthHeaders() },
@@ -1294,7 +1210,7 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
         });
         if (!structuredRes.ok) {
           const errBody = await structuredRes.json().catch(() => ({}));
-          throw new Error(errBody.error || `Structured extraction failed (HTTP ${structuredRes.status})`);
+          throw new Error(errBody.error || i18n.t("tcgScreen.errorHttp", { status: structuredRes.status }));
         }
         const structuredText = (await structuredRes.json()).response || "";
         const rawText = structuredText;
@@ -1349,7 +1265,7 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
         // Verify collector number if Phase 1 missed it
         const collectorKey = col === "yugioh" ? "PASSCODE" : "COLLECTOR";
         if (!fields[collectorKey] && zones.collectorNum) {
-          showNotification("Verifying collector number...", "info", 0);
+          setStep(i18n.t("tcgScreen.stepNumber"));
           const collPrompt = col === "yugioh"
             ? "What 8-digit number is printed here? Reply with ONLY the 8 digits, nothing else."
             : col === "onepiece"
@@ -1378,7 +1294,7 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
 
         // Verify rarity if Phase 1 missed it
         if (!fields.RARITY && zones.rarity) {
-          showNotification("Verifying rarity...", "info", 0);
+          setStep(i18n.t("tcgScreen.stepRarity"));
           const rarityPrompt = col === "pokemon"
             ? "What rarity symbol is shown? Reply with ONE of: Common, Uncommon, Rare, Double Rare, Ultra Rare, Illustration Rare, Special Art Rare, Hyper Rare, Crown Rare. Reply with ONLY the rarity name."
             : col === "onepiece"
@@ -1423,13 +1339,13 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
 
         // Final card name fallback
         if (!cardName) {
-          cardName = "Unknown Card";
+          cardName = UNREAD_NAME;
         }
 
         console.log("[TCGAnalysis] Extracted — Name:", cardName, "| Details:", details.length, "fields");
 
         // Step 3: PGT Condition grading
-        showNotification("Grading condition...", "info", 0);
+        setStep(i18n.t("tcgScreen.stepCondition"));
         const sideGradePrompt = `Grade this trading card's physical condition. Use a scale from 100 (poor) to 1000 (pristine). A new card from a sealed pack is typically 850 to 950.
 
 Reply ONLY with these 4 lines, nothing else:
@@ -1471,25 +1387,23 @@ Replace the example numbers with your actual scores based on what you see. Check
           pricing: { loading: true },
         };
 
-        // Step 4: Fetch pricing (async) — use rarity + collector# for precise matching
-        showNotification("Fetching market prices...", "info", 0);
+        // Step 4: price references. The outside service is asked only when the person turned the lookup on,
+        // and the step is named on screen before the request leaves.
         const collNum = details.find(d => d.label === "Collector #")?.value || "";
-        const pricingData = await fetchPricing(cardName, cardGame, cardRarity, collNum);
-        if (pricingData) {
-          scannedCard.value = {
-            ...scannedCard.value,
-            set: scannedCard.value.set || pricingData.set,
-            rarity: scannedCard.value.rarity || pricingData.rarity,
-            pricing: pricingData,
-          };
-        } else {
-          scannedCard.value = {
-            ...scannedCard.value,
-            pricing: cardGame?.toLowerCase()?.includes("pok")
-              ? { error: "Card not found on pokemontcg.io" }
-              : { error: "Pricing available for Pokémon TCG only" },
-          };
+        let pricing;
+        if (!isPokemonGame(cardGame)) pricing = priceAbsent("unsupported");
+        else if (!priceLookup.value) pricing = priceAbsent("off");
+        else if (cardName === UNREAD_NAME) pricing = priceAbsent("unnamed");
+        else {
+          setStep(i18n.t("tcgScreen.stepPrices"));
+          pricing = (await fetchPricing(cardName, cardGame, cardRarity, collNum)) || priceAbsent("notFound");
         }
+        scannedCard.value = {
+          ...scannedCard.value,
+          set: scannedCard.value.set || pricing.set || "",
+          rarity: scannedCard.value.rarity || pricing.rarity || "",
+          pricing,
+        };
 
         // Save to history
         const thumbnail = createThumbnail();
@@ -1513,22 +1427,18 @@ Replace the example numbers with your actual scores based on what you see. Check
         if (scanHistory.value.length > 20) scanHistory.value.pop();
         saveHistory();
 
-        showNotification("Analysis complete!", "success");
+        showNotification(i18n.t("tcgScreen.noticeRead"), "success");
         emit("card-scanned", { ...scannedCard.value, image: frontPreview.value, assessedAt: new Date().toISOString() });
       } catch (e) {
         console.error("[TCGAnalysis] Analysis failed:", e);
-        showNotification("Analysis failed: " + e.message, "danger");
-        scannedCard.value = {
-          name: "Analysis Error",
-          rawText: e.message,
-          analysis: null,
-          details: [],
-          grading: null,
-          pricing: null,
-        };
+        scannedCard.value = null;
+        // The browser's own words for a service that did not answer are said in the language of the screen.
+        scanError.value = e?.name === "TypeError" && /fetch|network|load/i.test(e.message || "")
+          ? i18n.t("tcgScreen.errorUnreachable")
+          : e.message;
       } finally {
         isScanning.value = false;
-        emit("status-update", "");
+        setStep("");
       }
     }
 
@@ -1572,12 +1482,14 @@ Replace the example numbers with your actual scores based on what you see. Check
           label: g.label,
           score: g.score,
           subGrades: g.subGrades,
+          estimate: true,
         };
       }
       if (c.pricing?.variants) {
         metadata.pricing = {
           variants: c.pricing.variants,
           source: "pokemontcg.io",
+          checkedAt: c.pricing.checkedAt || null,
         };
       }
 
@@ -1591,25 +1503,48 @@ Replace the example numbers with your actual scores based on what you see. Check
 
     function onMinted(result) {
       showMintModal.value = false;
-      showNotification("Card analysis minted as NFT!", "success");
+      showNotification(i18n.t("tcgScreen.noticeMinted"), "success");
     }
 
     // ─── Actions ──────────────────────────────────────────────────────
     function rescan() {
       scannedCard.value = null;
+      scanError.value = "";
       analyzeCard();
     }
     function reset() {
       frontPreview.value = null;
       frontBase64.value = null;
       scannedCard.value = null;
+      scanError.value = "";
       stopCamera();
+    }
+
+    // A price asked for after the reading: the same request, made on the person's click.
+    async function lookUpPrices() {
+      const card = scannedCard.value;
+      if (!card || !canLookUp.value) return;
+      scannedCard.value = { ...card, pricing: { loading: true } };
+      const collNum = (card.details || []).find(d => d.label === "Collector #")?.value || "";
+      const pricing = (await fetchPricing(card.name, card.game, card.rarity, collNum)) || priceAbsent("notFound");
+      if (scannedCard.value?.rawText !== card.rawText) return; // another card was opened meanwhile
+      scannedCard.value = {
+        ...scannedCard.value,
+        set: card.set || pricing.set || "",
+        rarity: card.rarity || pricing.rarity || "",
+        pricing,
+      };
+      const entry = scanHistory.value.find(e => e.rawText === card.rawText && e.name === card.name);
+      if (entry) { entry.pricing = pricing; saveHistory(); }
+      // The task's saved result is replaced by one that holds the dated price.
+      if (pricing.variants) emit("card-scanned", { ...scannedCard.value, image: frontPreview.value, assessedAt: new Date().toISOString() });
     }
 
     function loadFromHistory(entry) {
       frontPreview.value = entry.fullImage || entry.thumbnail;
       frontBase64.value =
         entry.frontBase64 || entry.fullImage || entry.thumbnail;
+      scanError.value = "";
       scannedCard.value = {
         name: entry.name,
         game: entry.game,
@@ -1632,33 +1567,36 @@ Replace the example numbers with your actual scores based on what you see. Check
       if (!scannedCard.value) return;
       const c = scannedCard.value;
       const g = c.grading;
+      const row = (key, value) => `${i18n.t(key)}: ${value}`;
       const lines = [
-        `Card: ${c.name}`,
-        c.game ? `Game: ${c.game}` : "",
-        c.set ? `Set: ${c.set}` : "",
-        c.rarity ? `Rarity: ${c.rarity}` : "",
+        row("tcgScreen.copyCard", shownName(c.name)),
+        c.game ? row("tcgScreen.game", c.game) : "",
+        c.set ? row("tcgScreen.copySet", c.set) : "",
+        c.rarity ? row("tcgScreen.dRarity", c.rarity) : "",
+        i18n.t("tcgScreen.printingNote"),
       ];
       if (g) {
         lines.push(
           "",
-          `PGT Grade: ${g.grade} ${g.label} (PGT ${g.score}/1000)`,
-          "Sub-Grades:",
+          row("tcgScreen.condition", `${g.grade} ${g.label} (${i18n.t("tcgScreen.bandScore", { score: g.score })})`),
+          i18n.t("tcgScreen.conditionBasis"),
         );
-        g.subGrades.forEach((s) => lines.push(` ${s.name}: ${s.score}`));
+        g.subGrades.forEach((s) => lines.push(` ${subLabel(s.name)}: ${s.score}`));
       }
+      lines.push("", `${i18n.t("tcgScreen.prices")}:`);
       if (c.pricing?.variants) {
-        lines.push("", "Market Prices:");
-        c.pricing.variants.forEach((v) =>
-          lines.push(` ${v.type}: $${v.market?.toFixed(2) || "—"}`),
-        );
+        c.pricing.variants.forEach((v) => lines.push(` ${finishLabel(v.type)}: ${money(v.market)}`));
+        lines.push(` ${priceSourceLine.value}`, ` ${i18n.t("tcgScreen.priceBasis")}`);
+      } else {
+        lines.push(` ${[i18n.t("tcgScreen.priceNone"), priceReason.value].filter(Boolean).join(" ")}`);
       }
-      if (c.analysis) lines.push("", "Analysis:", c.analysis);
-      lines.push("", "OCR Text:", c.rawText);
+      if (c.analysis) lines.push("", `${i18n.t("tcgScreen.identification")}:`, c.analysis);
+      lines.push("", `${i18n.t("tcgScreen.raw")}:`, c.rawText);
       try {
         await navigator.clipboard.writeText(
           lines.filter((l) => l !== undefined).join("\n"),
         );
-        showNotification("Report copied to clipboard", "success");
+        showNotification(i18n.t("tcgScreen.noticeCopied"), "success");
       } catch (e) {
         /* */
       }
@@ -1666,21 +1604,121 @@ Replace the example numbers with your actual scores based on what you see. Check
 
     // ─── Persistence ──────────────────────────────────────────────────
     const STORE_KEY = "tcg-analysis-history";
+    // Through the app's settings store: the readings and the price choice are kept on this device between sessions.
     async function loadHistory() {
       try {
-        const stored = await window.electronAPI?.storeGet(STORE_KEY);
+        const store = window.electronAPI?.store;
+        const stored = await store?.get?.(STORE_KEY);
         if (Array.isArray(stored)) scanHistory.value = stored;
+        priceLookup.value = (await store?.get?.(PRICE_CHOICE_KEY)) === true;
       } catch (e) {
         /* */
       }
     }
     async function saveHistory() {
       try {
-        await window.electronAPI?.storeSet(STORE_KEY, JSON.parse(JSON.stringify(scanHistory.value)));
+        // The full photos stay in memory for this session; the saved reading keeps its thumbnail, which reopening falls back to.
+        const kept = scanHistory.value.map(({ fullImage, frontBase64, ...entry }) => entry);
+        await window.electronAPI?.store?.set?.(STORE_KEY, JSON.parse(JSON.stringify(kept)));
       } catch (e) {
         /* */
       }
     }
+
+    // ─── What the screen says ─────────────────────────────────────────
+    function shownName(name) { return !name || name === UNREAD_NAME ? i18n.t("tcgScreen.nameUnread") : name; }
+    function detailLabel(label) { const key = DETAIL_KEYS[String(label).trim()]; return key ? i18n.t(key) : String(label).trim(); }
+    function detailValue(value) { return VALUE_KEYS[value] ? i18n.t(VALUE_KEYS[value]) : value; }
+    function subLabel(name) { return SUB_KEYS[name] ? i18n.t(SUB_KEYS[name]) : name; }
+    function finishLabel(type) { return FINISH_KEYS[type] ? i18n.t(FINISH_KEYS[type]) : type; }
+    function money(value) {
+      if (typeof value !== "number") return "—";
+      return new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "USD" }).format(value);
+    }
+    function rangeText(variant) {
+      if (typeof variant.low !== "number" || typeof variant.high !== "number") return "";
+      return i18n.t("tcgScreen.priceRange", { low: money(variant.low), high: money(variant.high) });
+    }
+    function whenText(iso) {
+      const at = iso ? new Date(iso) : null;
+      if (!at || Number.isNaN(at.getTime())) return "";
+      return new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeStyle: "short" }).format(at);
+    }
+    const stage = computed(() => {
+      if (modelLoading.value) return "models";
+      if (isScanning.value) return "reading";
+      if (scannedCard.value) return "read";
+      if (scanError.value) return "failed";
+      if (!modelReady.value) return "blocked";
+      return cameraActive.value ? "camera" : "empty";
+    });
+    const stateLabel = computed(() => i18n.t({
+      models: "tcgScreen.stateModels", reading: "tcgScreen.stateReading", read: "tcgScreen.stateRead",
+      failed: "tcgScreen.stateFailed", blocked: "tcgScreen.stateBlocked", camera: "tcgScreen.stateCamera", empty: "tcgScreen.stateEmpty",
+    }[stage.value]));
+    const nowText = computed(() => {
+      if (stage.value === "reading") return scanStatus.value || i18n.t("tcgScreen.stateReading");
+      if (stage.value === "failed") return i18n.t("tcgScreen.nowFailed", { message: scanError.value });
+      if (stage.value === "blocked") return i18n.t(props.downloadsManaged ? "tcgScreen.nowBlockedManaged" : "tcgScreen.nowBlocked");
+      return i18n.t({ models: "tcgScreen.nowModels", read: "tcgScreen.nowRead", camera: "tcgScreen.nowCamera", empty: "tcgScreen.nowEmpty" }[stage.value]);
+    });
+    const cardName = computed(() => shownName(scannedCard.value?.name));
+    const identityLine = computed(() => [scannedCard.value?.game, scannedCard.value?.set, scannedCard.value?.rarity].filter(Boolean).join(" · "));
+    const priceSourceAvailable = computed(() => selectedCollection.value === "pokemon");
+    const priceSourceLine = computed(() => {
+      const pricing = scannedCard.value?.pricing;
+      if (!pricing?.variants) return "";
+      const time = whenText(pricing.checkedAt);
+      return time
+        ? i18n.t("tcgScreen.priceSource", { source: pricing.source || PRICE_SOURCE, time })
+        : i18n.t("tcgScreen.priceSourceUndated", { source: pricing.source || PRICE_SOURCE });
+    });
+    const priceReason = computed(() => {
+      const pricing = scannedCard.value?.pricing;
+      if (!pricing) return "";
+      return PRICE_REASONS[pricing.status] ? i18n.t(PRICE_REASONS[pricing.status]) : (pricing.error || "");
+    });
+    const priceVariants = computed(() => scannedCard.value?.pricing?.variants || []);
+    const pricingBusy = computed(() => !!scannedCard.value?.pricing?.loading);
+    // The printings the source matched, shown as found: none is chosen for the person.
+    const priceCandidates = computed(() => (scannedCard.value?.pricing?.candidates || [])
+      .map((c, idx) => ({ key: `${c.id || ""}-${idx}`, set: c.set || c.name || "", code: c.id || "" }))
+      .filter(c => c.set || c.code));
+    // Minting publishes onchain: offered only with a reading on screen and a wallet connected; the form asks again.
+    const walletConnected = computed(() => !!web3Service?.state?.isConnected);
+    const canMint = computed(() => !!scannedCard.value && walletConnected.value);
+    const canLookUp = computed(() => {
+      const card = scannedCard.value;
+      return !!card && isPokemonGame(card.game) && card.name && card.name !== UNREAD_NAME
+        && ["off", "unreachable"].includes(card.pricing?.status);
+    });
+    // Where the reading stands against what the person needs to know: each part, and what is not checked.
+    const marks = computed(() => {
+      const card = scannedCard.value;
+      if (!card) return [];
+      const named = !!card.name && card.name !== UNREAD_NAME;
+      const pricing = card.pricing;
+      const priced = !!pricing?.variants?.length;
+      return [
+        { key: "name", on: named, label: i18n.t("tcgScreen.markName"), value: i18n.t(named ? "tcgScreen.markRead" : "tcgScreen.markUnread"), tip: i18n.t("tcgScreen.markNameTip") },
+        { key: "printing", on: false, label: i18n.t("tcgScreen.markPrinting"), value: i18n.t("tcgScreen.markUnconfirmed"), tip: i18n.t("tcgScreen.markPrintingTip") },
+        { key: "condition", on: !!card.grading, label: i18n.t("tcgScreen.markCondition"), value: card.grading ? i18n.t("tcgScreen.markEstimate", { grade: `${card.grading.grade} ${card.grading.label}` }) : i18n.t("tcgScreen.markNoEstimate"), tip: i18n.t("tcgScreen.bandTip") },
+        { key: "price", on: priced, label: i18n.t("tcgScreen.markPrice"), value: i18n.t(priced ? (pricing.checkedAt ? "tcgScreen.markPriceDated" : "tcgScreen.markPriceUndated") : pricing?.loading ? "tcgScreen.stepPrices" : pricing?.status === "off" ? "tcgScreen.markPriceOff" : "tcgScreen.markPriceNone"), tip: i18n.t("tcgScreen.markPriceTip") },
+      ];
+    });
+    // A long collection opens on its most recent readings; the rest is one click away.
+    const HISTORY_SHOWN = 6;
+    const historyAll = ref(false);
+    const shownHistory = computed(() => (historyAll.value ? scanHistory.value : scanHistory.value.slice(0, HISTORY_SHOWN)));
+    // The fields that tell one printing from another, kept in view; the card's game text follows on request.
+    const IDENTITY_LABELS = ["Rarity", "Collector #", "Edition", "Regulation Mark", "Set ID", "Set Code", "Passcode", "Holofoil Stamp", "Era"];
+    const isIdentity = (detail) => IDENTITY_LABELS.includes(String(detail?.label || "").trim());
+    const identityDetails = computed(() => (scannedCard.value?.details || []).filter(isIdentity));
+    const cardTextDetails = computed(() => (scannedCard.value?.details || []).filter((d) => !isIdentity(d)));
+    function historyMeta(entry) {
+      return [entry.date, entry.grade ? i18n.t("tcgScreen.markEstimate", { grade: entry.grade }) : ""].filter(Boolean).join(" · ");
+    }
+    function noticeIcon(type) { return type === "success" ? "check_circle" : type === "danger" ? "error" : "info"; }
 
     onMounted(() => {
       loadHistory();
@@ -1732,865 +1770,190 @@ Replace the example numbers with your actual scores based on what you see. Check
       downloadProgress,
       downloadStatus,
       ensureModelLoaded,
+      scanError, priceLookup, setPriceLookup, priceSourceAvailable, pickFile, openCamera, lookUpPrices, canLookUp,
+      stage, stateLabel, nowText, marks, cardName, identityLine, shownName,
+      detailLabel, detailValue, subLabel, finishLabel, money, rangeText,
+      priceSourceLine, priceReason, priceCandidates, historyMeta, noticeIcon,
+      priceVariants, pricingBusy, walletConnected, canMint,
+      HISTORY_SHOWN, historyAll, shownHistory, identityDetails, cardTextDetails,
     };
   },
 };
 </script>
 
 <style scoped>
-/* Design-system compatibility layer for migrated skill workflow surfaces. */
-.skill-panel {
-  padding: var(--bz-space-5);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r) !important;
-  color: var(--bz-fg);
-}
-.skill-panel + .skill-panel,
-.analysis-history .skill-panel + .skill-panel {
-  margin-top: var(--bz-space-5);
-}
-.skill-card {
-  padding: var(--bz-space-4);
-  background: var(--bz-card);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-}
-.skill-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--bz-space-4);
-}
-.skill-title-icon,
-.skill-name .material-symbols-outlined {
-  color: var(--bz-purple-300) !important;
-  font-size: 42px !important;
-  line-height: 1;
-}
-.skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bz-space-1);
-  min-height: 24px;
-  padding: 2px var(--bz-space-2);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-canvas);
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-  line-height: 1.2;
-}
-.skill-chip--brand { background: var(--bz-purple-soft); border-color: var(--bz-border-brand); color: var(--bz-fg); }
-.skill-chip--success { background: var(--bz-emerald-soft); border-color: var(--bz-emerald-500); color: var(--bz-emerald-300); }
-.skill-chip--warning { background: var(--bz-warning-soft); border-color: var(--bz-warning); color: var(--bz-warning); }
-.skill-chip--info { background: var(--bz-info-soft); border-color: var(--bz-info); color: var(--bz-info); }
-.skill-chip--danger { background: var(--bz-danger-soft); border-color: var(--bz-danger); color: var(--bz-danger); }
-.skill-input,
-.config-input {
-  width: 100%;
-  height: 40px;
-  padding: 0 var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-input--sm { height: 32px; }
-.skill-input:focus,
-.config-input:focus {
-  outline: none;
-  border-color: var(--bz-border-brand);
-}
-.skill-textarea {
-  width: 100%;
-  min-height: 120px;
-  padding: var(--bz-space-3);
-  background: var(--bz-canvas);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  color: var(--bz-fg);
-  font: inherit;
-}
-.skill-unit {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--bz-space-3);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-  color: var(--bz-fg-low);
-  pointer-events: none;
-}
-.skill-fullwidth { width: 100%; }
-.skill-progress {
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--bz-r-pill);
-  background: var(--bz-canvas);
-}
-.skill-progress::-webkit-progress-value { background: var(--bz-gradient-brand); }
-.bz-btn--running { opacity: 0.72; }
+/* One page: a head that says where the reading stands, then unframed sections under hairlines.
+   Sections sit 32px apart, 48px on wide views; a title sits with its content. Sizes, spacing and weights come
+   from the roles in tokens.css. */
+.tcg, .tcg * { box-sizing: border-box; }
+.tcg { container-type: inline-size; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.tcg :where(p, h3, dl, dt, dd, ul, figure, pre) { margin: 0; padding: 0; }
+.tcg :where(ul) { list-style: none; }
+.tcg .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.tcg .bz-btn { width: auto; flex: none; }
+.tcg :is(.bz-btn, .tcg-tool, .tcg-switch, .tcg-open, a, summary, [tabindex="0"]):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
+.tcg-page { display: grid; gap: var(--bz-space-6); min-width: 0; }
 
-/* ─── Shared Skill Styles ─────────────────────────────────────────── */
-.skill-panel {
-  padding: 2em;
-  border: 1px solid var(--bz-border);
-  border-radius: 12px;
-}
-.skill-name {
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  -webkit-text-fill-color: transparent;
-}
-.has-text-brand {
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  -webkit-text-fill-color: transparent;
-}
-.skill-description {
-  color: var(--bz-fg-mid);
-  text-align: left;
-}
-.rotating {
-  animation: bz-spin 1s linear infinite;
-}
-@keyframes rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-.gradient-hr {
-  border: none;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(155, 109, 200, 0.4),
-    rgba(255, 153, 51, 0.3),
-    transparent
-  );
-  margin: 1.5rem 0;
-}
+/* Head: the photo, and beside it where the reading stands. */
+.tcg-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; min-width: 0; }
+.tcg-head.has-photo { grid-template-columns: 168px minmax(0, 1fr); }
+.tcg-slab { aspect-ratio: 5 / 7; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.tcg-slab img { display: block; width: 100%; height: 100%; object-fit: contain; animation: tcg-in var(--bz-dur-slow) var(--bz-ease-out) both; }
 
-/* ─── Category Selector (same as VideoCaptioning) ────────────────── */
-.category-selector {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.5em;
-}
-.category-selector input[type="radio"] {
-  display: none;
-}
-.category-selector input[type="radio"] + label.radio.category {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px;
-  font-family: "Fira Sans", sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  background: transparent;
-  border: 1px solid var(--bz-fg-faint);
-  border-radius: 4px;
-  color: var(--bz-fg-faint);
-  cursor: pointer;
-  transition: all 0.3s ease;
-  white-space: nowrap;
-}
-.category-selector input[type="radio"] + label.radio.category:hover {
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-fg-low);
-  color: var(--bz-fg-mid);
-}
-.category-selector input[type="radio"]:checked + label.radio.category {
-  color: var(--bz-control-selected-fg);
-  border: 1px solid var(--bz-control-selected-border);
-  background: var(--bz-control-selected-bg);
-}
+.tcg-status { display: grid; gap: var(--bz-space-5); align-content: start; min-width: 0; }
+.tcg-status__top { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-5); align-items: flex-start; justify-content: space-between; min-width: 0; }
+.tcg-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; flex: 1 1 300px; }
+.tcg-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --tcg-tone: var(--bz-fg-low); }
+.tcg-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.tcg-state.is-read { --tcg-tone: var(--bz-success); }
+.tcg-state.is-reading, .tcg-state.is-models, .tcg-state.is-camera { --tcg-tone: var(--bz-accent); }
+.tcg-state.is-failed { --tcg-tone: var(--bz-danger); }
+.tcg-state.is-blocked { --tcg-tone: var(--bz-warning); }
+.tcg-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--tcg-tone); }
+.tcg-state.is-empty .tcg-state__dot { background: none; border: 1px solid var(--tcg-tone); }
+.tcg-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 64ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.tcg-now .material-symbols-outlined { color: var(--bz-accent); }
+.tcg-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
-/* ─── Collection Selector (5-col grid) ───────────────────────────── */
-.collection-grid {
-  grid-template-columns: repeat(5, 1fr);
-}
-@media (max-width: 768px) {
-  .collection-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
+/* The parts of the outcome, side by side under one hairline. */
+.tcg-marks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; }
+.tcg-mark { display: grid; gap: var(--bz-space-1); align-content: start; min-width: 0; padding: 0 var(--bz-space-4); border-left: 1px solid var(--bz-border); }
+.tcg-mark:first-child { padding-left: 0; border-left: 0; }
+.tcg-mark dt { display: flex; gap: var(--bz-space-1); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.tcg-mark dt .material-symbols-outlined { font-size: var(--bz-type-16); color: var(--bz-fg-low); }
+.tcg-mark dd { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.tcg-mark.is-on dt .material-symbols-outlined { color: var(--bz-success); }
+.tcg-mark.is-on dd { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
 
-/* ─── Inline Grading Panel (inside card info column) ─────────────── */
-.grading-panel-inline {
-  background: rgba(10, 5, 20, 0.4);
-  border: 1px solid rgba(155, 109, 200, 0.15);
-  border-radius: 12px;
-  padding: 1rem 1.25rem;
-}
-.grading-panel-inline .grading-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-.grading-panel-inline .grade-overall {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.grading-panel-inline .grade-circle {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  font-size: 1.2rem;
-}
-.grading-panel-inline .sub-grades {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.grading-panel-inline .sub-grade-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.grading-panel-inline .sub-grade-name {
-  width: 110px;
-  font-size: 0.72rem;
-  color: var(--bz-fg-mid);
-  flex-shrink: 0;
-}
+/* What just happened, said once under the state. */
+.tcg-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--tcg-tone, var(--bz-info)); color: var(--bz-fg); overflow-wrap: anywhere; }
+.tcg-notice .material-symbols-outlined { color: var(--tcg-tone, var(--bz-info)); }
+.tcg-notice.is-success { --tcg-tone: var(--bz-success); }
+.tcg-notice.is-danger { --tcg-tone: var(--bz-danger); }
 
-/* ─── Model Status ────────────────────────────────────────────────── */
-.model-status-bar {
-  display: flex;
-  align-items: center;
-  padding: 0.75rem 1rem;
-  background: rgba(155, 109, 200, 0.08);
-  border: 1px solid rgba(155, 109, 200, 0.2);
-  border-radius: 8px;
-  color: var(--bz-fg-mid);
-  font-size: 0.85rem;
-}
+/* Sections: a title under its own hairline, close to what it heads. */
+.tcg-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); min-width: 0; align-items: start; }
+.tcg-reading { animation: tcg-in var(--bz-dur-base) var(--bz-ease-out) both; }
+.tcg-column { display: grid; gap: var(--bz-space-6); align-content: start; min-width: 0; }
+.tcg-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.tcg-section h3 { display: flex; gap: var(--bz-space-2); align-items: baseline; font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.tcg-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
+.tcg-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.tcg-help a { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
+.tcg-help--net { display: flex; gap: var(--bz-space-2); align-items: flex-start; }
+.tcg-help--net .material-symbols-outlined { font-size: var(--bz-type-16); line-height: var(--bz-leading-body); color: var(--bz-fg-low); }
+.tcg-meta { display: grid; gap: var(--bz-space-1); }
+.tcg-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 
-/* ─── Status Notification (matches SmartAgent notification style) ── */
-.status-notification {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 9999;
-  padding: 1em 1.5em;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  color: var(--bz-fg);
-  box-shadow: 0 4px 20px var(--bz-scrim);
-}
-.status-notification.is-info {
-  background: rgba(62, 142, 208, 0.95);
-}
-.status-notification.is-success {
-  background: rgba(57, 213, 130, 0.95);
-}
-.status-notification.is-danger {
-  background: rgba(255, 56, 96, 0.95);
-}
+/* Models fetched from this screen */
+.tcg-download p { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.tcg-download .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 
-.notification-slide-enter-active {
-  animation: notification-fade-slide-in 0.4s ease-out;
-}
-.notification-slide-leave-active {
-  animation: notification-fade-slide-out 0.4s ease-in;
-}
-@keyframes notification-fade-slide-in {
-  0% {
-    opacity: 0;
-    transform: translateX(100px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-@keyframes notification-fade-slide-out {
-  0% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(100px);
-  }
-}
+/* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
+.tcg-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
+.tcg-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.tcg-choices label { display: inline-flex; align-items: center; min-height: 36px; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.tcg-choices label:hover { color: var(--bz-fg); border-color: var(--bz-fg-low); }
+.tcg-choices input:checked + label { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
+.tcg-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-/* ─── Card Thumb Previews ────────────────────────────────────────── */
-.card-thumb-wrap {
-  position: relative;
-  display: inline-block;
-}
-.card-thumb-img {
-  margin-top: 1em;
-  min-width: 100%;
-  border-radius: 8px;
-  border: 1px solid rgba(155, 109, 200, 0.2);
-}
+/* Switch */
+.tcg-switch { display: inline-flex; gap: var(--bz-space-3); align-items: center; justify-self: start; padding: 0; background: none; border: 0; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; }
+.tcg-switch__track { flex: none; width: 36px; height: 20px; padding: 2px; border-radius: var(--bz-r-pill); background: var(--bz-border-strong); transition: background var(--bz-dur-fast) var(--bz-ease); }
+.tcg-switch__track span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bz-fg); transition: transform var(--bz-dur-fast) var(--bz-ease-out); }
+.tcg-switch[aria-checked="true"] .tcg-switch__track { background: var(--bz-accent); }
+.tcg-switch[aria-checked="true"] .tcg-switch__track span { transform: translateX(16px); background: var(--bz-on-accent); }
 
-.delete-thumb {
-  position: absolute;
-  top: 1em;
-  right: -6px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(255, 56, 96, 0.9);
-  border: none;
-  color: var(--bz-fg);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+/* Camera */
+.tcg-camera video { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); object-fit: contain; }
 
-/* ─── Card Preview ───────────────────────────────────────────────── */
-.card-preview-container {
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(155, 109, 200, 0.2);
-  background: rgba(10, 5, 20, 0.4);
-}
-.card-preview-image {
-  width: 100%;
-  display: block;
-  border-radius: 12px;
-}
+/* Identification */
+.tcg-identity { display: grid; gap: var(--bz-space-1); min-width: 0; }
+.tcg-identity strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.tcg-identity span { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-/* ─── Card Title & Badge ──────────────────────────────────────────── */
-.card-title {
-  font-size: 2rem;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  -webkit-text-fill-color: transparent;
-}
-.card-game-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.3rem 0.8rem;
-  background: rgba(155, 109, 200, 0.1);
-  border: 1px solid rgba(155, 109, 200, 0.25);
-  border-radius: 20px;
-  font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.75);
-}
+/* Rows under hairlines; under a title they start right below its hairline. */
+.tcg-list { display: grid; min-width: 0; }
+.tcg-section h3 + .tcg-list { margin-top: calc(-1 * var(--bz-space-4)); }
+.tcg-identity + .tcg-list, .tcg-band + .tcg-list, .tcg-candidates .tcg-list { border-top: 1px solid var(--bz-border); }
+.tcg-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); }
+.tcg-line--detail { grid-template-columns: minmax(96px, 168px) minmax(0, 1fr); align-items: baseline; padding: var(--bz-space-2) 0; }
+.tcg-line--detail dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.tcg-line--detail dd { overflow-wrap: anywhere; }
+.tcg-line--detail.is-sub dt { padding-left: var(--bz-space-4); }
+.tcg-line--score { grid-template-columns: minmax(88px, 136px) minmax(0, 1fr) var(--bz-space-7); padding: var(--bz-space-2) 0; }
+.tcg-line--score > span:first-child { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.tcg-line--score .bz-metric { justify-self: end; font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); }
+.tcg-track { height: var(--bz-space-1); border-radius: var(--bz-r-sm); background: var(--bz-border); overflow: hidden; }
+.tcg-track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-slow) var(--bz-ease-out); }
+.tcg-line--price { grid-template-columns: minmax(0, 1fr) auto; }
+.tcg-line--price .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); white-space: nowrap; }
+.tcg-line--candidate { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding: var(--bz-space-2) 0; }
+.tcg-line--candidate strong { font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.tcg-line--candidate small { color: var(--bz-fg-mid); font-family: var(--bz-font-mono); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.tcg-line__who { display: grid; min-width: 0; }
+.tcg-line__who strong { font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.tcg-line__who small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-/* ─── Card Details (left-aligned, branded labels) ────────────────── */
-.card-details {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.detail-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.detail-row.detail-sub {
-  padding-left: 1.2rem;
-  opacity: 0.85;
-}
-.detail-row.detail-section {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--bz-card);
-}
-.detail-label {
-  font-size: 0.8rem;
-  min-width: 100px;
-  flex-shrink: 0;
-}
-.detail-value {
-  font-size: 0.85rem;
-  color: var(--bz-fg);
-}
+/* The estimate: one figure, its band, then how it was reached. */
+.tcg-band { display: flex; gap: var(--bz-space-4); align-items: center; min-width: 0; }
+.tcg-band .bz-metric { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); }
+.tcg-band span { display: grid; min-width: 0; }
+.tcg-band strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.tcg-band small { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 
-/* ─── Analysis Panel ──────────────────────────────────────────────── */
-.analysis-panel {
-  background: rgba(10, 5, 20, 0.35);
-  border: 1px solid rgba(155, 109, 200, 0.12);
-  border-radius: 10px;
-  padding: 1rem 1.25rem;
-}
-.analysis-content {
-  color: var(--bz-fg);
-  font-size: 0.85rem;
-  line-height: 1.7;
-  max-height: 320px;
-  overflow-y: auto;
-}
-.analysis-content :deep(strong) {
-  color: rgba(155, 109, 200, 0.9);
-  font-weight: 600;
-}
+/* No price, and why */
+.tcg-none { display: grid; gap: var(--bz-space-1); max-width: 72ch; }
+.tcg-none strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
+.tcg-none span { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.tcg-candidates { display: grid; gap: var(--bz-space-2); min-width: 0; }
 
-/* ─── Grading Panel ───────────────────────────────────────────────── */
-.grading-panel {
-  background: rgba(10, 5, 20, 0.4);
-  border: 1px solid rgba(155, 109, 200, 0.15);
-  border-radius: 12px;
-  padding: 1.5rem;
-}
-.grading-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
-}
-.grade-overall {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.grade-circle {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  font-size: 1.4rem;
-}
-.grade-circle.grade-pristine {
-  background: linear-gradient(
-    135deg,
-    rgba(34, 197, 94, 0.2),
-    rgba(34, 197, 94, 0.05)
-  );
-  border: 2px solid rgba(34, 197, 94, 0.6);
-  color: rgb(34, 197, 94);
-}
-.grade-circle.grade-nm {
-  background: linear-gradient(
-    135deg,
-    rgba(59, 130, 246, 0.2),
-    rgba(59, 130, 246, 0.05)
-  );
-  border: 2px solid rgba(59, 130, 246, 0.6);
-  color: rgb(59, 130, 246);
-}
-.grade-circle.grade-ex {
-  background: linear-gradient(
-    135deg,
-    rgba(234, 179, 8, 0.2),
-    rgba(234, 179, 8, 0.05)
-  );
-  border: 2px solid rgba(234, 179, 8, 0.6);
-  color: rgb(234, 179, 8);
-}
-.grade-circle.grade-low {
-  background: linear-gradient(
-    135deg,
-    rgba(239, 68, 68, 0.2),
-    rgba(239, 68, 68, 0.05)
-  );
-  border: 2px solid rgba(239, 68, 68, 0.6);
-  color: rgb(239, 68, 68);
-}
-.grade-meta {
-  display: flex;
-  flex-direction: column;
-}
-.grade-label-text {
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--bz-fg);
-}
-.grade-score {
-  font-size: 0.78rem;
-  color: var(--bz-fg-low);
-  margin-top: 2px;
-}
-.grade-number {
-  font-family: inherit;
-}
+/* What the model returned, on request */
+.tcg-raw { grid-column: 1 / -1; min-width: 0; padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
+.tcg-more { min-width: 0; }
+.tcg-more .tcg-list { margin-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
+:is(.tcg-raw, .tcg-more) summary { display: inline-flex; gap: var(--bz-space-2); align-items: center; list-style: none; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); cursor: pointer; }
+:is(.tcg-raw, .tcg-more) summary:hover { color: var(--bz-fg); }
+:is(.tcg-raw, .tcg-more) summary::-webkit-details-marker { display: none; }
+:is(.tcg-raw, .tcg-more) summary .material-symbols-outlined { font-size: var(--bz-type-18); transition: transform var(--bz-dur-fast) var(--bz-ease); }
+:is(.tcg-raw, .tcg-more)[open] summary .material-symbols-outlined { transform: rotate(90deg); }
+.tcg-raw pre { max-height: 240px; overflow: auto; margin-top: var(--bz-space-3); padding: 0 0 0 var(--bz-space-4); border-left: 2px solid var(--bz-border); background: none; color: var(--bz-fg-mid); font-family: var(--bz-font-mono); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* Sub-grades */
-.sub-grades {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sub-grade-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.sub-grade-name {
-  width: 120px;
-  font-size: 0.78rem;
-  color: var(--bz-fg-mid);
-  flex-shrink: 0;
-}
-.sub-grade-bar-track {
-  flex: 1;
-  height: 6px;
-  background: var(--bz-canvas);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.sub-grade-bar-fill {
-  height: 100%;
-  border-radius: 3px;
-  transition: width 0.6s ease;
-}
-.sub-grade-bar-fill.sg-pristine {
-  background: linear-gradient(90deg, rgba(34, 197, 94, 0.6), rgb(34, 197, 94));
-}
-.sub-grade-bar-fill.sg-nm {
-  background: linear-gradient(
-    90deg,
-    rgba(59, 130, 246, 0.6),
-    rgb(59, 130, 246)
-  );
-}
-.sub-grade-bar-fill.sg-ex {
-  background: linear-gradient(90deg, rgba(234, 179, 8, 0.6), rgb(234, 179, 8));
-}
-.sub-grade-bar-fill.sg-low {
-  background: linear-gradient(90deg, rgba(239, 68, 68, 0.6), rgb(239, 68, 68));
-}
-.sub-grade-value {
-  width: 36px;
-  text-align: right;
-  font-size: 0.78rem;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-.sub-grade-value.sg-pristine {
-  color: rgb(34, 197, 94);
-}
-.sub-grade-value.sg-nm {
-  color: rgb(59, 130, 246);
-}
-.sub-grade-value.sg-ex {
-  color: rgb(234, 179, 8);
-}
-.sub-grade-value.sg-low {
-  color: rgb(239, 68, 68);
-}
+/* Earlier readings */
+.tcg-list--past { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--bz-space-6); }
+.tcg-line--past { grid-template-columns: minmax(0, 1fr) auto; padding: var(--bz-space-2) 0; }
+.tcg-open { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--bz-space-3); align-items: center; min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.tcg-open img { display: block; width: 36px; height: 50px; object-fit: cover; border-radius: var(--bz-r-xs); background: var(--bz-panel); }
+.tcg-open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.tcg-tool { display: inline-grid; place-items: center; width: 36px; height: 36px; background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.tcg-tool:hover { background: var(--bz-panel); color: var(--bz-fg); }
 
-/* ─── Pricing Panel ───────────────────────────────────────────────── */
-.pricing-panel {
-  background: rgba(10, 5, 20, 0.4);
-  border: 1px solid rgba(155, 109, 200, 0.15);
-  border-radius: 12px;
-  padding: 1.5rem;
-}
-.price-loading,
-.price-error {
-  font-size: 0.85rem;
-  color: var(--bz-fg-low);
-  display: flex;
-  align-items: center;
-}
-.price-error {
-  color: rgba(255, 200, 150, 0.6);
-}
-.price-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.price-card {
-  flex: 1;
-  min-width: 160px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--bz-canvas);
-  border-radius: 10px;
-  padding: 0.75rem 1rem;
-}
-.price-variant {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(155, 109, 200, 0.7);
-}
-.price-main {
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: rgba(34, 197, 94, 0.9);
-  margin: 0.25rem 0;
-}
-.price-range {
-  font-size: 0.72rem;
-  color: var(--bz-fg-low);
-}
+.tcg-spin { animation: tcg-turn 1s linear infinite; }
+.tcg-fade-enter-active, .tcg-fade-leave-active { transition: opacity var(--bz-dur-base) var(--bz-ease); }
+.tcg-fade-enter-from, .tcg-fade-leave-to { opacity: 0; }
+@keyframes tcg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tcg-turn { to { transform: rotate(360deg); } }
 
-/* ─── OCR Details ─────────────────────────────────────────────────── */
-.ocr-details {
-  background: rgba(10, 5, 20, 0.3);
-  border: 1px solid var(--bz-canvas);
-  border-radius: 10px;
+/* Wide: major sections 48px apart. */
+@container (min-width: 901px) {
+  .tcg-page { gap: var(--bz-space-7); }
+  .tcg-split { column-gap: var(--bz-space-7); }
 }
-.ocr-summary {
-  padding: 0.75rem 1rem;
-  cursor: pointer;
-  font-size: 0.8rem;
-  color: var(--bz-fg-low);
-  display: flex;
-  align-items: center;
-  list-style: none;
+@container (max-width: 900px) {
+  .tcg-split { grid-template-columns: minmax(0, 1fr); }
+  .tcg-head.has-photo { grid-template-columns: 128px minmax(0, 1fr); gap: var(--bz-space-4) var(--bz-space-5); }
+  .tcg-marks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tcg-mark:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .tcg-list--past { grid-template-columns: minmax(0, 1fr); }
 }
-.ocr-summary::-webkit-details-marker {
-  display: none;
+@container (max-width: 560px) {
+  .tcg-head.has-photo { grid-template-columns: minmax(0, 1fr); }
+  .tcg-slab { width: 128px; }
+  .tcg-actions .bz-btn { flex: 1 1 auto; }
+  .tcg-line--detail { grid-template-columns: minmax(0, 1fr); }
 }
-.ocr-summary::before {
-  content: "\25B6";
-  margin-right: 0.5rem;
-  font-size: 0.6rem;
-  transition: transform 0.2s;
+@media (prefers-reduced-motion: reduce) {
+  .tcg-reading, .tcg-slab img, .tcg-spin { animation: none; }
+  .tcg-track span, .tcg-switch__track span, .tcg-switch__track, .tcg-choices label, .tcg-tool, :is(.tcg-raw, .tcg-more) summary .material-symbols-outlined, .tcg-fade-enter-active, .tcg-fade-leave-active { transition: none; }
 }
-details[open] .ocr-summary::before {
-  transform: rotate(90deg);
-}
-.ocr-text {
-  white-space: pre-wrap;
-  font-family: monospace;
-  font-size: 0.8rem;
-  color: rgba(255, 255, 255, 0.65);
-  background: var(--bz-scrim-soft);
-  padding: 0.75rem 1rem;
-  margin: 0;
-  border-top: 1px solid var(--bz-canvas);
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-/* ─── Actions ─────────────────────────────────────────────────────── */
-.actions-bar {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-/* ─── Camera ──────────────────────────────────────────────────────── */
-.camera-container {
-  max-width: 640px;
-}
-.camera-preview {
-  width: 100%;
-  border-radius: 12px;
-  border: 1px solid rgba(155, 109, 200, 0.2);
-  background: #000;
-}
-
-/* ─── History ─────────────────────────────────────────────────────── */
-.history-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.history-card {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--bz-canvas);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-.history-card:hover {
-  background: rgba(155, 109, 200, 0.1);
-  border-color: rgba(155, 109, 200, 0.3);
-}
-.history-card:hover .delete-entry {
-  opacity: 1;
-}
-.history-thumb {
-  width: 48px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-.history-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.history-name {
-  font-size: 0.85rem;
-  color: var(--bz-fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.history-meta {
-  font-size: 0.75rem;
-  color: var(--bz-fg-low);
-  margin-top: 2px;
-}
-.history-grade {
-  color: rgba(155, 109, 200, 0.8);
-  font-weight: 600;
-}
-.delete-entry {
-  opacity: 0;
-  background: none;
-  border: none;
-  color: rgba(255, 80, 80, 0.7);
-  cursor: pointer;
-  padding: 2px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  flex-shrink: 0;
-}
-.delete-entry:hover {
-  color: rgba(255, 80, 80, 1);
-  background: rgba(255, 80, 80, 0.1);
-}
-
-/* Agentic redesign: Grading Bench */
-.tcg-input-row,
-.tcg-collection-row,
-.tcg-capture-bay {
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-}
-.tcg-input-row .category-selector,
-.tcg-collection-row .category-selector {
-  margin-bottom: 0 !important;
-}
-.tcg-collection-row .collection-grid {
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-}
-.tcg-capture-bay {
-  display: grid;
-  place-items: center;
-  min-height: 300px;
-  background:
-    radial-gradient(circle at 50% 20%, rgba(250, 173, 20, 0.12), transparent 34%),
-    var(--bz-canvas);
-}
-.tcg-capture-bay .skill-fullwidth {
-  max-width: 420px;
-}
-.tcg-grading-bench {
-  background: var(--bz-panel);
-}
-.tcg-grading-bench > .columns {
-  display: grid;
-  grid-template-columns: minmax(280px, 0.75fr) minmax(0, 1.25fr);
-  gap: var(--bz-space-5);
-  margin: 0;
-}
-.tcg-grading-bench > .columns > .column {
-  width: auto;
-  padding: 0;
-}
-.card-preview-container {
-  min-height: 520px;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.06), transparent),
-    var(--bz-canvas);
-}
-.grading-panel-inline,
-.pricing-panel,
-.ocr-details {
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-canvas);
-  padding: var(--bz-space-4);
-}
-.actions-bar {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--bz-space-2);
-  flex-wrap: wrap;
-}
-.tcg-history-strip {
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-}
-.tcg-history-strip .history-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-}
-@media (max-width: 980px) {
-  .tcg-grading-bench > .columns {
-    grid-template-columns: 1fr;
-  }
-}
-
-
-/* Signature upgrade: card grading intake instrument */
-.tcg-bench-status {
-  display: grid;
-  grid-template-columns: 92px repeat(4, minmax(120px, 1fr));
-  gap: var(--bz-space-3);
-  align-items: stretch;
-  margin-bottom: var(--bz-space-4);
-}
-.tcg-slab-preview,
-.tcg-bench-cell {
-  min-height: 92px;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
-}
-.tcg-slab-preview {
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-.tcg-slab-preview img { width: 100%; height: 100%; object-fit: cover; }
-.tcg-slab-preview .material-symbols-outlined { color: var(--bz-warning); font-size: 34px; }
-.tcg-bench-cell {
-  padding: var(--bz-space-4);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.tcg-bench-cell span {
-  color: var(--bz-fg-low);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.tcg-bench-cell strong {
-  color: var(--bz-fg);
-  font-size: 20px;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-.tcg-input-row,
-.tcg-collection-row {
-  display: grid;
-  align-items: center;
-}
-@media (max-width: 980px) {
-  .tcg-bench-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 </style>
