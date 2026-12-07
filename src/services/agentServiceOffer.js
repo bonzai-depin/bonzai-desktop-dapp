@@ -5,11 +5,22 @@ const hash = value => ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(value))
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 export const serviceAssetKey = asset => `${asset.chainId}:${asset.collection.toLowerCase()}:${asset.tokenId}`;
 
+/**
+ * A rendering offer licenses no asset: it states the settings it renders at and the seconds per shot
+ * its own device measured there, nothing more. No quality is claimed, because none is measured.
+ */
+function renderingTerms(value) {
+  if (value == null) return null;
+  if (typeof value.settings !== 'string' || !/^\d{2,4}x\d{2,4}:\d{1,5}f:\d{1,3}s$/.test(value.settings)
+    || !Number.isSafeInteger(value.secondsPerShot) || value.secondsPerShot <= 0 || value.secondsPerShot > 86400) throw new Error('A rendering offer states its settings and the time per shot measured on its device.');
+  return { settings: value.settings, secondsPerShot: value.secondsPerShot };
+}
 /** Only this allowlisted manifest is advertised. Originals and local bindings never leave the provider. */
 export function serviceOffer(input) {
+  const rendering = renderingTerms(input?.rendering);
   if (!input || !bounded(input.title, 100) || !bounded(input.outcome, 600)
     || !bounded(input.price, 60) || !/^\d+(?:\.\d{1,36})?$/.test(input.price) || !/[1-9]/.test(input.price)
-    || !Array.isArray(input.assets) || !input.assets.length || input.assets.length > 12) throw new Error('Describe the service, its payment and at least one tokenized asset.');
+    || !Array.isArray(input.assets) || input.assets.length > 12 || (rendering ? input.assets.length : !input.assets.length)) throw new Error(rendering ? 'A rendering offer licenses no asset.' : 'Describe the service, its payment and at least one tokenized asset.');
   const assets = input.assets.map(a => {
     if (!Number.isSafeInteger(a.chainId) || a.chainId <= 0 || !ethers.isAddress(a.collection) || a.collection === ethers.ZeroAddress
       || !/^\d{1,78}$/.test(String(a.tokenId)) || !bounded(a.title, 160) || !bounded(a.kind, 40)
@@ -19,13 +30,14 @@ export function serviceOffer(input) {
   });
   if (new Set(assets.map(serviceAssetKey)).size !== assets.length || assets.filter(a => a.use === 'model').length > 1) throw new Error('Choose each asset once and only one inference model.');
   const value = { version: 1, title: input.title.trim(), outcome: input.outcome.trim(), price: input.price,
-    access: 'per-job', assets: assets.sort((a,b) => serviceAssetKey(a).localeCompare(serviceAssetKey(b))) };
+    access: 'per-job', assets: assets.sort((a,b) => serviceAssetKey(a).localeCompare(serviceAssetKey(b))), ...(rendering ? { rendering } : {}) };
   return { ...value, hash: hash(value) };
 }
 export function validateServiceOffer(offer, grant) {
   if (offer?.version !== 1 || offer.access !== 'per-job' || serviceOffer(offer).hash !== offer.hash) throw new Error('This service offer has changed. Refresh it before hiring.');
   // Reject unrecognized fields, including accidental credentials or private paths.
   if (JSON.stringify(serviceOffer(offer)) !== JSON.stringify(offer)) throw new Error('Invalid public service manifest.');
+  if (grant && offer.rendering && (grant.capabilities.length !== 1 || grant.capabilities[0] !== 'video')) throw new Error('A rendering offer is for video rendering only.');
   if (grant && (offer.assets.some(a => a.chainId !== grant.chainId)
     || (offer.assets.some(a => a.use === 'model') && grant.capabilities.some(c => !['text','3d','skill','assets'].includes(c)))
     || (grant.capabilities.includes('assets') && !offer.assets.some(a => a.use === 'delivery'))

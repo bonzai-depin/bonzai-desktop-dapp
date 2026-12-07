@@ -60,3 +60,16 @@ test('LoRAs are offered as explicitly licensed originals, not falsely advertised
   await fs.symlink('/etc/hosts',path.join(root,'adapter','linked'));await assert.rejects(()=>lib.inspect('a'),/Linked/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+test('a rendering offer licenses no asset and states only the settings and the time per shot its device measured',()=>{
+ const render=serviceOffer({title:'Shot rendering',outcome:'Up to twelve shots rendered at these settings, delivered in order',price:'12.5',assets:[],rendering:{settings:'512x288:240f:8s',secondsPerShot:95}});
+ assert.deepEqual(render.rendering,{settings:'512x288:240f:8s',secondsPerShot:95});
+ assert.equal(validateServiceOffer(render,{chainId:4663,capabilities:['video']}),render);
+ assert.throws(()=>validateServiceOffer(render,{chainId:4663,capabilities:['video','image']}),/video rendering only/);
+ assert.throws(()=>serviceOffer({...render,assets:[asset]}),/licenses no asset/);
+ assert.throws(()=>serviceOffer({...render,rendering:{settings:'512x288:240f:8s',secondsPerShot:0}}),/measured on its device/);
+ assert.throws(()=>serviceOffer({...render,rendering:{settings:'best quality',secondsPerShot:95}}),/measured on its device/);
+ assert.equal(serviceOffer({...render,rendering:{...render.rendering,quality:'cinematic'}}).hash,render.hash,'no quality is claimed: a claimed one is dropped');
+ assert.throws(()=>validateServiceOffer({...render,rendering:{...render.rendering,secondsPerShot:60}}),/changed/,'a faster claim changes the commitment');
+ assert.throws(()=>serviceOffer({title:'Diagnosis',outcome:'A cited diagnosis',price:'10',assets:[]}),/at least one tokenized asset/,'any other offer still licenses an asset');
+ assert.equal(offer().rendering,undefined,'an existing offer keeps its commitment');
+});
