@@ -261,7 +261,7 @@
               >
                 <MeditationForgeSkill
                   :skill="selectedSkill"
-                  :model-available="modelAvailabilityChecked && !hasMissingModels"
+                  :model-available="modelAvailabilityChecked ? !hasMissingModels : null"
                   @meditation-created="handleWorkflowResult('meditation-forge-v1.0.0', $event, 'smartAgent.resultMeditation')"
                   :company-task="companyTaskContext"
                   @status-update="loadingMessage = $event"
@@ -300,7 +300,7 @@
               >
                 <TCGScannerSkill
                   :skill="selectedSkill"
-                  :model-available="modelAvailabilityChecked && !hasMissingModels"
+                  :model-available="modelAvailabilityChecked ? !hasMissingModels : null"
                   @card-scanned="handleWorkflowResult('tcg-analysis-v1.0.0', $event, 'smartAgent.resultCardAnalysis')"
                   @status-update="loadingMessage = $event"
                 />

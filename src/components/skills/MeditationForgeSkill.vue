@@ -406,8 +406,9 @@ export default {
       default: null,
     },
     companyTask: { type: Object, default: null },
+    // false while a listed file is missing, null while the workflow still checks: only false holds the session.
     modelAvailable: {
-      type: [Function, Boolean],
+      type: Boolean,
       default: true,
     },
   },
@@ -928,6 +929,7 @@ You are lighter now. Namaste.`,
     const nowText = computed(() => {
       if (sessionState.value === 'preparing') return generationStatus.value;
       if (sessionState.value === 'none' && !modelsReady.value) return i18n.t('workflowFailure.waitForDownload');
+      if (sessionState.value === 'none' && props.modelAvailable === null) return i18n.t('workflowFailure.checkingFiles');
       return NOW_TEXTS[sessionState.value] ? i18n.t(NOW_TEXTS[sessionState.value]) : '';
     });
     // Three steps make a session: the script, the picture, the voice. The figure says how many are done.

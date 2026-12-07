@@ -583,7 +583,8 @@ export default {
 
   props: {
     skill: { type: Object, default: null },
-    modelAvailable: { type: [Function, Boolean], default: true },
+    // false while a listed file is missing, null while the workflow still checks: only false holds the reading.
+    modelAvailable: { type: Boolean, default: true },
   },
 
   emits: ["card-scanned", "status-update"],
@@ -598,10 +599,7 @@ export default {
     const frontBase64 = ref(null);
     const isScanning = ref(false);
     const scanStatus = ref("");
-    const modelReady = ref(false);
-    watch(() => props.modelAvailable, available => {
-      if (typeof available === 'boolean') modelReady.value = available;
-    }, { immediate: true });
+    const modelReady = computed(() => props.modelAvailable !== false);
     const cameraActive = ref(false);
     const scannedCard = ref(null);
     const scanHistory = ref([]);
@@ -1594,6 +1592,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       if (stage.value === "reading") return scanStatus.value || i18n.t("tcgScreen.stateReading");
       if (stage.value === "failed") return i18n.t("tcgScreen.nowFailed", { reason: scanError.value });
       if (stage.value === "blocked") return i18n.t("workflowFailure.waitForDownload");
+      if (stage.value === "empty" && props.modelAvailable === null) return i18n.t("workflowFailure.checkingFiles");
       return i18n.t({ read: "tcgScreen.nowRead", camera: "tcgScreen.nowCamera", empty: "tcgScreen.nowEmpty" }[stage.value]);
     });
     const cardName = computed(() => shownName(scannedCard.value?.name));

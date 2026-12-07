@@ -178,9 +178,11 @@ test("a session is never created while Download Required still lists its models"
   // The held button and the line under the state say why, in the shared Download Required words.
   assert.match(script, /!modelsReady\.value \? i18n\.t\('workflowFailure\.waitForDownload'\)/);
   assert.match(script, /if \(sessionState\.value === 'none' && !modelsReady\.value\) return i18n\.t\('workflowFailure\.waitForDownload'\);/);
-  // The team view hands the screen the Download Required state, as it does for the card scanner.
+  // The team view hands the screen the Download Required state, as it does for the card scanner. While it is
+  // still checking, the screen gets null: it says so quietly and holds nothing, since only a missing file holds.
   const agent = readFileSync(new URL("../src/components/SmartAgent.vue", import.meta.url), "utf8");
-  assert.match(agent, /<MeditationForgeSkill\s+:skill="selectedSkill"\s+:model-available="modelAvailabilityChecked && !hasMissingModels"/);
+  assert.match(agent, /<MeditationForgeSkill\s+:skill="selectedSkill"\s+:model-available="modelAvailabilityChecked \? !hasMissingModels : null"/);
+  assert.match(script, /if \(sessionState\.value === 'none' && props\.modelAvailable === null\) return i18n\.t\('workflowFailure\.checkingFiles'\);/);
 });
 
 test("removing a past session leaves an undo in its place, and the export is offered only where it can run", () => {
