@@ -174,11 +174,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { getAuthHeaders } from "../../services/auth.service.js";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
-
-// A failure the screen already words itself: shown as is, with no service detail behind it.
-const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
-// The service's own words (English) wait in a tooltip; the screen says what failed in its language.
-const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || "").trim() || null);
+import { screenError, responseFailure, failureText, failureDetail } from "./serviceError.js";
 
 const STORAGE_KEY = "video-captioning-sessions";
 const MAX_FRAME_WIDTH = 960;
@@ -190,23 +186,23 @@ const API_BASE =
   (window?.electronAPI?.env && window.electronAPI.env.API_BASE) ||
   "http://127.0.0.1:65000";
 
+// The words of a description, in any language: Chinese and Japanese are not written with spaces, and
+// letters outside a-z are words too, so two different descriptions never read as the same empty set.
+function wordsOf(text) {
+  const lower = String(text || "").toLocaleLowerCase();
+  if (typeof Intl.Segmenter === "function") {
+    return new Set([...new Intl.Segmenter(undefined, { granularity: "word" }).segment(lower)].filter((part) => part.isWordLike).map((part) => part.segment));
+  }
+  return new Set(lower.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean));
+}
+
 /**
  * Simple word-overlap similarity (Jaccard) to detect near-duplicate captions.
  */
 function textSimilarity(a, b) {
   if (!a || !b) return 0;
-  const wordsA = new Set(
-    a
-      .toLowerCase()
-      .replace(/[^\w\s]/g, "")
-      .split(/\s+/),
-  );
-  const wordsB = new Set(
-    b
-      .toLowerCase()
-      .replace(/[^\w\s]/g, "")
-      .split(/\s+/),
-  );
+  const wordsA = wordsOf(a);
+  const wordsB = wordsOf(b);
   let intersection = 0;
   for (const w of wordsA) {
     if (wordsB.has(w)) intersection++;
@@ -214,6 +210,22 @@ function textSimilarity(a, b) {
   const union = new Set([...wordsA, ...wordsB]).size;
   return union === 0 ? 0 : intersection / union;
 }
+
+// A frame that shows the same picture as the last description adds none: it marks that description as still
+// seen at that frame. A description stands from its frame until the next one, for at most twice the capture
+// interval after the last frame that still showed it, and never past the end of the video. The exported file
+// and the share described on the head both use this one rule.
+const lastSeen = (entry) => Math.max(Number(entry.timestamp) || 0, Number(entry.seenUntil) || 0);
+function cueEnd(entries, index, interval, total) {
+  const reach = lastSeen(entries[index]) + interval * 2;
+  return Math.min(entries[index + 1]?.timestamp ?? Infinity, reach, total > 0 ? total : Infinity);
+}
+// What is kept of a description: its time, its text and, when later frames repeated it, the last of them.
+const keptEntry = (entry) => ({
+  timestamp: Number(entry.timestamp || 0),
+  text: String(entry.text || ""),
+  ...(Number(entry.seenUntil) > Number(entry.timestamp || 0) ? { seenUntil: Number(entry.seenUntil) } : {}),
+});
 
 export default {
   name: "VideoCaptioningSkill",
@@ -314,7 +326,7 @@ export default {
         const filePath = await window.electronAPI?.selectVideoFile?.();
         if (filePath) {
           sourceRevision++;
-          videoFilename.value = filePath.split(/[\\/]/).pop() || "video";
+          videoFilename.value = filePath.split(/[\\/]/).pop() || i18n.t("captioningScreen.sessionUntitled");
           videoSrc.value = `local-video://${filePath}`;
           return;
         }
@@ -367,7 +379,7 @@ export default {
         return;
       }
 
-      videoFilename.value = url.split("/").pop()?.split("?")[0] || "video";
+      videoFilename.value = url.split("/").pop()?.split("?")[0] || i18n.t("captioningScreen.sessionUntitled");
       isGenerating.value = true;
       generationStatus.value = i18n.t("captioningScreen.downloading");
       generationProgress.value = 20;
@@ -385,8 +397,8 @@ export default {
         console.error("[VideoCaptioning] Failed to download video:", e);
         isGenerating.value = false;
         generationStatus.value = "";
-        sourceError.value = e?.screenText ? e.message : i18n.t("captioningScreen.errorDownload");
-        sourceErrorDetail.value = serviceDetail(e);
+        sourceError.value = failureText(e, "captioningScreen.errorDownload");
+        sourceErrorDetail.value = failureDetail(e);
       }
     };
 
@@ -417,7 +429,10 @@ export default {
           ? imageDataUrl.split(",")[1]
           : imageDataUrl;
 
-        const prompt = `Describe this video frame at ${frameTime.toFixed(1)}s. Focus on visible action, people, objects, text on screen, and scene composition. Keep it concise and factual in 1-2 sentences.`;
+        // The descriptions are read on the screen and in the file, in the screen's language.
+        let language = "English";
+        try { language = new Intl.DisplayNames(["en"], { type: "language" }).of(i18n.state.locale) || language; } catch { /* English */ }
+        const prompt = `Describe this video frame at ${frameTime.toFixed(1)}s. Focus on visible action, people, objects, text on screen, and scene composition. Keep it concise and factual in 1-2 sentences. Write in ${language}.`;
 
         const response = await fetch(`${API_BASE}/vision/caption`, {
           method: "POST",
@@ -430,29 +445,17 @@ export default {
           }),
         });
 
-        const data = await response.json();
-        if (!response.ok || response.status === 202 || data.success === false || !data.response) {
-          throw data.error ? new Error(data.error) : screenError("captioningScreen.errorFrame");
+        const data = await response.json().catch(() => ({}));
+        // A missing file (409, 412, model_missing) is said as a download requirement; anything else as this frame's failure.
+        if (!response.ok || response.status === 202 || data.success === false || !String(data.response || "").trim()) {
+          throw responseFailure("captioningScreen.errorFrame", response, data);
         }
         modelReady.value = true;
-        const text = data.response.trim();
-
-        // Client-side deduplication: skip if too similar to last caption
-        const lastText = transcript.value.length
-          ? transcript.value[transcript.value.length - 1].text
-          : null;
-        if (
-          lastText &&
-          textSimilarity(text, lastText) >= SIMILARITY_THRESHOLD
-        ) {
-          return null;
-        }
-
-        return text;
+        return data.response.trim();
       } catch (e) {
         console.error("[VideoCaptioning] Frame analysis error:", e);
-        analysisError.value = i18n.t("captioningScreen.errorFrame");
-        analysisErrorDetail.value = serviceDetail(e);
+        analysisError.value = failureText(e, "captioningScreen.errorFrame");
+        analysisErrorDetail.value = failureDetail(e);
         videoPlayer.value?.pause();
         stopCaptionLoop();
         return null;
@@ -460,6 +463,21 @@ export default {
         isAnalyzing.value = false;
         modelLoading.value = false;
       }
+    };
+
+    // A new description is listed; one that repeats the last (the picture has not changed) only marks that the
+    // last still holds at this frame, so the time it covers counts as described.
+    const takeDescription = (text, frameTime) => {
+      const entries = transcript.value;
+      const last = entries[entries.length - 1];
+      if (last && textSimilarity(text, last.text) >= SIMILARITY_THRESHOLD) {
+        if (frameTime > lastSeen(last)) last.seenUntil = frameTime;
+        return false;
+      }
+      currentCaption.value = text;
+      entries.push({ timestamp: frameTime, text });
+      entries.sort((a, b) => a.timestamp - b.timestamp);
+      return true;
     };
 
     // ─── Caption Loop ────────────────────────────────────────────────
@@ -479,14 +497,9 @@ export default {
           const caption = await analyzeFrame(frame, frameTime);
 
           if (caption && revision === sourceRevision) {
-            currentCaption.value = caption;
-            transcript.value.push({
-              timestamp: frameTime,
-              text: caption,
-            });
-            transcript.value.sort((a, b) => a.timestamp - b.timestamp);
+            takeDescription(caption, frameTime);
             // The final inference can finish after playback has ended/paused.
-            // Save that last cue too; it is part of the requested result.
+            // Save that last result too; it is part of the requested result.
             if (!isPlaying.value) saveSession();
           }
         } finally {
@@ -644,25 +657,25 @@ export default {
     };
 
     // ─── Transcript Export ───────────────────────────────────────────
+    const buildSrt = () => {
+      let srt = "";
+      transcript.value.forEach((entry, i) => {
+        const startTime = formatSRT(entry.timestamp);
+        const endTime = formatSRT(cueEnd(transcript.value, i, captureInterval.value, totalDuration.value));
+        srt += `${i + 1}\n${startTime} --> ${endTime}\n${entry.text}\n\n`;
+      });
+      return srt;
+    };
+
     const exportTranscript = () => {
       if (transcript.value.length === 0) return;
       saveSession();
 
-      let srt = "";
-      transcript.value.forEach((entry, i) => {
-        const startTime = formatSRT(entry.timestamp);
-        const endSec =
-          transcript.value[i + 1]?.timestamp ??
-          Math.min(totalDuration.value || Infinity, entry.timestamp + captureInterval.value);
-        const endTime = formatSRT(endSec);
-        srt += `${i + 1}\n${startTime} --> ${endTime}\n${entry.text}\n\n`;
-      });
-
-      const blob = new Blob([srt], { type: "text/srt" });
+      const blob = new Blob([buildSrt()], { type: "text/srt" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${videoFilename.value || "video"}_captions.srt`;
+      a.download = `${videoFilename.value || i18n.t("captioningScreen.sessionUntitled")}_captions.srt`;
       a.click();
       URL.revokeObjectURL(url);
     };
@@ -714,10 +727,7 @@ export default {
         duration: totalDuration.value,
         captureInterval: captureInterval.value,
         captionType: "visual-descriptions",
-        transcript: transcript.value.map((e) => ({
-          timestamp: e.timestamp,
-          text: e.text,
-        })),
+        transcript: transcript.value.map(keptEntry),
         createdAt: new Date().toISOString(),
       };
       const signature = JSON.stringify({ ...session, createdAt: undefined });
@@ -734,11 +744,8 @@ export default {
     };
 
     const loadSession = (session) => {
-      transcript.value = (session.transcript || []).map((e) => ({
-        timestamp: e.timestamp,
-        text: e.text,
-      }));
-      videoFilename.value = session.filename || "video";
+      transcript.value = (session.transcript || []).map(keptEntry);
+      videoFilename.value = session.filename || i18n.t("captioningScreen.sessionUntitled");
       totalDuration.value = Number(session.duration) || 0;
       captureInterval.value = Number(session.captureInterval) || 3;
       currentCaption.value =
@@ -763,10 +770,7 @@ export default {
             captureInterval: Number(s.captureInterval || 3),
             captionType: s.captionType || "visual-descriptions",
             createdAt: String(s.createdAt || ""),
-            transcript: (s.transcript || []).map((e) => ({
-              timestamp: Number(e.timestamp || 0),
-              text: String(e.text || ""),
-            })),
+            transcript: (s.transcript || []).map(keptEntry),
           }));
           await store.set(STORAGE_KEY, structuredClone(plain));
         }
@@ -860,18 +864,21 @@ export default {
         : isPlaying.value ? "captioningScreen.captionWaiting" : "captioningScreen.captionIdle",
     ));
     const isSaved = computed(() => transcript.value.length > 0 && savedSnapshot.value === JSON.stringify(transcript.value));
-    // A description stands until the next one, for at most twice the capture interval: beyond that
-    // the stretch counts as left undescribed, which is the team's own test of a delivered file.
+    // The time the descriptions cover is the time the exported file gives them (cueEnd): a stretch beyond
+    // it counts as left undescribed, which is the team's own test of a delivered file.
     const describedSeconds = computed(() => {
-      const limit = captureInterval.value * 2, entries = transcript.value, end = totalDuration.value || Infinity;
-      return entries.reduce((sum, entry, index) => {
-        const until = entries[index + 1]?.timestamp ?? Math.min(end, entry.timestamp + captureInterval.value);
-        return sum + Math.max(0, Math.min(until - entry.timestamp, limit));
-      }, 0);
+      const entries = transcript.value;
+      return entries.reduce((sum, entry, index) => sum + Math.max(0, cueEnd(entries, index, captureInterval.value, totalDuration.value) - entry.timestamp), 0);
     });
+    // The longest part of the video no description covers, its start and its end included.
     const longestGap = computed(() => {
-      const marks = [0, ...transcript.value.map((entry) => entry.timestamp), totalDuration.value || 0];
-      return marks.reduce((longest, mark, index) => (index ? Math.max(longest, mark - marks[index - 1]) : 0), 0);
+      const entries = transcript.value, total = totalDuration.value || 0;
+      let longest = 0, covered = 0;
+      entries.forEach((entry, index) => {
+        longest = Math.max(longest, entry.timestamp - covered);
+        covered = Math.max(covered, cueEnd(entries, index, captureInterval.value, total));
+      });
+      return Math.max(longest, total - covered);
     });
     const figures = computed(() => {
       const total = totalDuration.value, limit = captureInterval.value * 2, list = [];
@@ -999,6 +1006,9 @@ export default {
       seekToEntry,
       deleteEntry,
       exportTranscript,
+      buildSrt,
+      takeDescription,
+      analyzeFrame,
       resetAll,
       loadSession,
       deleteSession,
@@ -1041,15 +1051,17 @@ export default {
 .cap-drop:focus-visible { outline-offset: -2px; }
 .cap-screen__wait { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .cap-screen__wait .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
+/* The picture's own play mark stays quiet: the named button beside the state, or Export once the video is
+   over, is the one filled control. */
 .cap-screen__toggle { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; }
-.cap-screen__toggle .material-symbols-outlined { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--bz-accent); color: var(--bz-on-accent); font-size: var(--bz-type-28); opacity: 0; transition: opacity var(--bz-dur-base) var(--bz-ease); }
+.cap-screen__toggle .material-symbols-outlined { display: grid; place-items: center; width: 64px; height: 64px; border: 1px solid var(--bz-border-strong); border-radius: 50%; background: var(--bz-card); color: var(--bz-fg); font-size: var(--bz-type-28); opacity: 0; transition: opacity var(--bz-dur-base) var(--bz-ease); }
 .cap-screen__toggle:hover .material-symbols-outlined, .cap-screen__toggle.is-shown .material-symbols-outlined { opacity: 1; }
 .cap-screen__full { position: absolute; right: var(--bz-space-3); bottom: var(--bz-space-3); border: 1px solid var(--bz-border-strong); background: var(--bz-card); color: var(--bz-fg); }
 .cap-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); font-variant-numeric: tabular-nums; }
 .cap-progress__track { height: var(--bz-space-1); border-radius: var(--bz-r-sm); background: var(--bz-border-strong); overflow: hidden; }
 .cap-progress__track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-base) linear; }
 /* What the picture shows now, on the page and not over the picture. Two lines are kept so the page does not jump. */
-.cap-caption { min-height: calc(2 * var(--bz-type-reading) * var(--bz-leading-reading)); padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-accent); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.cap-caption { min-height: calc(2 * var(--bz-type-reading) * var(--bz-leading-reading)); max-width: var(--bz-measure); padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-accent); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .cap-caption.is-idle { border-left-color: var(--bz-border-strong); color: var(--bz-fg-mid); }
 
 /* On the whole screen: the picture, its position and its description, nothing else. */
@@ -1090,7 +1102,7 @@ export default {
 .cap-more summary:hover { color: var(--bz-fg); }
 .cap-more summary .bz-metric { font-size: var(--bz-type-label); color: var(--bz-fg); }
 .cap-more > .cap-field { margin-top: var(--bz-space-3); }
-.cap-scope { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.cap-scope { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* Figures side by side, no frame around them. */
 .cap-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1111,11 +1123,11 @@ export default {
 .cap-body { display: grid; grid-template-columns: var(--cap-columns); gap: var(--bz-space-6); align-items: start; min-width: 0; margin-top: var(--bz-space-6); }
 /* A title stands 12px over what it names. */
 .cap-section { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
-.cap-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; justify-content: space-between; min-height: 44px; }
+.cap-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; justify-content: space-between; }
 .cap-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 
 /* Fields */
-.cap-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: 520px; }
+.cap-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: var(--bz-measure); }
 .cap-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .cap-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .cap-inline { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; min-width: 0; }

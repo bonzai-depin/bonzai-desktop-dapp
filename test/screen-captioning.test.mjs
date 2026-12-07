@@ -5,6 +5,7 @@ import { parse } from "@vue/compiler-sfc";
 import * as vue from "vue";
 import { captioningScreenMessages } from "../src/i18n/screen-captioning.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 
 const source = readFileSync(new URL("../src/components/skills/VideoCaptioningSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -12,15 +13,19 @@ const script = source.slice(source.indexOf("<script>"), source.indexOf("<style")
 const style = source.slice(source.indexOf("<style"));
 const used = new Set([...source.matchAll(/['"`]captioningScreen\.([A-Za-z0-9]+)['"`]/g)].map((m) => m[1]));
 const catalog = (code) => captioningScreenMessages[code]?.captioningScreen || {};
+const failureRulesSource = readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "");
 
 // The real setup function, in a given language, with the device and the network stubbed: nothing is fetched.
-function mount(locale = "en") {
+function mount(locale = "en", { fetch = async () => { throw Error("Unexpected network call"); } } = {}) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");
-  const i18n = { state: { locale }, number: (value, options) => new Intl.NumberFormat(locale, options).format(value), t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], captioningScreenMessages[locale]) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+  const messages = { ...captioningScreenMessages[locale], ...workflowFailureMessages[locale] };
+  const i18n = { state: { locale }, number: (value, options) => new Intl.NumberFormat(locale, options).format(value), t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+  // The shared failure rules, as the screen imports them, bound to this language.
+  const failureRules = new Function("i18n", `${failureRulesSource}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
   const bindings = {
-    ...vue, onMounted: () => {}, onUnmounted: () => {}, watch: () => {}, i18n, vTip: {}, getAuthHeaders: () => ({}),
-    window: { electronAPI: {} }, fetch: async () => { throw Error("Unexpected network call"); },
+    ...vue, onMounted: () => {}, onUnmounted: () => {}, watch: () => {}, i18n, vTip: {}, getAuthHeaders: () => ({}), ...failureRules,
+    window: { electronAPI: {} }, fetch,
     setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, console: { warn() {}, error() {}, log() {} },
   };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
@@ -110,17 +115,18 @@ test("the address source says before the download that it uses the network, and 
 
 test("the head says how much of the video is described, counted by code, with stretches left out flagged", () => {
   // Delivered when no stretch longer than twice the capture interval is left undescribed: the longest stretch is a
-  // figure, flagged past that limit, and the share of the video described counts a description for at most that long.
+  // figure, flagged past that limit, and the share of the video described counts a description for at most that long
+  // after its frame. Cues at 0, 3, 6 and 20 of 30 s cover 0-3, 3-6, 6-12 and 20-26: 18 s, with 12-20 left out.
   const state = mount("en");
   assert.deepEqual(state.figures.value, [], "figures shown before any description");
   state.totalDuration.value = 30;
   state.captureInterval.value = 3;
   state.transcript.value = [0, 3, 6, 20].map((timestamp) => ({ timestamp, text: `At ${timestamp}` }));
   const [described, cues, gap] = state.figures.value;
-  assert.equal(described.value, "50%");
-  assert.equal(described.unit, "0:15 of 0:30");
+  assert.equal(described.value, "60%");
+  assert.equal(described.unit, "0:18 of 0:30");
   assert.equal(cues.value, 4);
-  assert.equal(gap.value, "0:14");
+  assert.equal(gap.value, "0:08");
   assert.equal(gap.warn, true);
   state.transcript.value = [0, 3, 6, 9, 12, 15, 18, 21, 24, 27].map((timestamp) => ({ timestamp, text: `At ${timestamp}` }));
   assert.equal(state.figures.value[0].value, "100%");
@@ -130,10 +136,66 @@ test("the head says how much of the video is described, counted by code, with st
   french.totalDuration.value = 30;
   french.captureInterval.value = 3;
   french.transcript.value = [0, 3, 6, 20].map((timestamp) => ({ timestamp, text: `At ${timestamp}` }));
-  assert.equal(french.figures.value[0].value, new Intl.NumberFormat("fr", { style: "percent" }).format(0.5));
-  assert.notEqual(french.figures.value[0].value, "50%");
+  assert.equal(french.figures.value[0].value, new Intl.NumberFormat("fr", { style: "percent" }).format(0.6));
+  assert.notEqual(french.figures.value[0].value, "60%");
   assert.match(template, /v-for="figure in figures"[^>]*v-tip="figure\.tip"[^>]*>\s*<dd>\s*<b class="bz-metric">\{\{ figure\.value \}\}<\/b>/);
   for (const { code } of supportedLocales) assert.ok(catalog(code).figureGapTip.includes("{limit}"), `${code}: the tooltip does not give the limit`);
+});
+
+test("a shot that does not change counts as described, for the span the exported file gives it", () => {
+  // A static shot is read every interval and every frame repeats the first description: none is added, and the
+  // first is marked as still seen. The file covers the whole shot, and the head says the same.
+  const state = mount("en");
+  state.totalDuration.value = 30;
+  state.captureInterval.value = 3;
+  for (let at = 3; at <= 27; at += 3) state.takeDescription("A grey office wall with a clock above the door.", at);
+  assert.equal(state.transcript.value.length, 1);
+  assert.equal(state.transcript.value[0].seenUntil, 27);
+  assert.equal(state.buildSrt(), "1\n00:00:03,000 --> 00:00:30,000\nA grey office wall with a clock above the door.\n\n");
+  const [described, , gap] = state.figures.value;
+  assert.equal(described.unit, "0:27 of 0:30", "the head disagrees with the exported file");
+  assert.equal(gap.value, "0:03");
+  assert.equal(gap.warn, false, "a shot that did not change is flagged as left out");
+  // A change of picture is listed, and ends the cue before it; nothing before the change is lost.
+  state.takeDescription("A man opens the door and walks in.", 29);
+  assert.equal(state.transcript.value.length, 2);
+  assert.match(state.buildSrt(), /^1\n00:00:03,000 --> 00:00:29,000\n/);
+  // What was repeated is kept with the session, so a saved session reads the same after reopening.
+  state.loadSession({ filename: "", duration: 30, captureInterval: 3, transcript: [{ timestamp: 3, text: "Wall.", seenUntil: 27 }] });
+  assert.equal(state.transcript.value[0].seenUntil, 27);
+  assert.equal(state.videoFilename.value, "Untitled video");
+});
+
+test("descriptions in a language written without spaces are told apart, and a repeat is still caught", () => {
+  // Chinese and Japanese have no spaces between words: two different descriptions must not read as the same.
+  for (const [locale, first, second] of [["zh", "一个男人在厨房里切菜。", "一只猫坐在窗台上晒太阳。"], ["ja", "男性が台所で野菜を切っている。", "猫が窓辺で日向ぼっこをしている。"], ["ru", "Мужчина режет овощи на кухне.", "Кошка греется на подоконнике."]]) {
+    const state = mount(locale);
+    state.captureInterval.value = 3;
+    assert.equal(state.takeDescription(first, 3), true);
+    assert.equal(state.takeDescription(second, 6), true, `${locale}: a new picture is taken for a repeat`);
+    assert.equal(state.takeDescription(second, 9), false, `${locale}: a repeat is listed twice`);
+    assert.equal(state.transcript.value.length, 2);
+    assert.equal(state.transcript.value[1].seenUntil, 9);
+  }
+});
+
+test("each frame is described in the screen's language, and a missing file is a download requirement", async () => {
+  let body = null;
+  const french = mount("fr", { fetch: async (_url, init) => { body = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ response: "Un homme ouvre la porte." }) }; } });
+  assert.equal(await french.analyzeFrame("data:image/jpeg;base64,AAAA", 3), "Un homme ouvre la porte.");
+  assert.match(body.prompt, /Write in French\.$/);
+  assert.equal(body.auto_download, false);
+  // A missing file names Download Required in the screen's language; the service's words, with its path, wait in the tooltip.
+  const missing = mount("fr", { fetch: async () => ({ ok: false, status: 412, json: async () => ({ error: "Missing /models/vision/model.gguf", code: "assets_missing" }) }) });
+  assert.equal(await missing.analyzeFrame("data:image/jpeg;base64,AAAA", 3), null);
+  assert.equal(missing.analysisError.value, workflowFailureMessages.fr.workflowFailure.missingFile);
+  assert.doesNotMatch(missing.analysisError.value, /models|gguf/);
+  assert.equal(missing.analysisErrorDetail.value, "Missing /models/vision/model.gguf");
+  // Any other failure is this frame's, in the screen's language.
+  const broken = mount("fr", { fetch: async () => ({ ok: false, status: 500, json: async () => ({ error: "CUDA error" }) }) });
+  await broken.analyzeFrame("data:image/jpeg;base64,AAAA", 3);
+  assert.equal(broken.analysisError.value, catalog("fr").errorFrame);
+  assert.equal(broken.analysisErrorDetail.value, "CUDA error");
 });
 
 test("the old screen's defects stay fixed", () => {
@@ -180,8 +242,13 @@ test("the screen draws from the design tokens only, and its controls say what th
 test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
   // The download and vision services answer in English: their words never stand in the screen's sentence.
   assert.doesNotMatch(script, /analysisError\.value = e\.message/, "the service's English reaches the screen");
-  assert.match(script, /analysisError\.value = i18n\.t\("captioningScreen\.errorFrame"\);\s*analysisErrorDetail\.value = serviceDetail\(e\);/);
-  assert.match(script, /sourceErrorDetail\.value = serviceDetail\(e\);/);
+  // One set of failure rules for every workflow screen: a missing file reads as Download Required everywhere.
+  assert.match(script, /import \{ screenError, responseFailure, failureText, failureDetail \} from "\.\/serviceError\.js";/);
+  assert.doesNotMatch(script, /const (?:screenError|serviceError|serviceDetail) =/, "a second copy of the shared failure rules");
+  assert.match(script, /analysisError\.value = failureText\(e, "captioningScreen\.errorFrame"\);\s*analysisErrorDetail\.value = failureDetail\(e\);/);
+  assert.match(script, /sourceError\.value = failureText\(e, "captioningScreen\.errorDownload"\);\s*sourceErrorDetail\.value = failureDetail\(e\);/);
+  // A video with no name of its own is the catalog's untitled video, in the screen's language.
+  assert.doesNotMatch(script, /\|\| "video"/);
   for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).errorDownload, /\{message\}/, `${code}: the download failure carries the raw message`);
   for (const [line, detail] of [["analysisError", "analysisErrorDetail"], ["sourceError && !videoLoaded", "sourceErrorDetail"]])
     assert.ok(template.includes(`<p v-if="${line}" v-tip="${detail}" class="cap-notice" role="alert" :tabindex="${detail} ? 0 : null">`), `${line}: the service's words are not reachable`);
@@ -201,5 +268,13 @@ test("one filled button at a time, titles 12px over their rows, and surfaces tha
   // Panel and card are white on a near-white canvas in light: hover and the notice need a surface that shows.
   assert.match(style, /\.cap-drop:hover \{ background: var\(--bz-raised\); \}/);
   assert.match(style, /\.cap-notice \{[^}]*background: var\(--bz-danger-soft\);/);
-  assert.doesNotMatch(style, /max-width: \d+ch/, "running text set wider or narrower than the measure by hand");
+  // Running text is never set wider or narrower than the measure by hand; only the frame of the picture has a width.
+  for (const [, selector, body] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/\.cap-stage\s*$/.test(selector.trim())) assert.doesNotMatch(body, /(?:^|;)\s*max-width: \d+(?:ch|px)/, `${selector.trim()}: a width written by hand`);
+  }
+  for (const rule of ["cap-caption", "cap-now", "cap-scope", "cap-notice", "cap-network", "cap-field"]) assert.match(style, new RegExp(`\\.${rule} \\{[^}]*max-width: var\\(--bz-measure\\)`), `${rule}: running text is not capped at the measure`);
+  // A title sits 12px over its rows: its head is no taller than the title or the button beside it.
+  assert.doesNotMatch(style, /\.cap-section__head \{[^}]*min-height/);
+  // The play mark on the picture is quiet: it never stands as a second filled control beside the named one.
+  assert.doesNotMatch(style, /\.cap-screen__toggle [^{]*\{[^}]*background: var\(--bz-accent\)/);
 });
