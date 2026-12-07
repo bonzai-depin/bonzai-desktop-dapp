@@ -1950,8 +1950,8 @@ export const MODEL_REQUIREMENTS = {
     repo: "Lightricks/LTX-2",
     license: "LTX-2 Community License Agreement",
     licenseUrl: "https://github.com/Lightricks/LTX-2/blob/main/LICENSE",
-    // The 8.7 GB GGUF and the 54.3 GB of LTX2_PINNED_FILES in diffuser.py, the Gemma text encoder most of it.
-    size: "~63 GB",
+    // The 8.7 GB GGUF, the 4.9 GB image-to-video adapter and the 54.3 GB of LTX2_PINNED_FILES in diffuser.py.
+    size: "~68 GB",
     vram: "10 GB",
     description: "Fast video generation (distilled, 8-10 steps)",
   },

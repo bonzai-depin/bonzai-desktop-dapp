@@ -128,6 +128,7 @@ from kokoro_assets import (
     KokoroModelMissing,
     SPACY_WHEEL_FILE,
     SPACY_WHEEL_SHA256,
+    SPACY_WHEEL_SIZE,
     SPACY_WHEEL_URL,
     assets_for as kokoro_assets_for,
     missing_repo_files as kokoro_missing_files,
@@ -283,9 +284,15 @@ LTX2_GGUF_NAME = "ltx-2-19b-distilled-q3_k_s.gguf"
 LTX2_GGUF_URL = "https://huggingface.co/3ndetz/LTX2-Rapid-Merges-GGUF/resolve/main/nsfw/ltx2-phr00tmerge-nsfw-v62/ltx2-phr00tmerge-nsfw-v62-Q3_K_S.gguf"
 # LTX2_GGUF_URL = "https://huggingface.co/vantagewithai/LTX-2-GGUF/resolve/main/distilled/ltx-2-19b-distilled-Q3_K_S.gguf"
 
-# LTX-2 Image2Video Adapter LoRA - improves I2V quality
+# LTX-2 Image2Video Adapter LoRA - improves I2V quality. Downloaded with the video model and read from the
+# model directory. Size and SHA-256 from a HEAD of LTX2_I2V_LORA_URL (x-linked-size, x-linked-etag), 2026-12-07.
 LTX2_I2V_LORA_REPO = "MachineDelusions/LTX-2_Image2Video_Adapter_LoRa"
 LTX2_I2V_LORA_FILENAME = "LTX-2-Image2Vid-Adapter.safetensors"
+LTX2_I2V_LORA_NAME = "ltx-2-image2vid-adapter.safetensors"
+LTX2_I2V_LORA_URL = ("https://huggingface.co/MachineDelusions/LTX-2_Image2Video_Adapter_LoRa/resolve/main/"
+                     "LTX-2-Image2Vid-Adapter.safetensors")
+LTX2_I2V_LORA_SIZE = 4_932_895_568
+LTX2_I2V_LORA_SHA256 = "6b08faa5495a2e447e99d58da7839fd33f4005e06d19148362269dd097b98881"
 
 # Wan2.2 I2V 14B — High-quality image-to-video (GGUF quantized)
 # Two-stage denoising: high-noise transformer (coarse structure) +
@@ -362,12 +369,15 @@ MINIMAX_H3_AUDIO_VAE_URL = (
 )
 
 # --- /video/enhance: SeedVR2 restoration, optional Real-ESRGAN/interpolation ---
-# Real-ESRGAN x4plus weights for spatial upscaling (~64 MB).
+# Real-ESRGAN x4plus weights for spatial upscaling. The sizes are the Content-Length of a HEAD of each URL,
+# 2026-12-07; the releases publish no SHA-256.
 ESRGAN_X4_NAME = "RealESRGAN_x4plus.pth"
 ESRGAN_X4_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth"
+ESRGAN_X4_SIZE = 67_040_989
 # Real-ESRGAN-Animevideo for animation-style outputs.
 ESRGAN_X4_ANIME_NAME = "realesr-animevideov3.pth"
 ESRGAN_X4_ANIME_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth"
+ESRGAN_X4_ANIME_SIZE = 2_504_012
 
 # --- /video/test (Wan 2.2 I2V — FastDM Lightning merge + Q2 GGUF) ---
 # Used by wan_i2v_video_test() below. Loads Q2_K GGUF transformer weights from
@@ -2025,38 +2035,31 @@ def _cached_plan_for(pipeline: str) -> Dict[str, Any]:
 
 
 def _expected_size(name: str, url: Optional[str] = None) -> int:
-    # Normalize name for consistent lookups
-    normalized_name = normalize_model_filename(name)
-    known_size = int(EXPECTED_SIZES.get(normalized_name, 0) or 0)
-    if known_size > 0:
-        return known_size
-    if url:
-        headers = {"User-Agent": "BonzAI-Model-Download/4.0"}
-        if url.startswith("https://huggingface.co/") and _hf_token():
-            headers["Authorization"] = f"Bearer {_hf_token()}"
-        try:
-            r = requests.head(url, allow_redirects=True, headers=headers, timeout=30)
-            r.raise_for_status()
-            size = int(r.headers.get("content-length", "0") or "0")
-            if size > 0:
-                EXPECTED_SIZES[normalized_name] = size
-                return size
-        except Exception:
-            pass
-    return 0
+    """The pinned size of a model file, or 0 when none is pinned.
+
+    Read from this file only: readiness and Download Required never ask the network. An unknown size
+    is unknown, and the file is then checked by its SHA-256 where one is pinned. `url` is unused and
+    kept for the callers.
+    """
+    return int(EXPECTED_SIZES.get(normalize_model_filename(name), 0) or 0)
 
 
-def _sf(name, url):
+def _sf(name, url, size=0):
     from r2_models import MODEL_FILES, model_file
     normalized_name = normalize_model_filename(name)
     if normalized_name in MODEL_FILES:
         return model_file(normalized_name)
-    return {"name": normalized_name, "url": url, "size": _expected_size(normalized_name, url)}
+    return {"name": normalized_name, "url": url, "size": int(size or 0) or _expected_size(normalized_name)}
 
 
 def _spacy_wheel_entry():
     """The tagger wheel misaki reads, checked against the release digest when it is downloaded and before it is unpacked."""
-    return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL), "sha256": SPACY_WHEEL_SHA256}
+    return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL, SPACY_WHEEL_SIZE), "sha256": SPACY_WHEEL_SHA256}
+
+
+def _ltx2_i2v_lora_entry():
+    """The image-to-video adapter /video applies, checked against its Hub digest when downloaded and before it is read."""
+    return {**_sf(LTX2_I2V_LORA_NAME, LTX2_I2V_LORA_URL, LTX2_I2V_LORA_SIZE), "sha256": LTX2_I2V_LORA_SHA256}
 
 
 def _plan_for(pipeline: str) -> Dict[str, Any]:
@@ -2120,11 +2123,10 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
 
     # Video pipelines
     if pipeline in ("video_fast", "ltx2_video_gguf"):
-        # LTX-2 (19B DiT) with Q3_K_S GGUF quantization
-        # Note: I2V Adapter LoRA is downloaded on-demand by load_lora_weights()
+        # LTX-2 (19B DiT) with Q3_K_S GGUF quantization, and the adapter image-to-video applies.
         return {
             "repos_to_fetch": [LTX2_REPO],
-            "single_files": [_sf(LTX2_GGUF_NAME, LTX2_GGUF_URL)],
+            "single_files": [_sf(LTX2_GGUF_NAME, LTX2_GGUF_URL), _ltx2_i2v_lora_entry()],
         }
     if pipeline == "ltx2_video":
         # LTX-2 (19B DiT) with quanto int8 quantization (legacy)
@@ -2140,8 +2142,8 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
         return {
             "repos_to_fetch": [],
             "single_files": [
-                _sf(ESRGAN_X4_NAME, ESRGAN_X4_URL),
-                _sf(ESRGAN_X4_ANIME_NAME, ESRGAN_X4_ANIME_URL),
+                _sf(ESRGAN_X4_NAME, ESRGAN_X4_URL, ESRGAN_X4_SIZE),
+                _sf(ESRGAN_X4_ANIME_NAME, ESRGAN_X4_ANIME_URL, ESRGAN_X4_ANIME_SIZE),
             ],
         }
     if pipeline in ("video_quality", "wan_i2v"):
@@ -5182,9 +5184,11 @@ def ltx2_gguf_video():
             # Load I2V Adapter LoRA for better image-to-video quality
             try:
                 logger.info("[LTX-2 GGUF] Loading I2V Adapter LoRA...")
+                # The copy the download plan checked, never the Hub or its cache.
                 pipe.load_lora_weights(
-                    LTX2_I2V_LORA_REPO,
-                    weight_name=LTX2_I2V_LORA_FILENAME,
+                    str(MODEL_DIR),
+                    weight_name=LTX2_I2V_LORA_NAME,
+                    local_files_only=True,
                 )
                 logger.info("[LTX-2 GGUF] I2V Adapter LoRA loaded successfully")
             except Exception as e:

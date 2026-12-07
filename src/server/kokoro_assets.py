@@ -22,6 +22,8 @@ SPACY_WHEEL_URL = ("https://github.com/explosion/spacy-models/releases/download/
                    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl")
 # The release wheel's digest, as pip recorded it when it installed this tagger from SPACY_WHEEL_URL.
 SPACY_WHEEL_SHA256 = "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+# Its size, the Content-Length of a HEAD of SPACY_WHEEL_URL on 2026-12-07.
+SPACY_WHEEL_SIZE = 12_806_118
 SPACY_SITE_DIR = "speech/site-packages"
 
 

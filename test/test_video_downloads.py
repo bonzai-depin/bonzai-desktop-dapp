@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
-GUARD = ("_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
+GUARD = ("_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero")
 ROUTES = {"/video": ("ltx2_gguf_video", "ltx2_video_gguf", {"prompt": "A harbour at dawn", "mode": "t2v"}),

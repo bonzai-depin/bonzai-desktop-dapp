@@ -69,11 +69,11 @@ class SingleFileDownloadTest(unittest.TestCase):
         self.env['_stream_download'].assert_called_once()
         self.assertTrue(self.env['_is_valid_gguf'](self.path))
 
-    def test_http_error_page_length_is_not_cached_as_model_size(self):
-        response = self.env['requests'].head.return_value
-        response.headers = {'content-length': '1234'}
-        response.raise_for_status.side_effect = OSError('404')
+    def test_an_unpinned_size_is_unknown_and_never_asked_of_the_network(self):
+        # Readiness reads sizes from this repository only; an unknown size is 0, checked by SHA-256 if pinned.
         self.assertEqual(self.env['_expected_size']('missing.gguf', 'https://example.test/missing'), 0)
+        self.assertEqual(self.env['_expected_size'](self.name, 'https://example.test/z'), self.size)
+        self.assertEqual(self.env['requests'].mock_calls, [])
         self.assertNotIn('missing.gguf', self.env['EXPECTED_SIZES'])
 
     def test_pinned_runtime_redownloads_same_size_corruption_and_checks_new_bytes(self):
