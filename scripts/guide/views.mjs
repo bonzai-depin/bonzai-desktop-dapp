@@ -22,7 +22,7 @@ export const VIEWS = [
   { id: "shared", kind: "part", name: "Shared controls: tables, empty states, pulse, close button", files: at("BonzaiDataTable.vue", "BonzaiEmptyState.vue", "BonzaiPulse.vue", "BzCloseButton.vue"), state: "pending", reason: `drawn inside every view; ${PENDING}` },
 
   // B. Creation
-  { id: "chat", kind: "view", name: "Chat", files: at("GenerativeText.vue", "chat/ChatHistoryRail.vue", "chat/ChatInput.vue", "chat/ChatLayout.vue", "chat/ChatMessage.vue", "chat/EmptyChat.vue"), state: "pending", reason: PENDING },
+  { id: "chat", kind: "view", name: "Chat", files: at("GenerativeText.vue", "chat/ChatHistoryRail.vue", "chat/ChatInput.vue", "chat/ChatLayout.vue", "chat/ChatMessage.vue", "chat/EmptyChat.vue"), state: "swept", tour: "chat" },
   { id: "image", kind: "view", name: "Image", files: at("GenerativeImage.vue", "generative/GenerativeWorkspace.vue"), state: "pending", reason: PENDING },
   { id: "audio", kind: "view", name: "Audio", files: at("GenerativeAudio.vue"), state: "pending", reason: PENDING },
   { id: "video", kind: "view", name: "Video", files: at("GenerativeVideo.vue"), state: "pending", reason: PENDING },

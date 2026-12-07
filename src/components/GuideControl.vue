@@ -1,6 +1,6 @@
 <template>
   <div v-if="tourId" class="bz-guide" @keydown.esc="inviting && later()">
-    <button ref="control" type="button" class="bz-guide__control" data-tour="shell-guide" v-tip="i18n.t('shellScreen.guideTip')" @click="start">
+    <button ref="control" type="button" class="bz-guide__control" data-tour="shell-guide" v-tip="i18n.t('shellScreen.guideTip')" @click="start()">
       <span class="material-symbols-outlined" aria-hidden="true">tour</span>
       <span class="bz-guide__label">{{ i18n.t('guide.tour') }}</span>
     </button>
@@ -9,7 +9,7 @@
       <div class="bz-guide__invite-actions">
         <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="never">{{ i18n.t('shellScreen.inviteNever') }}</button>
         <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="later">{{ i18n.t('guide.later') }}</button>
-        <button ref="accept" type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="start">{{ i18n.t('shellScreen.inviteStart') }}</button>
+        <button ref="accept" type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="start(inviting)">{{ i18n.t('shellScreen.inviteStart') }}</button>
       </div>
     </section>
   </div>
@@ -23,7 +23,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "../i18n/index.js";
 import { startTour } from "../services/guide/tour.js";
 import { tourMemory } from "../services/guide/tourMemory.js";
-import { appTour, memoryId, tourForView, tourLabels } from "../services/guide/tours.js";
+import { appTour, invitationFor, memoryId, tourForView, tourLabels } from "../services/guide/tours.js";
 
 const props = defineProps({ view: { type: String, default: "" } });
 const i18n = useI18n();
@@ -33,8 +33,7 @@ const tourId = computed(() => (props.view === "company" ? "" : tourForView(props
 const inviting = ref(""), control = ref(null), accept = ref(null);
 let running = null, timer = 0, settle = 0, disposed = false;
 
-function start() {
-  const id = tourId.value;
+function start(id = tourId.value) {
   inviting.value = "";
   if (!id || running) return;
   running = startTour(appTour(id, t), {
@@ -50,7 +49,7 @@ function close() { inviting.value = ""; control.value?.focus({ preventScroll: tr
 // At most one invitation per app start, never over a dialog or while the owner types: asked again
 // when the view changes and every few seconds until one has shown.
 function consider() {
-  const id = tourId.value;
+  const id = invitationFor(tourId.value, tourMemory.stateOf);
   if (disposed || !id || inviting.value || running) return;
   if (!tourMemory.mayInvite(memoryId(id), document)) return;
   tourMemory.noteInvited(memoryId(id));
@@ -64,7 +63,8 @@ onMounted(() => {
     timer = setInterval(consider, 15000);
   });
 });
-watch(tourId, (id) => { if (inviting.value && inviting.value !== id) inviting.value = ""; consider(); });
+// The app's tour is offered on any view but the teams'; a view's tour only on its view.
+watch(tourId, (id) => { if (inviting.value && (!id || (inviting.value !== "shell" && inviting.value !== id))) inviting.value = ""; consider(); });
 onUnmounted(() => { disposed = true; clearInterval(timer); clearTimeout(settle); running?.close?.(); });
 </script>
 

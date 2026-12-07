@@ -15,7 +15,6 @@
     <span
       class="bz-msg__marker"
       :class="`bz-msg__marker--${role}`"
-      :title="markerTitle"
       aria-hidden="true"
     ></span>
 
@@ -32,7 +31,7 @@
     <!-- Thinking block — collapsible "show reasoning" section. Only
          renders when the model produces explicit thinking output. -->
     <details v-if="thinking" class="bz-msg__thinking">
-      <summary class="bz-eyebrow">Thinking</summary>
+      <summary class="bz-eyebrow">{{ i18n.t('chatScreen.thinking') }}</summary>
       <div class="bz-msg__thinking-body">{{ thinking }}</div>
     </details>
 
@@ -41,7 +40,7 @@
     <div class="bz-msg__body">
       <slot>
         <div v-if="content" class="bz-msg__plain">{{ content }}</div>
-        <div v-else-if="streaming" class="bz-msg__skeleton" aria-label="Loading">
+        <div v-else-if="streaming" class="bz-msg__skeleton" role="status" :aria-label="i18n.t('chatScreen.loading')">
           <span class="bz-msg__dot"></span>
           <span class="bz-msg__dot"></span>
           <span class="bz-msg__dot"></span>
@@ -55,8 +54,7 @@
         v-if="role === 'assistant'"
         type="button"
         class="bz-msg__action"
-        title="Inspect"
-        aria-label="Open inspector"
+        v-tip="{ name: i18n.t('chatScreen.inspectName'), text: i18n.t('chatScreen.inspectTip') }"
         @click="$emit('inspect')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">info</span>
@@ -65,8 +63,7 @@
         v-if="role === 'user'"
         type="button"
         class="bz-msg__action"
-        title="Edit"
-        aria-label="Edit message"
+        v-tip="{ name: i18n.t('chatScreen.editName'), text: i18n.t('chatScreen.editTip') }"
         @click="$emit('edit')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">edit</span>
@@ -75,20 +72,19 @@
         v-if="role === 'assistant' && !error && mintable"
         type="button"
         class="bz-msg__action bz-msg__action--label"
-        :title="minted ? 'Already tokenized' : 'Tokenize answer'"
-        :aria-label="minted ? 'Already tokenized' : 'Tokenize answer'"
+        :aria-label="i18n.t(minted ? 'chatScreen.tokenizedName' : 'chatScreen.tokenizeName')"
+        v-tip="i18n.t(minted ? 'chatScreen.tokenizedTip' : 'chatScreen.tokenizeTip')"
         @click="$emit('mint')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">
           {{ minted ? 'check_circle' : 'token' }}
-        </span><span>{{ minted ? 'Tokenized' : 'Tokenize' }}</span>
+        </span><span>{{ i18n.t(minted ? 'chatScreen.tokenized' : 'chatScreen.tokenize') }}</span>
       </button>
       <button
         v-if="role === 'assistant' && error"
         type="button"
         class="bz-msg__action"
-        title="Retry"
-        aria-label="Retry generation"
+        v-tip="{ name: i18n.t('chatScreen.retryName'), text: i18n.t('chatScreen.retryTip') }"
         @click="$emit('retry')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
@@ -97,8 +93,7 @@
         v-if="role === 'assistant' && !error"
         type="button"
         class="bz-msg__action"
-        title="Regenerate"
-        aria-label="Regenerate response"
+        v-tip="{ name: i18n.t('chatScreen.regenerateName'), text: i18n.t('chatScreen.regenerateTip') }"
         @click="$emit('regenerate')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
@@ -106,8 +101,7 @@
       <button
         type="button"
         class="bz-msg__action"
-        :title="copied ? 'Copied' : 'Copy message'"
-        :aria-label="copied ? 'Copied' : 'Copy'"
+        v-tip="i18n.t(copied ? 'chatScreen.copied' : 'chatScreen.copyName')"
         @click="onCopy"
       >
         <span class="material-symbols-outlined" aria-hidden="true">
@@ -117,8 +111,7 @@
       <button
         type="button"
         class="bz-msg__action"
-        title="Delete"
-        aria-label="Delete message"
+        v-tip="{ name: i18n.t('chatScreen.deleteName'), text: i18n.t('chatScreen.deleteMessageTip') }"
         @click="$emit('delete')"
       >
         <span class="material-symbols-outlined" aria-hidden="true">delete</span>
@@ -131,24 +124,29 @@
       v-if="attachments?.length || toolCalls?.length || error || stopped"
       class="bz-msg__foot"
     >
-      <div v-if="stopped" class="bz-msg__stopped">
+      <div v-if="stopped" class="bz-msg__stopped" tabindex="0" v-tip="i18n.t('chatScreen.stoppedTip')">
         <span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>
-        <span>Stopped</span>
+        <span>{{ i18n.t('chatScreen.stopped') }}</span>
       </div>
       <div v-if="error" class="bz-msg__error">
         <span class="material-symbols-outlined" aria-hidden="true">error</span>
-        <span class="bz-msg__error-body">{{ userFacingError(errorMessage) }}</span>
+        <span
+          class="bz-msg__error-body"
+          :tabindex="errorDetail ? 0 : undefined"
+          v-tip="errorDetail ? { name: i18n.t('chatScreen.errorDetail'), text: errorDetail } : ''"
+        >{{ userFacingError(errorMessage) }}</span>
         <span v-if="role === 'assistant'" class="bz-msg__error-actions">
-          <button type="button" class="bz-msg__error-btn" @click="$emit('retry')">
-            Retry
+          <button type="button" class="bz-msg__error-btn" v-tip="i18n.t('chatScreen.retryTip')" @click="$emit('retry')">
+            {{ i18n.t('chatScreen.retry') }}
           </button>
           <button
             v-if="canSwitchLocal"
             type="button"
             class="bz-msg__error-btn bz-msg__error-btn--primary"
+            v-tip="i18n.t('chatScreen.switchLocalTip')"
             @click="$emit('switch-local')"
           >
-            Switch to local mode
+            {{ i18n.t('chatScreen.switchLocal') }}
           </button>
         </span>
       </div>
@@ -158,8 +156,8 @@
           :key="i"
           class="bz-msg__att"
         >
-          <span class="material-symbols-outlined">{{ attIcon(att) }}</span>
-          <span>{{ att.name || att.label || 'attachment' }}</span>
+          <span class="material-symbols-outlined" aria-hidden="true">{{ attIcon(att) }}</span>
+          <span>{{ att.name || att.label || i18n.t('chatScreen.attachment') }}</span>
         </span>
       </div>
       <div v-if="toolCalls?.length" class="bz-msg__tools">
@@ -167,7 +165,8 @@
           v-for="(tool, i) in toolCalls"
           :key="i"
           class="bz-tag bz-mono"
-          :title="tool.detail"
+          :tabindex="tool.detail ? 0 : undefined"
+          v-tip="tool.detail || ''"
         >
           {{ tool.name }}
         </span>
@@ -218,21 +217,25 @@ defineEmits(["inspect", "regenerate", "edit", "delete", "retry", "switch-local",
 
 
 
+// BonzAI is a name: it stays as it is in every language.
 const ROLE_LABEL = {
-  user: "YOU",
-  assistant: "BONZAI",
-  tool: "Tool",
-  system: "System",
+  user: "chatScreen.you",
+  tool: "chatScreen.tool",
+  system: "chatScreen.system",
 };
-const roleLabel = computed(() => ROLE_LABEL[props.role] || props.role);
-const markerTitle = computed(() => roleLabel.value);
+const roleLabel = computed(() => props.role === "assistant" ? "BONZAI" : ROLE_LABEL[props.role] ? i18n.t(ROLE_LABEL[props.role]) : props.role);
+// The raw failure, kept for a keyboard-reachable tooltip when the visible line had to simplify it.
+const errorDetail = computed(() => {
+  const raw = String(props.errorMessage || "").trim();
+  return raw && raw !== userFacingError(props.errorMessage) ? raw : "";
+});
 
 const tsLabel = computed(() => {
   if (!props.ts) return "";
   const ms = Date.now() - props.ts;
-  if (ms < 60_000) return `${Math.max(1, Math.floor(ms / 1000))}s ago`;
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`;
+  if (ms < 60_000) return i18n.t("chatScreen.secondsAgo", { n: Math.max(1, Math.floor(ms / 1000)) });
+  if (ms < 3_600_000) return i18n.t("chatScreen.minutesAgo", { n: Math.floor(ms / 60_000) });
+  if (ms < 86_400_000) return i18n.t("chatScreen.hoursAgo", { n: Math.floor(ms / 3_600_000) });
   return new Date(props.ts).toLocaleDateString(i18n.state.locale);
 });
 

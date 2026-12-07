@@ -1,7 +1,7 @@
 <template>
-  <div class="bz-chr">
+  <div class="bz-chr" data-tour="chat-history">
     <div class="bz-chr__head">
-      <span class="bz-chr__title bz-eyebrow">History</span>
+      <span class="bz-chr__title bz-eyebrow">{{ i18n.t('chatScreen.history') }}</span>
       <span v-if="filteredInferences.length" class="bz-chr__count bz-mono bz-meta">
         {{ filteredInferences.length }}
       </span>
@@ -13,10 +13,11 @@
       <input
         v-model="query"
         type="text"
-        placeholder="Search conversations…"
+        :placeholder="i18n.t('chatScreen.searchPlaceholder')"
+        :aria-label="i18n.t('chatScreen.search')"
         class="bz-chr__search-input"
       />
-      <button v-if="query" class="bz-chr__search-clear" @click="query = ''">
+      <button v-if="query" type="button" class="bz-chr__search-clear" v-tip="i18n.t('chatScreen.clearSearch')" @click="query = ''">
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
       </button>
     </div>
@@ -26,7 +27,7 @@
         <span class="material-symbols-outlined">inbox</span>
       </span>
       <p class="bz-meta" style="color: var(--bz-fg-low);">
-        {{ query ? 'No matches found.' : 'No conversations yet.' }}
+        {{ i18n.t(query ? 'chatScreen.noMatches' : 'chatScreen.noConversations') }}
       </p>
     </div>
 
@@ -68,8 +69,7 @@
                 type="button"
                 class="bz-chr__pin"
                 :class="{ 'is-pinned': entry.pinned }"
-                :title="entry.pinned ? 'Unpin conversation' : 'Pin conversation'"
-                :aria-label="entry.pinned ? 'Unpin conversation' : 'Pin conversation'"
+                v-tip="{ name: i18n.t(entry.pinned ? 'chatScreen.unpin' : 'chatScreen.pin'), text: i18n.t('chatScreen.pinTip') }"
                 :aria-pressed="entry.pinned ? 'true' : 'false'"
                 @click.stop="$emit('toggle-pin', entry)"
                 @keydown.stop
@@ -83,17 +83,17 @@
               <span v-if="entry.model" class="bz-chr__model bz-mono bz-meta">
                 {{ entry.model }}
               </span>
-              <span v-if="entry.tokenCount" class="bz-chr__metric bz-mono bz-meta">
+              <span v-if="entry.tokenCount" class="bz-chr__metric bz-mono bz-meta" v-tip="i18n.t('chatScreen.tokensTip')">
                 {{ formatTokens(entry.tokenCount) }}
               </span>
-              <span v-if="entry.durationMs" class="bz-chr__metric bz-mono bz-meta">
+              <span v-if="entry.durationMs" class="bz-chr__metric bz-mono bz-meta" v-tip="i18n.t('chatScreen.durationTip')">
                 {{ formatDuration(entry.durationMs) }}
               </span>
               <span v-if="entry.ts" class="bz-meta">
                 {{ formatTs(entry.ts) }}
               </span>
-              <span v-if="Number(entry.branchDepth || 0) > 0" class="bz-chr__fork bz-meta">
-                Fork
+              <span v-if="Number(entry.branchDepth || 0) > 0" class="bz-chr__fork bz-meta" v-tip="i18n.t('chatScreen.forkTip')">
+                {{ i18n.t('chatScreen.fork') }}
               </span>
             </div>
           </li>
@@ -144,8 +144,8 @@ const grouped = computed(() => {
     const diff = Math.floor((today - start) / day);
     if (diff <= 0) return "Today";
     if (diff === 1) return "Yesterday";
-    if (diff < 7) return "This week";
-    if (diff < 30) return "This month";
+    if (diff < 7) return "Week";
+    if (diff < 30) return "Month";
     return "Earlier";
   }
 
@@ -183,17 +183,17 @@ const grouped = computed(() => {
   }
 
   // Preserve earliest-to-latest group order.
-  const order = ["Earlier", "This month", "This week", "Yesterday", "Today"];
+  const order = ["Earlier", "Month", "Week", "Yesterday", "Today"];
   const dateGroups = order
     .filter((k) => groups.has(k))
-    .map((k) => ({ label: k, items: groups.get(k) }));
+    .map((k) => ({ label: i18n.t(`chatScreen.group${k}`), items: groups.get(k) }));
   return pinned.length
-    ? [{ label: "Pinned", items: pinned }, ...dateGroups]
+    ? [{ label: i18n.t("chatScreen.groupPinned"), items: pinned }, ...dateGroups]
     : dateGroups;
 });
 
 function truncate(s, n = 80) {
-  if (!s) return "(empty)";
+  if (!s) return i18n.t("chatScreen.untitled");
   return s.length > n ? s.slice(0, n).trimEnd() + "…" : s;
 }
 
@@ -206,19 +206,19 @@ function formatTs(ts) {
 function formatTokens(count) {
   const n = Number(count) || 0;
   if (n <= 0) return "";
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k tok`;
-  return `${n} tok`;
+  const shown = n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
+  return i18n.t("chatScreen.tokens", { n: shown });
 }
 
 function formatDuration(ms) {
   const n = Number(ms) || 0;
   if (n <= 0) return "";
-  if (n < 1000) return "<1s";
+  if (n < 1000) return i18n.t("chatScreen.durationUnder");
   const seconds = Math.round(n / 1000);
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return i18n.t("chatScreen.durationSeconds", { n: seconds });
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  return rest ? i18n.t("chatScreen.durationMixed", { m: minutes, s: rest }) : i18n.t("chatScreen.durationMinutes", { m: minutes });
 }
 </script>
 

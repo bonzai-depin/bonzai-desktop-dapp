@@ -41,7 +41,8 @@ names re-export them, so the team screens import them unchanged.
   teams go to the "Autres équipes" menu, the open team last. Team chips share the room between
   104 and 220 px.
 - **Tooltips.** One element for the whole app, shown after a short hover and at once on keyboard
-  focus; it leaves on Escape, click or scroll, never covers its control, and is linked with
+  focus; it leaves on Escape, click or scroll (one opened by keyboard focus follows its control
+  through the scroll that focus causes), never covers its control, and is linked with
   `aria-describedby`. It is drawn in the top layer, so it shows inside a modal dialog. Content: a
   name (for an icon-only or truncated control), one sentence, and what a badge counts. Use
   `v-tip`, not `title=`: the directive removes a native title and names a control that has none.
@@ -91,6 +92,11 @@ every control and field, and no words without a catalog entry. Every other entry
 not swept yet, and what it still owes may only go down: `node scripts/check-guide.mjs` reports it
 per view, and `--write` lowers `test/fixtures/guide-baseline.json` (it never raises a count). The
 legacy bridge takes no new phrase.
+
+The "Guided tour" control in the activity bar starts the tour of the view on screen
+(`VIEW_TOURS`), or the app's own (`shell`) where the view has none yet. The one invitation of an
+app start offers the app's tour first, on any view; once it was seen, declined or put off, each
+view offers its own (`invitationFor` in `src/services/guide/tours.js`).
 
 ## Tests
 

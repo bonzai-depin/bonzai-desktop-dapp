@@ -24,10 +24,22 @@ export const APP_TOURS = Object.freeze({
       { target: "shell-guide", key: "replay" },
     ],
   },
+  // GenerativeText.vue and src/components/chat/.
+  chat: {
+    steps: [
+      { target: "chat-purpose", key: "purpose" },
+      { target: "chat-model", key: "model" },
+      { target: "chat-composer", key: "composer" },
+      { target: "chat-params", key: "params" },
+      // Only while the history rail is open, on a window wide enough to show it.
+      { target: "chat-history", key: "history" },
+      { target: "chat-files", key: "files" },
+    ],
+  },
 });
 
 /** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
-export const VIEW_TOURS = Object.freeze({});
+export const VIEW_TOURS = Object.freeze({ chat: "chat" });
 
 /** The tour the "Guided tour" control starts on a view. */
 export function tourForView(mode) {
@@ -37,6 +49,16 @@ export function tourForView(mode) {
 
 /** The record of an app tour in the tour memory, apart from the team tours. */
 export const memoryId = (id) => `app:${id}`;
+
+/**
+ * The tour an invitation offers where the view's tour is `id`: the app's own comes first, so a person
+ * learns their way around before any one screen. Once it was seen, declined or put off, the view's.
+ * `stateOf(memoryId)` is the tour memory's ("seen", "later", "dismissed" or "").
+ */
+export function invitationFor(id, stateOf) {
+  if (!id || id === "shell") return id;
+  return stateOf(memoryId("shell")) ? id : "shell";
+}
 
 const keyOf = (id, step, part) => `guideTours.${id}.${step.key}${part}`;
 

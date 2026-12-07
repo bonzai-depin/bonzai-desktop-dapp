@@ -13,8 +13,7 @@
         <button
           type="button"
           class="bz-chat__rail-peek"
-          :aria-label="`Expand ${railLabel}`"
-          :title="`Expand ${railLabel}`"
+          v-tip="i18n.t('chatScreen.showRail', { label: railLabel })"
           @click="$emit('toggle-rail')"
         >
           <span class="material-symbols-outlined" aria-hidden="true">history</span>
@@ -81,8 +80,7 @@
         v-if="!isNearBottom && hasMessages"
         class="bz-chat__scroll-bottom"
         type="button"
-        title="Scroll to latest message"
-        aria-label="Scroll to latest message"
+        v-tip="i18n.t('chatScreen.scrollLatest')"
         @click="scrollToBottom(true)"
       >
         <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
@@ -106,6 +104,7 @@
 import { computed, nextTick, onMounted, ref, useSlots, watch } from "vue";
 import ChatMessage from "./ChatMessage.vue";
 import EmptyChat from "./EmptyChat.vue";
+import { i18n } from "../../i18n/index.js";
 
 const props = defineProps({
   /** Default rendering: pass an array of messages and the layout
@@ -323,6 +322,7 @@ onMounted(() => scrollToBottom(true));
   background: var(--bz-canvas);
 }
 .bz-chat__input > :deep(*) {
+  box-sizing: border-box;
   width: 100%;
   max-width: none;
   margin: 0;

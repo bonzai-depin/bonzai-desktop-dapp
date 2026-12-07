@@ -10,7 +10,7 @@ import test from "node:test";
 import { ROOT, vueFiles, inspect, findings, bridgePhrases } from "../scripts/guide/inspect.mjs";
 import { VIEWS, entryOf } from "../scripts/guide/views.mjs";
 import { survey, readBaseline, rises, KINDS } from "../scripts/check-guide.mjs";
-import { APP_TOURS, tourKeys, appTour, tourLabels } from "../src/services/guide/tours.js";
+import { APP_TOURS, tourKeys, appTour, tourLabels, invitationFor, tourForView, memoryId } from "../src/services/guide/tours.js";
 import { guideMessages, guideRows } from "../src/i18n/guide.js";
 
 const LOCALES = ["en", "zh", "ko", "ja", "es", "fr", "ru"];
@@ -112,6 +112,17 @@ test("the guide's words exist in the seven languages, tour titles included", () 
   const t = (key) => get(guideMessages.ja, key);
   assert.equal(tourLabels(t).next, "次へ");
   assert.equal(appTour("no-such-view", t), null);
+});
+
+test("a newcomer is offered the way around the app before any one screen", () => {
+  const states = (shell) => (id) => (id === memoryId("shell") ? shell : "");
+  // Chat is where the app opens: its own tour waits until the app's was seen, declined or put off.
+  assert.equal(tourForView("chat"), "chat");
+  assert.equal(invitationFor("chat", states("")), "shell");
+  for (const settled of ["seen", "dismissed", "later"]) assert.equal(invitationFor("chat", states(settled)), "chat");
+  // A view without a tour of its own offers the app's; the teams offer none from here.
+  assert.equal(invitationFor(tourForView("no-such-view"), states("seen")), "shell");
+  assert.equal(invitationFor("", states("")), "");
 });
 
 test("what pending views owe only goes down, and the legacy bridge takes no new phrase", async () => {

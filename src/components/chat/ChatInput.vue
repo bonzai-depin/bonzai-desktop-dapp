@@ -14,7 +14,7 @@
         <button
           type="button"
           class="bz-input__att-remove"
-          :aria-label="`Remove ${att.name}`"
+          v-tip="i18n.t('chatScreen.removeAttachment', { name: att.name })"
           @click="$emit('remove-attachment', i)"
         >
           <span class="material-symbols-outlined" aria-hidden="true">close</span>
@@ -26,7 +26,7 @@
       v-if="commandMenuOpen"
       class="bz-input__commands"
       role="listbox"
-      aria-label="Slash commands"
+      :aria-label="i18n.t('chatScreen.slashCommands')"
     >
       <button
         v-for="(cmd, i) in filteredSlashCommands"
@@ -54,9 +54,9 @@
     <textarea
       ref="taEl"
       v-model="text"
-      :placeholder="placeholder"
+      :placeholder="placeholder || i18n.t('chatScreen.composerPlaceholder')"
       :disabled="disabled"
-      :aria-label="ariaLabel"
+      :aria-label="ariaLabel || i18n.t('chatScreen.composer')"
       class="bz-input__field"
       :style="{ height: height + 'px' }"
       rows="1"
@@ -73,8 +73,7 @@
           v-if="enableAttachments"
           type="button"
           class="bz-input__tool"
-          title="Attach file"
-          aria-label="Attach file"
+          v-tip="i18n.t('chatScreen.attachFile')"
           @click="$emit('attach')"
         >
           <span class="material-symbols-outlined" aria-hidden="true">attach_file</span>
@@ -84,8 +83,7 @@
           type="button"
           class="bz-input__tool"
           :class="{ 'is-active': isDictating }"
-          :title="dictationTitle"
-          :aria-label="dictationTitle"
+          v-tip="dictationTitle"
           :aria-pressed="isDictating ? 'true' : 'false'"
           :disabled="disabled || streaming"
           @click="toggleDictation"
@@ -117,17 +115,18 @@
           class="bz-btn bz-btn--danger bz-input__submit"
           @click="stop"
         >
-          Stop
+          {{ i18n.t('chatScreen.stop') }}
         </button>
         <button
           v-else
           type="button"
           class="bz-btn bz-btn--primary bz-input__submit"
           :disabled="!canSubmit"
+          v-tip="sendTip"
           @click="submit"
         >
-          <span v-if="loading">Sending…</span>
-          <span v-else>{{ submitLabel }}</span>
+          <span v-if="loading">{{ i18n.t('chatScreen.sending') }}</span>
+          <span v-else>{{ submitLabel || i18n.t('chatScreen.send') }}</span>
         </button>
       </div>
     </div>
@@ -136,9 +135,11 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
+import { i18n } from "../../i18n/index.js";
 const props = defineProps({
   modelValue: { type: String, default: "" },
-  placeholder: { type: String, default: "Message BonzAI…" },
+  /** Empty: "Message BonzAI…" in the person's language. */
+  placeholder: { type: String, default: "" },
   disabled: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   streaming: { type: Boolean, default: false },
@@ -152,10 +153,10 @@ const props = defineProps({
   slashCommands: { type: Array, default: () => [] },
   /** Optional caption next to the tools (e.g. "Roleplay · Adult"). */
   hint: { type: String, default: "" },
-  /** Accessible label for the message composer. */
-  ariaLabel: { type: String, default: "Message composer" },
-  /** Visible label for the submit button. */
-  submitLabel: { type: String, default: "Send" },
+  /** Accessible label for the message composer. Empty: "Message composer" in the person's language. */
+  ariaLabel: { type: String, default: "" },
+  /** Visible label for the submit button. Empty: "Send" in the person's language. */
+  submitLabel: { type: String, default: "" },
   /** Min auto-grow rows. Cap is 320 px (~14 lines @ 1.55 line-height). */
   minHeight: { type: Number, default: 56 },
   maxHeight: { type: Number, default: 320 },
@@ -214,9 +215,16 @@ const activeCommandIndex = ref(0);
 const isMac = computed(() => /mac|iphone|ipad/i.test(navigator.platform));
 const sendHint = computed(() => (isMac.value ? "⌘⏎" : "Ctrl ⏎"));
 const dictationTitle = computed(() => {
-  if (isDictating.value) return "Stop dictation";
-  if (!dictationSupported.value) return "Voice dictation unavailable";
-  return "Start dictation";
+  if (isDictating.value) return i18n.t("chatScreen.dictationStop");
+  if (!dictationSupported.value) return i18n.t("chatScreen.dictationUnavailable");
+  const name = i18n.t("chatScreen.dictationStart");
+  return props.streaming ? { name, text: i18n.t("chatScreen.dictationBusy") } : name;
+});
+// Why send is off, or what it does and its shortcut.
+const sendTip = computed(() => {
+  if (props.disabled || props.loading) return "";
+  if (!text.value.trim()) return i18n.t("chatScreen.sendEmpty");
+  return i18n.t("chatScreen.sendTip", { keys: sendHint.value });
 });
 
 function autosize() {
@@ -309,17 +317,17 @@ function dictationErrorMessage(error) {
   switch (error) {
     case "not-allowed":
     case "service-not-allowed":
-      return "Microphone access was blocked";
+      return i18n.t("chatScreen.micBlocked");
     case "no-speech":
-      return "No speech detected";
+      return i18n.t("chatScreen.noSpeech");
     case "audio-capture":
-      return "No microphone found";
+      return i18n.t("chatScreen.noMic");
     case "network":
-      return "Speech service unavailable";
+      return i18n.t("chatScreen.speechOffline");
     case "aborted":
-      return "Dictation stopped";
+      return i18n.t("chatScreen.dictationStopped");
     default:
-      return "Dictation could not start";
+      return i18n.t("chatScreen.dictationFailed");
   }
 }
 
@@ -343,7 +351,7 @@ async function startDictation() {
   dictationSupported.value = !!SpeechRecognition;
   if (props.disabled || props.streaming) return;
   if (!SpeechRecognition) {
-    setDictationNotice("Voice dictation is unavailable here", "warning", 4000);
+    setDictationNotice(i18n.t("chatScreen.dictationNotHere"), "warning", 4000);
     return;
   }
 
@@ -351,7 +359,7 @@ async function startDictation() {
   dictationBase.value = text.value.trimEnd();
   dictationFinal = "";
   dictationHadResult = false;
-  setDictationNotice("Requesting microphone...", "muted");
+  setDictationNotice(i18n.t("chatScreen.requestingMic"), "muted");
 
   try {
     await requestMicAccess();
@@ -369,13 +377,13 @@ async function startDictation() {
   rec.interimResults = true;
   rec.lang = navigator.language || "en-US";
   rec.onstart = () => {
-    setDictationNotice("Listening...", "active");
+    setDictationNotice(i18n.t("chatScreen.listening"), "active");
   };
   rec.onaudiostart = () => {
-    setDictationNotice("Listening...", "active");
+    setDictationNotice(i18n.t("chatScreen.listening"), "active");
   };
   rec.onspeechstart = () => {
-    setDictationNotice("Hearing you...", "active");
+    setDictationNotice(i18n.t("chatScreen.hearing"), "active");
   };
   rec.onresult = (event) => {
     let interim = "";
@@ -388,12 +396,12 @@ async function startDictation() {
       }
     }
     dictationHadResult = true;
-    setDictationNotice("Listening...", "active");
+    setDictationNotice(i18n.t("chatScreen.listening"), "active");
     text.value = mergeDictationText(`${dictationFinal} ${interim}`);
     nextTick(autosize);
   };
   rec.onnomatch = () => {
-    setDictationNotice("No speech detected", "warning", 3500);
+    setDictationNotice(i18n.t("chatScreen.noSpeech"), "warning", 3500);
   };
   rec.onerror = (event) => {
     recognition.value = null;
@@ -403,8 +411,9 @@ async function startDictation() {
   rec.onend = () => {
     recognition.value = null;
     isDictating.value = false;
-    if (dictationNotice.value === "Listening..." || dictationNotice.value === "Hearing you...") {
-      setDictationNotice(dictationHadResult ? "Dictation stopped" : "No speech detected", "muted", 2500);
+    // Still listening when it ended: say how it ended. An error already said so.
+    if (dictationTone.value === "active") {
+      setDictationNotice(i18n.t(dictationHadResult ? "chatScreen.dictationStopped" : "chatScreen.noSpeech"), "muted", 2500);
     }
     nextTick(() => taEl.value?.focus());
   };
@@ -417,7 +426,7 @@ async function startDictation() {
     recognition.value = null;
     isDictating.value = false;
     setDictationNotice(
-      e?.name === "InvalidStateError" ? "Dictation is already running" : "Dictation could not start",
+      i18n.t(e?.name === "InvalidStateError" ? "chatScreen.dictationRunning" : "chatScreen.dictationFailed"),
       "warning",
       4000,
     );

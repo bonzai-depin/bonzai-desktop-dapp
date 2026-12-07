@@ -120,12 +120,6 @@
       "unnamed": 1,
       "uncatalogued": 12
     },
-    "src/components/GenerativeText.vue": {
-      "untipped": 7,
-      "titles": 9,
-      "unnamed": 2,
-      "uncatalogued": 15
-    },
     "src/components/GenerativeTraining.vue": {
       "untipped": 25,
       "titles": 7,
@@ -293,30 +287,6 @@
       "titles": 0,
       "unnamed": 0,
       "uncatalogued": 2
-    },
-    "src/components/chat/ChatHistoryRail.vue": {
-      "untipped": 2,
-      "titles": 1,
-      "unnamed": 2,
-      "uncatalogued": 4
-    },
-    "src/components/chat/ChatInput.vue": {
-      "untipped": 4,
-      "titles": 2,
-      "unnamed": 0,
-      "uncatalogued": 1
-    },
-    "src/components/chat/ChatLayout.vue": {
-      "untipped": 1,
-      "titles": 2,
-      "unnamed": 0,
-      "uncatalogued": 4
-    },
-    "src/components/chat/ChatMessage.vue": {
-      "untipped": 6,
-      "titles": 9,
-      "unnamed": 0,
-      "uncatalogued": 10
     },
     "src/components/chat/ChatWorkflowResult.vue": {
       "untipped": 0,

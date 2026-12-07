@@ -16,7 +16,7 @@
         :autoscroll="true"
         :busy="isLoading"
         :rail-collapsed="isHistoryCollapsed"
-        rail-label="chat history"
+        :rail-label="$t('chatScreen.historyName')"
         :rail-count="railEntries.length"
         @toggle-rail="toggleHistoryRail"
       >
@@ -33,7 +33,7 @@
         <!-- HEADER — model name + toolset (clear / import / export) -->
         <template #header>
           <div class="bz-text-chat__head bz-page-header">
-            <div class="bz-text-chat__head-left">
+            <div class="bz-text-chat__head-left" data-tour="chat-purpose">
               <h1 class="bz-h1 fira-sans-condensed-black-italic"><span class="material-symbols-outlined bz-title-icon" aria-hidden="true">chat_bubble</span>
                 Chat
               </h1>
@@ -43,28 +43,29 @@
               <button
                 type="button"
                 class="bz-iconbtn"
-                :title="isHistoryCollapsed ? 'Show chat history' : 'Hide chat history'"
-                :aria-label="isHistoryCollapsed ? 'Show chat history' : 'Hide chat history'"
+                v-tip="{ name: $t(isHistoryCollapsed ? 'chatScreen.historyShow' : 'chatScreen.historyHide'), text: railEntries.length ? '' : $t('chatScreen.historyEmpty') }"
                 :aria-expanded="(!isHistoryCollapsed).toString()"
                 :disabled="!railEntries.length"
                 @click="toggleHistoryRail"
               >
-                <span class="material-symbols-outlined">
+                <span class="material-symbols-outlined" aria-hidden="true">
                   {{ isHistoryCollapsed ? 'left_panel_open' : 'left_panel_close' }}
                 </span>
               </button>
-              <button type="button" class="bz-btn bz-btn--ghost" title="Browse models" aria-label="Browse models" @click="openModelPicker">
-                <span class="material-symbols-outlined">folder_open</span>{{ $ui("Open model") }}
+              <button type="button" class="bz-btn bz-btn--ghost" data-tour="chat-model" @click="openModelPicker">
+                <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>{{ $ui("Open model") }}
               </button>
-              <button type="button" class="bz-iconbtn" title="Import history" aria-label="Import history" @click="importHistory()">
-                <span class="material-symbols-outlined">upload</span>
-              </button>
-              <button type="button" class="bz-iconbtn" title="Export history" aria-label="Export history" :disabled="!inferences || inferences.length === 0" @click="exportHistory()">
-                <span class="material-symbols-outlined">download</span>
-              </button>
-              <button type="button" class="bz-iconbtn" title="Clear chat" aria-label="Clear chat" @click="resetChat()">
-                <span class="material-symbols-outlined">ink_eraser</span>
-              </button>
+              <span class="bz-text-chat__files" data-tour="chat-files">
+                <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.importName'), text: $t('chatScreen.importTip') }" @click="importHistory()">
+                  <span class="material-symbols-outlined" aria-hidden="true">upload</span>
+                </button>
+                <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.exportName'), text: $t(inferences && inferences.length ? 'chatScreen.exportTip' : 'chatScreen.exportEmpty') }" :disabled="!inferences || inferences.length === 0" @click="exportHistory()">
+                  <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                </button>
+                <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.clearName'), text: $t('chatScreen.clearTip') }" @click="resetChat()">
+                  <span class="material-symbols-outlined" aria-hidden="true">ink_eraser</span>
+                </button>
+              </span>
             </div>
           </div>
         </template>
@@ -87,7 +88,7 @@
                 </p>
               </div>
               <div class="bz-notice__cta">
-                <BzCloseButton size="sm" aria-label="dismiss" @click="pipelineError = null" />
+                <BzCloseButton size="sm" :aria-label="$t('chatScreen.dismissError')" @click="pipelineError = null" />
               </div>
             </div>
           </div>
@@ -162,23 +163,26 @@
                     <button type="button" class="chat-workflow-action" @click="agentHandoff = inf"><span class="material-symbols-outlined" aria-hidden="true">forward_to_inbox</span>{{ $ui('Send To Agent') }}</button>
                   </template>
                 </template>
-                <div class="answer markdown-body" @click="handleAnswerClick">
+                <!-- Only catches clicks from the copy buttons of its code blocks, which are real buttons. -->
+                <div class="answer markdown-body" role="presentation" @click="handleAnswerClick">
                   <div
                     v-if="inf.tokensPerSecond || (inf.networkMode && inf.networkMode !== 'local')"
                     class="bz-msg-extra-meta"
                   >
-                    <span v-if="inf.tokensPerSecond" class="bz-mono bz-meta">
-                      {{ inf.tokensPerSecond }} tok/s
+                    <span v-if="inf.tokensPerSecond" class="bz-mono bz-meta" tabindex="0" v-tip="$t('chatScreen.speedTip')">
+                      {{ $t('chatScreen.speed', { n: inf.tokensPerSecond }) }}
                     </span>
                     <span
                       v-if="inf.networkMode && inf.networkMode !== 'local'"
                       class="network-mode-tag"
                       :class="'nm-' + inf.networkMode"
+                      tabindex="0"
+                      v-tip="$t(inf.networkMode === 'private' ? 'chatScreen.modePrivateTip' : 'chatScreen.modeRemoteTip')"
                     >
-                      <span class="material-symbols-outlined" style="font-size: 12px">
+                      <span class="material-symbols-outlined" aria-hidden="true" style="font-size: 12px">
                         {{ inf.networkMode === 'private' ? 'lock' : 'cloud' }}
                       </span>
-                      {{ inf.networkMode === 'private' ? 'PRIVATE' : 'Remote' }}
+                      {{ $t(inf.networkMode === 'private' ? 'chatScreen.modePrivate' : 'chatScreen.modeRemote') }}
                     </span>
                   </div>
 
@@ -192,8 +196,8 @@
                       :class="{ 'thought-bubble--partial': seg.partial }"
                       open
                     >
-                      <summary :title="seg.partial ? 'Thinking…' : 'Thought process'">
-                        <span class="material-symbols-outlined">network_intelligence_history</span>
+                      <summary v-tip="{ name: $t(seg.partial ? 'chatScreen.thinkingNow' : 'chatScreen.thought'), text: $t('chatScreen.thoughtTip') }">
+                        <span class="material-symbols-outlined" aria-hidden="true">network_intelligence_history</span>
                       </summary>
                       <div class="thought-bubble__body">
                         <vue-markdown
@@ -213,9 +217,9 @@
 
                 </div>
               </ChatMessage>
-              <!-- Suggestion chips — shown after a completed assistant turn -->
+              <!-- Follow-up suggestions: after the latest answer only, once it is complete. -->
               <div
-                v-if="!isLoading && !inf.error && inf.answer.text && inf.answer.id !== streamingInferenceId"
+                v-if="inf === threadInferences[threadInferences.length - 1] && !isLoading && !inf.error && inf.answer.text && inf.answer.id !== streamingInferenceId"
                 class="bz-suggestion-chips"
               >
                 <button
@@ -223,11 +227,11 @@
                   :key="chip.id"
                   type="button"
                   class="bz-suggestion-chip"
-                  :title="chip.title"
+                  v-tip="$t(chip.tip)"
                   @click="sendMessage(buildSuggestionPrompt(chip, inf))"
                 >
                   <span class="material-symbols-outlined" aria-hidden="true">{{ chip.icon }}</span>
-                  {{ chip.label }}
+                  {{ $t(chip.label) }}
                 </button>
               </div>
             </template>
@@ -242,13 +246,14 @@
             class="bz-chat-params"
           >
             <label class="bz-chat-param">
-              <span class="bz-chat-param__label bz-meta">Temperature</span>
+              <span class="bz-chat-param__label bz-meta">{{ $t('chatScreen.temperature') }}</span>
               <input
                 v-model.number="chatParams.temperature"
                 type="range"
                 min="0"
                 max="2"
                 step="0.1"
+                v-tip="$t(isLoading ? 'chatScreen.paramsLocked' : 'chatScreen.temperatureTip')"
                 :disabled="isLoading"
               />
               <span class="bz-chat-param__value bz-mono">
@@ -256,33 +261,36 @@
               </span>
             </label>
             <label class="bz-chat-param">
-              <span class="bz-chat-param__label bz-meta">Max tokens</span>
+              <span class="bz-chat-param__label bz-meta">{{ $t('chatScreen.maxTokens') }}</span>
               <input
                 v-model.number="chatParams.maxTokens"
                 type="number"
                 min="128"
                 max="8192"
                 step="128"
+                v-tip="$t(isLoading ? 'chatScreen.paramsLocked' : 'chatScreen.maxTokensTip')"
                 :disabled="isLoading"
               />
             </label>
             <label class="bz-chat-param">
-              <span class="bz-chat-param__label bz-meta">Seed</span>
+              <span class="bz-chat-param__label bz-meta">{{ $t('chatScreen.seed') }}</span>
               <input
                 v-model="chatParams.seed"
                 type="number"
                 min="0"
                 max="2147483647"
-                placeholder="Random"
+                :placeholder="$t('chatScreen.random')"
+                v-tip="$t(isLoading ? 'chatScreen.paramsLocked' : 'chatScreen.seedTip')"
                 :disabled="isLoading"
               />
             </label>
             <label class="bz-chat-param bz-chat-param--system">
-              <span class="bz-chat-param__label bz-meta">System prompt</span>
+              <span class="bz-chat-param__label bz-meta">{{ $t('chatScreen.systemPrompt') }}</span>
               <textarea
                 v-model="chatParams.systemPrompt"
                 rows="2"
-                placeholder="Optional"
+                :placeholder="$t('chatScreen.optional')"
+                v-tip="$t(isLoading ? 'chatScreen.paramsLocked' : 'chatScreen.systemPromptTip')"
                 :disabled="isLoading"
               ></textarea>
             </label>
@@ -290,8 +298,9 @@
           <ChatInput
             ref="chatInputRef"
             v-model="form.prompt"
-            placeholder="Ask anything..."
-            aria-label="Chat message input"
+            data-tour="chat-composer"
+            :placeholder="$t('chatScreen.placeholder')"
+            :aria-label="$t('chatScreen.inputLabel')"
             :streaming="isLoading"
             :disabled="!hasAccess || !isChatReady"
             :attachments="chatAttachments"
@@ -312,7 +321,8 @@
                 :class="{ 'bz-chat-tool--on': chatParamsOpen }"
                 :aria-expanded="chatParamsOpen.toString()"
                 aria-controls="chat-params-panel"
-                title="Advanced parameters"
+                data-tour="chat-params"
+                v-tip="{ name: $t('chatScreen.paramsName'), text: $t(isLoading ? 'chatScreen.paramsLocked' : 'chatScreen.paramsTip') }"
                 :disabled="isLoading"
                 @click="chatParamsOpen = !chatParamsOpen"
               >
@@ -325,18 +335,15 @@
                 type="button"
                 class="bz-chat-tool"
                 :class="{ 'bz-chat-tool--on': reasoningEnabled }"
+                :aria-pressed="reasoningEnabled ? 'true' : 'false'"
                 @click="reasoningEnabled = !reasoningEnabled"
                 :disabled="isLoading"
-                :title="
-                  reasoningEnabled
-                    ? 'Reasoning ON — model thinks step-by-step'
-                    : 'Reasoning OFF — direct answers'
-                "
+                v-tip="$t(isLoading ? 'chatScreen.paramsLocked' : reasoningEnabled ? 'chatScreen.reasoningOn' : 'chatScreen.reasoningOff')"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">
                   network_intelligence_history
                 </span>
-                <span class="bz-meta">Reasoning</span>
+                <span class="bz-meta">{{ $t('chatScreen.reasoning') }}</span>
               </button>
             </template>
           </ChatInput>
@@ -347,6 +354,7 @@
             type="file"
             accept="image/*"
             style="display: none"
+            :aria-label="$t('chatScreen.attachImage')"
             @change="attachImage"
           />
         </template>
@@ -363,13 +371,13 @@
         >
           <span class="material-symbols-outlined" aria-hidden="true">delete</span>
           <span class="bz-chat-delete-toast__body">
-            Delete this message?
+            {{ $t('chatScreen.deleteAsk') }}
           </span>
           <button type="button" class="bz-chat-delete-toast__ghost" @click="dismissDeleteToast">
-            Cancel
+            {{ $t('chatScreen.cancel') }}
           </button>
-          <button type="button" class="bz-chat-delete-toast__danger" @click="confirmDeleteMessage">
-            Delete
+          <button type="button" class="bz-chat-delete-toast__danger" v-tip="$t('chatScreen.deleteTip')" @click="confirmDeleteMessage">
+            {{ $t('chatScreen.delete') }}
           </button>
         </div>
       </Transition>
@@ -394,7 +402,7 @@ import GenerationDrafts from "./generative/GenerationDrafts.vue";
 import { useGenerationDraft } from "../composables/useGenerationDraft.js";
 import { visibleText } from "../shared/visibleText.js";
 import { reportOperation } from "../stores/activityStore.js";
-import { bonzaiCodeBlockPlugin } from "../shared/markdownCode.js";
+import { localizedCodeBlockPlugin } from "../shared/markdownCode.js";
 import {
   ref,
   reactive,
@@ -539,6 +547,7 @@ import { requestOpenNetworkModal } from "../services/level.service.js";
 import { useInferenceRouter } from "../composables/useInferenceRouter.js";
 import { modelPicker } from "../services/modelPicker.service.js";
 import { inspector as generationInspector } from "../services/generationInspector.service.js";
+import { i18n } from "../i18n/index.js";
 
 export default {
   name: "GenerativeText",
@@ -1599,25 +1608,25 @@ export default {
     const suggestionChips = [
       {
         id: "deepen",
-        label: "Go deeper",
+        label: "chatScreen.chipDeeper",
         icon: "travel_explore",
-        title: "Ask for a richer follow-up with examples and tradeoffs",
+        tip: "chatScreen.chipDeeperTip",
         prompt: ({ question, answer }) =>
           `Go deeper on your previous answer. Use the original question and answer as context, then add the most useful missing details, examples, edge cases, and tradeoffs.\n\nOriginal question:\n${question}\n\nPrevious answer:\n${answer}`,
       },
       {
         id: "clarify",
-        label: "Clarify",
+        label: "chatScreen.chipClarify",
         icon: "help",
-        title: "Ask for a simpler explanation and assumptions",
+        tip: "chatScreen.chipClarifyTip",
         prompt: ({ question, answer }) =>
           `Clarify your previous answer. Start with the plain-English takeaway, define any ambiguous terms, list assumptions, and call out what I should verify next.\n\nOriginal question:\n${question}\n\nPrevious answer:\n${answer}`,
       },
       {
         id: "code",
-        label: "Make code",
+        label: "chatScreen.chipCode",
         icon: "code",
-        title: "Turn the answer into a practical implementation",
+        tip: "chatScreen.chipCodeTip",
         prompt: ({ question, answer }) =>
           `Turn your previous answer into practical code or implementation steps. Include file-level guidance, important edge cases, and a short verification checklist. If code is not appropriate, explain the closest concrete artifact instead.\n\nOriginal question:\n${question}\n\nPrevious answer:\n${answer}`,
       },
@@ -1628,38 +1637,17 @@ export default {
       const answer = stripThinkBlocks(inf?.answer?.text || "").trim() || "(No previous answer captured)";
       return chip.prompt({ question, answer });
     };
-    const slashCommands = [
-      {
-        id: "new",
-        label: "New chat",
-        description: "Start a blank visible thread",
-        icon: "add",
-      },
-      {
-        id: "models",
-        label: "Browse models",
-        description: "Open the model picker",
-        icon: "folder_open",
-      },
-      {
-        id: "history",
-        label: "Toggle history",
-        description: "Show or hide the history rail",
-        icon: "history",
-      },
-      {
-        id: "params",
-        label: "Advanced params",
-        description: "Open generation controls",
-        icon: "tune",
-      },
-      {
-        id: "clear",
-        label: "Clear chat",
-        description: "Clear saved text history",
-        icon: "ink_eraser",
-      },
-    ];
+    const slashCommands = computed(() => [
+      { id: "new", key: "New", icon: "add" },
+      { id: "models", key: "Models", icon: "folder_open" },
+      { id: "history", key: "History", icon: "history" },
+      { id: "params", key: "Params", icon: "tune" },
+      { id: "clear", key: "Clear", icon: "ink_eraser" },
+    ].map(({ key, ...command }) => ({
+      ...command,
+      label: i18n.t(`chatScreen.cmd${key}`),
+      description: i18n.t(`chatScreen.cmd${key}Text`),
+    })));
 
     // Image attachment for multimodal models
     const attachedImage = ref(null); // { dataUrl, name }
@@ -1676,8 +1664,8 @@ export default {
       return !remoteInference.active && currentModel.value?.thinking === true;
     });
     const composerHint = computed(() => {
-      if (branchDraft.value) return "Forking conversation";
-      return reasoningEnabled.value && isThinkingModel.value ? "Reasoning ON" : "";
+      if (branchDraft.value) return i18n.t("chatScreen.forking");
+      return reasoningEnabled.value && isThinkingModel.value ? i18n.t("chatScreen.reasoningHint") : "";
     });
 
     function resetForm() {
@@ -1688,7 +1676,7 @@ export default {
     async function resetChat() {
       if (
         inferences.value.length > 0 &&
-        !confirm("Clear this conversation? This cannot be undone.")
+        !confirm(i18n.t("chatScreen.clearConfirm"))
       ) {
         return;
       }
@@ -2039,7 +2027,7 @@ export default {
       linkify: true,
       breaks: false,
     };
-    const markdownPlugins = [bonzaiCodeBlockPlugin];
+    const markdownPlugins = [localizedCodeBlockPlugin(i18n.t("chatScreen.copyCode"))];
 
     const handleAnswerClick = async (event) => {
       const btn = event.target.closest(".bz-code__copy");
@@ -2052,13 +2040,12 @@ export default {
       try {
         await toClipboard(text);
         btn.classList.add("bz-code__copy--ok");
-        btn.title = "Copied";
-        btn.setAttribute("aria-label", "Copied to clipboard");
+        const label = btn.getAttribute("aria-label");
+        btn.setAttribute("aria-label", i18n.t("chatScreen.copied"));
         if (icon) icon.textContent = "check";
         setTimeout(() => {
           btn.classList.remove("bz-code__copy--ok");
-          btn.title = "Copy code";
-          btn.setAttribute("aria-label", "Copy code");
+          if (label) btn.setAttribute("aria-label", label);
           if (icon) icon.textContent = "content_copy";
         }, 1500);
       } catch (e) {
@@ -2588,7 +2575,8 @@ export default {
 }
 .bz-text-chat__head-left h1 { margin: 0; font-size: var(--bz-size-h1); }
 
-.bz-text-chat__head-actions {
+.bz-text-chat__head-actions,
+.bz-text-chat__files {
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-2);
@@ -2654,6 +2642,7 @@ export default {
 }
 
 .bz-text-chat__messages {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--bz-space-5);
@@ -2666,6 +2655,13 @@ export default {
 
 .bz-text-chat__setup {
   padding: var(--bz-space-4);
+  display: grid;
+  gap: var(--bz-space-4);
+  justify-items: start;
+}
+/* The download card spans the column; the choice and the status line keep their own width. */
+.bz-text-chat__setup > :first-child {
+  justify-self: stretch;
 }
 .bz-text-chat__setup-cta {
   display: flex;
@@ -2692,6 +2688,7 @@ export default {
 .bz-model-rec__reason summary { cursor: pointer; }
 
 .bz-chat-params {
+  box-sizing: border-box;
   width: 100%;
   margin: 0 0 var(--bz-space-3);
   padding: var(--bz-space-3);
@@ -2725,6 +2722,7 @@ export default {
 }
 .bz-chat-param input,
 .bz-chat-param textarea {
+  box-sizing: border-box;
   min-width: 0;
   width: 100%;
   color: var(--bz-fg);
@@ -2877,8 +2875,7 @@ h2 {
   text-align: right;
 }
 
-.desc-content,
-p {
+.desc-content {
   margin-bottom: 3em;
   font-size: 24px;
   color: var(--bz-fg);
