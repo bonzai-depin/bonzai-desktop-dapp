@@ -324,26 +324,44 @@ test("one late task reads as one late task, and the brief emphasises the count, 
   assert.deepEqual(countParts("3 questions wait", 3), { lead: true, found: true, before: "", after: "questions wait" });
 });
 
-test("every refusal of the brief and of the sales desk reaches the owner in his language, without the transport's prefix", async () => {
+test("every refusal of the briefs and of the sales desk reaches the owner in his language, without the transport's prefix", async () => {
   const fs = await import("node:fs");
   const { operationError } = await import("../src/i18n/operations.js");
+  const { TEAM_RULES } = await import("../src/shared/teamRules.js");
+  const { POLICY_RULES } = await import("../src/shared/maintenancePolicies.js");
   const copy = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-copy.json", import.meta.url))), locales = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-locales.json", import.meta.url)));
-  const labels = ["Customer", "Customer decision evidence", "Scope / customer request", "Subject", "Message"];
+  const read = (path) => fs.readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  // Where a refusal can be written: the briefs' repositories, every shared module they import, the maintenance
+  // brief's instructions and commands, and the channels the briefs speak through.
+  const repos = ["teamBrief", "teamStanding", "teamSales", "companySales", "gmaoBrief", "gmaoActions", "gmaoWeek", "gmaoClientReports", "gmaoAutomation"];
+  const sources = repos.map((file) => [file, read(`main/db/repos/${file}.js`)]);
+  const shared = new Set(["maintenancePolicies", "maintenanceCommands"]);
+  for (const [, source] of sources) for (const m of source.matchAll(/from ["']\.\.\/\.\.\/\.\.\/shared\/(\w+)\.js["']/g)) shared.add(m[1]);
+  for (const file of shared) sources.push([file, read(`shared/${file}.js`)]);
+  const ipc = read("main/ipc/db.js").split(/(?=ipcMain\.handle\()/).filter((part) => /^ipcMain\.handle\("db:(team|gmao|companySales)[:"]/.test(part));
+  assert.ok(ipc.length > 50, "the briefs' channels are found");
+  sources.push(["ipc/db.js", ipc.join("")]);
+  // A refusal built from values is looked up as each value set writes it: the values are listed, never guessed.
+  const ranges = [...Object.values(TEAM_RULES), ...Object.values(POLICY_RULES)].filter((spec) => spec.unit).map((spec) => `Give a whole number of ${spec.unit} between ${spec.min} and ${spec.max}.`);
+  const written = (template) => {
+    if (template.includes("${label}")) return ["Customer", "Customer decision evidence", "Scope / customer request", "Subject", "Message"].map((l) => template.replace("${label}", l));
+    if (template === "Give a whole number of ${spec.unit} between ${spec.min} and ${spec.max}.") return ranges;
+    assert.doesNotMatch(template, /\$\{/, `a refusal built from values no test lists: “${template}”`);
+    return [template];
+  };
   let seen = 0;
-  for (const file of ["teamBrief", "teamStanding", "teamSales", "companySales", "gmaoBrief"]) {
-    const source = fs.readFileSync(new URL(`../src/main/db/repos/${file}.js`, import.meta.url), "utf8");
-    for (const m of source.matchAll(/throw new Error\((["'`])((?:(?!\1).)*)\1/g)) {
-      for (const message of m[2].includes("${label}") ? labels.map((l) => m[2].replace("${label}", l)) : [m[2]]) {
+  for (const [file, source] of sources)
+    for (const m of source.matchAll(/throw new Error\((["'`])((?:(?!\1).)*)\1/g))
+      for (const message of written(m[2])) {
         const key = copy.keys[message];
         assert.ok(key, `${file}: no translation for “${message}”`);
         assert.ok(copy.fr[key] && copy.fr[key] !== message, `${file}: French missing for “${message}”`);
         for (const locale of ["zh", "ko", "ja", "es", "ru"]) assert.ok(locales[locale][key], `${file}: ${locale} missing for “${message}”`);
         seen++;
       }
-    }
-  }
-  assert.ok(seen > 40);
+  assert.ok(seen > 90, `${seen} refusals read`);
   assert.equal(operationError(new Error("Error invoking remote method 'db:team:decide': Error: Confirm the decision."), "fr"), "Confirmez la décision.");
+  assert.equal(operationError(new Error("Error invoking remote method 'db:team:brief': Error: Give a whole number of days between 1 and 120."), "ja"), "日数は 1 から 120 までの整数で入力してください。");
 });
 
 test("the brief's writes are the owner's alone: no agent action reaches them", async () => {

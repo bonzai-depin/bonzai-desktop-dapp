@@ -185,4 +185,16 @@ assert.deepEqual([filing.streak, filing.enabled, filing.offered], [0, false, fal
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_actions WHERE company_id=? AND json_extract(payload,'$.imported')=1").get(restoredMaint.id).n, 11, "the decisions travel as history");
 assert.equal(db.prepare("SELECT count(*) n FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.imported')=1").get(restoredMaint.id).n, 11);
 
+// ── A copy written by hand with two instructions of one kind still restores (U25) ───────────────
+// The database holds one instruction of a kind per team; a hand-made copy may hold two. Before, the restore
+// failed on the database's own refusal and the owner read that the file was incomplete.
+team("rules");
+standing.saveRule("rules", { rule: "followup_within", params: { days: 7 }, sentence: "Relancer sous 7 jours", confirmed: true, approvedBy: "Camille" });
+const written = JSON.parse(JSON.stringify(portability.exportBundle("rules")));
+const kept = written.tables.company_team_rules[0];
+written.tables.company_team_rules.push({ ...kept, id: "rule-later", params: JSON.stringify({ days: 10 }), sentence: "Relancer sous 10 jours", created_at: kept.created_at + 1000, updated_at: kept.updated_at + 1000 });
+const restoredRules = portability.importBundle(written);
+assert.deepEqual(standing.rules(restoredRules.id).map((r) => [r.rule, r.params.days]), [["followup_within", 10]], "the latest instruction of the kind stays on");
+assert.deepEqual(db.prepare("SELECT enabled, sentence FROM company_team_rules WHERE company_id=? ORDER BY created_at").all(restoredRules.id).map((r) => [r.enabled, r.sentence]), [[0, "Relancer sous 7 jours"], [1, "Relancer sous 10 jours"]], "the earlier one is kept as removed history");
+
 console.log("Team proposals passed");

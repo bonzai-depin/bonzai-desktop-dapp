@@ -152,6 +152,12 @@ export function importBundle(bundle, options = {}) {
     if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error('Attachment checksum mismatch.');
     return { hash, ext: blob.ext, bytes };
   });
+  // One standing instruction of a kind per team (company_team_rules_one_kind). A copy written by hand may
+  // hold two that are both on: the latest stays on, the earlier one is restored as removed history, as if
+  // the owner had replaced it. Nothing is dropped and the restore does not fail on it.
+  const replacedRules = new Set(), ruleOn = new Set();
+  for (const rule of [...(bundle.tables.company_team_rules || [])].filter(r => Number(r.enabled) === 1).sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0) || (Number(b.created_at) || 0) - (Number(a.created_at) || 0)))
+    if (ruleOn.has(rule.rule)) replacedRules.add(rule); else ruleOn.add(rule.rule);
   return db.transaction(() => {
     db.pragma('defer_foreign_keys = ON');
     db.prepare('INSERT INTO companies (id, name, mode, status, mission, template_id, demo_mode, charter, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -164,6 +170,7 @@ export function importBundle(bundle, options = {}) {
         if (table === 'audit_entries') { row.seq = null; row.prev_hash = null; row.hash = null; }
         // A restored copy starts with nothing going without asking: standing approvals are earned again, in the copy.
         if (AUTONOMY.has(table)) continue;
+        if (table === 'company_team_rules' && replacedRules.has(original)) row.enabled = 0;
         // What the owner decided travels as history, marked imported: it still holds for its record, and counts toward
         // no approval in a row, no record of decisions and no standing approval in the copy.
         if (DECIDED[table] && row.decision != null) { const data = parse(row[DECIDED[table]]); row[DECIDED[table]] = JSON.stringify({ ...(data && typeof data === 'object' && !Array.isArray(data) ? data : {}), imported: true }); }
