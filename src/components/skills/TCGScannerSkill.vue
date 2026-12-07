@@ -15,7 +15,7 @@
                 <span class="tcg-state__dot" aria-hidden="true"></span>
                 <strong>{{ stateLabel }}</strong>
               </p>
-              <p class="tcg-now">
+              <p v-tip="stage === 'failed' ? scanErrorDetail : null" class="tcg-now" :tabindex="stage === 'failed' && scanErrorDetail ? 0 : null">
                 <span v-if="isScanning || modelLoading" class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
                 <span>{{ nowText }}</span>
               </p>
@@ -40,7 +40,8 @@
               </button>
             </div>
             <div v-else-if="modelReady && !isScanning" class="tcg-actions">
-              <button type="button" class="bz-btn bz-btn--primary" @click="pickFile">
+              <!-- While the camera is open, its capture is the one strong action. -->
+              <button type="button" class="bz-btn" :class="{ 'bz-btn--primary': !cameraActive }" @click="pickFile">
                 <span class="material-symbols-outlined" aria-hidden="true">photo_library</span>
                 {{ $t('tcgScreen.choosePhoto') }}
               </button>
@@ -84,7 +85,7 @@
         <BonzaiPulse variant="bar" :progress="downloadProgress" :label="$t('tcgScreen.downloadPreparing')" />
       </section>
       <section v-else-if="!downloadsManaged && !modelReady" class="tcg-section tcg-download">
-        <p>
+        <p v-tip="downloadDetail" :tabindex="downloadDetail ? 0 : null">
           <span>{{ downloadStatus || $t('tcgScreen.downloadNeeded') }}</span>
         </p>
         <div class="tcg-row">
@@ -98,16 +99,18 @@
       <!-- The camera, while it is open. -->
       <section v-if="cameraActive && !scannedCard" class="tcg-section tcg-camera">
         <h3>{{ $t('tcgScreen.camera') }}</h3>
-        <video ref="cameraVideo" autoplay playsinline></video>
-        <div class="tcg-row">
-          <button type="button" class="bz-btn bz-btn--primary" @click="captureFromCamera">
-            <span class="material-symbols-outlined" aria-hidden="true">camera</span>
-            {{ $t('tcgScreen.capture') }}
-          </button>
-          <button type="button" class="bz-btn bz-btn--ghost" @click="stopCamera">
-            <span class="material-symbols-outlined" aria-hidden="true">close</span>
-            {{ $t('tcgScreen.closeCamera') }}
-          </button>
+        <div class="tcg-section__body">
+          <video ref="cameraVideo" autoplay playsinline></video>
+          <div class="tcg-row">
+            <button type="button" class="bz-btn bz-btn--primary" @click="captureFromCamera">
+              <span class="material-symbols-outlined" aria-hidden="true">camera</span>
+              {{ $t('tcgScreen.capture') }}
+            </button>
+            <button type="button" class="bz-btn bz-btn--ghost" @click="stopCamera">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+              {{ $t('tcgScreen.closeCamera') }}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -124,17 +127,19 @@
         </section>
         <section class="tcg-section">
           <h3>{{ $t('tcgScreen.prices') }}</h3>
-          <template v-if="priceSourceAvailable">
-            <button type="button" class="tcg-switch" role="switch" :aria-checked="priceLookup" @click="setPriceLookup(!priceLookup)">
-              <span class="tcg-switch__track" aria-hidden="true"><span></span></span>
-              <span>{{ $t('tcgScreen.priceSwitch') }}</span>
-            </button>
-            <p class="tcg-help tcg-help--net">
-              <span class="material-symbols-outlined" aria-hidden="true">public</span>
-              <span>{{ $t('tcgScreen.priceSends') }}</span>
-            </p>
-          </template>
-          <p v-else class="tcg-help">{{ $t('tcgScreen.priceNoSource') }}</p>
+          <div class="tcg-section__body">
+            <template v-if="priceSourceAvailable">
+              <button type="button" class="tcg-switch" role="switch" :aria-checked="priceLookup" @click="setPriceLookup(!priceLookup)">
+                <span class="tcg-switch__track" aria-hidden="true"><span></span></span>
+                <span>{{ $t('tcgScreen.priceSwitch') }}</span>
+              </button>
+              <p class="tcg-help tcg-help--net">
+                <span class="material-symbols-outlined" aria-hidden="true">public</span>
+                <span>{{ $t('tcgScreen.priceSends') }}</span>
+              </p>
+            </template>
+            <p v-else class="tcg-help">{{ $t('tcgScreen.priceNoSource') }}</p>
+          </div>
         </section>
       </div>
 
@@ -142,110 +147,116 @@
       <div v-if="scannedCard" class="tcg-split tcg-reading">
         <section class="tcg-section">
           <h3>{{ $t('tcgScreen.identification') }}</h3>
-          <div class="tcg-identity">
-            <strong>{{ cardName }}</strong>
-            <span v-if="identityLine">{{ identityLine }}</span>
-          </div>
-          <!-- What tells one printing from another stays in view; the rest of the card's text is one click away. -->
-          <dl v-if="identityDetails.length" class="tcg-list">
-            <div v-for="(detail, idx) in identityDetails" :key="detail.label + idx" class="tcg-line tcg-line--detail">
-              <dt>{{ detailLabel(detail.label) }}</dt>
-              <dd>{{ detailValue(detail.value) }}</dd>
+          <div class="tcg-section__body">
+            <div class="tcg-identity">
+              <strong>{{ cardName }}</strong>
+              <span v-if="identityLine">{{ identityLine }}</span>
             </div>
-          </dl>
-          <details v-if="cardTextDetails.length" class="tcg-more">
-            <summary>
-              <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-              {{ $t('tcgScreen.cardText') }}
-            </summary>
-            <dl class="tcg-list">
-              <div
-                v-for="(detail, idx) in cardTextDetails"
-                :key="detail.label + idx"
-                class="tcg-line tcg-line--detail"
-                :class="{ 'is-sub': detail.label.startsWith(' ') }"
-              >
+            <!-- What tells one printing from another stays in view; the rest of the card's text is one click away. -->
+            <dl v-if="identityDetails.length" class="tcg-list">
+              <div v-for="(detail, idx) in identityDetails" :key="detail.label + idx" class="tcg-line tcg-line--detail">
                 <dt>{{ detailLabel(detail.label) }}</dt>
                 <dd>{{ detailValue(detail.value) }}</dd>
               </div>
             </dl>
-          </details>
+            <details v-if="cardTextDetails.length" class="tcg-more">
+              <summary>
+                <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                {{ $t('tcgScreen.cardText') }}
+              </summary>
+              <dl class="tcg-list">
+                <div
+                  v-for="(detail, idx) in cardTextDetails"
+                  :key="detail.label + idx"
+                  class="tcg-line tcg-line--detail"
+                  :class="{ 'is-sub': detail.label.startsWith(' ') }"
+                >
+                  <dt>{{ detailLabel(detail.label) }}</dt>
+                  <dd>{{ detailValue(detail.value) }}</dd>
+                </div>
+              </dl>
+            </details>
+          </div>
         </section>
 
         <div class="tcg-column">
           <section class="tcg-section">
             <h3>{{ $t('tcgScreen.condition') }}</h3>
-            <template v-if="scannedCard.grading">
-              <p class="tcg-band">
-                <b v-tip="$t('tcgScreen.bandTip')" class="bz-metric" tabindex="0">{{ scannedCard.grading.grade }}</b>
-                <span>
-                  <strong>{{ scannedCard.grading.label }}</strong>
-                  <small>{{ $t('tcgScreen.bandScore', { score: scannedCard.grading.score }) }}</small>
-                </span>
-              </p>
-              <ul class="tcg-list">
-                <li v-for="sub in scannedCard.grading.subGrades" :key="sub.name" class="tcg-line tcg-line--score">
-                  <span>{{ subLabel(sub.name) }}</span>
-                  <span class="tcg-track" aria-hidden="true"><span :style="{ width: sub.score / 10 + '%' }"></span></span>
-                  <b v-tip="$t('tcgScreen.subTip')" class="bz-metric" tabindex="0">{{ sub.score }}</b>
-                </li>
-              </ul>
-              <p class="tcg-help">{{ $t('tcgScreen.conditionBasis') }}</p>
-            </template>
-            <p v-else class="tcg-help">{{ $t('tcgScreen.conditionNone') }}</p>
+            <div class="tcg-section__body">
+              <template v-if="scannedCard.grading">
+                <p class="tcg-band">
+                  <b v-tip="$t('tcgScreen.bandTip')" class="bz-metric" tabindex="0">{{ gradeFigure(scannedCard.grading.grade) }}</b>
+                  <span>
+                    <strong>{{ scannedCard.grading.label }}</strong>
+                    <small>{{ $t('tcgScreen.bandScore', { score: scannedCard.grading.score }) }}</small>
+                  </span>
+                </p>
+                <ul class="tcg-list">
+                  <li v-for="sub in scannedCard.grading.subGrades" :key="sub.name" class="tcg-line tcg-line--score">
+                    <span>{{ subLabel(sub.name) }}</span>
+                    <span class="tcg-track" aria-hidden="true"><span :style="{ width: sub.score / 10 + '%' }"></span></span>
+                    <b v-tip="$t('tcgScreen.subTip')" class="bz-metric" tabindex="0">{{ sub.score }}</b>
+                  </li>
+                </ul>
+                <p class="tcg-help">{{ $t('tcgScreen.conditionBasis') }}</p>
+              </template>
+              <p v-else class="tcg-help">{{ $t('tcgScreen.conditionNone') }}</p>
+            </div>
           </section>
 
           <section class="tcg-section">
             <h3>{{ $t('tcgScreen.prices') }}</h3>
-            <p v-if="pricingBusy" class="tcg-now">
-              <span class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
-              <span>{{ $t('tcgScreen.stepPrices') }}</span>
-            </p>
-            <template v-else-if="priceVariants.length">
-              <ul class="tcg-list">
-                <li v-for="variant in priceVariants" :key="variant.type" class="tcg-line tcg-line--price">
-                  <span class="tcg-line__who">
-                    <strong>{{ finishLabel(variant.type) }}</strong>
-                    <small v-if="rangeText(variant)">{{ rangeText(variant) }}</small>
-                  </span>
-                  <b v-tip="$t('tcgScreen.priceTip')" class="bz-metric" tabindex="0">{{ money(variant.market) }}</b>
-                </li>
-              </ul>
-              <div class="tcg-meta">
-                <p class="tcg-help">{{ priceSourceLine }}</p>
-                <p class="tcg-help">{{ $t('tcgScreen.priceBasis') }}</p>
-                <p v-if="scannedCard.pricing.url" class="tcg-help">
-                  <a :href="scannedCard.pricing.url" target="_blank" rel="noopener noreferrer">{{ $t('tcgScreen.priceOpen') }}</a>
-                </p>
-              </div>
-            </template>
-            <template v-else>
-              <p class="tcg-none">
-                <strong>{{ $t('tcgScreen.priceNone') }}</strong>
-                <span v-if="priceReason">{{ priceReason }}</span>
+            <div class="tcg-section__body">
+              <p v-if="pricingBusy" class="tcg-now">
+                <span class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
+                <span>{{ $t('tcgScreen.stepPrices') }}</span>
               </p>
-              <div v-if="priceCandidates.length" class="tcg-candidates">
-                <p id="tcg-candidates" class="tcg-help">{{ $t('tcgScreen.priceCandidates') }}</p>
-                <ul class="tcg-list" aria-labelledby="tcg-candidates">
-                  <li v-for="candidate in priceCandidates" :key="candidate.key" class="tcg-line tcg-line--candidate">
-                    <strong>{{ candidate.set }}</strong>
-                    <small>{{ candidate.code }}</small>
+              <template v-else-if="priceVariants.length">
+                <ul class="tcg-list">
+                  <li v-for="variant in priceVariants" :key="variant.type" class="tcg-line tcg-line--price">
+                    <span class="tcg-line__who">
+                      <strong>{{ finishLabel(variant.type) }}</strong>
+                      <small v-if="rangeText(variant)">{{ rangeText(variant) }}</small>
+                    </span>
+                    <b v-tip="$t('tcgScreen.priceTip')" class="bz-metric" tabindex="0">{{ money(variant.market) }}</b>
                   </li>
                 </ul>
-              </div>
-              <template v-if="canLookUp">
-                <div class="tcg-row">
-                  <button type="button" class="bz-btn" @click="lookUpPrices">
-                    <span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>
-                    {{ $t('tcgScreen.priceLookUp') }}
-                  </button>
+                <div class="tcg-meta">
+                  <p class="tcg-help">{{ priceSourceLine }}</p>
+                  <p class="tcg-help">{{ $t('tcgScreen.priceBasis') }}</p>
+                  <p v-if="scannedCard.pricing.url" class="tcg-help">
+                    <a :href="scannedCard.pricing.url" target="_blank" rel="noopener noreferrer">{{ $t('tcgScreen.priceOpen') }}</a>
+                  </p>
                 </div>
-                <p class="tcg-help tcg-help--net">
-                  <span class="material-symbols-outlined" aria-hidden="true">public</span>
-                  <span>{{ $t('tcgScreen.priceSends') }}</span>
-                </p>
               </template>
-            </template>
+              <template v-else>
+                <p class="tcg-none">
+                  <strong>{{ $t('tcgScreen.priceNone') }}</strong>
+                  <span v-if="priceReason">{{ priceReason }}</span>
+                </p>
+                <div v-if="priceCandidates.length" class="tcg-candidates">
+                  <p id="tcg-candidates" class="tcg-help">{{ $t('tcgScreen.priceCandidates') }}</p>
+                  <ul class="tcg-list" aria-labelledby="tcg-candidates">
+                    <li v-for="candidate in priceCandidates" :key="candidate.key" class="tcg-line tcg-line--candidate">
+                      <strong>{{ candidate.set }}</strong>
+                      <small>{{ candidate.code }}</small>
+                    </li>
+                  </ul>
+                </div>
+                <template v-if="canLookUp">
+                  <div class="tcg-row">
+                    <button type="button" class="bz-btn" @click="lookUpPrices">
+                      <span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>
+                      {{ $t('tcgScreen.priceLookUp') }}
+                    </button>
+                  </div>
+                  <p class="tcg-help tcg-help--net">
+                    <span class="material-symbols-outlined" aria-hidden="true">public</span>
+                    <span>{{ $t('tcgScreen.priceSends') }}</span>
+                  </p>
+                </template>
+              </template>
+            </div>
           </section>
         </div>
 
@@ -264,24 +275,26 @@
           {{ $t('tcgScreen.history') }}
           <b v-tip="$t('tcgScreen.historyTip')" class="bz-metric" tabindex="0">{{ scanHistory.length }}</b>
         </h3>
-        <ul class="tcg-list tcg-list--past">
-          <li v-for="(entry, idx) in shownHistory" :key="idx" class="tcg-line tcg-line--past">
-            <button type="button" class="tcg-open" @click="loadFromHistory(entry)">
-              <img :src="entry.thumbnail" alt="" />
-              <span class="tcg-line__who">
-                <strong>{{ shownName(entry.name) }}</strong>
-                <small>{{ historyMeta(entry) }}</small>
-              </span>
+        <div class="tcg-section__body">
+          <ul class="tcg-list tcg-list--past">
+            <li v-for="(entry, idx) in shownHistory" :key="idx" class="tcg-line tcg-line--past">
+              <button type="button" class="tcg-open" @click="loadFromHistory(entry)">
+                <img :src="entry.thumbnail" alt="" />
+                <span class="tcg-line__who">
+                  <strong>{{ shownName(entry.name) }}</strong>
+                  <small>{{ historyMeta(entry) }}</small>
+                </span>
+              </button>
+              <button v-tip="$t('tcgScreen.historyRemove')" type="button" class="tcg-tool" :aria-label="$t('tcgScreen.historyRemove')" @click="removeHistory(idx)">
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+              </button>
+            </li>
+          </ul>
+          <div v-if="scanHistory.length > HISTORY_SHOWN" class="tcg-row">
+            <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="historyAll" @click="historyAll = !historyAll">
+              {{ historyAll ? $t('tcgScreen.historyFewer') : $t('tcgScreen.historyAll', { count: scanHistory.length }) }}
             </button>
-            <button v-tip="$t('tcgScreen.historyRemove')" type="button" class="tcg-tool" :aria-label="$t('tcgScreen.historyRemove')" @click="removeHistory(idx)">
-              <span class="material-symbols-outlined" aria-hidden="true">close</span>
-            </button>
-          </li>
-        </ul>
-        <div v-if="scanHistory.length > HISTORY_SHOWN" class="tcg-row">
-          <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="historyAll" @click="historyAll = !historyAll">
-            {{ historyAll ? $t('tcgScreen.historyFewer') : $t('tcgScreen.historyAll', { count: scanHistory.length }) }}
-          </button>
+          </div>
         </div>
       </section>
     </div>
@@ -312,6 +325,18 @@ import MintModal from "../MintModal.vue";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { web3Service } from "../../services/web3.service.js";
+
+// A failure the screen already words itself: shown as is, with no service detail behind it.
+const screenError = (key, params) => Object.assign(new Error(i18n.t(key, params)), { screenText: true });
+// The service's own words (English) wait in a tooltip; the screen says what failed in its language.
+const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || "").trim() || null);
+// A grade band such as 8.5 reads with the reader's decimal mark (8,5 in French).
+const gradeFigure = (value) => {
+  const number = Number(value);
+  return value !== "" && Number.isFinite(number) ? new Intl.NumberFormat(i18n.state.locale, { maximumFractionDigits: 1 }).format(number) : value;
+};
+// A saved grade such as "8.5 NM MT+" keeps its band name and shows its number the same way.
+const gradeText = (text) => String(text || "").replace(/^\d+(?:\.\d+)?/, (figure) => gradeFigure(figure));
 
 
 const API_BASE =
@@ -618,6 +643,9 @@ export default {
     const scanHistory = ref([]);
     // A reading that could not run is said as such; it is never laid out as a card.
     const scanError = ref("");
+    // Each failure keeps the service's words behind it; a new failure, or none, drops them.
+    const scanErrorDetail = ref(null);
+    watch(scanError, () => { scanErrorDetail.value = null; }, { flush: "sync" });
     function setStep(text) {
       scanStatus.value = text;
       emit("status-update", text);
@@ -694,6 +722,8 @@ export default {
     // OCR and visual grading share the cross-platform GGUF vision runtime.
     const downloadProgress = ref(0);
     const downloadStatus = ref("");
+    const downloadDetail = ref(null);
+    watch(downloadStatus, () => { downloadDetail.value = null; }, { flush: "sync" });
 
     async function prefetchPipeline(pipeline) {
       const res = await fetch(`${API_BASE}/pipelines/prefetch`, {
@@ -737,7 +767,7 @@ export default {
         // One model serves OCR and visual analysis.
         downloadStatus.value = i18n.t("tcgScreen.downloadPreparing");
         const visionResult = await prefetchPipeline("vision");
-        if (visionResult.status >= 400 || visionResult.data?.error) throw new Error(visionResult.data?.error || i18n.t("tcgScreen.downloadFailed"));
+        if (visionResult.status >= 400 || visionResult.data?.error) throw visionResult.data?.error ? new Error(visionResult.data.error) : screenError("tcgScreen.downloadFailed");
         if (visionResult.status === 202 && visionResult.data?.pipeline_id) {
           const ok = await pollPipelineComplete(visionResult.data.pipeline_id);
           if (!ok) { downloadStatus.value = i18n.t("tcgScreen.downloadFailed"); return; }
@@ -749,7 +779,8 @@ export default {
         console.log("[TCGAnalysis] Vision model ready");
       } catch (e) {
         console.warn("[TCGAnalysis] Model prefetch failed:", e);
-        downloadStatus.value = i18n.t("tcgScreen.downloadError", { message: e.message });
+        downloadStatus.value = i18n.t("tcgScreen.downloadFailed");
+        downloadDetail.value = serviceDetail(e);
       } finally {
         modelLoading.value = false;
       }
@@ -1196,7 +1227,7 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
         // ─── Phase 1: Structured Full-Card Extraction (1 VLM call) ─────
         const col = selectedCollection.value;
         const extractionPrompt = EXTRACTION_PROMPTS[col];
-        if (!extractionPrompt) throw new Error(i18n.t("tcgScreen.errorGame", { game: col }));
+        if (!extractionPrompt) throw screenError("tcgScreen.errorGame", { game: col });
 
         const structuredRes = await fetch(`${API_BASE}/vision/analyze`, {
           method: "POST",
@@ -1210,7 +1241,7 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
         });
         if (!structuredRes.ok) {
           const errBody = await structuredRes.json().catch(() => ({}));
-          throw new Error(errBody.error || i18n.t("tcgScreen.errorHttp", { status: structuredRes.status }));
+          throw errBody.error ? new Error(errBody.error) : screenError("tcgScreen.errorHttp", { status: structuredRes.status });
         }
         const structuredText = (await structuredRes.json()).response || "";
         const rawText = structuredText;
@@ -1432,10 +1463,10 @@ Replace the example numbers with your actual scores based on what you see. Check
       } catch (e) {
         console.error("[TCGAnalysis] Analysis failed:", e);
         scannedCard.value = null;
-        // The browser's own words for a service that did not answer are said in the language of the screen.
-        scanError.value = e?.name === "TypeError" && /fetch|network|load/i.test(e.message || "")
-          ? i18n.t("tcgScreen.errorUnreachable")
-          : e.message;
+        // What failed is said in the language of the screen; the service's own words wait in a tooltip.
+        const unreachable = e?.name === "TypeError" && /fetch|network|load/i.test(e.message || "");
+        scanError.value = e?.screenText ? e.message : i18n.t(unreachable ? "tcgScreen.errorUnreachable" : "tcgScreen.errorReading");
+        scanErrorDetail.value = serviceDetail(e);
       } finally {
         isScanning.value = false;
         setStep("");
@@ -1702,7 +1733,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       return [
         { key: "name", on: named, label: i18n.t("tcgScreen.markName"), value: i18n.t(named ? "tcgScreen.markRead" : "tcgScreen.markUnread"), tip: i18n.t("tcgScreen.markNameTip") },
         { key: "printing", on: false, label: i18n.t("tcgScreen.markPrinting"), value: i18n.t("tcgScreen.markUnconfirmed"), tip: i18n.t("tcgScreen.markPrintingTip") },
-        { key: "condition", on: !!card.grading, label: i18n.t("tcgScreen.markCondition"), value: card.grading ? i18n.t("tcgScreen.markEstimate", { grade: `${card.grading.grade} ${card.grading.label}` }) : i18n.t("tcgScreen.markNoEstimate"), tip: i18n.t("tcgScreen.bandTip") },
+        { key: "condition", on: !!card.grading, label: i18n.t("tcgScreen.markCondition"), value: card.grading ? i18n.t("tcgScreen.markEstimate", { grade: `${gradeFigure(card.grading.grade)} ${card.grading.label}` }) : i18n.t("tcgScreen.markNoEstimate"), tip: i18n.t("tcgScreen.bandTip") },
         { key: "price", on: priced, label: i18n.t("tcgScreen.markPrice"), value: i18n.t(priced ? (pricing.checkedAt ? "tcgScreen.markPriceDated" : "tcgScreen.markPriceUndated") : pricing?.loading ? "tcgScreen.stepPrices" : pricing?.status === "off" ? "tcgScreen.markPriceOff" : "tcgScreen.markPriceNone"), tip: i18n.t("tcgScreen.markPriceTip") },
       ];
     });
@@ -1716,7 +1747,7 @@ Replace the example numbers with your actual scores based on what you see. Check
     const identityDetails = computed(() => (scannedCard.value?.details || []).filter(isIdentity));
     const cardTextDetails = computed(() => (scannedCard.value?.details || []).filter((d) => !isIdentity(d)));
     function historyMeta(entry) {
-      return [entry.date, entry.grade ? i18n.t("tcgScreen.markEstimate", { grade: entry.grade }) : ""].filter(Boolean).join(" · ");
+      return [entry.date, entry.grade ? i18n.t("tcgScreen.markEstimate", { grade: gradeText(entry.grade) }) : ""].filter(Boolean).join(" · ");
     }
     function noticeIcon(type) { return type === "success" ? "check_circle" : type === "danger" ? "error" : "info"; }
 
@@ -1770,7 +1801,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       downloadProgress,
       downloadStatus,
       ensureModelLoaded,
-      scanError, priceLookup, setPriceLookup, priceSourceAvailable, pickFile, openCamera, lookUpPrices, canLookUp,
+      scanError, scanErrorDetail, downloadDetail, gradeFigure, priceLookup, setPriceLookup, priceSourceAvailable, pickFile, openCamera, lookUpPrices, canLookUp,
       stage, stateLabel, nowText, marks, cardName, identityLine, shownName,
       detailLabel, detailValue, subLabel, finishLabel, money, rangeText,
       priceSourceLine, priceReason, priceCandidates, historyMeta, noticeIcon,
@@ -1811,7 +1842,7 @@ Replace the example numbers with your actual scores based on what you see. Check
 .tcg-state.is-blocked { --tcg-tone: var(--bz-warning); }
 .tcg-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--tcg-tone); }
 .tcg-state.is-empty .tcg-state__dot { background: none; border: 1px solid var(--tcg-tone); }
-.tcg-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 64ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
+.tcg-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
 .tcg-now .material-symbols-outlined { color: var(--bz-accent); }
 .tcg-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
@@ -1826,19 +1857,21 @@ Replace the example numbers with your actual scores based on what you see. Check
 .tcg-mark.is-on dd { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
 
 /* What just happened, said once under the state. */
-.tcg-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--tcg-tone, var(--bz-info)); color: var(--bz-fg); overflow-wrap: anywhere; }
+.tcg-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--tcg-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--tcg-tint, var(--bz-info-soft)); color: var(--bz-fg); overflow-wrap: anywhere; }
 .tcg-notice .material-symbols-outlined { color: var(--tcg-tone, var(--bz-info)); }
-.tcg-notice.is-success { --tcg-tone: var(--bz-success); }
-.tcg-notice.is-danger { --tcg-tone: var(--bz-danger); }
+.tcg-notice.is-success { --tcg-tone: var(--bz-success); --tcg-tint: var(--bz-success-soft); }
+.tcg-notice.is-danger { --tcg-tone: var(--bz-danger); --tcg-tint: var(--bz-danger-soft); }
 
 /* Sections: a title under its own hairline, close to what it heads. */
 .tcg-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); min-width: 0; align-items: start; }
 .tcg-reading { animation: tcg-in var(--bz-dur-base) var(--bz-ease-out) both; }
 .tcg-column { display: grid; gap: var(--bz-space-6); align-content: start; min-width: 0; }
-.tcg-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+/* A title stands 12px over its body; the items of a body stand 16px apart. */
+.tcg-section { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
+.tcg-section__body { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
 .tcg-section h3 { display: flex; gap: var(--bz-space-2); align-items: baseline; font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .tcg-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
-.tcg-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.tcg-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .tcg-help a { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
 .tcg-help--net { display: flex; gap: var(--bz-space-2); align-items: flex-start; }
 .tcg-help--net .material-symbols-outlined { font-size: var(--bz-type-16); line-height: var(--bz-leading-body); color: var(--bz-fg-low); }
@@ -1872,9 +1905,8 @@ Replace the example numbers with your actual scores based on what you see. Check
 .tcg-identity strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .tcg-identity span { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-/* Rows under hairlines; under a title they start right below its hairline. */
+/* Rows under hairlines. */
 .tcg-list { display: grid; min-width: 0; }
-.tcg-section h3 + .tcg-list { margin-top: calc(-1 * var(--bz-space-4)); }
 .tcg-identity + .tcg-list, .tcg-band + .tcg-list, .tcg-candidates .tcg-list { border-top: 1px solid var(--bz-border); }
 .tcg-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); }
 .tcg-line--detail { grid-template-columns: minmax(96px, 168px) minmax(0, 1fr); align-items: baseline; padding: var(--bz-space-2) 0; }
@@ -1897,13 +1929,13 @@ Replace the example numbers with your actual scores based on what you see. Check
 
 /* The estimate: one figure, its band, then how it was reached. */
 .tcg-band { display: flex; gap: var(--bz-space-4); align-items: center; min-width: 0; }
-.tcg-band .bz-metric { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); }
+.tcg-band .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); }
 .tcg-band span { display: grid; min-width: 0; }
 .tcg-band strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .tcg-band small { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 
 /* No price, and why */
-.tcg-none { display: grid; gap: var(--bz-space-1); max-width: 72ch; }
+.tcg-none { display: grid; gap: var(--bz-space-1); max-width: var(--bz-measure); }
 .tcg-none strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
 .tcg-none span { color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .tcg-candidates { display: grid; gap: var(--bz-space-2); min-width: 0; }
@@ -1926,7 +1958,7 @@ Replace the example numbers with your actual scores based on what you see. Check
 .tcg-open img { display: block; width: 36px; height: 50px; object-fit: cover; border-radius: var(--bz-r-xs); background: var(--bz-panel); }
 .tcg-open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .tcg-tool { display: inline-grid; place-items: center; width: 36px; height: 36px; background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
-.tcg-tool:hover { background: var(--bz-panel); color: var(--bz-fg); }
+.tcg-tool:hover { background: var(--bz-raised); color: var(--bz-fg); }
 
 .tcg-spin { animation: tcg-turn 1s linear infinite; }
 .tcg-fade-enter-active, .tcg-fade-leave-active { transition: opacity var(--bz-dur-base) var(--bz-ease); }

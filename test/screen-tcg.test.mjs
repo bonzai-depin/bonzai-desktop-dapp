@@ -171,7 +171,11 @@ test("the screen draws from the design tokens only and spaces its sections as on
   // Sections 32px apart, 48px on wide views; a title sits closer to its content than to the section above.
   assert.match(style, /\.tcg-page \{ display: grid; gap: var\(--bz-space-6\);/);
   assert.match(style, /@container \(min-width: 901px\) \{\s*\.tcg-page \{ gap: var\(--bz-space-7\); \}/);
-  assert.match(style, /\.tcg-section \{ display: grid; gap: var\(--bz-space-4\);/);
+  // A title stands 12px over its body, the items of a body 16px apart; no negative margin pulls a list onto its title.
+  assert.match(style, /\.tcg-section \{ display: grid; gap: var\(--bz-space-3\);/);
+  assert.match(style, /\.tcg-section__body \{ display: grid; gap: var\(--bz-space-4\);/);
+  assert.doesNotMatch(style, /margin[a-z-]*: calc\(-1/);
+  for (const [, body] of template.matchAll(/<\/h3>\s*<div class="([a-z_-]+)"/g)) assert.ok(["tcg-section__body", "tcg-choices"].includes(body), `a section body outside the wrapper: ${body}`);
   // No model name in the screen: a missing model is listed by the team as a download requirement.
   assert.equal(/\{\{[^}]*(model|skill)\b[^}]*\}\}/i.test(template), false);
 });
@@ -195,4 +199,40 @@ test("earlier readings and the price choice are kept through the app's settings 
   // Twenty full-size photos would weigh down the settings file: the saved reading keeps its thumbnail.
   assert.match(script, /scanHistory\.value\.map\(\(\{ fullImage, frontBase64, \.\.\.entry \}\) => entry\)/);
   assert.match(script, /frontPreview\.value = entry\.fullImage \|\| entry\.thumbnail;/);
+});
+
+test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
+  // The vision and download services answer in English: their words never stand in the screen's sentence.
+  assert.doesNotMatch(script, /: e\.message;/, "the service's English reaches the screen");
+  assert.match(script, /scanError\.value = e\?\.screenText \? e\.message : i18n\.t\(unreachable \? "tcgScreen\.errorUnreachable" : "tcgScreen\.errorReading"\);\s*scanErrorDetail\.value = serviceDetail\(e\);/);
+  assert.match(script, /downloadStatus\.value = i18n\.t\("tcgScreen\.downloadFailed"\);\s*downloadDetail\.value = serviceDetail\(e\);/);
+  for (const { code } of supportedLocales) assert.equal(catalog(code).downloadError, undefined, `${code}: a download sentence carrying the raw message`);
+  assert.match(template, /<p v-tip="stage === 'failed' \? scanErrorDetail : null" class="tcg-now" :tabindex="stage === 'failed' && scanErrorDetail \? 0 : null">/);
+  assert.match(template, /<p v-tip="downloadDetail" :tabindex="downloadDetail \? 0 : null">/);
+});
+
+test("one filled button at a time, a grade in the reader's numbers, and surfaces that show in light", () => {
+  // While the camera is open, Capture is the strong action and choosing a photo steps back.
+  assert.match(template, /<button type="button" class="bz-btn" :class="\{ 'bz-btn--primary': !cameraActive \}" @click="pickFile">/);
+  // A band such as 8.5 reads 8,5 in French.
+  assert.match(template, /\{\{ gradeFigure\(scannedCard\.grading\.grade\) \}\}/);
+  assert.match(script, /new Intl\.NumberFormat\(i18n\.state\.locale, \{ maximumFractionDigits: 1 \}\)/);
+  assert.match(style, /\.tcg-band \.bz-metric \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\); \}/);
+  // Panel is white on a near-white canvas in light: hover and notices need a surface that shows.
+  assert.match(style, /\.tcg-tool:hover \{ background: var\(--bz-raised\);/);
+  assert.match(style, /\.tcg-notice \{[^}]*background: var\(--tcg-tint, var\(--bz-info-soft\)\);/);
+  assert.doesNotMatch(style, /max-width: \d+ch/);
+});
+
+test("a grade keeps the reader's decimal mark wherever it shows, saved readings included", () => {
+  const helpers = script.slice(script.indexOf("const gradeFigure"), script.indexOf("const API_BASE"));
+  const make = new Function("i18n", `${helpers}; return { gradeFigure, gradeText };`);
+  const { gradeFigure, gradeText } = make({ state: { locale: "fr" } });
+  assert.equal(gradeFigure("8.5"), "8,5");
+  assert.equal(gradeFigure("10"), "10");
+  // A reading saved before today carries "8.5 NM MT+": the number follows the reader, the band name stays.
+  assert.equal(gradeText("8.5 NM MT+"), "8,5 NM MT+");
+  assert.equal(gradeText("Gem Mint"), "Gem Mint");
+  assert.match(script, /markEstimate", \{ grade: `\$\{gradeFigure\(card\.grading\.grade\)\} \$\{card\.grading\.label\}` \}/);
+  assert.match(script, /markEstimate", \{ grade: gradeText\(entry\.grade\) \}/);
 });
