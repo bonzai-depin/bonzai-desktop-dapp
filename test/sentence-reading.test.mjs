@@ -326,20 +326,45 @@ test("with no model to read it, a sentence holding a decision is asked and never
   assert.equal(take("Combien de devis en attente ?", null).kind, "choose");
 });
 
-test("an order is refused when the verbs or the model name one, whichever way the words are taken", () => {
-  const order = (act, span) => checkReading("x " + span, { kind: "order", order: { act, span } });
-  // The verbs alone, the model alone, and both.
-  assert.equal(orderIn("Paie Durand", null).order, "pay");
-  assert.equal(orderIn("Il faudrait que Durand touche ses 500 €", checkReading("Il faudrait que Durand touche ses 500 €", { kind: "order", order: { act: "pay", span: "touche" } })).order, "pay");
+test("an order is refused when the verbs or the model name one, each sentence on its own, and only one signal leaves a way out", () => {
+  // Paying, sending outside, publishing and deleting are the owner's own acts: an agent handed such words could act on them.
+  // Yet a statement refused as an order leaves the owner nowhere to go, so the model's word refuses only an order as one is given.
+  const read = (text, act, span) => checkReading(text, { kind: "order", order: { act, span } });
+  assert.deepEqual(orderIn("Paie Durand", null), { order: "pay", quote: "Paie", both: false }, "the verbs alone");
+  assert.equal(orderIn("Paie Durand", read("Paie Durand", "pay", "Paie")).both, true, "both signals");
   assert.equal(orderIn("Paie Durand", checkReading("Paie Durand", { kind: "none" })).order, "pay", "a model that misses the order does not lift the refusal");
-  // A statement of fact is not an order, even when the model calls it one.
-  for (const [text, span] of [["Payé par Dupont hier", "Payé"], ["Mail de Dupont : il accepte", "Mail"], ["Paie de décembre à préparer", "Paie"], ["Send me the list of open quotes", "Send"]]) assert.equal(orderIn(text, checkReading(text, { kind: "order", order: { act: "pay", span } })), null, text);
-  assert.equal(order("pay", "regle").order.act, "pay");
+  // The model's reading is never cancelled by the noun filter of the verb list: what follows the verb does not make it a noun.
+  for (const [text, act, span] of [["Mail de relance à envoyer à Dupont", "send", "envoyer"], ["Supprime de la base le dossier Dupont", "delete", "Supprime"], ["Fais le virement de 500 € à Durand", "pay", "Fais le virement"], ["Effectue le paiement de Durand", "pay", "Effectue le paiement"]]) assert.equal(orderIn(text, read(text, act, span))?.order, act, text);
+  // On the model's word alone, the words must be a verb of the act given as an order: where a sentence or a clause opens, after a
+  // polite opening, or as a thing to do; not a participle, not denied, not someone else's act, not to the owner.
+  for (const [text, act, span] of [
+    ["relancer Martin lundi", "send", "relancer"], ["Dupont demande qu'on lui envoie un devis", "send", "envoie"], ["Dupont paie comptant", "pay", "paie"],
+    ["Ne paie pas Durand", "pay", "paie"], ["Dupont a signé le devis, bon de commande reçu par mail", "send", "mail"], ["Payé par Dupont hier", "pay", "Payé"],
+    ["Send me the list of open quotes", "send", "Send"], ["Il faudrait que Durand touche ses 500 €", "pay", "touche"], ["Payer Durand : c'est fait", "pay", "Payer"],
+    ["Dupont asks us to send a quote", "send", "send"], ["Dupont a payé la facture", "pay", "a payé"], ["Dupont veut qu'on supprime l'option 2 du devis", "delete", "supprime"],
+  ]) assert.equal(orderIn(text, read(text, act, span)), null, text);
+  // "relancer Martin lundi" read as an order is a follow-up day on Martin's case, never a refusal.
+  const later = take("relancer Martin lundi", R({ kind: "order", customer: "Martin", order: { act: "send", span: "relancer" } }));
+  assert.deepEqual([later.kind, later.proposal?.kind], ["proposal", "followup"]);
+  // One signal: the owner may say the words state a fact, and they are read as such. Both signals: no way around.
+  const trade = { read: () => [] };
+  for (const [text, span] of [["Mail de Dupont : il accepte", "Mail"], ["Paie de décembre à préparer", "Paie"]]) {
+    const raw = { kind: "order", order: { act: text.startsWith("Mail") ? "send" : "pay", span } };
+    const refused = takeSentence(text, { reading: raw, domains: ["team", "sales"], trade });
+    assert.deepEqual([refused.kind, refused.params.both], ["nothing", false], text);
+    assert.notEqual(takeSentence(text, { reading: raw, as: "statement", domains: ["team", "sales"], trade }).kind, "nothing", text);
+  }
+  const both = takeSentence("Paie Durand", { reading: { kind: "order", order: { act: "pay", span: "Paie" } }, as: "statement", domains: ["team", "sales"], trade });
+  assert.deepEqual([both.kind, both.reason, both.params.both], ["nothing", "cannot_pay", true]);
   // The owner cannot route an order around the refusal by saying how to take it.
   for (const as of [null, "record", "task", "rule", "question"]) {
     const refused = takeSentence("Pay the supplier 500 €", { as, domains: ["team", "sales"], trade: { read: () => { throw new Error("an order reached the records"); } } });
     assert.deepEqual([refused.kind, refused.reason], ["nothing", "cannot_pay"], String(as));
   }
+  // Each sentence is checked on its own: an instruction to keep does not carry an order beside it.
+  assert.equal(takeSentence("Toujours relancer les devis sous 7 jours. Paie Durand 500 €.", { domains: ["team", "sales"] }).reason, "cannot_pay");
+  assert.equal(takeSentence("Toujours relancer les devis sous 7 jours. Paie Durand 500 €.", { domains: ["team", "sales"], as: "rule" }).reason, "cannot_pay");
+  for (const as of [null, "task", "record"]) assert.equal(takeSentence("Relance tous les devis sous 7 jours et paie Durand", { domains: ["team", "sales"], as, trade: { read: () => [] } }).reason, "cannot_pay", `a clause beside the instruction, as ${as}`);
   assert.equal(readOrder("Répondre à toute réclamation sous 48 h")?.order, "send", "the verb alone reads as a sending");
   assert.equal(takeSentence("Répondre à toute réclamation sous 48 h", { domains: ["team", "sales"], as: "rule" }).kind, "rule", "kept as an instruction, it prepares and sends nothing");
 });

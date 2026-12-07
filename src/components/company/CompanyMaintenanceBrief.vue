@@ -387,7 +387,8 @@ async function prepareCommand() {
   finally { if (mine === commandSerial && command.value) command.value.read = true; }
 }
 async function handOver() {
-  if (busy.value || !command.value) return;
+  // Nothing is handed over before the model's reading is back (or known to be absent): both signals are checked first.
+  if (busy.value || !command.value?.read) return;
   command.value.refused = refusal(command.value.text, command.value.reading);
   if (command.value.refused) return;
   busy.value = true;
@@ -496,8 +497,9 @@ async function decide(l, decision) {
           <select v-model="command.role"><option v-for="key in roles" :key="key" :value="key">{{ roleName(key) }}</option></select></label>
         <p v-if="!command.matched" class="brief-sub">{{ ui("Aucun rôle n’a été reconnu dans vos mots : vérifiez celui proposé.") }}</p>
         <p class="brief-sub">{{ teamPaused ? ui("L’équipe est en pause : la tâche attendra sa reprise.") : ui("Tout envoi à un client et toute action extérieure attendront votre accord.") }}</p>
+        <p v-if="!command.read" class="brief-sub brief-reading" role="status">{{ ui("Lecture…") }}</p>
         <div class="brief-actions">
-          <button class="bz-btn bz-btn--primary" :disabled="busy || !command.role" @click="handOver">{{ ui("Confier") }}</button>
+          <button class="bz-btn bz-btn--primary" :disabled="busy || !command.role || !command.read" @click="handOver">{{ ui("Confier") }}</button>
           <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="command = null">{{ ui("Annuler") }}</button>
         </div>
       </div>

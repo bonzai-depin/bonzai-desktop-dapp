@@ -417,7 +417,11 @@ const examples = computed(() => (hasTrade.value
       <div class="brief-line__body">
         <p class="brief-command__text">{{ nothingText(ui, heard).head }}</p>
         <p v-if="nothingText(ui, heard).next" class="brief-sub">{{ nothingText(ui, heard).next }}</p>
-        <div class="brief-actions"><button class="bz-btn bz-btn--ghost" @click="close">{{ ui("Fermer") }}</button></div>
+        <div class="brief-actions">
+          <button class="bz-btn bz-btn--ghost" @click="close">{{ ui("Fermer") }}</button>
+          <!-- One signal alone read an order: the owner may say the words state a fact. Where both did, there is no way around. -->
+          <button v-if="refusedOrder && heard.params?.both === false" class="brief-link" :disabled="busy" @click="read('statement')">{{ ui("C’est un constat, pas un ordre") }}</button>
+        </div>
       </div>
     </article>
     <article v-else-if="heard?.kind === 'task'" class="brief-line open brief-command">

@@ -402,3 +402,52 @@ test("a follow-up of a customer with an open case is a day on that case, and wit
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// An order is refused before anything is filed or handed over. Where one signal alone read it (the
+// model, or the verbs), the owner may say the words state a fact; where both did, there is no way around.
+test("a refusal read on one signal offers to take the words as a statement, and one read on both offers nothing", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      const { takeSentence } = await import("/src/shared/teamSentence.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []);
+      // What a loaded model gave: an order, on a statement and on a real order.
+      const modelSaid = { "Mail de Dupont : il accepte le devis": { kind: "order", order: { act: "send", span: "Mail" } }, "Paie Durand": { kind: "order", order: { act: "pay", span: "Paie" } } };
+      const methods = {
+        brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team"], empty: false, sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
+        rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+        understand: (input) => takeSentence(input.text, { reading: input.reading || modelSaid[input.text] || null, as: input.as, now, domains: ["team"] }),
+      };
+      window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} } } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "team", tasks: [], roles: ["CEO"], createTask: async () => {} }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
+    const statement = page.getByRole("button", { name: "C’est un constat, pas un ordre", exact: true });
+    await ask.fill("Mail de Dupont : il accepte le devis");
+    await say.click();
+    await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
+    await statement.click();
+    await page.waitForFunction(() => window.__calls.some((c) => c.method === "understand" && c.input.as === "statement"));
+    await page.locator(".brief-command, .brief-choose").first().waitFor();
+    assert.equal(await page.getByText("L’équipe n’envoie rien hors de l’application.").count(), 0, "taken as a statement, the words are read as such");
+    await page.getByRole("button", { name: "Annuler", exact: true }).click().catch(() => {});
+
+    await ask.fill("Paie Durand");
+    await say.click();
+    await page.getByText("L’équipe ne paie rien : aucun paiement ne part de l’application.").waitFor();
+    assert.equal(await statement.count(), 0, "both signals named the order: no way around");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

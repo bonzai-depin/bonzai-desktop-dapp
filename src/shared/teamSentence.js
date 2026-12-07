@@ -9,7 +9,8 @@ import { looksLikeQuestion, readQuestion, answerQuestion, questionFrom } from ".
  * nothing: every result is something the owner confirms, answers or closes.
  *
  * `reading` is the model's raw answer, or null when no model read the sentence. `as` is the owner's
- * word on how to take it ("question", "record", "rule", "task"), `decided` their answer to "accepted,
+ * word on how to take it ("question", "record", "rule", "task", or "statement" when one signal alone read
+ * an order in words that state a fact), `decided` their answer to "accepted,
  * refused or not yet". `domains` are the team's rule domains; `trade` is its typed records' reader
  * (`{ read(words, options) }`, returning what `salesDesk.readSentence` returns) or null; `data()`
  * gives the records a question is answered from.
@@ -33,9 +34,13 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   const trouble = byModel?.problem || (standing || as === "rule" ? byWords?.problem : null) || null;
   const refusedRule = () => nothing(trouble.code === "range" ? "rule_range" : "rule_unread", trouble);
   // An order to pay, send, publish or delete is refused here, whichever way the owner asks the words to be taken:
-  // before any reading could file it, keep it or hand it to an agent. An instruction to keep prepares; it does not act.
-  const order = orderIn(words, reading, { keeps: !!(standingRule || described || trouble) });
-  if (order) return nothing(`cannot_${order.order}`, { quote: order.quote });
+  // before any reading could file it, keep it or hand it to an agent. An instruction to keep prepares; it does not act,
+  // and every other sentence beside it is checked on its own.
+  const instruction = (part) => part === words || looksStanding(part) || !!(readRule(part, domains)?.rule || readRule(part, domains)?.problem);
+  const order = orderIn(words, reading, { keeps: !!(standingRule || described || trouble), standing: instruction });
+  // Where one signal alone named an order, the owner may say the words state a fact; where both did, the refusal stands.
+  if (order && !(as === "statement" && !order.both)) return nothing(`cannot_${order.order}`, { quote: order.quote, both: order.both });
+  if (as === "statement") as = null;
   if (as === "task") return { kind: "task", text: words };
   // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
   if (as === "rule") return rule || described ? { kind: "rule", text: words, rule: rule || described } : trouble ? refusedRule() : nothing("no_rule");

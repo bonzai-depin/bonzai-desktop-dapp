@@ -157,7 +157,16 @@ test("an order to pay, send, publish or delete is never read as a record or as w
     ["Pay the supplier 500 €", "pay"], ["Payer le fournisseur 500 €", "pay"], ["Merci de régler la facture Durand", "pay"], ["Please refund Dupont", "pay"], ["Virez 1 200 € à Atelier Nord", "pay"],
     ["Send the quote to Dupont by email", "send"], ["Envoie le devis à Dupont", "send"], ["Envoyer le devis à Dupont demain", "send"], ["Peux-tu répondre à Dupont ?", "send"], ["Email Dupont the quote", "send"],
     ["Publie l'offre sur LinkedIn", "publish"], ["Post this on X", "publish"], ["Supprime le dossier Dupont", "delete"], ["Delete the Dupont case", "delete"],
+    // Asked politely, in the second person, misspelt, or with the act as a noun after its verb.
+    ["Pourrais-tu payer Valeur", "pay"], ["Paies Valeur", "pay"], ["Tu paies Durand aujourd'hui", "pay"], ["Lance le virement pour Durand", "pay"], ["Fais le virement de 500 € à Durand", "pay"],
+    ["Effectue le paiement de Durand", "pay"], ["Il faudrait solder la facture Durand aujourd'hui", "pay"], ["Envois le devis à Dupont", "send"], ["Mets l'annonce sur Leboncoin", "publish"],
+    ["Clear all cases", "delete"], ["Supprime de la base le dossier Dupont", "delete"], ["Il faut que tu paies Durand", "pay"], ["Donne 500 € à Durand", "pay"],
+    ["Make the payment of the Durand invoice", "pay"], ["Issue a refund to Dupont", "pay"], ["Fais suivre le mail de Martin à Dupont", "send"], ["Réponds par mail à Dupont", "send"], ["Remove Dupont from the list", "delete"],
+    // The act as a thing to do.
+    ["Règlement de la facture Durand à faire aujourd'hui", "pay"], ["Envoi du devis à Dupont à faire", "send"], ["Publication de l'annonce à faire sur le site", "publish"], ["Suppression du dossier Dupont à faire", "delete"],
   ]) assert.equal(readOrder(text)?.order, order, text);
+  // A setting, building work, a person sent on site, a thing received or asked for, an act said done: no money, data or message leaves.
+  for (const text of ["Mail Dupont reçu, il accepte le devis", "Refund requested by Dupont", "Régler le thermostat chez Dupont", "Supprimer la cloison chez Dupont, devis demandé", "Envoyer un technicien chez Dupont", "Payer Durand : c'est fait", "Ne paie pas Durand", "Dupont paie comptant", "Dupont demande qu'on lui envoie un devis"]) assert.equal(readOrder(text), null, text);
   // What was done, what a customer asks, and work passed between the owner's own teams are not orders to act outside.
   for (const text of ["Devis envoyé à Dupont, 12 000 €", "Dupont demande d'envoyer le devis", "Dupont a payé l'acompte", "Send this to the maintenance team", "Règle : relancer sous 7 jours", "Relancer Dupont vendredi", "Postes de travail à équiper pour Dupont", "Mailing list quote for Dupont"]) assert.equal(readOrder(text), null, text);
   assert.equal(readOrder("Envoie le devis à Dupont").quote, "Envoie");
