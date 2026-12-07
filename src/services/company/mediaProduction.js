@@ -1,3 +1,4 @@
+import { RENDER_TIMINGS_KEY, shotSettings, withShotTime } from '../../shared/renderEstimate.js';
 // Ordered, resumable local productions. Checkpoint every completed stage before
 // beginning the next one; never report a pile of clips as a finished film.
 export const productionKey = (workflowId, context) => `media-production/${context.companyId}/${context.issueId}/${workflowId}`;
@@ -21,6 +22,14 @@ const requireText = (value, label) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is missing. Retry this stage.`);
   return value.trim();
 };
+/** The settings one shot renders at: the same for a shot made here or bought, so a time measured here applies to it. */
+export function shotParams(workflowId, duration) {
+  return { width: 512, height: workflowId === ANIME ? 512 : 288, num_frames: Math.max(124, Math.ceil(duration * 24)), num_inference_steps: 8 };
+}
+/** The shots of a production not rendered yet, each with its settings, from its journal. */
+export function shotsLeft(state) {
+  return (Array.isArray(state?.shots) ? state.shots : []).filter((shot) => state.stages?.[`video-${shot.index}`]?.status !== 'completed');
+}
 export function shotSchedule(seconds, maxSeconds = 10) {
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 600) throw new Error('Choose audio between 1 second and 10 minutes.');
   const count = Math.ceil(seconds / maxSeconds);
@@ -156,16 +165,22 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
           shots.push({ motion, image, duration: Number(inputs.secondsPerPanel) });
         }
       }
+      // The shot list, with each shot's settings, is kept with the production: what is left to render is read from it.
+      const planned = shots.map((shot, index) => ({ index, duration: shot.duration, settings: shotSettings(shotParams(workflowId, shot.duration)) }));
+      if (JSON.stringify(state.shots) !== JSON.stringify(planned)) { state.shots = planned; await save(); }
       const clips = [];
       for (const [index, shot] of shots.entries()) {
         const image = shot.image || await stage(`image-${index}`, `Illustrating shot ${index + 1} of ${shots.length}`, () => media({
           pipeline: 'image', mode: 'turbo', prompt: `${shot.imagePrompt}. ${inputs.visualStyle || ''}`, params: { width: 1024, height: 576 },
         }, 'Producer:image'));
-        const clip = await stage(`video-${index}`, `Animating shot ${index + 1} of ${shots.length} · H3`, async () => media({
-          pipeline: 'video', mode: 'sota', prompt: shot.motion,
-          params: { image_base64: await deps.imageBytes(image.payload), width: 512, height: workflowId === ANIME ? 512 : 288,
-            num_frames: Math.max(124, Math.ceil(shot.duration * 24)), num_inference_steps: 8, guidance_scale: 1, license_accepted: inputs.h3Accepted },
-        }, 'Producer:video'));
+        const clip = await stage(`video-${index}`, `Animating shot ${index + 1} of ${shots.length} · H3`, async () => {
+          const params = shotParams(workflowId, shot.duration), bytes = await deps.imageBytes(image.payload), began = Date.now();
+          const made = await media({ pipeline: 'video', mode: 'sota', prompt: shot.motion,
+            params: { image_base64: bytes, ...params, guidance_scale: 1, license_accepted: inputs.h3Accepted } }, 'Producer:video');
+          // What this shot took here, at these settings: the only ground for an estimate of the shots left.
+          await deps.recordShot?.(shotSettings(params), (Date.now() - began) / 1000);
+          return made;
+        });
         clips.push({ source: clip.payload, duration: shot.duration });
         assets.push({ title: `${title} · Shot ${index + 1}`, image_path: image.payload, video_path: clip.payload });
       }
@@ -214,6 +229,7 @@ async function defaultDependencies(context) {
       const task = await api.db.issues.get(context.companyId, context.issueId);
       if (current?.status !== 'active' || !task || task.status === 'cancelled') throw new Error('Production paused. Resume the team task to continue from saved stages.');
     },
+    async recordShot(settings, seconds) { await api.store.set(RENDER_TIMINGS_KEY, withShotTime(await api.store.get(RENDER_TIMINGS_KEY, {}), settings, seconds)); },
     probe: source => api.mediaProduction.probe(source),
     compose: payload => api.mediaProduction.compose(payload),
   };
