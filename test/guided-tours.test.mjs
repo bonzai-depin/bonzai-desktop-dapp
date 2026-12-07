@@ -10,7 +10,8 @@ import { VIEW_TOURS, NAVIGATION_TOUR_ID, tourOf, tourKey, teamTours, localizedTo
 import { cardPosition, spotlight } from "../src/services/company/guide/tour.js";
 import { tipPosition, tipContent } from "../src/services/company/guide/tooltip.js";
 import { createFit } from "../src/services/company/guide/fitRow.js";
-import { tourState, setTourState } from "../src/services/company/guide/tourMemory.js";
+import { TOUR_STATES, isPostponed } from "../src/services/company/guide/tourMemory.js";
+import { createTourMemory } from "../src/services/guide/tourMemory.js";
 import { operationText } from "../src/i18n/operations.js";
 
 const vueFiles = (dir) => readdirSync(dir).flatMap((name) => { const path = join(dir, name); return statSync(path).isDirectory() ? vueFiles(path) : name.endsWith(".vue") ? [path] : []; });
@@ -134,20 +135,92 @@ test("a row too narrow loses one thing at a time until it fits, and starts again
   assert.equal(hidden, 5);
 });
 
-test("what was seen is kept per team and per tour, and declining an invitation does not unsee a tour", () => {
-  const data = new Map(), storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
-  assert.equal(tourState("a", "today", storage), "");
-  setTourState("a", "today", "dismissed", storage);
-  assert.equal(tourState("a", "today", storage), "dismissed");
-  setTourState("a", "today", "seen", storage);
-  setTourState("a", "today", "dismissed", storage);
-  assert.equal(tourState("a", "today", storage), "seen");
-  assert.equal(tourState("b", "today", storage), "", "another team starts fresh");
-  assert.equal(tourState("a", "schedule", storage), "");
-  setTourState("a", "x", "anything", storage);
-  assert.equal(tourState("a", "x", storage), "");
-  // A storage that fails changes nothing and breaks nothing.
-  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-  setTourState("a", "today", "seen", broken);
-  assert.equal(tourState("a", "today", broken), "");
+// A settings store in memory, as the profile keeps it: what was saved is what the next start reads.
+function settingsStore(initial = null) {
+  let value = initial;
+  return { load: async () => (value ? structuredClone(value) : null), save: async (next) => { value = structuredClone(next); }, read: () => value };
+}
+const DAY = 86400000, START = Date.parse("2026-12-07T09:00:00");
+
+test("a tour seen in one team is seen in every team, and nothing in the record depends on the app's version", async () => {
+  const store = settingsStore(), memory = createTourMemory({ ...store, now: () => START });
+  await memory.ready;
+  memory.markSeen("today");
+  assert.equal(memory.stateOf("today"), "seen");
+  memory.dismiss("today");
+  assert.equal(memory.stateOf("today"), "seen", "declining an invitation does not unsee a tour");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(store.read(), { tours: { today: { state: "seen" } }, migrated: true });
+  // The next start reads it back: one memory for the app, kept in the profile's settings.
+  const next = createTourMemory({ ...store, now: () => START });
+  await next.ready;
+  assert.equal(next.stateOf("today"), "seen");
+  assert.equal(next.isDue("today"), false);
+  assert.equal(next.isDue("schedule"), true);
+});
+
+test("later is asked once more after seven days, then never again", async () => {
+  let now = START;
+  const memory = createTourMemory({ ...settingsStore(), now: () => now });
+  await memory.ready;
+  memory.postpone("chat");
+  assert.deepEqual([memory.stateOf("chat"), memory.isDue("chat")], ["later", false]);
+  now = START + 6 * DAY;
+  assert.equal(memory.isDue("chat"), false, "not before the seventh day");
+  now = START + 7 * DAY;
+  assert.equal(memory.isDue("chat"), true, "asked once more after seven days");
+  memory.postpone("chat");
+  assert.equal(memory.stateOf("chat"), "dismissed", "a second later is a no");
+  now = START + 400 * DAY;
+  assert.equal(memory.isDue("chat"), false, "then never again");
+});
+
+test("a tour counts as seen at its end, or when it is closed after its second step", async () => {
+  const memory = createTourMemory({ ...settingsStore(), now: () => START });
+  await memory.ready;
+  memory.ended("image", { completed: false, reached: 1 });
+  assert.equal(memory.stateOf("image"), "", "closed on its first card: it may be proposed again");
+  memory.ended("image", { completed: false, reached: 2 });
+  assert.equal(memory.stateOf("image"), "seen");
+  memory.ended("audio", { completed: true, reached: 1 });
+  assert.equal(memory.stateOf("audio"), "seen", "a one-card tour read to its end is seen");
+});
+
+test("one invitation per app start, never over a dialog or while the owner types, never before the memory is read", async () => {
+  let release;
+  const slow = { load: () => new Promise((r) => { release = r; }), save: async () => {} };
+  const doc = (active, modal = false) => ({ body: {}, activeElement: active, querySelector: (q) => (modal && q === "dialog:modal" ? {} : null), querySelectorAll: () => [] });
+  const memory = createTourMemory({ ...slow, now: () => START });
+  assert.equal(memory.mayInvite("chat", doc(null)), false, "not before the memory is read");
+  release(null); await memory.ready;
+  assert.equal(memory.mayInvite("chat", doc(null, true)), false, "never over an open dialog");
+  assert.equal(memory.mayInvite("chat", doc({ tagName: "TEXTAREA" })), false, "never while the owner types");
+  assert.equal(memory.mayInvite("chat", doc({ tagName: "INPUT", type: "checkbox" })), true, "a checkbox is not typing");
+  memory.noteInvited("chat");
+  assert.equal(memory.mayInvite("image", doc(null)), false, "one invitation per app start");
+});
+
+test("what the team screens remembered per team is carried over once", async () => {
+  const legacy = JSON.stringify({ a: { today: "seen", parts: "dismissed" }, b: { today: "dismissed", schedule: "seen", x: "anything" } });
+  const store = settingsStore(), memory = createTourMemory({ ...store, legacy: () => legacy, now: () => START });
+  await memory.ready;
+  assert.deepEqual(["today", "parts", "schedule", "x"].map(memory.stateOf), ["seen", "dismissed", "seen", ""]);
+  // Once: a later start does not read the old memory again, so what changed since is not overwritten.
+  const again = createTourMemory({ ...store, legacy: () => JSON.stringify({ a: { other: "seen" } }), now: () => START });
+  await again.ready;
+  assert.equal(again.stateOf("other"), "");
+});
+
+test("a storage that fails changes nothing and breaks nothing", async () => {
+  const memory = createTourMemory({ load: async () => { throw new Error("blocked"); }, save: async () => { throw new Error("blocked"); }, legacy: () => "{not json", now: () => START });
+  await memory.ready;
+  memory.markSeen("today");
+  assert.equal(memory.stateOf("today"), "seen", "kept for this start at least");
+});
+
+test("the team screens keep their calls: a tour's state no longer depends on the team", () => {
+  // The re-export is one line: no team file had to change.
+  assert.equal(readFileSync(new URL("../src/services/company/guide/tourMemory.js", import.meta.url), "utf8").trim(), 'export * from "../../guide/tourMemory.js";');
+  assert.deepEqual(TOUR_STATES, ["seen", "dismissed"]);
+  assert.equal(typeof isPostponed, "function");
 });

@@ -9,7 +9,7 @@ const FILES = {
   "/tokens.css": ["src/assets/tokens.css", "text/css"], "/themes.css": ["src/assets/themes.css", "text/css"], "/buttons.css": ["src/assets/buttons.css", "text/css"],
   "/guide.css": ["src/assets/guide.css", "text/css"], "/company-guide.css": ["src/components/company/company-guide.css", "text/css"],
   "/tour.js": ["src/services/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/guide/tooltip.js", "text/javascript"],
-  "/memory.js": ["src/services/company/guide/tourMemory.js", "text/javascript"],
+  "/memory.js": ["src/services/guide/tourMemory.js", "text/javascript"],
 };
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css"><link rel="stylesheet" href="/company-guide.css">
