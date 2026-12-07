@@ -626,7 +626,9 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
       return teamBrief.brief(id); }, seen: (id) => teamBrief.markSeen(id), understand: (id, o) => teamBrief.understand(id, o || {}), file: (id, o) => teamBrief.file(id, o || {}),
     rules: (id) => teamStanding.rules(id), saveRule: (id, o) => teamStanding.saveRule(id, o || {}), removeRule: (id, o) => teamStanding.removeRule(id, o || {}),
     decide: (id, o) => teamStanding.decide(id, o || {}), setDraft: (id, o) => teamStanding.setDraft(id, o || {}), undo: (id, o) => teamStanding.undo(id, o || {}),
-    autonomy: (id) => teamStanding.autonomy(id), setAutonomy: (id, o) => teamStanding.setAutonomy(id, o || {}), corrections: (id) => teamStanding.corrections(id), forget: (id, o) => teamStanding.forget(id, o || {}) };
+    autonomy: (id) => teamStanding.autonomy(id), setAutonomy: (id, o) => teamStanding.setAutonomy(id, o || {}), corrections: (id) => teamStanding.corrections(id), forget: (id, o) => teamStanding.forget(id, o || {}),
+    // A need the owner's screen measured (a market proposal), filed or withdrawn from the owner's screen only.
+    fileNeed: (id, o) => teamStanding.fileNeed(id, o || {}), withdrawNeed: (id, o) => teamStanding.withdrawNeed(id, o || {}) };
   ipcMain.handle("db:team:brief", (_e, companyId, method, input) => {
     if (!Object.hasOwn(TEAM_BRIEF, method)) throw new Error("Unknown team action.");
     try { return TEAM_BRIEF[method](companyId, input); }

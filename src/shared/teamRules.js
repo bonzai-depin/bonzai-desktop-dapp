@@ -15,6 +15,9 @@ export const TEAM_RULES = Object.freeze({
   answer_within: { domain: "sales", unit: "days", min: 1, max: 60, action: "reply" },
   // Sales: every open case carries a next follow-up date, N days after its last change.
   next_date_within: { domain: "sales", unit: "days", min: 1, max: 120, action: "plan_followup" },
+  // Music video and anime, where the job market is configured: when the shots left would take this
+  // device more than N minutes, buying their rendering is proposed. It never goes alone.
+  render_limit: { domain: "market", unit: "minutes", min: 5, max: 1440, action: null },
 });
 /**
  * What each prepared action touches. Only an internal, reversible kind can ever be earned
@@ -24,6 +27,8 @@ export const TEAM_ACTIONS = Object.freeze({
   followup: { domain: "sales", effect: "external", reversible: false, drafts: true },
   reply: { domain: "sales", effect: "external", reversible: false, drafts: true },
   plan_followup: { domain: "sales", effect: "internal", reversible: true, drafts: false },
+  // Paying a provider: the owner's wallet step, after the owner's approval, every time.
+  buy_rendering: { domain: "market", effect: "financial", reversible: false, drafts: false },
 });
 export const ACTION_STREAK = 10;
 

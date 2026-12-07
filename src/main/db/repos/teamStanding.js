@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import * as teamSales from "./teamSales.js";
+import * as teamMarket from "./teamMarket.js";
 import { TEAM_RULES, TEAM_ACTIONS, ACTION_STREAK, normalizeRule } from "../../../shared/teamRules.js";
 import { delayBefore } from "../../../shared/ruleDelays.js";
 import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/earnedRule.js";
@@ -15,7 +16,7 @@ import { checkGrounding } from "../../../shared/grounding.js";
  * inside the team and can be taken back (`earnedRule.js`). These writes belong to the owner: none
  * is an agent action.
  */
-const HANDLERS = { sales: teamSales };
+const HANDLERS = { sales: teamSales, market: teamMarket };
 export const MAX_WAITING = 20;
 const db = () => get().db;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
@@ -160,6 +161,42 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
     }
   }
   return { prepared, applied, withdrawn, refreshed };
+}
+/**
+ * A need the owner's screen measured, kept as one waiting proposal per subject (a market proposal:
+ * the timings, the discovery and the offer live in the renderer). Filed again, a waiting proposal is
+ * refreshed in place with the figures as they are now; one the owner decided holds for its subject.
+ * Whether it stands is checked here at once, on every reading of the brief, and again at approval.
+ */
+export function fileNeed(companyId, input = {}) {
+  const handler = HANDLERS[input.domain];
+  if (!handler?.need || !domains(companyId).includes(input.domain)) throw new Error("This team takes no such proposal.");
+  const c = handler.need(companyId, input), now = Date.now(), acting = rules(companyId).filter((r) => r.domain === input.domain);
+  const all = db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY rowid").all(companyId, input.domain).filter((r) => subjectOf(r.request_key) === c.key);
+  const last = all.at(-1);
+  if (last && ["done", "dismissed"].includes(last.status)) return null;
+  const draft = { kind: c.kind, recordId: c.recordId, payload: c.payload };
+  if (!handler.stands(handler.context(companyId), draft, acting, now)) {
+    if (last?.status === "proposed") settle(companyId, last, { status: "withdrawn", decision: "withdrawn", result: { reason: "gone" } });
+    return null;
+  }
+  if (last?.status === "proposed") {
+    db().prepare("UPDATE company_team_actions SET payload=?, updated_at=? WHERE id=?").run(JSON.stringify(c.payload), now, last.id);
+    return view(row(companyId, last.id));
+  }
+  const id = randomUUID();
+  db().prepare("INSERT INTO company_team_actions(id,company_id,domain,kind,request_key,record_id,rule_id,payload,draft,drafter,grounded,issues,status,created_at,updated_at) VALUES(?,?,?,?,?,?,NULL,?,NULL,NULL,1,'[]','proposed',?,?)")
+    .run(id, companyId, input.domain, c.kind, all.length ? `${c.key}#${all.length}` : c.key, c.recordId, JSON.stringify(c.payload), now, now);
+  audit.append(companyId, { kind: "team", action: "team.action", status: "proposed", note: c.kind, actionId: id, recordId: c.recordId });
+  return view(row(companyId, id));
+}
+/** The screen says a filed need is gone (the production finished, or rendered its shots here): its proposal is withdrawn. */
+export function withdrawNeed(companyId, { domain, key } = {}) {
+  const handler = HANDLERS[domain];
+  if (!handler?.need || typeof key !== "string") throw new Error("This team takes no such proposal.");
+  const waiting_ = db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? AND status='proposed'").all(companyId, domain).filter((r) => subjectOf(r.request_key) === key);
+  for (const r of waiting_) settle(companyId, r, { status: "withdrawn", decision: "withdrawn", result: { reason: "gone" } });
+  return waiting_.length;
 }
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
 /** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */

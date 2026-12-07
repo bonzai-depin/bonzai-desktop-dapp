@@ -10,6 +10,7 @@ export function ruleSentence(ui, rule, money = (cents) => `${(cents / 100).toLoc
     followup_within: ui("Toute offre envoyée est relancée sous {days} jour(s).", p),
     answer_within: ui("Toute nouvelle demande ou réclamation reçoit une réponse sous {days} jour(s).", p),
     next_date_within: ui("Tout dossier ouvert porte une date de prochain suivi, {days} jour(s) après son dernier changement.", p),
+    render_limit: ui("Quand les plans restants d’une production prendraient plus de {minutes} minutes sur cet appareil, l’équipe propose d’acheter leur rendu ; l’achat attend toujours votre accord.", p),
   }[rule.rule];
   if (!base) return rule.rule;
   // What narrows the rule is read back with it: the owner confirms the whole of what the checks will count with.
@@ -27,7 +28,7 @@ export const ruleAction = (ui, rule) =>
     answer_within: ui("L’équipe prépare l’accusé de réception ; il attend votre lecture et ne part jamais seul."),
     next_date_within: ui("L’équipe propose la date de suivi ; vous la confirmez ou la changez."),
   })[rule.rule] || "";
-export const actionKind = (ui, kind) => ({ followup: ui("Relances d’offres"), reply: ui("Accusés de réception"), plan_followup: ui("Dates de prochain suivi") })[kind] || kind;
+export const actionKind = (ui, kind) => ({ followup: ui("Relances d’offres"), reply: ui("Accusés de réception"), plan_followup: ui("Dates de prochain suivi"), buy_rendering: ui("Achats de rendu") })[kind] || kind;
 const recordKind = (ui, type) => ({ sales: ui("dossier client"), grant: ui("dossier d’aide"), invoice: ui("facture"), proforma: ui("proforma"), task: ui("tâche") })[type] || type || "";
 
 /** One line of the brief as a sentence. The count leads, as on every brief. */
@@ -47,6 +48,7 @@ export function lineSentence(ui, l) {
       proposals_ready: ui("{count} proposition(s) prête(s) à confirmer · {kind}", p),
       proposals_held: ui("{count} proposition(s) impossible(s) à classer · {kind}", p),
       actions_proposed: ui("{count} action(s) préparée(s) par vos consignes", p) + " · " + actionKind(ui, l.params?.kind),
+      market_proposed: ui("{count} achat(s) de rendu proposé(s) : cet appareil dépasserait votre limite de temps", p),
       actions_carried_out: ui("{count} action(s) menée(s)", p) + " · " + actionKind(ui, l.params?.kind),
       autonomy_offered: ui("{count} accords de suite sans changement · vous pouvez laisser faire sans demander", p) + " · " + actionKind(ui, l.params?.kind),
       rule_breach: ui("{count} hors consigne", p) + " · " + ruleSentence(ui, { rule: l.params?.rule, params: l.params }),

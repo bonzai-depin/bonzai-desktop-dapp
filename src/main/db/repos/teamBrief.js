@@ -50,7 +50,7 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   sections.done.push(...line("results_saved", results, (r) => ({ type: "result", id: r.id, label: String(parse(r.meta, {}).title || parse(r.meta, {}).name || r.pipeline || "").slice(0, 160) })));
   const filed = read("a.id, a.source_id, a.data", "company_intake_actions a WHERE a.company_id=? AND a.status='applied' AND COALESCE(a.decided_at, a.created_at)>=?", "ORDER BY COALESCE(a.decided_at, a.created_at) DESC LIMIT 50", companyId, since);
   sections.done.push(...line("records_filed", filed, (a) => ({ type: "proposal", id: a.id, sourceId: a.source_id, label: String(parse(a.data, {}).data?.title || parse(a.data, {}).data?.name || parse(a.data, {}).type || "").slice(0, 160) })));
-  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, setAside: a.setAside, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy });
+  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, setAside: a.setAside, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy, ...(a.payload?.need ? { need: a.payload.need, result: a.result } : {}) });
   // The rows shown are the latest 200; each kind's count is all of them.
   const carried = standing.carriedOut(companyId, { since }), carriedCount = standing.carriedOutCounts(companyId, { since });
   for (const kind of Object.keys(TEAM_ACTIONS)) {
@@ -78,7 +78,8 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
     (g.held ? sections.unplaced : sections.decide).push(entry);
   }
   const proposed = standing.waiting(companyId);
-  for (const kind of Object.keys(TEAM_ACTIONS)) sections.decide.push(...line("actions_proposed", proposed.filter((a) => a.kind === kind), actionRef, { kind }));
+  // A market proposal comes from a measured need, not from an instruction: it is said as such.
+  for (const kind of Object.keys(TEAM_ACTIONS)) sections.decide.push(...line(TEAM_ACTIONS[kind].domain === "market" ? "market_proposed" : "actions_proposed", proposed.filter((a) => a.kind === kind), actionRef, { kind }));
   for (const k of standing.autonomy(companyId).filter((x) => x.offered)) sections.decide.push({ code: "autonomy_offered", count: k.streak, params: { kind: k.kind }, refs: [], autonomy: { kind: k.kind } });
 
   // ── What could not be placed ───────────────────────────────────────────────
@@ -169,7 +170,8 @@ export function markSeen(companyId, now = Date.now()) {
  * source of each value, or (when nothing else reads) a task to hand to the team. Nothing is written.
  */
 export function understand(companyId, { text, as = null, now = Date.now(), reading = null, decided = null } = {}) {
-  const domains = standing.domains(companyId), trade = domains.find((d) => standing.handlers[d]);
+  // The trade is the handler that keeps typed records read from sentences; the market reads none.
+  const domains = standing.domains(companyId), trade = domains.find((d) => standing.handlers[d]?.read);
   return takeSentence(text, {
     reading, as, decided, now, domains,
     trade: trade ? { read: (words, options) => standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now, options) } : null,

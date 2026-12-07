@@ -23,6 +23,9 @@ export const autonomy = call("autonomy");
 export const setAutonomy = call("setAutonomy");
 export const corrections = call("corrections");
 export const forget = call("forget");
+/** Files a need this screen measured as a proposal (a market purchase), or withdraws it when it is gone. */
+export const fileNeed = call("fileNeed");
+export const withdrawNeed = call("withdrawNeed");
 /** Subscribes to anything that can change the brief; returns the function that stops it. */
 export function onBriefChanged(companyId, cb) {
   const db = globalThis.window?.electronAPI?.db;
