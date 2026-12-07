@@ -20,10 +20,17 @@ const literalLength = /(?<![\w.-])-?\d*\.?\d+(px|rem|em|pt)\b/g;
 const free = (value) => value.replace(/var\([^()]*(\([^()]*\))?[^()]*\)/g, "").replace(/calc\(|\)/g, " ");
 /** Areas whose font weights and line heights are held too: there, both come from the roles of the type scale. */
 export const TYPE_RATCHET = ["teams"];
-/** Hard-coded font sizes, spacing values, font weights, line heights and corner radii in one stylesheet or component. */
+/** Corner radii written by hand in one stylesheet or component: a corner is off the scale of radii (--bz-r-*), whatever its size. */
+export function corners(text) {
+  let radius = 0;
+  for (const m of stripComments(text).matchAll(/(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:\s*([^;}"\n]+)/g))
+    if ((free(m[1]).match(literalLength) || []).some((l) => !/^-?0(px|rem|em|pt)$/.test(l))) radius += 1;
+  return radius;
+}
+/** Hard-coded font sizes, spacing values, font weights and line heights in one stylesheet or component. */
 export function measure(text) {
   const source = stripComments(text);
-  let fontSize = 0, spacing = 0, fontWeight = 0, lineHeight = 0, radius = 0;
+  let fontSize = 0, spacing = 0, fontWeight = 0, lineHeight = 0;
   // The `font` shorthand writes a size, a weight and a line height in one value: each literal in it counts as its own.
   for (const m of source.matchAll(/(?<![\w-])font\s*:\s*([^;}"\n]+)/g)) {
     const value = m[1].trim(), bare = free(value);
@@ -32,9 +39,6 @@ export function measure(text) {
     if (/(^|\s)([1-9]00|bold|bolder|lighter)(\s|$)/.test(bare)) fontWeight += 1;
     if (/\/\s*[\d.]/.test(bare)) lineHeight += 1;
   }
-  // A corner written by hand is off the scale of radii (--bz-r-*), whatever its size.
-  for (const m of source.matchAll(/(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:\s*([^;}"\n]+)/g))
-    if ((free(m[1]).match(literalLength) || []).some((l) => !/^-?0(px|rem|em|pt)$/.test(l))) radius += 1;
   // A weight or a line height written as a number or a keyword is a literal; one taken from a token, or inherited, is not.
   for (const m of source.matchAll(/(?<![\w-])(font-weight|line-height)\s*:\s*([^;}"\n]+)/g)) {
     const value = m[2].trim();
@@ -48,12 +52,12 @@ export function measure(text) {
     // 1px and 2px are borders and optical nudges, not spacing, either way.
     else if (lengths.some((l) => !/^-?(0|1|2)px$/.test(l))) spacing += 1;
   }
-  return { fontSize, spacing, fontWeight, lineHeight, radius };
+  return { fontSize, spacing, fontWeight, lineHeight };
 }
 export function survey() {
   const areas = Object.fromEntries(AREAS.map(([name]) => [name, { fontSize: 0, spacing: 0, radius: 0, ...(TYPE_RATCHET.includes(name) ? { fontWeight: 0, lineHeight: 0 } : {}) }])), files = {};
   for (const file of walk(join(root, "src"))) {
-    const path = relative(root, file).split("\\").join("/"), count = measure(readFileSync(file, "utf8"));
+    const path = relative(root, file).split("\\").join("/"), text = readFileSync(file, "utf8"), count = { ...measure(text), radius: corners(text) };
     const area = AREAS.find(([, re]) => re.test(path))[0];
     for (const kind of Object.keys(areas[area])) areas[area][kind] += count[kind];
     files[path] = count;
