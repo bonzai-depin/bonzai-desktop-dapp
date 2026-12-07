@@ -123,8 +123,13 @@ test("the form's title sits 12px over its fields, and the run is a group 24px be
 test("a failed run is said in the screen's language; the service's own words wait in a tooltip", () => {
   // The service answers in English: the most common failure, no hand frame found, must read in the reader's language.
   assert.match(script, /\[\/no stable two-hand frame\/i, "fingerFrameScreen\.errorNoGesture"\]/);
-  assert.match(script, /error\.value = exception\?\.screenText \? raw : i18n\.t\(known \? known\[1\] : "fingerFrameScreen\.errorStep", \{ step: i18n\.t\(step\) \}\);/);
-  assert.match(script, /errorDetail\.value = exception\?\.screenText \? null : raw \|\| null;/);
+  assert.match(script, /error\.value = known \? i18n\.t\(known\[1\]\) : failureText\(exception, "fingerFrameScreen\.errorStep", \{ step: i18n\.t\(step\) \}\);/);
+  assert.match(script, /errorDetail\.value = failureDetail\(exception\);/);
+  // One set of failure rules for every workflow screen: a refusal keeps its status and code, so a missing file
+  // reads as Download Required here as everywhere else.
+  assert.match(script, /import \{ screenError, failureText, failureDetail \} from "\.\/serviceError\.js";/);
+  assert.doesNotMatch(script, /const (?:screenError|serviceDetail) =/, "a second copy of the shared failure rules");
+  assert.match(script, /throw Object\.assign\(new Error\(payload\.error \|\| `HTTP \$\{response\.status\}`\), \{ status: response\.status, code: payload\.code \}\);/);
   assert.match(template, /<p v-if="error" v-tip="errorDetail" class="finger-notice" role="alert" :tabindex="errorDetail \? 0 : null">/);
   assert.doesNotMatch(script, /error\.value = exception\.message/, "the service's English reaches the screen");
   for (const { code } of supportedLocales) assert.ok(catalog(code).errorStep.includes("{step}"), `${code}: a failed step is not named`);

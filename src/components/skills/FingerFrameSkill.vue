@@ -113,6 +113,7 @@ import { computed, ref, watch } from "vue";
 import BonzaiPulse from "../BonzaiPulse.vue";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
+import { screenError, failureText, failureDetail } from "./serviceError.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -140,8 +141,6 @@ const KNOWN_ERRORS = [
   [/limited to 250 MB/i, "fingerFrameScreen.errorTooLarge"],
   [/failed to fetch|networkerror|load failed|ECONNREFUSED/i, "fingerFrameScreen.errorService"],
 ];
-// A failure the screen already words itself: shown as is, with no service detail behind it.
-const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
 
 export default {
   name: "FingerFrameSkill",
@@ -204,7 +203,10 @@ export default {
       if (response.status === 202) throw screenError("fingerFrameScreen.errorDownloading");
       // The service refuses a run without the hand-tracking model rather than fetching it.
       if (payload.code === "model_missing") throw screenError("fingerFrameScreen.errorHandModel");
-      if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || `HTTP ${response.status}`);
+      // Any other refusal keeps its status and code: a missing file then reads as Download Required (serviceError.js).
+      if (!response.ok || payload.success === false || payload.error) {
+        throw Object.assign(new Error(payload.error || `HTTP ${response.status}`), { status: response.status, code: payload.code });
+      }
       return payload;
     };
 
@@ -285,10 +287,11 @@ export default {
         emit("effect-created", { ...composite, title: filename.value, prompt: directorPrompt, engine: engine.value,
           generatedScene: { video_path: generated.video_path }, sourceFilename: filename.value });
       } catch (exception) {
-        const raw = String(exception?.message || "").trim();
+        // The service's words are matched to a sentence the screen can say; they wait in the tooltip.
+        const raw = failureDetail(exception) || "";
         const known = KNOWN_ERRORS.find(([pattern]) => pattern.test(raw));
-        error.value = exception?.screenText ? raw : i18n.t(known ? known[1] : "fingerFrameScreen.errorStep", { step: i18n.t(step) });
-        errorDetail.value = exception?.screenText ? null : raw || null;
+        error.value = known ? i18n.t(known[1]) : failureText(exception, "fingerFrameScreen.errorStep", { step: i18n.t(step) });
+        errorDetail.value = failureDetail(exception);
         emit("status-update", "");
       } finally {
         running.value = false;
