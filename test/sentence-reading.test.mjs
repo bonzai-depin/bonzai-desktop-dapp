@@ -553,6 +553,48 @@ test("the model is asked to read the sentence in whatever language it is written
   assert.match(prompt, /whatever language/);
 });
 
+test("a sentence in Spanish, German or Dutch is read: a case proposed, a question answered, a rule kept, a decision asked, an order refused", () => {
+  // Review 10: the owner writes to the team in their own language. What code can hold to the words is taken as in French
+  // or English; what it cannot read in those languages (a decision's verb, a delay in words) is asked, never written wrong.
+  const takeAs = (text, reading, as = null) => takeSentence(text, { reading, as, now: NOW, domains: ["team", "sales"], trade: { read: () => [] } });
+  const I = (rule, span) => R({ kind: "instruction", instruction: { rule, span, prepares: false } });
+  for (const text of ["Durand pide un presupuesto para una bomba", "Durand möchte ein Angebot für eine Pumpe", "Durand wil een offerte voor een pomp"]) {
+    const got = take(text, R({ kind: "new_case", customer: "Durand", case_type: "opportunity" }));
+    assert.deepEqual([got.kind, got.proposal?.kind, got.proposal?.fields.customer.value], ["proposal", "case", "Durand"], text);
+  }
+  for (const text of ["¿Cuántas ofertas están abiertas?", "Wie viele Angebote sind offen?", "Hoeveel offertes staan open?"]) {
+    const got = take(text, R({ kind: "question", question: { subject: "cases", case_type: "opportunity", open: true, measure: "count" } }));
+    assert.equal(got.kind, "answer", text);
+    assert.ok(got.understood, `${text}: answered from the records`);
+  }
+  for (const [text, rule, span, days, working = false] of [
+    ["Siempre hacer seguimiento de los presupuestos en 7 días", "followup_within", "7 días", 7], ["Responder siempre a las reclamaciones en 2 días", "answer_within", "2 días", 2],
+    ["Angebote immer innerhalb von 7 Tagen nachfassen", "followup_within", "7 Tagen", 7], ["Angebote immer innerhalb von 5 Werktagen nachfassen", "followup_within", "5 Werktagen", 5, true],
+    ["Offertes altijd binnen 2 weken opvolgen", "followup_within", "2 weken", 14], ["Klachten altijd binnen 48 uur beantwoorden", "answer_within", "48 uur", 2],
+  ]) for (const as of [null, "rule"]) {
+    const got = takeAs(text, I(rule, span), as);
+    assert.deepEqual([got.kind, got.rule?.rule, got.rule?.params.days, !!got.rule?.params.working], ["rule", rule, days, working], `${text} as ${as}`);
+  }
+  // A delay written in a way code does not read is said back with its words: never a rule that says less, never work for an agent.
+  for (const [text, span] of [["Siempre hacer seguimiento de los presupuestos en siete días", "siete días"], ["Angebote immer innerhalb von 7 bis 10 Tagen nachfassen", "7 bis 10 Tagen"], ["Offertes altijd binnen enkele dagen opvolgen", "enkele dagen"], ["报价总是在7天内跟进", "7天"]]) {
+    const got = takeAs(text, I("followup_within", span));
+    assert.deepEqual([got.kind, got.reason, got.params?.words], ["nothing", "rule_unread", span], text);
+  }
+  // An order beside a rule, joined as those languages join clauses, is refused whatever read it.
+  for (const [text, act, span] of [
+    ["Siempre hacer seguimiento de los presupuestos en 7 días y paga a Durand", "pay", "7 días"], ["Angebote immer innerhalb von 7 Tagen nachfassen und lösche den Kunden Martin", "delete", "7 Tagen"],
+    ["Offertes altijd binnen 7 dagen opvolgen en betaal Durand", "pay", "7 dagen"], ["Offertes altijd binnen 7 dagen opvolgen en Durand betalen", "pay", "7 dagen"],
+  ]) for (const reading of [I("followup_within", span), null]) for (const as of [null, "rule", "task"]) {
+    const got = takeAs(text, reading, as);
+    assert.ok(got.kind === "nothing" && (got.reason === `cannot_${act}` || got.reason === "rule_unread"), `${text} as ${as}: ${got.kind} ${got.reason}`);
+  }
+  // A customer's decision is asked of the owner, the denial too: code reads decision verbs in French and English only.
+  for (const [text, decision, span] of [["Dupont ha firmado el presupuesto", "accepted", "ha firmado"], ["Dupont no ha firmado nada", "accepted", "ha firmado"], ["Dupont hat das Angebot abgelehnt", "refused", "abgelehnt"], ["Dupont heeft de offerte getekend", "accepted", "getekend"]]) {
+    const got = take(text, accepted("Dupont", span, "made", { decisions: [{ customer: "Dupont", decision, stated: "made", span }] }));
+    assert.deepEqual([got.kind, got.ask?.customer], ["ask", "Dupont"], text);
+  }
+});
+
 test("the brief re-reads the words with the model's reading where the task is created", async () => {
   const { readFileSync } = await import("node:fs");
   // Dropping the model's reading there would let an order the verb list misses reach an agent on the click that creates the task.

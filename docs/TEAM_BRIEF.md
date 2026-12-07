@@ -129,7 +129,7 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 
 ## Limits
 
-- The reading prompt, the vetoes and the corpus are French and English. A sentence in another language is read by the model with no veto written for it; what code cannot hold is asked.
+- The model reads the sentence in whatever language it is written. The decision words, the vetoes and the corpus are French and English: a customer's decision in another language is asked, never proposed. Rules read their delays, units and working days in French, English, Spanish, German and Dutch ("en 7 días", "innerhalb von 5 Werktagen", "binnen 48 uur"); a delay written otherwise ("siete días", "7天") is said back as `rule_unread`. Clauses are split on the joins of those five languages (`teamOrders.JOINS`), and an order after a Spanish, German or Dutch join, the verb first or closing the clause ("… y paga a Durand", "… en Durand betalen"), is refused. Number words are read in French and English only.
 - Reading a sentence takes the local model several seconds.
 - Sales is the only domain handler: the only trade a sentence is read into. Purchasing, grants and tenders have their outcome and lines computed, and their records are still entered in their own views. Billing has the generic brief.
 - A grant dossier's `offerAcceptedAt` and `quoteSignedAt` are read by the outcome but no screen records them yet, so no grant counts as delivered until they are entered.

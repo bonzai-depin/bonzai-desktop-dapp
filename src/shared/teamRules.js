@@ -5,7 +5,7 @@
  * `maintenancePolicies.js`; every other team's rules are listed here, by the domain they speak of.
  */
 import { amountsIn } from "./salesDesk.js";
-import { unreadAct } from "./teamOrders.js";
+import { unreadAct, JOINS } from "./teamOrders.js";
 
 export const TEAM_RULES = Object.freeze({
   // Every team: a task in progress that nothing changed for N days is flagged.
@@ -95,7 +95,12 @@ export function wordNumber(text) {
   }
   return total || null;
 }
-const UNIT = "(h\\b|hours?|heures?|days?|jours?|j\\b|weeks?|semaines?|months?|mois)";
+// Units in the words they are written in: French and English, and Spanish, German and Dutch (folded: "días" is "dias").
+// A unit written otherwise is not read here; a rule the model names with such a delay is asked, never kept as less.
+const UNIT = "(h\\b|hours?|heures?|horas?|stunden?|uur|uren|days?|jours?|j\\b|dias?|tage|tagen|tag|dagen|dag|werktage|werktagen|werktag|arbeitstage|arbeitstagen|arbeitstag|werkdagen|werkdag|weeks?|semaines?|semanas?|wochen?|weken|months?|mois|meses|monate|monaten|monat|maanden|maand)";
+const HOURS = /^(h|hour|heure|hora|stunde|uur|uren)/, WEEKS = /^(week|semaine|semana|woche|weken)/, MONTHS = /^(month|mois|meses|monat|maand)/;
+// A day, and the units that are working days by themselves ("Werktage", "werkdagen").
+const DAYS = /^(day|jour|j$|dia|tag|dag|werktag|arbeitstag|werkdag)/, WORKING_UNIT = /^(werktag|arbeitstag|werkdag)/;
 const NUM = `(?:\\d{1,4}|(?:${NUMBER_WORD})(?:(?:-| et | and | )(?:${NUMBER_WORD}))*)`;
 /**
  * Every delay the sentence gives, each as `{ days, working, quote }` or `{ unread, quote }` when its
@@ -105,22 +110,23 @@ const NUM = `(?:\\d{1,4}|(?:${NUMBER_WORD})(?:(?:-| et | and | )(?:${NUMBER_WORD
  */
 function delaysIn(t) {
   const out = [];
-  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}\\d.,/-])(${NUM})(\\s*(?:a|-|–|to|ou|or)\\s*${NUM})?\\s*(working\\s+|business\\s+)?${UNIT}(\\s+(?:ouvres?|ouvrables?))?(?![\\p{L}])`, "gu"))) {
-    const quote = m[0].trim(), n = /^\d/.test(m[1]) ? Number(m[1]) : wordNumber(m[1]), unit = m[4], working = !!(m[3] || m[5]);
-    const days = n === 0 ? 0 : !n ? null : /^(h|hour|heure)/.test(unit) ? Math.max(1, Math.ceil(n / 24)) : /^(week|semaine)/.test(unit) ? n * 7 : /^(month|mois)/.test(unit) ? n * 30 : n;
-    if (m[2] || days == null || (working && !/^(day|jour|j$)/.test(unit))) out.push({ unread: true, quote, index: m.index });
+  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}\\d.,/-])(${NUM})(\\s*(?:a|-|–|to|ou|or|o|y|bis|oder|und|tot|of|en)\\s*${NUM})?\\s*(working\\s+|business\\s+)?${UNIT}(\\s+(?:ouvres?|ouvrables?|habiles|laborables))?(?![\\p{L}])`, "gu"))) {
+    const quote = m[0].trim(), n = /^\d/.test(m[1]) ? Number(m[1]) : wordNumber(m[1]), unit = m[4], working = !!(m[3] || m[5]) || WORKING_UNIT.test(unit);
+    const days = n === 0 ? 0 : !n ? null : HOURS.test(unit) ? Math.max(1, Math.ceil(n / 24)) : WEEKS.test(unit) ? n * 7 : MONTHS.test(unit) ? n * 30 : n;
+    if (m[2] || days == null || (working && !DAYS.test(unit))) out.push({ unread: true, quote, index: m.index });
     else out.push({ days, working, quote, index: m.index });
   }
-  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}])(?:quelques|plusieurs|several|a few|a couple of|some)\\s+${UNIT}(?![\\p{L}])`, "gu"))) out.push({ unread: true, quote: m[0].trim(), index: m.index });
+  for (const m of t.matchAll(new RegExp(`(?<![\\p{L}])(?:quelques|plusieurs|several|a few|a couple of|some|unos|unas|algunos|algunas|varios|varias|einige|ein paar|mehrere|enkele|een paar|meerdere)\\s+${UNIT}(?![\\p{L}])`, "gu"))) out.push({ unread: true, quote: m[0].trim(), index: m.index });
   return out;
 }
 const MORE = /(?:plus de|superieure?s? a|au-dessus de|au dela de|au-dela de|depassant|d'au moins|over|above|more than|greater than|exceeding|at least|>|≥)\s*$/;
 const LESS = /(?:moins de|inferieure?s? a|en dessous de|en-dessous de|d'au plus|under|below|less than|at most|<|≤)\s*$/;
+// French and English, and Spanish, German and Dutch, folded.
 const PATTERNS = [
-  ["task_stalled", (t) => /(tache|task|travail|travaux|work\b)/.test(t) && /(bloqu|stall|stuck|train|inactiv|sans (changement|nouvelle|avancee|suite)|no (change|progress|update)|n.avance)/.test(t)],
-  ["next_date_within", (t) => /(date|prochain|next)/.test(t) && /(suivi|relance|follow)/.test(t) && /(chaque|tout|toujours|every|each|always)/.test(t)],
-  ["followup_within", (t) => /\b(relanc|follow(ed|s|ing)?.?up|rappel|chas(e|ed|es|ing)\b)/.test(t) && /(devis|offre|proposition|quote|proposal|offer)/.test(t)],
-  ["answer_within", (t) => /(repon|answer|reply|respond|accus)/.test(t) && /(demande|enquiry|request|reclamation|plainte|complaint)/.test(t)],
+  ["task_stalled", (t) => /(tache|task|travail|travaux|work\b|tarea|aufgabe|taak|taken\b)/.test(t) && /(bloqu|stall|stuck|train|inactiv|sans (changement|nouvelle|avancee|suite)|no (change|progress|update)|n.avance|estancad|sin (cambios|avance)|blockiert|stockt|ohne (anderung|fortschritt)|geblokkeerd|vastgelopen|zonder (wijziging|voortgang))/.test(t)],
+  ["next_date_within", (t) => /(date|prochain|next|fecha|proxim|datum|nachst|volgende)/.test(t) && /(suivi|relance|follow|seguimiento|wiedervorlage|nachfass|opvolg)/.test(t) && /(chaque|tout|toujours|every|each|always|siempre|cada|todo|immer|jede|alle|altijd|elke|iedere)/.test(t)],
+  ["followup_within", (t) => /\b(relanc|follow(ed|s|ing)?.?up|rappel|chas(e|ed|es|ing)\b|seguimiento|nachfass|nachhak|opvolg|nabell)/.test(t) && /(devis|offre|proposition|quote|proposal|offer|presupuesto|propuesta|angebot|offerte)/.test(t)],
+  ["answer_within", (t) => /(repon|answer|reply|respond|accus|contest|antwort|beantwort|antwoord|reageer|reageren)/.test(t) && /(demande|enquiry|request|reclamation|plainte|complaint|solicitud|consulta|reclamacion|queja|anfrage|reklamation|beschwerde|aanvraag|verzoek|klacht)/.test(t)],
 ];
 /**
  * Reads a sentence into one of this team's rules, by fixed code. `described` is the instruction as
@@ -143,8 +149,11 @@ export function readRule(text, domains = ["team"], described = null) {
   } else kind = PATTERNS.find(([rule, test]) => domains.includes(TEAM_RULES[rule].domain) && test(t))?.[0] || null;
   if (!kind) return null;
   const delays = delaysIn(t);
-  if (!delays.length) return null;
-  if (described && !delays.some((d) => fold(described.span).includes(d.quote) || d.quote.includes(fold(described.span).trim()))) return null;
+  // The model names a rule whose delay stands in the words, written in a way code does not read ("siete días", "7天"):
+  // the instruction is said back with those words, never kept as less and never handed to an agent as work.
+  const pointed = described ? fold(described.span).trim() : "";
+  if (!delays.length) return described && pointed && t.includes(pointed) ? { problem: { code: "unread", words: described.span }, kind } : null;
+  if (described && !delays.some((d) => pointed.includes(d.quote) || d.quote.includes(pointed))) return null;
   const unread = (list) => ({ problem: { code: "unread", words: list.join(" … ") }, kind });
   // The words are given back as the owner wrote them.
   const written = (d) => (words.length === t.length ? words.slice(d.index, d.index + d.quote.length) : d.quote);
@@ -181,7 +190,7 @@ export function readRule(text, domains = ["team"], described = null) {
   }
 }
 /** The sentences and coordinated clauses of an instruction, in the owner's words. */
-const clausesOf = (words) => words.split(/[.!?;\n]+|,\s*|\s(?:et|and|puis|then|ensuite|mais|but|ou|or)\s+/iu).map((c) => c.trim().replace(/^(?:et|and|puis|then|ensuite|mais|but|ou|or)\s+/iu, "")).filter(Boolean);
+const clausesOf = (words) => words.split(new RegExp(`[.!?;\\n]+|,\\s*|\\s(?:${JOINS})\\s+`, "iu")).map((c) => c.trim().replace(new RegExp(`^(?:${JOINS})\\s+`, "iu"), "")).filter(Boolean);
 /** The rule a sentence reads as by word patterns, or null: also when it cannot be kept as written. */
 export const parseRule = (text, domains = ["team"]) => readRule(text, domains)?.rule || null;
 /** The rule the model described, held to the sentence (`text`; the model's own span when no sentence is given), or null. */
@@ -196,6 +205,7 @@ const ACTS = /\b(?:prepar(?:e|er|es|ez|ons)|propos(?:e|er|es|ez|ons)|draft|redig
  */
 export const looksStanding = (text) => {
   const t = fold(text);
-  return /\b(toujours|chaque|toute?s?|tous les|systematiquement|desormais|a partir de maintenant|always|every|each|whenever|from now on|any)\b/.test(t)
-    || /\b(les|des|aux|nos|mes|all|our|my)\s+(nouvelles?\s+|new\s+)?(devis|offres|propositions|quotes|proposals|offers|taches|tasks|demandes|requests|enquiries|reclamations|complaints|dossiers|cases)\b/.test(t);
+  return /\b(toujours|chaque|toute?s?|tous les|systematiquement|desormais|a partir de maintenant|always|every|each|whenever|from now on|any|siempre|cada|todos los|todas las|a partir de ahora|de ahora en adelante|immer|jede[nrsm]?|ab sofort|ab jetzt|kunftig|altijd|elke|iedere|voortaan|vanaf nu)\b/.test(t)
+    || /\b(les|des|aux|nos|mes|all|our|my)\s+(nouvelles?\s+|new\s+)?(devis|offres|propositions|quotes|proposals|offers|taches|tasks|demandes|requests|enquiries|reclamations|complaints|dossiers|cases)\b/.test(t)
+    || /\b(los|las|nuestros|nuestras|die|alle|unsere|de|onze)\s+(nuevos\s+|nuevas\s+|neuen\s+|nieuwe\s+)?(presupuestos|ofertas|propuestas|solicitudes|reclamaciones|tareas|angebote|anfragen|reklamationen|aufgaben|offertes|aanvragen|klachten|taken)\b/.test(t);
 };

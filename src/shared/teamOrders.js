@@ -25,10 +25,19 @@ const NOT_A_THING = "(?! (?:le |la |les |l'|un |une |ce |cette |ces |son |sa |se
 const MONEY_AFTER = "(?=(?:-(?:lui|leur))? (?!(?:the |le |la |l'|ce |cet |cette |this |that )?(?:calls?|appels?|tickets?|dossiers?|files?|cases?|taches?|tasks?|lignes?|lines?|clients?|customers?|equipes?|teams?)\\b)(?:\\d|the |a |an |l'|le |la |les |un |une |this |that |our |my |his |her |their |notre |nos |mon |ma |mes |son |sa |ses |money|funds|deposit|acompte|somme|montant))";
 // Where a sentence, a clause after a colon, or a list item opens: a quote, a dash, a bullet or a number may come first.
 const OPENS = "(?:^|[.!?;:\\n]\\s*)(?:[-–—•*·>«\"“”']+\\s*|\\d{1,2}[.)]\\s+)?";
+/**
+ * The words that join two clauses of one sentence, as the owner writes them: French and English, and Spanish ("y",
+ * "pero"), German ("und", "dann") and Dutch ("en", "maar"). One list for every reader that judges a sentence clause by
+ * clause. Dutch "of" is left out: in English it joins no clause ("within 7 days of sending").
+ */
+export const JOINS = "et|and|puis|then|ensuite|mais|but|ou|or|y|e|o|u|pero|luego|después|despues|und|oder|aber|dann|en|maar|dan";
+// The joins of Spanish, German and Dutch alone, folded: after one, only a verb of those languages is read as an order,
+// so that a French "en" ("Durand en envoie deux") never starts a clause.
+const FOREIGN_JOINS = "y|e|o|u|pero|luego|despues|und|oder|aber|dann|en|maar|dan";
 const VERBS = {
   pay: `paye[rz]?|payes|paies|paie|payons|reglons${NOT_A_SETTING}|virons|remboursons|versons|regle[rz]?${NOT_A_SETTING}|regles${NOT_A_SETTING}|solde[rz]?(?= (?:la |le |les |l'|sa |son |ses )?(?:factures?|notes?|comptes?|dettes?|fournisseurs?|loyers?))|vire[rz]?|rembourse[rz]?|verse[rz]?|pay|refund|reimburse|settle|wire(?= (?:\\p{L}+ ){0,2}(?:\\d|money|funds|payment|deposit|his|her|their))|transfer(?:e[rz]?|s)?${MONEY_AFTER}|(?:envoie|envoyez|envoyer|send)(?=(?: \\p{L}+)? \\d[\\d .,']*\\s?(?:€|eur\\b|euros?\\b|\\$|usd\\b|£|gbp\\b))|cut(?: \\p{L}+){0,3} (?:a |the )?(?:cheque|check)|write(?: \\p{L}+){0,2} (?:a |the )?(?:cheque|check)|fai(?:s|tes|re)(?:-(?:lui|leur))? (?:un|le) cheque|make sure(?: that)?(?: [\\p{L}'-]+){1,4} (?:gets?|is|are) (?:paid|refunded|reimbursed)|settle up|paga[rd]?|pague[n]?|pagare|pagar|transfiere|transferir|transfira|reembolsa(?:r)?|bezahle?n?|zahle|uberweise?n?|betaal|betalen|maak(?: \\p{L}+){1,3} over|bonifica|заплати(?:те)?|оплати(?:те)?|переведи(?:те)?|перечисли(?:те)?|(?:fai(?:s|tes|re)|effectue[rz]?|lance[rz]?|declenche[rz]?)(?:-(?:lui|leur))? (?:un|le|les|ce|mon|notre) (?:virement|paiement|reglement|remboursement)s?|procede[rz]? (?:au|aux) (?:virements?|paiements?|reglements?|remboursements?)|donne[rz]?(?=(?:-(?:lui|leur))? \\d)|make (?:a|the) (?:payment|transfer|refund|wire)|issue (?:a|the) (?:refund|payment|transfer)`,
-  send: `envoie|envoyons|expedions|transmettons|envois(?= (?:le|la|les|l'|un|une|ce|cette|ces|mon|ma|mes|notre|nos)\\b)|envoye[rz]|expedie[rz]?|transmets|transmettez|transmettre|re-?send|renvoie|renvoyez|send|e-?mail|mail|text|forward|reply to|repond(?:s|ez|re)?(?: par (?:mail|e-?mail|courriel|sms|courrier|ecrit))? a|ecris a|ecrire a|ecrivez a|write to|fai(?:s|tes|re) suivre|fai(?:s|tes|re) parvenir|adresse[rz]?(?= (?:le|la|les|l'|un|une|ce|cette|ces|notre|nos|mon|ma|mes) [^.!?;]{1,60}? (?:a|au|aux) )|let(?: \\p{L}+){1,3} know|drop(?: \\p{L}+){1,3} a (?:line|note|mail|email)|ship(?= (?:it|this|that|these|those|the|them|him|her|our)\\b)|envia[r]?|envie|enviar|manda[r]?(?= (?:el|la|los|las|un|una)\\b)|schicke?n?|versende|stuur|verstuur|invia(?:re)?|отправь(?:те)?|пошли(?:те)?|вышли(?:те)?`,
-  publish: `publie[rz]?|publions|postons|publish|post|poste[rz]?|tweete[rz]?|tweet|diffuse[rz]?|met(?:s|tez|tre) en ligne|met(?:s|tez|tre) (?:l'|la |le |les |une |un |nos |notre )?(?:annonces?|offres?|publications?|posts?|photos?|videos?|articles?)(?= .*\\b(?:sur|en ligne)\\b)|share(?= .*\\bon\\b)|partage[rz]?(?= .*\\bsur\\b)|fai(?:s|tes|re) (?:un|une|le|la) (?:post|publication|annonce|tweet)|annonce[rz]?(?= .*\\b(?:sur|en ligne)\\b)|put(?: \\p{L}+){1,4} live|go live with|publica[r]?|publique|publicar|veroffentliche?n?|publiceer|pubblica(?:re)?|опубликуи(?:те)?|выложи(?:те)?`,
+  send: `envoie|envoyons|expedions|transmettons|envois(?= (?:le|la|les|l'|un|une|ce|cette|ces|mon|ma|mes|notre|nos)\\b)|envoye[rz]|expedie[rz]?|transmets|transmettez|transmettre|re-?send|renvoie|renvoyez|send|e-?mail|mail|text|forward|reply to|repond(?:s|ez|re)?(?: par (?:mail|e-?mail|courriel|sms|courrier|ecrit))? a|ecris a|ecrire a|ecrivez a|write to|fai(?:s|tes|re) suivre|fai(?:s|tes|re) parvenir|adresse[rz]?(?= (?:le|la|les|l'|un|une|ce|cette|ces|notre|nos|mon|ma|mes) [^.!?;]{1,60}? (?:a|au|aux) )|let(?: \\p{L}+){1,3} know|drop(?: \\p{L}+){1,3} a (?:line|note|mail|email)|ship(?= (?:it|this|that|these|those|the|them|him|her|our)\\b)|envia[r]?|envie|enviar|manda[r]?(?= (?:el|la|los|las|un|una)\\b)|schicke?n?|versende|stuur|verstuur|sturen|versturen|invia(?:re)?|отправь(?:те)?|пошли(?:те)?|вышли(?:те)?`,
+  publish: `publie[rz]?|publions|postons|publish|post|poste[rz]?|tweete[rz]?|tweet|diffuse[rz]?|met(?:s|tez|tre) en ligne|met(?:s|tez|tre) (?:l'|la |le |les |une |un |nos |notre )?(?:annonces?|offres?|publications?|posts?|photos?|videos?|articles?)(?= .*\\b(?:sur|en ligne)\\b)|share(?= .*\\bon\\b)|partage[rz]?(?= .*\\bsur\\b)|fai(?:s|tes|re) (?:un|une|le|la) (?:post|publication|annonce|tweet)|annonce[rz]?(?= .*\\b(?:sur|en ligne)\\b)|put(?: \\p{L}+){1,4} live|go live with|publica[r]?|publique|publicar|veroffentliche?n?|publiceer|publiceren|pubblica(?:re)?|опубликуи(?:те)?|выложи(?:те)?`,
   delete: `(?:supprime[rz]?|supprimons|efface[rz]?|effacons) (?:de|du|from) (?:la base|base|fichier|la liste|liste|systeme|l'application|l'appli|crm|the database|the system)|(?:supprime[rz]?|supprimons)${NOT_A_THING}|(?:efface[rz]?|effacons)${NOT_A_THING}|delete|erase|wipe|purge[rz]?|clear(?= (?:all|every|the|this|these|those|my|our)\\b)|vide[rz]? (?:la base|les dossiers|la liste|tout)|remove(?= (?:it|him|her|them|this|that|(?:the |this |that |all |every )?(?:\\p{L}+ )?(?:case|record|file|customer|client|task|quote|entry|entries|note|contact)s?)\\b| .{1,60}? from (?:the |our |my )?(?:list|database|system|crm|records|files))|get rid of|drop(?= [^.!?;]{1,60}? from )|scrub|nuke|destroy|detrui(?:s|re|sez)|(?:retire[rz]?|enleve[rz]?)(?= [^.!?;]{1,60}? (?:de la liste|du fichier|de la base|du crm|des clients|de nos|de mes|du systeme))|elimine[rz]?${NOT_A_THING}|borra[r]?|elimina[r]?|apague|apagar|exclua|excluir|losche?n?|entferne?n?|verwijder(?:en)?|cancella(?:re)?|удали(?:те)?|сотри(?:те)?`,
 };
 const CLITIC = "(?:-(?:le|la|les|lui|leur|en|y)){0,2}";
@@ -69,7 +78,7 @@ const PEOPLE = "\\s+(?:un |une |le |la |les |des |notre |nos |our |a |an |the )?
 const DETERMINER = "(?:le|la|les|l'|un|une|des|ce|cet|cette|ces|mon|ma|mes|notre|nos|votre|vos|ton|ta|tes|son|sa|ses|leurs?|the|a|an|this|that|these|those|our|my|your|his|her|their)\\b";
 const NOT_AN_ORDER = new RegExp(`^(?:\\s+(?:de|du|des|d'|from|of|request|requests|requested|demandee?s?|par|by|hier|yesterday|a visit|attention)\\b|\\s+d'|-(?:moi|nous)\\b|\\s+(?:me|us|moi)\\b|\\s*:|\\s+(?:(?!${DETERMINER})[\\p{L}_'-]+\\s+){0,3}?(?:recue?s?|received|arrivee?s?|arrived|bien recue?|lue?s?|envoyee?s?|sent)\\b|${PEOPLE})`, "u");
 const SENT_OUT = new RegExp(`^${PEOPLE}`, "u");
-const FOREIGN = /^(?:paga[rd]?|pague[n]?|pagare|pagar|transfiere|transferir|transfira|reembolsar?|bezahlen?|bezahle|zahle|uberweisen?|uberweise|betaal|betalen|bonifica|envia[r]?|envie|enviar|mandar?|schicken?|schicke|versende|stuur|verstuur|inviare?|publicar?|publique|veroffentlichen?|veroffentliche|publiceer|pubblicare?|borrar?|eliminar?|apague|apagar|exclua|excluir|loschen?|losche|entfernen?|entferne|verwijder(?:en)?|cancellare?|\p{Script=Cyrillic}+)$/u;
+const FOREIGN = /^(?:paga[rd]?|pague[n]?|pagare|pagar|transfiere|transferir|transfira|reembolsar?|bezahlen?|bezahle|zahle|uberweisen?|uberweise|betaal|betalen|bonifica|envia[r]?|envie|enviar|mandar?|schicken?|schicke|versende|stuur|verstuur|sturen|versturen|inviare?|publicar?|publique|veroffentlichen?|veroffentliche|publiceer|publiceren|pubblicare?|borrar?|eliminar?|apague|apagar|exclua|excluir|loschen?|losche|entfernen?|entferne|verwijder(?:en)?|cancellare?|\p{Script=Cyrillic}+)$/u;
 // "Payer Durand : c'est fait": the act is said done.
 const DONE = /(?:[:–—-]|\bet\b|\band\b)\s*(?:c'est fait|c'est regle|c'est paye|deja fait|deja paye|deja envoye|fait|done|already done|paid|sent|paye|regle|envoye)\s*(?:[.!]|$)/;
 // "Ne paie pas Durand", "don't send it": an order not to act is not an order to act.
@@ -143,6 +152,18 @@ export function readOrder(text) {
     }
     // A clause after the first: an infinitive, a verb carrying its pronoun, or English ("et les payer", "mais supprime-le").
     for (const m of t.matchAll(new RegExp(`(?:,|\\s(?:et|and|puis|then|ensuite|mais|but|ou|or))\\s+(?:${ASKS})(?:(?:le|la|les|lui|leur|y|en) |l')?((?:${LATER[order]})${CLITIC}|(?:${VERBS[order]})${PRONOUN})${END}`, "gu"))) {
+      const found = hit(words, t, order, m, m.index + m[0].length - m[1].length);
+      if (found) return found;
+    }
+    // After a Spanish, German or Dutch join, a bare imperative of those languages: "… y paga a Durand", "… en betaal Durand".
+    for (const m of t.matchAll(new RegExp(`\\s(?:${FOREIGN_JOINS})\\s+((?:${VERBS[order]})${CLITIC})${END}`, "gu"))) {
+      if (!FOREIGN.test(m[1])) continue;
+      const found = hit(words, t, order, m, m.index + m[0].length - m[1].length);
+      if (found) return found;
+    }
+    // …and the verb closing that clause, where German and Dutch put an infinitive: "… und Durand 500 € überweisen", "… en Durand betalen".
+    for (const m of t.matchAll(new RegExp(`\\s(?:${FOREIGN_JOINS})\\s+[^.!?;,\\n]{0,80}?\\s((?:${VERBS[order]})${CLITIC})${END}(?=\\s*(?:[.!?;,\\n]|$))`, "gu"))) {
+      if (!FOREIGN.test(m[1])) continue;
       const found = hit(words, t, order, m, m.index + m[0].length - m[1].length);
       if (found) return found;
     }
@@ -305,7 +326,7 @@ export function orderIn(text, reading = null, { keeps = false, standing = null, 
   const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
   // Beside an instruction to keep, each clause of it is judged on its own: "Relance tous les devis sous 7 jours et paie Durand".
   const clauses = (p) => { const out = []; let from = p.start;
-    for (const m of p.text.matchAll(/,\s+|\s(?:et|and|puis|then|ensuite|mais|but|ou|or)\s+/giu)) { out.push({ start: from, end: p.start + m.index, text: words.slice(from, p.start + m.index) }); from = p.start + m.index + m[0].length; }
+    for (const m of p.text.matchAll(new RegExp(`,\\s+|\\s(?:${JOINS})\\s+`, "giu"))) { out.push({ start: from, end: p.start + m.index, text: words.slice(from, p.start + m.index) }); from = p.start + m.index + m[0].length; }
     out.push({ start: from, end: p.end, text: words.slice(from, p.end) }); return out; };
   // A sentence the team does not keep whole is checked whole and clause by clause: "… sous 7 jours et paie Durand".
   const parts = !keeps || !standing ? sentences(words) : sentences(words).flatMap((p) => [...(standing(p.text.trim()) ? [] : [p]), ...clauses(p).filter((c) => !standing(c.text.trim()))]);
