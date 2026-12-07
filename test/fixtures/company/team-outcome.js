@@ -120,15 +120,18 @@ assert.deepEqual([o.lost.count, o.waiting.count], [1, 0]);
 say("Hôtel du Parc demande un devis pour une chambre froide").done();
 say("Offre envoyée à Hôtel du Parc, 9 000 €").done();
 const before = sales.snapshot("ventes").records.length;
-// The team does not suppose: it asks whether the customer accepted, refused or has not decided, and each answer is the owner's.
+// The model reads the denial as one and the code reads no decision either: the two readings agree, nothing changes, and it is said so.
 const denied = "Hôtel du Parc n'a pas encore accepté le devis";
 let none = understand("ventes", { text: denied, now });
+assert.deepEqual([none.kind, none.reason, none.params.customer], ["nothing", "no_decision", "Hôtel du Parc"]);
+// A model that reads the denial as an acceptance changes nothing either: the guard in that clause disagrees, and the team does not
+// suppose. It asks whether the customer accepted, refused or has not decided, and each answer is the owner's.
+const misread = { kind: "case_change", customer: "Hôtel du Parc", decisions: [{ customer: "Hôtel du Parc", decision: "accepted", stated: "made", span: "accepté le devis" }] };
+none = understandWith("ventes", { text: denied, now, reading: misread });
 assert.deepEqual([none.kind, none.ask.customer], ["ask", "Hôtel du Parc"]);
-assert.deepEqual([understand("ventes", { text: denied, decided: { customer: "Hôtel du Parc", stage: null }, now }).reason], ["kept"], "not yet decided: nothing changes");
-const chosen = understand("ventes", { text: denied, decided: { customer: "Hôtel du Parc", stage: "accepted" }, now }).proposal;
+assert.deepEqual([understandWith("ventes", { text: denied, reading: misread, decided: { customer: "Hôtel du Parc", stage: null }, now }).reason], ["kept"], "not yet decided: nothing changes");
+const chosen = understandWith("ventes", { text: denied, reading: misread, decided: { customer: "Hôtel du Parc", stage: "accepted" }, now }).proposal;
 assert.deepEqual([chosen.fields.stage.value, chosen.fields.stage.source.kind, chosen.questions.map((q) => q.code)], ["accepted", "owner", ["proof"]], "the owner's answer is marked as theirs, and the proof is still asked");
-// A model that reads the denial as an acceptance changes nothing: the guard in that clause turns the proposal into the same question.
-assert.equal(understandWith("ventes", { text: denied, now, reading: { kind: "case_change", customer: "Hôtel du Parc", decisions: [{ customer: "Hôtel du Parc", decision: "accepted", stated: "made", span: "accepté le devis" }] } }).kind, "ask");
 // With no model to read it, a sentence holding a decision word is asked too, and one holding none may open a case.
 assert.equal(understandWith("ventes", { text: "Hôtel du Parc a accepté le devis", now }).kind, "ask");
 assert.equal(understandWith("ventes", { text: "Laverie Colbert demande un devis pour un sèche-linge", now }).proposal.kind, "case");

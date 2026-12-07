@@ -6,7 +6,8 @@
  */
 import { delayAfter, amountCovered } from "./ruleDelays.js";
 const DAY = 86400000;
-const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+// The owner's typographic apostrophe is the same apostrophe: "500 € d’acompte" is a deposit.
+const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘`´]/g, "'");
 const open = (r) => !["lost", "closed"].includes(r.stage);
 export const SALES_TYPES = Object.freeze(["opportunity", "renewal", "complaint", "satisfaction"]);
 export const SALES_STAGES = Object.freeze(["enquiry", "qualified", "proposal", "accepted", "lost", "closed"]);
@@ -256,9 +257,11 @@ function spokenName(text) {
   return m ? clean(m[1]) : null;
 }
 const field = (value, kind, quote = null) => ({ value, source: { kind, ...(quote ? { quote } : {}) } });
+const SUPPLIERS = /\b(?:devis|quotes?|offres?|propositions?|quotations?)\s+(?:(?:du|de notre|de|d'un|d'une|from (?:the |our |a )?|of (?:the |our |a )?)\s*)?(?:fournisseurs?|suppliers?|vendors?|sous-traitants?|subcontractors?|grossistes?|wholesalers?)\b|\b(?:supplier|vendor|subcontractor|wholesaler)(?:'s)? (?:quotes?|offers?|quotations?)\b/g;
 /** Whether a sentence speaks of a customer case at all: a cue of the trade, an amount, or a known customer. */
 export function looksLikeCase(text, { clients = [], customers = [], corrections = [] } = {}) {
-  const t = fold(text);
+  // A supplier's quote is one we received: it is no customer's request.
+  const t = fold(text).replace(SUPPLIERS, " ");
   // An amount alone tells nothing in a language the reader does not know: it counts with a word of French or English beside it.
   if (TYPE_CUES.some(([, re]) => re.test(t)) || (amountIn(text) && /\b(?:le|la|les|un|une|des|du|de|pour|et|avec|chez|the|for|of|to|and|with|from|at)\b/.test(t))) return true;
   // Someone named who asks for something: a customer on file, one met before, one the owner corrected, or a name before a verb of asking.
@@ -571,24 +574,28 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     const here = everyone.filter((n) => has(sentence, n));
     return here.length > 0 && here.every((n) => names.some((m) => sameName(m, n)));
   };
+  // A figure paid, taken off, a penalty, a competitor's or a grant is not the price: the word introduces it or follows it
+  // ("remise de 500 €", "3 000 € versés à la commande"); "3 000 € d'acompte sur 12 000 €" leaves the second as the price.
+  const lower = String(words).normalize("NFKC").toLowerCase();
+  const priced = (x) => {
+    const c = clauseAt(lower, x.index), lead = fold(lower.slice(c.start, x.index)), after = fold(lower.slice(x.index + x.quote.length, c.end));
+    const word = [...lead.matchAll(new RegExp(NOT_THE_PRICE.source, "g"))].pop();
+    if (word && !/(?:€|eur|euros?)/.test(lead.slice(word.index)) && !/\b(?:sur|of|on|out of)\s*$/.test(lead)) return false;
+    return !/^\s*(?:d'|de |en |as (?:a )?)?\s*(?:acompte|arrhes|avance|remise|rabais|reduction|penalite|deposit|discount|penalty|upfront|par jour|per day|versee?s?|verse|paid|a la commande|on order|pieces?|each|per unit|l'unite|de prime|de subvention|d'aide)\b/.test(after);
+  };
+  // The figures the code itself reads as a price, each once, in this customer's words.
+  const prices = (names) => amountsIn(words).filter((x, i, all) => !x.deposit && priced(x) && owns(lower, x.index, names) && all.findIndex((y) => y.cents === x.cents) === i);
   const offerFrom = (span, names = []) => {
-    const all = amountsIn(words), whole = offerAmount(words), text = String(words).normalize("NFKC"), lower = text.toLowerCase(), needle = String(span).normalize("NFKC");
+    const all = amountsIn(words), whole = offerAmount(words), text = String(words).normalize("NFKC"), needle = String(span).normalize("NFKC");
     // The figure must stand in the sentence as an amount where the model read it, whole: "12 000 €" is not in "112 000 €".
     const at = [];
     for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) if (!/[\p{N}.,]/u.test(text[i - 1] || "") && !(/\p{N}$/u.test(needle) && /\p{N}/u.test(text[i + needle.length] || ""))) at.push(i);
     // The words quoted begin the figure: "200 000 €" is not the figure "1 200 000 €".
     const within = (x) => at.some((i) => i <= x.index && x.index < i + needle.length);
-    // A figure paid, taken off, a penalty, a competitor's or a grant is not the price: the word introduces it or follows it
-    // ("remise de 500 €", "3 000 € versés à la commande"); "3 000 € d'acompte sur 12 000 €" leaves the second as the price.
     // Nor is a figure said of another customer.
-    const priced = (x) => {
-      const c = clauseAt(lower, x.index), lead = fold(lower.slice(c.start, x.index)), after = fold(lower.slice(x.index + x.quote.length, c.end));
-      const word = [...lead.matchAll(new RegExp(NOT_THE_PRICE.source, "g"))].pop();
-      if (word && !/(?:€|eur|euros?)/.test(lead.slice(word.index)) && !/\b(?:sur|of|on|out of)\s*$/.test(lead)) return false;
-      return !/^\s*(?:d'|de |en |as (?:a )?)?\s*(?:acompte|arrhes|avance|remise|rabais|reduction|penalite|deposit|discount|penalty|upfront|par jour|per day|versee?s?|verse|paid|a la commande|on order|pieces?|each|per unit|l'unite|de prime|de subvention|d'aide)\b/.test(after);
-    };
     const mine = all.find((x) => within(x) && !x.deposit && priced(x) && owns(lower, x.index, names));
-    if (!mine) return null;
+    // The model's figure is not the price, and the code reads one: the two readings disagree, the owner is asked, the code's figure offered.
+    if (!mine) { const theirs = prices(names); return theirs.length ? { ask: "unread", choices: theirs } : whole?.ask ? whole : null; }
     if (whole?.ask && whole.choices.some((c) => c.cents === mine.cents)) return whole;
     // Given before tax and with tax, the before-tax figure is the offer's, whichever the model picked.
     if (whole && !whole.ask && all.filter((x) => !x.deposit).length > 1 && all.every((x) => x.deposit || x.basis)) return whole;
@@ -605,10 +612,13 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     if (stage !== "lost") {
       const a = reading?.amount;
       // The offer's amount is the one the model read as such, parsed here from its own words, in this customer's clause; a deposit never is.
-      const read = a?.of === "offer" ? offerFrom(a.span, names) : null;
+      const read = a?.of === "offer" ? offerFrom(a.span, names) : null, recorded = one?.amountCents ?? null;
       // A figure that differs from the offer on record is always asked, both shown: a price changes on the owner's word only.
-      const differs = read && !read.ask && one?.amountCents != null && read.cents !== one.amountCents;
-      const money = differs ? { ask: "several", choices: [{ cents: one.amountCents, quote: "" }, read] } : read;
+      // So is the price the code reads in this customer's words where the model read none, or read the figure as something
+      // else ("a accepté le devis de 112 000 €", "a signé à 9 000 €"); the recorded figure read again changes nothing.
+      const ours = read?.ask === "unread" ? read.choices : !read && recorded != null ? prices(names) : null;
+      const other = (ours || (read && !read.ask ? [read] : [])).filter((x) => x.cents !== recorded);
+      const money = ours && !other.length ? null : recorded != null && other.length ? { ask: "several", choices: [{ cents: recorded, quote: "" }, ...other] } : read;
       fields.amountCents = money ? amountField(money, questions) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
       if (!money && fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
     }
@@ -707,7 +717,7 @@ export function readSentence(text, { reading = null, records = [], clients = [],
 
   const out = [], asked = new Set();
   const followed = [...new Set([...able("accepted"), ...able("lost")].map((r) => r.customer))];
-  const ask = (name, d, stated) => { if (!asked.has(fold(name))) { asked.add(fold(name)); out.push({ domain: "sales", kind: "ask", customer: name, quote: d?.span || "", stated: stated || null, ...(name ? {} : { stated: "who", choices: followed }) }); } };
+  const ask = (name, d, stated, choices = followed) => { if (!asked.has(fold(name))) { asked.add(fold(name)); out.push({ domain: "sales", kind: "ask", customer: name, quote: d?.span || "", stated: stated || null, ...(name ? {} : { stated: "who", choices }) }); } };
   // The customers whose offer is open that the sentence names: a pronoun stands for one only when there is one.
   const oneFollowed = followed.filter((n) => placesIn(f, n).length).length === 1;
   // One reading per customer: two decisions read for the same customer are not chosen between. A decision the model
@@ -728,11 +738,23 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     }
     if (group.some((x) => x.decision !== d.decision)) { ask(name, d, "both"); continue; }
     // A customer the model named in words that are not the sentence's: the reading is not held, whoever the sentence names.
-    if (d.stated !== "made" || !d.span || d.renamed) { ask(name, d, d.stated === "made" ? null : d.stated); continue; }
+    if (!d.span || d.renamed) { ask(name, d, d.stated === "made" ? null : d.stated); continue; }
     // The code reads the decision itself among the model's words, wherever they stand, said by this customer as its
     // subject. Every guard is then judged at that verb and on its clause, not at the end of the words quoted.
     const names = [name, d.customer].filter(Boolean);
-    const said = placesIn(f, d.span).flatMap((place) => verbsIn(f, t, place, stage)).filter((v) => subjectHolds(f, t, v, names, oneFollowed));
+    const verbs = placesIn(f, d.span).flatMap((place) => verbsIn(f, t, place, stage)), said = verbs.filter((v) => subjectHolds(f, t, v, names, oneFollowed));
+    // The code reads another customer the sentence names as the one who decided ("Dupont, recommandé par Martin, a signé"):
+    // the two readings disagree on who, and the owner says which.
+    const theirs = said.length ? [] : followed.filter((n) => !names.some((m) => sameName(m, n)) && verbs.some((v) => subjectHolds(f, t, v, [n], false)));
+    if (theirs.length) { ask("", d, "who", [name, ...theirs]); continue; }
+    if (d.stated !== "made") {
+      // The model reads no decision made. Where the code reads none either (at those words, or anywhere this customer
+      // speaks), the two readings agree and nothing changes in the case; where it reads one made, the owner is asked.
+      const firm = said.some((v) => !heldBack(t, v.index, v.end, stage === "lost")) || ["accepted", "lost"].some((s) => decisionsIn(t, s).some((x) => !heldBack(t, x.index, x.end, s === "lost") && owns(f.t, x.index, names)));
+      if (firm) ask(name, d, d.stated);
+      else out.push({ domain: "sales", kind: "none", reason: "no_decision", stage, customer: name, stated: d.stated });
+      continue;
+    }
     // The offer of another customer the sentence names ("a signé le devis de Martin") is not this customer's.
     const others = everyone.filter((n) => !names.some((m) => sameName(m, n))).map((n) => folded(n).t.trim()).filter((n) => n.length >= 2);
     const ofAnother = (v, c) => others.some((n) => new RegExp(`\\b(?:devis|offre|proposition|contrat|quote|offer|proposal|contract)\\s+(?:(?:de|du|des|of|from)\\s+|d')(?:chez\\s+)?${escape(n)}(?![\\p{L}\\p{N}])`, "u").test(f.t.slice(v.end, c.end)));
@@ -766,8 +788,11 @@ export function readSentence(text, { reading = null, records = [], clients = [],
   const who = name || reading.customer || "";
   const cue = t.match(FOLLOW_CUE), asking = new RegExp(`\\b(?:${SAYS})\\b`).test(t);
   if (cue && !NEGATED.test(t.slice(clauseAt(t, cue.index).start, cue.index)) && !ASKED.test(t) && reading.kind !== "question" && !(reading.kind === "new_case" && asking) && who && live.some((r) => sameName(r.customer, who))) return [followUp(live.find((r) => sameName(r.customer, who)).customer)];
-  if (reading.kind === "new_case" || sent || (reading.kind === "case_change" && reading.offerSent && !name)) return [freshCase()];
-  if (reading.kind === "case_change") return [{ domain: "sales", kind: "none", reason: "no_decision", customer: name || reading.customer || "" }];
+  // A case change of a customer the team does not follow, in words with no cue of a customer case ("Devis fournisseur reçu
+  // pour Durand"): nothing the model read is held, and the words are no customer case.
+  const trade = name || looksLikeCase(words, { clients, customers, corrections });
+  if (reading.kind === "new_case" || sent || (reading.kind === "case_change" && reading.offerSent && !name && trade)) return [freshCase()];
+  if (reading.kind === "case_change") return trade ? [{ domain: "sales", kind: "none", reason: "no_decision", customer: name || reading.customer || "" }] : null;
   return null;
 }
 /**

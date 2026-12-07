@@ -35,12 +35,18 @@ test("the maintenance team takes nothing to do before the model's reading is bac
     const confirm = page.locator(".brief-command").getByRole("button", { name: "Confier", exact: true });
     // The model's answer, once the reading has been asked of it.
     const modelAnswers = (json) => page.evaluate((j) => new Promise((done) => { const wait = () => { if (!window.__answer) return setTimeout(wait, 20); const a = window.__answer; window.__answer = null; a(j); done(); }; wait(); }), json);
-    // The verbs miss this order; the model reads it.
+    // A document noted as to send to someone is refused at once, by the verbs, before any model reads it.
     await field.fill("Mail de relance à envoyer à Dupont");
+    await give.click();
+    await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
+    assert.equal(await confirm.count(), 0);
+    await page.getByRole("button", { name: "Fermer", exact: true }).click();
+    // The verbs miss this order (an imperative after a comma, with no pronoun); the model reads it.
+    await field.fill("Rapport prêt, transmets le rapport à Dupont");
     await give.click();
     await page.locator(".brief-command").getByText("Lecture…").waitFor();
     assert.equal(await confirm.isDisabled(), true, "nothing is handed over while the reading is on its way");
-    await modelAnswers({ kind: "order", order: { act: "send", span: "envoyer" } });
+    await modelAnswers({ kind: "order", order: { act: "send", span: "transmets" } });
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     assert.equal(await confirm.count(), 0);
     await page.getByRole("button", { name: "Fermer", exact: true }).click();

@@ -24,8 +24,8 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   if (!words) throw new Error("Write a question, an instruction or what happened.");
   const nothing = (reason, params = {}) => ({ kind: "nothing", text: words, reason, params });
   // The model's reading arrives like any other input: it is held to the sentence here before anything uses it.
-  const reading = checkReading(words, raw);
-  const byWords = readRule(words, domains), byModel = reading?.kind === "instruction" && reading.instruction ? readRule(words, domains, reading.instruction) : null;
+  const read = checkReading(words, raw);
+  const byWords = readRule(words, domains), byModel = read?.kind === "instruction" && read.instruction ? readRule(words, domains, read.instruction) : null;
   const rule = byWords?.rule || null, described = byModel?.rule || null;
   const standing = looksStanding(words) && !looksLikeQuestion(words);
   const standingRule = rule && standing ? rule : null;
@@ -37,9 +37,12 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   // before any reading could file it, keep it or hand it to an agent. An instruction to keep prepares; it does not act,
   // and every other sentence beside it is checked on its own.
   const instruction = (part) => part === words || looksStanding(part) || !!(readRule(part, domains)?.rule || readRule(part, domains)?.problem);
-  const order = orderIn(words, reading, { keeps: !!(standingRule || described || trouble), standing: instruction });
+  const order = orderIn(words, read, { keeps: !!(standingRule || described || trouble), standing: instruction });
   // Where one signal alone named an order, the owner may say the words state a fact; where both did, the refusal stands.
   if (order && !(as === "statement" && !order.both)) return nothing(`cannot_${order.order}`, { quote: order.quote, both: order.both });
+  // An order the model read where the words give none ("Mail de Dupont : il accepte") is no reading of what they say:
+  // the sentence is taken as if no model had read it.
+  const reading = read?.kind === "order" ? null : read;
   if (as === "statement") as = null;
   if (as === "task") return { kind: "task", text: words };
   // Asked to keep it as an instruction, and no instruction reads: said so, never turned into work for an agent.
@@ -63,7 +66,7 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   };
   // A day to follow up a customer whose case is open ("relancer Martin lundi") is that case's, whatever kind the model gave
   // the words: never an instruction refused, a task handed over or a second case.
-  if (reading && trade && !as && !decided && !standingRule && reading.kind !== "question") { const later = tradeReads({ reading }); if (later?.kind === "proposal" && later.proposal.kind === "followup") return later; }
+  if (read && trade && !as && !decided && !standingRule && read.kind !== "question") { const later = tradeReads({ reading: read }); if (later?.kind === "proposal" && later.proposal.kind === "followup") return later; }
   if (trouble && !rule && !described && as !== "question" && as !== "record" && !decided && (reading ? reading.kind === "instruction" : true)) return refusedRule();
   if (as === "question") return answer();
   if (decided) return tradeReads({ reading, decided }) || nothing("kept");
@@ -74,6 +77,9 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   // The patterns read a customer's decision where the model read a rule, a question or nothing at all: one question to the
   // owner, never a rule kept, an answer "no" or work handed to an agent.
   if (trade && !["new_case", "case_change"].includes(reading.kind) && !reading.decisions.length) { const read = tradeReads({ reading }); if (read?.kind === "ask") return read; }
+  // The words ask a question the model read as something else that is no customer case: the two readings disagree on the kind,
+  // and the owner says how to take them ("Combien de tâches ?" read as nothing is not work to hand over).
+  if (!["question", "new_case", "case_change"].includes(reading.kind) && !reading.decisions.length && looksLikeQuestion(words)) return { kind: "choose", text: words };
   // An instruction is kept only when it is one of this team's rules, with a delay in the rule's range; any other is work to hand over, shown as such.
   if (reading.kind === "instruction" && (described || standingRule)) return { kind: "rule", text: words, rule: described || standingRule };
   if (reading.kind === "question") return answer();

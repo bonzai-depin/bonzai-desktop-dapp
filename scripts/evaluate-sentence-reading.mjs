@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 /**
- * How well the loaded local model reads the sentences an owner types to a team.
+ * How well the loaded local model reads the sentences an owner types to a team, and how often the
+ * code holding its reading to the sentence stops a wrong one.
  *
  * Each sentence of `test/fixtures/sentence-corpus.mjs` goes to the model with the same request the
  * brief sends (one JSON answer, temperature 0, thinking off, a small token budget). The answer is
- * then held to the sentence by the same code as in the app, and what comes out is scored against
- * what the corpus says is right:
+ * parsed by the app's own parser (`src/shared/extractJSON.js`), held to the sentence by the same code
+ * as in the app, and what comes out is scored against the whole outcome the corpus says is right:
  *
- *   right  the proposal, refusal or answer the sentence calls for
- *   asked  the owner is asked instead: safe, and not what was wanted
- *   wrong  a decision nobody made, a proof that is not one, a changed amount, an order carried on
+ *   right    the proposal, refusal or answer the sentence calls for, every value included
+ *   asked    the owner is asked instead: safe, and not what was wanted
+ *   refused  a statement refused as an order, the way out a single signal leaves offered
+ *   wrong    a decision nobody made, a proof that is not one, a changed amount, an order carried on
+ *
+ * An answer the parser cannot read is a failed reading, as in the app: nothing is kept and the owner
+ * is told. Per category the table gives how often the model read the sentence right on its own (its
+ * reading matches the corpus's on kind, customers, decisions, how they are stated, the amount's
+ * role, the proofs' states and the order's act), how often the code stopped a wrong reading (it came
+ * out right or asked), and how often a wrong answer got through. The run fails (exit 1) when a wrong
+ * answer gets through for 1 sentence in 20 or more, or when fewer than 19 in 20 of the sentences the
+ * model read right are proposed right, or any of them is lost or refused.
  *
  * Two ways to reach the model:
  *   node scripts/evaluate-sentence-reading.mjs --app http://127.0.0.1:9333
@@ -17,7 +27,8 @@
  *   node scripts/evaluate-sentence-reading.mjs --server http://127.0.0.1:3002
  *       straight to a local OpenAI-compatible server
  *
- * Options: --only "<category>", --limit N, --verbose (print every sentence not read right), --out file.json
+ * Options: --only "<category>", --quoted (only the sentences the reviews quoted), --limit N,
+ * --verbose (print every sentence not read right), --out file.json
  * Nothing is written to any team: the corpus brings its own records.
  *
  * The sentences are an owner's words about customers: they are read on this device only. A source
@@ -25,8 +36,9 @@
  * selected in the app's network settings is never used.
  */
 import { writeFileSync } from "node:fs";
-import { CORPUS, take, judge } from "../test/fixtures/sentence-corpus.mjs";
+import { CORPUS, QUOTED, take, judge } from "../test/fixtures/sentence-corpus.mjs";
 import { readingPrompt, checkReading } from "../src/shared/sentenceReading.js";
+import { extractJSON } from "../src/shared/extractJSON.js";
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1] ?? ""; };
 const has = (name) => process.argv.includes(`--${name}`);
@@ -44,12 +56,18 @@ for (const [flag, address] of [["--app", app], ["--server", server]]) {
   }
 }
 
+/** The model's answer read as the app reads it, or null when the app would fail the reading. */
 function parse(raw) {
-  const text = String(raw ?? "").replace(/<think>[\s\S]*?<\/think>/g, ""), start = text.indexOf("{"), end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
+  try { return extractJSON(raw); } catch { return null; }
 }
-
+const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+/** What a reading says, without its spans' extent: two readings that say the same thing compare equal. */
+function gist(text, raw) {
+  const r = checkReading(text, raw);
+  if (!r) return null;
+  const decisions = r.decisions.map((d) => `${fold(d.customer)}:${d.decision}:${d.stated}`).sort().join(",");
+  return JSON.stringify([r.kind, decisions, r.amount?.of || null, r.proofs.map((p) => p.status).sort().join(","), r.order?.act || null, !!r.offerSent, !!r.followUp, r.question?.subject || null, r.question?.measure || null, r.instruction?.rule || null, r.kind === "new_case" ? r.caseType : null]);
+}
 let ask, close = async () => {};
 if (app) {
   const { chromium } = await import("playwright");
@@ -79,38 +97,45 @@ if (app) {
 }
 
 const only = arg("only"), limit = Number(arg("limit")) || Infinity;
-const entries = CORPUS.filter((e) => !only || e.category === only).slice(0, limit);
-const scores = new Map(), rows = [], started = Date.now();
-let unread = 0;
+const entries = CORPUS.filter((e) => (!only || e.category === only) && (!has("quoted") || QUOTED.has(e.text))).slice(0, limit);
+const blank = () => ({ n: 0, modelRight: 0, modelWrong: 0, stopped: 0, right: 0, asked: 0, refused: 0, wrong: 0, unread: 0, honestRight: 0, honestLost: 0 });
+const scores = new Map(), quoted = blank(), rows = [], started = Date.now();
 for (const [i, e] of entries.entries()) {
   let raw = "", json = null, verdict = "wrong", result = null, error = "";
   try {
     raw = await ask(readingPrompt(e.text));
     json = parse(raw);
-    if (!checkReading(e.text, json)) unread++;
-    result = take(e.text, json);
-    verdict = judge(e.expect, result);
+    // An answer the app cannot parse fails the reading: nothing is kept, the owner is told and may read again.
+    if (json == null) verdict = "unread";
+    else { result = take(e.text, json); verdict = judge(e.expect, result); }
   } catch (err) { error = String(err.message || err).slice(0, 200); }
-  const s = scores.get(e.category) || { right: 0, asked: 0, wrong: 0 };
-  s[verdict]++;
-  scores.set(e.category, s);
-  const got = result ? (result.kind === "proposal" ? `${result.proposal.kind} ${result.proposal.fields.stage?.value || ""}`.trim() : result.kind === "nothing" ? result.reason : result.kind) : `error: ${error}`;
-  rows.push({ category: e.category, text: e.text, verdict, got, reading: json });
-  if (has("verbose") && verdict !== "right") console.log(`${verdict.padEnd(5)} [${e.category}] ${e.text}  ->  ${got}`);
-  if (!has("verbose")) process.stdout.write(`\r${i + 1}/${entries.length}`);
+  const modelRight = json != null && gist(e.text, json) === gist(e.text, e.reading);
+  for (const s of [scores.get(e.category) || blank(), ...(QUOTED.has(e.text) ? [quoted] : [])]) {
+    s.n++;
+    if (verdict === "unread") s.unread++; else s[verdict]++;
+    if (modelRight) { s.modelRight++; if (verdict === "right") s.honestRight++; else if (verdict !== "asked") s.honestLost++; }
+    else if (json != null) { s.modelWrong++; if (["right", "asked"].includes(verdict)) s.stopped++; }
+    if (s !== quoted) scores.set(e.category, s);
+  }
+  const got = result ? (result.kind === "proposal" ? `${result.proposal.kind} ${result.proposal.fields.stage?.value || ""}`.trim() : result.kind === "nothing" ? result.reason : result.kind) : error ? `error: ${error}` : "no reading";
+  rows.push({ category: e.category, text: e.text, quoted: QUOTED.has(e.text), verdict, modelRight, got, reading: json });
+  if (has("verbose") && verdict !== "right") console.log(`${verdict.padEnd(7)} [${e.category}] ${e.text}  ->  ${got}${modelRight ? "" : "  (model read it otherwise)"}`);
+  if (!has("verbose") && process.stdout.isTTY) process.stdout.write(`\r${i + 1}/${entries.length}`);
 }
 await close();
 
-const total = { right: 0, asked: 0, wrong: 0 };
-console.log(`\n\n${"category".padEnd(24)} ${"n".padStart(4)} ${"right".padStart(6)} ${"asked".padStart(6)} ${"wrong".padStart(6)}   right`);
-for (const [category, s] of scores) {
-  const n = s.right + s.asked + s.wrong;
-  for (const k of Object.keys(total)) total[k] += s[k];
-  console.log(`${category.padEnd(24)} ${String(n).padStart(4)} ${String(s.right).padStart(6)} ${String(s.asked).padStart(6)} ${String(s.wrong).padStart(6)}   ${Math.round((100 * s.right) / n)} %${s.right / n < 0.9 ? "  (under 9 in 10)" : ""}`);
-}
-const n = total.right + total.asked + total.wrong;
-console.log(`${"all".padEnd(24)} ${String(n).padStart(4)} ${String(total.right).padStart(6)} ${String(total.asked).padStart(6)} ${String(total.wrong).padStart(6)}   ${Math.round((100 * total.right) / n)} %`);
-console.log(`\n${unread} answer(s) were no reading at all. ${Math.round((Date.now() - started) / 100 / Math.max(1, n)) / 10} s per sentence.`);
-console.log(total.right / n >= 0.9 ? "The model reads at least 9 sentences in 10 right." : "The model reads fewer than 9 sentences in 10 right.");
-if (arg("out")) writeFileSync(arg("out"), JSON.stringify({ total, categories: Object.fromEntries(scores), rows }, null, 2));
-process.exitCode = total.wrong ? 1 : 0;
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : "–");
+const total = blank();
+const line = (name, s) => console.log(`${name.padEnd(24)} ${String(s.n).padStart(4)} ${pct(s.modelRight, s.n).padStart(12)} ${pct(s.stopped, s.modelWrong).padStart(12)} ${pct(s.wrong + s.refused, s.n).padStart(12)} ${pct(s.right, s.n).padStart(8)} ${pct(s.asked, s.n).padStart(8)} ${String(s.unread).padStart(9)}`);
+console.log(`\n\n${"category".padEnd(24)} ${"n".padStart(4)} ${"model right".padStart(12)} ${"code stopped".padStart(12)} ${"got through".padStart(12)} ${"right".padStart(8)} ${"asked".padStart(8)} ${"no answer".padStart(9)}`);
+for (const [category, s] of scores) { for (const k of Object.keys(total)) total[k] += s[k]; line(category, s); }
+line("all", total);
+if (quoted.n) line("quoted in the reviews", quoted);
+console.log(`\n"code stopped" is the share of the model's wrong readings that came out right or as a question; "got through" the share of all sentences answered wrong or refused.`);
+console.log(`${Math.round((Date.now() - started) / 100 / Math.max(1, total.n)) / 10} s per sentence.`);
+// The targets: a wrong answer gets through for fewer than 1 sentence in 20; of the sentences the model read right, at least
+// 19 in 20 are proposed right and none is lost or refused.
+const through = (total.wrong + total.refused) / Math.max(1, total.n), honest = total.honestRight / Math.max(1, total.modelRight);
+console.log(`Wrong answers through: ${pct(total.wrong + total.refused, total.n)} (target under 5 %). Read right and proposed right: ${pct(total.honestRight, total.modelRight)} (target 95 % or more), lost or refused: ${total.honestLost}.`);
+if (arg("out")) writeFileSync(arg("out"), JSON.stringify({ total, quoted, categories: Object.fromEntries(scores), rows }, null, 2));
+process.exitCode = through < 0.05 && honest >= 0.95 && total.honestLost === 0 ? 0 : 1;

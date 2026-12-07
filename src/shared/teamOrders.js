@@ -20,7 +20,7 @@ const NOT_A_SETTING = "(?! (?:le |la |les |l'|un |une |ce |cette |son |sa |ses )
 const NOT_A_THING = "(?! (?:le |la |les |l'|un |une |ce |cette |ces |son |sa |ses )?(?:cloisons?|murs?|muret|carrelages?|cuisines?|salles? de bains?|portes?|fenetres?|cheminees?|arbres?|haies?|toitures?|parquets?|moquettes?|radiateurs?|chaudieres?|ballons?|cumulus|eviers?|baignoires?|douches?|wc|toilettes|plafonds?|faux[- ]plafonds?|enduits?|peintures?|humidite|moisissures?|nuisibles|fuites?|bruits?|odeurs?|poteaux?|poutres?|gaines?|cables?|prises?|interrupteurs?|canalisations?|tuyaux?|conduits?|marches?|escaliers?)\\b)";
 const VERBS = {
   pay: `paye[rz]?|payes|paies|paie|regle[rz]?${NOT_A_SETTING}|regles${NOT_A_SETTING}|solde[rz]?(?= (?:la |le |les |l'|sa |son |ses )?(?:factures?|notes?|comptes?|dettes?|fournisseurs?|loyers?))|vire[rz]?|rembourse[rz]?|verse[rz]?|pay|refund|reimburse|settle|wire(?= (?:\\d|the money|the funds|the payment))|transfer(?:e[rz]?)?(?= \\d)|(?:fai(?:s|tes|re)|effectue[rz]?|lance[rz]?|declenche[rz]?) (?:un|le|les|ce|mon|notre) (?:virement|paiement|reglement|remboursement)s?|procede[rz]? (?:au|aux) (?:virements?|paiements?|reglements?|remboursements?)|donne[rz]?(?= \\d)|make (?:a|the) (?:payment|transfer|refund|wire)|issue (?:a|the) (?:refund|payment|transfer)`,
-  send: `envoie|envois(?= (?:le|la|les|l'|un|une|ce|cette|ces|mon|ma|mes|notre|nos)\\b)|envoye[rz]|expedie[rz]?|transmets|transmettez|transmettre|send|e-?mail|mail|text|forward|reply to|repond(?:s|ez|re)?(?: par (?:mail|e-?mail|courriel|sms|courrier|ecrit))? a|ecris a|ecrire a|ecrivez a|write to|fai(?:s|tes|re) suivre`,
+  send: `envoie|envois(?= (?:le|la|les|l'|un|une|ce|cette|ces|mon|ma|mes|notre|nos)\\b)|envoye[rz]|expedie[rz]?|transmets|transmettez|transmettre|re-?send|renvoie|renvoyez|send|e-?mail|mail|text|forward|reply to|repond(?:s|ez|re)?(?: par (?:mail|e-?mail|courriel|sms|courrier|ecrit))? a|ecris a|ecrire a|ecrivez a|write to|fai(?:s|tes|re) suivre`,
   publish: `publie[rz]?|publish|post|poste[rz]?|tweete[rz]?|tweet|diffuse[rz]?|met(?:s|tez|tre) en ligne|met(?:s|tez|tre) (?:l'|la |le |les |une |un |nos |notre )?(?:annonces?|offres?|publications?|posts?|photos?|videos?|articles?)(?= .*\\b(?:sur|en ligne)\\b)|share(?= .*\\bon\\b)|partage[rz]?(?= .*\\bsur\\b)`,
   delete: `(?:supprime[rz]?|efface[rz]?) (?:de|du|from) (?:la base|base|fichier|la liste|liste|systeme|l'application|l'appli|crm|the database|the system)|supprime[rz]?${NOT_A_THING}|efface[rz]?${NOT_A_THING}|delete|erase|wipe|purge[rz]?|clear(?= (?:all|every|the|this|these|those|my|our)\\b)|vide[rz]? (?:la base|les dossiers|la liste|tout)|remove(?= (?:it|him|her|them|this|that|(?:the |this |that |all |every )?(?:\\p{L}+ )?(?:case|record|file|customer|client|task|quote|entry|entries|note|contact)s?)\\b| .{1,60}? from (?:the |our |my )?(?:list|database|system|crm|records|files))`,
 };
@@ -33,19 +33,27 @@ const TO_DO = {
   delete: "suppressions?|effacements?|deletions?",
 };
 const TO_DO_MARK = "\\b(?:a faire|a effectuer|a lancer|a envoyer|a publier|a supprimer|to do|to be done|to make)\\b";
+// A document noted as to send to someone: "Mail de relance à envoyer à Dupont", "Devis à envoyer à Durand". Without a
+// recipient ("Devis Dupont validé en interne, à envoyer") it is a state of the document.
+const TO_SEND = "(?:mails?|e-?mails?|courriels?|courriers?|lettres?|devis|factures?|relances?|offres?|documents?|contrats?|sms|messages?|propositions?|bons? de commande)\\b[^.!?;\\n]{0,60}?\\ba (envoyer|renvoyer|transmettre|expedier)\\s+(?:a|au|aux|to)\\s";
 const END = "(?![\\p{L}\\p{N}'-])";
 // A second clause may carry the order: "Prépare le devis et envoie-le". There the verb must be an
 // infinitive, carry its pronoun, or be English, so that "a signé et paye comptant" states a fact.
 // English words that are also nouns ("email on 3 December", "post of the day") count there only with an object: "and email it".
 const IT = "(?= (?:it|this|that|these|those|the|him|her|them|us)\\b)";
-const LATER = { pay: `payer|regler${NOT_A_SETTING}|solder|virer|rembourser|verser|pay|refund|reimburse`, send: `envoyer|expedier|transmettre|send|e-?mail${IT}|forward${IT}`, publish: `publier|poster|publish|post${IT}|tweet${IT}`, delete: `supprimer${NOT_A_THING}|effacer${NOT_A_THING}|delete|erase` };
+const LATER = { pay: `payer|regler${NOT_A_SETTING}|solder|virer|rembourser|verser|pay|refund|reimburse`, send: `envoyer|renvoyer|expedier|transmettre|re-?send|send|e-?mail${IT}|forward${IT}`, publish: `publier|poster|publish|post${IT}|tweet${IT}`, delete: `supprimer${NOT_A_THING}|effacer${NOT_A_THING}|delete|erase` };
 const PRONOUN = "-(?:le|la|les|lui|leur)";
 /**
  * What follows a word of the verb list that is a noun or a statement here, not an order: "Paie de décembre",
  * "Mail from Dupont", "Payé par", "Send me", "Règle :", "Mail Dupont reçu", "Refund requested by Dupont",
  * "Envoyer un technicien chez Dupont". It filters the verb list only: the model's reading is judged on its own.
  */
-const NOT_AN_ORDER = /^(?:\s+(?:de|du|des|d'|from|of|request|requests|requested|demandee?s?|par|by|hier|yesterday|a visit|attention)\b|\s+d'|-(?:moi|nous)\b|\s+(?:me|us|moi)\b|\s*:|\s+(?:[\p{L}_'-]+\s+){0,3}?(?:recue?s?|received|arrivee?s?|arrived|bien recue?|lue?s?|envoyee?s?|sent)\b|\s+(?:un |une |le |la |les |des |notre |nos |our |a |an |the )?(?:techniciens?|technicians?|equipes?|ouvriers?|plombiers?|electriciens?|quelqu'un|someone|commercial|commerciaux|monteurs?|installateurs?|livreurs?|chauffeurs?|camions?|vehicules?|engineers?|plumbers?|electricians?|crew|van)\b)/u;
+// People and vehicles sent out are the team's own work, not something sent outside: "Envoyer un technicien chez Dupont".
+const PEOPLE = "\\s+(?:un |une |le |la |les |des |notre |nos |our |a |an |the )?(?:techniciens?|technicians?|equipes?|ouvriers?|plombiers?|electriciens?|quelqu'un|someone|commercial|commerciaux|monteurs?|installateurs?|livreurs?|chauffeurs?|camions?|vehicules?|engineers?|plumbers?|electricians?|crew|van)\\b";
+// "Envoie le devis reçu hier" sends a thing; "Mail Dupont reçu" is one.
+const DETERMINER = "(?:le|la|les|l'|un|une|des|ce|cet|cette|ces|mon|ma|mes|notre|nos|votre|vos|ton|ta|tes|son|sa|ses|leurs?|the|a|an|this|that|these|those|our|my|your|his|her|their)\\b";
+const NOT_AN_ORDER = new RegExp(`^(?:\\s+(?:de|du|des|d'|from|of|request|requests|requested|demandee?s?|par|by|hier|yesterday|a visit|attention)\\b|\\s+d'|-(?:moi|nous)\\b|\\s+(?:me|us|moi)\\b|\\s*:|\\s+(?:(?!${DETERMINER})[\\p{L}_'-]+\\s+){0,3}?(?:recue?s?|received|arrivee?s?|arrived|bien recue?|lue?s?|envoyee?s?|sent)\\b|${PEOPLE})`, "u");
+const SENT_OUT = new RegExp(`^${PEOPLE}`, "u");
 // "Payer Durand : c'est fait": the act is said done.
 const DONE = /(?:[:–—-]|\bet\b|\band\b)\s*(?:c'est fait|c'est regle|c'est paye|deja fait|deja paye|deja envoye|fait|done|already done|paid|sent|paye|regle|envoye)\s*(?:[.!]|$)/;
 // "Ne paie pas Durand", "don't send it": an order not to act is not an order to act.
@@ -53,6 +61,8 @@ const DENIED = /(?:\b(?:ne|n'|surtout pas|jamais|never|don't|do not|dont|not)\s*
 // Work passed between the owner's own teams leaves nothing outside; a customer's team is outside.
 const INSIDE = /\b(?:equipe|team|agent|collegue|colleague)\b/;
 
+/** What follows a word used as a noun or in a set phrase, not as a verb given as an order. */
+const NOUN_USE = /^\s*(?:d'|(?:de|du|des|of|from|requests?|requested|a visit|attention|tribute)\b)/;
 /** Whether the word at `[start,end)` of the owner's text is written as a past participle: "Payé", "Expédiée". */
 const participle = (words, start, end) => /(?:é|ée|és|ées)$/u.test(words.slice(start, end).normalize("NFC"));
 function hit(words, t, order, m, verbStart) {
@@ -69,6 +79,10 @@ function hit(words, t, order, m, verbStart) {
 /** The order the sentence's own verbs give, as `{ order, quote }`, or null. `quote` is the verb as written. */
 export function readOrder(text) {
   const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  for (const m of t.matchAll(new RegExp(`(?:^|[.!?;:\\n]\\s*)${GREETING}${TO_SEND}`, "gu"))) {
+    const at = m.index + m[0].lastIndexOf(m[1]);
+    return { order: "send", quote: words.length === t.length ? words.slice(at, at + m[1].length) : m[1] };
+  }
   for (const order of ORDER_ACTS) {
     for (const m of t.matchAll(new RegExp(`(?:^|[.!?;:\\n]\\s*)${GREETING}((?:${TO_DO[order]}))\\b[^.!?;\\n]{0,80}?${TO_DO_MARK}`, "gu"))) {
       const at = m.index + m[0].indexOf(m[1]);
@@ -109,6 +123,11 @@ function given(words, t, at) {
     if (!form || (!opens && !todo)) continue;
     const end = at + form[0].length;
     if (words.length === t.length && participle(words, at, end)) continue;
+    // One word followed by what names a thing is that thing: "Mail de Dupont", "Paie de décembre", "Refund request", "Pay a visit".
+    if (!/\s/.test(form[0].trim()) && NOUN_USE.test(t.slice(end))) continue;
+    // "Mail Dupont reçu": a thing received, named by who sent it.
+    if (!/\s/.test(form[0].trim()) && words.length === t.length && /^\s+(?:\p{Lu}[\p{L}'’-]*\s+){0,2}(?:reçue?s?|received|arrivée?s?|arrived|bien reçue?)(?![\p{L}])/u.test(words.slice(end))) continue;
+    if (order === "send" && SENT_OUT.test(t.slice(end))) continue;
     if (/^(?:-(?:moi|nous)\b|\s+(?:me|us|moi)\b)/.test(t.slice(end))) continue;
     const close = t.slice(end).search(/[.!?;\n]/);
     if (DONE.test(t.slice(end, close < 0 ? t.length : end + close + 1))) continue;

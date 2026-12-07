@@ -421,8 +421,8 @@ test("a refusal read on one signal offers to take the words as a statement, and 
       const { takeSentence } = await import("/src/shared/teamSentence.js");
       i18n.setLocale("fr");
       const now = Date.now(), calls = (window.__calls = []);
-      // What a loaded model gave: an order, on a statement and on a real order.
-      const modelSaid = { "Mail de Dupont : il accepte le devis": { kind: "order", order: { act: "send", span: "Mail" } }, "Paie Durand": { kind: "order", order: { act: "pay", span: "Paie" } } };
+      // What a loaded model gave: an order the verbs miss (an imperative after a comma), and an order both read.
+      const modelSaid = { "Dupont a signé, transmets le bon de commande à Martin": { kind: "order", order: { act: "send", span: "transmets" } }, "Paie Durand": { kind: "order", order: { act: "pay", span: "Paie" } } };
       const methods = {
         brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team"], empty: false, sections: { arrived: [], done: [], decide: [], unplaced: [], watch: [] } }),
         rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
@@ -435,7 +435,7 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     });
     const ask = page.locator('[data-tour="overview-ask"] input'), say = page.getByRole("button", { name: "Dire à l’équipe", exact: true });
     const statement = page.getByRole("button", { name: "C’est un constat, pas un ordre", exact: true });
-    await ask.fill("Mail de Dupont : il accepte le devis");
+    await ask.fill("Dupont a signé, transmets le bon de commande à Martin");
     await say.click();
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     await statement.click();
