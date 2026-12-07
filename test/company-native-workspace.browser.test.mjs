@@ -116,6 +116,10 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     const providers=page.getByRole('switch',{name:/Use the providers selected in Network/});
     assert.equal(await providers.isChecked(),false,'off until the owner turns it on');
     assert.match(await page.locator('.charter-privacy__switch').textContent(),/sentences you type.*prompts of its creations/);
+    // Its tooltip says to whom it goes: the provider selected in Network, and linked devices for a model too large here.
+    await page.locator('.charter-privacy__switch').hover();
+    assert.match(await page.getByRole('tooltip').innerText(),/provider selected in Network.*linked devices.*When off, everything stays on this device/s);
+    await page.mouse.move(0,0);
     await providers.check();
     await page.getByRole('button',{name:'Save settings',exact:true}).click();
     await page.getByText('Settings saved',{exact:true}).waitFor();

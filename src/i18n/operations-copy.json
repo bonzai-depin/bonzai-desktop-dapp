@@ -5322,7 +5322,8 @@
     "Envoyer une facture": "cmms_8f3847a26",
     "Send an invoice": "cmms_8f3847a26",
     "Exporter un registre": "cmms_9b9cad06f",
-    "Export a register": "cmms_9b9cad06f"
+    "Export a register": "cmms_9b9cad06f",
+    "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.": "cmms_810cc0014"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8677,7 +8678,8 @@
     "cmms_9103fc43b": "Propose a change to the mission",
     "cmms_eb1495036": "Prepare an invoice",
     "cmms_8f3847a26": "Send an invoice",
-    "cmms_9b9cad06f": "Export a register"
+    "cmms_9b9cad06f": "Export a register",
+    "cmms_810cc0014": "When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12032,6 +12034,7 @@
     "cmms_9103fc43b": "Proposer une modification de la mission",
     "cmms_eb1495036": "Préparer une facture",
     "cmms_8f3847a26": "Envoyer une facture",
-    "cmms_9b9cad06f": "Exporter un registre"
+    "cmms_9b9cad06f": "Exporter un registre",
+    "cmms_810cc0014": "Activé, ce que cette équipe envoie part chez le fournisseur choisi dans Réseau, et un modèle trop grand pour cet appareil peut tourner sur vos appareils associés. Désactivé, tout reste sur cet appareil."
   }
 }

@@ -829,7 +829,7 @@
             </div>
             <template v-if="teamKeepsRecords">
               <p class="charter-privacy__state" role="status">{{ $ui(charterDraft.providers ? 'This team may use the providers selected in Network when the app is set to use them. Each result made there says where.' : 'This team keeps records about people and companies: only models on this device read them, never a provider, a peer or a linked device, whatever the app’s network mode.') }}</p>
-              <label class="charter-privacy__switch">
+              <label v-tip="$ui('When on, what this team sends goes to the provider selected in Network, and a model too large for this device may run across your linked devices. When off, everything stays on this device.')" class="charter-privacy__switch">
                 <input v-model="charterDraft.providers" type="checkbox" role="switch" class="charter-toggle" />
                 <span><strong>{{ $ui('Use the providers selected in Network') }}</strong><small>{{ $ui('Turning this on sends them the sentences you type, the messages this team rewords, your questions, the lines of the daily brief and the prompts of its creations, with any file a creation holds.') }}</small></span>
               </label>

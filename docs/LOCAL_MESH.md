@@ -16,6 +16,8 @@ Models that fit locally are never pooled: local execution is faster. If the pool
 
 Linking is independent of Private / Consumer / Provider mode. Those modes still govern unlinked peers: a device in Private mode executes nothing for strangers.
 
+A team that keeps records about people or companies (every team except the media production teams) is never pooled, even across the owner's own linked devices, unless the owner turns on that team's **Use the providers selected in Network** switch in its settings (off by default). Its request runs on a model this device holds alone: when the model would need a linked device's memory, or the loaded model already runs pooled, the request is refused with `model_too_large` and names the smaller version that fits (`src/main/heldModel.js`). Requests from company code that name no team are held the same way. The routing rule is `createChatRoute` / `createCreationRoute` in `src/main/chatRoute.js`.
+
 ## Trust model
 
 - **Identity.** Each installation has an Ed25519 libp2p key, created on first start and stored with Electron `safeStorage` under `mesh-identity-secret`. Links are bound to the resulting peer ID. If the OS offers no secure storage the key is kept in memory only, the UI says so, and links last until restart.
