@@ -83,8 +83,9 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   // decision word, and a decision is asked of the owner. Anything else is theirs to say how to take.
   if (!reading) return (looksLikeQuestion(words) || standingRule ? null : tradeReads({})) || (stated ? nothing("kept") : { kind: "choose", text: words });
   // The patterns read a customer's decision where the model read a rule, a question or nothing at all: one question to the
-  // owner, never a rule kept, an answer "no" or work handed to an agent.
-  if (trade && !["new_case", "case_change"].includes(reading.kind) && !reading.decisions.length) { const read = tradeReads({ reading }); if (read?.kind === "ask") return read; }
+  // owner, never a rule kept, an answer "no" or work handed to an agent. A follow-up the words rule out ("Pas besoin de
+  // relancer Martin lundi") changes nothing in that case: no task either.
+  if (trade && !["new_case", "case_change"].includes(reading.kind) && !reading.decisions.length) { const read = tradeReads({ reading }); if (read?.kind === "ask" || read?.kind === "nothing") return read; }
   // The words ask a question the model read as something else that is no customer case: the two readings disagree on the kind,
   // and the owner says how to take them ("Combien de tâches ?" read as nothing is not work to hand over).
   if (!["question", "new_case", "case_change"].includes(reading.kind) && !reading.decisions.length && looksLikeQuestion(words)) return { kind: "choose", text: words };

@@ -31,7 +31,56 @@ const TYPE_CUES = [
   ["satisfaction", /(satisfa|remerci|avis client|compliment|feedback|thank)/],
   ["opportunity", /(devis|offre|proposition|opportunit|prospect|quote|proposal|enquiry|interesse|commande|order\b)/],
 ];
-const FOLLOW_CUE = /\b(?:relanc|rappel|recontact|suivi|revoir|follow.?up|call back|chas(?:e|ing)\b|remind)/;
+// A follow-up word: a French verb with its ending, "revoir", the note "suivi", or an English verb with its ending.
+const FOLLOW_WORD = /\b(?:(relanc|rappel|recontact)(\w*)|(?<!\bau )(revoir)\b|(suivi)\b|(follow.?up|call(?: \w+)? back|chas(?:e|ing)\b|remind)(\w*))/g;
+// An auxiliary right before the verb makes it a participle: a follow-up already made ("j'ai relancé", "Martin m'a relancé").
+const AUXILIARY = /\b(?:ai|as|a|avons|avez|ont|avais|avait|avions|aviez|avaient|aurai|auras|aura|aurons|aurez|auront|aurais|aurait|suis|es|est|sommes|etes|sont|etais|etait|etaient|ete|serai|sera|serons|seront|serait)\s+(?:(?:deja|bien|encore|aussi|toujours|meme|ensuite|finalement|enfin|hier)\s+)*$/;
+// A modal whose subject is someone else makes the infinitive theirs ("Martin va relancer son fournisseur"), unless that subject is "on".
+const THEIR_MODAL = /(\S*)\s+(?:va|vont|veut|veulent|doit|doivent|peut|peuvent|compte|comptent|pense|pensent|souhaite|souhaitent|devrait|devraient|pourrait|pourraient|voudrait|voudraient|aimerait|aimeraient|prefere|preferent|vient de|viennent de|propose de|proposent de|promet de|promettent de)\s+$/;
+const OPENING = /^\s*(?:(?:et|puis|alors|donc|ensuite|aussi|svp|stp|merci de|please|then|and|so|also|just|now)\s+)*/;
+/**
+ * The follow-up the sentence asks of us: the first follow-up word that is our own verb (an infinitive, an imperative or
+ * a first person), or a note opening its clause ("Relance Martin lundi", "Suivi Martin lundi"). The customer's own
+ * ("Martin m'a relancé", "Martin nous relance", "Martin va nous relancer", "Martin is chasing us") and one already made
+ * ("J'ai relancé Martin", "Relance faite") are not. `t` is the folded sentence and `ch(i)` the written character at `i`.
+ */
+function ourCue(t, ch = () => "") {
+  for (const m of t.matchAll(FOLLOW_WORD)) {
+    const { start, end } = clauseAt(t, m.index), before = t.slice(start, m.index), after = t.slice(m.index + m[0].length, end);
+    const lead = before.replace(OPENING, ""), opens = !lead.trim();
+    if (/^\s*(?:faite?s?|effectuee?s?|envoyee?s?|done|made|sent)\b/.test(after)) continue;
+    if (m[3] && (/(?:\b(?:nous|me|te)\s+|\b[mt]')$/.test(before) || theirs(before))) continue;
+    if (m[3]) return m;
+    if (m[4]) { if (opens || /^\s*(?:(?:le|un|prochain|nouveau)\s+)+$/.test(lead)) return m; continue; }
+    if (m[5]) {
+      // English: an imperative or a first person; a past, a third person or "chasing us" is not ours.
+      if (/^\s*(?:with\s+)?(?:us|me)\b/.test(after) || /^(?:ed|s)$/.test(m[6]) || (/ing$/.test(m[5]) && !/\b(?:i'm|we're|i am|we are|keep|start)\s+$/.test(before))) continue;
+      const subject = before.replace(/(?:(?:will|shall|must|should|need to|needs to|have to|got to|want to|going to|gonna|to|can|could|would|also|just|then|please)\s+)*$/, "").replace(/(?:i|we)'(?:ll|d)\s*$/, "we ");
+      if (opens || !subject.replace(OPENING, "").trim() || /\b(?:i|we|let's|lets|i'm|we're)\s*$/.test(subject) || /\b(?:us|me)\s+to\s+$/.test(before)) return m;
+      continue;
+    }
+    // French verb: its ending says who acts. "rappelle" doubles its l where "rappelé" does not.
+    let x = m[2];
+    const doubled = m[1] === "rappel" && x.startsWith("l");
+    if (doubled) x = x.slice(1);
+    if (x === "er") { if (/(?:\b(?:nous|me|te)\s+|\b[mt]')$/.test(before) || theirs(before)) continue; return m; }
+    if (/^(?:ons|erons|erai|ions)$/.test(x)) return m;
+    if (/^(?:ez|erez)$/.test(x)) { if (/^\s*-?\s*(?:moi|nous)\b/.test(after)) continue; return m; }
+    if (/^(?:e|es|era|eras)?$/.test(x)) {
+      const participle = /^(?:e|es)$/.test(x) && ((m[1] === "rappel" && !doubled) || /[éÉ]/.test(ch(m.index + m[1].length + (doubled ? 1 : 0))));
+      if (participle || AUXILIARY.test(before)) continue;
+      if (opens || /^\s*(?:(?:la|une|ma|notre|nouvelle|prochaine?)\s+)+$/.test(lead) || /(?:^|[^\p{L}])(?:je\s+|j'|on\s+|tu\s+)(?:(?:le|la|les|lui|leur)\s+|l')?$/u.test(before)) return m;
+    }
+  }
+  return null;
+}
+/** Whether a modal before an infinitive gives it a subject other than us. */
+function theirs(before) {
+  const modal = before.match(THEIR_MODAL);
+  if (!modal) return false;
+  const subject = before.slice(0, modal.index + modal[1].length).replace(OPENING, "").trim();
+  return !!subject && !/(?:^|\s)(?:on|je|tu|nous)$|\bj'$/.test(subject);
+}
 const WEEKDAYS = [["dimanche", "sunday"], ["lundi", "monday"], ["mardi", "tuesday"], ["mercredi", "wednesday"], ["jeudi", "thursday"], ["vendredi", "friday"], ["samedi", "saturday"]];
 const MONTHS = [["janvier", "january", "jan"], ["fevrier", "february", "feb", "fev"], ["mars", "march", "mar"], ["avril", "april", "apr", "avr"], ["mai", "may"], ["juin", "june", "jun"], ["juillet", "july", "jul", "juil"], ["aout", "august", "aug"], ["septembre", "september", "sep", "sept"], ["octobre", "october", "oct"], ["novembre", "november", "nov"], ["decembre", "december", "dec"]];
 const MONTH_RE = MONTHS.flat().sort((x, y) => y.length - x.length).join("|");
@@ -131,11 +180,11 @@ const dayOrAsk = (pick, quote, now) => (pick.issue ? { ask: pick.issue, quote, c
  * 15/01 jointe") is not it, and "ne pas rappeler" gives none. Day words left unread beside the verb are asked.
  */
 function followUpDay(text, now) {
-  const t = fold(text), cue = t.match(FOLLOW_CUE);
+  const f = folded(text), t = f.t, cue = ourCue(t, f.char);
   if (!cue) return null;
   const { start, end } = clauseAt(t, cue.index);
   if (NEGATED.test(t.slice(start, cue.index))) return null;
-  const days = daysIn(text, now), f = folded(text);
+  const days = daysIn(text, now);
   // Two days said with the follow-up ("relancer lundi ou mardi") are the owner's to choose between, never the first one silently.
   const said = days.filter((d) => d.index >= start && d.index < end && !d.issue);
   if (new Set(said.map((d) => d.at)).size > 1) return { ask: "several", quote: f.span(start, end).trim(), choices: [...new Set(said.map((d) => d.at))].sort((a, b) => a - b) };
@@ -323,7 +372,7 @@ function folded(text) {
     i += ch.length;
   }
   at.push(src.length);
-  return { t, span: (start, end) => src.slice(at[start], at[end]).trim() };
+  return { t, span: (start, end) => src.slice(at[start], at[end]).trim(), char: (i) => src.slice(at[i], at[i + 1]) };
 }
 // The stop of an abbreviation ends no sentence and no clause: initials and company forms ("M. Dupont",
 // "Acme S.A.", "Acme Inc.", "Durand & Cie."), and titles.
@@ -674,12 +723,12 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     return !NEGATED.test(lead) && !UNSURE.test(t.slice(c.start, m.index)) && !NOT_SENT.test(clause) && !SUPPOSED.test(t.slice(sentenceStart(t, m.index), m.index)) && !ASKED.test(clause);
   }));
   /** A follow-up day for the customer's open case: `{ kind: "followup", fields: { recordId, nextAt } }`. Sending stays the owner's. */
-  const followUp = (name) => {
+  const followUp = (name, follow = followUpFrom(words, reading?.followUp?.span, now)) => {
     const cases = live.filter((r) => sameName(r.customer, name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
     fields.recordId = one ? field(one.id, "only") : field("", "missing");
     if (!one) questions.push({ field: "recordId", code: "which" });
-    fields.nextAt = followField(followUpFrom(words, reading?.followUp?.span, now), questions);
+    fields.nextAt = followField(follow, questions);
     return { domain: "sales", kind: "followup", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
   };
 
@@ -803,8 +852,23 @@ export function readSentence(text, { reading = null, records = [], clients = [],
   // "relancer Martin lundi": a follow-up of a customer whose case is open is a day on that case, whatever kind the model gave the
   // sentence, never a second case, a rule or nothing. A new request said with it ("Martin demande aussi…") is a new case.
   const who = name || reading.customer || "";
-  const cue = t.match(FOLLOW_CUE), asking = new RegExp(`\\b(?:${SAYS})\\b`).test(t);
-  if (cue && !NEGATED.test(t.slice(clauseAt(t, cue.index).start, cue.index)) && !ASKED.test(t) && reading.kind !== "question" && !(reading.kind === "new_case" && asking) && who && live.some((r) => sameName(r.customer, who))) return [followUp(live.find((r) => sameName(r.customer, who)).customer)];
+  const cue = ourCue(t, f.char), asking = new RegExp(`\\b(?:${SAYS})\\b`).test(t);
+  const chased = who && live.find((r) => sameName(r.customer, who))?.customer;
+  if (cue && chased && !ASKED.test(t) && reading.kind !== "question") {
+    // "Pas besoin de relancer Martin lundi": nothing changes in Martin's case, whatever kind the model gave the words.
+    if (NEGATED.test(t.slice(clauseAt(t, cue.index).start, cue.index))) return [{ domain: "sales", kind: "none", reason: "kept", customer: chased }];
+    if (!(reading.kind === "new_case" && asking)) {
+      // Another followed customer named after it with a day of their own ("relancer Martin lundi, Dupont mardi") is asked that day, never dropped.
+      const days = daysIn(words, now), stop = sentenceEnd(t, cue.index), others = [];
+      for (const name of [...new Set(live.map((r) => r.customer))].filter((n) => !sameName(n, chased))) {
+        const place = placesIn(f, name).find((p) => p.index > cue.index && (stop < 0 || p.index < stop));
+        if (!place) continue;
+        const { start, end } = clauseOf(t, place.index), said = [...new Set(days.filter((d) => d.index >= start && d.index < end && !d.issue).map((d) => d.at))].sort((a, b) => a - b);
+        if (said.length) others.push(followUp(name, { ask: "unread", quote: f.span(start, end), choices: said }));
+      }
+      return [followUp(chased), ...others];
+    }
+  }
   // A case change of a customer the team does not follow, in words with no cue of a customer case ("Devis fournisseur reçu
   // pour Durand"): nothing the model read is held, and the words are no customer case.
   const trade = name || looksLikeCase(words, { clients, customers, corrections });

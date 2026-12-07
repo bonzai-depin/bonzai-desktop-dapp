@@ -279,6 +279,25 @@ test("a follow-up is a day on the customer's open case, taken where the model an
     else assert.deepEqual([next.value, asked.choices.map(day)], [null, [monday]], kind);
   }
   assert.equal(take("Ne pas relancer Martin lundi", R({ customer: "Martin", follow_up: { span: "lundi" } })).proposal?.kind, undefined, "a follow-up said not to be made is not planned");
+  // Only our own follow-up verb plans one: an infinitive, an imperative or a first person. The customer chasing us, or a
+  // follow-up already made, plans nothing, whatever kind the model gave the words.
+  const planned = (text, kind = "case_change") => { const r = take(text, R({ kind, customer: "Martin", follow_up: { span: text.match(/lundi|Monday/)[0] } })); return r.proposal?.kind === "followup" ? day(r.proposal.fields.nextAt.value) : r.kind; };
+  for (const text of ["Martin m'a relancé lundi", "Martin nous relance lundi", "Martin va nous relancer lundi", "J'ai relancé Martin lundi", "Rappelé Martin lundi", "Relance faite lundi pour Martin", "Martin va relancer son fournisseur lundi", "Martin followed up on Monday", "Martin will call back on Monday"]) {
+    for (const kind of ["case_change", "instruction"]) assert.notEqual(planned(text, kind), monday, `${text} (${kind})`);
+  }
+  for (const text of ["Relance Martin lundi", "Je relance Martin lundi", "On rappelle Martin lundi", "Martin à relancer lundi", "Martin demande de le rappeler lundi", "On va relancer Martin lundi", "Suivi Martin lundi", "Martin is chasing us, call him back on Monday", "Martin asked us to call back on Monday"]) {
+    for (const kind of ["case_change", "instruction"]) assert.equal(planned(text, kind), monday, `${text} (${kind})`);
+  }
+  // A second customer's day is asked, never dropped and never taken from the first one's verb.
+  const both = take("relancer Martin lundi, Dupont mardi", R({ customer: "Martin", follow_up: { span: "lundi" } }));
+  assert.deepEqual([both.proposal.cases[0].label.split(" · ")[0], day(both.proposal.fields.nextAt.value)], ["Martin", monday]);
+  const dupont = both.rest?.[0]?.proposal;
+  assert.deepEqual([dupont?.kind, dupont?.cases[0].label.split(" · ")[0], dupont?.fields.nextAt.value, dupont?.questions.find((q) => q.code === "which_day")?.choices.map(day)], ["followup", "Dupont", null, [tuesday]]);
+  // A follow-up ruled out changes nothing, read as a case change or as an instruction: never a task handed to an agent.
+  for (const kind of ["case_change", "instruction", "none"]) {
+    const r = take("Pas besoin de relancer Martin lundi", R({ kind, customer: "Martin" }));
+    assert.deepEqual([r.kind, r.reason, r.params?.customer], ["nothing", "kept", "Martin"], kind);
+  }
   // A new request said with it is a new case, with its day.
   const asking = take("Martin demande aussi un devis pour la cuisine, relancer lundi", R({ kind: "new_case", customer: "Martin", case_type: "opportunity", follow_up: { span: "lundi" } }));
   assert.deepEqual([asking.proposal.kind, day(asking.proposal.fields.nextAt.value)], ["case", monday]);
