@@ -6,10 +6,10 @@
     </header>
     <div class="production__standing" :class="`is-${standing.tone}`">
       <div class="production__now">
-        <p class="production__headline" aria-live="polite"><span class="material-symbols-outlined" aria-hidden="true">{{ standing.icon }}</span><strong>{{ standing.head }}</strong></p>
+        <!-- A stop is said by the headline in the screen's words; the journal's own words (English, a path) wait in its tooltip. -->
+        <p v-tip="standing.detail" class="production__headline" aria-live="polite" :tabindex="standing.detail ? 0 : null"><span class="material-symbols-outlined" aria-hidden="true">{{ standing.icon }}</span><strong>{{ standing.head }}</strong></p>
         <p class="production__where">{{ standing.where }}</p>
-        <p v-if="state?.error" class="production__error" role="alert">{{ state.error }}</p>
-        <p v-if="error" class="production__error" role="alert">{{ error }}</p>
+        <p v-if="error" v-tip="errorDetail" class="production__error" role="alert" :tabindex="errorDetail ? 0 : null">{{ error }}</p>
         <div v-if="(state && canResume) || needsReview || showResults" class="production__actions">
           <button v-if="state && canResume" v-tip="$t('productionScreen.resumeTip')" class="bz-btn bz-btn--primary" :disabled="busy" @click="resume">{{ busy ? $t('productionScreen.resuming') : $t('productionScreen.resume') }}</button>
           <button v-if="needsReview" class="bz-btn" :class="state && canResume ? 'bz-btn--ghost' : 'bz-btn--primary'" @click="$emit('review-task')">{{ $t('productionScreen.reviewTask') }}</button>
@@ -42,10 +42,11 @@ import { productionKey } from '../../services/company/mediaProduction.js';
 import { getIssue, reopenIssue, tickRoleNow } from '../../services/company.service.js';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
+import { screenError, failureText, failureDetail } from '../skills/serviceError.js';
 const props = defineProps({ companyId: String, workflowId: String, tasks: { type: Array, default: () => [] } });
 const emit = defineEmits(['review', 'review-task', 'refresh']);
 const panel = ref(null);
-const selectedId = ref(''), state = ref(null), error = ref(''), busy = ref(false);
+const selectedId = ref(''), state = ref(null), error = ref(''), errorDetail = ref(null), busy = ref(false);
 const task = computed(() => props.tasks.find(item => item.id === selectedId.value));
 // The journal names its stages in English. The screen names them itself, from the stage's id, in the owner's language
 // and without the name of the model that runs them; an id it does not know keeps the journal's own label.
@@ -89,7 +90,7 @@ const produced = computed(() => state.value?.status === 'completed');
 // Where the production stands against the outcome, read from the task and its stage journal. Nothing here says
 // "delivered": a finished production still waits for the owner's ear or eye.
 const standing = computed(() => {
-  const at = (tone, icon, head, where) => ({ tone, icon, head, where });
+  const at = (tone, icon, head, where, detail = null) => ({ tone, icon, head, where, detail });
   const current = task.value, journal = state.value;
   if (!current) return at('idle', 'inbox', i18n.t('productionScreen.headNoTask'), i18n.t('productionScreen.whereNoTask'));
   if (!journal || (!stages.value.length && !journal.status)) {
@@ -106,7 +107,7 @@ const standing = computed(() => {
   if (journal.status === 'failed') {
     const failed = stages.value.find(stage => stage.status === 'failed');
     const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting');
-    return at('fail', 'error_outline', failed ? i18n.t('productionScreen.headFailed', { stage: failed.name }) : i18n.t('productionScreen.headFailedNoStage'), where);
+    return at('fail', 'error_outline', failed ? i18n.t('productionScreen.headFailed', { stage: failed.name }) : i18n.t('productionScreen.headFailedNoStage'), where, failureDetail(failed?.error || journal.error));
   }
   const running = stages.value.find(stage => stage.status !== 'completed');
   if (running) return at('run', 'hourglass_top', i18n.t('productionScreen.headRunning', { stage: running.name }), i18n.t('productionScreen.whereRunning'));
@@ -120,7 +121,7 @@ async function refresh() {
   if (!selectedId.value || reading) return;
   const id = selectedId.value; reading = true;
   try { const value = await window.electronAPI?.store?.get(productionKey(props.workflowId, { companyId: props.companyId, issueId: id }), null); if (id === selectedId.value) state.value = value; }
-  catch { error.value = i18n.t('productionScreen.errRefresh'); }
+  catch (cause) { error.value = failureText(cause, 'productionScreen.errRefresh'); errorDetail.value = failureDetail(cause); }
   finally { reading = false; }
 }
 watch(selectedId, () => { state.value = null; void refresh(); });
@@ -135,18 +136,18 @@ async function selectTask(id) {
 defineExpose({ selectTask });
 async function resume() {
   if (busy.value) return;
-  busy.value = true; error.value = '';
+  busy.value = true; error.value = ''; errorDetail.value = null;
   try {
     const issue = await getIssue(props.companyId, selectedId.value);
-    if (!issue || issue.status !== 'blocked') throw new Error(i18n.t('productionScreen.errNotBlocked'));
+    if (!issue || issue.status !== 'blocked') throw screenError('productionScreen.errNotBlocked');
     const step = issue.execution?.steps?.find(step => step.action?.workflowId === props.workflowId && step.status === 'failed' && step.output?.status !== 'requires_input');
-    if (!step) throw new Error(i18n.t('productionScreen.errNoStage'));
+    if (!step) throw screenError('productionScreen.errNoStage');
     // Use the owner's existing atomic reopen path. It preserves completed
     // actions and rejects uncertain outcomes, which still need explicit review.
     await reopenIssue(props.companyId, issue.id);
     void tickRoleNow(props.companyId, issue.assigneeRole).catch(() => {});
     emit('refresh');
-  } catch (cause) { error.value = cause.message; }
+  } catch (cause) { error.value = failureText(cause, 'productionScreen.errResume'); errorDetail.value = failureDetail(cause); }
   finally { busy.value = false; }
 }
 </script>
@@ -154,7 +155,7 @@ async function resume() {
 .production, .production * { box-sizing: border-box; }
 /* Sections 32px apart, groups 24px, items 16px; the title sits closer to what it names than to what came before. */
 .production { container-type: inline-size; display: grid; gap: 0; min-width: 0; padding-top: var(--bz-space-6); border-top: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); text-align: start; }
-.production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select, .production__figure):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select, .production__figure, .production__headline, .production__error):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .production :is(h3, h4, p, dl, dd, ol) { margin: 0; }
 .production__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-5); }
 .production h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }

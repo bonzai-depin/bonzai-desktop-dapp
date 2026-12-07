@@ -79,6 +79,7 @@ const rows = {
   errRefresh: ['Could not read the production journal.', '无法读取制作日志。', '제작 기록을 읽을 수 없습니다.', '制作の記録を読み込めませんでした。', 'No se pudo leer el registro de producción.', 'Impossible de lire le journal de production.', 'Не удалось прочитать журнал производства.'],
   errNotBlocked: ['This task is already running or has finished.', '此任务已在运行或已完成。', '이 작업은 이미 실행 중이거나 끝났습니다.', 'このタスクはすでに実行中か、完了しています。', 'Esta tarea ya está en curso o ha terminado.', 'Cette tâche est déjà en cours ou terminée.', 'Эта задача уже выполняется или завершена.'],
   errNoStage: ['No interrupted stage needs resuming.', '没有需要继续的中断阶段。', '재개할 중단된 단계가 없습니다.', '再開が必要な中断ステージはありません。', 'Ninguna etapa interrumpida necesita reanudarse.', 'Aucune étape interrompue n’est à reprendre.', 'Нет прерванных этапов для возобновления.'],
+  errResume: ['The production could not be resumed. Try again in a moment.', '无法继续制作。请稍后再试。', '제작을 재개하지 못했습니다. 잠시 후 다시 시도하세요.', '制作を再開できませんでした。少し待ってから、もう一度お試しください。', 'No se pudo reanudar la producción. Vuelve a intentarlo en un momento.', 'La production n’a pas pu reprendre. Réessayez dans un instant.', 'Не удалось возобновить производство. Попробуйте ещё раз чуть позже.'],
 };
 const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
 export const productionScreenMessages = Object.fromEntries(locales.map((locale, index) => [locale, {

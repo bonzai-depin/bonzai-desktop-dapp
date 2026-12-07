@@ -109,3 +109,18 @@ test("figures read as in every workflow screen: the value over its label, at the
   assert.match(style, /\.production__figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
   assert.match(style, /\.production__figure dt \{ color: var\(--bz-fg-mid\); font-size: var\(--bz-type-label\);/);
 });
+
+test("a stop is said in the screen's words; the journal's and the services' own words wait in a tooltip", () => {
+  // The journal keeps a stage's error as the engine wrote it: English, and sometimes a path or a model's file name.
+  // The headline says where the production stopped; those words are only in its tooltip, reachable by keyboard.
+  assert.doesNotMatch(template, /\{\{\s*state\??\.error\s*\}\}/, "the journal's raw error is shown on the panel");
+  assert.match(template, /<p v-tip="standing\.detail" class="production__headline" aria-live="polite" :tabindex="standing\.detail \? 0 : null">/);
+  assert.match(script, /where, failureDetail\(failed\?\.error \|\| journal\.error\)\);/);
+  // A failed resume or read says the panel's sentence; what the service said waits in the tooltip.
+  assert.match(template, /<p v-if="error" v-tip="errorDetail" class="production__error" role="alert" :tabindex="errorDetail \? 0 : null">\{\{ error \}\}<\/p>/);
+  assert.doesNotMatch(script, /error\.value = cause\.message/);
+  assert.match(script, /error\.value = failureText\(cause, 'productionScreen\.errResume'\); errorDetail\.value = failureDetail\(cause\);/);
+  // One set of failure rules for every workflow screen.
+  assert.match(script, /import \{ screenError, failureText, failureDetail \} from '\.\.\/skills\/serviceError\.js';/);
+  assert.doesNotMatch(script, /new Error\(i18n\.t\(/);
+});
