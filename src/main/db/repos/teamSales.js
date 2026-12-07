@@ -2,6 +2,7 @@ import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
 import { groundingFacts } from "../../../shared/grounding.js";
+import { delayAfter } from "../../../shared/ruleDelays.js";
 import { lastContact, salesNotices, breaksRule, plannedFollowup, salesNotice, stageSince, openedAt, readSentence, caseInput, updateInput, salesOutcome, toHandOver, notTakenOn, handoverState } from "../../../shared/salesDesk.js";
 
 /**
@@ -23,7 +24,7 @@ export function applies(companyId, charter) {
 /** Lines for the brief, by section. */
 export function lines(companyId, { now, since }) {
   const all = records(companyId), out = { arrived: [], watch: [], done: [], decide: [] };
-  const line = (code, rows, params = {}) => rows.length && { code, count: rows.length, params, refs: rows.slice(0, 50).map(ref) };
+  const line = (code, rows, params = {}) => rows.length && { code, count: rows.length, params, refs: rows.slice(0, 50).map(ref), keys: rows.map((r) => `case:${r.id}`) };
   const push = (section, entry) => entry && out[section].push(entry);
   push("decide", line("accepted_to_hand_over", toHandOver(all)));
   push("arrived", line("cases_opened", all.filter((r) => openedAt(r) >= since)));
@@ -44,29 +45,65 @@ function factsFor(companyId, record, names = records(companyId).map((r) => r.cus
   const amount = record.amountCents != null ? [record.amountCents / 100, Math.trunc(record.amountCents / 100)] : [];
   return groundingFacts({ dates: [stageSince(record), openedAt(record)], texts: [record.title, record.customer, provider, "EUR VAT"], amounts: amount, vocabulary: names });
 }
-/** What the acting rules call for now: one candidate per case and kind. */
-export function candidates(companyId, rules, now, locale) {
+const KIND = { followup_within: "followup", answer_within: "reply", next_date_within: "plan_followup" };
+/** Counts the texts and facts built, so a test can hold a pass to building only what it inserts. */
+export const stats = { built: 0 };
+/** The cases and what every text may name, read once for a whole pass. */
+export function context(companyId) {
+  const all = records(companyId);
+  return { companyId, all, byId: new Map(all.map((r) => [r.id, r])), names: all.map((r) => r.customer).filter(Boolean), provider: company(companyId) };
+}
+/**
+ * What a proposal answers: the fields its text or its date is written from (stage, next follow-up
+ * day, amount, label, and for a text the last contact). A dismissal holds while they stay the same;
+ * a change of one of them asks again. The case's last edit is not one of them: filing a text about
+ * the case does not bring back a dismissed date.
+ */
+const labelOf = (r) => `${r.customer} · ${r.title}`.slice(0, 160);
+export const stateOf = (kind, record) => JSON.stringify([record.stage, record.nextAt ?? null, record.amountCents ?? null, labelOf(record), kind === "plan_followup" ? null : lastContact(record)]);
+/** The state as code before this one kept it: a number. Read so that a decision taken then still holds. */
+const legacyState = (kind, record) => (kind === "plan_followup" ? 0 : lastContact(record));
+export const sameState = (kind, record, state) => (typeof state === "number" ? state === legacyState(kind, record) : state === stateOf(kind, record));
+/**
+ * What the acting rules call for now: one candidate per case and kind. A candidate carries what
+ * deciding needs; its text and facts are built by `build()`, only for the candidates inserted.
+ */
+export function candidates(ctx, rules, now, locale) {
   const out = [], acting = rules.filter((r) => r.params.act);
-  if (!acting.length) return out;
-  // Read once for the whole pass: every case's text may name any customer of the team.
-  const all = records(companyId), names = all.map((r) => r.customer).filter(Boolean), provider = company(companyId);
   for (const rule of acting)
-    for (const record of all) {
+    for (const record of ctx.all) {
       if (!breaksRule(rule, record, now)) continue;
-      const f = { rule }, kind = { followup_within: "followup", answer_within: "reply", next_date_within: "plan_followup" }[rule.rule];
-      // One proposal per case and kind. `state` is what the proposal answers: a later contact, or a later change of the case, asks again.
-      const key = `sales:${kind}:${record.id}`, state = kind === "plan_followup" ? 0 : lastContact(record);
-      const base = { kind, key, state, changedAt: record.updatedAt || 0, recordId: record.id, ruleId: f.rule.id, payload: { label: ref(record).label, customer: record.customer, rule: { rule: f.rule.rule, params: f.rule.params }, expected: record.nextAt ?? null } };
-      if (kind === "plan_followup") out.push({ ...base, payload: { ...base.payload, nextAt: plannedFollowup(f.rule, record, now) } });
-      else { const text = salesNotice(kind, record, provider, locale); out.push({ ...base, payload: { ...base.payload, subject: text.subject, locale }, text: text.text, facts: factsFor(companyId, record, names, provider) }); }
+      const kind = KIND[rule.rule];
+      const payload = { label: labelOf(record), customer: record.customer, rule: { rule: rule.rule, params: rule.params }, expected: record.nextAt ?? null };
+      out.push({ kind, key: `sales:${kind}:${record.id}`, state: stateOf(kind, record), recordId: record.id, ruleId: rule.id, rule, payload,
+        build: () => {
+          stats.built++;
+          if (kind === "plan_followup") return { payload: { ...payload, nextAt: plannedFollowup(rule, record, now) } };
+          const text = salesNotice(kind, record, ctx.provider, locale);
+          return { payload: { ...payload, subject: text.subject, locale }, text: text.text, facts: factsFor(ctx.companyId, record, ctx.names, ctx.provider) };
+        } });
     }
   return out;
 }
-/** Whether a waiting proposal still has its reason. */
-export function stands(companyId, action, rules, now) {
-  const record = records(companyId).find((r) => r.id === action.recordId), rule = rules.find((r) => r.id === action.ruleId && r.params.act);
-  return !!record && !!rule && breaksRule(rule, record, now);
+/**
+ * Whether a waiting proposal still has its reason, as it was written: the case still breaks the
+ * instruction, the instruction says what it said then, and the fields the proposal was written from
+ * have not changed. Otherwise it is withdrawn, and prepared again from the records as they are.
+ */
+export function stands(ctx, action, rules, now) {
+  const record = ctx.byId.get(action.recordId), rule = rules.find((r) => r.id === action.ruleId && r.params.act);
+  if (!record || !rule || !breaksRule(rule, record, now)) return false;
+  if (action.payload?.rule && JSON.stringify(action.payload.rule.params) !== JSON.stringify(rule.params)) return false;
+  return action.payload?.state == null || sameState(action.kind, record, action.payload.state);
 }
+/** The day a waiting date proposal should say now: the one it holds while that is still ahead, else a fresh one. */
+export function refreshed(ctx, action, rules, now) {
+  if (action.kind !== "plan_followup" || (action.payload.nextAt || 0) > now) return null;
+  const record = ctx.byId.get(action.recordId), rule = rules.find((r) => r.id === action.ruleId);
+  return record && rule ? plannedFollowup(rule, record, now) : null;
+}
+/** The instruction's own period, from a day: a proposal set aside is asked again once it has passed. */
+export const periodAfter = (rule, from) => delayAfter(rule.params, from);
 export const facts = (companyId, action) => factsFor(companyId, records(companyId).find((r) => r.id === action.recordId) || {});
 /** Carries an approved action out through the functions a person's click uses. */
 export function perform(companyId, action, by) {

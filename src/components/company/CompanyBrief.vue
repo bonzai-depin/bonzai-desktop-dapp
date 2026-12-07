@@ -72,7 +72,8 @@ const SECTIONS = [["decide", "À décider", "rule"], ["watch", "Points à survei
 const sections = computed(() => SECTIONS.map(([id, title, icon]) => ({ id, title, icon, lines: brief.value?.sections[id] || [] })).filter((s) => s.lines.length));
 const sentence = (l) => lineSentence(ui, l);
 const lineKey = (section, l) => `${section}:${l.code}:${l.params?.kind || l.params?.rule || l.params?.type || ""}:${l.params?.reason || ""}:${l.params?.nature || ""}:${l.params?.reader || ""}`;
-const total = (id) => (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0); // an offer is one decision, whatever the streak behind it
+// Distinct things in a section: a task late and stalled is one. Older briefs without the count are summed by line.
+const total = (id) => brief.value?.subjects?.[id] ?? (brief.value?.sections[id] || []).reduce((n, l) => n + (l.code === "autonomy_offered" ? 1 : l.count), 0);
 const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
 const windowLabel = computed(() => (brief.value?.capped ? ui("Sur les 30 derniers jours") : brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
@@ -83,6 +84,8 @@ const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(
 const owner = ref("");
 try { owner.value = localStorage.getItem("bz.owner.name") || ""; } catch { /* private mode */ }
 watch(owner, (v) => { try { localStorage.setItem("bz.owner.name", v); } catch { /* private mode */ } });
+// A proposal is decided under a name: while none is kept on this device, the field shows beside the proposals.
+const ownerKnown = ref(!!owner.value.trim());
 
 async function run(fn, done) {
   if (busy.value) return;
@@ -467,7 +470,7 @@ const examples = computed(() => (hasTrade.value
             <ul v-else>
               <li v-for="r in l.refs" :key="r.id" class="brief-item">
                 <template v-if="r.type === 'action'">
-                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small></button>
+                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small></button>
                   <div v-if="s.id === 'decide'" class="brief-action">
                     <template v-if="r.draft != null">
                       <small>{{ r.subject }}</small>
@@ -482,11 +485,12 @@ const examples = computed(() => (hasTrade.value
                     <template v-else>
                       <label class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /><small v-if="dateCleared(r)" class="brief-warn-text">{{ ui("Choisissez un jour à venir.") }}</small></label>
                     </template>
+                    <label v-if="!ownerKnown" class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
                     <div class="brief-actions">
-                      <button class="bz-btn bz-btn--primary" :disabled="busy || dateCleared(r) || (r.draft != null && !r.grounded && !typed(r) && !readOk[r.id])" @click="decideAction(r, 'approve')">{{ ui("Approuver") }}</button>
+                      <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || dateCleared(r) || (r.draft != null && !r.grounded && !typed(r) && !readOk[r.id])" @click="decideAction(r, 'approve')">{{ ui("Approuver") }}</button>
                       <button v-if="r.draft != null" class="bz-btn" :disabled="busy" @click="reword(r)">{{ ui("Reformuler") }}</button>
                       <button v-if="r.draft != null" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
-                      <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="twice('dismiss:' + r.id, () => decideAction(r, 'dismiss'))">{{ armedLabel("dismiss:" + r.id, ui("Écarter")) }}</button>
+                      <button class="bz-btn bz-btn--ghost" :disabled="busy || !owner.trim()" @click="twice('dismiss:' + r.id, () => decideAction(r, 'dismiss'))">{{ armedLabel("dismiss:" + r.id, ui("Écarter")) }}</button>
                     </div>
                   </div>
                   <div v-else class="brief-actions">

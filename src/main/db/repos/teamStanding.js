@@ -62,12 +62,13 @@ const STALL_STATES = "('in_progress')";
 export function findings(companyId, { now = Date.now() } = {}) {
   const all = rules(companyId), out = [];
   for (const rule of all.filter((r) => r.domain === "team" && r.rule === "task_stalled")) {
-    const rows = db().prepare(`SELECT id, title FROM issues WHERE company_id=? AND status IN ${STALL_STATES} AND updated_at<? ORDER BY updated_at LIMIT 200`).all(companyId, delayBefore(rule.params, now));
-    if (rows.length) out.push({ rule, refs: rows.map((i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160) })) });
+    // Every stalled task is counted; the first ones are shown.
+    const rows = db().prepare(`SELECT id, title FROM issues WHERE company_id=? AND status IN ${STALL_STATES} AND updated_at<? ORDER BY updated_at`).all(companyId, delayBefore(rule.params, now));
+    if (rows.length) out.push({ rule, count: rows.length, keys: rows.map((i) => `task:${i.id}`), refs: rows.slice(0, 50).map((i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160) })) });
   }
   for (const [name, handler] of Object.entries(HANDLERS)) {
     const mine = all.filter((r) => r.domain === name);
-    if (mine.length) for (const f of handler.findings(companyId, mine, now)) out.push({ rule: f.rule, refs: f.records.map(handler.ref) });
+    if (mine.length) for (const f of handler.findings(companyId, mine, now)) out.push({ rule: f.rule, count: f.records.length, keys: f.records.map((r) => `case:${r.id}`), refs: f.records.slice(0, 50).map(handler.ref) });
   }
   return out;
 }
@@ -77,7 +78,7 @@ const view = (r) => {
   const p = parse(r.payload, {}), spec = TEAM_ACTIONS[r.kind];
   return {
     id: r.id, domain: r.domain, kind: r.kind, recordId: r.record_id, ruleId: r.rule_id, status: r.status, payload: p,
-    label: p.label, subject: p.subject || null, nextAt: p.nextAt || null, rule: p.rule || null,
+    label: p.label, subject: p.subject || null, nextAt: p.nextAt || null, rule: p.rule || null, setAside: p.setAside || null,
     draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
     decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null),
     reversible: !!spec?.reversible, external: spec?.effect !== "internal", createdAt: r.created_at,
@@ -96,56 +97,74 @@ const settle = (companyId, action, fields) => {
 };
 const standing = (companyId, kind) => { const r = db().prepare("SELECT * FROM company_team_autonomy WHERE company_id=? AND kind=?").get(companyId, kind); return r ? { enabledAt: r.enabled_at, enabledBy: r.enabled_by } : null; };
 
+/** The subject a request key stands for: older keys carried a revision or a date after the case, which is not part of it. */
+export const subjectOf = (key) => String(key).split("#")[0].split(":").slice(0, 3).join(":");
+const DAY = 86400000;
 /**
  * Reads the acting instructions against the records and keeps the proposals in step: new ones are
- * prepared, those whose reason is gone are withdrawn, and a kind the owner let go is carried out
- * at once. Deterministic; safe to run as often as the brief is opened.
+ * prepared, those whose reason is gone or whose records changed are withdrawn and prepared again,
+ * waiting dates that have passed are moved, and a kind the owner let go is carried out at once.
+ * Deterministic; safe to run as often as the brief is opened. Cases are read once per pass, and a
+ * text is built only for a proposal that will be inserted.
  */
 export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
   const all = rules(companyId), mine = domains(companyId);
-  let prepared = 0, applied = 0, withdrawn = 0;
+  let prepared = 0, applied = 0, withdrawn = 0, refreshed = 0;
   for (const name of mine.filter((d) => HANDLERS[d])) {
-    const handler = HANDLERS[name], acting = all.filter((r) => r.domain === name);
-    for (const waiting_ of db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? AND status='proposed'").all(companyId, name).map(view))
-      if (!handler.stands(companyId, waiting_, acting, now)) { settle(companyId, { id: waiting_.id, kind: waiting_.kind, record_id: waiting_.recordId, grounded: waiting_.grounded }, { status: "withdrawn", decision: "withdrawn" }); withdrawn++; }
+    const handler = HANDLERS[name], acting = all.filter((r) => r.domain === name), ctx = handler.context(companyId);
+    for (const waiting_ of db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? AND status='proposed'").all(companyId, name).map(view)) {
+      if (!handler.stands(ctx, waiting_, acting, now)) { settle(companyId, { id: waiting_.id, kind: waiting_.kind, record_id: waiting_.recordId, grounded: waiting_.grounded }, { status: "withdrawn", decision: "withdrawn" }); withdrawn++; continue; }
+      // A proposed day that is no longer ahead is moved to the day the instruction gives now, in place.
+      const day = handler.refreshed(ctx, waiting_, acting, now);
+      if (day != null) { db().prepare("UPDATE company_team_actions SET payload=?, updated_at=? WHERE id=?").run(JSON.stringify({ ...waiting_.payload, nextAt: day }), now, waiting_.id); refreshed++; }
+    }
     // The latest proposal of each subject, read once. A subject has one key, then `key#n` each time it is asked again.
+    // Latest is the last written: the day a proposal carries is the day it was prepared for, which a clock change can put behind.
     const latest = new Map();
-    for (const r of db().prepare("SELECT id, kind, request_key, status, payload, decided_at FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY created_at, rowid").all(companyId, name)) {
-      const base = r.request_key.split("#")[0], entry = latest.get(base) || { n: 0 };
+    for (const r of db().prepare("SELECT id, kind, request_key, status, payload, decided_at FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY rowid").all(companyId, name)) {
+      const base = subjectOf(r.request_key), entry = latest.get(base) || { n: 0 };
       latest.set(base, { ...r, n: entry.n + 1 });
     }
     // At most this many proposals of a kind wait at once: turning an instruction on over a long backlog prepares the
-    // first ones, and the next as the owner decides. The rest stay counted under the instruction.
+    // first ones, and the next as the owner decides. Only what will wait counts: a case already decided for its
+    // state, and an action that goes alone, take no place. The rest stay counted under the instruction.
     const open = {};
     for (const r of latest.values()) if (r.status === "proposed") open[r.kind] = (open[r.kind] || 0) + 1;
-    for (const c of handler.candidates(companyId, acting, now, locale)) {
-      const old = latest.get(c.key);
+    for (const c of handler.candidates(ctx, acting, now, locale)) {
+      const old = latest.get(c.key), before = old ? parse(old.payload, {}) : null;
       if (old?.status === "proposed") continue;
-      if ((open[c.kind] || 0) >= MAX_WAITING) continue;
-      open[c.kind] = (open[c.kind] || 0) + 1;
-      // What the owner decided stands for the state it answered: asked again only after a later contact or a later change of the record.
-      // A proposal withdrawn because its reason had gone is prepared again when the reason is back, and so is one the
-      // owner took back: it then waits for a decision, since taking back ended any standing approval of its kind.
-      if (old && !["withdrawn", "undone"].includes(old.status) && parse(old.payload, {}).state === c.state && (c.changedAt || 0) <= (old.decided_at || 0)) continue;
-      c.payload = { ...c.payload, state: c.state };
-      c.key = old ? `${c.key}#${old.n}` : c.key;
-      const check = c.text != null ? checkGrounding(`${c.payload.subject}\n${c.text}`, c.facts) : { grounded: true, issues: [] };
+      let setAside = null;
+      if (old && old.status !== "withdrawn" && before.state != null && handler.sameState(c.kind, ctx.byId.get(c.recordId), before.state)) {
+        // Done for this state: nothing more to do. Dismissed or taken back: it holds for this state until the
+        // instruction's own period has passed again since, and then it is asked once more, saying when it was set aside.
+        if (old.status === "done" || now < handler.periodAfter(c.rule, old.decided_at || now)) continue;
+        setAside = old.decided_at || null;
+      }
+      const alone = !!standing(companyId, c.kind) && TEAM_ACTIONS[c.kind]?.effect === "internal";
+      if (!alone && (open[c.kind] || 0) >= MAX_WAITING) continue;
+      const built = c.build();
+      const payload = { ...built.payload, state: c.state, ...(setAside ? { setAside } : {}) };
+      const key = old ? `${c.key}#${old.n}` : c.key;
+      const check = built.text != null ? checkGrounding(`${payload.subject}\n${built.text}`, built.facts) : { grounded: true, issues: [] };
       const id = randomUUID();
       db().prepare("INSERT INTO company_team_actions(id,company_id,domain,kind,request_key,record_id,rule_id,payload,draft,drafter,grounded,issues,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'proposed',?,?)")
-        .run(id, companyId, name, c.kind, c.key, c.recordId, c.ruleId, JSON.stringify(c.payload), c.text ?? null, c.text != null ? "template" : null, check.grounded ? 1 : 0, JSON.stringify(check.issues), now, now);
+        .run(id, companyId, name, c.kind, key, c.recordId, c.ruleId, JSON.stringify(payload), built.text ?? null, built.text != null ? "template" : null, check.grounded ? 1 : 0, JSON.stringify(check.issues), now, now);
       prepared++;
+      latest.set(c.key, { id, kind: c.kind, request_key: key, status: "proposed", payload: JSON.stringify(payload), decided_at: null, n: (old?.n || 0) + 1 });
       const action = row(companyId, id);
       if (goesAlone({ spec: TEAM_ACTIONS[c.kind], standing: standing(companyId, c.kind), action: { grounded: !!action.grounded, createdAt: action.created_at } })) {
         const result = handler.perform(companyId, view(action), standing(companyId, c.kind).enabledBy);
         settle(companyId, action, { status: "done", decision: "auto", result });
         applied++;
-      }
+      } else open[c.kind] = (open[c.kind] || 0) + 1;
     }
   }
-  return { prepared, applied, withdrawn };
+  return { prepared, applied, withdrawn, refreshed };
 }
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
+/** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */
 export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
+export const carriedOutCounts = (companyId, { since = 0 } = {}) => Object.fromEntries(db().prepare("SELECT kind, count(*) n FROM company_team_actions WHERE company_id=? AND status='done' AND decided_at>=? GROUP BY kind").all(companyId, since).map((r) => [r.kind, r.n]));
 
 /** Replaces the text of a draft: the owner's own words, or a rewording, checked again against the record. */
 export function setDraft(companyId, input = {}) {
@@ -157,13 +176,28 @@ export function setDraft(companyId, input = {}) {
   db().prepare("UPDATE company_team_actions SET draft=?, drafter=?, grounded=?, issues=?, updated_at=? WHERE id=?").run(text, input.drafter === "model" ? "model" : "owner", check.grounded ? 1 : 0, JSON.stringify(check.issues), Date.now(), r.id);
   return view(row(companyId, r.id));
 }
-/** The owner's decision on one proposal: approve it as it stands, approve it changed, or dismiss it. */
+/** Raised when a proposal was written from records that changed since: it is withdrawn and a new one prepared. */
+export const CHANGED = "This proposal was written from records that have changed since: a new one is prepared from the case as it is.";
+/**
+ * The owner's decision on one proposal: approve it as it stands, approve it changed, or dismiss it,
+ * always under a name. Before anything is carried out, the proposal is held again to the case, the
+ * instruction and today: if one of them changed, it is withdrawn and prepared again, nothing stale
+ * is filed, and the owner is told why. Such a withdrawal never counts toward the earned rule.
+ */
 export function decide(companyId, input = {}) {
   const r = row(companyId, input.id);
   if (r.status !== "proposed") throw new Error("This proposal was already decided.");
   if (input.confirmed !== true) throw new Error("Confirm the decision.");
-  if (input.decision === "dismiss") { settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy }); return view(row(companyId, r.id)); }
+  const by = who(input.decidedBy);
+  if (input.decision === "dismiss") { settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by }); return view(row(companyId, r.id)); }
   if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");
+  const handler = HANDLERS[r.domain], now = Date.now();
+  const acting = rules(companyId).filter((x) => x.domain === r.domain), ctx = handler.context(companyId), current = view(r);
+  if (!handler.stands(ctx, current, acting, now) || handler.refreshed(ctx, current, acting, now) != null) {
+    settle(companyId, r, { status: "withdrawn", decision: "withdrawn", result: { reason: "changed" } });
+    propose(companyId, { now, locale: current.payload.locale || "fr" });
+    throw new Error(CHANGED);
+  }
   return db().transaction(() => {
     let action = r, edited = r.drafter === "owner", typed = false;
     if (r.draft != null && input.draft != null && String(input.draft).trim() !== r.draft) {
@@ -171,15 +205,21 @@ export function decide(companyId, input = {}) {
       action = row(companyId, r.id); edited = typed = true;
     }
     if (r.draft == null && input.nextAt != null && input.nextAt !== parse(r.payload, {}).nextAt) {
-      if (!Number.isFinite(input.nextAt) || input.nextAt <= Date.now()) throw new Error("Choose a day in the future.");
+      if (!Number.isFinite(input.nextAt) || input.nextAt <= now) throw new Error("Choose a day in the future.");
+      if (input.nextAt > now + 366 * DAY) throw new Error("Choose a day within a year.");
       db().prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), nextAt: input.nextAt }), r.id);
       action = row(companyId, r.id); edited = true;
+    }
+    // The text is held again to the case as it is now: what it states must still be on record.
+    if (action.draft != null) {
+      const check = checkGrounding(`${parse(action.payload, {}).subject || ""}\n${action.draft}`, handler.facts(companyId, view(action)));
+      if (!!check.grounded !== !!action.grounded) { db().prepare("UPDATE company_team_actions SET grounded=?, issues=? WHERE id=?").run(check.grounded ? 1 : 0, JSON.stringify(check.issues), r.id); action = row(companyId, r.id); }
     }
     // A text that states what the records do not carry is filed only after a person said they read
     // it, or typed it themselves just now.
     if (!action.grounded && input.read !== true && !typed) throw new Error("Read this message before approving it: it states something the records do not carry.");
-    const result = HANDLERS[r.domain].perform(companyId, view(action), String(input.decidedBy || "").trim().slice(0, 120) || undefined);
-    settle(companyId, action, { status: "done", decision: edited ? "owner_edited" : !action.grounded ? "owner_read" : "owner_unchanged", by: input.decidedBy, result });
+    const result = handler.perform(companyId, view(action), by);
+    settle(companyId, action, { status: "done", decision: edited ? "owner_edited" : !action.grounded ? "owner_read" : "owner_unchanged", by, result });
     return view(row(companyId, r.id));
   })();
 }

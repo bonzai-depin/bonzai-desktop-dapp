@@ -622,7 +622,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   // The brief of every other team: the same model, over the shared repositories. Owner-only; never an agent action.
   const TEAM_BRIEF = { brief: (id, o) => {
       // Reading the brief prepares what the standing instructions call for, and carries out what may go alone: other views are told when it wrote.
-      try { const did = teamStanding.propose(id, { locale: o?.locale }); if (did.prepared || did.applied || did.withdrawn) { broadcast("db:audit:changed", { companyId: id }); if (did.applied) broadcast("db:companySales:changed", { companyId: id }); } } catch (err) { console.warn("[team] standing actions:", err?.message); }
+      try { const did = teamStanding.propose(id, { locale: o?.locale }); if (did.prepared || did.applied || did.withdrawn || did.refreshed) { broadcast("db:audit:changed", { companyId: id }); if (did.applied) broadcast("db:companySales:changed", { companyId: id }); } } catch (err) { console.warn("[team] standing actions:", err?.message); }
       return teamBrief.brief(id); }, seen: (id) => teamBrief.markSeen(id), understand: (id, o) => teamBrief.understand(id, o || {}), file: (id, o) => teamBrief.file(id, o || {}),
     rules: (id) => teamStanding.rules(id), saveRule: (id, o) => teamStanding.saveRule(id, o || {}), removeRule: (id, o) => teamStanding.removeRule(id, o || {}),
     decide: (id, o) => teamStanding.decide(id, o || {}), setDraft: (id, o) => teamStanding.setDraft(id, o || {}), undo: (id, o) => teamStanding.undo(id, o || {}),

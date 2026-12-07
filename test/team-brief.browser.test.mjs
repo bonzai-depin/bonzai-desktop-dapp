@@ -22,7 +22,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
       const { readCase } = await import("/src/shared/salesDesk.js");
       i18n.setLocale("fr");
       const now = Date.now(), calls = (window.__calls = []);
-      const waiting = { type: "action", id: "a1", kind: "plan_followup", recordId: "r1", label: "Atelier Roux · Pompe à chaleur", nextAt: now + 5 * 86400000, rule: { rule: "next_date_within", params: { days: 5, act: true } }, draft: null, reversible: true, external: false };
+      const waiting = { type: "action", id: "a1", kind: "plan_followup", recordId: "r1", label: "Atelier Roux · Pompe à chaleur", nextAt: now + 5 * 86400000, setAside: now - 6 * 86400000, rule: { rule: "next_date_within", params: { days: 5, act: true } }, draft: null, reversible: true, external: false };
       const state = { decide: [{ code: "actions_proposed", count: 1, params: { kind: "plan_followup" }, refs: [waiting] }] };
       const methods = {
         brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: !state.decide.length,
@@ -62,6 +62,11 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     // A decision: dismissing asks twice, approving is one deliberate click.
     await page.locator(".brief-section--decide .brief-line__head").click();
     const dismiss = page.locator(".brief-section--decide").getByRole("button", { name: "Écarter", exact: true });
+    // A proposal asked again says when the owner set it aside.
+    await page.locator(".brief-section--decide").getByText(/^Écartée le .+, proposée de nouveau$/).waitFor();
+    // Every decision is taken under a name: until one is given, neither button acts.
+    assert.equal(await dismiss.isDisabled(), true, "a decision waits for the owner's name");
+    await page.locator(".brief-section--decide").getByLabel("Votre nom, pour le journal").fill("Camille");
     await dismiss.click();
     assert.equal((await wrote()).length, 1, "the first click on Dismiss only arms it");
     await page.locator(".brief-section--decide").getByRole("button", { name: "Confirmer", exact: true }).waitFor();
@@ -74,7 +79,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     await approve.click();
     await page.waitForFunction(() => window.__calls.some((c) => c.method === "decide"));
     const decided = (await wrote()).find((c) => c.method === "decide");
-    assert.deepEqual([decided.input.id, decided.input.decision, decided.input.confirmed], ["a1", "approve", true]);
+    assert.deepEqual([decided.input.id, decided.input.decision, decided.input.confirmed, decided.input.decidedBy], ["a1", "approve", true, "Camille"]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

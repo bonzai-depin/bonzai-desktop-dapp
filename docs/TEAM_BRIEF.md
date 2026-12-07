@@ -4,7 +4,7 @@ Every team that is not a maintenance team or a Smart Workflow opens on `CompanyB
 
 ## What the brief is
 
-`teamBrief.brief(companyId, { now, since })` (`src/main/db/repos/teamBrief.js`) runs fixed queries and returns five sections: arrived, done, decide, unplaced, watch. A line is `{ code, count, params, refs }`: a count and the records counted. The screen builds each sentence from the line (`teamCopy.lineSentence`), and a line opens on its records. `since` is the owner's last visit (`gmao_brief_views`), or yesterday.
+`teamBrief.brief(companyId, { now, since })` (`src/main/db/repos/teamBrief.js`) runs fixed queries and returns five sections: arrived, done, decide, unplaced, watch. A line is `{ code, count, params, refs }`: a count and the records counted. Every count is counted by the database; `refs` shows at most 50. The header counts distinct subjects (`brief.subjects`): a task late and stalled is one thing in the way, said on two lines. The screen builds each sentence from the line (`teamCopy.lineSentence`), and a line opens on its records. `since` is the owner's last visit (`gmao_brief_views`), or yesterday.
 
 The short paragraph above the lines is written by code. The local model is given the lines, numbered, and returns only which of them to mention and in which order (`briefSummary.summaryPrompt`, `chooseSummary`: unknown numbers and repeats are dropped, an empty choice falls back to the base order). `writeSummary` then writes each sentence from its line with the same wording and plural forms as the lines themselves, in all seven languages, under one of four fixed openings chosen by code from the section of the first line. No figure, state, name or word comes from a model, so every figure is the figure of its line by construction. Without a model the base order is shown. The maintenance brief uses the same pieces.
 
@@ -63,6 +63,14 @@ Correcting a proposed value before filing is remembered (`company_team_correctio
 
 A rule is a code and whole numbers (`TEAM_RULES`). `teamStanding.findings` lists the records that break it; the brief shows them under "watch". A rule that names an action prepares it only after the owner turned that on: `teamStanding.propose` writes one `company_team_actions` row per record (`request_key` keeps it from being prepared twice), and the brief shows it for decision.
 
+A proposal is written from a state of its case: stage, next follow-up day, amount and label, and for a text the last contact (`teamSales.stateOf`, kept in the payload). The case's last edit is not part of it, so filing a text does not bring back a date the owner set aside.
+
+- A dismissal or an undo holds for that state. The proposal comes back when one of those fields changes, or once the instruction's own period has passed again since the decision; it then says when it was set aside (`setAside`). An approved action is never asked again for the same state. The watch line keeps counting the case.
+- A waiting proposal is withdrawn and prepared again when its case changed, the case no longer breaks the instruction, or the instruction's numbers changed (`teamSales.stands`). A waiting date that has passed is moved in place (`refreshed`).
+- `decide` checks the same at approval: a proposal whose records changed is withdrawn, a new one is prepared, and the owner is told why (`CHANGED`). Nothing stale is filed, and the withdrawal counts neither for nor against the earned rule. Every decision is taken under a name; a chosen day is in the future and within a year.
+- At most `MAX_WAITING` proposals of a kind wait. Cases already decided for their state take no place, and actions that go alone are all carried out in one pass. Candidates are listed first; the text and the facts are built only for those inserted, and the cases are read once per pass.
+- Keys written by earlier code (`sales:<kind>:<id>:<revision>`) are read as the same subject (`subjectOf`), and a state stored as a number is compared as that code compared it.
+
 A prepared text is fixed wording over the record (`salesDesk.salesNotice`). The model may reword it; `grounding.checkGrounding` then compares every date, amount, time, reference and name against the record's facts, and a text that fails is shown with what it asserts and cannot be approved as it stands. Approving a customer text files it in the case. Nothing is sent: the application has no outbox for these teams.
 
 ## From accepted to delivered
@@ -86,7 +94,7 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 
 ## Earned approval
 
-`shared/earnedRule.js` is the one rule for every team, maintenance included. A kind of action is offered to go without asking after `ACTION_STREAK` approvals in a row without a change, only when `TEAM_ACTIONS` declares it internal and reversible, and only after the owner turns it on by name. One edit or dismissal restarts the count. Undoing an action that went alone withdraws the permission. A kind that writes to a customer, moves money, publishes or deletes is never offered.
+`shared/earnedRule.js` is the one rule for every team, maintenance included. A kind of action is offered to go without asking after `ACTION_STREAK` approvals in a row without a change, only when `TEAM_ACTIONS` declares it internal and reversible, and only after the owner turns it on by name. One edit or dismissal restarts the count; a proposal withdrawn because its records changed is not a decision and leaves the count as it was. Undoing an action withdraws the permission, whoever approved it. A kind that writes to a customer, moves money, publishes or deletes is never offered.
 
 ## Domain handlers
 
@@ -109,7 +117,7 @@ The receiving team's brief counts the work first under "to decide" (`work_receiv
 
 ## Tests
 
-`test/team-rules.test.mjs` covers the pure rules, notices and questions. `test/team-brief.test.mjs` runs `test/fixtures/company/team-brief.js` against a database with every migration applied, with a stand-in reader in place of the model.
+`test/team-rules.test.mjs` covers the pure rules, notices and questions. `test/team-brief.test.mjs` runs `test/fixtures/company/team-brief.js` against a database with every migration applied, with a stand-in reader in place of the model. `test/team-proposals.test.mjs` holds the proposal lifecycle: a changed case at approval, a passed day, a dismissal that survives a filed text, old keys, the cap, and counts past every limit. `test/team-brief-load.test.mjs` holds the budget: with three acting instructions the brief opens under 150 ms at 1,500 cases and under 500 ms at 5,000, a question answers under 200 ms at 5,000, and no more texts are built than will wait.
 
 `test/fixtures/sentence-corpus.mjs` holds about 200 sentences with the reading each calls for. `test/sentence-reading.test.mjs` runs the verifier over canned model answers, wrong ones included (accepted on a denial, an invented span, a deposit called the offer's amount): the result must be a question, never a wrong proposal. `node scripts/evaluate-sentence-reading.mjs --app http://127.0.0.1:9333` runs the corpus against the loaded model, outside the suite, and prints right, asked and wrong per category.
 

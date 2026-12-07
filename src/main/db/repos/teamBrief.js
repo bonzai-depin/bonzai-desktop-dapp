@@ -26,8 +26,16 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   since ??= Math.max(now - 30 * DAY, Math.min(now - DAY, seenAt || now));
   const sections = { arrived: [], done: [], decide: [], unplaced: [], watch: [] };
   // A line's count is counted by the database: the rows read are only the evidence shown, and are capped.
-  const line = (code, rows, ref, params = {}) => (rows.length ? [{ code, count: rows.total ?? rows.length, params, refs: rows.slice(0, 50).map(ref) }] : []);
-  const read = (columns, from, tail, ...args) => Object.assign(db.prepare(`SELECT ${columns} FROM ${from} ${tail}`).all(...args), { total: db.prepare(`SELECT count(*) n FROM ${from}`).get(...args).n });
+  const line = (code, rows, ref, params = {}) => {
+    if (!rows.length) return [];
+    const refs = rows.slice(0, 50).map(ref), type = refs[0]?.type || code;
+    return [{ code, count: rows.total ?? rows.length, params, refs, keys: (rows.ids || rows.map((r) => r.id)).map((id) => `${type}:${id}`) }];
+  };
+  // Every row's id is read beside the rows shown: the count is all of them, and the header counts each subject once.
+  const read = (columns, from, tail, ...args) => {
+    const ids = db.prepare(`SELECT ${columns.split(",")[0].trim()} AS k FROM ${from}`).all(...args).map((x) => x.k);
+    return Object.assign(db.prepare(`SELECT ${columns} FROM ${from} ${tail}`).all(...args), { total: ids.length, ids });
+  };
   const taskRef = (i) => ({ type: "task", id: i.id, label: String(i.title).slice(0, 160), role: i.assignee_role || null, error: i.last_error ? String(i.last_error).slice(0, 300) : null });
   const tasks = (where, ...args) => read("id, title, status, assignee_role, last_error, due_at, updated_at", `issues WHERE company_id=? AND ${where}`, "ORDER BY updated_at DESC LIMIT 50", companyId, ...args);
   const sourceRef = (s) => ({ type: "source", id: s.id, label: s.name, error: s.error || null });
@@ -42,9 +50,13 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   sections.done.push(...line("results_saved", results, (r) => ({ type: "result", id: r.id, label: String(parse(r.meta, {}).title || parse(r.meta, {}).name || r.pipeline || "").slice(0, 160) })));
   const filed = read("a.id, a.source_id, a.data", "company_intake_actions a WHERE a.company_id=? AND a.status='applied' AND COALESCE(a.decided_at, a.created_at)>=?", "ORDER BY COALESCE(a.decided_at, a.created_at) DESC LIMIT 50", companyId, since);
   sections.done.push(...line("records_filed", filed, (a) => ({ type: "proposal", id: a.id, sourceId: a.source_id, label: String(parse(a.data, {}).data?.title || parse(a.data, {}).data?.name || parse(a.data, {}).type || "").slice(0, 160) })));
-  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy });
-  const carried = standing.carriedOut(companyId, { since });
-  for (const kind of Object.keys(TEAM_ACTIONS)) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), actionRef, { kind }));
+  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, setAside: a.setAside, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy });
+  // The rows shown are the latest 200; each kind's count is all of them.
+  const carried = standing.carriedOut(companyId, { since }), carriedCount = standing.carriedOutCounts(companyId, { since });
+  for (const kind of Object.keys(TEAM_ACTIONS)) {
+    const rows = carried.filter((a) => a.kind === kind);
+    sections.done.push(...line("actions_carried_out", Object.assign(rows, { total: carriedCount[kind] || rows.length }), actionRef, { kind }));
+  }
 
   // ── What needs the owner ───────────────────────────────────────────────────
   const approvals = read("id, cls, action, role, requested_at", "pending_approvals WHERE company_id=? AND status='pending'", "ORDER BY requested_at LIMIT 50", companyId);
@@ -66,7 +78,7 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   sections.unplaced.push(...line("documents_unread", unread, sourceRef));
 
   // ── What is drifting, though nobody asked ──────────────────────────────────
-  for (const f of standing.findings(companyId, { now })) sections.watch.push({ code: "rule_breach", count: f.refs.length, params: { rule: f.rule.rule, ...f.rule.params }, rule: { id: f.rule.id }, refs: f.refs.slice(0, 50) });
+  for (const f of standing.findings(companyId, { now })) sections.watch.push({ code: "rule_breach", count: f.count ?? f.refs.length, params: { rule: f.rule.rule, ...f.rule.params }, rule: { id: f.rule.id }, refs: f.refs.slice(0, 50), keys: f.keys });
   // A task whose agent waits for the owner's answer is already under "to decide": it is one thing in the way, said once.
   const asked = "COALESCE(json_extract(execution,'$.agent.status'),'')<>'waiting_owner'";
   sections.watch.push(...line("tasks_blocked", tasks(`status='blocked' AND ${asked}`), taskRef));
@@ -89,7 +101,30 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   const kept = trade ? null : trades.standing(companyId, charter, { now, since });
   if (kept) for (const section of Object.keys(kept.lines)) sections[section].push(...kept.lines[section]);
   const outcome = trade ? standing.handlers[trade].outcome(companyId, { now }) : kept ? kept.outcome : teamOutcome(companyId, now, sections);
-  return { generatedAt: now, since, seenAt, capped: !!seenAt && seenAt < since, domains, outcome, sections, empty: Object.values(sections).every((x) => !x.length) };
+  return { generatedAt: now, since, seenAt, capped: !!seenAt && seenAt < since, domains, outcome, subjects: subjects(sections), sections, empty: Object.values(sections).every((x) => !x.length) };
+}
+
+/**
+ * How many distinct things each section holds: a task late and stalled is one task in the way, said
+ * on two lines. Each line keeps its own count; the header counts subjects. A line that carries every
+ * key is counted exactly; one that shows only a sample adds what it does not show. Keys are not sent.
+ */
+function subjects(sections) {
+  const out = {};
+  for (const [name, lines] of Object.entries(sections)) {
+    const seen = new Set();
+    let extra = 0;
+    for (const l of lines) {
+      // An offer to let a kind go alone is one decision, whatever the streak behind it.
+      if (l.code === "autonomy_offered") { seen.add(`autonomy:${l.params?.kind}`); continue; }
+      const keys = l.keys || l.refs.map((r) => `${r.type}:${r.id}`);
+      keys.forEach((k) => seen.add(k));
+      if (!l.keys && l.count > l.refs.length) extra += l.count - l.refs.length;
+      delete l.keys;
+    }
+    out[name] = seen.size + extra;
+  }
+  return out;
 }
 
 /**
@@ -129,7 +164,8 @@ export function understand(companyId, { text, as = null, now = Date.now(), readi
   return takeSentence(text, {
     reading, as, decided, now, domains,
     trade: trade ? { read: (words, options) => standing.handlers[trade].read(companyId, words, standing.corrections(companyId, trade), now, options) } : null,
-    data: () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC LIMIT 2000").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) }),
+    // Every task is counted: a question answers on all of them, not on the latest ones.
+    data: () => ({ tasks: get().db.prepare("SELECT id, title, status, updated_at AS updatedAt FROM issues WHERE company_id=? ORDER BY updated_at DESC").all(companyId), ...(trade ? standing.handlers[trade].questionData(companyId) : { cases: [], customers: [] }) }),
   });
 }
 

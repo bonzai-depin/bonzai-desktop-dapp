@@ -4923,7 +4923,11 @@
     "Works invoice dated": "cmms_97bec1bdd",
     "Le jour de la facture des travaux date la fin de l’opération : le dossier se dépose dans les 12 mois qui suivent. Il ne change plus une fois le dossier déposé.": "cmms_645134554",
     "The day of the works invoice dates the end of the operation: the dossier is filed within the 12 months that follow. It no longer changes once the dossier is filed.": "cmms_645134554",
-    "The offer, signature and invoice days are locked once the dossier is filed.": "cmms_11c800606"
+    "The offer, signature and invoice days are locked once the dossier is filed.": "cmms_11c800606",
+    "Choose a day within a year.": "cmms_aab386db2",
+    "This proposal was written from records that have changed since: a new one is prepared from the case as it is.": "cmms_2e2930915",
+    "Écartée le {date}, proposée de nouveau": "cmms_a561a0d1e",
+    "Set aside on {date}, proposed again": "cmms_a561a0d1e"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8023,7 +8027,10 @@
     "cmms_fa848a354": "{count} [[count|one=notice|other=notices]] with no publication date",
     "cmms_97bec1bdd": "Works invoice dated",
     "cmms_645134554": "The day of the works invoice dates the end of the operation: the dossier is filed within the 12 months that follow. It no longer changes once the dossier is filed.",
-    "cmms_11c800606": "The offer, signature and invoice days are locked once the dossier is filed."
+    "cmms_11c800606": "The offer, signature and invoice days are locked once the dossier is filed.",
+    "cmms_aab386db2": "Choose a day within a year.",
+    "cmms_2e2930915": "This proposal was written from records that have changed since: a new one is prepared from the case as it is.",
+    "cmms_a561a0d1e": "Set aside on {date}, proposed again"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11123,6 +11130,9 @@
     "cmms_fa848a354": "{count} avis sans date de publication",
     "cmms_97bec1bdd": "Facture des travaux du",
     "cmms_645134554": "Le jour de la facture des travaux date la fin de l’opération : le dossier se dépose dans les 12 mois qui suivent. Il ne change plus une fois le dossier déposé.",
-    "cmms_11c800606": "Les jours d’accord de la prime, de signature du devis et de facture ne changent plus une fois le dossier déposé."
+    "cmms_11c800606": "Les jours d’accord de la prime, de signature du devis et de facture ne changent plus une fois le dossier déposé.",
+    "cmms_aab386db2": "Choisissez un jour dans l’année qui vient.",
+    "cmms_2e2930915": "Cette proposition a été écrite d’après un dossier qui a changé depuis : une nouvelle est préparée d’après le dossier tel qu’il est.",
+    "cmms_a561a0d1e": "Écartée le {date}, proposée de nouveau"
   }
 }

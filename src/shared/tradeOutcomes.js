@@ -28,7 +28,7 @@ const build = (ref) => {
   const push = (section, code, all) => {
     const blocking = section === "decide" || section === "watch", rows = blocking ? all.filter((row) => !listed.has(key(row))) : all;
     if (blocking) rows.forEach((row) => listed.add(key(row)));
-    if (rows.length) lines[section].push({ code, count: rows.length, params: {}, refs: rows.slice(0, 50).map(ref) });
+    if (rows.length) lines[section].push({ code, count: rows.length, params: {}, refs: rows.slice(0, 50).map(ref), keys: rows.map((row) => { const r = ref(row); return `${r.type}:${r.id}`; }) });
   };
   const blockers = () => [...lines.decide, ...lines.watch].map((l) => ({ code: l.code, count: l.count }));
   return { lines, push, blockers };

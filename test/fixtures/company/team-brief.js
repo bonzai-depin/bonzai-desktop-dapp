@@ -129,7 +129,7 @@ assert.equal(understand("sales", { text: "Quels devis sont à relancer sous 7 jo
 const follow = understand("sales", { text: "Toujours préparer la relance d’un devis resté sans réponse sous 7 jours", now });
 assert.deepEqual([follow.kind, follow.rule.rule, follow.rule.params.days, follow.rule.params.act], ["rule", "followup_within", 7, true]);
 standing.saveRule("sales", { ...follow.rule, sentence: follow.text, confirmed: true, approvedBy: "Camille" });
-assert.deepEqual(standing.propose("sales", { now, locale: "fr" }), { prepared: 1, applied: 0, withdrawn: 0 });
+assert.deepEqual(standing.propose("sales", { now, locale: "fr" }), { prepared: 1, applied: 0, withdrawn: 0, refreshed: 0 });
 // Running it again prepares nothing twice.
 assert.equal(standing.propose("sales", { now, locale: "fr" }).prepared, 0);
 b = brief("sales", { now });
@@ -185,7 +185,7 @@ assert.throws(() => standing.setAutonomy("sales", { kind: "plan_followup", enabl
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
 const lone = make(22);
 // Only what is prepared after the permission goes alone.
-assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 1, withdrawn: 0 });
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 1, withdrawn: 0, refreshed: 0 });
 const dated = sales.snapshot("sales").records.find((r) => r.id === lone.id);
 assert.ok(dated.nextAt > now);
 // What went alone is in "done by the team", and can be taken back; taking it back removes the permission.
@@ -209,16 +209,33 @@ const approvedB7 = standing.decide("sales", { id: mineB7.id, decision: "approve"
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
 standing.undo("sales", { id: approvedB7.id, confirmed: true, decidedBy: "Camille" });
 assert.equal(standing.autonomy("sales").find((k) => k.kind === "plan_followup").enabled, false, "an undo ends the permission whoever approved the action");
-assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 1, applied: 0, withdrawn: 0 }, "the date is proposed again and waits; it is not applied alone");
-standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+// What was taken back holds for the state it was taken back on: the next load does not ask again, and the watch line still counts the case.
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 1 }), { prepared: 0, applied: 0, withdrawn: 0, refreshed: 0 }, "an undone action is not proposed again on the next load");
+assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_breach" && l.params.rule === "next_date_within").refs.some((r) => r.id === byHandB7.id));
+// Once the instruction's own period has passed again since, it is asked once more, saying when it was set aside, and it waits: it does not go alone.
+const undoneAt = db.prepare("SELECT decided_at FROM company_team_actions WHERE id=?").get(approvedB7.id).decided_at;
+assert.equal(standing.propose("sales", { now: undoneAt + 4 * DAY }).prepared, 0, "inside the instruction's five days it stays set aside");
+const backAt = undoneAt + 5 * DAY + 1000;
+assert.equal(standing.propose("sales", { now: backAt }).applied, 0);
+const backB7 = standing.waiting("sales").find((a) => a.recordId === byHandB7.id);
+assert.equal(backB7.setAside, undoneAt, "the proposal says when it was set aside");
+standing.decide("sales", { id: backB7.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
 // What the owner dismissed is not prepared again for the same state of the case, and any edit of the case yields one proposal, not two.
 assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
 // The change comes after the decision: the decision is set a second back, so the test does not hang on both falling in one millisecond.
 db.prepare("UPDATE company_team_actions SET decided_at=decided_at-1000 WHERE company_id='sales' AND record_id=?").run(byHandB7.id);
+// An edit of what the proposal does not depend on leaves the dismissal standing; filing a text about the case is such an edit.
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée" });
+assert.equal(standing.propose("sales", { now: Date.now() + 3 }).prepared, 0, "the scope is not what a date proposal is written from");
+sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), title: "Demande 150 précisée" });
 assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks again");
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée encore" });
 assert.equal(standing.propose("sales", { now: Date.now() + 9 }).prepared, 0, "a second edit while a proposal waits adds none");
+assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
+// A waiting proposal is only as good as the case it was written from: once the amount changes, it is withdrawn and prepared again.
+sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), amountCents: 450000 });
+assert.deepEqual(standing.propose("sales", { now: Date.now() + 11 }), { prepared: 1, applied: 0, withdrawn: 1, refreshed: 0 });
 assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
 standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "approve", confirmed: true, decidedBy: "Camille" });
 // A follow-up approved once is prepared again when the offer goes quiet again: the instruction keeps working.
@@ -252,14 +269,20 @@ for (let i = 0; i < 10; i++) { make(200 + i); standing.propose("sales", { now })
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
 const copy = portability.importBundle(JSON.parse(JSON.stringify(portability.exportBundle("sales"))));
 assert.equal(standing.autonomy(copy.id).some((k) => k.enabled), false, "a standing approval is earned again in the copy");
-assert.deepEqual(standing.propose(copy.id, { now }), { prepared: 0, applied: 0, withdrawn: 0 }, "what the owner dismissed or approved is not asked again after a restore");
+assert.deepEqual(standing.propose(copy.id, { now }), { prepared: 0, applied: 0, withdrawn: 0, refreshed: 0 }, "what the owner dismissed or approved is not asked again after a restore");
 // A long backlog does not flood the brief or freeze the app: a bounded number waits, the rest stay counted under the instruction.
 for (let i = 0; i < 60; i++) make(300 + i);
 const t0 = Date.now();
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: false });
+teamSales.stats.built = 0;
 assert.equal(standing.propose("sales", { now }).prepared, standing.MAX_WAITING);
 assert.equal(standing.waiting("sales").length, standing.MAX_WAITING);
+// Only what will wait is written: the cases beyond the cap cost a test, not a text.
+assert.equal(teamSales.stats.built, standing.MAX_WAITING);
 assert.ok(Date.now() - t0 < 2000);
+// Cases already decided for their state take no place: once the owner dismissed the first ones, the next ones are prepared.
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+assert.equal(standing.propose("sales", { now }).prepared, standing.MAX_WAITING, "a dismissed case does not hold back the others");
 assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_breach" && l.params.rule === "next_date_within").count >= 60);
 
 // One team never reads another's records.

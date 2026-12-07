@@ -28,7 +28,8 @@ function namedIn(text, customers) {
   const t = fold(text), raw = String(text).normalize("NFC");
   const hits = customers.filter((name) => {
     const n = fold(name).trim();
-    if (n.length < 2) return false;
+    // Most names are not in the question at all: a plain search rules them out before any pattern is built.
+    if (n.length < 2 || !t.includes(n)) return false;
     for (const m of t.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu"))) {
       if (/\s/.test(n) || !COMMON.test(n) || t.length !== raw.length) return true;
       const written = raw.slice(m.index, m.index + 1);
