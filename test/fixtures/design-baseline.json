@@ -15,13 +15,14 @@
       "spacing": 12
     },
     "app": {
-      "fontSize": 1145,
-      "spacing": 1896
+      "fontSize": 1142,
+      "spacing": 1881
     }
   },
   "clean": [
     "src/components/company/company-brief.css",
     "src/components/skills/LiveStreamerSkill.vue",
-    "src/components/RobinhoodCouncil.vue"
+    "src/components/RobinhoodCouncil.vue",
+    "src/components/skills/FingerFrameSkill.vue"
   ]
 }

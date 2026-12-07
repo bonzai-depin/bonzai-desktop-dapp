@@ -4,9 +4,18 @@ import fs from 'node:fs';
 import { parse, compileTemplate } from '@vue/compiler-sfc';
 import * as vue from 'vue';
 import { liveStreamMessages } from '../src/i18n/live-stream.js';
+import { fingerFrameScreenMessages } from '../src/i18n/screen-finger-frame.js';
+import { captioningScreenMessages } from '../src/i18n/screen-captioning.js';
+import { chartScreenMessages } from '../src/i18n/screen-chart.js';
+import { massChatScreenMessages } from '../src/i18n/screen-mass-chat.js';
+import { meditationScreenMessages } from '../src/i18n/screen-meditation.js';
+import { polymarketScreenMessages } from '../src/i18n/screen-polymarket.js';
+import { productionScreenMessages } from '../src/i18n/screen-production.js';
+import { robinhoodScreenMessages } from '../src/i18n/screen-robinhood.js';
+import { tcgScreenMessages } from '../src/i18n/screen-tcg.js';
 
-// The playground's own catalog, in English: what a notice or a log line says is part of the outcome.
-const catalog = { liveStream: liveStreamMessages.en.liveStream };
+// The screens' own catalogs, in English: what a notice or a log line says is part of the outcome.
+const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en);
 const i18n = { state: { locale: 'en' }, t: (key, params = {}) => String(key.split('.').reduce((value, part) => value?.[part], catalog) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
 
 // Exercise the real setup functions with device and network boundaries stubbed.

@@ -1,89 +1,104 @@
 <template>
-  <div class="finger-frame-studio">
-    <section class="finger-frame-stage">
-      <video
-        v-if="resultPath || sourceUrl"
-        :src="resultPath ? mediaUrl(resultPath) : sourceUrl"
-        controls
-        playsinline
-        class="finger-frame-video"
-      />
-      <button v-else type="button" class="finger-frame-drop" @click="selectVideo">
-        <span class="material-symbols-outlined" aria-hidden="true">video_file</span>
-        <strong>Choose a gesture clip</strong>
-        <span>Two hands, one frame, one continuous shot</span>
-      </button>
+  <!-- Every label comes from the catalog (`fingerFrameScreen.*`): the phrase bridge for older screens stays out. -->
+  <div class="finger" data-i18n-skip>
+    <!-- Where the effect stands: the picture, the state, the figure, what can be done with it. -->
+    <section class="finger-head">
+      <figure class="finger-stage">
+        <div class="finger-screen">
+          <video
+            v-if="resultPath || sourceUrl"
+            :src="resultPath ? mediaUrl(resultPath) : sourceUrl"
+            :aria-label="stageLabel"
+            controls
+            playsinline
+          />
+          <button v-else type="button" class="finger-drop" @click="selectVideo">
+            <span class="material-symbols-outlined" aria-hidden="true">video_file</span>
+            <strong>{{ $t('fingerFrameScreen.chooseTitle') }}</strong>
+          </button>
+        </div>
+        <figcaption v-if="filename">
+          <span>{{ stageLabel }}</span>
+          <strong>{{ filename }}</strong>
+        </figcaption>
+      </figure>
 
-      <div v-if="running" class="finger-frame-progress" role="status">
-        <BonzaiPulse variant="bar" :percent="progress" width="min(360px, 72vw)" />
-        <strong>{{ status }}</strong>
-        <span>{{ progress }}%</span>
-      </div>
+      <div class="finger-status">
+        <p class="finger-state" :class="`is-${effectState}`" role="status">
+          <span class="finger-state__dot" aria-hidden="true"></span>
+          <strong>{{ stateLabel }}</strong>
+        </p>
+        <p class="finger-now">{{ nowText }}</p>
 
-      <div v-if="analysis && !running" class="finger-frame-readout">
-        <span class="material-symbols-outlined" aria-hidden="true">gesture</span>
-        Frame held in {{ Math.round(analysis.coverage * 100) }}% of the clip
+        <div v-if="running" class="finger-progress">
+          <BonzaiPulse variant="bar" :percent="progress" width="100%" />
+          <b v-tip="$t('fingerFrameScreen.stepTip')" class="bz-metric" tabindex="0">{{ stepFigure }}</b>
+        </div>
+
+        <p v-if="error" class="finger-notice" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <span>{{ error }}</span>
+        </p>
+
+        <dl v-if="coverageFigure && !running" class="finger-figures">
+          <div v-tip="$t('fingerFrameScreen.coverageTip')" class="finger-figure" :class="{ 'is-partial': effectState === 'partial' }" tabindex="0">
+            <dd><b class="bz-metric">{{ coverageFigure }}</b></dd>
+            <dt>{{ $t('fingerFrameScreen.coverageLabel') }}</dt>
+          </div>
+        </dl>
+
+        <div v-if="sourcePath" class="finger-actions">
+          <button v-if="resultPath" type="button" class="bz-btn bz-btn--primary" @click="saveResult">
+            <span class="material-symbols-outlined" aria-hidden="true">save</span>
+            {{ $t('fingerFrameScreen.save') }}
+          </button>
+          <button v-tip="running ? $t('fingerFrameScreen.lockedTip') : null" type="button" class="bz-btn bz-btn--ghost" :disabled="running" @click="selectVideo">
+            <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+            {{ $t('fingerFrameScreen.replace') }}
+          </button>
+        </div>
       </div>
     </section>
 
-    <section class="finger-frame-console">
-      <div class="finger-frame-source">
-        <div>
-          <span class="bz-eyebrow">Source</span>
-          <strong>{{ filename || 'No clip selected' }}</strong>
+    <!-- What plays inside the frame. -->
+    <section class="finger-form">
+      <h3>{{ $t('fingerFrameScreen.formTitle') }}</h3>
+      <fieldset v-tip="running ? $t('fingerFrameScreen.lockedTip') : null" class="finger-fields" :disabled="running">
+        <div class="finger-field">
+          <label for="finger-direction">{{ $t('fingerFrameScreen.directionLabel') }}</label>
+          <textarea id="finger-direction" v-model="direction" class="finger-input" rows="4" :placeholder="$t('fingerFrameScreen.directionPlaceholder')"></textarea>
         </div>
-        <button type="button" class="bz-btn bz-btn--ghost" :disabled="running" @click="selectVideo">
-          <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
-          {{ sourcePath ? 'Replace' : 'Choose clip' }}
-        </button>
-      </div>
-
-      <div class="finger-frame-controls">
-        <div>
-          <label class="finger-frame-label" for="finger-style">World</label>
-          <select id="finger-style" v-model="style" class="finger-frame-select" :disabled="running">
-            <option v-for="preset in styles" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
-          </select>
+        <div class="finger-options">
+          <div class="finger-field">
+            <span id="finger-style-label" class="finger-field__label">{{ $t('fingerFrameScreen.worldLabel') }}</span>
+            <div class="finger-choices" role="radiogroup" aria-labelledby="finger-style-label">
+              <template v-for="preset in styles" :key="preset.id">
+                <input :id="`finger-style-${preset.id}`" v-model="style" type="radio" name="finger-style" :value="preset.id" />
+                <label :for="`finger-style-${preset.id}`">{{ $t(preset.labelKey) }}</label>
+              </template>
+            </div>
+          </div>
+          <div class="finger-field">
+            <span id="finger-engine-label" class="finger-field__label">{{ $t('fingerFrameScreen.renderLabel') }}</span>
+            <div class="finger-choices" role="radiogroup" aria-labelledby="finger-engine-label">
+              <template v-for="option in engines" :key="option.id">
+                <input :id="`finger-engine-${option.id}`" v-model="engine" type="radio" name="finger-engine" :value="option.id" />
+                <label :for="`finger-engine-${option.id}`">{{ $t(option.labelKey) }}</label>
+              </template>
+            </div>
+          </div>
         </div>
-        <div>
-          <label class="finger-frame-label" for="finger-engine">Render</label>
-          <select id="finger-engine" v-model="engine" class="finger-frame-select" :disabled="running">
-            <option value="fast">Fast · LTX-2</option>
-            <option value="quality">Quality · Wan 2.2</option>
-          </select>
-        </div>
-      </div>
+      </fieldset>
 
-      <label class="finger-frame-label" for="finger-direction">Direction</label>
-      <textarea
-        id="finger-direction"
-        v-model="direction"
-        class="finger-frame-prompt"
-        rows="3"
-        :disabled="running"
-        placeholder="Describe what comes alive inside the frame"
-      />
-
-      <p v-if="error" class="finger-frame-error">{{ error }}</p>
-
-      <div class="finger-frame-actions">
-        <button
-          type="button"
-          class="bz-btn bz-btn--agent-cta bz-btn--lg"
-          :disabled="!sourcePath || running"
-          @click="createEffect"
-        >
+      <!-- The one network action of a run, said before it. -->
+      <p class="finger-network">
+        <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
+        <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
+      </p>
+      <div class="finger-actions">
+        <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
           <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
-          {{ running ? 'Directing…' : 'Create effect' }}
-        </button>
-        <button
-          v-if="resultPath"
-          type="button"
-          class="bz-btn bz-btn--primary bz-btn--lg"
-          @click="saveResult"
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">save</span>
-          Save video
+          {{ running ? $t('fingerFrameScreen.creating') : $t('fingerFrameScreen.create') }}
         </button>
       </div>
     </section>
@@ -93,6 +108,8 @@
 <script>
 import { computed, ref, watch } from "vue";
 import BonzaiPulse from "../BonzaiPulse.vue";
+import { i18n } from "../../i18n/index.js";
+import { vTip } from "../../services/company/guide/tooltip.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -100,16 +117,24 @@ const API_BASE =
   "http://127.0.0.1:65000";
 
 const STYLE_PRESETS = [
-  { id: "anime", label: "Ink anime", prompt: "hand-painted Japanese anime, expressive ink contours, luminous cel shading" },
-  { id: "ukiyo", label: "Ukiyo-e dream", prompt: "living ukiyo-e print, mineral pigments, textured washi paper, elegant linework" },
-  { id: "cinematic", label: "Cinematic", prompt: "premium cinematic world, precise art direction, volumetric natural light, tactile detail" },
-  { id: "clay", label: "Clay studio", prompt: "meticulous stop-motion clay world, handcrafted surfaces, warm studio lighting" },
-  { id: "watercolor", label: "Watercolour", prompt: "animated watercolor painting, bleeding pigments, delicate paper grain, poetic motion" },
+  { id: "anime", labelKey: "fingerFrameScreen.styleAnime", prompt: "hand-painted Japanese anime, expressive ink contours, luminous cel shading" },
+  { id: "ukiyo", labelKey: "fingerFrameScreen.styleUkiyo", prompt: "living ukiyo-e print, mineral pigments, textured washi paper, elegant linework" },
+  { id: "cinematic", labelKey: "fingerFrameScreen.styleCinematic", prompt: "premium cinematic world, precise art direction, volumetric natural light, tactile detail" },
+  { id: "clay", labelKey: "fingerFrameScreen.styleClay", prompt: "meticulous stop-motion clay world, handcrafted surfaces, warm studio lighting" },
+  { id: "watercolor", labelKey: "fingerFrameScreen.styleWatercolor", prompt: "animated watercolor painting, bleeding pigments, delicate paper grain, poetic motion" },
 ];
+// The render is chosen by what it costs in time; which model serves it is the workflow's business.
+const ENGINES = [
+  { id: "fast", labelKey: "fingerFrameScreen.renderFast" },
+  { id: "quality", labelKey: "fingerFrameScreen.renderQuality" },
+];
+// Under this share of tracked frames the effect barely appears: it is shown as partial, with its figure.
+const DELIVERED_COVERAGE = 0.5;
 
 export default {
   name: "FingerFrameSkill",
   components: { BonzaiPulse },
+  directives: { tip: vTip },
   emits: ["effect-created", "status-update", "model-requirements-change"],
   setup(_props, { emit }) {
     const sourcePath = ref("");
@@ -120,7 +145,7 @@ export default {
     watch(engine, value => emit('model-requirements-change', {
       workflowId: 'finger-frame-director-v1.0.0', keys: [value === 'quality' ? 'video_quality' : 'video_fast'],
     }), { immediate: true });
-    const direction = ref("A hidden world awakens beyond the hands, alive with depth and purposeful motion.");
+    const direction = ref(i18n.t("fingerFrameScreen.directionDefault"));
     const running = ref(false);
     const progress = ref(0);
     const status = ref("");
@@ -129,6 +154,25 @@ export default {
     const resultPath = ref("");
 
     const styles = computed(() => STYLE_PRESETS);
+    const engines = ENGINES;
+
+    // Where the effect stands, from what the run returned: nothing here is written by a model.
+    const coverage = computed(() => (typeof analysis.value?.coverage === "number" ? analysis.value.coverage : null));
+    const effectState = computed(() => {
+      if (running.value) return "running";
+      if (resultPath.value) return coverage.value !== null && coverage.value < DELIVERED_COVERAGE ? "partial" : "done";
+      if (error.value) return "failed";
+      return sourcePath.value ? "ready" : "empty";
+    });
+    const STATE_LABELS = { empty: "fingerFrameScreen.stateEmpty", ready: "fingerFrameScreen.stateReady", running: "fingerFrameScreen.stateRunning", done: "fingerFrameScreen.stateDone", partial: "fingerFrameScreen.statePartial", failed: "fingerFrameScreen.stateFailed" };
+    const NOW_TEXTS = { empty: "fingerFrameScreen.nowEmpty", ready: "fingerFrameScreen.nowReady", done: "fingerFrameScreen.nowDone", partial: "fingerFrameScreen.nowPartial", failed: "fingerFrameScreen.nowFailed" };
+    const stateLabel = computed(() => i18n.t(STATE_LABELS[effectState.value]));
+    const nowText = computed(() => (effectState.value === "running" ? status.value : i18n.t(NOW_TEXTS[effectState.value])));
+    const stageLabel = computed(() => i18n.t(resultPath.value ? "fingerFrameScreen.videoResult" : "fingerFrameScreen.videoSource"));
+    const coverageFigure = computed(() => (coverage.value === null ? "" : new Intl.NumberFormat(i18n.state.locale, { style: "percent", maximumFractionDigits: 0 }).format(coverage.value)));
+    // The bar moves at each of the three steps; the figure says which one is reached.
+    const stepFigure = computed(() => `${progress.value < 42 ? 1 : progress.value < 84 ? 2 : 3} / 3`);
+    const createTip = computed(() => (running.value ? i18n.t("fingerFrameScreen.lockedTip") : sourcePath.value ? null : i18n.t("fingerFrameScreen.createNeedsClip")));
     const mediaUrl = (path) => `${API_BASE}/media/stream?path=${encodeURIComponent(path)}`;
     const setStage = (message, pct) => {
       status.value = message;
@@ -144,9 +188,9 @@ export default {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.status === 202) {
-        throw new Error("The selected local video model is downloading. Run the workflow again when it is ready.");
+        throw new Error(i18n.t("fingerFrameScreen.errorDownloading"));
       }
-      if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || `Workflow failed (${response.status})`);
+      if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || i18n.t("fingerFrameScreen.errorWorkflow", { status: response.status }));
       return payload;
     };
 
@@ -167,7 +211,7 @@ export default {
       error.value = "";
       resultPath.value = "";
       try {
-        setStage("Finding the hand frame", 12);
+        setStage(i18n.t("fingerFrameScreen.stageFinding"), 12);
         analysis.value = await request("/workflows/finger-frame/analyze", {
           source_path: sourcePath.value,
         });
@@ -182,7 +226,7 @@ export default {
         const duration = Math.max(3, Math.min(8, analysis.value.duration || 5));
         const image = analysis.value.keyframe_base64;
 
-        setStage("Generating the world locally", 42);
+        setStage(i18n.t("fingerFrameScreen.stageGenerating"), 42);
         const generated = engine.value === "quality"
           ? await request("/video/quality", {
               prompt: directorPrompt,
@@ -208,20 +252,20 @@ export default {
               auto_download: false,
             });
 
-        if (!generated.video_path) throw new Error("The video model returned no generated scene. Please retry generation.");
-        setStage("Projecting the world into the gesture", 84);
+        if (!generated.video_path) throw new Error(i18n.t("fingerFrameScreen.errorNoScene"));
+        setStage(i18n.t("fingerFrameScreen.stageProjecting"), 84);
         const composite = await request("/workflows/finger-frame/composite", {
           source_path: sourcePath.value,
           generated_path: generated.video_path,
         });
-        if (!composite.video_path) throw new Error("The compositing step returned no video. Please retry the effect.");
+        if (!composite.video_path) throw new Error(i18n.t("fingerFrameScreen.errorNoComposite"));
         resultPath.value = composite.video_path;
         analysis.value = { ...analysis.value, coverage: composite.coverage };
-        setStage("Effect ready", 100);
+        setStage(i18n.t("fingerFrameScreen.stageReady"), 100);
         emit("effect-created", { ...composite, title: filename.value, prompt: directorPrompt, engine: engine.value,
           generatedScene: { video_path: generated.video_path }, sourceFilename: filename.value });
       } catch (exception) {
-        error.value = exception.message || "The effect could not be created.";
+        error.value = exception.message || i18n.t("fingerFrameScreen.errorGeneric");
         emit("status-update", "");
       } finally {
         running.value = false;
@@ -234,40 +278,95 @@ export default {
     };
 
     return {
-      analysis, createEffect, direction, engine, error, filename, mediaUrl,
-      progress, resultPath, running, saveResult, selectVideo, sourcePath,
-      sourceUrl, status, style, styles,
+      analysis, coverageFigure, createEffect, createTip, direction, effectState, engine, engines, error,
+      filename, mediaUrl, nowText, progress, resultPath, running, saveResult, selectVideo, sourcePath,
+      sourceUrl, stageLabel, stateLabel, status, stepFigure, style, styles,
     };
   },
 };
 </script>
 
 <style scoped>
-.finger-frame-studio { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, .7fr); min-height: 620px; background: var(--bz-bg); border: 1px solid var(--bz-border); }
-.finger-frame-stage { position: relative; display: grid; place-items: center; min-height: 620px; overflow: hidden; background: #09090b; }
-.finger-frame-video { width: 100%; height: 100%; max-height: 720px; object-fit: contain; }
-.finger-frame-drop { display: grid; place-items: center; gap: 10px; width: min(520px, 80%); aspect-ratio: 16 / 9; color: var(--bz-fg); background: transparent; border: 1px dashed var(--bz-border-strong); cursor: pointer; }
-.finger-frame-drop .material-symbols-outlined { font-size: 42px; color: var(--bz-accent); }
-.finger-frame-drop strong { font-size: 20px; }
-.finger-frame-drop span:last-child { color: var(--bz-fg-muted); }
-.finger-frame-progress { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: white; background: rgba(8, 8, 10, .78); backdrop-filter: blur(12px); }
-.finger-frame-progress span { color: rgba(255,255,255,.68); }
-.finger-frame-readout { position: absolute; left: 18px; bottom: 18px; display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: white; background: rgba(9,9,11,.74); border: 1px solid rgba(255,255,255,.18); }
-.finger-frame-console { display: flex; flex-direction: column; gap: 22px; padding: 28px; border-left: 1px solid var(--bz-border); }
-.finger-frame-source { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--bz-border); }
-.finger-frame-source > div { display: grid; gap: 5px; min-width: 0; }
-.finger-frame-source strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.finger-frame-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.finger-frame-controls > div { display: grid; gap: 7px; }
-.finger-frame-label { color: var(--bz-fg-muted); font-size: 12px; font-weight: 700; text-transform: uppercase; }
-.finger-frame-select, .finger-frame-prompt { width: 100%; color: var(--bz-fg); background: var(--bz-surface); border: 1px solid var(--bz-border); border-radius: 4px; }
-.finger-frame-select { height: 42px; padding: 0 10px; }
-.finger-frame-prompt { min-height: 118px; padding: 12px; resize: vertical; line-height: 1.5; }
-.finger-frame-error { margin: 0; padding: 12px; color: var(--bz-danger, #d95c5c); border-left: 3px solid currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }
-.finger-frame-actions { display: flex; gap: 10px; margin-top: auto; }
-@media (max-width: 960px) {
-  .finger-frame-studio { grid-template-columns: 1fr; }
-  .finger-frame-stage { min-height: 420px; }
-  .finger-frame-console { border-left: 0; border-top: 1px solid var(--bz-border); }
+/* One page: a head that says where the effect stands, then what plays inside the frame, under one hairline.
+   Sizes, spacing and weights come from the roles in tokens.css. */
+.finger, .finger * { box-sizing: border-box; }
+.finger { container-type: inline-size; display: grid; gap: var(--bz-space-6); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.finger :where(p, h3, dl, dd, figure, fieldset) { margin: 0; padding: 0; }
+.finger .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.finger .bz-btn { width: auto; flex: none; }
+.finger :is(.bz-btn, .finger-drop, .finger-figure, .bz-metric, video):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+
+/* Head: the picture and, beside it, where the work stands. */
+.finger-head, .finger-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.finger-stage { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.finger-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
+.finger-screen video { display: block; width: 100%; height: 100%; object-fit: contain; animation: finger-in var(--bz-dur-slow) var(--bz-ease-out) both; }
+.finger-drop { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); width: 100%; padding: var(--bz-space-4); background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); font: inherit; text-align: center; cursor: pointer; transition: color var(--bz-dur-fast) var(--bz-ease), background var(--bz-dur-fast) var(--bz-ease); }
+.finger-drop .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
+.finger-drop strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.finger-drop:hover { background: var(--bz-card); }
+.finger-drop:focus-visible { outline-offset: -2px; }
+.finger-stage figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+.finger-stage figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+
+.finger-status { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
+.finger-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --finger-tone: var(--bz-fg-low); }
+.finger-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
+.finger-state.is-ready { --finger-tone: var(--bz-fg-mid); }
+.finger-state.is-running { --finger-tone: var(--bz-accent); }
+.finger-state.is-done { --finger-tone: var(--bz-success); }
+.finger-state.is-partial { --finger-tone: var(--bz-warning); }
+.finger-state.is-failed { --finger-tone: var(--bz-danger); }
+.finger-state__dot { position: relative; flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--finger-tone); }
+.finger-state.is-empty .finger-state__dot { background: none; border: 1px solid var(--finger-tone); }
+/* While the effect is made, a ring leaves the dot. It stops with the run. */
+.finger-state.is-running .finger-state__dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--finger-tone); animation: finger-running 1.6s var(--bz-ease-out) infinite; }
+.finger-now { max-width: 56ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.finger-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; }
+.finger-progress .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); border-radius: var(--bz-r-xs); white-space: nowrap; }
+.finger-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.finger-notice .material-symbols-outlined { color: var(--bz-danger); }
+.finger-figures { padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
+.finger-figure { display: inline-flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); animation: finger-in var(--bz-dur-slow) var(--bz-ease-out) both; }
+.finger-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.finger-figure.is-partial dd b { color: var(--bz-warning); }
+.finger-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.finger-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
+
+/* The world inside the frame */
+.finger-form { display: grid; gap: var(--bz-space-4); min-width: 0; }
+.finger-form h3 { padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.finger-fields { min-width: 0; border: 0; }
+.finger-options { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.finger-field { display: grid; gap: var(--bz-space-1); align-content: start; min-width: 0; }
+.finger-field > label, .finger-field__label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.finger-input { width: 100%; min-width: 0; min-height: 132px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; resize: vertical; }
+.finger-input::placeholder { color: var(--bz-fg-low); }
+.finger-input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.finger-input:disabled { color: var(--bz-fg-mid); cursor: default; }
+
+/* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
+.finger-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
+.finger-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.finger-choices label { display: inline-flex; align-items: center; min-height: 36px; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
+.finger-choices label:hover { color: var(--bz-fg); border-color: var(--bz-fg-low); }
+.finger-choices input:checked + label { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
+.finger-choices input:disabled + label { cursor: default; }
+.finger-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-mid); border-color: var(--bz-border-strong); }
+.finger-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+
+.finger-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.finger-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+
+@keyframes finger-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes finger-running { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
+
+@container (max-width: 720px) {
+  .finger-head, .finger-fields { grid-template-columns: minmax(0, 1fr); }
+  .finger-actions .bz-btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .finger-screen video, .finger-figure, .finger-state.is-running .finger-state__dot::after { animation: none; }
+  .finger-drop, .finger-choices label { transition: none; }
 }
 </style>
