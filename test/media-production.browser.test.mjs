@@ -125,11 +125,11 @@ test('failed production resumes via owner recovery while uncertain outcomes requ
       };
       createApp({render:()=>h(Progress,{companyId:'team',workflowId:'music-video-forge-v1.0.0',tasks:[task]})}).use(createI18nPlugin()).mount('#test');
     });
-    await page.getByRole('button',{name:'Resume Saved Production',exact:true}).click();
+    await page.getByRole('button',{name:'Resume production',exact:true}).click();
     assert.deepEqual((await page.evaluate(()=>calls))[0],['reopen','team','production-1']);
     await page.evaluate(()=>{task.execution.steps[0].status='unknown';});
-    assert.equal(await page.getByRole('button',{name:'Resume Saved Production',exact:true}).count(),0);
-    assert.equal(await page.getByRole('button',{name:'Review Interrupted Task',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'Resume production',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Review the task',exact:true}).count(),1);
   } finally { await browser.close(); }
 });
 

@@ -1,8 +1,8 @@
 {
   "areas": {
     "teams": {
-      "fontSize": 880,
-      "spacing": 1877,
+      "fontSize": 878,
+      "spacing": 1871,
       "fontWeight": 137,
       "lineHeight": 275
     },
@@ -23,6 +23,7 @@
     "src/components/company/company-brief.css",
     "src/components/skills/LiveStreamerSkill.vue",
     "src/components/RobinhoodCouncil.vue",
-    "src/components/skills/FingerFrameSkill.vue"
+    "src/components/skills/FingerFrameSkill.vue",
+    "src/components/company/MediaProductionProgress.vue"
   ]
 }

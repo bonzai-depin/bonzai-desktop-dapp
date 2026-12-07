@@ -1,43 +1,125 @@
 <template>
-  <section ref="panel" class="production-progress" tabindex="-1" :aria-label="$ui('Production Progress')">
-    <header><h3 class="bz-h2">{{ $ui('Production') }}</h3><select v-model="selectedId" class="bz-input" :aria-label="$ui('Task')"><option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.title }}</option></select></header>
-    <p v-if="!state" class="production-note">{{ $ui('Your task is queued. Review any execution request in Review to begin.') }}</p>
-    <template v-else>
-      <div class="production-summary"><strong>{{ state.status === 'completed' ? $ui('Ready To Review') : stages.find(stage => stage.status !== 'completed')?.label || $ui('Saving results…') }}</strong><span class="bz-metric">{{ completed }} / {{ stages.length }}</span></div>
-      <progress :value="completed" :max="Math.max(1, stages.length + (state.status === 'completed' ? 0 : 1))" />
-      <ol><li v-for="stage in stages" :key="stage.id"><span class="material-symbols-outlined">{{ stage.status === 'completed' ? 'check_circle' : stage.status === 'failed' ? 'error_outline' : 'hourglass_top' }}</span><span>{{ stage.label }}</span><span v-if="stage.completedAt" class="bz-metric">{{ Math.max(1, Math.round((stage.completedAt - stage.startedAt) / 1000)) }}s</span></li></ol>
-      <p v-if="state.error" class="production-error" role="alert">{{ state.error }}</p>
-      <div class="production-actions">
-        <button v-if="canResume" class="bz-btn bz-btn--primary" :disabled="busy" @click="resume">{{ $ui(busy ? 'Resuming…' : 'Resume Saved Production') }}</button>
-        <button v-if="needsReview" class="bz-btn bz-btn--ghost" @click="$emit('review-task')">{{ $ui('Review Interrupted Task') }}</button>
-        <button class="bz-btn bz-btn--ghost" @click="$emit('review')">{{ $ui('Review And Download Results') }}</button>
+  <section ref="panel" class="production" data-i18n-skip tabindex="-1" :aria-label="$t('productionScreen.panelLabel')">
+    <header class="production__head">
+      <h3>{{ $t('productionScreen.title') }}</h3>
+      <label class="production__task"><span>{{ $t('productionScreen.taskLabel') }}</span><select v-model="selectedId" class="bz-input"><option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.title }}</option></select></label>
+    </header>
+    <div class="production__standing" :class="`is-${standing.tone}`">
+      <div class="production__now">
+        <p class="production__headline" aria-live="polite"><span class="material-symbols-outlined" aria-hidden="true">{{ standing.icon }}</span><strong>{{ standing.head }}</strong></p>
+        <p class="production__where">{{ standing.where }}</p>
+        <p v-if="state?.error" class="production__error" role="alert">{{ state.error }}</p>
+        <p v-if="error" class="production__error" role="alert">{{ error }}</p>
+        <div v-if="(state && canResume) || needsReview || showResults" class="production__actions">
+          <button v-if="state && canResume" v-tip="$t('productionScreen.resumeTip')" class="bz-btn bz-btn--primary" :disabled="busy" @click="resume">{{ busy ? $t('productionScreen.resuming') : $t('productionScreen.resume') }}</button>
+          <button v-if="needsReview" class="bz-btn" :class="state && canResume ? 'bz-btn--ghost' : 'bz-btn--primary'" @click="$emit('review-task')">{{ $t('productionScreen.reviewTask') }}</button>
+          <button v-if="showResults" class="bz-btn" :class="produced ? 'bz-btn--primary' : 'bz-btn--ghost'" @click="$emit('review')">{{ resultsLabel }}</button>
+        </div>
       </div>
-    </template>
-    <p v-if="error" class="production-error" role="alert">{{ error }}</p>
+      <dl v-if="state" class="production__figures">
+        <div v-tip="$t('productionScreen.figDoneTip')"><dt>{{ $t('productionScreen.figDone') }}</dt><dd><b class="bz-metric">{{ $n(completed) }}</b></dd></div>
+        <div v-if="workSeconds" v-tip="$t('productionScreen.figWorkTip')"><dt>{{ $t('productionScreen.figWork') }}</dt><dd><b class="bz-metric">{{ duration(workSeconds) }}</b></dd></div>
+        <div v-if="state.updatedAt" v-tip="$t('productionScreen.figSavedTip')"><dt>{{ $t('productionScreen.figSaved') }}</dt><dd><b class="bz-metric">{{ lastSaved }}</b></dd></div>
+      </dl>
+    </div>
+    <div v-if="stages.length" class="production__stages">
+      <h4>{{ $t('productionScreen.stagesLabel') }}</h4>
+      <ol tabindex="0" :aria-label="$t('productionScreen.stagesLabel')">
+        <li v-for="stage in latestFirst" :key="stage.id" :class="`is-${stage.status}`">
+          <span v-tip="stage.mark.tip" class="material-symbols-outlined" role="img" :aria-label="stage.mark.name">{{ stage.mark.icon }}</span>
+          <span class="production__stage-name">{{ stage.name }}</span>
+          <b v-if="stage.status === 'completed' && stage.completedAt && stage.startedAt" v-tip="$t('productionScreen.durTip')" class="bz-metric">{{ duration(stageSeconds(stage)) }}</b>
+          <span v-else-if="stage.status === 'running' && stage.startedAt" v-tip="$t('productionScreen.startedTip')" class="production__stage-meta">{{ $t('productionScreen.started') }} <b class="bz-metric">{{ $d(stage.startedAt, { timeStyle: 'short' }) }}</b></span>
+        </li>
+      </ol>
+    </div>
   </section>
 </template>
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { productionKey } from '../../services/company/mediaProduction.js';
 import { getIssue, reopenIssue, tickRoleNow } from '../../services/company.service.js';
+import { i18n } from '../../i18n/index.js';
+import { vTip } from '../../services/company/guide/tooltip.js';
 const props = defineProps({ companyId: String, workflowId: String, tasks: { type: Array, default: () => [] } });
 const emit = defineEmits(['review', 'review-task', 'refresh']);
 const panel = ref(null);
 const selectedId = ref(''), state = ref(null), error = ref(''), busy = ref(false);
 const task = computed(() => props.tasks.find(item => item.id === selectedId.value));
-const stages = computed(() => Object.entries(state.value?.stages || {}).map(([id, value]) => ({ id, ...value })));
+// The journal names its stages in English. The screen names them itself, from the stage's id, in the owner's language
+// and without the name of the model that runs them; an id it does not know keeps the journal's own label.
+const STAGE_NAMES = [
+  [/^outline$/, 'productionScreen.stOutline'], [/^script-(\d+)$/, 'productionScreen.stScript'], [/^speech-(\d+)$/, 'productionScreen.stSpeech'],
+  [/^episode$/, 'productionScreen.stEpisode'], [/^cover$/, 'productionScreen.stCover'], [/^song-plan$/, 'productionScreen.stSongPlan'],
+  [/^soundtrack$/, 'productionScreen.stSoundtrack'], [/^song-timing$/, 'productionScreen.stSongTiming'], [/^storyboard-(\d+)$/, 'productionScreen.stStoryboard'],
+  [/^direction-(\d+)$/, 'productionScreen.stDirection'], [/^panel-(\d+)$/, 'productionScreen.stPanel'], [/^image-(\d+)$/, 'productionScreen.stImage'],
+  [/^video-(\d+)$/, 'productionScreen.stVideo'], [/^assembly$/, 'productionScreen.stAssembly'],
+];
+function stageName(id, label) {
+  for (const [pattern, key] of STAGE_NAMES) { const match = pattern.exec(id); if (match) return i18n.t(key, { n: i18n.number(Number(match[1] || 0) + 1) }); }
+  return label || id;
+}
+const MARKS = {
+  completed: { icon: 'check_circle', name: 'productionScreen.statusDone', tip: 'productionScreen.statusDoneTip' },
+  running: { icon: 'hourglass_top', name: 'productionScreen.statusRunning', tip: 'productionScreen.statusRunningTip' },
+  failed: { icon: 'error_outline', name: 'productionScreen.statusFailed', tip: 'productionScreen.statusFailedTip' },
+};
+const stages = computed(() => Object.entries(state.value?.stages || {}).map(([id, value]) => {
+  const mark = MARKS[value.status] || MARKS.running;
+  return { id, ...value, name: stageName(id, value.label), mark: { icon: mark.icon, name: i18n.t(mark.name), tip: i18n.t(mark.tip) } };
+}));
+// The stage the production stands on comes first; the finished ones follow, most recent first.
+const latestFirst = computed(() => [...stages.value].reverse());
 const completed = computed(() => stages.value.filter(stage => stage.status === 'completed').length);
+const stageSeconds = stage => Math.max(1, Math.round((stage.completedAt - stage.startedAt) / 1000));
+const workSeconds = computed(() => stages.value.reduce((sum, stage) => sum + (stage.status === 'completed' && stage.completedAt && stage.startedAt ? stageSeconds(stage) : 0), 0));
+function duration(seconds) {
+  if (seconds < 60) return i18n.t('productionScreen.durSeconds', { s: i18n.number(seconds) });
+  return i18n.t('productionScreen.durMinutes', { m: i18n.number(Math.floor(seconds / 60)), s: String(seconds % 60).padStart(2, '0') });
+}
+const lastSaved = computed(() => state.value?.updatedAt ? i18n.relative(state.value.updatedAt) : '');
 const canResume = computed(() => task.value?.status === 'blocked'
   && task.value?.execution?.steps?.some(step => step.action?.workflowId === props.workflowId && step.status === 'failed' && step.output?.status !== 'requires_input')
   && !task.value?.execution?.steps?.some(step => ['unknown', 'running', 'waiting_approval', 'rejected'].includes(step.status)));
 const needsReview = computed(() => task.value?.execution?.steps?.some(step => ['unknown', 'requires_input', 'rejected'].includes(step.status)));
+const waitsApproval = computed(() => task.value?.execution?.steps?.some(step => step.status === 'waiting_approval'));
+const heard = computed(() => String(props.workflowId || '').startsWith('podcast'));
+const produced = computed(() => state.value?.status === 'completed');
+// Where the production stands against the outcome, read from the task and its stage journal. Nothing here says
+// "delivered": a finished production still waits for the owner's ear or eye.
+const standing = computed(() => {
+  const at = (tone, icon, head, where) => ({ tone, icon, head, where });
+  const current = task.value, journal = state.value;
+  if (!current) return at('idle', 'inbox', i18n.t('productionScreen.headNoTask'), i18n.t('productionScreen.whereNoTask'));
+  if (!journal || (!stages.value.length && !journal.status)) {
+    if (current.status === 'cancelled') return at('idle', 'block', i18n.t('productionScreen.headCancelled'), i18n.t('productionScreen.whereCancelled'));
+    if (current.status === 'done') return at('idle', 'inventory_2', i18n.t('productionScreen.headDoneNoJournal'), i18n.t('productionScreen.whereDoneNoJournal'));
+    if (waitsApproval.value) return at('wait', 'fact_check', i18n.t('productionScreen.headApproval'), i18n.t('productionScreen.whereApproval'));
+    if (needsReview.value) return at('wait', 'error_outline', i18n.t('productionScreen.headNeedsYou'), i18n.t('productionScreen.whereNeedsYou'));
+    if (current.status === 'in_progress' || current.execution?.steps?.some(step => step.status === 'running')) return at('run', 'hourglass_top', i18n.t('productionScreen.headStarting'), i18n.t('productionScreen.whereStarting'));
+    return at('idle', 'schedule', i18n.t('productionScreen.headQueued'), i18n.t('productionScreen.whereQueued'));
+  }
+  if (produced.value) return heard.value
+    ? at('ready', 'headphones', i18n.t('productionScreen.headListen'), i18n.t('productionScreen.whereListen'))
+    : at('ready', 'play_circle', i18n.t('productionScreen.headWatch'), i18n.t('productionScreen.whereWatch'));
+  if (journal.status === 'failed') {
+    const failed = stages.value.find(stage => stage.status === 'failed');
+    const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting');
+    return at('fail', 'error_outline', failed ? i18n.t('productionScreen.headFailed', { stage: failed.name }) : i18n.t('productionScreen.headFailedNoStage'), where);
+  }
+  const running = stages.value.find(stage => stage.status !== 'completed');
+  if (running) return at('run', 'hourglass_top', i18n.t('productionScreen.headRunning', { stage: running.name }), i18n.t('productionScreen.whereRunning'));
+  return at('run', 'save', i18n.t('productionScreen.headSaving'), i18n.t('productionScreen.whereSaving'));
+});
+const showResults = computed(() => Boolean(state.value) || task.value?.status === 'done');
+const resultsLabel = computed(() => !produced.value ? i18n.t('productionScreen.results') : heard.value ? i18n.t('productionScreen.resultsListen') : i18n.t('productionScreen.resultsWatch'));
 watch(() => props.tasks, tasks => { if (!tasks.some(task => task.id === selectedId.value)) selectedId.value = tasks.at(-1)?.id || ''; }, { immediate: true });
 let timer, reading = false;
 async function refresh() {
   if (!selectedId.value || reading) return;
   const id = selectedId.value; reading = true;
   try { const value = await window.electronAPI?.store?.get(productionKey(props.workflowId, { companyId: props.companyId, issueId: id }), null); if (id === selectedId.value) state.value = value; }
-  catch { error.value = 'Could not refresh production progress.'; }
+  catch { error.value = i18n.t('productionScreen.errRefresh'); }
   finally { reading = false; }
 }
 watch(selectedId, () => { state.value = null; void refresh(); });
@@ -55,9 +137,9 @@ async function resume() {
   busy.value = true; error.value = '';
   try {
     const issue = await getIssue(props.companyId, selectedId.value);
-    if (!issue || issue.status !== 'blocked') throw new Error('This task is already running or has finished.');
+    if (!issue || issue.status !== 'blocked') throw new Error(i18n.t('productionScreen.errNotBlocked'));
     const step = issue.execution?.steps?.find(step => step.action?.workflowId === props.workflowId && step.status === 'failed' && step.output?.status !== 'requires_input');
-    if (!step) throw new Error('No interrupted production stage needs resuming.');
+    if (!step) throw new Error(i18n.t('productionScreen.errNoStage'));
     // Use the owner's existing atomic reopen path. It preserves completed
     // actions and rejects uncertain outcomes, which still need explicit review.
     await reopenIssue(props.companyId, issue.id);
@@ -68,10 +150,45 @@ async function resume() {
 }
 </script>
 <style scoped>
-.production-progress{border-top:1px solid var(--bz-border);padding-top:24px;display:grid;gap:16px;min-width:0}
-header,.production-summary,.production-actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-h3,p{margin:0}select{max-width:100%;width:min(420px,100%)}progress{width:100%;height:5px;accent-color:var(--bz-accent)}
-ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 24px;padding:0;margin:0;list-style:none;max-height:300px;overflow:auto}
-li{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--bz-border);font-size:13px}li>span:nth-child(2){flex:1}li>.material-symbols-outlined{font-size:18px;color:var(--bz-accent)}
-.production-note{color:var(--bz-fg-mid)}.production-error{color:var(--bz-danger)}.production-actions{justify-content:flex-start}
+.production, .production * { box-sizing: border-box; }
+.production { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; padding-top: var(--bz-space-6); border-top: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); text-align: start; }
+.production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.production :is(h3, h4, p, dl, dd, ol) { margin: 0; }
+.production__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-5); }
+.production h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
+.production__task { display: flex; align-items: center; gap: var(--bz-space-3); min-width: 0; max-width: 100%; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.production__task select { width: 360px; max-width: 100%; min-width: 0; color: var(--bz-fg); }
+.production__standing { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--bz-space-5) var(--bz-space-6); }
+.production__now { display: grid; gap: var(--bz-space-3); min-width: 0; justify-items: start; }
+.production__headline { display: flex; align-items: start; gap: var(--bz-space-3); font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); overflow-wrap: anywhere; }
+.production__headline strong { font-weight: var(--bz-weight-strong); }
+.production__headline .material-symbols-outlined { flex-shrink: 0; font-size: var(--bz-type-24); line-height: inherit; color: var(--bz-fg-mid); }
+.is-run .production__headline .material-symbols-outlined { color: var(--bz-accent); }
+.is-wait .production__headline .material-symbols-outlined { color: var(--bz-warning); }
+.is-fail .production__headline .material-symbols-outlined { color: var(--bz-danger); }
+.is-ready .production__headline .material-symbols-outlined { color: var(--bz-success); }
+.production__where { max-width: 72ch; color: var(--bz-fg-mid); }
+.production__error { max-width: 72ch; color: var(--bz-danger); overflow-wrap: anywhere; }
+.production__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); margin-top: var(--bz-space-2); }
+.production__figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-6); }
+.production__figures dt { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+.production__figures dd { margin-top: var(--bz-space-1); font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); white-space: nowrap; }
+.production__stages { display: grid; gap: var(--bz-space-2); min-width: 0; padding-top: var(--bz-space-5); border-top: 1px solid var(--bz-border); }
+.production h4 { font-family: var(--bz-font-body); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-regular); }
+.production ol { max-height: 336px; overflow: auto; padding: 0; list-style: none; }
+.production li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); padding-block: var(--bz-space-3); }
+.production li + li { border-top: 1px solid var(--bz-border); }
+.production li > .material-symbols-outlined { font-size: var(--bz-type-20); color: var(--bz-accent); }
+.production li.is-completed > .material-symbols-outlined { color: var(--bz-success); }
+.production li.is-failed > .material-symbols-outlined { color: var(--bz-danger); }
+.production__stage-name { overflow-wrap: anywhere; }
+.production li.is-completed .production__stage-name { color: var(--bz-fg-mid); }
+.production li > .bz-metric, .production__stage-meta .bz-metric { font-size: var(--bz-type-item-title); white-space: nowrap; }
+.production__stage-meta { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); white-space: nowrap; }
+.production__stage-meta .bz-metric { color: var(--bz-fg); }
+@container (max-width: 720px) {
+  .production__standing { grid-template-columns: minmax(0, 1fr); }
+  .production__task { width: 100%; }
+  .production__task select { flex: 1; width: auto; }
+}
 </style>
