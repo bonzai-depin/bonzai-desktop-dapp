@@ -82,8 +82,7 @@ const rows = {
   maxQueue: ['Queue limit', '队列上限', '대기열 한도', 'キューの上限', 'Límite de la cola', 'Limite de la file', 'Лимит очереди'],
   requests: ['requests', '条请求', '개 요청', '件', 'peticiones', 'demandes', 'запросов'],
   payments: ['Audience requests', '观众请求', '시청자 요청', '視聴者リクエスト', 'Peticiones del público', 'Demandes du public', 'Запросы зрителей'],
-  paidHelp: ['Requests from your audience are free. Paid requests are not available yet.', '观众请求免费。暂不支持付费请求。', '시청자 요청은 무료입니다. 유료 요청은 아직 제공되지 않습니다.', '視聴者のリクエストは無料です。有料リクエストはまだ利用できません。', 'Las peticiones del público son gratuitas. Las peticiones de pago aún no están disponibles.', 'Les demandes du public sont gratuites. Les demandes payantes ne sont pas encore disponibles.', 'Запросы зрителей бесплатны. Платные запросы пока недоступны.'],
-  platformsLater: ['YouTube, Kick and Discord are not available yet.', 'YouTube、Kick 和 Discord 暂不可用。', 'YouTube, Kick, Discord는 아직 사용할 수 없습니다.', 'YouTube、Kick、Discordはまだ利用できません。', 'YouTube, Kick y Discord aún no están disponibles.', 'YouTube, Kick et Discord ne sont pas encore disponibles.', 'YouTube, Kick и Discord пока недоступны.'],
+  paidHelp: ['Requests from your audience are free.', '观众请求免费。', '시청자 요청은 무료입니다.', '視聴者のリクエストは無料です。', 'Las peticiones del público son gratuitas.', 'Les demandes du public sont gratuites.', 'Запросы зрителей бесплатны.'],
   contentTypes: ['Accepted kinds of request', '接受的请求类型', '허용할 요청 유형', '受け付けるリクエストの種類', 'Tipos de petición aceptados', 'Types de demande acceptés', 'Принимаемые виды запросов'],
   // Activity
   breakdown: ['Results by kind', '按类型统计', '유형별 결과', '種類別の結果', 'Resultados por tipo', 'Résultats par type', 'Результаты по видам'],

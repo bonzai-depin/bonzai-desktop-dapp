@@ -134,47 +134,50 @@
     <div v-if="activeTab === 'setup'" id="stream-panel-setup" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-setup">
       <section class="stream-section">
         <h3>{{ $t('liveStream.chatPlatform') }}</h3>
-        <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.chatPlatform')">
-          <template v-for="p in availablePlatforms" :key="p.id">
-            <input :id="`stream_platform_${p.id}`" v-model="chatPlatform" type="radio" name="stream_platform" :value="p.id" :disabled="chatConnected" />
-            <label :for="`stream_platform_${p.id}`">
-              <span class="material-symbols-outlined" aria-hidden="true">{{ p.icon }}</span>
-              <span>{{ p.label }}</span>
-            </label>
-          </template>
-        </div>
-        <p class="stream-help">{{ $t('liveStream.platformsLater') }}</p>
-        <div v-for="field in platformFields" :key="field.model" class="stream-field">
-          <label :for="`stream_${field.model}`">{{ $t(field.labelKey) }}</label>
-          <input :id="`stream_${field.model}`" v-model="fieldModels[field.model].value" :type="field.secret ? 'password' : 'text'" class="stream-input" :placeholder="field.placeholderKey ? $t(field.placeholderKey) : field.placeholder" autocomplete="off" spellcheck="false" />
-          <small v-if="field.model === 'twitchToken'">{{ tokenHelp[0] }}<a href="https://twitchapps.com/tmi/" target="_blank" rel="noopener">twitchapps.com/tmi</a>{{ tokenHelp[1] }}</small>
-          <small v-else-if="field.helpKey">{{ $t(field.helpKey) }}</small>
+        <div class="stream-section__body">
+          <div class="stream-choices" role="radiogroup" :aria-label="$t('liveStream.chatPlatform')">
+            <template v-for="p in availablePlatforms" :key="p.id">
+              <input :id="`stream_platform_${p.id}`" v-model="chatPlatform" type="radio" name="stream_platform" :value="p.id" :disabled="chatConnected" />
+              <label :for="`stream_platform_${p.id}`">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ p.icon }}</span>
+                <span>{{ p.label }}</span>
+              </label>
+            </template>
+          </div>
+          <div v-for="field in platformFields" :key="field.model" class="stream-field">
+            <label :for="`stream_${field.model}`">{{ $t(field.labelKey) }}</label>
+            <input :id="`stream_${field.model}`" v-model="fieldModels[field.model].value" :type="field.secret ? 'password' : 'text'" class="stream-input" :placeholder="field.placeholderKey ? $t(field.placeholderKey) : field.placeholder" autocomplete="off" spellcheck="false" />
+            <small v-if="field.model === 'twitchToken'">{{ tokenHelp[0] }}<a href="https://twitchapps.com/tmi/" target="_blank" rel="noopener">twitchapps.com/tmi</a>{{ tokenHelp[1] }}</small>
+            <small v-else-if="field.helpKey">{{ $t(field.helpKey) }}</small>
+          </div>
         </div>
       </section>
 
       <section class="stream-section">
         <h3>{{ $t('liveStream.obsTitle') }}</h3>
-        <div class="stream-field">
-          <label for="stream_obs_url">{{ $t('liveStream.obsUrl') }}</label>
-          <input id="stream_obs_url" v-model="obsUrl" type="text" class="stream-input" placeholder="ws://127.0.0.1:4455" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="stream-field">
-          <label for="stream_obs_password">{{ $t('liveStream.obsPassword') }}</label>
-          <input id="stream_obs_password" v-model="obsPassword" type="password" class="stream-input" :placeholder="$t('liveStream.optional')" autocomplete="off" />
-        </div>
-        <div class="stream-row">
-          <button type="button" class="bz-btn" :disabled="obsConnecting" :aria-busy="obsConnecting" @click="connectOBS">
-            <span class="material-symbols-outlined" :class="{ 'stream-spin': obsConnecting }" aria-hidden="true">{{ obsConnecting ? 'progress_activity' : 'cast_connected' }}</span>
-            {{ obsConnected ? $t('liveStream.reconnectObs') : $t('liveStream.connectObs') }}
-          </button>
-        </div>
-        <template v-if="obsConnected">
-          <h4>{{ $t('liveStream.sourceMapping') }}</h4>
-          <div v-for="mapping in sourceMappings" :key="mapping.type" class="stream-line stream-line--field">
-            <label :for="`stream_source_${mapping.type}`"><span class="material-symbols-outlined" aria-hidden="true">{{ mapping.icon }}</span>{{ typeLabel(mapping.type) }}</label>
-            <input :id="`stream_source_${mapping.type}`" v-model="mapping.sourceName" type="text" class="stream-input" :placeholder="$t('liveStream.sourcePlaceholder')" autocomplete="off" spellcheck="false" />
+        <div class="stream-section__body">
+          <div class="stream-field">
+            <label for="stream_obs_url">{{ $t('liveStream.obsUrl') }}</label>
+            <input id="stream_obs_url" v-model="obsUrl" type="text" class="stream-input" placeholder="ws://127.0.0.1:4455" autocomplete="off" spellcheck="false" />
           </div>
-        </template>
+          <div class="stream-field">
+            <label for="stream_obs_password">{{ $t('liveStream.obsPassword') }}</label>
+            <input id="stream_obs_password" v-model="obsPassword" type="password" class="stream-input" :placeholder="$t('liveStream.optional')" autocomplete="off" />
+          </div>
+          <div class="stream-row">
+            <button type="button" class="bz-btn" :disabled="obsConnecting" :aria-busy="obsConnecting" @click="connectOBS">
+              <span class="material-symbols-outlined" :class="{ 'stream-spin': obsConnecting }" aria-hidden="true">{{ obsConnecting ? 'progress_activity' : 'cast_connected' }}</span>
+              {{ obsConnected ? $t('liveStream.reconnectObs') : $t('liveStream.connectObs') }}
+            </button>
+          </div>
+          <template v-if="obsConnected">
+            <h4>{{ $t('liveStream.sourceMapping') }}</h4>
+            <div v-for="mapping in sourceMappings" :key="mapping.type" class="stream-line stream-line--field">
+              <label :for="`stream_source_${mapping.type}`"><span class="material-symbols-outlined" aria-hidden="true">{{ mapping.icon }}</span>{{ typeLabel(mapping.type) }}</label>
+              <input :id="`stream_source_${mapping.type}`" v-model="mapping.sourceName" type="text" class="stream-input" :placeholder="$t('liveStream.sourcePlaceholder')" autocomplete="off" spellcheck="false" />
+            </div>
+          </template>
+        </div>
       </section>
     </div>
 
@@ -210,36 +213,40 @@
     <div v-if="activeTab === 'moderation'" id="stream-panel-moderation" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-moderation">
       <section class="stream-section">
         <h3>{{ $t('liveStream.filterTitle') }}</h3>
-        <button type="button" class="stream-switch" role="switch" :aria-checked="nsfwFilter" @click="nsfwFilter = !nsfwFilter">
-          <span class="stream-switch__track" aria-hidden="true"><span></span></span>
-          <span>{{ $t('liveStream.filterSwitch') }}</span>
-        </button>
-        <p class="stream-help">{{ $t('liveStream.filterHelp') }}</p>
-        <div class="stream-field">
-          <label for="stream_blocklist">{{ $t('liveStream.blocklist') }}</label>
-          <textarea id="stream_blocklist" v-model="blocklist" class="stream-input stream-input--area" rows="4" :placeholder="$t('liveStream.blocklistPlaceholder')"></textarea>
+        <div class="stream-section__body">
+          <button type="button" class="stream-switch" role="switch" :aria-checked="nsfwFilter" @click="nsfwFilter = !nsfwFilter">
+            <span class="stream-switch__track" aria-hidden="true"><span></span></span>
+            <span>{{ $t('liveStream.filterSwitch') }}</span>
+          </button>
+          <p class="stream-help">{{ $t('liveStream.filterHelp') }}</p>
+          <div class="stream-field">
+            <label for="stream_blocklist">{{ $t('liveStream.blocklist') }}</label>
+            <textarea id="stream_blocklist" v-model="blocklist" class="stream-input stream-input--area" rows="4" :placeholder="$t('liveStream.blocklistPlaceholder')"></textarea>
+          </div>
         </div>
       </section>
       <section class="stream-section">
         <h3>{{ $t('liveStream.viewers') }}</h3>
-        <div class="stream-field">
-          <label for="stream_cooldown">{{ $t('liveStream.cooldown') }}</label>
-          <span class="stream-number"><input id="stream_cooldown" v-model.number="cooldownSeconds" type="number" class="stream-input" min="0" max="600" /><span>{{ $t('liveStream.seconds') }}</span></span>
-        </div>
-        <h4>{{ $t('liveStream.banned') }}</h4>
-        <p v-if="!bannedUsers.length" class="stream-help">{{ $t('liveStream.bannedNone') }}</p>
-        <ul v-else class="stream-chips">
-          <li v-for="(user, i) in bannedUsers" :key="user">
-            <span>{{ user }}</span>
-            <button v-tip="$t('liveStream.unban', { user })" type="button" :aria-label="$t('liveStream.unban', { user })" @click="bannedUsers.splice(i, 1)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
-          </li>
-        </ul>
-        <div class="stream-field">
-          <label for="stream_ban">{{ $t('liveStream.banField') }}</label>
-          <span class="stream-number">
-            <input id="stream_ban" v-model="banInput" type="text" class="stream-input" :placeholder="$t('liveStream.banPlaceholder')" autocomplete="off" spellcheck="false" @keyup.enter="banUser" />
-            <button type="button" class="bz-btn bz-btn--destructive" :disabled="!banInput.trim()" @click="banUser">{{ $t('liveStream.ban') }}</button>
-          </span>
+        <div class="stream-section__body">
+          <div class="stream-field">
+            <label for="stream_cooldown">{{ $t('liveStream.cooldown') }}</label>
+            <span class="stream-number"><input id="stream_cooldown" v-model.number="cooldownSeconds" type="number" class="stream-input" min="0" max="600" /><span>{{ $t('liveStream.seconds') }}</span></span>
+          </div>
+          <h4>{{ $t('liveStream.banned') }}</h4>
+          <p v-if="!bannedUsers.length" class="stream-help">{{ $t('liveStream.bannedNone') }}</p>
+          <ul v-else class="stream-chips">
+            <li v-for="(user, i) in bannedUsers" :key="user">
+              <span>{{ user }}</span>
+              <button v-tip="$t('liveStream.unban', { user })" type="button" :aria-label="$t('liveStream.unban', { user })" @click="bannedUsers.splice(i, 1)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+            </li>
+          </ul>
+          <div class="stream-field">
+            <label for="stream_ban">{{ $t('liveStream.banField') }}</label>
+            <span class="stream-number">
+              <input id="stream_ban" v-model="banInput" type="text" class="stream-input" :placeholder="$t('liveStream.banPlaceholder')" autocomplete="off" spellcheck="false" @keyup.enter="banUser" />
+              <button type="button" class="bz-btn bz-btn--destructive" :disabled="!banInput.trim()" @click="banUser">{{ $t('liveStream.ban') }}</button>
+            </span>
+          </div>
         </div>
       </section>
     </div>
@@ -248,27 +255,31 @@
     <div v-if="activeTab === 'settings'" id="stream-panel-settings" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-settings">
       <section class="stream-section">
         <h3>{{ $t('liveStream.contentTypes') }}</h3>
-        <div class="stream-choices" role="group" :aria-label="$t('liveStream.contentTypes')">
-          <template v-for="ct in contentTypes" :key="ct.id">
-            <input :id="`stream_type_${ct.id}`" type="checkbox" :checked="enabledTypes.includes(ct.id)" @change="toggleContentType(ct.id)" />
-            <label :for="`stream_type_${ct.id}`">
-              <span class="material-symbols-outlined" aria-hidden="true">{{ enabledTypes.includes(ct.id) ? 'check' : ct.icon }}</span>
-              <span>{{ typeLabel(ct.id) }}</span>
-            </label>
-          </template>
+        <div class="stream-section__body">
+          <div class="stream-choices" role="group" :aria-label="$t('liveStream.contentTypes')">
+            <template v-for="ct in contentTypes" :key="ct.id">
+              <input :id="`stream_type_${ct.id}`" type="checkbox" :checked="enabledTypes.includes(ct.id)" @change="toggleContentType(ct.id)" />
+              <label :for="`stream_type_${ct.id}`">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ enabledTypes.includes(ct.id) ? 'check' : ct.icon }}</span>
+                <span>{{ typeLabel(ct.id) }}</span>
+              </label>
+            </template>
+          </div>
         </div>
       </section>
       <section class="stream-section">
         <h3>{{ $t('liveStream.payments') }}</h3>
-        <div class="stream-field">
-          <label for="stream_max_queue">{{ $t('liveStream.maxQueue') }}</label>
-          <span class="stream-number"><input id="stream_max_queue" v-model.number="maxQueueSize" type="number" class="stream-input" min="1" max="100" /><span>{{ $t('liveStream.requests') }}</span></span>
+        <div class="stream-section__body">
+          <div class="stream-field">
+            <label for="stream_max_queue">{{ $t('liveStream.maxQueue') }}</label>
+            <span class="stream-number"><input id="stream_max_queue" v-model.number="maxQueueSize" type="number" class="stream-input" min="1" max="100" /><span>{{ $t('liveStream.requests') }}</span></span>
+          </div>
+          <div class="stream-field">
+            <label for="stream_poll">{{ $t('liveStream.pollDuration') }}</label>
+            <span class="stream-number"><input id="stream_poll" v-model.number="pollDuration" type="number" class="stream-input" min="10" max="300" /><span>{{ $t('liveStream.seconds') }}</span></span>
+          </div>
+          <p class="stream-help">{{ $t('liveStream.paidHelp') }}</p>
         </div>
-        <div class="stream-field">
-          <label for="stream_poll">{{ $t('liveStream.pollDuration') }}</label>
-          <span class="stream-number"><input id="stream_poll" v-model.number="pollDuration" type="number" class="stream-input" min="10" max="300" /><span>{{ $t('liveStream.seconds') }}</span></span>
-        </div>
-        <p class="stream-help">{{ $t('liveStream.paidHelp') }}</p>
       </section>
     </div>
 
@@ -276,24 +287,28 @@
     <div v-if="activeTab === 'stats'" id="stream-panel-stats" class="stream-panel stream-panel--split" role="tabpanel" aria-labelledby="stream-tab-stats">
       <section class="stream-section">
         <h3>{{ $t('liveStream.activity') }}</h3>
-        <p v-if="!activityLog.length" class="stream-help">{{ $t('liveStream.activityNone') }}</p>
-        <ol v-else class="stream-list stream-list--log">
-          <li v-for="entry in activityLog.slice(-20).reverse()" :key="entry.id" class="stream-line stream-line--log">
-            <time>{{ formatTime(entry.timestamp) }}</time>
-            <span class="stream-line__who"><strong>{{ entry.user === 'system' ? $t('liveStream.logSystem') : entry.user }}</strong><small>{{ platformName(entry.platform) }}</small></span>
-            <span class="stream-line__text">{{ logText(entry) }}</span>
-          </li>
-        </ol>
+        <div class="stream-section__body">
+          <p v-if="!activityLog.length" class="stream-help">{{ $t('liveStream.activityNone') }}</p>
+          <ol v-else class="stream-list stream-list--log">
+            <li v-for="entry in activityLog.slice(-20).reverse()" :key="entry.id" class="stream-line stream-line--log">
+              <time>{{ formatTime(entry.timestamp) }}</time>
+              <span class="stream-line__who"><strong>{{ entry.user === 'system' ? $t('liveStream.logSystem') : entry.user }}</strong><small>{{ platformName(entry.platform) }}</small></span>
+              <span class="stream-line__text">{{ logText(entry) }}</span>
+            </li>
+          </ol>
+        </div>
       </section>
       <section class="stream-section">
         <h3>{{ $t('liveStream.breakdown') }}</h3>
-        <ul class="stream-list">
-          <li v-for="ct in contentTypes" :key="ct.id" class="stream-line stream-line--count">
-            <span class="material-symbols-outlined" aria-hidden="true">{{ ct.icon }}</span>
-            <span>{{ typeLabel(ct.id) }}</span>
-            <b class="bz-metric">{{ stats.byType[ct.id] || 0 }}</b>
-          </li>
-        </ul>
+        <div class="stream-section__body">
+          <ul class="stream-list">
+            <li v-for="ct in contentTypes" :key="ct.id" class="stream-line stream-line--count">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ ct.icon }}</span>
+              <span>{{ typeLabel(ct.id) }}</span>
+              <b class="bz-metric">{{ stats.byType[ct.id] || 0 }}</b>
+            </li>
+          </ul>
+        </div>
       </section>
     </div>
   </div>
@@ -988,7 +1003,9 @@ export default {
 /* Panels */
 .stream-panel { margin-top: var(--bz-space-5); display: grid; gap: var(--bz-space-5); min-width: 0; align-content: start; animation: stream-in var(--bz-dur-base) var(--bz-ease-out) both; }
 .stream-panel--split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6) var(--bz-space-7); }
-.stream-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+/* A section: its title 12px over what it names, the fields and lists inside 16px apart. */
+.stream-section { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
+.stream-section__body { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
 .stream-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .stream-section h4 { margin-top: var(--bz-space-2); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
 .stream-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
@@ -1025,9 +1042,6 @@ export default {
 
 /* Rows under hairlines */
 .stream-list { display: grid; }
-/* Rows start right under the hairline of their section, or of the strip of sections. */
-.stream-section .stream-list { margin-top: calc(-1 * var(--bz-space-4)); }
-.stream-panel > :is(.stream-list, .stream-empty):first-child { margin-top: calc(-1 * var(--bz-space-5)); }
 .stream-line { display: grid; gap: var(--bz-space-1) var(--bz-space-4); align-items: center; min-width: 0; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); }
 .stream-line--request { grid-template-columns: var(--bz-space-6) minmax(120px, 200px) minmax(0, 1fr) auto; }
 .stream-line--request > .bz-metric { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg-mid); }
