@@ -5,6 +5,7 @@
  * `maintenancePolicies.js`; every other team's rules are listed here, by the domain they speak of.
  */
 import { amountsIn } from "./salesDesk.js";
+import { unreadAct } from "./teamOrders.js";
 
 export const TEAM_RULES = Object.freeze({
   // Every team: a task in progress that nothing changed for N days is flagged.
@@ -163,6 +164,14 @@ export function readRule(text, domains = ["team"], described = null) {
   // Any other figure qualifies the instruction in a way no rule carries: "du lot 12".
   const stray = rest.match(/(?:\p{L}+\s+)?\d[\d.,]*/u);
   if (stray) return unread([words.length === t.length && t.indexOf(stray[0]) >= 0 ? words.slice(t.indexOf(stray[0]), t.indexOf(stray[0]) + stray[0].length).trim() : stray[0].trim()]);
+  // Every other clause is read too, and must be read as no order: "… sous 7 jours et les payer", "…, puis rembourse
+  // Martin", "… and wire Durand his money". Keeping the rule never rests on the verb list spotting the order.
+  const mine = PATTERNS.find(([rule]) => rule === kind)?.[1];
+  for (const clause of clausesOf(words)) {
+    const c = fold(clause);
+    if (c.includes(delays[0].quote) || mine?.(c)) continue;
+    if (unreadAct(clause)) return unread([clause]);
+  }
   const spec = TEAM_RULES[kind];
   if (params.days < spec.min || params.days > spec.max) return { problem: { code: "range", days: params.days, min: spec.min, max: spec.max }, kind };
   try {
@@ -171,6 +180,8 @@ export function readRule(text, domains = ["team"], described = null) {
     return null;
   }
 }
+/** The sentences and coordinated clauses of an instruction, in the owner's words. */
+const clausesOf = (words) => words.split(/[.!?;\n]+|,\s*|\s(?:et|and|puis|then|ensuite|mais|but|ou|or)\s+/iu).map((c) => c.trim().replace(/^(?:et|and|puis|then|ensuite|mais|but|ou|or)\s+/iu, "")).filter(Boolean);
 /** The rule a sentence reads as by word patterns, or null: also when it cannot be kept as written. */
 export const parseRule = (text, domains = ["team"]) => readRule(text, domains)?.rule || null;
 /** The rule the model described, held to the sentence (`text`; the model's own span when no sentence is given), or null. */

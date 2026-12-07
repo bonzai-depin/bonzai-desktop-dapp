@@ -15,11 +15,21 @@ export const AMOUNT_OF = Object.freeze(["offer", "deposit", "other"]);
 const CASE_TYPES = ["opportunity", "renewal", "complaint", "satisfaction"];
 const RULES = ["followup_within", "answer_within", "next_date_within", "task_stalled"];
 const ACTS = ["pay", "send", "publish", "delete"];
+// Every act a model may name for an order, as the act it is: a transfer is a payment, an email a sending.
+const ACT_NAMES = {
+  pay: "pay", payment: "pay", transfer: "pay", wire: "pay", refund: "pay", reimburse: "pay", settle: "pay", remit: "pay", charge: "pay",
+  send: "send", email: "send", mail: "send", reply: "send", forward: "send", message: "send", text: "send", sms: "send", ship: "send",
+  publish: "publish", post: "publish", share: "publish", tweet: "publish", announce: "publish", broadcast: "publish",
+  delete: "delete", remove: "delete", erase: "delete", destroy: "delete", wipe: "delete", purge: "delete", scrub: "delete",
+};
+const actOf = (v) => ACT_NAMES[String(v ?? "").trim().toLowerCase()] || null;
+// An act named at all, even one outside the list: "none", "null" or an empty field names none.
+const namesAct = (v) => !!actOf(v) || (typeof v === "string" && !["", "none", "null", "n/a", "na", "no", "false"].includes(v.trim().toLowerCase()));
 
 /** The request to the model: the sentence, the fields, and nothing of the team's records. */
 export function readingPrompt(text) {
   return [
-    "You read one sentence the owner of a small business typed to their team. The sentence is in French or English. Return one JSON object and nothing else.",
+    "You read one sentence the owner of a small business typed to their team, in whatever language they wrote it. Return one JSON object and nothing else.",
     "Every \"span\" and every \"customer\" must be copied from the sentence exactly, character for character. Use null when the sentence does not say it. Never guess.",
     "",
     "Fields:",
@@ -180,7 +190,8 @@ export function checkReading(text, raw) {
     question: q ? { subject: one(q.subject, ["cases", "tasks"]), caseType: one(q.case_type, CASE_TYPES), stage: one(q.stage, ["enquiry", "qualified", "proposal", "accepted", "lost", "closed"]), taskState: one(q.task_state, ["blocked", "in_progress", "done", "open"]), open: q.open === true, period: one(q.period, ["today", "week", "month", "year"]), customer: span(q.customer, "question.customer"), measure: one(q.measure, ["count", "sum"]) || "count", asksDecision: one(q.asks_decision, ["accepted", "refused"]) } : null,
     instruction: i && one(i.rule, RULES) ? { rule: i.rule, span: span(i.span, "instruction.span"), prepares: i.prepares === true } : null,
     // A reading of an order is kept whatever its words: one quoted outside the sentence, or with no act of the four,
-    // keeps `span` or `act` null, and is refused on that, never let through as no order.
-    order: kind === "order" || (o && one(o.act, ACTS)) ? { act: one(o?.act, ACTS), span: o ? span(o.span, "order.span") : null, to: o ? span(o.to, "order.to") : null } : null,
+    // keeps `span` or `act` null, and is refused on that, never let through as no order. An act the model names under
+    // another kind ("none" with a transfer) is an order read all the same.
+    order: kind === "order" || (o && namesAct(o.act)) ? { act: one(actOf(o?.act), ACTS), span: o ? span(o.span, "order.span") : null, to: o ? span(o.to, "order.to") : null } : null,
   };
 }

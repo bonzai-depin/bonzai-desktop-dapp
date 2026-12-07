@@ -162,6 +162,8 @@ const refusedOrder = computed(() => heard.value?.kind === "nothing" && String(he
 // Other ways to take the same words, offered when the first reading was not what the owner meant.
 // A sentence about a customer whose case is open is a new case only on the owner's word that it is a new request.
 const otherReadings = computed(() => (refusedOrder.value ? [] : [["question", ui("C’est une question")], ...(hasTrade.value ? [["record", heard.value?.customer ? ui("C’est une nouvelle demande de {customer}", { customer: heard.value.customer }) : ui("C’est un nouveau dossier client")]] : []), ["rule", ui("C’est une consigne à garder")], ["task", ui("C’est un travail à confier")]].filter(([key]) => key !== ({ answer: "question", proposal: "record" }[heard.value?.kind] || heard.value?.kind))));
+// Words the team cannot read as no order are handed over only on the owner's word that they ask for work; otherwise they state a fact.
+const doOrNote = computed(() => [["task", ui("C’est un travail à confier")], ["statement", ui("C’est un constat, pas un ordre")]]);
 // An instruction of the same kind is replaced, not added: the confirmation says which one, and what it had prepared that goes with it.
 const replaced = computed(() => (heard.value?.kind === "rule" ? standing.value.rules.find((r) => r.rule === heard.value.rule.rule) || null : null));
 const replacedWaiting = computed(() => {
@@ -358,10 +360,10 @@ const examples = computed(() => (hasTrade.value
     </article>
     <article v-else-if="heard?.kind === 'choose'" class="brief-line open brief-nothing brief-choose">
       <div class="brief-line__body">
-        <p class="brief-command__text">{{ ui("Comment l’équipe doit-elle prendre cette phrase ?") }}</p>
+        <p class="brief-command__text">{{ heard.ask === "do_or_note" ? ui("Un travail à confier, ou un constat ?") : ui("Comment l’équipe doit-elle prendre cette phrase ?") }}</p>
         <p class="brief-sub">{{ ui("Votre phrase : « {text} ».", { text: heard.text }) }}</p>
         <div class="brief-actions">
-          <button v-for="[key, label] in otherReadings" :key="key" class="bz-btn" :disabled="busy" @click="read(key)">{{ label }}</button>
+          <button v-for="[key, label] in (heard.ask === 'do_or_note' ? doOrNote : otherReadings)" :key="key" class="bz-btn" :disabled="busy" @click="read(key)">{{ label }}</button>
           <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="close">{{ ui("Annuler") }}</button>
         </div>
       </div>

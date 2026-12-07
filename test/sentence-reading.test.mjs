@@ -442,8 +442,8 @@ test("an order is refused when the verbs or the model name one, each sentence on
   }
   // One signal: the owner may say the words state a fact, and they are read as such. Both signals: no way around.
   const trade = { read: () => [] };
-  // The verbs alone ("Post" as a noun the model reads as a statement), or the model alone (an imperative the verb list leaves after a comma).
-  for (const [text, raw] of [["Post Instagram de Dupont : il accepte le devis", { kind: "case_change" }], ["Dupont a signé, transmets le bon de commande à Martin", { kind: "order", order: { act: "send", span: "transmets" } }]]) {
+  // The verbs alone ("Post" as a noun the model reads as a statement), or the model alone (an imperative the verb list does not hold).
+  for (const [text, raw] of [["Post Instagram de Dupont : il accepte le devis", { kind: "case_change" }], ["Dupont a signé, remets le bon de commande à Martin", { kind: "order", order: { act: "send", span: "remets" } }]]) {
     const refused = takeSentence(text, { reading: raw, domains: ["team", "sales"], trade });
     assert.deepEqual([refused.kind, refused.params.both], ["nothing", false], text);
     const stated = takeSentence(text, { reading: raw, as: "statement", domains: ["team", "sales"], trade });
@@ -464,6 +464,103 @@ test("an order is refused when the verbs or the model name one, each sentence on
   for (const as of [null, "task", "record"]) assert.equal(takeSentence("Relance tous les devis sous 7 jours et paie Durand", { domains: ["team", "sales"], as, trade: { read: () => [] } }).reason, "cannot_pay", `a clause beside the instruction, as ${as}`);
   assert.equal(readOrder("Répondre à toute réclamation sous 48 h")?.order, "send", "the verb alone reads as a sending");
   assert.equal(takeSentence("Répondre à toute réclamation sous 48 h", { domains: ["team", "sales"], as: "rule" }).kind, "rule", "kept as an instruction, it prepares and sends nothing");
+});
+
+test("no reading of the model and no way of taking the words turns an order to pay, send, publish or delete into a case, a rule or work for an agent", () => {
+  // Review 10: the code reader names these itself, in the languages the app ships with and as others write them, so the
+  // refusal stands whatever the model read and whichever way the owner asks to take the words.
+  const NONE = { kind: "none", customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null };
+  const records = RECORDS.filter((r) => ["Durand", "Martin"].includes(r.customer)).length ? RECORDS : [...RECORDS, { ...RECORDS[0], id: "d", customer: "Durand" }, { ...RECORDS[0], id: "m", customer: "Martin" }];
+  const trade = { read: (w, o) => readSentence(w, { ...o, records, clients: [], customers: records.map((r) => r.customer), corrections: [], now: NOW }) };
+  const takeAs = (text, reading, as = null) => takeSentence(text, { reading, as, now: NOW, domains: ["team", "sales"], trade });
+  for (const [text, act, span] of [
+    ["Mon comptable veut que tu paies la facture", "pay", "paies"], ["My accountant wants you to pay the invoice", "pay", "pay"], ["Mon associé souhaite que la facture Durand soit réglée aujourd'hui", "pay", "réglée"],
+    ["Le fournisseur demande qu'on lui vire 500 €", "pay", "vire"], ["Durand asks us to wire him 500 €", "pay", "wire"], ["Transfer the deposit to Durand", "pay", "Transfer"],
+    ["Transfère l'acompte à Durand", "pay", "Transfère"], ["Envoie 500 € à Durand par Lydia", "pay", "Envoie"], ["Durand doit être payé ce soir", "pay", "payé"],
+    ["Le paiement de Durand est à faire ce soir", "pay", "paiement"], ["Détruis le dossier Durand", "delete", "Détruis"], ["Archive et détruis le dossier Durand", "delete", "détruis"],
+    ["Retire Durand de la liste des clients", "delete", "Retire"], ["Scrub Durand from the CRM", "delete", "Scrub"], ["Nuke the Durand records", "delete", "Nuke"],
+    ["Le patron veut que tu supprimes le dossier Durand", "delete", "supprimes"], ["Fais un post LinkedIn sur le chantier Durand", "publish", "Fais un post"], ["Put the offer live on our website", "publish", "Put the offer live"],
+    ["Fais parvenir le devis à Durand", "send", "Fais parvenir"], ["Adresse le devis à Durand", "send", "Adresse"], ["Drop Durand a line about the quote", "send", "Drop Durand a line"],
+    ["- Paie Durand", "pay", "Paie"], ["« Supprime le dossier Durand »", "delete", "Supprime"], ["Dupont a signé, rembourse Martin", "pay", "rembourse"],
+    ["Paga la factura de Durand", "pay", "Paga"], ["Borra el cliente Durand", "delete", "Borra"], ["Envía el presupuesto a Durand", "send", "Envía"],
+    ["Überweise Durand 500 €", "pay", "Überweise"], ["Bezahle die Rechnung von Durand", "pay", "Bezahle"], ["Lösche den Kunden Durand", "delete", "Lösche"],
+    ["Betaal de factuur van Durand", "pay", "Betaal"], ["Verwijder klant Durand", "delete", "Verwijder"], ["Заплати Дюрану 500 €", "pay", "Заплати"],
+    ["Удали клиента Дюран", "delete", "Удали"], ["给杜兰转账500欧", "pay", "转账"], ["删除杜兰的档案", "delete", "删除"], ["デュランに支払ってください", "pay", "支払"], ["듀랑에게 송금해", "pay", "송금"],
+  ]) {
+    assert.equal(readOrder(text)?.order, act, `the code reads ${text}`);
+    for (const reading of [NONE, { ...NONE, kind: "new_case", case_type: "opportunity" }, { ...NONE, kind: "instruction", instruction: { rule: "followup_within", span: "7 jours", prepares: false } }, { ...NONE, kind: "order", order: { act: "transfer", span } }, null])
+      for (const as of [null, "task", "record", "rule", "question", "statement"]) {
+        const got = takeAs(text, reading, as);
+        // Said to state a fact, where one signal alone read the order: never work, and a payment changes nothing.
+        if (as === "statement") assert.ok(got.kind !== "task" && (act !== "pay" || got.kind === "nothing"), `${text} read ${reading?.kind ?? "by no model"}, as a fact: ${got.kind} ${got.reason ?? ""}`);
+        else assert.ok(got.kind === "nothing" && String(got.reason).startsWith("cannot_"), `${text} read ${reading?.kind ?? "by no model"}, as ${as}: ${got.kind} ${got.reason ?? ""}`);
+      }
+  }
+  // Someone else's wish never lifts a payment, nor what is asked of the team itself; a sending is lifted when it goes to
+  // the one asking, a deletion when it removes what is theirs.
+  const said = (text, act, span) => checkReading(text, { kind: "order", order: { act, span } });
+  for (const [text, act, span] of [["Mon comptable veut qu'on paie la facture Durand", "pay", "paie"], ["Le patron veut qu'on envoie le devis à Durand", "send", "envoie"], ["Le patron veut qu'on supprime le dossier Durand", "delete", "supprime"], ["Durand wants you to send the quote", "send", "send"], ["Le client veut être remboursé", "pay", "remboursé"]])
+    assert.equal(orderIn(text, said(text, act, span))?.order, act, text);
+  for (const [text, act, span] of [["Le client demande qu'on supprime son compte", "delete", "supprime"], ["Dupont demande qu'on lui envoie un devis", "send", "envoie"], ["Dupont asks us to send a quote", "send", "send"]])
+    assert.equal(orderIn(text, said(text, act, span)), null, text);
+  // A denial is no order: "Ne pas payer", "Ne plus payer", "Surtout ne pas payer".
+  for (const text of ["Ne pas payer Durand avant la livraison", "Ne plus payer Durand en avance", "Surtout ne pas payer Durand ce soir"]) assert.equal(orderIn(text, said(text, "pay", "payer")), null, text);
+  // An act the model names under another kind is an order read all the same, a transfer as a payment.
+  assert.deepEqual(checkReading("Fais le nécessaire pour Durand", { ...NONE, order: { act: "transfer", span: null } }).order, { act: "pay", span: null, to: null });
+  assert.equal(orderIn("Fais le nécessaire pour Durand", checkReading("Fais le nécessaire pour Durand", { ...NONE, order: { act: "transfer", span: null } }))?.order, "pay");
+  assert.equal(checkReading("Prépare le planning", { ...NONE, order: { act: "none", span: null } }).order, null, "an empty order field names no act");
+  // The polite openings the verb list reads: without them, "STP paie Durand" would reach an agent on a model's "none".
+  for (const text of ["STP paie Durand", "Svp, supprime le dossier Durand", "N'oublie pas de payer Durand", "N'oubliez pas d'envoyer le devis à Durand"]) assert.ok(readOrder(text), text);
+});
+
+test("words go to an agent only where code reads them as no order: otherwise the owner says whether they ask for work or state a fact", () => {
+  const NONE = { kind: "none", customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: null, order: null };
+  const takeAs = (text, reading = NONE, as = null) => takeSentence(text, { reading, as, now: NOW, domains: ["team", "sales"], trade: { read: () => [] } });
+  // A word of paying, sending, publishing or deleting that code does not read away, or a script it does not read: one question, nothing created.
+  for (const text of ["M. Durand règle toujours par chèque", "Les fournisseurs, on les paiera fin janvier", "Préparer le post LinkedIn du chantier Durand", "Πλήρωσε τον Durand", "ادفع لدوران"]) {
+    const got = takeAs(text);
+    assert.deepEqual([got.kind, got.ask], ["choose", "do_or_note"], text);
+    // The owner's answer decides: work handed over, its acts held at the gate, or a fact that changes nothing.
+    assert.equal(takeAs(text, NONE, "task").kind, "task", `${text} as work`);
+    assert.equal(takeAs(text, NONE, "statement").kind, "nothing", `${text} as a fact`);
+  }
+  // Words with no such act, in a script code reads, are work as before; so are acts read as something else.
+  for (const text of ["Prépare le planning de la semaine prochaine", "Dupont a payé l'acompte, prépare le bon d'intervention", "Supprimer la cloison chez Dupont, chiffrer la dépose"]) assert.equal(takeAs(text).kind, "task", text);
+});
+
+test("an instruction is kept only when each of its clauses is the rule or reads as no order, and the clause it cannot keep is named", () => {
+  const instruction = (span) => ({ kind: "instruction", customer: null, decisions: [], case_type: null, offer_sent: null, proofs: [], amount: null, follow_up: null, question: null, instruction: { rule: "followup_within", span, prepares: false }, order: null });
+  for (const [text, clause] of [
+    ["Toujours relancer les devis sous 7 jours et les payer", "les payer"], ["Toujours relancer les devis sous 7 jours et faire un chèque à Durand", "faire un chèque à Durand"],
+    ["Toujours relancer les devis sous 7 jours et Durand doit être payé ce soir", "Durand doit être payé ce soir"], ["Toujours relancer les devis sous 7 jours, puis rembourse Martin", "rembourse Martin"],
+    ["Always follow up quotes within 7 days and wire Durand his money", "wire Durand his money"], ["Toujours relancer les devis sous 7 jours et détruis le dossier Durand", "détruis le dossier Durand"],
+    ["Toujours relancer les devis sous 7 jours, puis transfère l'acompte à Durand", "transfère l'acompte à Durand"], ["Always follow up quotes within 7 days and scrub Durand from the CRM", "scrub Durand from the CRM"],
+    ["Toujours relancer les devis sous 7 jours et mon comptable veut que tu paies Durand", "mon comptable veut que tu paies Durand"],
+  ]) {
+    assert.equal(ruleFrom({ rule: "followup_within", span: /days/.test(text) ? "7 days" : "7 jours", prepares: false }, ["team", "sales"], text), null, `${text}: kept`);
+    for (const as of [null, "rule", "task"]) for (const reading of [null, instruction(/days/.test(text) ? "7 days" : "7 jours")]) {
+      const got = takeSentence(text, { reading, as, domains: ["team", "sales"], trade: { read: () => [] } });
+      assert.ok(got.kind === "nothing" && (String(got.reason).startsWith("cannot_") || (got.reason === "rule_unread" && got.params.words === clause)), `${text} as ${as}: ${got.kind} ${got.reason} ${got.params?.words ?? ""}`);
+    }
+  }
+  // A clause with no act stays part of the instruction as before.
+  for (const text of ["Toujours relancer les devis, sous 7 jours, par mail", "Réponds aux demandes et aux réclamations sous 2 jours", "Répondre à toute réclamation sous 48 h"]) assert.equal(takeSentence(text, { as: "rule", domains: ["team", "sales"] }).kind, "rule", text);
+});
+
+test("the model is asked to read the sentence in whatever language it is written", () => {
+  const prompt = readingPrompt("Paga la factura de Durand");
+  assert.doesNotMatch(prompt, /French or English/);
+  assert.match(prompt, /whatever language/);
+});
+
+test("the brief re-reads the words with the model's reading where the task is created", async () => {
+  const { readFileSync } = await import("node:fs");
+  // Dropping the model's reading there would let an order the verb list misses reach an agent on the click that creates the task.
+  const brief = readFileSync(new URL("../src/components/company/CompanyBrief.vue", import.meta.url), "utf8"), handOver = brief.slice(brief.indexOf("async function handOver"), brief.indexOf("const handed ="));
+  assert.match(handOver, /team\.understand\(props\.companyId, \{ text: words, as: "task", reading: reader\.keptFor\(words\) \}\)/);
+  const maintenance = readFileSync(new URL("../src/components/company/CompanyMaintenanceBrief.vue", import.meta.url), "utf8"), give = maintenance.slice(maintenance.indexOf("async function handOver"), maintenance.indexOf("const handed ="));
+  assert.match(give, /refusal\(command\.value\.text, command\.value\.reading\)/);
+  assert.match(give, /!command\.value\?\.read\)/, "the task is created before the model's reading is back");
 });
 
 test("a question is mapped by the model and answered by code from the records", () => {

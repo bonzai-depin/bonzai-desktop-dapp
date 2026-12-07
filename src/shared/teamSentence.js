@@ -1,5 +1,5 @@
 import { readRule, looksStanding } from "./teamRules.js";
-import { orderIn } from "./teamOrders.js";
+import { orderIn, unreadAct } from "./teamOrders.js";
 import { checkReading } from "./sentenceReading.js";
 import { looksLikeQuestion, readQuestion, answerQuestion, questionFrom } from "./teamQuestions.js";
 
@@ -16,8 +16,9 @@ import { looksLikeQuestion, readQuestion, answerQuestion, questionFrom } from ".
  * gives the records a question is answered from.
  *
  * Returns one of: `rule`, `answer`, `proposal`, `ask` (the owner says what the customer decided),
- * `choose` (the owner says how to take the words), `task` (work to hand over, on confirmation) or
- * `nothing` with its reason. A sentence about several customers carries the others in `rest`.
+ * `choose` (the owner says how to take the words; `ask: "do_or_note"` when only "a task or a statement?"
+ * is left), `task` (work to hand over, on confirmation) or `nothing` with its reason. A sentence about
+ * several customers carries the others in `rest`.
  */
 export function takeSentence(text, { reading: raw = null, as = null, decided = null, now = Date.now(), domains = ["team"], trade = null, data = () => ({ tasks: [], cases: [], customers: [] }) } = {}) {
   const words = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
@@ -59,6 +60,9 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   const order = orderIn(words, read, { keeps: !!(standingRule || described || trouble), standing: instruction, followsUp: () => !!followUp() });
   // Where one signal alone named an order, the owner may say the words state a fact; where both did, the refusal stands.
   if (order && !(as === "statement" && !order.both)) return nothing(`cannot_${order.order}`, { quote: order.quote, both: order.both });
+  // Words that name a payment the owner says state a fact are noted as such and change nothing: never a case or a
+  // proposal written from a request to pay ("Le fournisseur demande qu'on lui vire 500 €").
+  if (order?.order === "pay") return nothing("kept");
   // An order the model read where code reads the words as something else ("Mail de Dupont : il accepte") is no reading of
   // what they say: the sentence is taken as if no model had read it.
   const reading = read?.kind === "order" ? null : read;
@@ -93,5 +97,9 @@ export function takeSentence(text, { reading: raw = null, as = null, decided = n
   if (reading.kind === "instruction" && (described || standingRule)) return { kind: "rule", text: words, rule: described || standingRule };
   if (reading.kind === "question") return answer();
   if (["new_case", "case_change"].includes(reading.kind) || reading.decisions.length) { const read = tradeReads({ reading }); if (read) return read; }
-  return stated ? nothing("kept") : { kind: "task", text: words };
+  if (stated) return nothing("kept");
+  // Work goes to an agent on the model's reading only where code reads the words positively as no order: every word of
+  // paying, sending, publishing or deleting in them read as something else, in a script those words are known in.
+  // Otherwise the owner is asked one question, and nothing is created.
+  return unreadAct(words, { followsUp: () => !!followUp() }) ? { kind: "choose", text: words, ask: "do_or_note" } : { kind: "task", text: words };
 }
