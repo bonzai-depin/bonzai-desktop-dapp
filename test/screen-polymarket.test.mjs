@@ -111,3 +111,9 @@ test("a failed retrieval is said in the screen's language; the service's own wor
   assert.doesNotMatch(template, /<h3 id="pm_filter_/);
   assert.match(template, /<p id="pm_filter_category" class="pm-filter__label">/);
 });
+
+test("headline figures use the metric role of DESIGN.md, as on every workflow screen", () => {
+  // One size for every workflow's headline figures: a screen set apart at 28px reads as a different product.
+  assert.match(style, /\.pm-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  assert.doesNotMatch(style, /dd b \{[^}]*font-size: var\(--bz-type-28\)/);
+});
