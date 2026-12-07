@@ -1964,9 +1964,10 @@ export const MODEL_REQUIREMENTS = {
     repo: "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
     license: "Apache-2.0",
     licenseUrl: "https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B-Diffusers",
-    size: "~15 GB",
+    // Both Q5 GGUF experts (21.6 GB), the six adapters (2.5 GB) and the 11.9 GB of WAN_PINNED_FILES in diffuser.py.
+    size: "~36 GB",
     vram: "12 GB",
-    description: "High-quality image-to-video (14B, GGUF Q2_K)",
+    description: "High-quality image-to-video (14B, GGUF Q5)",
   },
 
   video_sota: {

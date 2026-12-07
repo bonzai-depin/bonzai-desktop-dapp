@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 LOADERS = {"from_pretrained", "from_single_file", "load_config"}
+# Modules diffuser.py imports names from that load nothing heavy, so the specs can use the real names.
+LIGHT_MODULES = {"kokoro_assets"}
 
 # The components each pipeline class cannot be built without (diffusers 0.44: the signature keys less
 # `_optional_components`). `test_the_component_table_matches_diffusers` keeps this table honest.
@@ -51,9 +53,10 @@ def module_scope() -> Dict[str, Any]:
                 scope[node.targets[0].id] = ast.literal_eval(node.value)
             except ValueError:
                 pass
-    wanted = {"REPO_SPECS", "_sdxl_patterns", "allow_patterns_for_repo"}
+    wanted = {"REPO_SPECS", "WHOLE_REPOS", "_sdxl_patterns", "allow_patterns_for_repo"}
     body = [node for node in TREE.body
-            if (isinstance(node, ast.FunctionDef) and node.name in wanted)
+            if (isinstance(node, ast.ImportFrom) and node.module in LIGHT_MODULES)
+            or (isinstance(node, ast.FunctionDef) and node.name in wanted)
             or (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in wanted)]
     # Names the pattern chain compares against but this file imports: a stand-in no repository id equals.
     for node in body:
@@ -169,9 +172,12 @@ class PipelineComponentsTest(unittest.TestCase):
                     held = component in spec.get("must_weight_dirs", [])
                 self.assertTrue(held, f"readiness for {repo} never checks the {kind} of {component}/, which line {line} reads")
 
+    def listed(self, repo):
+        allow = self.scope["allow_patterns_for_repo"](repo)
+        return lambda name: any(fnmatch(name, pattern) for pattern in allow)
+
     def test_ltx2_downloads_its_text_encoder_and_not_the_weights_the_gguf_replaces(self):
-        allow = self.scope["allow_patterns_for_repo"]("Lightricks/LTX-2")
-        listed = lambda name: any(fnmatch(name, pattern) for pattern in allow)
+        listed = self.listed("Lightricks/LTX-2")
         self.assertTrue(listed("text_encoder/model-00011-of-00011.safetensors"))
         self.assertTrue(listed("text_encoder/model.safetensors.index.json"))
         self.assertTrue(listed("transformer/config.json"))
@@ -179,6 +185,37 @@ class PipelineComponentsTest(unittest.TestCase):
         self.assertFalse(listed("text_encoder/diffusion_pytorch_model-00001-of-00012.safetensors"))
         self.assertFalse(listed("transformer/diffusion_pytorch_model-00001-of-00008.safetensors"))
         self.assertFalse(listed("ltx-2-19b-dev.safetensors"))
+
+    def test_wan_downloads_its_encoders_and_not_the_experts_the_ggufs_replace(self):
+        listed = self.listed("Wan-AI/Wan2.2-I2V-A14B-Diffusers")
+        for name in ("text_encoder/model-00003-of-00003.safetensors", "tokenizer/tokenizer.json",
+                     "vae/diffusion_pytorch_model.safetensors", "transformer/config.json", "transformer_2/config.json"):
+            self.assertTrue(listed(name), name)
+        for name in ("transformer/diffusion_pytorch_model-00001-of-00012.safetensors",
+                     "transformer_2/diffusion_pytorch_model-00012-of-00012.safetensors", "assets/moe_arch.png"):
+            self.assertFalse(listed(name), name)
+
+    def test_every_repository_a_plan_fetches_lists_its_files_or_says_why_not(self):
+        plan = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == "_plan_for")
+        repos = set()
+        for node in ast.walk(plan):
+            if isinstance(node, ast.Dict):
+                for key, value in zip(node.keys, node.values):
+                    if isinstance(key, ast.Constant) and key.value == "repos_to_fetch" and isinstance(value, ast.List):
+                        for item in value.elts:
+                            if isinstance(item, ast.Subscript):  # one of a table of repositories
+                                repos.update(self.scope[item.value.id].values())
+                            else:
+                                repos.add(self.scope[item.id])
+        self.assertIn("Lightricks/LTX-2", repos)
+        whole = self.scope["WHOLE_REPOS"]
+        for repo in sorted(repos):
+            with self.subTest(repo=repo):
+                if self.scope["allow_patterns_for_repo"](repo) is None:
+                    self.assertTrue(whole.get(repo, "").strip(),
+                                    f"{repo} is downloaded whole: list its files, or give the reason in WHOLE_REPOS")
+                else:
+                    self.assertNotIn(repo, whole, f"{repo} lists its files, so it is not downloaded whole")
 
     def test_the_component_table_matches_diffusers(self):
         try:
@@ -194,8 +231,9 @@ class PipelineComponentsTest(unittest.TestCase):
                 self.assertEqual(set(expected) - set(cls._optional_components), required)
 
 
-class Ltx2ReadinessTest(unittest.TestCase):
+class PinnedReadiness:
     """Readiness reads the folder only: no request, and every pinned file at its full size."""
+    REPO = PREFIX = ""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -206,16 +244,17 @@ class Ltx2ReadinessTest(unittest.TestCase):
                  "_is_valid_safetensors", "_is_valid_gguf")
         body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
         self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
-                          KOKORO_REPO="hexgrad/Kokoro-82M", DEFAULT_SPEC={"must_files": ["model_index.json"]})
+                          DEFAULT_SPEC={"must_files": ["model_index.json"]})
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
-        self.root = self.scope["repo_local_dir"]("Lightricks/LTX-2")
-        pinned = self.scope["LTX2_PINNED_FILES"]
-        for name in self.scope["LTX2_CONFIG_FILES"]:
+        self.root = self.scope["repo_local_dir"](self.REPO)
+        self.pinned = self.scope[f"{self.PREFIX}_PINNED_FILES"]
+        self.shards = [name for name in self.pinned if name.startswith("text_encoder/")]
+        for name in self.scope[f"{self.PREFIX}_CONFIG_FILES"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            shards = {f"layer.{n}": Path(shard).name for n, shard in enumerate(pinned) if shard.startswith("text_encoder/")}
+            shards = {f"layer.{n}": Path(shard).name for n, shard in enumerate(self.shards)}
             path.write_text(json.dumps({"weight_map": shards}) if name.endswith(".index.json") else "{}")
-        for name, (size, _) in pinned.items():
+        for name, (size, _) in self.pinned.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "wb") as handle:
@@ -224,7 +263,7 @@ class Ltx2ReadinessTest(unittest.TestCase):
                 self.skipTest("this file system writes every byte of a sparse file")
 
     def readiness(self):
-        return self.scope["_repo_completeness"]("Lightricks/LTX-2")
+        return self.scope["_repo_completeness"](self.REPO)
 
     def test_a_complete_folder_is_ready_without_the_transformer_weights(self):
         report = self.readiness()
@@ -232,25 +271,33 @@ class Ltx2ReadinessTest(unittest.TestCase):
         self.assertTrue(report["ok"])
 
     def test_a_folder_without_its_text_encoder_is_not_ready(self):
-        for shard in (self.root / "text_encoder").glob("model-*.safetensors"):
-            shard.unlink()
+        for shard in self.shards:
+            (self.root / shard).unlink()
         report = self.readiness()
         self.assertFalse(report["ok"])
         self.assertIn("text_encoder/*(weights)", report["missing"])
 
     def test_a_shard_cut_short_is_not_ready(self):
-        shard = self.root / "text_encoder" / "model-00004-of-00011.safetensors"
+        shard = self.root / self.shards[-1]
         with open(shard, "r+b") as handle:
             handle.truncate(shard.stat().st_size - 1)
         report = self.readiness()
         self.assertFalse(report["ok"])
-        self.assertIn("text_encoder/model-00004-of-00011.safetensors (incomplete)", report["missing"])
+        self.assertIn(f"{self.shards[-1]} (incomplete)", report["missing"])
 
     def test_every_pinned_file_carries_its_sha256(self):
-        for name, (size, sha256) in self.scope["LTX2_PINNED_FILES"].items():
+        for name, (size, sha256) in self.pinned.items():
             with self.subTest(name=name):
                 self.assertGreater(size, 0)
                 self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+
+
+class Ltx2ReadinessTest(PinnedReadiness, unittest.TestCase):
+    REPO, PREFIX = "Lightricks/LTX-2", "LTX2"
+
+
+class WanReadinessTest(PinnedReadiness, unittest.TestCase):
+    REPO, PREFIX = "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "WAN"
 
 
 if __name__ == "__main__":

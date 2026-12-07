@@ -298,6 +298,29 @@ LTX2_I2V_LORA_SHA256 = "6b08faa5495a2e447e99d58da7839fd33f4005e06d19148362269dd0
 # Two-stage denoising: high-noise transformer (coarse structure) +
 # low-noise transformer (fine details). With Lightning, boundary_ratio=0.5.
 WAN_REPO = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+# The files of WAN_REPO that /video/quality reads. Both transformers come from the GGUFs, so only their
+# configs are read here, and the 115 GB of bf16 experts in that repository are not downloaded. Sizes and
+# SHA-256 as the Hub listed them on 2026-12-07:
+# https://huggingface.co/api/models/Wan-AI/Wan2.2-I2V-A14B-Diffusers/tree/main?recursive=true
+WAN_CONFIG_FILES = [
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "transformer/config.json",
+    "transformer_2/config.json",
+    "text_encoder/config.json",
+    "text_encoder/model.safetensors.index.json",
+    "tokenizer/special_tokens_map.json",
+    "tokenizer/tokenizer_config.json",
+    "vae/config.json",
+]
+WAN_PINNED_FILES = {
+    "text_encoder/model-00001-of-00003.safetensors": (4_935_812_536, "a8e861969c7433e707cc5a74065d795d36cca07ec96eb6763eb4083df7248f58"),
+    "text_encoder/model-00002-of-00003.safetensors": (4_983_103_192, "d57d948ece4837d850b7a859a4415121d57cacf8b9ee1d4db200c67f592902d7"),
+    "text_encoder/model-00003-of-00003.safetensors": (1_442_935_480, "0da9ee284e21d1406df708788db1d502d95d75f69faa25cd26151bf8829b7c5f"),
+    "tokenizer/spiece.model": (4_548_313, "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458"),
+    "tokenizer/tokenizer.json": (16_837_459, "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"),
+    "vae/diffusion_pytorch_model.safetensors": (507_591_892, "d6e524b3fffede1787a74e81b30976dce5400c4439ba64222168e607ed19e793"),
+}
 # Dasiwa GGUFs — pre-merged Wan 2.2 I2V variant with all LoRAs (Lightning
 # distillation + animation style) baked into the quantized weights.
 # Designed for: 4 steps, CFG 1.0, Sampler/Scheduler Euler/Simple or
@@ -459,6 +482,12 @@ LLAMA_REPOS = {
 LLM_FINETUNE_MODELS = {
     "qwen3_5_0_8b": "Qwen/Qwen3.5-0.8B",
     "qwen_3_6_27b": "Qwen/Qwen3.6-27B",
+}
+# Repositories downloaded whole, each with the reason. Every other repository a plan fetches lists its files
+# in allow_patterns_for_repo, so a download takes only what is read.
+WHOLE_REPOS = {
+    repo: "a fine-tune trains the full transformers checkpoint: its weights, config, tokenizer and chat template"
+    for repo in LLM_FINETUNE_MODELS.values()
 }
 
 # Image fine-tuning targets
@@ -1661,6 +1690,12 @@ def allow_patterns_for_repo(repo_id: str) -> Optional[List[str]]:
     if repo_id == LTX2_REPO:
         # Only what /video reads: neither the root checkpoints nor the transformer weights the GGUF replaces.
         return [*LTX2_CONFIG_FILES, "tokenizer/**", *LTX2_PINNED_FILES]
+    if repo_id == WAN_REPO:
+        # Only what /video/quality reads: not the bf16 experts the GGUFs replace.
+        return [*WAN_CONFIG_FILES, *WAN_PINNED_FILES]
+    if repo_id == TIMESFM_REPO:
+        # The forecaster reads this one checkpoint.
+        return ["torch_model.ckpt"]
     if repo_id == KOKORO_REPO:
         # The weights, their config and only the voices /audio/turbo offers.
         return kokoro_repo_files(KOKORO_VOICES)
@@ -1763,10 +1798,10 @@ REPO_SPECS = {
     },
     # Wan 2.2: the transformers come from the GGUFs, which read only their configs here.
     WAN_REPO: {
-        "must_files": ["model_index.json", "scheduler/scheduler_config.json",
-                       "transformer/config.json", "transformer_2/config.json", "vae/config.json"],
+        "must_files": WAN_CONFIG_FILES,
         "must_tokenizers": ["tokenizer"],
         "must_weight_dirs": ["text_encoder", "vae"],
+        "file_sizes": {name: size for name, (size, _sha256) in WAN_PINNED_FILES.items()},
     },
     "MiniMaxAI/MiniMax-H3": {
         "must_files": [
