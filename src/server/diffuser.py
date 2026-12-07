@@ -1746,6 +1746,9 @@ REPO_SPECS = {
         "extra_dirs": [],
         "fallback_any_weights": True,
     },
+    # The text models a fine-tune starts from: Transformers repositories, weights at the root.
+    **{repo: {"must_files": ["config.json", "tokenizer_config.json"], "must_tokenizers": [], "must_weight_dirs": [],
+              "extra_dirs": [], "fallback_any_weights": True} for repo in LLM_FINETUNE_MODELS.values()},
     # Chatterbox Multilingual V3 quality TTS and voice cloning.
     "ResembleAI/chatterbox": {
         "must_files": [
@@ -2066,6 +2069,10 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
         return {"repos_to_fetch": [CHATTERBOX_REPO], "single_files": []}
     if pipeline in ("music", "ace_step"):
         return {"repos_to_fetch": [ACE_STEP_REPO], "single_files": []}
+
+    # The base model of a text fine-tune, listed under Download Required in the training view.
+    if pipeline.startswith("llm_training_") and pipeline[len("llm_training_"):] in LLM_FINETUNE_MODELS:
+        return {"repos_to_fetch": [LLM_FINETUNE_MODELS[pipeline[len("llm_training_"):]]], "single_files": []}
 
     # Video pipelines
     if pipeline in ("video_fast", "ltx2_video_gguf"):
@@ -7025,6 +7032,12 @@ def start_llm_finetuning():
             "error": f"Unsupported model: {base_model}",
             "supported": list(LLM_FINETUNE_MODELS.keys())
         }), 400
+
+    # The base model is read from its downloaded folder or the run is refused: training never fetches it.
+    guard = _ensure_files_present_or_start(f"llm_training_{base_model}", auto_download=data.get("auto_download") is True)
+    if guard:
+        return guard
+    base_dir = str(repo_local_dir(LLM_FINETUNE_MODELS[base_model]))
     
     training_id = hashlib.md5(f"llm_{dataset_id}_{time.time()}".encode()).hexdigest()[:16]
     
@@ -7128,10 +7141,9 @@ def start_llm_finetuning():
                     bnb_config = None
             
             # Load tokenizer
-            model_name = LLM_FINETUNE_MODELS[base_model]
             tokenizer = HFAutoTokenizer.from_pretrained(
-                model_name, 
-                token=_hf_token(),
+                base_dir,
+                local_files_only=True,
                 trust_remote_code=True,
             )
             tokenizer.pad_token = tokenizer.eos_token
@@ -7148,7 +7160,7 @@ def start_llm_finetuning():
             # Load model with proper device mapping
             model_kwargs = {
                 "torch_dtype": compute_dtype,
-                "token": _hf_token(),
+                "local_files_only": True,
                 "trust_remote_code": True,
                 "low_cpu_mem_usage": True,
             }
@@ -7160,7 +7172,7 @@ def start_llm_finetuning():
                 model_kwargs["device_map"] = "auto"
             # For MPS/CPU, we'll move the model manually after loading
             
-            model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
+            model = AutoModelForCausalLM.from_pretrained(base_dir, **model_kwargs)
             
             # Move to device if not using device_map
             if "device_map" not in model_kwargs:
@@ -8607,7 +8619,10 @@ def training_info():
             "fp16": device.type in ("cuda", "mps"),
             "bf16": device.type == "cuda",
         },
-        "supported_llm_models": [{"key": k, "repo": v} for k, v in LLM_FINETUNE_MODELS.items()],
+        # Whether each base model is on this device, and the pipeline that downloads it when it is not.
+        "supported_llm_models": [{"key": k, "repo": v, "pipeline": f"llm_training_{k}",
+                                  "ready": bool(_cached_repo_readiness(v).get("ok"))}
+                                 for k, v in LLM_FINETUNE_MODELS.items()],
         "supported_image_models": [
             {"key": "sdxl-base-1.0", "repo": SDXL_BASE_REPO},
         ],

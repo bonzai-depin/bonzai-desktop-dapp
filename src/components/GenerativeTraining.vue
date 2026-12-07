@@ -59,6 +59,11 @@
           </button>
         </div>
         <p v-if="!llmModels.length && !trainingInfoLoading" class="bz-train__helper">Supported models will appear here when the local training service is available.</p>
+        <!-- The base model is read from this device: a missing one is downloaded here, at the person's request. -->
+        <DownloadRequirement v-if="baseModelMissing" category="text"
+          :items="[{ name: selectedLlm.repo, category: 'text' }]" :tasks="baseDownload.tasks"
+          :active="baseDownload.active" :progress="baseDownload.progress" :error="baseDownload.error"
+          :disabled="training.active" @download="downloadBaseModel" />
       </section>
 
       <div class="training-dataset-invite"><div><strong>{{ jsonlRows.length ? 'Your examples are ready' : 'Start with content you already have' }}</strong><p>{{ jsonlRows.length ? jsonlFileName + ' · ' + jsonlRows.length + ' examples' : 'Collect creative examples, procedures, and requests with ideal responses. Build and save a dataset here before training.' }}</p></div><button class="bz-btn" :disabled="training.active" @click="trainingTab='datasets'">{{ jsonlRows.length ? 'Browse datasets' : 'Create a dataset' }}</button></div>
@@ -664,6 +669,7 @@ import TrainingArtifactCard from './training/TrainingArtifactCard.vue'
 import TokenizationProgress from './TokenizationProgress.vue'
 import HubPublish from './HubPublish.vue'
 import TrainingDatasetStudio from './training/TrainingDatasetStudio.vue'
+import DownloadRequirement from './DownloadRequirement.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { trainingErrorMessage, trainingProgressMessage } from '../services/trainingMessages.js'
 import { trainingArtifact } from '../services/trainingArtifact.js'
@@ -747,6 +753,38 @@ function targetAvailable(target) {
     && trainingInfo.value?.training_modalities?.text?.implemented !== false
 }
 function selectTarget(target) { if (!training.active && targetAvailable(target)) selectedTarget.value = target }
+
+// The model a text fine-tune starts from must be on this device: the service says which are, and the
+// download starts only from the Download Required card.
+const selectedLlm = computed(() => llmModels.value.find(model => model.key === tuneConfig.base_model) || null)
+const baseModelMissing = computed(() => selectedTarget.value === 'text' && selectedLlm.value?.ready === false)
+const baseDownload = reactive({ active: false, progress: 0, tasks: [], error: '' })
+async function downloadBaseModel() {
+  const model = selectedLlm.value
+  if (!model?.pipeline || baseDownload.active) return
+  Object.assign(baseDownload, { active: true, progress: 0, tasks: [], error: '' })
+  try {
+    const started = await axios.post(`${API_BASE}/pipelines/prefetch`, { pipeline: model.pipeline, deep_validate: true }, { validateStatus: () => true })
+    if (started.status >= 400) throw new Error(started.data?.error || `HTTP ${started.status}`)
+    const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : []
+    const ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean)
+    for (let done = !ids.length; !done;) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      const states = await Promise.all(ids.map(id => axios.get(`${API_BASE}/downloads/status/${id}`, { validateStatus: () => true })
+        .then(response => (response.status === 200 ? response.data : null)).catch(() => null)))
+      baseDownload.tasks = states.flatMap(state => Object.values(state?.tasks || {})).map(task => ({ ...task, category: 'text' }))
+      baseDownload.progress = states.reduce((sum, state) => sum + (Number(state?.total_progress) || 0), 0) / states.length
+      done = states.every(state => !state || ['completed', 'failed', 'cancelled'].includes(state.status))
+      if (done && !states.every(state => state?.status === 'completed')) throw new Error('The download did not complete')
+    }
+    baseDownload.active = false
+    await loadTrainingInfo()
+  } catch (error) {
+    // The service's words stay in the card's tooltip; the card says the shared sentence.
+    console.error('[Training] Base model download failed:', error)
+    baseDownload.error = error?.message || String(error)
+  } finally { baseDownload.active = false }
+}
 
 const tuneConfig = reactive({
   artifact_type: 'lora',
@@ -941,7 +979,7 @@ function supportedTextRows(rows) {
       || (typeof row.prompt === 'string' && typeof row.completion === 'string' && (row.prompt.trim() || row.completion.trim()))
   })
 }
-const canStartTraining = computed(() => canImportDataset.value && !training.active && !ablPipeline.active && supportedTextRows(jsonlRows.value))
+const canStartTraining = computed(() => canImportDataset.value && !baseModelMissing.value && !training.active && !ablPipeline.active && supportedTextRows(jsonlRows.value))
 function parseDatasetFile(file) {
   if (!canImportDataset.value || training.active) return
   const reader = new FileReader()
@@ -1254,7 +1292,7 @@ const selectedModelName = computed(() => props.mode === 'tune'
 const journeySteps = computed(() => props.mode === 'tune' ? ['Choose model', 'Add examples', 'Train & export'] : ['Choose model', 'Configure output', 'Run & review'])
 const journeyStage = computed(() => !selectedModelName.value ? 0 : props.mode === 'tune' ? (jsonlRows.value.length ? 2 : 1) : (ablPipeline.active || ablPipeline.completed ? 2 : 1))
 const runHint = computed(() => trainingInfoLoading.value ? 'Checking this device…' : trainingInfoError.value || (props.mode === 'tune'
-  ? (!canImportDataset.value ? 'Choose a supported model to begin.' : !jsonlRows.value.length ? 'Import examples to prepare your run.' : !supportedTextRows(jsonlRows.value) ? 'Use text or prompt / completion rows in your dataset.' : training.active ? 'Training in progress.' : 'Ready to train locally.')
+  ? (!canImportDataset.value ? 'Choose a supported model to begin.' : baseModelMissing.value ? i18n.t('workflowFailure.waitForDownload') : !jsonlRows.value.length ? 'Import examples to prepare your run.' : !supportedTextRows(jsonlRows.value) ? 'Use text or prompt / completion rows in your dataset.' : training.active ? 'Training in progress.' : 'Ready to train locally.')
   : abliterationBlocker.value || (!selectedModelName.value ? 'Choose a model to begin.' : ablPipeline.active ? 'Uncensoring in progress.' : 'Ready to run locally.')))
 
 /* ── Model actions ─────────────────────────────────────────────── */
