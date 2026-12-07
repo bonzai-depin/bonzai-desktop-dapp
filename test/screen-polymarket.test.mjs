@@ -51,7 +51,11 @@ test("nothing leaves the device before the owner asks, and the source and time o
   for (const name of ["selectCategoryAndAnalyze", "selectTimePeriodAndAnalyze", "selectConvictionAndAnalyze"]) {
     assert.match(script, new RegExp(`const ${name} = [\\s\\S]*?if \\(started\\.value\\) runAnalysis\\(\\);`), `${name} retrieves before the first retrieval`);
   }
-  assert.match(template, /polymarketScreen\.networkNotice/);
+  // Before the first result the notice is on the page; after it, on the button and the filters that call outside.
+  assert.match(template, /<p v-if="bridgeReady && !result" class="pm-network">[\s\S]*?polymarketScreen\.networkNotice/);
+  assert.match(script, /const networkTip = computed\(\(\) => \(result\.value \? i18n\.t\('polymarketScreen\.networkNotice', \{ host: SOURCE_HOST \}\) : null\)\);/);
+  assert.match(template, /<button v-tip="retrieveTip"/);
+  assert.match(script, /const lockTip = computed\(\(\) => \(isAnalyzing\.value \? [^:]+ : networkTip\.value\)\);/);
   for (const { code } of supportedLocales) assert.ok(catalog(code).networkNotice.includes("{host}"), `${code}: the notice does not name the service`);
   // What was read, from where and when: the result names its source and its time, as the team's outcome requires.
   assert.match(script, /textReady', \{ time: [^}]*host: SOURCE_HOST/);

@@ -15,13 +15,14 @@
           </p>
         </div>
         <div v-if="bridgeReady" class="pm-actions">
-          <button v-tip="isAnalyzing ? $t('polymarketScreen.retrieveBusyTip') : null" type="button" class="bz-btn bz-btn--primary" :disabled="isAnalyzing" :aria-busy="isAnalyzing" @click="runAnalysis">
+          <button v-tip="retrieveTip" type="button" class="bz-btn bz-btn--primary" :disabled="isAnalyzing" :aria-busy="isAnalyzing" @click="runAnalysis">
             <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
             {{ result ? $t('polymarketScreen.retrieveAgain') : $t('polymarketScreen.retrieve') }}
           </button>
         </div>
       </div>
-      <p v-if="bridgeReady" class="pm-network">
+      <!-- Said before the first retrieval; once there is a result, the button and the filters carry it as their tooltip. -->
+      <p v-if="bridgeReady && !result" class="pm-network">
         <span class="material-symbols-outlined" aria-hidden="true">public</span>
         <span>{{ $t('polymarketScreen.networkNotice', { host: sourceHost }) }}</span>
       </p>
@@ -72,7 +73,6 @@
     <!-- Positions several of the listed traders hold: data to start from, with where it came from. -->
     <section v-if="viewState === 'ready'" class="pm-section">
       <h3>{{ $t('polymarketScreen.positionsTitle') }}</h3>
-      <p class="pm-context">{{ resultContext }}</p>
       <p v-if="!positions.length" class="pm-help">{{ $t('polymarketScreen.positionsNone', { count: resultMeta.minConviction }) }}</p>
       <ol v-else class="pm-list">
         <li v-for="(rec, rIdx) in positions" :key="rIdx" class="pm-position">
@@ -220,18 +220,16 @@ export default {
       if (viewState.value === 'ready') return i18n.t('polymarketScreen.textReady', { time: i18n.date(resultMeta.value.analyzedAt), host: SOURCE_HOST });
       return i18n.t('polymarketScreen.textIdle');
     });
-    const resultContext = computed(() => i18n.t('polymarketScreen.resultContext', {
-      category: categoryLabel(resultMeta.value.category),
-      period: periodLabel(resultMeta.value.timePeriod),
-      count: resultMeta.value.minConviction,
-    }));
     const figures = computed(() => [
       { key: 'polymarketScreen.figurePositions', tipKey: 'polymarketScreen.figurePositionsTip', value: positions.value.length },
       { key: 'polymarketScreen.figureTraders', tipKey: 'polymarketScreen.figureTradersTip', value: traders.value.length },
       { key: 'polymarketScreen.figureRead', tipKey: 'polymarketScreen.figureReadTip', value: `${traders.value.length - tradersMissing.value} / ${traders.value.length}` },
       { key: 'polymarketScreen.figureScanned', tipKey: 'polymarketScreen.figureScannedTip', value: resultMeta.value.positionsScanned ?? 0 },
     ]);
-    const lockTip = computed(() => (isAnalyzing.value ? i18n.t('polymarketScreen.filtersBusyTip') : null));
+    // Once a result is on the page the network notice leaves it: a retrieval or a filter change says it where it is made.
+    const networkTip = computed(() => (result.value ? i18n.t('polymarketScreen.networkNotice', { host: SOURCE_HOST }) : null));
+    const lockTip = computed(() => (isAnalyzing.value ? i18n.t('polymarketScreen.filtersBusyTip') : networkTip.value));
+    const retrieveTip = computed(() => (isAnalyzing.value ? i18n.t('polymarketScreen.retrieveBusyTip') : networkTip.value));
 
     // Methods
     const formatNumber = (num) => {
@@ -340,9 +338,9 @@ export default {
       viewState,
       stateLabel,
       stateText,
-      resultContext,
       figures,
       lockTip,
+      retrieveTip,
       formatNumber,
       formatMoney,
       formatDay,
@@ -361,9 +359,9 @@ export default {
 
 <style scoped>
 /* One page: a head that says what was retrieved, from where and when; the filters; then rows under hairlines.
-   Sizes, spacing and weights come from the roles in tokens.css. */
+   Sections 32px apart (48px on wide views), groups 24px, items 16px; sizes, spacing and weights from tokens.css. */
 .pm, .pm * { box-sizing: border-box; }
-.pm { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.pm { container-type: inline-size; display: grid; gap: 0; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .pm :where(p, h3, h4, dl, dd, dt, ul, ol) { margin: 0; padding: 0; }
 .pm :where(ul, ol) { list-style: none; }
 .pm .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
@@ -371,7 +369,7 @@ export default {
 .pm :is(.bz-btn, [tabindex="0"]):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
 
 /* Head */
-.pm-head { display: grid; gap: var(--bz-space-4); min-width: 0; }
+.pm-head { display: grid; gap: var(--bz-space-5); min-width: 0; }
 .pm-status { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-5); align-items: flex-start; justify-content: space-between; min-width: 0; }
 .pm-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; flex: 1 1 320px; }
 .pm-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --pm-tone: var(--bz-fg-low); }
@@ -388,17 +386,18 @@ export default {
 .pm-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 
 /* Figures side by side, no frame around them. */
-.pm-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.pm-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; }
 .pm-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: pm-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
 .pm-figure:first-child { padding-left: 0; border-left: 0; }
 .pm-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
 .pm-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
-/* Filters: one grid, each group under its own rule. */
-.pm-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-5) var(--bz-space-6); min-width: 0; }
+/* Filters: one grid of three groups. */
+.pm-filters { margin-top: var(--bz-space-6); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-5) var(--bz-space-6); min-width: 0; }
 .pm-filter { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
 .pm-filter--wide { grid-column: 1 / -1; }
-.pm-filter h3, .pm-section h3 { padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.pm-filter h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.pm-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 
 /* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
 .pm-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
@@ -414,12 +413,11 @@ export default {
 .pm-choices__unit { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 
 /* Sections and their rows */
-.pm-section { display: grid; gap: var(--bz-space-3); min-width: 0; align-content: start; animation: pm-in var(--bz-dur-base) var(--bz-ease-out) both; }
-.pm-context { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.pm-section { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-3); min-width: 0; align-content: start; animation: pm-in var(--bz-dur-base) var(--bz-ease-out) both; }
 .pm-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .pm-list { display: grid; }
-.pm-position { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--bz-space-4) var(--bz-space-6); align-items: start; padding: var(--bz-space-4) 0; border-bottom: 1px solid var(--bz-border); min-width: 0; }
-.pm-position:first-child { padding-top: var(--bz-space-1); }
+.pm-position { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--bz-space-4) var(--bz-space-6); align-items: start; padding: var(--bz-space-5) 0; border-bottom: 1px solid var(--bz-border); min-width: 0; }
+.pm-position:first-child { padding-top: var(--bz-space-2); }
 .pm-position__text { display: grid; gap: var(--bz-space-2); justify-items: start; min-width: 0; }
 .pm-position h4 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); overflow-wrap: anywhere; }
 .pm-position__facts { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
@@ -451,6 +449,9 @@ export default {
 @keyframes pm-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes pm-turn { to { transform: rotate(360deg); } }
 
+@container (min-width: 1100px) {
+  .pm-section { margin-top: var(--bz-space-7); }
+}
 @container (max-width: 820px) {
   .pm-position { grid-template-columns: minmax(0, 1fr); }
   .pm-position__figures { max-width: 420px; }
