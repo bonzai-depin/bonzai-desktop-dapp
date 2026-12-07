@@ -93,6 +93,9 @@ test('workflows are granted one by one; market research and French paperwork nev
   await assert.rejects(async () => host.publish({ grant: listed, signature: await owner.signMessage(workerGrantMessage(listed)) }, { agentId: 'rose' }), /never offered/);
   const podcast = { ...base, capabilities: ['workflow'], workflows: ['podcast-studio-v1.0.0'] };
   await host.publish({ grant: podcast, signature: await owner.signMessage(workerGrantMessage(podcast)) }, { agentId: 'rose' });
+  // The owner's panel reads what is on offer for this worker, to withdraw one workflow without re-ticking the rest.
+  assert.deepEqual(host.granted(workerKey(podcast)), { capabilities: ['workflow'], workflows: ['podcast-studio-v1.0.0'], expiresAt: podcast.expiresAt });
+  assert.equal(host.granted('4663:0x0000000000000000000000000000000000000000:9'), null);
   const call = { version: 1, action: 'execute', requestId: ethers.id('forecast'), worker: workerKey(podcast), expiresAt: Date.now() + 60000, capability: 'workflow', input: { workflowId: 'chart-forecaster-v1.0.0', inputs: {} } };
   await assert.rejects(async () => host.handle({ call, signature: await owner.signMessage(workerCallMessage(call)) }), /outside this delegation/);
 

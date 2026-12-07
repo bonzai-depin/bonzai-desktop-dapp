@@ -857,6 +857,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
     ipcRenderer.invoke("p2p-inference", { peerId, request }),
   agentWorkerPublish: (descriptor, binding) => ipcRenderer.invoke('agent-worker-publish', descriptor, binding),
   agentWorkerUnpublish: key => ipcRenderer.invoke('agent-worker-unpublish', key),
+  agentWorkerGrant: key => ipcRenderer.invoke('agent-worker-grant', key),
   agentServiceAssets: () => ipcRenderer.invoke('agent-service-assets'),
   agentServiceAssetInspect: (id) => ipcRenderer.invoke('agent-service-asset-inspect', id),
   agentServiceAssetUse: (binding,asset,prompt) => ipcRenderer.invoke('agent-service-asset-use', binding,asset,prompt),

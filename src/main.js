@@ -2136,6 +2136,10 @@ ipcMain.handle('agent-worker-unpublish', (event, key) => {
   if (event.sender !== mainWindow?.webContents) throw new Error('Manage workers from the agent workspace.');
   return agentWorkerHost.unpublish(key);
 });
+ipcMain.handle('agent-worker-grant', (event, key) => {
+  if (event.sender !== mainWindow?.webContents) throw new Error('Manage workers from the agent workspace.');
+  return agentWorkerHost.granted(String(key));
+});
 ipcMain.handle('agent-worker-runs', event => {
   if (event.sender !== mainWindow?.webContents) throw new Error('View executions from the workspace.');
   return agentWorkerHost.list();

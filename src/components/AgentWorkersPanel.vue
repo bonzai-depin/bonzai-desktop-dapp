@@ -127,6 +127,18 @@ const trainingModel = ref(''), trainingDataset = ref(''), trainingMode = ref('ll
 const workerDefaults = computed(() => scopes.value.includes('fineTune') ? { fineTune: { base_model: trainingModel.value, dataset_id: trainingDataset.value, mode: trainingMode.value } } : {});
 const agent = computed(() => agents.value.find(a => a.id === agentId.value));
 const hireAgent = computed(() => ({ id: selected.value.key, peerId: selected.value.peerId, offer:selected.value.grant.offer, name: selected.value.grant.name, chainId: selected.value.grant.chainId, contractAddress: selected.value.grant.collection, tokenId: selected.value.grant.tokenId, tokenAddress: selected.value.identity.token }));
+// The owner's controls open on what this agent already offers: withdrawing one workflow is one untick.
+watch(agentId, async id => {
+  grantedWorkflows.value = [];
+  const chosen = agents.value.find(a => a.id === id);
+  if (!chosen || !window.electronAPI?.agentWorkerGrant) return;
+  try {
+    const grant = await window.electronAPI.agentWorkerGrant(workerKey({ chainId: chosen.chainId, collection: chosen.contractAddress, tokenId: chosen.tokenId }));
+    if (agentId.value !== id) return;
+    scopes.value = grant ? grant.capabilities.filter(c => allowedCaps.includes(c)) : ['text', 'image', 'audio'];
+    grantedWorkflows.value = grant ? grant.workflows.filter(grantableWorkflow) : [];
+  } catch (e) { if (agentId.value === id) error.value = operationError(e, i18n.locale.value); }
+});
 watch(selected, worker => { if (worker && !worker.grant.capabilities.includes(capability.value)) capability.value = worker.grant.capabilities[0]; });
 watch(workflow, flow => { workflowInputs.value = Object.fromEntries(Object.entries(flow?.inputs || {}).map(([key, field]) => [key, field.default ?? ''])); });
 async function readImage(event) { const file = event.target.files?.[0]; if (!file) return; if (file.size > 1024 * 1024) { error.value = 'Choose an image smaller than 1 MiB.'; return; } const reader = new FileReader(); reader.onload = () => { imageBase64.value = String(reader.result).split(',')[1]; }; reader.readAsDataURL(file); }

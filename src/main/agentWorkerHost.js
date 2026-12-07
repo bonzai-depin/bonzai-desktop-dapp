@@ -24,6 +24,11 @@ export function createAgentWorkerHost({ store, journal, peerId, mode, resolveIde
       return key;
     },
     unpublish(key) { store.set(grantsKey, grants().filter(g => workerKey(g.descriptor.grant) !== key)); },
+    /** What this device currently offers for a worker, so its owner sees it and can withdraw one item. */
+    granted(key) {
+      const grant = grants().find(g => workerKey(g.descriptor.grant) === key)?.descriptor.grant;
+      return grant ? { capabilities: [...grant.capabilities], workflows: grant.workflows.filter(grantableWorkflow), expiresAt: grant.expiresAt } : null;
+    },
     async discover() {
       if (mode() !== 'provider') return [];
       const visible = await Promise.all(grants().map(async record => {
