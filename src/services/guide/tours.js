@@ -45,10 +45,20 @@ export const APP_TOURS = Object.freeze({
       { target: "image-history", key: "history" },
     ],
   },
+  // GenerativeAudio.vue. The prompt step shows in Text to Speech and Voice Clone, the music step in Music.
+  audio: {
+    steps: [
+      { target: "audio-modes", key: "purpose" },
+      { target: "audio-prompt", key: "prompt" },
+      { target: "audio-music", key: "music" },
+      { target: "audio-history", key: "history" },
+    ],
+  },
 });
 
 /** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
-export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image" });
+// Keyed by App.vue's modes: the Audio view is the "music" mode.
+export const VIEW_TOURS = Object.freeze({ chat: "chat", image: "image", music: "audio" });
 
 /** The tour the "Guided tour" control starts on a view. */
 export function tourForView(mode) {

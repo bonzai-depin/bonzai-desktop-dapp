@@ -16,6 +16,7 @@ import { shellScreenMessages } from '../src/i18n/screen-shell.js'
 import { chatScreenMessages } from '../src/i18n/screen-chat.js'
 import { generationScreenMessages } from '../src/i18n/screen-generation.js'
 import { imageScreenMessages } from '../src/i18n/screen-image.js'
+import { audioScreenMessages } from '../src/i18n/screen-audio.js'
 import { rcShellMessages } from '../src/i18n/rc-shell.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,7 +40,7 @@ const catalogs = Object.fromEntries(supportedLocales.map(({ code }) => [code, {
   ...featureMessages[code],
   ...rcShellMessages[code],
   ...rcWorkflowMessages[code],
-  ...liveStreamMessages[code], ...robinhoodScreenMessages[code], ...polymarketScreenMessages[code], ...meditationScreenMessages[code], ...captioningScreenMessages[code], ...fingerFrameScreenMessages[code], ...tcgScreenMessages[code], ...massChatScreenMessages[code], ...chartScreenMessages[code], ...productionScreenMessages[code], ...workflowFailureMessages[code], ...guideMessages[code], ...shellScreenMessages[code], ...chatScreenMessages[code], ...generationScreenMessages[code], ...imageScreenMessages[code],
+  ...liveStreamMessages[code], ...robinhoodScreenMessages[code], ...polymarketScreenMessages[code], ...meditationScreenMessages[code], ...captioningScreenMessages[code], ...fingerFrameScreenMessages[code], ...tcgScreenMessages[code], ...massChatScreenMessages[code], ...chartScreenMessages[code], ...productionScreenMessages[code], ...workflowFailureMessages[code], ...guideMessages[code], ...shellScreenMessages[code], ...chatScreenMessages[code], ...generationScreenMessages[code], ...imageScreenMessages[code], ...audioScreenMessages[code],
   ...rcLicenseMessages[code],
   ...rcTrainingMessages[code],
   ...connectionMessages[code],
