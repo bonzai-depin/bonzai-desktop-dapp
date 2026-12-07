@@ -10,16 +10,16 @@ BonzAI exposes MiniMax H3 at `POST /video/sota`. The endpoint generates video an
 | Qwen3-VL conditioner | `unsloth/MiniMax-H3-GGUF` / `qwen3vl_32b_minimax_h3-Q2_K_M.gguf` | GGUF Q2_K_M |
 | Video VAE | `unsloth/MiniMax-H3-GGUF` / `vae/minimax_h3_video_vae_fp16.safetensors` | Safetensors FP16 |
 | Audio VAE | `unsloth/MiniMax-H3-GGUF` / `vae/minimax_h3_audio_vae_fp32.safetensors` | Safetensors FP32 |
-| Required local motion LoRA | Local model directory / `h3_lora.safetensors` | Safetensors LoRA |
+| Motion LoRA | BonzAI model mirror / `h3_lora.safetensors` | Safetensors LoRA |
 | Component configs, tokenizer, processor, schedulers | `MiniMaxAI/MiniMax-H3` | Official Diffusers metadata |
 
-The downloader fetches the four Unsloth files and the small official Diffusers metadata. It does not fetch the official BF16 transformer, conditioner, or three-shard video VAE. Every downloaded file is resumable, checked against its Hub-reported size, and safetensors files are validated before the pipeline becomes ready.
+The downloader fetches the four Unsloth files, the motion LoRA from BonzAI's model mirror, and the small official Diffusers metadata. It does not fetch the official BF16 transformer, conditioner, or three-shard video VAE. Every downloaded file is resumable and checked against its expected size (the mirrored LoRA also against its SHA-256), and safetensors files are validated before the pipeline becomes ready.
 
 The standalone VAEs are not in Diffusers state-dict form. BonzAI converts them while loading: the video loader renames the legacy encoder tree, splits fused QKV projections, and reorders the gated FFN; the audio loader reconstructs weight-normalization parameters from Unsloth's effective convolution weights. Loading is streamed from safetensors into a meta-initialized model so conversion does not allocate a second complete VAE.
 
 The pruned Q2_K_XL transformer also uses the Comfy/Unsloth curve-form AdaLN layout rather than the full official timestep MLP: a shared `adaln_t_table` with 1,025 rows and rank 8 feeds the reduced per-block projections. BonzAI detects this layout, interpolates the curve for continuous timesteps, and bypasses the second SiLU used by the full Diffusers model.
 
-`h3_lora.safetensors` is not part of the download plan while BonzAI does not host it. Place it directly in BonzAI's model directory. The GGUF preset requires and applies it at strength `0.5`; Turbo, HyperFlow, `h3_extra.safetensors`, and `h3_more.safetensors` are not loaded. There are no UI controls or API flags for this backend preset. The Diffusers loader accepts Diffusers and common Musubi/Kohya/Comfy H3 key layouts, attaches the low-rank branch without merging into read-only GGUF tensors, and rejects incomplete or unmatched adapters.
+The GGUF preset requires `h3_lora.safetensors` and applies it at strength `0.5`; Turbo, HyperFlow, `h3_extra.safetensors`, and `h3_more.safetensors` are not loaded. There are no UI controls or API flags for this backend preset. The Diffusers loader accepts Diffusers and common Musubi/Kohya/Comfy H3 key layouts, attaches the low-rank branch without merging into read-only GGUF tensors, and rejects incomplete or unmatched adapters.
 
 `scripts/install-python-deps.py` upgrades the matching PyTorch nightly trio with `--no-cache-dir --upgrade --pre`, then installs the reviewed H3 Diffusers revision with `--no-cache-dir --upgrade --no-deps`. macOS defaults to the nightly CPU/MPS index and Windows/Linux to CUDA 13.0; set `BONZAI_TORCH_INDEX_URL` for another nightly backend. Release jobs install their matrix-specific nightly first and invoke the script with `--skip-torch`.
 

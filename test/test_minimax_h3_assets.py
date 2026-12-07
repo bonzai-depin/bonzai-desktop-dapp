@@ -64,7 +64,8 @@ class MiniMaxH3AssetContractTest(unittest.TestCase):
         self.assertNotIn("h3_extra.safetensors", DIFFUSER)
         self.assertNotIn("MINIMAX_H3_EXTRA_LORA", DIFFUSER)
         self.assertNotIn("h3_more.safetensors", DIFFUSER)
-        self.assertNotIn("_sf(MINIMAX_H3_LORA_NAME,", DIFFUSER)
+        # The motion LoRA is mirrored by BonzAI, so the plan downloads it with the other files.
+        self.assertIn("_sf(MINIMAX_H3_LORA_NAME,", DIFFUSER)
         self.assertNotIn("h3_turbo.safetensors", DIFFUSER)
         self.assertIn("MODEL_DIR / MINIMAX_H3_LORA_NAME", DIFFUSER)
         self.assertIn("MINIMAX_H3_LORA_STRENGTH = 0.5", DIFFUSER)
