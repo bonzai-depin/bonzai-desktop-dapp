@@ -1,110 +1,134 @@
 <template>
-  <section class="rh">
-    <div class="rh__bar">
-      <span class="rh__status" :class="`is-${state.status}`"><i></i>{{ statusLabel }}</span>
+  <!-- Every label comes from the catalog (`robinhoodScreen.*`): the phrase bridge for older screens stays out. -->
+  <section class="rh" data-i18n-skip>
+    <!-- Where the connection stands, and what connecting does before it is done. -->
+    <header class="rh-head">
+      <div class="rh-head__text">
+        <p v-tip="$t('robinhoodScreen.stateTip')" class="rh-state" :class="`is-${state.status}`" role="status" tabindex="0">
+          <span v-if="waiting" class="material-symbols-outlined rh-spin" aria-hidden="true">progress_activity</span>
+          <span v-else class="rh-state__dot" aria-hidden="true"></span>
+          <strong>{{ statusLabel }}</strong>
+        </p>
+        <p class="rh-now">{{ nowText }}</p>
+      </div>
       <button
         v-if="state.status !== 'connected'"
+        v-tip="$t('robinhoodScreen.connectTip')"
+        type="button"
         class="bz-btn bz-btn--primary"
         :disabled="busy || running || !desktopAvailable"
+        :aria-busy="busy"
         @click="connect"
       >
         <span class="material-symbols-outlined" aria-hidden="true">link</span>
-        Connect Robinhood
+        {{ $t('robinhoodScreen.connect') }}
       </button>
-      <button v-else class="bz-btn bz-btn--ghost" :disabled="busy || running" @click="disconnect">
+      <button v-else v-tip="$t('robinhoodScreen.disconnectTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy || running" :aria-busy="busy" @click="disconnect">
         <span class="material-symbols-outlined" aria-hidden="true">link_off</span>
-        Disconnect
+        {{ $t('robinhoodScreen.disconnect') }}
       </button>
-    </div>
+      <p class="rh-note">{{ $t('robinhoodScreen.networkNote') }}</p>
 
-    <div v-if="state.error" class="bz-notice bz-notice--danger" role="alert">{{ state.error }}</div>
-
-    <section class="rh__execution">
-      <div class="rh__section-head">
-        <div>
-          <p class="bz-eyebrow">Controlled execution</p>
-          <h2 class="bz-h2">Prepare the next action</h2>
+      <dl v-if="state.tools.length" class="rh-figures">
+        <div v-for="figure in figures" :key="figure.key" v-tip="$t(figure.tip)" class="rh-figure" tabindex="0">
+          <dd><b class="bz-metric">{{ figure.value }}</b></dd>
+          <dt>{{ $t(figure.key) }}</dt>
         </div>
-        <span>{{ selectedTool ? brokerageClassLabel(selectedTool.classification) : "No capability selected" }}</span>
-      </div>
+      </dl>
+    </header>
 
-      <div class="rh__execution-grid">
-        <div class="rh__composer">
-          <label>
-            Robinhood capability
-            <select v-model="selectedToolName" :disabled="!state.tools.length || running">
-              <option value="" disabled>Select a capability</option>
+    <p v-if="state.error" class="rh-alert" role="alert">
+      <span class="material-symbols-outlined" aria-hidden="true">error</span>
+      <span>{{ state.error }}</span>
+    </p>
+
+    <p v-if="!state.tools.length" class="rh-empty">{{ $t('robinhoodScreen.toolsEmpty') }}</p>
+
+    <div v-else class="rh-console">
+      <div class="rh-column">
+        <!-- The tool to run, with its parameters. -->
+        <section class="rh-section">
+          <h3>{{ $t('robinhoodScreen.sectionTool') }}</h3>
+          <div class="rh-field">
+            <label for="rh_tool">{{ $t('robinhoodScreen.toolLabel') }}</label>
+            <select id="rh_tool" v-model="selectedToolName" v-tip="$t('robinhoodScreen.fieldTip')" class="rh-input" :disabled="running">
+              <option value="" disabled>{{ $t('robinhoodScreen.toolPlaceholder') }}</option>
               <option v-for="tool in state.tools" :key="tool.name" :value="tool.name">
                 {{ humanize(tool.name) }}
               </option>
             </select>
-          </label>
-          <p v-if="selectedTool?.description" class="rh__tool-description">{{ selectedTool.description }}</p>
-          <p v-if="selectedTool" class="rh__tool-class" :class="{ 'is-change': requiresApproval }" data-tour="rh-tool-class">
-            <strong>{{ brokerageClassLabel(selectedTool.classification) }}.</strong> {{ brokerageClassReason(selectedTool) }}
+            <small v-if="selectedTool"><code>{{ selectedTool.name }}</code><template v-if="selectedTool.description"> · {{ selectedTool.description }}</template></small>
+          </div>
+          <p v-if="selectedTool" class="rh-class" :class="{ 'is-change': requiresApproval }" data-tour="rh-tool-class">
+            <span v-tip="$t('robinhoodScreen.classTip')" class="rh-class__mark" tabindex="0">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval ? 'edit_square' : 'visibility' }}</span>
+              <strong>{{ classLabel(selectedTool.classification) }}</strong>
+            </span>
+            <span>{{ classReason(selectedTool) }}</span>
           </p>
-          <details v-if="state.tools.length" class="rh__classes">
-            <summary>How each capability is treated ({{ state.tools.length }})</summary>
+          <details class="rh-classes">
+            <summary>{{ $t('robinhoodScreen.classesSummary') }} <b class="bz-metric">{{ state.tools.length }}</b></summary>
             <ul>
               <li v-for="tool in state.tools" :key="tool.name" :class="{ 'is-change': !callsWithoutConfirmation(tool.classification) }">
-                <span>{{ humanize(tool.name) }}</span><strong>{{ brokerageClassLabel(tool.classification) }}</strong><small>{{ brokerageClassReason(tool) }}</small>
+                <span>{{ humanize(tool.name) }}</span><strong>{{ classLabel(tool.classification) }}</strong><small>{{ classReason(tool) }}</small>
               </li>
             </ul>
           </details>
-
-          <label>
-            Parameters
+          <div class="rh-field">
+            <label for="rh_params">{{ $t('robinhoodScreen.paramsLabel') }}</label>
             <textarea
+              id="rh_params"
               v-model="argumentsJson"
+              v-tip="$t('robinhoodScreen.fieldTip')"
+              class="rh-input rh-input--code"
               rows="8"
               spellcheck="false"
+              autocomplete="off"
               :disabled="running"
               placeholder='{"symbol":"HOOD"}'
             ></textarea>
-          </label>
+            <small>{{ $t('robinhoodScreen.paramsHelp') }}</small>
+          </div>
+        </section>
 
-          <label v-if="requiresApproval" class="rh__approval">
+        <!-- The confirmation step: asked for every tool not known to only read or review. -->
+        <section class="rh-section">
+          <h3>{{ $t('robinhoodScreen.sectionConfirm') }}</h3>
+          <label v-if="requiresApproval" class="rh-approval">
             <input v-model="approved" type="checkbox" />
-            <span><strong>Confirm this action</strong><small>This approval applies once and resets after execution.</small></span>
+            <span><strong>{{ $t('robinhoodScreen.confirmTitle') }}</strong><small>{{ $t('robinhoodScreen.confirmHelp') }}</small></span>
           </label>
-
-          <div class="rh__actions">
-            <span class="rh__policy">
-              <span class="material-symbols-outlined" aria-hidden="true">shield</span>
+          <div class="rh-actions">
+            <span v-tip="$t('robinhoodScreen.policyTip')" class="rh-policy" :class="{ 'is-needed': requiresApproval && !approved }" tabindex="0">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval && !approved ? 'gpp_maybe' : 'verified_user' }}</span>
               {{ policyLabel }}
             </span>
-            <button
-              class="bz-btn bz-btn--primary"
-              :disabled="!canExecute"
-              @click="execute"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval ? "check_circle" : "play_arrow" }}</span>
-              {{ running ? "Running" : requiresApproval ? "Confirm & run" : "Run" }}
+            <button v-tip="runTip" type="button" class="bz-btn bz-btn--primary" :disabled="!canExecute" :aria-busy="running" @click="execute">
+              <span class="material-symbols-outlined" :class="{ 'rh-spin': running }" aria-hidden="true">{{ running ? 'progress_activity' : requiresApproval ? 'check_circle' : 'play_arrow' }}</span>
+              {{ running ? $t('robinhoodScreen.running') : requiresApproval ? $t('robinhoodScreen.confirmRun') : $t('robinhoodScreen.run') }}
             </button>
           </div>
-        </div>
-
-        <div class="rh__output" aria-live="polite">
-          <div class="rh__output-head">
-            <strong>Result</strong>
-            <span v-if="lastRunAt">{{ lastRunAt }}</span>
-          </div>
-          <pre v-if="result">{{ result }}</pre>
-          <div v-else class="rh__empty">
-            <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
-            <p>Results, reviews, and order receipts appear here.</p>
-          </div>
-        </div>
+        </section>
       </div>
-    </section>
 
-
+      <!-- What the tool answered, as the server returned it. -->
+      <section class="rh-section rh-result" aria-live="polite">
+        <h3>
+          <span>{{ $t('robinhoodScreen.sectionResult') }}</span>
+          <b v-if="lastRunAt" v-tip="$t('robinhoodScreen.resultTimeTip')" class="bz-metric" tabindex="0">{{ lastRunAt }}</b>
+        </h3>
+        <pre v-if="result" tabindex="0">{{ result }}</pre>
+        <p v-else class="rh-help">{{ $t('robinhoodScreen.resultEmpty') }}</p>
+      </section>
+    </div>
   </section>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
-import { brokerageClassLabel, brokerageClassReason, callsWithoutConfirmation } from "../shared/brokerageTools.js";
+import { callsWithoutConfirmation } from "../shared/brokerageTools.js";
+import { i18n } from "../i18n/index.js";
+import { vTip } from "../services/company/guide/tooltip.js";
 
 const props = defineProps({
   locked: { type: Boolean, default: false },
@@ -124,18 +148,47 @@ let unsubscribe;
 const selectedTool = computed(() => state.tools.find((tool) => tool.name === selectedToolName.value));
 // Anything not known to be a read or a review needs the confirmation, as the main process enforces.
 const requiresApproval = computed(() => !!selectedTool.value && !callsWithoutConfirmation(selectedTool.value.classification));
-const statusLabel = computed(() => ({
-  disconnected: "Not connected",
-  connecting: "Connecting",
-  authorizing: "Authorize in browser",
-  connected: "Connected",
-  error: "Needs attention",
-}[state.status] || state.status));
+const t = (key, params) => i18n.t(key, params);
+const STATE_KEYS = {
+  disconnected: ["robinhoodScreen.stateDisconnected", "robinhoodScreen.nowDisconnected"],
+  connecting: ["robinhoodScreen.stateConnecting", "robinhoodScreen.nowConnecting"],
+  authorizing: ["robinhoodScreen.stateAuthorizing", "robinhoodScreen.nowAuthorizing"],
+  connected: ["robinhoodScreen.stateConnected", "robinhoodScreen.nowConnected"],
+  error: ["robinhoodScreen.stateError", "robinhoodScreen.nowError"],
+};
+const statusLabel = computed(() => STATE_KEYS[state.status] ? t(STATE_KEYS[state.status][0]) : state.status);
+const nowText = computed(() => STATE_KEYS[state.status] ? t(STATE_KEYS[state.status][1]) : "");
+// A turning mark only while something is awaited from the broker or from the person's browser.
+const waiting = computed(() => busy.value || state.status === "connecting" || state.status === "authorizing");
+// The class and its reason, worded from the codes the main process sends with each tool.
+const classLabel = (classification) => t({ read: "robinhoodScreen.classRead", review: "robinhoodScreen.classReview" }[classification] || "robinhoodScreen.classChange");
+const REASON_KEYS = { read_verb: "robinhoodScreen.reasonRead", review_verb: "robinhoodScreen.reasonReview", action_word: "robinhoodScreen.reasonAction", unknown_word: "robinhoodScreen.reasonUnknownWord", server_hint: "robinhoodScreen.reasonServerHint" };
+const classReason = ({ classification, reason, word } = {}) => {
+  if (REASON_KEYS[reason]) return t(REASON_KEYS[reason], { word });
+  return callsWithoutConfirmation(classification) ? "" : t("robinhoodScreen.reasonUnrecognised");
+};
+const figures = computed(() => {
+  const free = state.tools.filter((tool) => callsWithoutConfirmation(tool.classification)).length;
+  return [
+    { key: "robinhoodScreen.figureTools", tip: "robinhoodScreen.figureToolsTip", value: state.tools.length },
+    { key: "robinhoodScreen.figureFree", tip: "robinhoodScreen.figureFreeTip", value: free },
+    { key: "robinhoodScreen.figureConfirm", tip: "robinhoodScreen.figureConfirmTip", value: state.tools.length - free },
+  ];
+});
 const policyLabel = computed(() => {
-  if (props.locked) return "Companion token required";
-  if (!selectedTool.value) return "Select a capability";
-  if (requiresApproval.value) return approved.value ? "Approved for one execution" : "Fresh approval required";
-  return brokerageClassLabel(selectedTool.value.classification);
+  if (props.locked) return t("robinhoodScreen.policyLocked");
+  if (!selectedTool.value) return t("robinhoodScreen.policyNoTool");
+  if (requiresApproval.value) return approved.value ? t("robinhoodScreen.policyApproved") : t("robinhoodScreen.policyNeeded");
+  return t("robinhoodScreen.policyFree");
+});
+// Why the run is held back, or what it sends once it is not.
+const runTip = computed(() => {
+  if (props.locked) return t("robinhoodScreen.runTipLocked");
+  if (state.status !== "connected") return t("robinhoodScreen.runTipDisconnected");
+  if (!selectedTool.value) return t("robinhoodScreen.runTipNoTool");
+  if (running.value) return t("robinhoodScreen.runTipRunning");
+  if (requiresApproval.value && !approved.value) return t("robinhoodScreen.runTipConfirm");
+  return t("robinhoodScreen.runTipReady");
 });
 const canExecute = computed(() =>
   state.status === "connected" &&
@@ -171,17 +224,18 @@ const execute = async () => {
   state.error = null;
   running.value = true;
   try {
-    const args = JSON.parse(argumentsJson.value || "{}");
-    if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('Enter parameters as a JSON object.');
+    let args;
+    try { args = JSON.parse(argumentsJson.value || "{}"); } catch { throw new Error(t("robinhoodScreen.errorParamsJson")); }
+    if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error(t("robinhoodScreen.errorParamsObject"));
     const response = await window.electronAPI.robinhood.callTool({
       name: toolName,
       arguments: args,
       approved: needsApproval ? onceApproved : false,
     });
     result.value = JSON.stringify(response, null, 2);
-    if (!response || response.isError === true || response.success === false || response.error) throw new Error(response?.error || 'The connected tool did not return a successful result.');
+    if (!response || response.isError === true || response.success === false || response.error) throw new Error(response?.error || t("robinhoodScreen.errorToolFailed"));
     emit('result-created', { tool: toolName, arguments: args, result: response });
-    lastRunAt.value = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    lastRunAt.value = new Date().toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
   } catch (cause) {
     state.error = cause?.message || String(cause);
   } finally {
@@ -200,7 +254,7 @@ watch([selectedToolName, argumentsJson], () => {
   result.value = "";
 }, { flush: "sync" });
 onMounted(async () => {
-  if (!desktopAvailable) { state.error = 'Open the desktop app to connect your brokerage account.'; return; }
+  if (!desktopAvailable) { state.error = t("robinhoodScreen.errorNoDesktop"); return; }
   try {
     apply(await window.electronAPI.robinhood.status());
     unsubscribe = window.electronAPI.robinhood.onState(apply);
@@ -209,25 +263,101 @@ onMounted(async () => {
 onUnmounted(() => unsubscribe?.());
 </script>
 
+
 <style scoped>
-.rh__tool-class{margin:0 0 var(--bz-space-4);padding:var(--bz-space-2) var(--bz-space-3);border:1px solid var(--bz-border);border-radius:var(--bz-radius-sm);font-size:var(--bz-type-label);line-height:var(--bz-leading-label);color:var(--bz-fg)}
-.rh__tool-class.is-change,.rh__classes li.is-change strong{border-color:var(--bz-warning,var(--bz-border));color:var(--bz-fg)}
-.rh__classes{margin:0 0 var(--bz-space-4);font-size:var(--bz-type-label);line-height:var(--bz-leading-label)}
-.rh__classes summary{cursor:pointer;color:var(--bz-fg-mid)}
-.rh__classes ul{display:grid;gap:var(--bz-space-2);margin:var(--bz-space-2) 0 0;padding:0;list-style:none}
-.rh__classes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--bz-space-3)}
-.rh__classes li strong{font-weight:var(--bz-weight-strong)}
-.rh__classes li small{grid-column:1/-1;color:var(--bz-fg-mid);font-size:var(--bz-type-meta);line-height:var(--bz-leading-meta)}
-.rh{height:100%;overflow:auto;padding:var(--bz-space-6);color:var(--bz-fg);background:var(--bz-canvas)}
-.rh__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--bz-space-3);padding-bottom:var(--bz-space-5);border-bottom:1px solid var(--bz-border)}
-.rh__status{display:flex;align-items:center;gap:8px;color:var(--bz-fg-mid);font-size:12px}.rh__status i{width:7px;height:7px;border-radius:50%;background:var(--bz-fg-low)}.rh__status.is-connected i{background:var(--bz-emerald-500)}
-.rh__execution{padding:var(--bz-space-6) 0 var(--bz-space-7)}.rh__section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--bz-space-4);margin-bottom:var(--bz-space-4)}.rh__section-head h2,.rh__section-head p{margin:0}.rh__section-head span{color:var(--bz-fg-mid);font-size:12px;text-transform:capitalize}
-.rh__execution-grid{display:grid;grid-template-columns:minmax(320px,.85fr) minmax(360px,1.15fr);border:1px solid var(--bz-border);background:var(--bz-panel)}
-.rh__composer{padding:var(--bz-space-5);border-right:1px solid var(--bz-border)}.rh__composer>label{display:grid;gap:8px;margin-bottom:var(--bz-space-4);color:var(--bz-fg-mid);font-size:12px}.rh select,.rh textarea,.rh input[type=number]{width:100%;border:1px solid var(--bz-border);border-radius:var(--bz-r-sm);background:var(--bz-canvas);color:var(--bz-fg);font:13px var(--bz-font-mono)}.rh select,.rh input[type=number]{min-height:40px;padding:0 12px}.rh textarea{padding:12px;resize:vertical;line-height:1.5}.rh select:focus,.rh textarea:focus,.rh input:focus{outline:none;border-color:var(--bz-border-brand)}
-.rh__tool-description{margin:-6px 0 var(--bz-space-4);color:var(--bz-fg-mid);font-size:12px;line-height:1.5}.rh__approval{grid-template-columns:18px 1fr!important;align-items:start;padding:var(--bz-space-3);border-left:2px solid var(--bz-warning);background:var(--bz-warning-soft)}.rh__approval input{margin-top:2px}.rh__approval strong,.rh__approval small{display:block;color:var(--bz-fg)}.rh__approval small{margin-top:3px;color:var(--bz-fg-mid)}
-.rh__actions{display:flex;align-items:center;justify-content:space-between;gap:var(--bz-space-4);padding-top:var(--bz-space-2)}.rh__policy{display:flex;align-items:center;gap:6px;color:var(--bz-fg-mid);font-size:12px}.rh__policy .material-symbols-outlined{font-size:16px}
-.rh__output{min-height:360px;display:flex;flex-direction:column}.rh__output-head{display:flex;justify-content:space-between;padding:var(--bz-space-3) var(--bz-space-4);border-bottom:1px solid var(--bz-border);color:var(--bz-fg-mid);font-size:12px}.rh__output-head strong{color:var(--bz-fg)}.rh__output pre{flex:1;margin:0;padding:var(--bz-space-4);overflow:auto;color:var(--bz-fg);font:12px/1.6 var(--bz-font-mono);white-space:pre-wrap}.rh__empty{flex:1;display:grid;place-content:center;text-align:center;color:var(--bz-fg-mid)}.rh__empty .material-symbols-outlined{margin:auto;font-size:28px}.rh__empty p{margin:8px 0 0}
-.rh__reference{display:grid;grid-template-columns:1fr 1fr;gap:var(--bz-space-7);padding-top:var(--bz-space-6);border-top:1px solid var(--bz-border)}.rh__fields{display:grid;grid-template-columns:1fr 1fr;gap:var(--bz-space-4)}.rh__fields label{display:grid;grid-template-columns:1fr auto;gap:6px;color:var(--bz-fg-mid);font-size:12px}.rh__fields input{grid-column:1/-1}.rh__disclosure{margin-top:var(--bz-space-4);color:var(--bz-fg-mid);font-size:12px;line-height:1.6}
-.rh__role{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:var(--bz-space-3);min-height:54px;border-bottom:1px solid var(--bz-border)}.rh__role>span:first-child{color:var(--bz-purple-100)}.rh__role strong,.rh__role small{display:block}.rh__role small,.rh__role>span:last-child{margin-top:2px;color:var(--bz-fg-mid);font-size:11px}.rh__role>span:last-child{font-family:var(--bz-font-mono);text-transform:uppercase}
-@media(max-width:900px){.rh__execution-grid,.rh__reference{grid-template-columns:1fr}.rh__composer{border-right:0;border-bottom:1px solid var(--bz-border)}.rh__actions{align-items:stretch;flex-direction:column}.rh__fields{grid-template-columns:1fr}}
+/* One page: where the connection stands, the tool and its parameters, the confirmation, the result.
+   Unframed sections under hairlines; sizes, spacing and weights come from the roles in tokens.css. */
+.rh, .rh * { box-sizing: border-box; }
+.rh { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.rh :where(p, h3, dl, dd, ul, pre) { margin: 0; padding: 0; }
+.rh ul { list-style: none; }
+.rh .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
+.rh .bz-btn { width: auto; flex: none; }
+.rh :is(.bz-btn, .rh-input, summary, pre, [tabindex="0"]):focus-visible, .rh-approval input:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
+
+/* Head */
+.rh-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3) var(--bz-space-5); align-items: start; }
+.rh-head__text { display: grid; gap: var(--bz-space-2); min-width: 0; justify-items: start; }
+.rh-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --rh-tone: var(--bz-fg-low); }
+.rh-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); }
+.rh-state.is-connected { --rh-tone: var(--bz-success); }
+.rh-state.is-error { --rh-tone: var(--bz-danger); }
+.rh-state__dot { flex: none; width: var(--bz-space-2); height: var(--bz-space-2); border-radius: 50%; background: var(--rh-tone); }
+.rh-state.is-disconnected .rh-state__dot { background: none; border: 1px solid var(--rh-tone); }
+.rh-state .material-symbols-outlined { color: var(--bz-accent); }
+.rh-now { color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.rh-note { grid-column: 1 / -1; max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+
+/* Figures side by side, no frame around them. */
+.rh-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.rh-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); }
+.rh-figure:first-child { padding-left: 0; border-left: 0; }
+.rh-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.rh-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+
+/* What went wrong, said once. */
+.rh-alert { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.rh-alert .material-symbols-outlined { color: var(--bz-danger); }
+.rh-empty { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); color: var(--bz-fg-mid); }
+
+/* The console: the form on one column, the answer on the other. */
+.rh-console { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); align-items: start; }
+.rh-column { display: grid; gap: var(--bz-space-5); min-width: 0; }
+.rh-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+.rh-section h3 { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.rh-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.rh-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+
+/* Fields */
+.rh-field { display: grid; gap: var(--bz-space-1); min-width: 0; }
+.rh-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
+.rh-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.rh-field code { font-family: var(--bz-font-mono); color: var(--bz-fg); background: none; padding: 0; font-size: inherit; }
+.rh-input { width: 100%; min-width: 0; min-height: 40px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; }
+.rh-input::placeholder { color: var(--bz-fg-low); }
+.rh-input--code { min-height: 160px; resize: vertical; font-family: var(--bz-font-mono); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); }
+
+/* How the chosen tool is treated, and the same for every tool. */
+.rh-class { display: grid; gap: var(--bz-space-1); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.rh-class__mark { display: inline-flex; gap: var(--bz-space-2); align-items: center; justify-self: start; color: var(--bz-fg); }
+.rh-class__mark strong { font-weight: var(--bz-weight-strong); }
+.rh-class__mark .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-success); }
+.rh-class.is-change .rh-class__mark .material-symbols-outlined { color: var(--bz-warning); }
+.rh-classes { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.rh-classes summary { cursor: pointer; color: var(--bz-fg-mid); justify-self: start; }
+.rh-classes summary .bz-metric { color: var(--bz-fg); }
+.rh-classes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-1) var(--bz-space-3); padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); overflow-wrap: anywhere; }
+.rh-classes li strong { font-weight: var(--bz-weight-regular); color: var(--bz-fg-mid); }
+.rh-classes li.is-change strong { font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.rh-classes li small { grid-column: 1 / -1; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
+
+/* The confirmation step */
+.rh-approval { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bz-space-3); align-items: start; padding-left: var(--bz-space-3); border-left: 2px solid var(--bz-warning); cursor: pointer; }
+.rh-approval input { width: 18px; height: 18px; margin: 0; margin-top: var(--bz-space-1); accent-color: var(--bz-accent); }
+.rh-approval strong, .rh-approval small { display: block; }
+.rh-approval strong { font-weight: var(--bz-weight-strong); }
+.rh-approval small { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); }
+.rh-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bz-space-3) var(--bz-space-4); }
+.rh-policy { display: inline-flex; align-items: center; gap: var(--bz-space-2); min-width: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.rh-policy .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
+.rh-policy.is-needed .material-symbols-outlined { color: var(--bz-warning); }
+
+/* The answer, as returned. */
+.rh-result pre { max-height: 560px; overflow: auto; background: none; color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.rh-spin { animation: rh-turn 1s linear infinite; }
+@keyframes rh-turn { to { transform: rotate(360deg); } }
+
+@container (max-width: 900px) {
+  .rh-console { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5); }
+}
+@container (max-width: 620px) {
+  .rh-head { grid-template-columns: minmax(0, 1fr); }
+  .rh-head > .bz-btn { justify-self: start; }
+  .rh-figure { padding: 0 var(--bz-space-3); }
+  .rh-actions .bz-btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rh-spin { animation: none; }
+}
 </style>
