@@ -10,6 +10,7 @@ import {
   isDuplicateIntent,
   isAutonomousWorkflowTask,
   retryDelayMs,
+  teamAutomationStatus,
 } from "../src/shared/companyAutomation.js";
 
 test('workflow teams wait for explicit production requests instead of inventing business work', () => {
@@ -125,4 +126,27 @@ test('a cancelled or reached goal and finished work ask nothing more of a team',
   assert.equal(scheduled([{ status: 'active' }], []), true);
   assert.equal(scheduled([], [{ status: 'blocked' }]), true, 'a task still open is something to plan around');
   assert.equal(scheduled([], [{ status: 'open' }]), true);
+});
+
+test('a team that keeps failing says so before it says it was asked nothing, and a sales or purchasing team is never "asked nothing"', () => {
+  const active = (roles = { CEO: { companion: 'a' } }) => ({ status: 'active', roles });
+  const failing = automationHealth({ consecutiveFailures: 3, lastError: 'Model not loaded' });
+  const review = automationHealth({ lastError: 'Timed out', updatedAt: 2, lastSuccessAt: 1 });
+  const running = automationHealth({ leaseExpiresAt: Date.now() + 60000, activeLane: 'ceo' });
+  const healthy = automationHealth({ lastSuccessAt: 1, updatedAt: 1 });
+  // Asked nothing, and its runs fail: the failure is what the owner must see.
+  assert.deepEqual(teamAutomationStatus({ charter: active(), health: failing }), failing);
+  assert.equal(teamAutomationStatus({ charter: active(), health: review }).label, 'Needs review');
+  assert.equal(teamAutomationStatus({ charter: active(), health: running }).label, 'Running');
+  assert.equal(teamAutomationStatus({ charter: active(), health: healthy }).detail, 'Nothing asked yet: give the team a goal or a task.');
+  assert.equal(teamAutomationStatus({ charter: active(), health: healthy, goals: [{ status: 'active' }] }).detail, 'Waiting for the next task');
+  // Sales and purchasing review their records on every pass: asked nothing, they still run, and say how the last run went.
+  for (const role of ['PurchasingManager', 'BusinessDevelopment']) {
+    assert.equal(teamAutomationStatus({ charter: active({ [role]: { companion: 'a' } }), health: healthy }).detail, 'Waiting for the next task', role);
+    assert.equal(teamAutomationStatus({ charter: active({ [role]: { companion: 'a' } }) }).detail, 'No run recorded yet', role);
+  }
+  // A runtime error comes first, a paused team says it is paused, unless its runs failed.
+  assert.equal(teamAutomationStatus({ charter: active(), health: healthy, runtimeError: 'IPC closed' }).detail, 'IPC closed');
+  assert.equal(teamAutomationStatus({ charter: { status: 'paused' }, health: healthy }).label, 'Paused');
+  assert.deepEqual(teamAutomationStatus({ charter: { status: 'paused' }, health: failing }), failing);
 });

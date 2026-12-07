@@ -95,6 +95,26 @@ export function isDuplicateIntent(title, existingTitles, threshold = 0.72) {
   });
 }
 
+/** The fixed reviews of purchasing and sales read records, not goals: a team with those roles keeps its scheduled pass when asked nothing. */
+export function keepsRecordReviews(charter = {}) {
+  return !!(charter.roles?.PurchasingManager || charter.roles?.BusinessDevelopment);
+}
+
+/**
+ * What a team's automation says to its owner. A failure is said first, before anything that would read as
+ * "Ready": a runtime error, repeated failures or a run to review. Then a paused team, a run in progress, and a
+ * team asked nothing whose pass does not run; a sales or purchasing team still runs its record reviews, so it
+ * shows the health of its last run instead. `health` is `automationHealth` of the team's state, or null.
+ */
+export function teamAutomationStatus({ charter = {}, goals = [], tasks = [], health = null, runtimeError = "" } = {}) {
+  if (runtimeError) return { level: "error", label: "Needs attention", detail: runtimeError };
+  if (health && ["error", "warning"].includes(health.level)) return health;
+  if (charter.status !== "active") return { level: "idle", label: "Paused", detail: "This team is paused." };
+  if (health?.level === "running") return health;
+  if (allowsAutonomousPlanning(charter) && !keepsRecordReviews(charter) && !hasSomethingToPlan({ charter, goals, tasks })) return { level: "idle", label: "Ready", detail: "Nothing asked yet: give the team a goal or a task." };
+  return health || { level: "idle", label: "Ready", detail: "No run recorded yet" };
+}
+
 export function automationHealth(state, now = Date.now()) {
   if (!state) return { level: "idle", label: "Ready", detail: "No run recorded yet" };
   if (state.leaseExpiresAt > now) return { level: "running", label: "Running", detail: state.activeLane || "automation" };

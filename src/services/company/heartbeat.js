@@ -20,7 +20,7 @@ import { append } from "./auditLog.js";
 import * as runtime from "./automationRuntime.js";
 import {beginHarness, interruptHarness, interruptAllHarnesses, harnessConfiguration, modelIndependentConfiguration} from "./harness.js";
 import * as issues from "./issues.js";
-import { allowsAutonomousPlanning, automationPolicy, hasSomethingToPlan, retryDelayMs } from "../../shared/companyAutomation.js";
+import { allowsAutonomousPlanning, automationPolicy, hasSomethingToPlan, keepsRecordReviews, retryDelayMs } from "../../shared/companyAutomation.js";
 import * as goals from "./goals.js";
 
 import { processIntake } from "./intakeRunner.js";
@@ -164,7 +164,7 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
   const inst = _schedulers.get(charter.id);
   if (lane === 'ceo' && inst) inst.idle = !asked;
   // The fixed reviews of purchasing and sales read records, not goals: those teams keep their pass.
-  if (!asked && !charter.roles?.PurchasingManager && !charter.roles?.BusinessDevelopment) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'nothing_asked' };
+  if (!asked && !keepsRecordReviews(charter)) return { goals: [], issuesCreated: 0, errors: [], skipped: true, reason: 'nothing_asked' };
   const policy = automationPolicy(charter);
   await _recoverInterrupted(charter);
   await globalThis.window?.electronAPI?.db?.issues?.wakeTeamWaits?.(charter.id);
