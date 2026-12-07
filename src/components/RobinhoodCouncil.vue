@@ -38,9 +38,10 @@
       </dl>
     </header>
 
-    <p v-if="state.error" class="rh-alert" role="alert">
+    <!-- Said in the screen's language; the connector's own words wait in the tooltip. -->
+    <p v-if="alert" v-tip="alert.detail" class="rh-alert" role="alert" :tabindex="alert.detail ? 0 : null">
       <span class="material-symbols-outlined" aria-hidden="true">error</span>
-      <span>{{ state.error }}</span>
+      <span>{{ alert.text }}</span>
     </p>
 
     <p v-if="!state.tools.length" class="rh-empty">{{ $t('robinhoodScreen.toolsEmpty') }}</p>
@@ -50,64 +51,68 @@
         <!-- The tool to run, with its parameters. -->
         <section class="rh-section">
           <h3>{{ $t('robinhoodScreen.sectionTool') }}</h3>
-          <div class="rh-field">
-            <label for="rh_tool">{{ $t('robinhoodScreen.toolLabel') }}</label>
-            <select id="rh_tool" v-model="selectedToolName" v-tip="$t('robinhoodScreen.fieldTip')" class="rh-input" :disabled="running">
-              <option value="" disabled>{{ $t('robinhoodScreen.toolPlaceholder') }}</option>
-              <option v-for="tool in state.tools" :key="tool.name" :value="tool.name">
-                {{ humanize(tool.name) }}
-              </option>
-            </select>
-            <small v-if="selectedTool"><code>{{ selectedTool.name }}</code><template v-if="selectedTool.description"> · {{ selectedTool.description }}</template></small>
-          </div>
-          <p v-if="selectedTool" class="rh-class" :class="{ 'is-change': requiresApproval }" data-tour="rh-tool-class">
-            <span v-tip="$t('robinhoodScreen.classTip')" class="rh-class__mark" tabindex="0">
-              <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval ? 'edit_square' : 'visibility' }}</span>
-              <strong>{{ classLabel(selectedTool.classification) }}</strong>
-            </span>
-            <span>{{ classReason(selectedTool) }}</span>
-          </p>
-          <details class="rh-classes">
-            <summary>{{ $t('robinhoodScreen.classesSummary') }} <b class="bz-metric">{{ state.tools.length }}</b></summary>
-            <ul>
-              <li v-for="tool in state.tools" :key="tool.name" :class="{ 'is-change': !callsWithoutConfirmation(tool.classification) }">
-                <span>{{ humanize(tool.name) }}</span><strong>{{ classLabel(tool.classification) }}</strong><small>{{ classReason(tool) }}</small>
-              </li>
-            </ul>
-          </details>
-          <div class="rh-field">
-            <label for="rh_params">{{ $t('robinhoodScreen.paramsLabel') }}</label>
-            <textarea
-              id="rh_params"
-              v-model="argumentsJson"
-              v-tip="$t('robinhoodScreen.fieldTip')"
-              class="rh-input rh-input--code"
-              rows="8"
-              spellcheck="false"
-              autocomplete="off"
-              :disabled="running"
-              placeholder='{"symbol":"HOOD"}'
-            ></textarea>
-            <small>{{ $t('robinhoodScreen.paramsHelp') }}</small>
+          <div class="rh-section__body">
+            <div class="rh-field">
+              <label for="rh_tool">{{ $t('robinhoodScreen.toolLabel') }}</label>
+              <select id="rh_tool" v-model="selectedToolName" v-tip="$t('robinhoodScreen.fieldTip')" class="rh-input" :disabled="running">
+                <option value="" disabled>{{ $t('robinhoodScreen.toolPlaceholder') }}</option>
+                <option v-for="tool in state.tools" :key="tool.name" :value="tool.name">
+                  {{ humanize(tool.name) }}
+                </option>
+              </select>
+              <small v-if="selectedTool"><code>{{ selectedTool.name }}</code><template v-if="selectedTool.description"> · {{ selectedTool.description }}</template></small>
+            </div>
+            <p v-if="selectedTool" class="rh-class" :class="{ 'is-change': requiresApproval }" data-tour="rh-tool-class">
+              <span v-tip="$t('robinhoodScreen.classTip')" class="rh-class__mark" tabindex="0">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval ? 'edit_square' : 'visibility' }}</span>
+                <strong>{{ classLabel(selectedTool.classification) }}</strong>
+              </span>
+              <span>{{ classReason(selectedTool) }}</span>
+            </p>
+            <details class="rh-classes">
+              <summary>{{ $t('robinhoodScreen.classesSummary') }} <b class="bz-metric">{{ state.tools.length }}</b></summary>
+              <ul>
+                <li v-for="tool in state.tools" :key="tool.name" :class="{ 'is-change': !callsWithoutConfirmation(tool.classification) }">
+                  <span>{{ humanize(tool.name) }}</span><strong>{{ classLabel(tool.classification) }}</strong><small>{{ classReason(tool) }}</small>
+                </li>
+              </ul>
+            </details>
+            <div class="rh-field">
+              <label for="rh_params">{{ $t('robinhoodScreen.paramsLabel') }}</label>
+              <textarea
+                id="rh_params"
+                v-model="argumentsJson"
+                v-tip="$t('robinhoodScreen.fieldTip')"
+                class="rh-input rh-input--code"
+                rows="8"
+                spellcheck="false"
+                autocomplete="off"
+                :disabled="running"
+                placeholder='{"symbol":"HOOD"}'
+              ></textarea>
+              <small>{{ $t('robinhoodScreen.paramsHelp') }}</small>
+            </div>
           </div>
         </section>
 
         <!-- The confirmation step: asked for every tool not known to only read or review. -->
         <section class="rh-section">
           <h3>{{ $t('robinhoodScreen.sectionConfirm') }}</h3>
-          <label v-if="requiresApproval" class="rh-approval">
-            <input v-model="approved" type="checkbox" />
-            <span><strong>{{ $t('robinhoodScreen.confirmTitle') }}</strong><small>{{ $t('robinhoodScreen.confirmHelp') }}</small></span>
-          </label>
-          <div class="rh-actions">
-            <span v-tip="$t('robinhoodScreen.policyTip')" class="rh-policy" :class="{ 'is-needed': requiresApproval && !approved }" tabindex="0">
-              <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval && !approved ? 'gpp_maybe' : 'verified_user' }}</span>
-              {{ policyLabel }}
-            </span>
-            <button v-tip="runTip" type="button" class="bz-btn bz-btn--primary" :disabled="!canExecute" :aria-busy="running" @click="execute">
-              <span class="material-symbols-outlined" :class="{ 'rh-spin': running }" aria-hidden="true">{{ running ? 'progress_activity' : requiresApproval ? 'check_circle' : 'play_arrow' }}</span>
-              {{ running ? $t('robinhoodScreen.running') : requiresApproval ? $t('robinhoodScreen.confirmRun') : $t('robinhoodScreen.run') }}
-            </button>
+          <div class="rh-section__body">
+            <label v-if="requiresApproval" class="rh-approval">
+              <input v-model="approved" type="checkbox" />
+              <span><strong>{{ $t('robinhoodScreen.confirmTitle') }}</strong><small>{{ $t('robinhoodScreen.confirmHelp') }}</small></span>
+            </label>
+            <div class="rh-actions">
+              <span v-tip="$t('robinhoodScreen.policyTip')" class="rh-policy" :class="{ 'is-needed': requiresApproval && !approved }" tabindex="0">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ requiresApproval && !approved ? 'gpp_maybe' : 'verified_user' }}</span>
+                {{ policyLabel }}
+              </span>
+              <button v-tip="runTip" type="button" class="bz-btn bz-btn--primary" :disabled="!canExecute" :aria-busy="running" @click="execute">
+                <span class="material-symbols-outlined" :class="{ 'rh-spin': running }" aria-hidden="true">{{ running ? 'progress_activity' : requiresApproval ? 'check_circle' : 'play_arrow' }}</span>
+                {{ running ? $t('robinhoodScreen.running') : requiresApproval ? $t('robinhoodScreen.confirmRun') : $t('robinhoodScreen.run') }}
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -118,8 +123,10 @@
           <span>{{ $t('robinhoodScreen.sectionResult') }}</span>
           <b v-if="lastRunAt" v-tip="$t('robinhoodScreen.resultTimeTip')" class="bz-metric" tabindex="0">{{ lastRunAt }}</b>
         </h3>
-        <pre v-if="result" tabindex="0">{{ result }}</pre>
-        <p v-else class="rh-help">{{ $t('robinhoodScreen.resultEmpty') }}</p>
+        <div class="rh-section__body">
+          <pre v-if="result" tabindex="0">{{ result }}</pre>
+          <p v-else class="rh-help">{{ $t('robinhoodScreen.resultEmpty') }}</p>
+        </div>
       </section>
     </div>
   </section>
@@ -199,21 +206,50 @@ const canExecute = computed(() =>
   (!requiresApproval.value || approved.value),
 );
 
+// What the connector says, matched to what the screen can say in the reader's language.
+const KNOWN_ERRORS = [
+  [/secure credential storage is unavailable/i, "robinhoodScreen.errorVault"],
+  [/access_denied|authorization returned no code/i, "robinhoodScreen.errorAuthorization"],
+  [/tool is unavailable or its schema changed/i, "robinhoodScreen.errorToolChanged"],
+  [/fresh confirmation is required/i, "robinhoodScreen.errorConfirmAgain"],
+  [/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|network|timed? ?out/i, "robinhoodScreen.errorNetwork"],
+];
+// A failure the screen already words itself, and whether the last one came from a call or from the connection.
+const errorWorded = ref(false);
+const errorContext = ref("connection");
+const screenError = (key) => Object.assign(new Error(t(key)), { screenText: true });
+const fail = (cause, context) => {
+  errorContext.value = context;
+  errorWorded.value = Boolean(cause?.screenText);
+  state.error = String(cause?.message || cause || "").trim() || t("robinhoodScreen.errorToolFailed");
+};
+const alert = computed(() => {
+  const raw = String(state.error || "").trim();
+  if (!raw) return null;
+  if (errorWorded.value) return { text: raw, detail: null };
+  const known = KNOWN_ERRORS.find(([pattern]) => pattern.test(raw));
+  return { text: t(known ? known[1] : errorContext.value === "tool" ? "robinhoodScreen.errorToolFailed" : "robinhoodScreen.errorConnection"), detail: raw };
+});
+
 const humanize = (value) => String(value || "")
   .replace(/[_./:-]+/g, " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
-const apply = (next) => Object.assign(state, next || {});
+// A state sent by the main process carries its own error, in the connector's words.
+const apply = (next) => {
+  if (next && "error" in next) { errorWorded.value = false; errorContext.value = "connection"; }
+  Object.assign(state, next || {});
+};
 const connect = async () => {
   if (!desktopAvailable || busy.value || running.value) return;
   state.error = null;
   busy.value = true;
-  try { apply(await window.electronAPI.robinhood.connect()); } catch (cause) { state.error = cause?.message || String(cause); } finally { busy.value = false; }
+  try { apply(await window.electronAPI.robinhood.connect()); } catch (cause) { fail(cause, "connection"); } finally { busy.value = false; }
 };
 const disconnect = async () => {
   if (!desktopAvailable || busy.value || running.value) return;
   busy.value = true;
   try { apply(await window.electronAPI.robinhood.disconnect()); }
-  catch (cause) { state.error = cause?.message || String(cause); }
+  catch (cause) { fail(cause, "connection"); }
   finally { busy.value = false; }
 };
 const execute = async () => {
@@ -226,19 +262,19 @@ const execute = async () => {
   running.value = true;
   try {
     let args;
-    try { args = JSON.parse(argumentsJson.value || "{}"); } catch { throw new Error(t("robinhoodScreen.errorParamsJson")); }
-    if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error(t("robinhoodScreen.errorParamsObject"));
+    try { args = JSON.parse(argumentsJson.value || "{}"); } catch { throw screenError("robinhoodScreen.errorParamsJson"); }
+    if (!args || Array.isArray(args) || typeof args !== 'object') throw screenError("robinhoodScreen.errorParamsObject");
     const response = await window.electronAPI.robinhood.callTool({
       name: toolName,
       arguments: args,
       approved: needsApproval ? onceApproved : false,
     });
     result.value = JSON.stringify(response, null, 2);
-    if (!response || response.isError === true || response.success === false || response.error) throw new Error(response?.error || t("robinhoodScreen.errorToolFailed"));
+    if (!response || response.isError === true || response.success === false || response.error) throw response?.error ? new Error(String(response.error)) : screenError("robinhoodScreen.errorToolFailed");
     emit('result-created', { tool: toolName, arguments: args, result: response });
     lastRunAt.value = new Date().toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
   } catch (cause) {
-    state.error = cause?.message || String(cause);
+    fail(cause, "tool");
   } finally {
     approved.value = false;
     running.value = false;
@@ -255,11 +291,11 @@ watch([selectedToolName, argumentsJson], () => {
   result.value = "";
 }, { flush: "sync" });
 onMounted(async () => {
-  if (!desktopAvailable) { state.error = t("robinhoodScreen.errorNoDesktop"); return; }
+  if (!desktopAvailable) { fail(screenError("robinhoodScreen.errorNoDesktop"), "connection"); return; }
   try {
     apply(await window.electronAPI.robinhood.status());
     unsubscribe = window.electronAPI.robinhood.onState(apply);
-  } catch (cause) { state.error = cause?.message || String(cause); }
+  } catch (cause) { fail(cause, "connection"); }
 });
 onUnmounted(() => unsubscribe?.());
 </script>
@@ -287,7 +323,7 @@ onUnmounted(() => unsubscribe?.());
 .rh-state.is-disconnected .rh-state__dot { background: none; border: 1px solid var(--rh-tone); }
 .rh-state .material-symbols-outlined { color: var(--bz-accent); }
 .rh-now { color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
-.rh-note { max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.rh-note { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* Figures side by side, no frame around them. */
 .rh-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -297,17 +333,19 @@ onUnmounted(() => unsubscribe?.());
 .rh-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* What went wrong, said once. */
-.rh-alert { margin-top: var(--bz-space-6); display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.rh-alert { margin-top: var(--bz-space-6); display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .rh-alert .material-symbols-outlined { color: var(--bz-danger); }
-.rh-empty { margin-top: var(--bz-space-7); max-width: 72ch; color: var(--bz-fg-mid); }
+.rh-empty { margin-top: var(--bz-space-7); max-width: var(--bz-measure); color: var(--bz-fg-mid); }
 
 /* The console: the form on one column, the answer on the other. */
 .rh-console { margin-top: var(--bz-space-6); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6) var(--bz-space-7); align-items: start; }
 .rh-column { display: grid; gap: var(--bz-space-6); min-width: 0; }
-.rh-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+/* A section: its title 12px over what it names, the fields inside 16px apart. */
+.rh-section { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
+.rh-section__body { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
 .rh-section h3 { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .rh-section h3 .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
-.rh-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.rh-help { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 
 /* Fields */
 .rh-field { display: grid; gap: var(--bz-space-2); min-width: 0; }

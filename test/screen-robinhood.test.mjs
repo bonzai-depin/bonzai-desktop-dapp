@@ -87,3 +87,27 @@ test("the screen says what leaves the device before it does, and holds no secret
   assert.doesNotMatch(template, /type="password"|token/i);
   assert.doesNotMatch(script, /localStorage|sessionStorage|store\.set|console\.(log|info|warn|error|debug)/);
 });
+
+test("a failure is said in the screen's language; the connector's own words wait in a tooltip", () => {
+  // The connector and Robinhood answer in English: each known failure has its sentence, every other one is named by
+  // whether the connection or the call failed, and the raw words stay one hover away.
+  for (const [pattern, key] of [["secure credential storage is unavailable", "errorVault"], ["access_denied", "errorAuthorization"], ["tool is unavailable or its schema changed", "errorToolChanged"], ["fresh confirmation is required", "errorConfirmAgain"]]) {
+    assert.ok(script.includes(pattern), `${pattern} is not matched`);
+    assert.ok(script.includes(`"robinhoodScreen.${key}"`), `${key} is not used`);
+  }
+  assert.match(script, /return \{ text: t\(known \? known\[1\] : errorContext\.value === "tool" \? "robinhoodScreen\.errorToolFailed" : "robinhoodScreen\.errorConnection"\), detail: raw \};/);
+  assert.match(template, /<p v-if="alert" v-tip="alert\.detail" class="rh-alert" role="alert" :tabindex="alert\.detail \? 0 : null">\s*<span[^>]*>error<\/span>\s*<span>\{\{ alert\.text \}\}<\/span>/);
+  assert.doesNotMatch(template, /\{\{ state\.error \}\}/, "the connector's English reaches the screen");
+  // Sentences "Nothing was sent" are only used where the connector refuses before calling Robinhood.
+  assert.match(catalog.errorToolChanged, /Nothing was sent/);
+  assert.match(catalog.errorConfirmAgain, /Nothing was sent/);
+});
+
+test("a section's title sits 12px over its fields, and the alert shows in the light theme", () => {
+  assert.match(style, /\.rh-section \{ display: grid; gap: var\(--bz-space-3\);/);
+  assert.match(style, /\.rh-section__body \{ display: grid; gap: var\(--bz-space-4\);/);
+  assert.equal((template.match(/<div class="rh-section__body">/g) || []).length, (template.match(/<section class="rh-section/g) || []).length);
+  // Panel and card are white on a near-white canvas in the light theme: the alert takes the danger tint.
+  assert.match(style, /\.rh-alert \{[^}]*background: var\(--bz-danger-soft\);/);
+  assert.doesNotMatch(style, /max-width: \d+ch; color: var\(--bz-fg-mid\); font-size: var\(--bz-type-label\)/, "a note set wider than the measure");
+});
