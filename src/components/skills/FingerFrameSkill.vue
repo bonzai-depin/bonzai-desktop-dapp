@@ -24,11 +24,13 @@
       </figure>
 
       <div class="finger-status">
-        <p class="finger-state" :class="`is-${effectState}`" role="status">
-          <span class="finger-state__dot" aria-hidden="true"></span>
-          <strong>{{ stateLabel }}</strong>
-        </p>
-        <p class="finger-now">{{ nowText }}</p>
+        <div class="finger-status__text">
+          <p class="finger-state" :class="`is-${effectState}`" role="status">
+            <span class="finger-state__dot" aria-hidden="true"></span>
+            <strong>{{ stateLabel }}</strong>
+          </p>
+          <p class="finger-now">{{ nowText }}</p>
+        </div>
 
         <div v-if="running" class="finger-progress">
           <BonzaiPulse variant="bar" :percent="progress" width="100%" />
@@ -90,16 +92,18 @@
         </div>
       </fieldset>
 
-      <!-- The one network action of a run, said before it. -->
-      <p class="finger-network">
-        <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
-        <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
-      </p>
-      <div class="finger-actions">
-        <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
-          <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
-          {{ running ? $t('fingerFrameScreen.creating') : $t('fingerFrameScreen.create') }}
-        </button>
+      <div class="finger-run">
+        <!-- The one network action of a run, said before it. -->
+        <p class="finger-network">
+          <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
+          <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
+        </p>
+        <div class="finger-actions">
+          <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
+            {{ running ? $t('fingerFrameScreen.creating') : $t('fingerFrameScreen.create') }}
+          </button>
+        </div>
       </div>
     </section>
   </div>
@@ -287,10 +291,10 @@ export default {
 </script>
 
 <style scoped>
-/* One page: a head that says where the effect stands, then what plays inside the frame, under one hairline.
-   Sizes, spacing and weights come from the roles in tokens.css. */
+/* One page: a head that says where the effect stands, then what plays inside the frame.
+   Sections 32px apart (48px on wide views), groups 24px, items 16px; sizes, spacing and weights from tokens.css. */
 .finger, .finger * { box-sizing: border-box; }
-.finger { container-type: inline-size; display: grid; gap: var(--bz-space-6); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.finger { container-type: inline-size; display: grid; gap: 0; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .finger :where(p, h3, dl, dd, figure, fieldset) { margin: 0; padding: 0; }
 .finger .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .finger .bz-btn { width: auto; flex: none; }
@@ -309,7 +313,8 @@ export default {
 .finger-stage figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .finger-stage figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 
-.finger-status { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
+.finger-status { display: grid; gap: var(--bz-space-5); align-content: start; min-width: 0; }
+.finger-status__text { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .finger-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --finger-tone: var(--bz-fg-low); }
 .finger-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .finger-state.is-ready { --finger-tone: var(--bz-fg-mid); }
@@ -326,7 +331,6 @@ export default {
 .finger-progress .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); border-radius: var(--bz-r-xs); white-space: nowrap; }
 .finger-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
 .finger-notice .material-symbols-outlined { color: var(--bz-danger); }
-.finger-figures { padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
 .finger-figure { display: inline-flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); animation: finger-in var(--bz-dur-slow) var(--bz-ease-out) both; }
 .finger-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .finger-figure.is-partial dd b { color: var(--bz-warning); }
@@ -334,11 +338,12 @@ export default {
 .finger-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
 /* The world inside the frame */
-.finger-form { display: grid; gap: var(--bz-space-4); min-width: 0; }
-.finger-form h3 { padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.finger-form { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-5); min-width: 0; }
+.finger-run { display: grid; gap: var(--bz-space-3); justify-items: start; min-width: 0; }
+.finger-form h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .finger-fields { min-width: 0; border: 0; }
-.finger-options { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
-.finger-field { display: grid; gap: var(--bz-space-1); align-content: start; min-width: 0; }
+.finger-options { display: grid; gap: var(--bz-space-5); align-content: start; min-width: 0; }
+.finger-field { display: grid; gap: var(--bz-space-2); align-content: start; min-width: 0; }
 .finger-field > label, .finger-field__label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .finger-input { width: 100%; min-width: 0; min-height: 132px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; resize: vertical; }
 .finger-input::placeholder { color: var(--bz-fg-low); }
@@ -361,6 +366,9 @@ export default {
 @keyframes finger-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes finger-running { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
 
+@container (min-width: 1100px) {
+  .finger-form { margin-top: var(--bz-space-7); }
+}
 @container (max-width: 720px) {
   .finger-head, .finger-fields { grid-template-columns: minmax(0, 1fr); }
   .finger-actions .bz-btn { flex: 1 1 auto; }
