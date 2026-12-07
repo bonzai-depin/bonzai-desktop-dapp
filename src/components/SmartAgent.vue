@@ -241,7 +241,7 @@
               >
                 <DSLASkill
                   :skill="selectedSkill"
-                  @market-created="handleWorkflowResult('prediction-market-maker-v1.0.0', $event, 'Market proposal prepared!')"
+                  @market-created="handleWorkflowResult('prediction-market-maker-v1.0.0', $event, 'smartAgent.resultMarket')"
                 />
               </div>
 
@@ -253,7 +253,7 @@
                 <MeditationForgeSkill
                   :skill="selectedSkill"
                   :model-available="modelAvailabilityChecked && !hasMissingModels"
-                  @meditation-created="handleWorkflowResult('meditation-forge-v1.0.0', $event, 'Meditation session created!')"
+                  @meditation-created="handleWorkflowResult('meditation-forge-v1.0.0', $event, 'smartAgent.resultMeditation')"
                   :company-task="companyTaskContext"
                   @status-update="loadingMessage = $event"
                 />
@@ -267,7 +267,7 @@
                 <VideoCaptioningSkill
                   :skill="selectedSkill"
                   :model-available="isModelAvailable"
-                  @caption-created="handleWorkflowResult('video-captioning-v1.0.0', $event, 'Video captioning session saved!')"
+                  @caption-created="handleWorkflowResult('video-captioning-v1.0.0', $event, 'smartAgent.resultCaptioning')"
                   @status-update="loadingMessage = $event"
                 />
               </div>
@@ -279,7 +279,7 @@
                 <FingerFrameSkill
                   :skill="selectedSkill"
                   @model-requirements-change="updateWorkflowModelRequirements"
-                  @effect-created="handleWorkflowResult('finger-frame-director-v1.0.0', $event, 'Finger frame effect created!')"
+                  @effect-created="handleWorkflowResult('finger-frame-director-v1.0.0', $event, 'smartAgent.resultFingerFrame')"
                   @status-update="loadingMessage = $event"
                 />
               </div>
@@ -293,7 +293,7 @@
                   :downloads-managed="true"
                   :skill="selectedSkill"
                   :model-available="modelAvailabilityChecked && !hasMissingModels"
-                  @card-scanned="handleWorkflowResult('tcg-analysis-v1.0.0', $event, 'Card analysis complete!')"
+                  @card-scanned="handleWorkflowResult('tcg-analysis-v1.0.0', $event, 'smartAgent.resultCardAnalysis')"
                   @status-update="loadingMessage = $event"
                 />
               </div>
@@ -1106,8 +1106,9 @@ export default {
       savedWorkflowResult.value = { ...savedWorkflowResult.value, issue };
       emit('task-result-saved', issue);
     };
-    const handleWorkflowResult = (workflowId, result, message) => {
-      showNotification(message, 'success');
+    // A workflow's result is announced in the owner's language: callers pass a catalog key, never a sentence.
+    const handleWorkflowResult = (workflowId, result, messageKey) => {
+      showNotification(t(messageKey), 'success');
       return captureWorkflowResult(workflowId, result);
     };
 

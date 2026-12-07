@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { workflowScreenMessages } from '../src/i18n/workflow-screens.js';
 import { smartWorkflowOutcomeMessages } from '../src/i18n/smartWorkflowOutcomeMessages.js';
+import { smartAgentMessages } from '../src/i18n/smart-agents.js';
 
 const locales = ['fr', 'es', 'ja', 'ko', 'zh', 'ru'];
 
@@ -26,4 +27,18 @@ test('a task that waits for its owner and a queued production say so in every la
   for (const text of ['Continue', 'Production Progress', 'Your task is queued. Review any execution request in Review to begin.']) {
     for (const locale of locales) assert.ok(smartWorkflowOutcomeMessages[locale][text], `${locale}: ${text}`);
   }
+});
+
+test("a workflow's result is announced in the owner's language, never in English written by the page", () => {
+  // The toast that confirms a workflow's result is read by the owner of a French or Japanese team too.
+  const page = readFileSync(new URL('../src/components/SmartAgent.vue', import.meta.url), 'utf8');
+  const calls = [...page.matchAll(/handleWorkflowResult\('[^']+', \$event, '([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(calls.length >= 4, 'the workflow screens no longer report their results');
+  for (const key of calls) {
+    assert.match(key, /^smartAgent\.result[A-Z]\w+$/, `a sentence passed instead of a catalog key: ${key}`);
+    const name = key.split('.')[1];
+    for (const locale of ['en', ...locales]) assert.ok(String(smartAgentMessages[locale]?.smartAgent?.[name] || '').trim(), `${locale}: ${key} is empty`);
+    for (const locale of locales) assert.notEqual(smartAgentMessages[locale].smartAgent[name], smartAgentMessages.en.smartAgent[name], `${locale}: ${key} is still in English`);
+  }
+  assert.match(page, /const handleWorkflowResult = \(workflowId, result, messageKey\) => \{\s*showNotification\(t\(messageKey\), 'success'\);/);
 });
