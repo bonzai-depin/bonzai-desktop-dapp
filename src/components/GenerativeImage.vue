@@ -186,28 +186,14 @@
       </template>
     </GenerativeWorkspace>
 
-    <Teleport to="body">
-    <div v-if="pendingDelete" class="bz-confirmation-backdrop" aria-hidden="true"></div>
-    <Transition name="bz-image-toast">
-      <div
-        v-if="pendingDelete"
-        class="bz-image-delete-toast"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-        <span class="bz-image-delete-toast__body">
-          {{ $t(pendingDelete.all ? 'imageScreen.clearAsk' : 'imageScreen.deleteAsk') }}
-        </span>
-        <button type="button" class="bz-image-delete-toast__ghost" @click="dismissDeleteToast">
-          {{ $t('imageScreen.cancel') }}
-        </button>
-        <button type="button" class="bz-image-delete-toast__danger" @click="confirmDeleteImage">
-          {{ $t(pendingDelete.all ? 'imageScreen.deleteAll' : 'imageScreen.delete') }}
-        </button>
-      </div>
-    </Transition>
-  </Teleport>
+    <ConfirmToast
+      :open="!!pendingDelete"
+      :message="$t(pendingDelete?.all ? 'imageScreen.clearAsk' : 'imageScreen.deleteAsk')"
+      :confirm-label="$t(pendingDelete?.all ? 'imageScreen.deleteAll' : 'imageScreen.delete')"
+      :cancel-label="$t('imageScreen.cancel')"
+      @confirm="confirmDeleteImage"
+      @cancel="dismissDeleteToast"
+    />
   </div>
 
   <!-- Mint Modal -->
@@ -310,6 +296,7 @@ import GenerativeActions from "./generative/GenerativeActions.vue";
 import GenerativeInput from "./generative/GenerativeInput.vue";
 import GenerativeWorkspace from "./generative/GenerativeWorkspace.vue";
 import ModeChipBar from "./generative/ModeChipBar.vue";
+import ConfirmToast from "./generative/ConfirmToast.vue";
 import { requestOpenNetworkModal } from "../services/level.service.js";
 import { addImageInference } from "../stores/inferenceStore.js";
 import { inspector } from "../services/generationInspector.service.js";
@@ -337,6 +324,7 @@ export default {
     GenerativeInput,
     GenerativeWorkspace,
     ModeChipBar,
+    ConfirmToast,
   },
   setup() {
     const { inferenceRequest } = useInferenceRouter();
@@ -401,7 +389,6 @@ export default {
     const isLoading = ref(false);
     const form = reactive({ prompt: "" });
     const pendingDelete = ref(null);
-    let pendingDeleteTimer = null;
     // A mode says what it is for, never which model draws it.
     const imageModeItems = computed(() => [
       { value: "turbo", label: i18n.t("imageScreen.modeTurbo"), icon: "bolt", title: i18n.t("imageScreen.modeTurboTip") },
@@ -1564,39 +1551,23 @@ export default {
       persistInferences([...inferences.value]);
     };
 
-    const clearDeleteToastTimer = () => {
-      if (!pendingDeleteTimer) return;
-      window.clearTimeout(pendingDeleteTimer);
-      pendingDeleteTimer = null;
-    };
-
+    // Deleting asks first in the shared confirmation, which also withdraws the question when left unanswered.
     const dismissDeleteToast = () => {
-      clearDeleteToastTimer();
       pendingDelete.value = null;
     };
 
     const requestDeleteImage = (inference) => {
       if (!inference) return;
-      clearDeleteToastTimer();
       pendingDelete.value = {
         id: inference.id,
         index: inference._originalIndex,
       };
-      pendingDeleteTimer = window.setTimeout(() => {
-        pendingDelete.value = null;
-        pendingDeleteTimer = null;
-      }, 7000);
     };
 
-    // Clearing the whole history asks first, in the same toast as deleting one image.
+    // Clearing the whole history asks first, in the same confirmation as deleting one image.
     const requestClearHistory = () => {
       if (!inferences.value.length) return;
-      clearDeleteToastTimer();
       pendingDelete.value = { all: true };
-      pendingDeleteTimer = window.setTimeout(() => {
-        pendingDelete.value = null;
-        pendingDeleteTimer = null;
-      }, 7000);
     };
 
     const confirmDeleteImage = async () => {
@@ -1734,7 +1705,6 @@ export default {
       if (scrollContainer.value) {
         scrollContainer.value.removeEventListener("scroll", handleScroll);
       }
-      clearDeleteToastTimer();
       // Note: generation socket is shared and managed by generationStore
     });
     watch(
@@ -2348,84 +2318,6 @@ div.question > .bz-gen-actions {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.bz-image-delete-toast {
-  position: fixed;
-  right: max(var(--bz-space-5), env(safe-area-inset-right));
-  bottom: max(var(--bz-space-5), env(safe-area-inset-bottom));
-  z-index: 80;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  box-sizing: border-box;
-  max-width: min(calc(var(--bz-measure) * 0.7), calc(100vw - 2 * var(--bz-space-4)));
-  padding: var(--bz-space-3);
-  background: var(--bz-panel);
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-  box-shadow: var(--bz-shadow-lg);
-  color: var(--bz-fg);
-}
-
-.bz-image-delete-toast .material-symbols-outlined {
-  font-size: 18px !important;
-  color: var(--bz-danger);
-}
-
-.bz-image-delete-toast__body {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-  line-height: var(--bz-leading-meta);
-}
-
-.bz-image-delete-toast__ghost,
-.bz-image-delete-toast__danger {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  height: 30px;
-  border-radius: var(--bz-r-sm);
-  padding: 0 var(--bz-space-3);
-  font-family: var(--bz-font-body);
-  font-size: var(--bz-size-meta);
-  cursor: pointer;
-}
-
-.bz-image-delete-toast__ghost {
-  background: transparent;
-  border: 1px solid var(--bz-border);
-  color: var(--bz-fg-mid);
-}
-
-.bz-image-delete-toast__ghost:hover {
-  background: var(--bz-raised);
-  color: var(--bz-fg);
-}
-
-.bz-image-delete-toast__danger {
-  background: var(--bz-danger-soft);
-  border: 1px solid var(--bz-danger-soft);
-  color: var(--bz-danger);
-  font-weight: 700;
-}
-
-.bz-image-delete-toast__danger:hover {
-  filter: brightness(1.08);
-}
-
-.bz-image-toast-enter-active,
-.bz-image-toast-leave-active {
-  transition:
-    opacity var(--bz-dur-base) var(--bz-ease-out),
-    transform var(--bz-dur-base) var(--bz-ease-out);
-}
-
-.bz-image-toast-enter-from,
-.bz-image-toast-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
 }
 
 /* Inline image meta — origin pill row above the action cluster. */

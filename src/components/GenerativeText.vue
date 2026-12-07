@@ -61,7 +61,7 @@
                 <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.exportName'), text: $t(inferences && inferences.length ? 'chatScreen.exportTip' : 'chatScreen.exportEmpty') }" :disabled="!inferences || inferences.length === 0" @click="exportHistory()">
                   <span class="material-symbols-outlined" aria-hidden="true">download</span>
                 </button>
-                <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.clearName'), text: $t('chatScreen.clearTip') }" @click="resetChat()">
+                <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.clearName'), text: $t(inferences && inferences.length ? 'chatScreen.clearTip' : 'chatScreen.clearEmpty') }" :disabled="!inferences || inferences.length === 0" @click="resetChat()">
                   <span class="material-symbols-outlined" aria-hidden="true">ink_eraser</span>
                 </button>
               </span>
@@ -361,28 +361,15 @@
         </template>
       </ChatLayout>
 
-      <Teleport to="body">
-    <div v-if="pendingDelete" class="bz-confirmation-backdrop" aria-hidden="true"></div>
-    <Transition name="bz-chat-toast">
-        <div
-          v-if="pendingDelete"
-          class="bz-chat-delete-toast"
-          role="status"
-          aria-live="polite"
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-          <span class="bz-chat-delete-toast__body">
-            {{ $t('chatScreen.deleteAsk') }}
-          </span>
-          <button type="button" class="bz-chat-delete-toast__ghost" @click="dismissDeleteToast">
-            {{ $t('chatScreen.cancel') }}
-          </button>
-          <button type="button" class="bz-chat-delete-toast__danger" v-tip="$t('chatScreen.deleteTip')" @click="confirmDeleteMessage">
-            {{ $t('chatScreen.delete') }}
-          </button>
-        </div>
-      </Transition>
-  </Teleport>
+      <ConfirmToast
+        :open="!!pendingDelete"
+        :message="$t(pendingDelete?.all ? 'chatScreen.clearConfirm' : 'chatScreen.deleteAsk')"
+        :confirm-label="$t(pendingDelete?.all ? 'chatScreen.deleteAll' : 'chatScreen.delete')"
+        :cancel-label="$t('chatScreen.cancel')"
+        :confirm-tip="pendingDelete?.all ? '' : $t('chatScreen.deleteTip')"
+        @confirm="confirmDeleteMessage"
+        @cancel="dismissDeleteToast"
+      />
     </div>
   </div>
 
@@ -400,6 +387,7 @@
 <script>
 import { mediaHistory } from "../stores/mediaHistory.js";
 import GenerationDrafts from "./generative/GenerationDrafts.vue";
+import ConfirmToast from "./generative/ConfirmToast.vue";
 import { useGenerationDraft } from "../composables/useGenerationDraft.js";
 import { visibleText } from "../shared/visibleText.js";
 import { reportOperation } from "../stores/activityStore.js";
@@ -553,7 +541,7 @@ import { i18n } from "../i18n/index.js";
 
 export default {
   name: "GenerativeText",
-  components: { GenerationDrafts, DownloadRequirement,
+  components: { GenerationDrafts, DownloadRequirement, ConfirmToast,
     BzCloseButton,
     VueMarkdown,
     GenerativeImage,
@@ -614,7 +602,6 @@ export default {
     const branchDraft = ref(null);
     let pipelineErrorUnsub = null;
     let modelChangedUnsub = null;
-    let pendingDeleteTimer = null;
     const reasoningEnabled = ref(false);
 
     // Model directory
@@ -1387,14 +1374,8 @@ export default {
       await persistInferences([...inferences.value]);
     };
 
-    const clearDeleteToastTimer = () => {
-      if (!pendingDeleteTimer) return;
-      window.clearTimeout(pendingDeleteTimer);
-      pendingDeleteTimer = null;
-    };
-
+    // Deleting asks first in the shared confirmation, which also withdraws the question when left unanswered.
     const dismissDeleteToast = () => {
-      clearDeleteToastTimer();
       pendingDelete.value = null;
     };
 
@@ -1413,18 +1394,14 @@ export default {
     const deleteMessage = async (inf) => {
       const idx = inferences.value.findIndex((i) => i.id === inf.id);
       if (idx < 0) return;
-      clearDeleteToastTimer();
       pendingDelete.value = {
         id: inf.id,
         prompt: inf.question || "",
       };
-      pendingDeleteTimer = window.setTimeout(() => {
-        pendingDelete.value = null;
-        pendingDeleteTimer = null;
-      }, 7000);
     };
 
     const confirmDeleteMessage = async () => {
+      if (pendingDelete.value?.all) return clearAllChats();
       const id = pendingDelete.value?.id;
       if (!id) return;
       dismissDeleteToast();
@@ -1676,13 +1653,19 @@ export default {
       attachedImage.value = null;
     }
 
-    async function resetChat() {
-      if (
-        inferences.value.length > 0 &&
-        !confirm(i18n.t("chatScreen.clearConfirm"))
-      ) {
-        return;
+    // Clearing every conversation asks first, in the same confirmation as deleting one message.
+    // True when it asked; with nothing saved there is nothing to ask about.
+    function resetChat() {
+      if (!inferences.value.length) {
+        clearAllChats();
+        return false;
       }
+      pendingDelete.value = { all: true };
+      return true;
+    }
+
+    async function clearAllChats() {
+      dismissDeleteToast();
       inferences.value = [];
       activeRailId.value = null;
       isNewChatDraft.value = false;
@@ -2181,7 +2164,6 @@ export default {
       window.removeEventListener("keydown", handleChatShortcuts);
       if (pipelineErrorUnsub) { pipelineErrorUnsub(); pipelineErrorUnsub = null; }
       if (modelChangedUnsub) { modelChangedUnsub(); modelChangedUnsub = null; }
-      clearDeleteToastTimer();
     });
 
     // ─── Chat-layout integration (rail + empty state) ──────────────
@@ -2231,7 +2213,8 @@ export default {
       } else if (id === "params") {
         chatParamsOpen.value = true;
       } else if (id === "clear") {
-        await resetChat();
+        // The confirmation takes focus, and gives it back to the composer once answered.
+        if (resetChat()) return;
       }
       nextTick(() => chatInputRef.value?.focus?.());
     };
@@ -3572,71 +3555,6 @@ ol.chat li {
   background: var(--bz-raised);
   border-color: var(--bz-border-brand);
   color: var(--bz-fg);
-}
-
-.bz-chat-delete-toast {
-  position: fixed;
-  right: max(var(--bz-space-5), env(safe-area-inset-right));
-  bottom: max(var(--bz-space-5), env(safe-area-inset-bottom));
-  z-index: 80;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bz-space-2);
-  max-width: min(420px, calc(100vw - 32px));
-  padding: var(--bz-space-3);
-  background: var(--bz-panel);
-  border: 1px solid var(--bz-border-strong);
-  border-radius: var(--bz-r);
-  box-shadow: var(--bz-shadow-lg);
-  color: var(--bz-fg);
-}
-.bz-chat-delete-toast .material-symbols-outlined {
-  font-size: 18px !important;
-  color: var(--bz-danger);
-}
-.bz-chat-delete-toast__body {
-  min-width: 0;
-  color: var(--bz-fg-mid);
-  font-size: var(--bz-size-meta);
-  white-space: nowrap;
-}
-.bz-chat-delete-toast__ghost,
-.bz-chat-delete-toast__danger {
-  height: 30px;
-  border-radius: var(--bz-r-sm);
-  padding: 0 var(--bz-space-3);
-  font-family: var(--bz-font-body);
-  font-size: var(--bz-size-meta);
-  cursor: pointer;
-}
-.bz-chat-delete-toast__ghost {
-  background: transparent;
-  border: 1px solid var(--bz-border);
-  color: var(--bz-fg-mid);
-}
-.bz-chat-delete-toast__ghost:hover {
-  background: var(--bz-raised);
-  color: var(--bz-fg);
-}
-.bz-chat-delete-toast__danger {
-  background: var(--bz-danger-soft);
-  border: 1px solid var(--bz-danger-soft);
-  color: var(--bz-danger);
-  font-weight: 700;
-}
-.bz-chat-delete-toast__danger:hover {
-  filter: brightness(1.08);
-}
-.bz-chat-toast-enter-active,
-.bz-chat-toast-leave-active {
-  transition:
-    opacity var(--bz-dur-base) var(--bz-ease-out),
-    transform var(--bz-dur-base) var(--bz-ease-out);
-}
-.bz-chat-toast-enter-from,
-.bz-chat-toast-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
 }
 </style>
 

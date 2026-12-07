@@ -15,6 +15,7 @@ const rows = {
   clearName: ['Clear chat', '清空聊天', '채팅 지우기', 'チャットを消去', 'Borrar el chat', 'Effacer le chat', 'Очистить чат'],
   clearTip: ['Deletes every saved conversation from this device. It asks first and cannot be undone.', '从此设备删除所有已保存的对话。会先询问，且无法撤销。', '이 기기에서 저장된 모든 대화를 삭제합니다. 먼저 묻고, 되돌릴 수 없습니다.', 'このデバイスに保存されたすべての会話を削除します。先に確認し、元に戻せません。', 'Elimina todas las conversaciones guardadas en este dispositivo. Pregunta antes y no se puede deshacer.', 'Supprime toutes les conversations enregistrées sur cet appareil. Demande d’abord ; impossible d’annuler.', 'Удаляет все сохранённые разговоры с этого устройства. Сначала спрашивает; отменить нельзя.'],
   clearConfirm: ['Delete every saved conversation? This cannot be undone.', '删除所有已保存的对话？此操作无法撤销。', '저장된 모든 대화를 삭제할까요? 되돌릴 수 없습니다.', '保存されたすべての会話を削除しますか？元に戻せません。', '¿Eliminar todas las conversaciones guardadas? No se puede deshacer.', 'Supprimer toutes les conversations enregistrées ? Impossible d’annuler.', 'Удалить все сохранённые разговоры? Отменить нельзя.'],
+  clearEmpty: ['There is no saved conversation to delete.', '没有可删除的已保存对话。', '삭제할 저장된 대화가 없습니다.', '削除できる保存済みの会話はありません。', 'No hay ninguna conversación guardada que eliminar.', 'Aucune conversation enregistrée à supprimer.', 'Нет сохранённых разговоров для удаления.'],
   dismissError: ['Dismiss the error', '关闭此错误', '오류 닫기', 'エラーを閉じる', 'Descartar el error', 'Fermer l’erreur', 'Закрыть ошибку'],
   // Answer marks
   speed: ['{n} tok/s', '{n} 词元/秒', '{n} 토큰/초', '{n} トークン/秒', '{n} tok/s', '{n} jetons/s', '{n} ток/с'],
@@ -70,6 +71,7 @@ const rows = {
   deleteAsk: ['Delete this message and its answer?', '删除这条消息及其回答？', '이 메시지와 답변을 삭제할까요?', 'このメッセージと回答を削除しますか？', '¿Eliminar este mensaje y su respuesta?', 'Supprimer ce message et sa réponse ?', 'Удалить это сообщение и ответ на него?'],
   cancel: ['Cancel', '取消', '취소', 'キャンセル', 'Cancelar', 'Annuler', 'Отмена'],
   delete: ['Delete', '删除', '삭제', '削除', 'Eliminar', 'Supprimer', 'Удалить'],
+  deleteAll: ['Delete all', '全部删除', '모두 삭제', 'すべて削除', 'Eliminar todo', 'Tout supprimer', 'Удалить всё'],
   deleteTip: ['Removes them from this device’s history. It cannot be undone.', '从此设备的记录中移除，无法撤销。', '이 기기의 기록에서 지웁니다. 되돌릴 수 없습니다.', 'このデバイスの履歴から消します。元に戻せません。', 'Los quita del historial de este dispositivo. No se puede deshacer.', 'Les retire de l’historique de cet appareil. Impossible d’annuler.', 'Убирает их из истории этого устройства. Отменить нельзя.'],
   // History rail
   history: ['History', '记录', '기록', '履歴', 'Historial', 'Historique', 'История'],
