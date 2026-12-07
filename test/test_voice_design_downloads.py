@@ -131,6 +131,54 @@ class VoiceDesignRefusalTest(unittest.TestCase):
         # Cloning a recorded voice needs no Kokoro speaker.
         self.assertEqual(plan_for("audio_quality_clone")["repos_to_fetch"], [self.scope["CHATTERBOX_REPO"]])
 
+    def persona(self, persona, **extra):
+        return self.client.post("/audio/quality/persona",
+                                json={"text": "Hello there", "persona": {"voice_id": "guide", **persona}, **extra})
+
+    def test_only_a_persona_it_designs_needs_kokoro(self):
+        # A companion that speaks with its saved voice must not wait on a speaker it never reads.
+        asked = mock.Mock(return_value=("refused", 412))
+        self.scope["_ensure_files_present_or_start"] = asked
+        cases = (
+            ("a new voice", {"instruct": "Male, warm"}, {}, False, "audio_quality_persona"),
+            ("a cached voice", {}, {}, True, "audio_quality_clone"),
+            ("a cached voice designed again", {"instruct": "Male, warm"}, {"force_redesign": True}, True,
+             "audio_quality_persona"),
+            ("a restored sample", {"restore_sample": "UklGRg=="}, {}, False, "audio_quality_clone"),
+            ("a restored sample over a redesign", {"instruct": "Male, warm", "restore_sample": "UklGRg=="},
+             {"force_redesign": True}, True, "audio_quality_clone"),
+        )
+        for name, persona, extra, cached, pipeline in cases:
+            with self.subTest(name):
+                asked.reset_mock()
+                self.scope["_voice_prompt_cache"].clear()
+                if cached:
+                    self.scope["_voice_prompt_cache"]["guide"] = {"prompt": "saved"}
+                self.assertEqual(self.persona(persona, **extra).status_code, 412)
+                asked.assert_called_once_with(pipeline, auto_download=False)
+
+    def test_a_saved_voice_lists_chatterbox_alone(self):
+        self.tagger_installed = False
+        self.scope["_voice_prompt_cache"]["guide"] = {"prompt": "saved"}
+        for persona in ({}, {"restore_sample": "UklGRg=="}):
+            with self.subTest(persona=persona):
+                response = self.persona(persona)
+                self.assertEqual(response.status_code, 412, response.json)
+                self.assertEqual([entry["repo"] for entry in response.json["missing_repos"]],
+                                 [self.scope["CHATTERBOX_REPO"]])
+                self.assertEqual(response.json["missing_files"], [])
+        self.assertNothingFetched()
+
+    def test_a_sample_it_cannot_read_designs_and_then_asks_for_kokoro(self):
+        refusals = iter([None, ("refused", 412)])
+        asked = mock.Mock(side_effect=lambda *_args, **_kwargs: next(refusals))
+        self.scope["_ensure_files_present_or_start"] = asked
+        response = self.persona({"instruct": "Male, warm", "restore_sample": "bm90IGF1ZGlv"})
+        self.assertEqual(response.status_code, 412)
+        self.assertEqual([call.args[0] for call in asked.call_args_list], ["audio_quality_clone", "audio_quality_persona"])
+        self.scope["genbus"].error.assert_called_once()
+        self.kokoro.assert_not_called()
+
     def test_a_kokoro_file_gone_after_the_check_refuses_without_fetching(self):
         # The guard passed, then a voice file went missing: the seed names it instead of asking the Hub.
         self.scope["_ensure_files_present_or_start"] = lambda *_args, **_kwargs: None

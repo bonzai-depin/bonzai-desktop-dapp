@@ -4585,8 +4585,11 @@ def audio_quality_persona():
     if not instruct and not restore_sample and voice_id not in _voice_prompt_cache:
         return jsonify({"error": "Missing 'persona.instruct' for new persona"}), 400
 
-    # Check if required files are present (both models)
-    guard = _ensure_files_present_or_start("audio_quality_persona", auto_download=auto_dl)
+    # Chatterbox speaks every persona. Kokoro and its tagger only seed a voice this request designs:
+    # a cached voice or a restored sample never reads them, so their absence does not refuse it.
+    designs = (force_redesign or voice_id not in _voice_prompt_cache) and not restore_sample
+    guard = _ensure_files_present_or_start(
+        "audio_quality_persona" if designs else "audio_quality_clone", auto_download=auto_dl)
     if guard:
         return guard
 
@@ -4656,6 +4659,12 @@ def audio_quality_persona():
             if not voice_restored:
                 if not instruct:
                     return jsonify({"error": f"Persona '{voice_id}' not cached. Provide 'persona.instruct' to design it."}), 400
+                if restore_sample:
+                    # The sample could not be read, so this request designs after all: Kokoro seeds the voice.
+                    guard = _ensure_files_present_or_start("audio_quality_persona", auto_download=auto_dl)
+                    if guard:
+                        genbus.error(gen_id, "assets_missing")
+                        return guard
 
                 genbus.progress(gen_id, "designing voice", 1, 5)
 
