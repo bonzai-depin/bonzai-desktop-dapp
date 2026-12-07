@@ -42,16 +42,22 @@ class ForecastDownloadTest(unittest.TestCase):
         self.assertEqual(sorted(found), sorted(FUNCTIONS))
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id in ("REPO_SPECS", "DEFAULT_SPEC", "TIMESFM_REPO", "TIMESFM_CONTEXT_LEN",
-                                                "TIMESFM_HORIZON_PER_CALL", "_TIMESFM_CACHE")]
+                     and node.targets[0].id in ("REPO_SPECS", "DEFAULT_SPEC", "_TIMESFM_CACHE")]
+        # The module's literal constants, which the specifications and the plan are written with.
+        literals = {}
+        for node in TREE.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                try:
+                    literals[node.targets[0].id] = ast.literal_eval(node.value)
+                except ValueError:
+                    pass
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
         self.connections = []
         device = types.SimpleNamespace(type="cpu")
         self.scope = dict(
-            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math, time=time,
-            datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
-            FLUX_KLEIN_9B_REPO="flux", QWEN_IMAGE_21_REPO="qwen", QWEN_IMAGE_21_TURBO_REPO="qwen-turbo",
+            literals, app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math,
+            time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, KOKORO_REPO="hexgrad/Kokoro-82M",
             _start_prefetch_pipeline=self.prefetch, logger=mock.Mock(),
             DeviceManager=mock.Mock(**{"get_device.return_value": device}),
