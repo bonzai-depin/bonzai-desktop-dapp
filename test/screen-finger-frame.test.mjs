@@ -129,3 +129,9 @@ test("a failed run is said in the screen's language; the service's own words wai
   assert.doesNotMatch(script, /error\.value = exception\.message/, "the service's English reaches the screen");
   for (const { code } of supportedLocales) assert.ok(catalog(code).errorStep.includes("{step}"), `${code}: a failed step is not named`);
 });
+
+test("headline figures use the metric role of DESIGN.md, as on every workflow screen", () => {
+  // One size for every workflow's headline figures: a screen set apart at 28px reads as a different product.
+  assert.match(style, /\.finger-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  assert.doesNotMatch(style, /dd b \{[^}]*font-size: var\(--bz-type-28\)/);
+});

@@ -351,7 +351,7 @@ export default {
 .finger-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .finger-notice .material-symbols-outlined { color: var(--bz-danger); }
 .finger-figure { display: inline-flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); animation: finger-in var(--bz-dur-slow) var(--bz-ease-out) both; }
-.finger-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.finger-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .finger-figure.is-partial dd b { color: var(--bz-warning); }
 .finger-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .finger-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
