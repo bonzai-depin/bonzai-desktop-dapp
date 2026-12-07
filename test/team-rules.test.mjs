@@ -281,6 +281,49 @@ test("a counted line agrees with its number in each language, and the language p
     for (const [key, value] of Object.entries(map)) assert.doesNotMatch(value, /\{\w+\}[^{]*\((?:s|es|ies|x)\)/, `${name} ${key}`);
 });
 
+test("one late task reads as one late task, and the brief emphasises the count, not a threshold equal to it", async () => {
+  const { operationText: t } = await import("../src/i18n/operations.js");
+  const { countParts, markedCount, lineSentence } = await import("../src/services/company/teamCopy.js");
+  // The owner reads these lines aloud to a customer or a partner: a pronoun that disagrees with one item reads as a slip.
+  const said = [
+    ["{count} tâche(s) en retard sur leur échéance", "fr", 1, "1 tâche en retard sur son échéance"],
+    ["{count} tâche(s) en retard sur leur échéance", "fr", 21, "21 tâches en retard sur leur échéance"],
+    ["{count} objectif(s) en retard sur leur échéance", "fr", 1, "1 objectif en retard sur son échéance"],
+    ["{count} en retard sur leur échéance.", "fr", 1, "1 en retard sur son échéance."],
+    ["{count} tâche(s) en retard sur leur échéance", "en", 1, "1 task past its due date"],
+    ["{count} tâche(s) en retard sur leur échéance", "en", 21, "21 tasks past their due date"],
+    ["{count} objectif(s) en retard sur leur échéance", "en", 1, "1 goal past its deadline"],
+    ["{count} en retard sur leur échéance.", "en", 1, "1 past its deadline."],
+    ["{count} document(s) attendent l’analyse de l’équipe", "en", 1, "1 document waits for the team to read it"],
+    ["{count} document(s) attendent l’analyse de l’équipe", "en", 21, "21 documents wait for the team to read them"],
+    ["{count} offre(s) acceptée(s) à transmettre à l’équipe qui réalise", "en", 1, "1 accepted offer to hand to the team that carries it out"],
+    ["{count} offre(s) acceptée(s) à transmettre à l’équipe qui réalise", "en", 21, "21 accepted offers to hand to the team that carries them out"],
+    ["{count} offre(s) acceptée(s) à transmettre à l’équipe qui réalise", "es", 1, "1 oferta aceptada por transmitir al equipo que la realiza"],
+    ["{count} offre(s) acceptée(s) à transmettre à l’équipe qui réalise", "es", 21, "21 ofertas aceptadas por transmitir al equipo que las realiza"],
+    ["sur {count} enregistrement(s)", "ru", 1, "по 1 записи"],
+    ["sur {count} enregistrement(s)", "ru", 21, "по 21 записи"],
+    ["sur {count} enregistrement(s)", "ru", 3, "по 3 записям"],
+    ["sur {count} enregistrement(s)", "ru", 14, "по 14 записям"],
+  ];
+  for (const [source, locale, count, text] of said) assert.equal(t(source, locale, { count }), text, `${locale} ${count}`);
+  assert.equal(t("{handed} sur {count} transmise(s) à l’équipe qui réalise.", "en", { handed: 1, count: 1 }), "1 of 1 handed to the team that carries it out.");
+  assert.equal(t("{handed} sur {count} transmise(s) à l’équipe qui réalise.", "es", { handed: 1, count: 3 }), "1 de 3 transmitida al equipo que las realiza.");
+  // 14 offers unanswered for more than 14 days: in every language the emphasised number is the one counted.
+  for (const locale of ["en", "fr", "es", "ru", "ja", "ko", "zh"]) {
+    const ui = (source, params) => t(source, locale, params), line = { code: "offers_unanswered", count: 14, params: {} };
+    const plain = lineSentence(ui, line), parts = countParts(lineSentence(ui, { ...line, count: markedCount(14) }), 14);
+    assert.equal(parts.found, true, locale);
+    assert.equal(parts.lead ? `14 ${parts.after}` : `${parts.before}14${parts.after}`, plain, `${locale}: the marks leave the sentence as written`);
+    assert.doesNotMatch(parts.before + parts.after, /\u2063/, locale);
+    const at = parts.lead ? 0 : parts.before.length;
+    assert.equal(plain.split("14").length - 1, 2, `${locale}: the count and the threshold are both written`);
+    const counted = t("{count} offre(s) sans réponse depuis plus de 14 jours", locale, { count: "\u2063" }).indexOf("\u2063");
+    assert.equal(at, counted, `${locale}: the emphasis sits where the translation put {count}`);
+  }
+  // A sentence written without marks still finds its count, as before.
+  assert.deepEqual(countParts("3 questions wait", 3), { lead: true, found: true, before: "", after: "questions wait" });
+});
+
 test("every refusal of the brief and of the sales desk reaches the owner in his language, without the transport's prefix", async () => {
   const fs = await import("node:fs");
   const { operationError } = await import("../src/i18n/operations.js");

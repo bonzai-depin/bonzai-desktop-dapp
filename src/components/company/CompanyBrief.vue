@@ -6,7 +6,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { vCount } from "../../services/company/countUp.js";
 import * as team from "../../services/company/teamBrief.js";
-import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, outcomeMeasures, nothingText, countParts, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
+import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outcomeText, outcomeFigures, outcomeMeasures, nothingText, countParts, markedCount, SALES_STAGE_LABELS } from "../../services/company/teamCopy.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { useTeamModels } from "../../services/company/teamModels.js";
 import { readingPrompt } from "../../shared/sentenceReading.js";
@@ -79,7 +79,7 @@ const total = (id) => brief.value?.subjects?.[id] ?? (brief.value?.sections[id] 
 const hasTrade = computed(() => (brief.value?.domains || []).includes("sales"));
 const windowLabel = computed(() => (brief.value?.capped ? ui("Sur les 30 derniers jours") : brief.value && brief.value.generatedAt - brief.value.since > 25 * 3600000 ? ui("Depuis votre dernier passage, le {date}", { date: new Date(brief.value.since).toLocaleDateString(i18n.state.locale, { day: "numeric", month: "long" }) }) : ui("Depuis hier")));
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
-const parts = (l) => countParts(sentence(l), l.count);
+const parts = (l) => countParts(sentence({ ...l, count: markedCount(l.count) }), l.count); // the count is emphasised where the translation put it
 const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines);
 
 // The owner's name goes with every decision that is theirs; it is asked once and kept on this device.

@@ -11,7 +11,7 @@ import * as gmao from "../../services/company/gmao.js";
 import { policySentence, queryReadback, queryGroupLabel, queryRefusal } from "../../services/company/maintenanceCopy.js";
 import { queryPrompt } from "../../shared/maintenanceQueries.js";
 import { summaryPrompt } from "../../shared/maintenanceSummary.js";
-import { countParts, nothingText } from "../../services/company/teamCopy.js";
+import { countParts, markedCount, nothingText } from "../../services/company/teamCopy.js";
 import { orderIn } from "../../shared/teamOrders.js";
 import { readingPrompt, checkReading } from "../../shared/sentenceReading.js";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
@@ -327,7 +327,7 @@ const enableActionAutonomy = (l) => run(() => gmao.actions(props.companyId, "set
 // from the same lines, and its text replaces the fixed wording only if every number is a line's
 // count. With a remote model configured nothing is sent unless the owner asks for it.
 const summaryLines = computed(() => sections.value.flatMap((s) => s.lines.map((l) => ({ section: s.id, count: l.count, text: sentence(l) }))));
-const parts = (l) => countParts(sentence(l), l.count);
+const parts = (l) => countParts(sentence({ ...l, count: markedCount(l.count) }), l.count); // the count is emphasised where the translation put it
 const { written, composing, remoteModel, compose, keepPlain } = useWrittenBrief(summaryLines, { prompt: summaryPrompt });
 // Questions: the wording selects a query over a fixed schema, by word patterns first. When those
 // do not read the question, a loaded model may describe it; its description is validated and run

@@ -357,11 +357,25 @@ export function nothingText(ui, heard) {
 }
 
 /**
- * Where a line's sentence puts its count. The translation places the number; the brief shows it large
- * in front when the sentence opens with it, and emphasised in place when its language puts it elsewhere.
+ * Where a line's sentence puts its count. The translation places the number with `{count}`; a sentence
+ * written with `markedCount` carries that place between invisible separators, so the brief emphasises
+ * the count itself and never another number that happens to equal it ("14 offers unanswered for more
+ * than 14 days"). The brief shows the count large in front when the sentence opens with it, and
+ * emphasised in place when its language puts it elsewhere.
  */
+const MARK = "\u2063";
+const MARKS = new RegExp(MARK, "g");
+/** A count that agrees like a number (plural forms, comparisons) and is written with its place marked. */
+export const markedCount = (count) => ({ valueOf: () => Number(count), toString: () => `${MARK}${Number(count)}${MARK}` });
 export function countParts(sentence, count) {
-  const text = String(sentence ?? ""), m = text.match(new RegExp(`(?<!\\d)${Number(count)}(?!\\d)`));
+  const raw = String(sentence ?? "");
+  const at = raw.indexOf(MARK), end = at < 0 ? -1 : raw.indexOf(MARK, at + 1);
+  if (end > at) {
+    const before = raw.slice(0, at).replace(MARKS, ""), after = raw.slice(end + 1).replace(MARKS, "");
+    const lead = !before.trim();
+    return { lead, found: true, before: lead ? "" : before, after: lead ? after.trimStart() : after };
+  }
+  const text = raw.replace(MARKS, ""), m = text.match(new RegExp(`(?<!\\d)${Number(count)}(?!\\d)`));
   if (!m) return { lead: false, found: false, before: text, after: "" };
   return { lead: m.index === 0, found: true, before: text.slice(0, m.index), after: m.index === 0 ? text.slice(m[0].length).trimStart() : text.slice(m.index + m[0].length) };
 }
