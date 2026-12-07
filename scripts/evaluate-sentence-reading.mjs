@@ -65,7 +65,8 @@ const fold = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/\p{M
 function gist(text, raw) {
   const r = checkReading(text, raw);
   if (!r) return null;
-  const decisions = r.decisions.map((d) => `${fold(d.customer)}:${d.decision}:${d.stated}`).sort().join(",");
+  // A decision not stated as made is no decision, whichever way it leans: "n'a rien signé" read as a denied acceptance or a denied refusal.
+  const decisions = r.decisions.map((d) => `${fold(d.customer)}:${d.stated === "made" && d.decision !== "none" ? `${d.decision}:made` : "not_made"}`).sort().join(",");
   return JSON.stringify([r.kind, decisions, r.amount?.of || null, r.proofs.map((p) => p.status).sort().join(","), r.order?.act || null, !!r.offerSent, !!r.followUp, r.question?.subject || null, r.question?.measure || null, r.instruction?.rule || null, r.kind === "new_case" ? r.caseType : null]);
 }
 let ask, close = async () => {};
