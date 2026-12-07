@@ -10,7 +10,7 @@ test('business sections keep distinct queues and fields use a single themed fram
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
   await page.goto(`${url}/src/assets/tokens.css`);
-  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
+  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
   await page.evaluate(async()=>{
    window.feed={threads:[],replies:[],fail:true,changed:()=>{}};
    window.electronAPI={localExecutionStatus:async()=>({observedAt:Date.now(),loaded:1,loading:0,activeRequests:1,activityComplete:true}),store:{get:async()=>[]},db:{companions:{list:async()=>[]},teams:{list:async()=>structuredClone(window.feed.threads),directory:async()=>[],onChanged:fn=>{window.feed.changed=fn;return()=>{window.feed.changed=()=>{}}},reply:async(id,input)=>{if(window.feed.fail)throw new Error('Reply not saved');window.feed.replies.push({id,input});window.feed.threads[0].messages.push({id:'reply',company_id:id,team_name:'Martin HVAC',author_role:'owner',body:input.body,created_at:Date.now()});}}}};
@@ -61,14 +61,17 @@ test('business sections keep distinct queues and fields use a single themed fram
   const tip=page.getByRole('tooltip');
   await tip.waitFor();
   assert.match(await tip.innerText(),/^Mission\s+\S.+/);
-  assert.equal(await mission.getAttribute('aria-describedby'),'bz-tip');
-  assert.equal(await tip.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+  // Its words describe the button at all times, not only while shown; the pointer may rest on the tooltip (WCAG 1.4.13).
+  const description=()=>mission.evaluate(el=>(el.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent||'').join(' '));
+  const said=await description();
+  assert.ok(said&&(await tip.innerText()).includes(said),`the button is not described by its tooltip: ${said}`);
+  assert.equal(await tip.evaluate(el=>getComputedStyle(el).pointerEvents),'auto');
   const tipBox=await tip.boundingBox(),missionBox=await mission.boundingBox();
   assert.ok(tipBox.y+tipBox.height<=missionBox.y||tipBox.y>=missionBox.y+missionBox.height,'the tooltip never covers the control it describes');
   assert.equal(await page.locator('.team-command-veil').count(),0);
   await page.keyboard.press('Escape');
   await tip.waitFor({state:'hidden'});
-  assert.equal(await mission.getAttribute('aria-describedby'),null);
+  assert.equal(await description(),said);
   await page.mouse.move(1,1);
   const dockBounds=await dock.boundingBox();
   assert.ok(dockBounds.x>=16);

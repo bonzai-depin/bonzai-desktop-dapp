@@ -20,7 +20,8 @@
   color: var(--bz-fg);
   box-shadow: var(--bz-shadow-lg);
   font: var(--bz-weight-regular) var(--bz-type-label) / var(--bz-leading-label) var(--bz-font-body);
-  pointer-events: none;
+  /* Hoverable (WCAG 1.4.13): the pointer can rest on it to read or select it. */
+  pointer-events: auto;
   overflow-wrap: anywhere;
 }
 .bz-tip[popover]:not(:popover-open), .bz-tip[hidden], .bz-tip [hidden] { display: none; }

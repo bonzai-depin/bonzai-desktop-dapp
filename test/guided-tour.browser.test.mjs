@@ -58,6 +58,8 @@ async function site() {
 const box = (locator) => locator.boundingBox();
 const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 const within = (a, w, h) => a.x >= 0 && a.y >= 0 && a.x + a.width <= w + 0.5 && a.y + a.height <= h + 0.5;
+// What assistive technology reads as the control's description: the text of the nodes its aria-describedby names.
+const described = (locator) => locator.evaluate((el) => (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || "").join(" ") || null);
 
 for (const [name, width, height] of [["desktop", 1280, 800], ["narrow", 360, 640]])
   test(`a tour shows real elements one by one and never loses the person (${name})`, { timeout: 60000 }, async () => {
@@ -172,7 +174,7 @@ test("a tooltip names a control, says what it is for and what its badge counts",
       await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
       await tip.waitFor({ timeout: 300 });
       assert.equal(await tip.innerText(), "Liste\nTous les dossiers.\n2 éléments attendent votre validation");
-      assert.equal(await tab.getAttribute("aria-describedby"), "bz-tip");
+      assert.equal(await described(tab), "Tous les dossiers. 2 éléments attendent votre validation", "the badge and the sentence describe the control; its name is not read twice");
       assert.ok(apart(await box(tip), await box(tab)), "it never covers the control it describes");
       // Readable on its own ground in both themes.
       const contrast = await tip.evaluate((el) => {
@@ -183,7 +185,7 @@ test("a tooltip names a control, says what it is for and what its badge counts",
       assert.ok(contrast >= 4.5, `${scheme}: muted tooltip text contrast ${contrast.toFixed(2)}`);
       await page.keyboard.press("Escape");
       await tip.waitFor({ state: "hidden" });
-      assert.equal(await tab.getAttribute("aria-describedby"), null);
+      assert.equal(await described(tab), "Tous les dossiers. 2 éléments attendent votre validation", "the description stays when the tooltip leaves");
       await page.mouse.move(400, 400);
       await tab.hover();
       assert.equal(await tip.isVisible(), false, "not before the hover delay");
@@ -230,6 +232,9 @@ test("the app's tooltip names an icon, explains a disabled action and shows over
     await page.route("**/controls", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: CONTROLS }));
     await page.goto(`${web.url}controls`);
     const tip = page.locator("#bz-tip"), shown = () => tip.evaluate((el) => el.matches(":popover-open"));
+    // A disabled action takes no focus: its reason is its description from the start, for whoever does not point at it.
+    assert.equal(await described(page.locator("#off")), "Choisissez une image pour publier.");
+    assert.equal(await page.getByRole("button", { name: "Publier", description: "Choisissez une image pour publier." }).count(), 1);
     // An icon has no name of its own: the tooltip gives it one, and does not read it a second time as a description.
     assert.equal(await page.getByRole("button", { name: "Supprimer ce brouillon" }).count(), 1);
     await page.keyboard.press("Tab");
@@ -239,12 +244,19 @@ test("the app's tooltip names an icon, explains a disabled action and shows over
     assert.equal(await page.locator("#named").getAttribute("title"), null);
     await page.keyboard.press("Tab");
     await page.waitForFunction(() => document.querySelector("#bz-tip").innerText.startsWith("Enregistre"));
-    assert.deepEqual(await page.locator("#named").evaluate((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-describedby")]), [null, "bz-tip"]);
+    assert.deepEqual([await page.locator("#named").getAttribute("aria-label"), await described(page.locator("#named"))], [null, "Enregistre le fichier sur cet appareil."]);
     await page.keyboard.press("Escape");
     assert.equal(await shown(), false, "Escape hides it");
     // A disabled action cannot take focus, but the pointer still learns why it is off.
     await page.locator("#off").hover({ force: true });
     await page.waitForFunction(() => document.querySelector("#bz-tip").innerText === "Choisissez une image pour publier.");
+    // The pointer can move onto the tooltip to read it (WCAG 1.4.13): it stays, and leaves once the pointer leaves it.
+    const over = await box(tip);
+    await page.mouse.move(over.x + over.width / 2, over.y + over.height / 2, { steps: 4 });
+    await page.waitForTimeout(600);
+    assert.equal(await shown(), true, "the tooltip left while the pointer rested on it");
+    await page.mouse.move(5, 500, { steps: 4 });
+    await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
     // At the right edge of a 720 px window it stays whole and beside its control; a control as tall as the window gets it at its side.
     for (const id of ["edge", "tall"]) {
       await page.mouse.move(360, 500); await page.locator(`#${id}`).hover();
@@ -258,7 +270,7 @@ test("the app's tooltip names an icon, explains a disabled action and shows over
     await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open"));
     await page.mouse.move(5, 5);
     await page.evaluate(() => document.getElementById("modal").showModal());
-    assert.deepEqual([await shown(), await page.locator("#named").getAttribute("aria-describedby")], [false, null]);
+    assert.deepEqual([await shown(), await described(page.locator("#named"))], [false, "Enregistre le fichier sur cet appareil."]);
     // Inside a dialog opened with showModal(), drawn in the top layer, the tooltip is drawn above it.
     await page.locator("#inside").focus();
     await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
@@ -294,10 +306,18 @@ test("a tooltip opened from the keyboard follows its control when focus scrolls 
     // Scrolled out of sight, its control takes the tooltip with it.
     await page.locator("#list").evaluate((el) => { el.scrollTop = 0; });
     await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
-    // One opened by the pointer still leaves on any scroll.
+    // A scroll elsewhere, such as a chat following its answer, leaves a tooltip whose control did not move.
     await page.locator("#edge").hover();
     await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open"));
     await page.locator("#list").evaluate((el) => { el.scrollTop = 60; });
+    await page.waitForTimeout(300);
+    assert.equal(await shown(), true, "a scroll that did not move the control took its tooltip away");
+    // One opened by the pointer leaves when a scroll moves its control.
+    await page.locator("#deep").scrollIntoViewIfNeeded();
+    await page.mouse.move(5, 5); await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
+    await page.locator("#deep").hover();
+    await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open") && document.querySelector("#bz-tip").innerText === "Le bas de la liste.");
+    await page.locator("#list").evaluate((el) => { el.scrollTop -= 20; });
     await page.waitForFunction(() => !document.querySelector("#bz-tip").matches(":popover-open"));
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await web.close(); }
