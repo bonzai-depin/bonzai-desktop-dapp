@@ -40,7 +40,8 @@ REQUIRED_COMPONENTS = {
 # A fine-tune picks its pipeline from the base model's own index, which this file cannot see.
 UNCHECKED_CLASSES = {"AutoPipelineForText2Image"}
 NOT_WEIGHTS = {"scheduler", "tokenizer", "tokenizer_2", "processor", "feature_extractor", "image_processor"}
-# The test route reads what an earlier run left in the Hugging Face cache, never a downloaded folder.
+# The test route reads what an earlier run left in the Hugging Face cache, never a downloaded folder: its own
+# file list is its check, and `test_the_cache_route_checks_every_file_it_reads` holds it to its loads.
 CACHE_ROUTES = {"wan_i2v_video_test"}
 
 
@@ -53,7 +54,7 @@ def module_scope() -> Dict[str, Any]:
                 scope[node.targets[0].id] = ast.literal_eval(node.value)
             except ValueError:
                 pass
-    wanted = {"REPO_SPECS", "WHOLE_REPOS", "_sdxl_patterns", "allow_patterns_for_repo"}
+    wanted = {"REPO_SPECS", "WHOLE_REPOS", "WAN_TEST_FILES", "_sdxl_patterns", "allow_patterns_for_repo"}
     body = [node for node in TREE.body
             if (isinstance(node, ast.ImportFrom) and node.module in LIGHT_MODULES)
             or (isinstance(node, ast.FunctionDef) and node.name in wanted)
@@ -98,11 +99,16 @@ def subfolders_of(call, function) -> List[str]:
     return []
 
 
-def loads(scope: Dict[str, Any]):
-    """Every (line, repo, what, component, kind) a loader in diffuser.py reads from a repository folder."""
+def loads(scope: Dict[str, Any], only=None):
+    """Every (line, repo, what, component, kind) a loader in diffuser.py reads from a repository folder.
+
+    `only` scans those functions instead: the cache routes, which the folder checks leave out.
+    """
     found = []
     for function in TREE.body:
-        if not isinstance(function, ast.FunctionDef) or function.name in CACHE_ROUTES:
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        if (function.name not in only) if only else (function.name in CACHE_ROUTES):
             continue
         local: Dict[str, List[str]] = {}
         for node in ast.walk(function):
@@ -216,6 +222,31 @@ class PipelineComponentsTest(unittest.TestCase):
                                     f"{repo} is downloaded whole: list its files, or give the reason in WHOLE_REPOS")
                 else:
                     self.assertNotIn(repo, whole, f"{repo} lists its files, so it is not downloaded whole")
+
+    def test_the_cache_route_checks_every_file_it_reads(self):
+        # /video/test has no download of its own: a file its list leaves out passes the check and fails the run.
+        held: Dict[str, set] = {}
+        for repo, name in self.scope["WAN_TEST_FILES"]:
+            held.setdefault(repo, set()).add(name)
+        # The base repository's files from its tree listing; a config read elsewhere is its config.json.
+        listing = {self.scope["WAN_REPO"]: [*self.scope["WAN_CONFIG_FILES"], *self.scope["WAN_PINNED_FILES"]]}
+        reads = loads(self.scope, only=CACHE_ROUTES)
+        self.assertGreaterEqual(len(reads), 6)
+        for line, repo, owner, component, kind in reads:
+            files = {name for name in listing.get(repo, [f"{component}/config.json"]) if name.startswith(f"{component}/")}
+            with self.subTest(line=line, repo=repo, owner=owner, component=component):
+                self.assertTrue(files)
+                self.assertLessEqual(files, held.get(repo, set()),
+                                     f"/video/test reads {component}/ of {repo} without checking {sorted(files - held.get(repo, set()))}")
+        self.assertIn("model_index.json", held[self.scope["WAN_REPO"]])
+        route = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name in CACHE_ROUTES)
+        downloads = [call for call in ast.walk(route) if isinstance(call, ast.Call)
+                     and isinstance(call.func, ast.Name) and call.func.id == "hf_hub_download"]
+        self.assertEqual(len(downloads), 2)
+        for call in downloads:
+            named = {k.arg: self.scope[k.value.id] for k in call.keywords if k.arg in ("repo_id", "filename")}
+            with self.subTest(line=call.lineno):
+                self.assertIn(named["filename"], held.get(named["repo_id"], set()))
 
     def test_the_component_table_matches_diffusers(self):
         try:

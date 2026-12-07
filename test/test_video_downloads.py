@@ -130,23 +130,25 @@ class VideoTestRouteTest(unittest.TestCase):
     def setUp(self):
         from flask import Flask, jsonify, request
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
-                     and isinstance(node.targets[0], ast.Name) and node.targets[0].id.startswith("WAN_TEST_")]
+                     and isinstance(node.targets[0], ast.Name)
+                     and (node.targets[0].id.startswith("WAN_TEST_") or node.targets[0].id in ("WAN_CONFIG_FILES", "WAN_PINNED_FILES"))]
         self.app = Flask(__name__)
         self.connections = []
         self.genbus = mock.Mock(**{"new.side_effect": AssertionError("a refused request started a generation")})
-        scope = dict(
+        self.scope = scope = dict(
             app=self.app, request=request, jsonify=jsonify, math=math, datetime=datetime, date=date, Decimal=Decimal,
             Path=Path, Any=Any, Dict=Dict, List=List, Optional=Optional, Tuple=Tuple, genbus=self.genbus,
             _mps_clear_memory=mock.Mock(side_effect=AssertionError("a refused request freed the device")),
             DeviceManager=mock.Mock(**{"get_device.side_effect": AssertionError("a refused request reached the device")}),
         )
-        body = constants + functions(TREE, "_json_sanitize", "wan_i2v_video_test")
+        body = constants + functions(TREE, "_json_sanitize", "_wan_test_missing", "wan_i2v_video_test")
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), scope)
 
         def connect(_socket, address):
             self.connections.append(address)
             raise OSError("no network in this test")
-        self.cache = mock.Mock(return_value=None)
+        self.cached = set()
+        self.cache = mock.Mock(side_effect=lambda repo, filename: f"/cache/{repo}/{filename}" if (repo, filename) in self.cached else None)
         for patcher in (mock.patch.object(socket.socket, "connect", connect),
                         mock.patch("huggingface_hub.try_to_load_from_cache", self.cache)):
             patcher.start()
@@ -163,6 +165,51 @@ class VideoTestRouteTest(unittest.TestCase):
                               response.json["missing_files"])
         self.assertTrue(self.cache.called)
         self.assertEqual(self.connections, [], "a refused request opened a connection")
+
+    def run_with_every_file_cached(self, load_error):
+        """A run that passes the check, then meets `load_error` at its first load."""
+        from unittest.mock import MagicMock
+        self.cached = set(self.scope["WAN_TEST_FILES"])
+        self.genbus.new.side_effect = None
+        self.genbus.new.return_value = "generation"
+        self.scope.update(_mps_clear_memory=mock.Mock(), DeviceManager=MagicMock(), torch=MagicMock(), gc=MagicMock(),
+                          logger=mock.Mock(), io=__import__("io"), Image=MagicMock(), _decode_image_base64=lambda _: b"image")
+        self.scope["DeviceManager"].get_device.return_value.type = "cpu"
+        picture = self.scope["Image"].open.return_value.convert.return_value
+        picture.size = (832, 480)
+        picture.resize.return_value.crop.return_value = picture
+
+        def download(**_kwargs):
+            load_error()
+        with mock.patch("huggingface_hub.hf_hub_download", download):
+            return self.client.post("/video/test", json={"prompt": "A harbour at dawn", "image_base64": "aGk="})
+
+    def test_a_file_gone_after_the_check_is_a_missing_model_not_a_failed_run(self):
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        gguf = ("QuantStack/Wan2.2-I2V-A14B-GGUF", "HighNoise/Wan2.2-I2V-A14B-HighNoise-Q2_K.gguf")
+
+        def removed():
+            self.cached.discard(gguf)
+            raise LocalEntryNotFoundError("Cannot find the requested file in the local cache")
+        response = self.run_with_every_file_cached(removed)
+        self.assertEqual(response.status_code, 409, response.json)
+        self.assertEqual(response.json["code"], "model_missing")
+        self.assertEqual(response.json["missing"], ["/".join(gguf)])
+        self.genbus.error.assert_called_once()
+
+        # A loader that names a file it cannot find, though every listed file is cached.
+        def unlisted():
+            raise FileNotFoundError("text_encoder/spiece.model")
+        response = self.run_with_every_file_cached(unlisted)
+        self.assertEqual((response.status_code, response.json["code"], response.json["missing"]), (409, "model_missing", []))
+        self.assertEqual(self.connections, [])
+
+    def test_any_other_failure_of_a_test_run_stays_a_failure(self):
+        def failed():
+            raise RuntimeError("out of memory")
+        response = self.run_with_every_file_cached(failed)
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("code", response.json)
 
     def test_every_read_of_the_test_route_stays_on_this_device(self):
         route, = functions(TREE, "wan_i2v_video_test")

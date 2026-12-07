@@ -414,10 +414,12 @@ WAN_TEST_GGUF_REPO = "QuantStack/Wan2.2-I2V-A14B-GGUF"
 WAN_TEST_GGUF_HIGH = "HighNoise/Wan2.2-I2V-A14B-HighNoise-Q2_K.gguf"
 WAN_TEST_GGUF_LOW = "LowNoise/Wan2.2-I2V-A14B-LowNoise-Q2_K.gguf"
 # What the test route reads, by repository: it has no download of its own, so these must already be cached.
+# The base repository gives every component but the experts: the merge's configs and the GGUFs stand in for them.
 WAN_TEST_FILES = (
     (WAN_TEST_GGUF_REPO, WAN_TEST_GGUF_HIGH), (WAN_TEST_GGUF_REPO, WAN_TEST_GGUF_LOW),
     (WAN_TEST_MERGE_REPO, "transformer/config.json"), (WAN_TEST_MERGE_REPO, "transformer_2/config.json"),
-    (WAN_TEST_BASE_REPO, "model_index.json"), (WAN_TEST_BASE_REPO, "vae/config.json"),
+    *((WAN_TEST_BASE_REPO, name) for name in (*WAN_CONFIG_FILES, *WAN_PINNED_FILES)
+      if not name.startswith(("transformer/", "transformer_2/"))),
 )
 
 # Kokoro TTS - Fast, lightweight TTS with multiple voices
@@ -6362,6 +6364,13 @@ def wan_i2v_video():
 # path is usable there.
 
 
+def _wan_test_missing() -> List[str]:
+    """The files /video/test reads that the Hugging Face cache does not hold. It never fetches."""
+    from huggingface_hub import try_to_load_from_cache
+    return [f"{repo}/{name}" for repo, name in WAN_TEST_FILES
+            if not isinstance(try_to_load_from_cache(repo, filename=name), str)]
+
+
 @app.route("/video/test", methods=["POST"])
 def wan_i2v_video_test():
     """
@@ -6393,9 +6402,7 @@ def wan_i2v_video_test():
         return jsonify({"error": "Provide 'image_base64' or 'image_url'"}), 400
 
     # A test run reads what an earlier run left in the cache, or refuses: it never fetches a model.
-    from huggingface_hub import try_to_load_from_cache
-    missing = [f"{repo}/{name}" for repo, name in WAN_TEST_FILES
-               if not isinstance(try_to_load_from_cache(repo, filename=name), str)]
+    missing = _wan_test_missing()
     if missing:
         return jsonify(_json_sanitize({
             "error": "assets_missing",
@@ -6542,8 +6549,14 @@ def wan_i2v_video_test():
         })
 
     except Exception as e:
-        logger.exception("[Wan2.2-test] Generation failed")
         genbus.error(gen_id, str(e))
+        # A file the check found is gone by the time a loader reads it: a missing model, not a failed run.
+        missing = _wan_test_missing()
+        if missing or isinstance(e, FileNotFoundError):
+            logger.warning("[Wan2.2-test] A model file is missing: %s", e)
+            return jsonify(_json_sanitize({"error": str(e), "code": "model_missing", "missing": missing,
+                                           "generation_id": gen_id})), 409
+        logger.exception("[Wan2.2-test] Generation failed")
         return jsonify({"error": str(e)}), 500
 
     finally:
