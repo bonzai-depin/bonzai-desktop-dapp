@@ -316,6 +316,7 @@ import { startGeneration, stopGeneration } from '../../stores/generationStore.js
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
 import { screenError, serviceFailure, responseFailure, failureText, failureDetail } from './serviceError.js';
+import { taskCall } from '../../services/heldRun.js';
 
 const STORAGE_KEY = 'meditation-forge-sessions';
 
@@ -1127,7 +1128,7 @@ You are lighter now. Namaste.`,
         const assignedModel = props.companyTask?.llm;
         if (assignedModel) {
           if (!window.electronAPI?.ensureModel) throw screenError('meditationScreen.errModelLoad');
-          const ready = await window.electronAPI.ensureModel(assignedModel);
+          const ready = await window.electronAPI.ensureModel(assignedModel, taskCall(props.companyTask));
           if (ready?.declined) throw screenError('meditationScreen.errModelWaiting');
           if (!ready || ready.ok === false || ready.success === false || ready.error) throw serviceFailure('meditationScreen.errModelDownload', { error: ready?.error });
         }
@@ -1149,8 +1150,9 @@ Write only what the narrator should say, in short paragraphs. No headings, label
             write: async (prompt, options) => {
               if (!window.electronAPI?.chat) throw screenError('meditationScreen.errWriter');
               // Isolated requests preserve other chats and let the shared model manager arbitrate memory.
+              // A company task's request names its team: main holds it to that team's rule.
               return window.electronAPI.chat(`${SCRIPT_SYSTEM_PROMPT}\n\n${prompt}`, {
-                maxTokens: options.maxTokens, temperature: options.temperature, isolated: true,
+                maxTokens: options.maxTokens, temperature: options.temperature, isolated: true, ...taskCall(props.companyTask),
               });
             },
           }),

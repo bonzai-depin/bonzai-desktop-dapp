@@ -2743,13 +2743,13 @@ async function ensureLocalLLMReady(options = {}) {
   }
 }
 
-ipcMain.handle("inference-request", async (event, { pipeline, params, team = null, origin = null }) => {
+ipcMain.handle("inference-request", async (event, { pipeline, params, team = null, origin = null, taskId = null }) => {
   try {
     // A creation that names its team is held to that team's rule before anything else: a records
     // team stays on this device unless the owner turned its switch on, a media team follows the
     // network mode. The team id itself is never forwarded; a result made elsewhere says where.
     // A request from company code that names no team is held: a forgotten team stays here.
-    const { held, madeAt } = creationRoute({ pipeline, params, team, origin });
+    const { held, madeAt } = creationRoute({ pipeline, params, team, origin, taskId });
     if (!held && openRouter.active()) {
       // Each media category is opt-in; unselected categories remain explicitly local.
       const category = mediaCategory(pipeline);
@@ -4672,7 +4672,10 @@ ipcMain.handle("model-set-always-loaded", (_event, enabled) => {
 ipcMain.handle("model-check", checkModel);
 ipcMain.handle("model-download", downloadModel);
 ipcMain.handle("model-delete", deleteModel);
-ipcMain.handle("model-load", loadModel);
+// A screen loading a model for a company task names the task: when its team keeps its work on this
+// device, the model never runs on memory borrowed from a linked device. Nothing else the renderer
+// sends reaches the loader's options.
+ipcMain.handle("model-load", (event, model, route) => loadModel(event, model, chatRoute(route && typeof route === "object" ? route : {}).held ? { pool: false } : {}));
 ipcMain.handle("model-ensure", ensureModel);
 ipcMain.handle("model-unload", unloadModel);
 ipcMain.handle('inference-queue-snapshot', () => localInference.snapshot());

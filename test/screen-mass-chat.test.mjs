@@ -7,6 +7,7 @@ import { massChatScreenMessages } from "../src/i18n/screen-mass-chat.js";
 import { featureMessages } from "../src/i18n/features.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
+import { taskCall } from "../src/services/heldRun.js";
 
 const source = readFileSync(new URL("../src/components/skills/MassChatSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -29,7 +30,7 @@ function mount(api) {
     { filename: "small.gguf", name: "Small", size: "1 GB", filesizeBytes: 1e9, parameters: 1e9, context: 32768 },
     { filename: "absent.gguf", name: "Absent", size: "5 GB", filesizeBytes: 5e9, parameters: 8e9, context: 65536 },
   ];
-  const bindings = { ...vue, onMounted: (fn) => mounted.push(fn), onBeforeUnmount: () => {}, window: { electronAPI: api }, listAllLLMs: () => catalogue, VueMarkdown: {}, vTip: {}, i18n, ...failureRules, startGeneration: () => true, stopGeneration: () => {}, console: { warn() {}, error() {}, log() {} } };
+  const bindings = { ...vue, onMounted: (fn) => mounted.push(fn), onBeforeUnmount: () => {}, window: { electronAPI: api }, listAllLLMs: () => catalogue, VueMarkdown: {}, vTip: {}, taskCall, i18n, ...failureRules, startGeneration: () => true, stopGeneration: () => {}, console: { warn() {}, error() {}, log() {} } };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const state = component.setup({ skill: null }, { emit: () => {} });

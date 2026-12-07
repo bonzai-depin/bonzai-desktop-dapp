@@ -106,6 +106,7 @@ import { workflowInputDraft, companyWorkflowHandoff, setCompanyWorkflowHandoff }
 import { workflowTeamPresets } from '../../services/company/workflowTeams.js';
 import { templatePresentation } from '../../services/company/templateCatalog.js';
 import { isAutonomousWorkflowTask } from '../../shared/companyAutomation.js';
+import { mayUseProviders } from '../../shared/teamPrivacy.js';
 import { companionAvatar, formatRoleTitle } from '../../services/company/presentation.js';
 import CompanyWorkflowTask from './CompanyWorkflowTask.vue';
 const SmartAgent = defineAsyncComponent(() => import('../SmartAgent.vue'));
@@ -131,7 +132,8 @@ const activeHandoff = computed(() => {
   const goal = (props.state.goals || []).find(item => item.id === issue?.goalId);
   if (isAutonomousWorkflowTask(props.charter, issue, goal)) return null;
   const role = props.charter.roles?.[issue?.assigneeRole];
-  return { ...teamHandoff.value, llm: agentModelOverride(props.charter, issue.assigneeRole, smartAgentCatalog.agents) };
+  // A team whose rule keeps its work on this device holds every request its task's screen makes there.
+  return { ...teamHandoff.value, llm: agentModelOverride(props.charter, issue.assigneeRole, smartAgentCatalog.agents), held: !mayUseProviders({ templateId: props.charter.template?.id, charter: props.charter }) };
 });
 const workers = computed(() => Object.entries(props.charter.roles || {}).filter(([, role]) => role.companion).map(([key, role]) => {
   const agent = typeof role.companion === 'object' ? role.companion : smartAgentCatalog.agents.find(item => item.id === role.companion);

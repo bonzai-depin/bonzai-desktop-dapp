@@ -6,6 +6,7 @@ import * as vue from "vue";
 import { chartScreenMessages } from "../src/i18n/screen-chart.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
+import { taskCall } from "../src/services/heldRun.js";
 
 const source = readFileSync(new URL("../src/components/skills/ChartForecasterSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -26,7 +27,7 @@ function mount({ fetch, chat = async () => "A description.", props = {} } = {}) 
   const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail, isMissingFile };`)(i18n);
   const prompts = [];
   const api = { loadModel: async () => true, resetChat: async () => true, chat: async (prompt) => { prompts.push(prompt); return chat(prompt); } };
-  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, ...failureRules, console: { warn() {}, error() {}, log() {} } };
+  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, taskCall, ...failureRules, console: { warn() {}, error() {}, log() {} } };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const events = [];

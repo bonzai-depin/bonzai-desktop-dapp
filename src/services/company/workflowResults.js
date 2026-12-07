@@ -122,7 +122,7 @@ export function workflowResultInput(workflowId, result, workflowName) {
 /** Snapshot task ownership once; retries never follow a later team selection. */
 export function createWorkflowResultCapture({ taskContext, save, recovery = null, onState = () => {}, onSaved = () => {} }) {
   const context = taskContext?.companyId && taskContext?.issueId && taskContext?.skillId
-    ? Object.freeze({ companyId: taskContext.companyId, issueId: taskContext.issueId, skillId: taskContext.skillId, agentId: taskContext.agentId, llm: taskContext.llm || null }) : null;
+    ? Object.freeze({ companyId: taskContext.companyId, issueId: taskContext.issueId, skillId: taskContext.skillId, agentId: taskContext.agentId, llm: taskContext.llm || null, held: taskContext.held === true }) : null;
   const pending = [], saved = new Set();
   let saving = false, staging = 0, error = '', errorType = '';
   const notify = () => onState({ saving: saving || staging > 0, error, canRetry: !saving && !staging && (pending.length > 0 || errorType === 'persistence') });

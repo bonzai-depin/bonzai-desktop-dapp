@@ -225,12 +225,15 @@ import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import { remoteInference, refreshRemoteInference, remoteRequirementSatisfied } from '../../stores/remoteInference.js';
 import { getSkillModelRequirements, MODEL_REQUIREMENTS } from '../../skills/flagship.js';
 import { i18n } from '../../i18n/index.js';
+import { taskCall } from '../../services/heldRun.js';
 
 export default {
   name: 'SkillRunner',
   components: { DownloadRequirement },
   props: {
     initialInputs: { type: Object, default: () => ({}) },
+    // Set when the form fills a task for a team: every request names that team.
+    companyTask: { type: Object, default: null },
     actionLabel: { type: String, default: 'Run workflow' },
     skill: {
       type: Object,
@@ -482,7 +485,7 @@ Return ONLY the JSON, no explanation.`;
 
         // Use electronAPI to generate text
         if (window.electronAPI?.chat) {
-          const response = await window.electronAPI.chat(prompt);
+          const response = await window.electronAPI.chat(prompt, taskCall(props.companyTask));
 
           // Extract JSON from response
           let json;

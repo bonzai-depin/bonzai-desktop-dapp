@@ -168,6 +168,7 @@ import BonzaiPulse from '../BonzaiPulse.vue';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
 import { screenError, responseFailure, failureText, failureDetail, isMissingFile } from './serviceError.js';
+import { taskCall } from '../../services/heldRun.js';
 
 
 const API_BASE =
@@ -261,6 +262,8 @@ export default {
     skill: { type: Object, default: null },
     /** False while a model listed under Download Required is missing; null while that is being checked. */
     modelAvailable: { type: Boolean, default: null },
+    /** Set when the screen works on a company task: every request names the task's team. */
+    companyTask: { type: Object, default: null },
   },
   emits: ['status-update', 'result-created'],
   setup(props, { emit }) {
@@ -607,11 +610,12 @@ export default {
         // Load with a plain object that carries the full spec — without
         // context/filesizeBytes the loader sizes n_ctx too small and chat()
         // errors with "The context size is too small to generate a response".
-        await window.electronAPI.loadModel({ ...NARRATIVE_LLM_SPEC });
+        await window.electronAPI.loadModel({ ...NARRATIVE_LLM_SPEC }, taskCall(props.companyTask));
         await window.electronAPI.resetChat?.();
         const reply = await window.electronAPI.chat(llmPrompt, {
           temperature: 0.5,
           maxTokens: 400,
+          ...taskCall(props.companyTask),
         });
         narrative.value = typeof reply === 'string' ? reply : (reply?.text || '');
       } catch (e) {

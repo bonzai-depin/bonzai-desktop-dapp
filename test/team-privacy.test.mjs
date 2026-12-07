@@ -107,6 +107,64 @@ test("main holds a company request that names no team on this device, and lets a
   assert.equal(creation({ pipeline: "music", params: {} }).held, false);
 });
 
+// A screen opened with a company task works for that task's team: every request it makes carries the
+// team and says it is company code, and main holds a request that names a task but no team here.
+test("a request that names a company task is company code: without its team it stays on this device", async () => {
+  const { taskCall } = await import("../src/services/heldRun.js");
+  assert.deepEqual(taskCall({ companyId: "sales", issueId: "i-1", skillId: "mass-chat-v1.0.0" }), { team: "sales", origin: "company", taskId: "i-1" });
+  assert.deepEqual(taskCall(null), {}, "a screen without a task keeps the app-wide rule");
+  const r = route({ sales: SALES, media: MEDIA });
+  assert.deepEqual(r({ taskId: "i-1", message: "x" }), { remote: false, held: true }, "a task id alone is company code");
+  assert.equal(r({ taskId: "i-1", team: "media", message: "x" }).remote, true, "with its team, the team's rule decides");
+  assert.equal(r({ ...taskCall({ companyId: "sales", issueId: "i-1" }), message: "x" }).held, true);
+  const creation = createCreationRoute((id) => ({ media: MEDIA })[id] ?? null);
+  assert.equal(creation({ pipeline: "music", params: {}, taskId: "i-1" }).held, true);
+});
+
+/** Every call a skill screen makes on the bridge that can run a model, with its whole argument list. */
+function bridgeCalls(source) {
+  const out = [];
+  for (const m of source.matchAll(/\.(chat|zhcChatStream|ensureModel|loadModel|inferenceRequest|chatWithVision|chatStream)\s*(?:\?\.)?\(/g)) {
+    let depth = 0, end = m.index + m[0].length - 1;
+    for (; end < source.length; end++) { if (source[end] === "(") depth++; else if (source[end] === ")" && --depth === 0) break; }
+    out.push(source.slice(m.index, end + 1));
+  }
+  return out;
+}
+
+test("every skill screen's model request names its company task, and the screen is handed the task", () => {
+  const smartAgent = readFileSync(new URL("../src/components/SmartAgent.vue", import.meta.url), "utf8");
+  const workflowTask = readFileSync(new URL("../src/components/company/CompanyWorkflowTask.vue", import.meta.url), "utf8");
+  let seen = 0;
+  for (const file of SOURCES("components/skills").filter((f) => f.endsWith(".vue"))) {
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+    const calls = bridgeCalls(source);
+    if (!calls.length) continue;
+    for (const call of calls) { seen++; assert.match(call, /taskCall\(props\.companyTask\)/, `${file}: ${call.slice(0, 160)}`); }
+    assert.match(source, /companyTask: \{ type: Object, default: null \}/, `${file} takes the task`);
+    // Every place that opens the screen hands it the task it works on.
+    const name = file.split("/").pop().replace(/\.vue$/, "");
+    const tags = [...`${smartAgent}\n${workflowTask}`.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map((t) => t[0]);
+    assert.ok(tags.length, `${name} is opened somewhere`);
+    for (const tag of tags) assert.match(tag, /:company-task="/, `${name}: ${tag.slice(0, 120)}`);
+  }
+  assert.ok(seen >= 7, `${seen} calls read`);
+});
+
+test("a held team's task screen holds every shared helper's request while it is open", async () => {
+  const { createWorkflowResultCapture } = await import("../src/services/company/workflowResults.js");
+  const task = { companyId: "sales", issueId: "i-1", skillId: "mass-chat-v1.0.0" };
+  assert.equal(createWorkflowResultCapture({ taskContext: { ...task, held: true }, save: async () => ({}) }).context.held, true);
+  assert.equal(createWorkflowResultCapture({ taskContext: task, save: async () => ({}) }).context.held, false);
+  const studio = readFileSync(new URL("../src/components/company/CompanyWorkflowStudio.vue", import.meta.url), "utf8");
+  assert.match(studio, /held: !mayUseProviders\(\{ templateId: props\.charter\.template\?\.id, charter: props\.charter \}\)/);
+  const smartAgent = readFileSync(new URL("../src/components/SmartAgent.vue", import.meta.url), "utf8");
+  assert.match(smartAgent, /const endHeldRun = companyTaskContext\?\.held \? beginHeldRun\(\) : null;\s*onBeforeUnmount\(\(\) => endHeldRun\?\.\(\)\);/);
+  // A model a held task loads never runs on a linked device's memory: main reads the route, not the renderer's options.
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.match(main, /ipcMain\.handle\("model-load", \(event, model, route\) => loadModel\(event, model, chatRoute\(route && typeof route === "object" \? route : \{\}\)\.held \? \{ pool: false \} : \{\}\)\);/);
+});
+
 test("the bridge forwards a team's request with its team and where it comes from", async () => {
   const { build } = await import("esbuild");
   const vm = await import("node:vm");
@@ -123,10 +181,16 @@ test("the bridge forwards a team's request with its team and where it comes from
   await api.inferenceRequest("ocr", { image_base64: "A" }, { team: "hvac", origin: "company" });
   await api.inferenceRequest("ocr", { image_base64: "A" }, { origin: "company" });
   await api.chat("records", { team: "hvac", origin: "company" });
+  await api.zhcChatStream({ streamId: "t", prompt: "records", team: "hvac", origin: "company", taskId: "i-1" });
+  await api.loadModel({ filename: "m.gguf" }, { team: "hvac", origin: "company", taskId: "i-1", pool: true });
+  await api.inferenceRequest("ocr", { image_base64: "A" }, { origin: "company", taskId: "i-1" });
   // The calls come from the bundle's own realm: compare them as plain data.
   const sent = JSON.parse(JSON.stringify(invoked));
+  assert.equal(sent[4][1].taskId, "i-1");
+  assert.deepEqual(sent[5], ["model-load", { filename: "m.gguf" }, { team: "hvac", origin: "company", taskId: "i-1" }], "only the route reaches main, never a loader option");
+  assert.equal(sent[6][1].taskId, "i-1");
   assert.deepEqual(sent[0], ["zhc-chat-stream", { streamId: "s", message: "records", isolated: true, team: "hvac", sends: "sentence", origin: "company", cancelId: "c" }]);
-  assert.deepEqual(sent[1], ["inference-request", { pipeline: "ocr", params: { image_base64: "A" }, team: "hvac", origin: "company" }]);
+  assert.deepEqual(sent[1], ["inference-request", { pipeline: "ocr", params: { image_base64: "A" }, team: "hvac", origin: "company", taskId: null }]);
   assert.equal(sent[2][1].origin, "company");
   assert.deepEqual([invoked[3][0], invoked[3][1].team, invoked[3][1].origin], ["model-chat", "hvac", "company"]);
 });
@@ -255,7 +319,7 @@ test("a team's creation names its team on every call, and a result made elsewher
 test("main holds a named team before the network mode and every result made elsewhere carries where", () => {
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   const handler = main.slice(main.indexOf('ipcMain.handle("inference-request"'), main.indexOf("\n});", main.indexOf('ipcMain.handle("inference-request"')));
-  assert.match(handler, /creationRoute\(\{ pipeline, params, team, origin \}\)/);
+  assert.match(handler, /creationRoute\(\{ pipeline, params, team, origin, taskId \}\)/);
   assert.match(handler, /if \(!held && openRouter\.active\(\)\)/);
   assert.match(handler, /const networkMode = held \? "local"/);
   for (const line of handler.split("\n").filter((l) => /return \{ ok: true[^}]*(remote: true|private: true)/.test(l)))

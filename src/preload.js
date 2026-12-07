@@ -77,7 +77,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
   listCustomModels: () => ipcRenderer.invoke("model-list-custom"),
   importLocalModel: () => ipcRenderer.invoke("model-import-gguf"),
   deleteModel: (modelname) => ipcRenderer.invoke("model-delete", modelname),
-  loadModel: (modelname) => ipcRenderer.invoke("model-load", modelname),
+  // A screen working on a company task names it: main loads the model on this device alone when the
+  // task's team keeps its work here.
+  loadModel: (modelname, route = {}) => ipcRenderer.invoke("model-load", modelname, {
+    ...(route?.team ? { team: String(route.team) } : {}), ...(route?.origin === "company" ? { origin: "company" } : {}), ...(route?.taskId ? { taskId: String(route.taskId) } : {}),
+  }),
   unloadModel: () => ipcRenderer.invoke("model-unload"),
   getLoadedModel: () => ipcRenderer.invoke("model-get-loaded"),
   completionBudget: (prompt, maxTokens) => ipcRenderer.invoke('model-completion-budget', { prompt, maxTokens }),
@@ -608,11 +612,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    * tagged with `streamId` so concurrent ticks (or Generative Text) do
    * not interleave.
    */
-  zhcChatStream: ({ streamId, prompt, temperature, maxTokens, enableThinking, model, team, sends, origin, cancelId }) =>
+  zhcChatStream: ({ streamId, prompt, temperature, maxTokens, enableThinking, model, team, sends, origin, taskId, cancelId }) =>
     ipcRenderer.invoke("zhc-chat-stream", {
       streamId, message: prompt, temperature, maxTokens, enableThinking, model, isolated: true,
       // A team's request names it, and company code says so: main holds it to the team's rule.
-      ...(team ? { team: String(team) } : {}), ...(sends ? { sends } : {}), ...(origin === "company" ? { origin } : {}), ...(cancelId ? { cancelId } : {}),
+      ...(team ? { team: String(team) } : {}), ...(sends ? { sends } : {}), ...(origin === "company" ? { origin } : {}), ...(taskId ? { taskId: String(taskId) } : {}), ...(cancelId ? { cancelId } : {}),
     }),
   /**
    * Subscribe to ZHC stream tokens. The callback receives `{ streamId, chunk }`.
@@ -915,7 +919,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    * @param {{team?: string}} [options] - The team the request is made for; main holds it to that team's rule
    * @returns {Promise<{ok: boolean, result?: Record<string, unknown>, remote?: boolean, where?: {provider: string, pipeline: string, sent: string}, error?: string}>}
    */
-  inferenceRequest: (pipeline, params, options = {}) => ipcRenderer.invoke("inference-request", { pipeline, params, team: options?.team ? String(options.team) : null, origin: options?.origin === "company" ? "company" : null }),
+  inferenceRequest: (pipeline, params, options = {}) => ipcRenderer.invoke("inference-request", { pipeline, params, team: options?.team ? String(options.team) : null, origin: options?.origin === "company" ? "company" : null, taskId: options?.taskId ? String(options.taskId) : null }),
 
   /**
    * Privacy-pipeline service-time ledger access. The shard worker and

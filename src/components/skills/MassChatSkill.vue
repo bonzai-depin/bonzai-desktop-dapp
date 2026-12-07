@@ -214,6 +214,7 @@ import { startGeneration, stopGeneration } from "../../stores/generationStore.js
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { screenError, responseFailure, failureText, failureDetail } from "./serviceError.js";
+import { taskCall } from "../../services/heldRun.js";
 
 // How each state of a model's turn is marked, and what the mark means.
 const STATUS_MARKS = {
@@ -254,6 +255,8 @@ export default {
   directives: { tip: vTip },
   props: {
     skill: { type: Object, default: null },
+    // Set when the screen works on a company task: every request names the task's team.
+    companyTask: { type: Object, default: null },
   },
   emits: ['status-update', 'result-created'],
   setup(props, { emit }) {
@@ -446,7 +449,7 @@ export default {
       let unsubToken;
       try {
         const api = window.electronAPI;
-        const loaded = await api.loadModel(modelSpec);
+        const loaded = await api.loadModel(modelSpec, taskCall(props.companyTask));
         if (loaded?.error) throw new Error(loaded.error);
         if (loaded === false || loaded?.ok === false) throw screenError('massChatScreen.errorLoad');
         stage = "answer";
@@ -460,10 +463,10 @@ export default {
             result.response += text;
             if (text) tokenCount += 1;
           });
-          reply = await api.zhcChatStream({ streamId, prompt: runPrompt, temperature: 0.7, maxTokens: 512 });
+          reply = await api.zhcChatStream({ streamId, prompt: runPrompt, temperature: 0.7, maxTokens: 512, ...taskCall(props.companyTask) });
         } else {
           // Never subscribe to the unscoped personal-chat token channel or reset its history.
-          reply = await api.chat(runPrompt, { temperature: 0.7, maxTokens: 512, isolated: true, returnMetadata: true });
+          reply = await api.chat(runPrompt, { temperature: 0.7, maxTokens: 512, isolated: true, returnMetadata: true, ...taskCall(props.companyTask) });
         }
         const finalText = typeof reply === 'string' ? reply : reply?.text || reply?.response || '';
         if (finalText.trim()) result.response = finalText;

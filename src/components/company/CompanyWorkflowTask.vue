@@ -17,7 +17,7 @@
         <p v-if="mode === 'network'" class="company-workflow-note">{{ $ui('This task retrieves external market data. Review its inputs before approving the network request.') }}</p>
         <p v-if="mode === 'interactive' && !canSaveResults" class="company-workflow-note" role="status">{{ $ui(WORKFLOW_BRIDGE_MESSAGE) }}</p>
         <button v-if="mode === 'interactive'" class="bz-btn bz-btn--primary" :disabled="busy || !canSaveResults || !assignedWorker" @click="openInteractive">{{ $ui(busy ? 'Creating task…' : 'Start task') }}</button>
-        <SkillRunner v-else ref="runner" :skill="skill" :initial-inputs="initialInputs" :action-label="$ui('Queue task')" @execute="queue" />
+        <SkillRunner v-else ref="runner" :skill="skill" :initial-inputs="initialInputs" :company-task="{ companyId: charter.id }" :action-label="$ui('Queue task')" @execute="queue" />
         <p v-if="skill.execution?.managesGeneration" class="production-approval-note">{{ $ui('Review the execution request to start. Finished files are saved in this team’s Results.') }}</p>
         <p v-if="error" role="alert">{{ $ui(error) }}</p>
       </section>

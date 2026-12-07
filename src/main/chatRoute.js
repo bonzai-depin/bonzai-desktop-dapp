@@ -28,12 +28,16 @@ export function createChatRoute({ active, teamOf, provider = "OpenRouter" }) {
   };
 }
 
-/** Whether a request must stay on this device whatever the network mode: its team's rule holds it, or it comes from company code without its team. */
+/**
+ * Whether a request must stay on this device whatever the network mode: its team's rule holds it,
+ * or it comes from company code without its team. A request that names a company task is company
+ * code, whatever else it says: without its team it stays here.
+ */
 export function createHold(teamOf) {
   const mayLeave = createTeamGate(teamOf);
   return function holds(opts) {
     if (opts?.team) return !mayLeave(opts.team);
-    return opts?.origin === "company";
+    return opts?.origin === "company" || !!opts?.taskId;
   };
 }
 
@@ -59,8 +63,8 @@ export function createTeamGate(teamOf) {
  */
 export function createCreationRoute(teamOf) {
   const holds = createHold(teamOf);
-  return function route({ pipeline, params, team = null, origin = null }) {
-    const held = holds({ team, origin });
+  return function route({ pipeline, params, team = null, origin = null, taskId = null }) {
+    const held = holds({ team, origin, taskId });
     const madeAt = (provider, sent = creationSends(params)) => (team && !held ? { where: { provider, pipeline, sent } } : {});
     return { held, madeAt };
   };

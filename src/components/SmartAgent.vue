@@ -324,6 +324,7 @@
               <div v-else-if="selectedSkillId === 'mass-chat-v1.0.0'" class="agent-skill-runtime">
                 <MassChatSkill
                   :skill="selectedSkill"
+                  :company-task="companyTaskContext"
                   @result-created="captureWorkflowResult('mass-chat-v1.0.0', $event)"
                   @status-update="loadingMessage = $event"
                 />
@@ -333,6 +334,7 @@
               <div v-else-if="selectedSkillId === 'chart-forecaster-v1.0.0'" class="agent-skill-runtime">
                 <ChartForecasterSkill
                   :skill="selectedSkill"
+                  :company-task="companyTaskContext"
                   :model-available="modelAvailabilityChecked ? !hasMissingModels : null"
                   @result-created="captureWorkflowResult('chart-forecaster-v1.0.0', $event)"
                   @status-update="loadingMessage = $event"
@@ -377,6 +379,7 @@ import AgentServiceOfferEditor from "./AgentServiceOfferEditor.vue";
 import { openRoleplay } from "../services/roleplayNavigation.js";
 import CompanyWorkflowContext from './company/CompanyWorkflowContext.vue';
 import { createWorkflowResultCapture } from '../services/company/workflowResults.js';
+import { beginHeldRun } from '../services/heldRun.js';
 import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE } from '../services/company/workflowRecovery.js';
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
@@ -706,6 +709,10 @@ export default {
     });
     const companyTaskContext = workflowCapture.context;
     onMounted(() => workflowCapture.restore());
+    // While the screen of a task whose team keeps its work on this device is open, the shared helpers
+    // its workflow calls (they know no team) say they come from company code: main holds them here.
+    const endHeldRun = companyTaskContext?.held ? beginHeldRun() : null;
+    onBeforeUnmount(() => endHeldRun?.());
     const companyWorkflowFinished = computed(() => savedWorkflowResult.value?.issue?.status === 'done'
       || savedWorkflowResult.value?.issue?.execution?.steps?.some(step => step.action?.workflowId === companyTaskContext?.skillId && step.status === 'completed'));
     const captureWorkflowResult = (workflowId, result) => workflowCapture.capture(workflowId, result, selectedSkill.value?.name);

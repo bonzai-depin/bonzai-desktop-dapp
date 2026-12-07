@@ -16,3 +16,18 @@ export function beginHeldRun() {
 
 /** What a request made now carries: `{ origin: "company" }` while a held run is active, else nothing. */
 export const heldRun = () => (runs.size ? { origin: "company" } : {});
+
+/**
+ * What every bridge call a screen makes for a company task carries: the task's team, that it comes
+ * from company code, and the task. Main holds the call to that team's rule (a records team stays on
+ * this device), and holds on this device a call that names a task but no team. Without a task,
+ * nothing: the screen keeps the app-wide rule.
+ */
+export function taskCall(task) {
+  if (!task || typeof task !== "object") return {};
+  return {
+    ...(task.companyId ? { team: String(task.companyId) } : {}),
+    origin: "company",
+    ...(task.issueId ? { taskId: String(task.issueId) } : {}),
+  };
+}
