@@ -51,7 +51,6 @@ const rows = {
   connectObs: ['Connect OBS', '连接 OBS', 'OBS 연결', 'OBS に接続', 'Conectar OBS', 'Connecter OBS', 'Подключить OBS'],
   reconnectObs: ['Reconnect OBS', '重新连接 OBS', 'OBS 다시 연결', 'OBS に再接続', 'Reconectar OBS', 'Reconnecter OBS', 'Переподключить OBS'],
   sourceMapping: ['OBS sources', 'OBS 来源', 'OBS 소스', 'OBS ソース', 'Fuentes de OBS', 'Sources OBS', 'Источники OBS'],
-  sourceMappingHelp: ['Name the OBS source that receives each kind of result.', '填写接收每类结果的 OBS 来源名称。', '결과 유형별로 받을 OBS 소스 이름을 입력하세요.', '結果の種類ごとに、受け取る OBS ソース名を入力します。', 'Indica la fuente de OBS que recibe cada tipo de resultado.', 'Indiquez la source OBS qui reçoit chaque type de résultat.', 'Укажите источник OBS для каждого вида результата.'],
   sourcePlaceholder: ['Source name', '来源名称', '소스 이름', 'ソース名', 'Nombre de la fuente', 'Nom de la source', 'Название источника'],
   typeImage: ['Image', '图片', '이미지', '画像', 'Imagen', 'Image', 'Изображение'],
   typeAudio: ['Speech', '语音', '음성', '音声', 'Voz', 'Voix', 'Речь'],
@@ -79,8 +78,6 @@ const rows = {
   banField: ['Viewer to ban', '要封禁的观众', '차단할 시청자', 'BAN する視聴者', 'Espectador que expulsar', 'Spectateur à bannir', 'Кого заблокировать'],
   ban: ['Ban', '封禁', '차단', 'BAN', 'Expulsar', 'Bannir', 'Заблокировать'],
   // Settings
-  companion: ['Stream companion', '直播伙伴', '방송 컴패니언', '配信コンパニオン', 'Compañero de emisión', 'Compagnon du direct', 'Компаньон эфира'],
-  companionHelp: ['Replies and moderation by a companion are not available yet. The queue controls and the keyword filters do that work for now.', '伙伴回复和审核功能尚未开放，目前请使用队列控制和关键词过滤。', '컴패니언의 답변과 모더레이션은 아직 제공되지 않습니다. 지금은 대기열 제어와 키워드 필터를 사용하세요.', 'コンパニオンによる返信とモデレーションはまだ利用できません。当面はキューの操作とキーワードフィルターをお使いください。', 'Las respuestas y la moderación de un compañero aún no están disponibles. Por ahora, usa los controles de la cola y los filtros de palabras.', 'Les réponses et la modération par un compagnon ne sont pas encore disponibles. Les commandes de la file et les filtres de mots-clés font ce travail pour l’instant.', 'Ответы и модерация компаньоном пока недоступны. Пока используйте управление очередью и фильтры слов.'],
   pollDuration: ['Length of a poll', '投票时长', '투표 시간', '投票の長さ', 'Duración de una encuesta', 'Durée d’un sondage', 'Длительность опроса'],
   maxQueue: ['Queue limit', '队列上限', '대기열 한도', 'キューの上限', 'Límite de la cola', 'Limite de la file', 'Лимит очереди'],
   requests: ['requests', '条请求', '개 요청', '件', 'peticiones', 'demandes', 'запросов'],

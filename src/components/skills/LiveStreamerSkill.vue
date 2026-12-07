@@ -170,7 +170,6 @@
         </div>
         <template v-if="obsConnected">
           <h4>{{ $t('liveStream.sourceMapping') }}</h4>
-          <p class="stream-help">{{ $t('liveStream.sourceMappingHelp') }}</p>
           <div v-for="mapping in sourceMappings" :key="mapping.type" class="stream-line stream-line--field">
             <label :for="`stream_source_${mapping.type}`"><span class="material-symbols-outlined" aria-hidden="true">{{ mapping.icon }}</span>{{ typeLabel(mapping.type) }}</label>
             <input :id="`stream_source_${mapping.type}`" v-model="mapping.sourceName" type="text" class="stream-input" :placeholder="$t('liveStream.sourcePlaceholder')" autocomplete="off" spellcheck="false" />
@@ -258,6 +257,9 @@
             </label>
           </template>
         </div>
+      </section>
+      <section class="stream-section">
+        <h3>{{ $t('liveStream.payments') }}</h3>
         <div class="stream-field">
           <label for="stream_max_queue">{{ $t('liveStream.maxQueue') }}</label>
           <span class="stream-number"><input id="stream_max_queue" v-model.number="maxQueueSize" type="number" class="stream-input" min="1" max="100" /><span>{{ $t('liveStream.requests') }}</span></span>
@@ -266,12 +268,7 @@
           <label for="stream_poll">{{ $t('liveStream.pollDuration') }}</label>
           <span class="stream-number"><input id="stream_poll" v-model.number="pollDuration" type="number" class="stream-input" min="10" max="300" /><span>{{ $t('liveStream.seconds') }}</span></span>
         </div>
-      </section>
-      <section class="stream-section">
-        <h3>{{ $t('liveStream.payments') }}</h3>
         <p class="stream-help">{{ $t('liveStream.paidHelp') }}</p>
-        <h4>{{ $t('liveStream.companion') }}</h4>
-        <p class="stream-help">{{ $t('liveStream.companionHelp') }}</p>
       </section>
     </div>
 
@@ -901,7 +898,7 @@ export default {
 /* The playground reads as one page: a head that says where the stream stands, a strip of sections,
    and rows under hairlines. Sizes, spacing and weights come from the roles in tokens.css. */
 .stream, .stream * { box-sizing: border-box; }
-.stream { container-type: inline-size; display: grid; gap: var(--bz-space-5); min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.stream { container-type: inline-size; display: grid; gap: 0; min-width: 0; color: var(--bz-fg); text-align: start; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .stream :where(p, h3, h4, dl, dd, ul, ol, figure) { margin: 0; padding: 0; }
 .stream :where(ul, ol) { list-style: none; }
 .stream .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
@@ -909,7 +906,9 @@ export default {
 .stream :is(.bz-btn, .stream-tool, .stream-switch, a):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Head */
-.stream-head { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.stream-head { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "monitor status" "monitor figures" "poll poll"; gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
+.stream-monitor { grid-area: monitor; }
+.stream-status { grid-area: status; }
 .stream-monitor { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .stream-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-panel); }
 .stream-screen img { display: block; width: 100%; height: 100%; object-fit: cover; animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; }
@@ -939,7 +938,7 @@ export default {
 .stream-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
 /* Figures side by side, no frame around them. */
-.stream-figures { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-4) 0; padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.stream-figures { grid-area: figures; align-self: end; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-4) 0; }
 .stream-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: stream-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
 .stream-figure:first-child { padding-left: 0; border-left: 0; }
 .stream-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
@@ -948,7 +947,7 @@ export default {
 .stream-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* Poll */
-.stream-poll { grid-column: 1 / -1; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.stream-poll { grid-area: poll; display: grid; gap: var(--bz-space-2); padding-top: var(--bz-space-2); }
 /* The poll's rule spans the page like every other; its lines keep a readable measure. */
 .stream-poll > * { max-width: 640px; }
 .stream-poll__title { display: flex; gap: var(--bz-space-2); align-items: center; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); font-weight: var(--bz-weight-strong); }
@@ -961,7 +960,7 @@ export default {
 .stream-poll__track span { display: block; height: 100%; background: var(--bz-accent); transition: width var(--bz-dur-base) var(--bz-ease-out); }
 
 /* Notice */
-.stream-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--stream-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.stream-notice { margin-top: var(--bz-space-5); display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--stream-tone, var(--bz-info)); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
 .stream-notice .material-symbols-outlined { color: var(--stream-tone, var(--bz-info)); }
 .stream-notice.is-success { --stream-tone: var(--bz-success); }
 .stream-notice.is-error { --stream-tone: var(--bz-danger); }
@@ -976,7 +975,8 @@ export default {
 .stream-pip__meta .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
 
 /* Sections as one strip; the count leads to the queue. */
-.stream-rail { display: flex; gap: var(--bz-space-1) var(--bz-space-5); flex-wrap: wrap; border-bottom: 1px solid var(--bz-border); }
+/* The tabs open a new section: more room above them than between their title and their panel. */
+.stream-rail { margin-top: var(--bz-space-6); display: flex; gap: var(--bz-space-1) var(--bz-space-5); flex-wrap: wrap; border-bottom: 1px solid var(--bz-border); }
 .stream-rail__item { position: relative; display: inline-flex; gap: var(--bz-space-2); align-items: baseline; padding: var(--bz-space-2) 0 var(--bz-space-3); background: none; border: 0; color: var(--bz-fg-mid); font: inherit; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); cursor: pointer; transition: color var(--bz-dur-fast) var(--bz-ease); }
 .stream-rail__item b { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-accent); }
 .stream-rail__item::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bz-accent); transform: scaleX(0); transform-origin: left center; transition: transform var(--bz-dur-base) var(--bz-ease-out); }
@@ -986,16 +986,16 @@ export default {
 .stream-rail__item:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
 
 /* Panels */
-.stream-panel { display: grid; gap: var(--bz-space-5); min-width: 0; align-content: start; animation: stream-in var(--bz-dur-base) var(--bz-ease-out) both; }
-.stream-panel--split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6); }
+.stream-panel { margin-top: var(--bz-space-5); display: grid; gap: var(--bz-space-5); min-width: 0; align-content: start; animation: stream-in var(--bz-dur-base) var(--bz-ease-out) both; }
+.stream-panel--split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-6) var(--bz-space-7); }
 .stream-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
-.stream-section h3 { padding-bottom: var(--bz-space-2); border-bottom: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
-.stream-section h4 { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
+.stream-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.stream-section h4 { margin-top: var(--bz-space-2); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); color: var(--bz-fg-mid); }
 .stream-help { max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .stream-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 
 /* Fields */
-.stream-field { display: grid; gap: var(--bz-space-1); min-width: 0; max-width: 520px; }
+.stream-field { display: grid; gap: var(--bz-space-2); min-width: 0; max-width: 520px; }
 .stream-field > label { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .stream-field > small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .stream-field a { color: var(--bz-fg); text-decoration: underline; text-underline-offset: 3px; }
@@ -1056,7 +1056,7 @@ export default {
 .stream-chips .material-symbols-outlined { font-size: var(--bz-type-16); }
 
 /* Nothing to show yet: what is missing, and how it arrives. */
-.stream-empty { display: grid; gap: var(--bz-space-2); justify-items: start; padding: var(--bz-space-5) 0; border-bottom: 1px solid var(--bz-border); }
+.stream-empty { display: grid; gap: var(--bz-space-2); justify-items: start; padding: var(--bz-space-7) 0; }
 .stream-empty .material-symbols-outlined { font-size: var(--bz-type-24); color: var(--bz-fg-low); }
 .stream-empty strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
 .stream-empty p { max-width: 72ch; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
@@ -1068,12 +1068,15 @@ export default {
 @keyframes stream-turn { to { transform: rotate(360deg); } }
 @keyframes stream-on-air { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
 
+@container (min-width: 1100px) {
+  .stream-rail { margin-top: var(--bz-space-7); }
+}
 @container (max-width: 900px) {
-  .stream-panel--split { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-5); }
+  .stream-panel--split { grid-template-columns: minmax(0, 1fr); gap: var(--bz-space-6); }
   .stream-head { grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: var(--bz-space-4) var(--bz-space-5); }
 }
 @container (max-width: 620px) {
-  .stream-head { grid-template-columns: minmax(0, 1fr); }
+  .stream-head { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "monitor" "status" "figures" "poll"; }
   .stream-monitor { max-width: 360px; }
   .stream-figure { padding: 0 var(--bz-space-3); }
   .stream-actions .bz-btn { flex: 1 1 auto; }
