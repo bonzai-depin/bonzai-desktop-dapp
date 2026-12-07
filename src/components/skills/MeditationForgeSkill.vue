@@ -108,7 +108,7 @@
             <b v-tip="$t('meditationScreen.progressTip')" class="bz-metric" tabindex="0">{{ stepsFigure }}</b>
           </div>
 
-          <p v-if="generationError" class="med-notice is-error" role="alert">
+          <p v-if="generationError" v-tip="generationErrorDetail" class="med-notice is-error" role="alert" :tabindex="generationErrorDetail ? 0 : null">
             <span class="material-symbols-outlined" aria-hidden="true">error</span>
             <span>{{ generationError }}</span>
           </p>
@@ -121,7 +121,7 @@
           </dl>
 
           <div v-if="checks.length" class="med-checks">
-            <h4>{{ $t('meditationScreen.checks') }}</h4>
+            <p class="med-label">{{ $t('meditationScreen.checks') }}</p>
             <ul>
               <li v-for="check in checks" :key="check.key" v-tip="$t(check.tipKey)" :class="`is-${check.tone}`" tabindex="0">
                 <span class="material-symbols-outlined" aria-hidden="true">{{ check.icon }}</span>
@@ -131,16 +131,17 @@
             <p v-if="durationNotice" class="med-meta" role="status">{{ durationNotice }}</p>
           </div>
 
-          <template v-if="meditationData && audioSrc && !imageSrc">
+          <!-- The picture missing and why it is missing: one group. -->
+          <div v-if="meditationData && audioSrc && !imageSrc" class="med-notices">
             <p class="med-notice" role="status">
               <span class="material-symbols-outlined" aria-hidden="true">image</span>
               <span>{{ $t('meditationScreen.noticeArtworkNeeded') }}</span>
             </p>
-            <p v-if="artworkError" class="med-notice is-error" role="alert">
+            <p v-if="artworkError" v-tip="artworkErrorDetail" class="med-notice is-error" role="alert" :tabindex="artworkErrorDetail ? 0 : null">
               <span class="material-symbols-outlined" aria-hidden="true">error</span>
               <span>{{ artworkError }}</span>
             </p>
-          </template>
+          </div>
 
           <div v-if="meditationData" class="med-actions">
             <button
@@ -188,7 +189,7 @@
               {{ $t('meditationScreen.newSession') }}
             </button>
           </div>
-          <p v-if="exportStatus" class="med-meta" role="status">{{ exportStatus }}</p>
+          <p v-if="exportStatus" v-tip="exportDetail" class="med-meta" role="status" :tabindex="exportDetail ? 0 : null">{{ exportStatus }}</p>
         </div>
       </section>
 
@@ -196,7 +197,7 @@
       <section v-if="!isFullscreen && !meditationData" class="med-form">
         <fieldset v-tip="choicesLocked ? $t('meditationScreen.lockedTip') : null" class="med-fields" :disabled="choicesLocked">
           <div class="med-group">
-            <h3 id="med-journey-label">{{ $t('meditationScreen.journey') }}</h3>
+            <p id="med-journey-label" class="med-label">{{ $t('meditationScreen.journey') }}</p>
             <div class="med-journeys" role="group" aria-labelledby="med-journey-label">
               <button
                 v-for="scenario in scenarios"
@@ -217,7 +218,7 @@
           </div>
 
           <div class="med-group">
-            <h3 id="med-length-label">{{ $t('meditationScreen.length') }}</h3>
+            <p id="med-length-label" class="med-label">{{ $t('meditationScreen.length') }}</p>
             <div class="med-lengths" role="group" aria-labelledby="med-length-label">
               <button
                 v-for="preset in durationPresets"
@@ -344,11 +345,19 @@ const SERVICE_ERRORS = [
   [/^The narration does not yet fit this session/, 'meditationScreen.errScriptFit'],
   [/^(?:The narration (?:duration|file|contains)|The generated narration|Opening the narration)/, 'meditationScreen.errMeasure'],
 ];
+// A failure the screen already words itself: shown as is, with no service detail behind it.
+const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
+// A service's own words, with the sentence the screen says when it does not know them.
+const serviceError = (raw, key) => (raw ? Object.assign(new Error(String(raw)), { stepKey: key }) : screenError(key));
+// What the reader is told, in the screen's language: never the service's English.
 const explain = (error, fallbackKey) => {
-  const message = String(error?.message || '');
+  const message = String(error?.message || '').trim();
+  if (error?.screenText) return message;
   const known = SERVICE_ERRORS.find(([pattern]) => pattern.test(message));
-  return known ? i18n.t(known[1]) : message || i18n.t(fallbackKey);
+  return i18n.t(known ? known[1] : error?.stepKey || fallbackKey);
 };
+// The service's own words wait in a tooltip, for whoever needs them.
+const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || '').trim() || null);
 
 // A script ends properly when its last character closes a sentence.
 const ENDS_ON_SENTENCE = /[.!?…。！？]["'”’」』)]?\s*$/;
@@ -418,6 +427,13 @@ export default {
     const generationError = ref('');
     const durationNotice = ref('');
     const artworkError = ref('');
+    // Each failure line keeps the service's words behind it; a new line, or none, drops them.
+    const generationErrorDetail = ref(null);
+    const artworkErrorDetail = ref(null);
+    const exportDetail = ref(null);
+    watch(generationError, () => { generationErrorDetail.value = null; }, { flush: 'sync' });
+    watch(artworkError, () => { artworkErrorDetail.value = null; }, { flush: 'sync' });
+    watch(exportStatus, () => { exportDetail.value = null; }, { flush: 'sync' });
     const isRetryingArtwork = ref(false);
     const loadedFromHistory = ref(false);
     const volume = ref(0.7);
@@ -1028,8 +1044,8 @@ You are lighter now. Namaste.`,
         }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 202) throw new Error(i18n.t('meditationScreen.errArtworkPending'));
-      if (!response.ok || data.error) throw new Error(data.error || i18n.t('meditationScreen.errArtwork'));
+      if (response.status === 202) throw screenError('meditationScreen.errArtworkPending');
+      if (!response.ok || data.error) throw serviceError(data.error, 'meditationScreen.errArtwork');
       return validateMeditationArtwork(meditationArtworkSource(data, baseUrl));
     };
 
@@ -1044,7 +1060,7 @@ You are lighter now. Namaste.`,
       emit('status-update', i18n.t('meditationScreen.statusArtworkStart'));
       try {
         const scenario = scenarios.find(item => item.id === meditationData.value.scenarioId);
-        if (!scenario) throw new Error(i18n.t('meditationScreen.errScenery'));
+        if (!scenario) throw screenError('meditationScreen.errScenery');
         const source = await createArtwork(scenario);
         imageSrc.value = source;
         meditationData.value = { ...meditationData.value, imageSrc: source, hasImage: true };
@@ -1055,6 +1071,7 @@ You are lighter now. Namaste.`,
         emit('status-update', i18n.t('meditationScreen.statusArtworkDone'));
       } catch (error) {
         artworkError.value = explain(error, 'meditationScreen.errArtwork');
+        artworkErrorDetail.value = serviceDetail(error);
         emit('status-update', artworkError.value);
       } finally {
         isRetryingArtwork.value = false;
@@ -1094,10 +1111,10 @@ You are lighter now. Namaste.`,
 
         const assignedModel = props.companyTask?.llm;
         if (assignedModel) {
-          if (!window.electronAPI?.ensureModel) throw new Error(i18n.t('meditationScreen.errModelLoad'));
+          if (!window.electronAPI?.ensureModel) throw screenError('meditationScreen.errModelLoad');
           const ready = await window.electronAPI.ensureModel(assignedModel);
-          if (ready?.declined) throw new Error(i18n.t('meditationScreen.errModelWaiting'));
-          if (!ready || ready.ok === false || ready.success === false || ready.error) throw new Error(ready?.error || i18n.t('meditationScreen.errModelDownload'));
+          if (ready?.declined) throw screenError('meditationScreen.errModelWaiting');
+          if (!ready || ready.ok === false || ready.success === false || ready.error) throw serviceError(ready?.error, 'meditationScreen.errModelDownload');
         }
 
         const requestedMinutes = selectedDuration.value;
@@ -1115,7 +1132,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           script: await writeTimedMeditation({
             minutes: requestedMinutes, prompt: scriptPrompt, system: SCRIPT_SYSTEM_PROMPT,
             write: async (prompt, options) => {
-              if (!window.electronAPI?.chat) throw new Error(i18n.t('meditationScreen.errWriter'));
+              if (!window.electronAPI?.chat) throw screenError('meditationScreen.errWriter');
               // Isolated requests preserve other chats and let the shared model manager arbitrate memory.
               return window.electronAPI.chat(`${SCRIPT_SYSTEM_PROMPT}\n\n${prompt}`, {
                 maxTokens: options.maxTokens, temperature: options.temperature, isolated: true,
@@ -1140,6 +1157,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           imageSrc.value = await createArtwork(scenario);
         } catch (error) {
           artworkError.value = explain(error, 'meditationScreen.errArtwork');
+          artworkErrorDetail.value = serviceDetail(error);
         }
         const sessionImageSrc = imageSrc.value;
 
@@ -1154,10 +1172,10 @@ Write only what the narrator should say, in short paragraphs. No headings, label
             target_duration_seconds: timing.seconds, auto_download: false }),
         });
         const audioData = await audioResponse.json();
-        if (!audioResponse.ok || audioData.error) throw new Error(audioData.error || i18n.t('meditationScreen.errVoice'));
+        if (!audioResponse.ok || audioData.error) throw serviceError(audioData.error, 'meditationScreen.errVoice');
         if (audioData.audio_path) audioSrc.value = `http://localhost:${port}/media/stream?path=${encodeURIComponent(audioData.audio_path)}`;
         else if (audioData.audio_base64) audioSrc.value = `data:audio/wav;base64,${audioData.audio_base64}`;
-        if (!audioSrc.value) throw new Error(i18n.t('meditationScreen.errNoAudio'));
+        if (!audioSrc.value) throw screenError('meditationScreen.errNoAudio');
         const reportedSeconds = Number(audioData.duration_seconds);
         const measuredSeconds = Number.isFinite(reportedSeconds) && reportedSeconds > 0 ? reportedSeconds : await measureNarrationDuration(audioSrc.value);
         meditation.durationSeconds = measuredSeconds;
@@ -1221,6 +1239,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       } catch (error) {
         console.error('[MeditationForge] Generation error:', error);
         generationError.value = explain(error, 'meditationScreen.errCreate');
+        generationErrorDetail.value = serviceDetail(error);
         generationStatus.value = generationError.value;
         emit('status-update', generationError.value);
       } finally {
@@ -1370,11 +1389,13 @@ Write only what the narrator should say, in short paragraphs. No headings, label
           exportStatus.value = i18n.t('meditationScreen.exportDone');
           emit('status-update', exportStatus.value);
         } else {
-          exportStatus.value = result?.error || i18n.t('meditationScreen.exportCancelled');
+          exportStatus.value = i18n.t(result?.error ? 'meditationScreen.exportFailed' : 'meditationScreen.exportCancelled');
+          exportDetail.value = result?.error ? String(result.error) : null;
         }
       } catch (error) {
         console.error('[MeditationForge] Video export failed:', error);
-        exportStatus.value = i18n.t('meditationScreen.exportFailed', { message: error.message });
+        exportStatus.value = i18n.t('meditationScreen.exportFailed');
+        exportDetail.value = String(error?.message || '').trim() || null;
       } finally {
         isExportingVideo.value = false;
       }
@@ -1525,7 +1546,10 @@ Write only what the narrator should say, in short paragraphs. No headings, label
       imageSrc,
       isExportingVideo,
       exportStatus,
+      exportDetail,
       generationError,
+      generationErrorDetail,
+      artworkErrorDetail,
       durationNotice,
       artworkError,
       isRetryingArtwork,
@@ -1591,7 +1615,7 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med ul { list-style: none; }
 .med .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .med .bz-btn { width: auto; flex: none; }
-.med :is(.bz-btn, .bz-iconbtn, .med-tile, .med-length, .med-session, .med-fullscreen, .med-fig, .med-checks li, .bz-metric, summary, input):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.med :is(.bz-btn, .bz-iconbtn, .med-tile, .med-length, .med-session, .med-fullscreen, .med-fig, .med-checks li, .med-notice, .med-meta, .bz-metric, summary, input):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .med-page { display: grid; gap: var(--bz-space-6); min-width: 0; }
 .med-meta { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 
@@ -1640,13 +1664,14 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-state.is-none .med-state__dot { background: none; border: 1px solid var(--med-tone); }
 /* While the session is prepared, a ring leaves the dot. It stops with the work. */
 .med-state.is-preparing .med-state__dot::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--med-tone); border-radius: 50%; animation: med-working 1.6s var(--bz-ease-out) infinite; }
-.med-now { max-width: 56ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.med-now { max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .med-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; }
 .med-progress .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); border-radius: var(--bz-r-xs); white-space: nowrap; }
-.med-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-accent); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
-.med-notice .material-symbols-outlined { color: var(--bz-accent); }
-.med-notice.is-error { border-left-color: var(--bz-danger); }
-.med-notice.is-error .material-symbols-outlined { color: var(--bz-danger); }
+/* Panel and card are white on a near-white canvas in the light theme: a notice takes its own tint. */
+.med-notice { --med-notice-tone: var(--bz-info); display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--med-notice-tone); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-info-soft); overflow-wrap: anywhere; }
+.med-notice .material-symbols-outlined { color: var(--med-notice-tone); }
+.med-notice.is-error { --med-notice-tone: var(--bz-danger); background: var(--bz-danger-soft); }
+.med-notices { display: grid; gap: var(--bz-space-2); min-width: 0; }
 
 .med-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--bz-space-4); }
 .med-fig { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); }
@@ -1654,7 +1679,6 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-fig dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 
 .med-checks { display: grid; gap: var(--bz-space-2); }
-.med-checks h4 { color: var(--bz-fg-mid); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); }
 .med-checks ul { display: grid; gap: var(--bz-space-1); }
 .med-checks li { display: flex; gap: var(--bz-space-2); align-items: flex-start; width: fit-content; max-width: 100%; border-radius: var(--bz-r-xs); overflow-wrap: anywhere; --med-tone: var(--bz-success); }
 .med-checks li .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--med-tone); }
@@ -1667,7 +1691,9 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-form { display: grid; gap: var(--bz-space-5); min-width: 0; }
 .med-fields { display: grid; gap: var(--bz-space-5); min-width: 0; border: 0; }
 .med-group { display: grid; gap: var(--bz-space-3); min-width: 0; }
-.med-group h3, .med-history h3 { color: var(--bz-fg-mid); font-family: var(--bz-font-body); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); }
+/* A group's name labels its choices, as a field label does; a section's title takes the item-title role on every workflow screen. */
+.med-label { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-strong); }
+.med-history h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .med-journeys { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--bz-space-2); }
 .med-lengths { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: var(--bz-space-2); }
 .med-tile, .med-length { display: flex; min-width: 0; min-height: 48px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
@@ -1677,12 +1703,12 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-length { flex-direction: column; justify-content: center; gap: var(--bz-space-1); }
 .med-length strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
 .med-length span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
-.med-tile:hover, .med-length:hover { border-color: var(--bz-fg-low); background: var(--bz-panel); }
+.med-tile:hover, .med-length:hover { border-color: var(--bz-fg-low); background: var(--bz-raised); }
 .med-tile[aria-pressed="true"], .med-length[aria-pressed="true"] { border-color: var(--bz-control-selected-border); background: var(--bz-control-selected-bg); color: var(--bz-control-selected-fg); font-weight: var(--bz-weight-strong); }
 .med-tile[aria-pressed="true"] .material-symbols-outlined, .med-length[aria-pressed="true"] span { color: inherit; }
 .med-fields:disabled :is(.med-tile, .med-length) { cursor: default; }
 .med-fields:disabled :is(.med-tile, .med-length):not([aria-pressed="true"]) { color: var(--bz-fg-mid); background: none; border-color: var(--bz-border); }
-.med-about { display: grid; gap: var(--bz-space-1); max-width: 72ch; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.med-about { display: grid; gap: var(--bz-space-1); max-width: var(--bz-measure); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .med-create { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; }
 
 /* The script, behind its disclosure */
@@ -1693,18 +1719,18 @@ Write only what the narrator should say, in short paragraphs. No headings, label
 .med-script summary .material-symbols-outlined { transition: transform var(--bz-dur-fast) var(--bz-ease); }
 .med-script[open] summary .material-symbols-outlined { transform: rotate(180deg); }
 .med-script summary:hover { color: var(--bz-fg); }
-.med-script p { max-width: 72ch; padding-bottom: var(--bz-space-5); color: var(--bz-fg); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.med-script p { max-width: var(--bz-measure); padding-bottom: var(--bz-space-5); color: var(--bz-fg); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Earlier sessions: one row each, under hairlines. */
-.med-history { display: grid; gap: var(--bz-space-2); min-width: 0; }
+.med-history { display: grid; gap: var(--bz-space-3); min-width: 0; }
 .med-history li { display: flex; gap: var(--bz-space-2); align-items: center; padding: var(--bz-space-1) 0; border-bottom: 1px solid var(--bz-border); }
 .med-session { display: flex; flex: 1; gap: var(--bz-space-3); align-items: center; min-width: 0; padding: var(--bz-space-2) var(--bz-space-3); border: 0; border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
-.med-session:hover { background: var(--bz-panel); }
+.med-session:hover { background: var(--bz-raised); }
 .med-session .material-symbols-outlined { color: var(--bz-accent); }
 .med-session__text { display: grid; gap: var(--bz-space-1); min-width: 0; }
 .med-session__text strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
 .med-session__text span { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
-.med-history li.is-current .med-session { background: var(--bz-panel); }
+.med-history li.is-current .med-session { background: var(--bz-raised); }
 .med-history li.is-current .med-session__text strong { color: var(--bz-accent); }
 .med-delete { flex: none; color: var(--bz-fg-mid); }
 .med-delete:hover { color: var(--bz-danger); }

@@ -137,3 +137,29 @@ test("icon-only controls are named, and a control that can be disabled says why"
   // A choice states that it is chosen to assistive technology, not only by colour.
   assert.equal((template.match(/:aria-pressed=/g) || []).length, 2);
 });
+
+test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
+  // The services answer in English: an unknown message is replaced by the step's sentence, never shown as is.
+  assert.match(script, /return i18n\.t\(known \? known\[1\] : error\?\.stepKey \|\| fallbackKey\);/);
+  assert.doesNotMatch(script, /known \? i18n\.t\(known\[1\]\) : message/, "the service's English reaches the screen");
+  assert.doesNotMatch(script, /exportStatus\.value = result\?\.error \|\|/, "the exporter's English reaches the screen");
+  for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).exportFailed, /\{message\}/, `${code}: the export failure carries the raw message`);
+  for (const [line, detail] of [["generationError", "generationErrorDetail"], ["artworkError", "artworkErrorDetail"], ["exportStatus", "exportDetail"]])
+    assert.match(template, new RegExp(`<p v-if="${line}" v-tip="${detail}"[^>]*:tabindex="${detail} \\? 0 : null">`), `${line}: the service's words are not reachable`);
+});
+
+test("one heading role for sections, labels for choices, and surfaces that show in light", () => {
+  // Every workflow screen titles its sections in the item-title role; the name of a group of choices is its label.
+  assert.doesNotMatch(template, /<h4/);
+  assert.equal((template.match(/<h3/g) || []).length, 1, "only the history is a titled section");
+  assert.match(style, /\.med-history h3 \{[^}]*font-size: var\(--bz-type-item-title\);/);
+  assert.match(style, /\.med-history \{ display: grid; gap: var\(--bz-space-3\);/, "a title stands 12px over what it names");
+  assert.match(template, /<p id="med-journey-label" class="med-label">/);
+  // Panel and card are white on a near-white canvas in the light theme: hover and notices need a surface that shows.
+  assert.doesNotMatch(style, /\.med-(?:tile|length|session)[^{]*:hover \{[^}]*var\(--bz-panel\)/);
+  assert.doesNotMatch(style, /\.is-current \.med-session \{[^}]*var\(--bz-panel\)/);
+  assert.match(style, /\.med-notice \{[^}]*background: var\(--bz-info-soft\);/);
+  assert.match(style, /\.med-notice\.is-error \{[^}]*background: var\(--bz-danger-soft\);/);
+  // Running text is never set wider than the measure.
+  assert.doesNotMatch(style, /max-width: \d+ch/);
+});
