@@ -22,7 +22,7 @@
         <span class="mesh-devices__dot" :class="{ 'is-ready': device.online && device.sharing, 'is-idle': device.online && !device.sharing }" aria-hidden="true"></span>
         <span class="mesh-devices__name">{{ device.name }}<small>{{ deviceStatus(device) }}</small></span>
         <span class="mesh-devices__memory">{{ device.memBudget ? i18n.t('meshDevices.memory', { gb: gb(device.memBudget) }) : '' }}</span>
-        <button type="button" class="bz-iconbtn bz-iconbtn--sm" :title="i18n.t('meshDevices.unlinkNamed', { name: device.name })" :aria-label="i18n.t('meshDevices.unlinkNamed', { name: device.name })" :disabled="busy" @click="unlink(device)">
+        <button type="button" class="bz-iconbtn bz-iconbtn--sm" v-tip="i18n.t(busy ? 'shellScreen.busyTip' : 'shellScreen.unlinkTip', { name: device.name })" :aria-label="i18n.t('meshDevices.unlinkNamed', { name: device.name })" :disabled="busy" @click="unlink(device)">
           <span class="material-symbols-outlined" aria-hidden="true">link_off</span>
         </button>
       </li>
@@ -39,16 +39,16 @@
       <label :for="inputId">{{ i18n.t('meshDevices.codeLabel') }}</label>
       <div class="mesh-devices__join-row">
         <input :id="inputId" ref="codeInput" v-model="code" class="mesh-devices__input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" :aria-describedby="error ? errorId : undefined" :aria-invalid="error ? 'true' : undefined" />
-        <button type="submit" class="bz-btn bz-btn--primary" :disabled="busy || code.trim().length < 8">{{ busy ? i18n.t('meshDevices.linking') : i18n.t('meshDevices.link') }}</button>
-        <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy" @click="stopEntering">{{ i18n.t('meshDevices.cancel') }}</button>
+        <button type="submit" class="bz-btn bz-btn--primary" :disabled="busy || code.trim().length < 8" v-tip="i18n.t(busy ? 'shellScreen.busyTip' : 'shellScreen.linkTip')">{{ busy ? i18n.t('meshDevices.linking') : i18n.t('meshDevices.link') }}</button>
+        <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy" v-tip="busy ? i18n.t('shellScreen.busyTip') : ''" @click="stopEntering">{{ i18n.t('meshDevices.cancel') }}</button>
       </div>
     </form>
 
     <div v-else class="mesh-devices__actions">
-      <button type="button" class="bz-btn" :disabled="!store.state.started || busy" @click="showCode">
+      <button type="button" class="bz-btn" :disabled="!store.state.started || busy" v-tip="i18n.t(busy ? 'shellScreen.busyTip' : !store.state.started ? 'meshDevices.errorOffline' : 'shellScreen.showCodeTip')" @click="showCode">
         <span class="material-symbols-outlined" aria-hidden="true">qr_code_2</span>{{ i18n.t('meshDevices.showCode') }}
       </button>
-      <button type="button" class="bz-btn" :disabled="!store.state.started || busy" @click="startEntering">
+      <button type="button" class="bz-btn" :disabled="!store.state.started || busy" v-tip="i18n.t(busy ? 'shellScreen.busyTip' : !store.state.started ? 'meshDevices.errorOffline' : 'shellScreen.enterCodeTip')" @click="startEntering">
         <span class="material-symbols-outlined" aria-hidden="true">keyboard</span>{{ i18n.t('meshDevices.enterCode') }}
       </button>
     </div>

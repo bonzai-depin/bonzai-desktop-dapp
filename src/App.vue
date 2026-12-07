@@ -10,7 +10,7 @@
       <BonzaiPulse variant="dot" />
     </div>
 
-    <div v-else-if="skillStore.autonomousMode && skillStore.isIdle" key="companion" class="bz-notif bz-notif--info" @click="goToCompanionChat" style="cursor:pointer">
+    <div v-else-if="skillStore.autonomousMode && skillStore.isIdle" key="companion" class="bz-notif bz-notif--info" role="button" tabindex="0" v-tip="i18n.t('shellScreen.companionOpen')" @click="goToCompanionChat" @keydown.enter.self.prevent="goToCompanionChat" @keydown.space.self.prevent="goToCompanionChat" style="cursor:pointer">
       <div class="bz-notif__body">
         <span class="bz-notif__title">{{ i18n.t('companion.active', { name: skillStore.autonomousSession?.companion?.name || 'Companion' }) }}</span>
         <span class="bz-notif__desc">
@@ -31,30 +31,32 @@
       <div class="bz-sidebar__brand">
         <div class="bz-sidebar__brand-row">
           <span class="bz-sidebar__identity"><img src="./assets/logo.png" alt="" class="bz-sidebar__logo" /><span class="bz-sidebar__wordmark">BonzAI</span></span>
-          <button class="bz-iconbtn bz-sidebar__collapse" :aria-label="sidebarCompact ? 'Expand sidebar' : 'Compact sidebar'" :title="sidebarCompact ? 'Expand sidebar' : 'Compact sidebar'" :aria-pressed="sidebarCompact" @click="toggleSidebarCompact"><span class="material-symbols-outlined" aria-hidden="true">{{ sidebarCompact ? 'left_panel_open' : 'left_panel_close' }}</span></button>
+          <button class="bz-iconbtn bz-sidebar__collapse" :aria-label="i18n.t(sidebarCompact ? 'shellScreen.sidebarExpand' : 'shellScreen.sidebarCompact')" v-tip="i18n.t(sidebarCompact ? 'shellScreen.sidebarExpand' : 'shellScreen.sidebarCompact')" :aria-pressed="sidebarCompact" @click="toggleSidebarCompact"><span class="material-symbols-outlined" aria-hidden="true">{{ sidebarCompact ? 'left_panel_open' : 'left_panel_close' }}</span></button>
         </div>
-        <div v-if="!isConnected" class="bz-sidebar__auth">
-          <button type="button" class="bz-sidebar__auth-link" :title="i18n.t('connection.title')" :aria-label="i18n.t('connection.title')" @click.prevent="connect">
+        <div v-if="!isConnected" class="bz-sidebar__auth" data-tour="shell-connect">
+          <button type="button" class="bz-sidebar__auth-link" :aria-label="i18n.t('connection.title')" v-tip="sidebarCompact ? { name: i18n.t('connection.title'), text: i18n.t('shellScreen.connectTip') } : i18n.t('shellScreen.connectTip')" @click.prevent="connect">
             <span class="material-symbols-outlined bz-sidebar__auth-icon" aria-hidden="true">account_circle</span>
             <span class="bz-sidebar__auth-label">{{ i18n.t('common.connect') }}</span>
           </button>
         </div>
         <div v-if="isConnected && walletAddress" class="bz-sidebar__wallet bz-sidebar__wallet--top">
-          <div class="bz-sidebar__wallet-info" @click="copyAddress">
-            <span v-if="upAvatarUrl" class="bz-sidebar__up-avatar"><img :src="upAvatarUrl" alt="" /></span>
-            <span class="bz-sidebar__wallet-addr">{{ upDisplayName ? '@'+upDisplayName : truncatedAddress }}</span>
-            <span class="bz-sidebar__level">{{ displayedHighestLevelKey || 'LVL0' }}</span>
+          <div class="bz-sidebar__wallet-info">
+            <button type="button" class="bz-sidebar__wallet-copy" :aria-label="upDisplayName ? '@' + upDisplayName : truncatedAddress" v-tip="i18n.t(addressCopied ? 'shellScreen.copied' : 'shellScreen.copyAddress')" @click="copyAddress">
+              <span v-if="upAvatarUrl" class="bz-sidebar__up-avatar"><img :src="upAvatarUrl" alt="" /></span>
+              <span class="bz-sidebar__wallet-addr">{{ upDisplayName ? '@'+upDisplayName : truncatedAddress }}</span>
+            </button>
+            <span class="bz-sidebar__level" tabindex="0" v-tip="i18n.t('shellScreen.levelTip')">{{ displayedHighestLevelKey || 'LVL0' }}</span>
           </div>
-          <div class="bz-sidebar__balance">
+          <div class="bz-sidebar__balance" tabindex="0" v-tip="i18n.t('shellScreen.balanceTip')">
             <span class="bz-sidebar__balance-amt">{{ formatBalance(totalBalance) }}</span>
             <span class="bz-sidebar__balance-token">BONZAI</span>
           </div>
           <div class="bz-sidebar__wallet-actions">
-            <button class="bz-sidebar__wallet-btn" @click="refresh" :title="i18n.t('common.refresh')" :aria-label="i18n.t('common.refresh')">
-              <span class="material-symbols-outlined" :class="{ spinning: isRefreshing }">sync</span>
+            <button class="bz-sidebar__wallet-btn" @click="refresh" v-tip="i18n.t('shellScreen.refreshTip')" :aria-label="i18n.t('common.refresh')">
+              <span class="material-symbols-outlined" :class="{ spinning: isRefreshing }" aria-hidden="true">sync</span>
             </button>
-            <button class="bz-sidebar__wallet-btn" @click="disconnect" :title="i18n.t('common.disconnect')" :aria-label="i18n.t('common.disconnect')">
-              <span class="material-symbols-outlined">logout</span>
+            <button class="bz-sidebar__wallet-btn" @click="disconnect" v-tip="i18n.t('shellScreen.disconnectTip')" :aria-label="i18n.t('common.disconnect')">
+              <span class="material-symbols-outlined" aria-hidden="true">logout</span>
             </button>
           </div>
         </div>
@@ -63,18 +65,18 @@
 
       <div class="bz-sidebar__nav-shell" :class="{ 'has-more': sidebarCanScroll && !sidebarAtBottom }">
       <div ref="sidebarNav" class="bz-sidebar__nav" @scroll="updateSidebarScrollState">
-        <div class="bz-sidebar__group">
+        <div class="bz-sidebar__group" data-tour="shell-nav">
           <span class="bz-sidebar__label">{{ i18n.t('nav.create') }}</span>
-          <button v-for="t in createItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" :title="t.label" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in createItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
           </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'roleplay' }" title="Roleplay" aria-label="Roleplay" @click="goToCompanionChat"><span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">theater_comedy</span><span class="bz-sidebar__item-label">{{ $ui('Roleplay') }}</span></button>
+          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'roleplay' }" v-tip="sidebarCompact ? i18n.t('shellScreen.navRoleplay') : ''" :aria-label="i18n.t('shellScreen.navRoleplay')" @click="goToCompanionChat" :aria-pressed="modelMode === 'roleplay'"><span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">theater_comedy</span><span class="bz-sidebar__item-label">{{ i18n.t('shellScreen.navRoleplay') }}</span></button>
         </div>
 
         <div class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.earn') }}</span>
-          <button v-for="t in earnItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" :title="t.label" :aria-label="t.label" @click="handleEarnAction(t.id)" :aria-pressed="modelMode === t.id">
+          <button v-for="t in earnItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="handleEarnAction(t.id)" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
           </button>
@@ -82,7 +84,7 @@
 
         <div class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.automate') }}</span>
-          <button v-for="t in automateItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" :title="t.label" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in automateItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
           </button>
@@ -90,7 +92,7 @@
 
         <div class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.train') }}</span>
-          <button v-for="t in trainItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" :title="t.label" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
+          <button v-for="t in trainItems" :key="t.id" class="bz-sidebar__item" :class="{ 'is-active': modelMode === t.id }" v-tip="sidebarCompact ? t.label : ''" :aria-label="t.label" @click="modelMode = t.id" :aria-pressed="modelMode === t.id">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">{{ t.icon }}</span>
             <span class="bz-sidebar__item-label">{{ t.label }}</span>
           </button>
@@ -98,19 +100,19 @@
 
         <div class="bz-sidebar__group">
           <span class="bz-sidebar__label">{{ i18n.t('nav.help') }}</span>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'memory' }" :title="i18n.t('nav.memory')" :aria-label="i18n.t('nav.memory')" @click="modelMode = 'memory'" :aria-pressed="modelMode === 'memory'">
+          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'memory' }" v-tip="sidebarCompact ? i18n.t('nav.memory') : ''" :aria-label="i18n.t('nav.memory')" @click="modelMode = 'memory'" :aria-pressed="modelMode === 'memory'">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">neurology</span>
             <span class="bz-sidebar__item-label">{{ i18n.t('nav.memory') }}</span>
           </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'benchmark' }" title="Performance benchmark" aria-label="Performance benchmark" @click="modelMode = 'benchmark'" :aria-pressed="modelMode === 'benchmark'">
+          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'benchmark' }" v-tip="sidebarCompact ? i18n.t('shellScreen.navBenchmark') : ''" :aria-label="i18n.t('shellScreen.navBenchmark')" @click="modelMode = 'benchmark'" :aria-pressed="modelMode === 'benchmark'">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">speed</span>
-            <span class="bz-sidebar__item-label">Benchmark</span>
+            <span class="bz-sidebar__item-label">{{ i18n.t('shellScreen.navBenchmark') }}</span>
           </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'harness' }" :title="i18n.t('nav.harness')" :aria-label="i18n.t('nav.harness')" @click="modelMode = 'harness'" :aria-pressed="modelMode === 'harness'">
+          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'harness' }" v-tip="sidebarCompact ? i18n.t('nav.harness') : ''" :aria-label="i18n.t('nav.harness')" @click="modelMode = 'harness'" :aria-pressed="modelMode === 'harness'">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">device_hub</span>
             <span class="bz-sidebar__item-label">{{ i18n.t('nav.harness') }}</span>
           </button>
-          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'licenses' }" :title="i18n.t('nav.licenses')" :aria-label="i18n.t('nav.licenses')" @click="modelMode = 'licenses'" :aria-pressed="modelMode === 'licenses'">
+          <button class="bz-sidebar__item" :class="{ 'is-active': modelMode === 'licenses' }" v-tip="sidebarCompact ? i18n.t('nav.licenses') : ''" :aria-label="i18n.t('nav.licenses')" @click="modelMode = 'licenses'" :aria-pressed="modelMode === 'licenses'">
             <span class="bz-sidebar__item-icon material-symbols-outlined" aria-hidden="true">article</span>
             <span class="bz-sidebar__item-label">{{ i18n.t('nav.licenses') }}</span>
           </button>
@@ -120,17 +122,17 @@
           <span class="bz-sidebar__label">{{ i18n.t('nav.settings') }}</span>
           <LanguageSelector class="bz-sidebar__language" />
           <div class="bz-sidebar__theme-picker">
-            <button class="bz-sidebar__theme-arrow" @click="cycleTheme(-1)" :title="i18n.t('theme.previous')" :aria-label="i18n.t('theme.previous')">
-              <span class="material-symbols-outlined">chevron_left</span>
+            <button class="bz-sidebar__theme-arrow" @click="cycleTheme(-1)" v-tip="i18n.t('theme.previous')" :aria-label="i18n.t('theme.previous')">
+              <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
             </button>
-            <button class="bz-sidebar__theme-display" :aria-label="$ui('Browse themes')" @click="showThemeGallery = true">
+            <button class="bz-sidebar__theme-display" v-tip="i18n.t('shellScreen.themeBrowse')" @click="showThemeGallery = true">
               <div class="bz-sidebar__theme-swatch">
                 <span v-for="c in currentTheme.swatch" :key="c" class="bz-sidebar__theme-dot" :style="{ background: c }"></span>
               </div>
               <span class="bz-sidebar__theme-name">{{ currentTheme.name }}</span>
             </button>
-            <button class="bz-sidebar__theme-arrow" @click="cycleTheme(1)" :title="i18n.t('theme.next')" :aria-label="i18n.t('theme.next')">
-              <span class="material-symbols-outlined">chevron_right</span>
+            <button class="bz-sidebar__theme-arrow" @click="cycleTheme(1)" v-tip="i18n.t('theme.next')" :aria-label="i18n.t('theme.next')">
+              <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
             </button>
           </div>
         </div>
@@ -139,7 +141,7 @@
         type="button"
         class="bz-sidebar__scroll-hint"
         :class="{ 'is-hidden': !sidebarCanScroll || sidebarAtBottom }"
-        :title="i18n.t('nav.moreBelow')"
+        v-tip="i18n.t('nav.moreBelow')"
         :aria-label="i18n.t('nav.moreBelow')"
         @click="scrollSidebarForward"
       >
@@ -150,21 +152,21 @@
       <div class="bz-sidebar__footer">
 
 
-        <button type="button" class="bz-sidebar__footer-action bz-sidebar__model" @click="openBrowseModels" :title="i18n.t('network.browseModels')" :aria-label="i18n.t('network.browseModels')">
-          <span class="material-symbols-outlined bz-sidebar__model-icon">neurology</span>
+        <button type="button" class="bz-sidebar__footer-action bz-sidebar__model" data-tour="shell-model" @click="openBrowseModels" v-tip="{ name: i18n.t('network.browseModels'), text: i18n.t(alwaysLoaded ? 'shellScreen.modelLoadedTip' : 'shellScreen.modelTip') }">
+          <span class="material-symbols-outlined bz-sidebar__model-icon" aria-hidden="true">neurology</span>
           <span class="bz-sidebar__model-name">{{ sidebarModelName || i18n.t('network.noModel') }}</span>
-          <span v-if="alwaysLoaded" class="bz-sidebar__model-lock material-symbols-outlined" :title="i18n.t('network.alwaysLoaded')">lock</span>
+          <span v-if="alwaysLoaded" class="bz-sidebar__model-lock material-symbols-outlined" aria-hidden="true">lock</span>
         </button>
 
-        <button v-if="systemValues?.memBudget" class="bz-sidebar__footer-action bz-sidebar__specs" @click="openSpecsModal" :title="$ui('Model memory budget')">
-          <span class="material-symbols-outlined">memory</span>
-          <span>{{ (systemValues.memBudget / 1024**3).toFixed(0) }} GB</span>
+        <button v-if="systemValues?.memBudget" class="bz-sidebar__footer-action bz-sidebar__specs" @click="openSpecsModal" v-tip="i18n.t('shellScreen.memoryBudgetTip')">
+          <span class="material-symbols-outlined" aria-hidden="true">memory</span>
+          <span>{{ i18n.t('shellScreen.gb', { n: (systemValues.memBudget / 1024**3).toFixed(0) }) }}</span>
         </button>
       </div>
     </nav>
 
     <main class="bz-main">
-      <ApplicationActivityBar :server="serverStatus" @open-team="openTeamActivity" @open-mode="modelMode = $event" @open-roleplay="goToCompanionChat" @retry-server="handleServerRestart" />
+      <ApplicationActivityBar :server="serverStatus" :view="modelMode" @open-team="openTeamActivity" @open-mode="modelMode = $event" @open-roleplay="goToCompanionChat" @retry-server="handleServerRestart" />
       <div class="bz-main__workspace">
       <GenerativeText v-if="modelMode == 'chat'" key="chat" />
       <GenerativeAudio v-if="modelMode == 'music'" key="music" />
@@ -203,16 +205,16 @@
   <Teleport to="body">
     <Transition name="fade">
       <div v-if="showNetworkModal" class="network-modal-overlay" @click.self="showNetworkModal = false">
-        <div ref="networkDialog" class="network-modal" role="dialog" aria-modal="true" aria-label="Network settings">
+        <div ref="networkDialog" class="network-modal" role="dialog" aria-modal="true" :aria-label="i18n.t('shellScreen.networkTitle')">
           <div class="network-modal-header">
             <div class="network-titleblock">
-              <p class="bz-eyebrow">Network</p>
+              <p class="bz-eyebrow">{{ i18n.t('shellScreen.networkEyebrow') }}</p>
               <h2 class="bz-h2">
-                <span class="material-symbols-outlined">{{ p2pModeIcon }}</span>
-                Network Settings
+                <span class="material-symbols-outlined" aria-hidden="true">{{ p2pModeIcon }}</span>
+                {{ i18n.t('shellScreen.networkTitle') }}
               </h2>
             </div>
-            <BzCloseButton size="md" aria-label="Close network settings" @click="showNetworkModal = false" />
+            <BzCloseButton size="md" :aria-label="i18n.t('shellScreen.networkClose')" @click="showNetworkModal = false" />
           </div>
           <div class="network-modal-body"><NetworkSettings /></div>
         </div>
@@ -221,13 +223,13 @@
 
     <Transition name="fade">
       <div v-if="showAuthModal" class="auth-modal-overlay" @click.self="showAuthModal = false">
-        <div ref="authDialog" class="auth-modal" role="dialog" aria-modal="true" aria-label="Session status">
+        <div ref="authDialog" class="auth-modal" role="dialog" aria-modal="true" :aria-label="i18n.t('shellScreen.sessionTitle')">
           <div class="auth-modal-header">
             <div class="bz-modal-titleblock">
-              <p class="bz-eyebrow">Session</p>
-              <h2 class="bz-h1">Session Status</h2>
+              <p class="bz-eyebrow">{{ i18n.t('shellScreen.sessionEyebrow') }}</p>
+              <h2 class="bz-h1">{{ i18n.t('shellScreen.sessionTitle') }}</h2>
             </div>
-            <BzCloseButton size="md" aria-label="Close session status" @click="showAuthModal = false" />
+            <BzCloseButton size="md" :aria-label="i18n.t('shellScreen.sessionClose')" @click="showAuthModal = false" />
           </div>
           <div class="auth-modal-body">
             <div class="auth-status-banner" :class="authStatusClass">
@@ -235,16 +237,16 @@
               <span class="status-label fira-sans-condensed-black-italic">{{ authStatusText }}</span>
             </div>
             <div class="auth-details">
-              <div class="detail-row"><span class="label">Wallet</span><span class="value monospace">{{ truncatedAddress }}</span></div>
-              <div class="detail-row" v-if="authState.level"><span class="label">Level</span><span class="value">{{ authState.level }}</span></div>
-              <div class="detail-row"><span class="label">Session</span><span class="value" :class="{ 'value--danger': needsReauth, 'value--warning': tokenExpiringSoon }">{{ tokenExpiresIn > 0 ? formatExpiry(tokenExpiresIn) : "Expired" }}</span></div>
-              <div class="detail-row" v-if="pendingOps > 0"><span class="label">Queued</span><span class="value value--warning">{{ pendingOps }}</span></div>
-              <div class="detail-row" v-if="vaultStatus.isUnlocked"><span class="label">Vault</span><span class="value value--success">Unlocked</span></div>
+              <div class="detail-row"><span class="label">{{ i18n.t('shellScreen.wallet') }}</span><span class="value monospace">{{ truncatedAddress }}</span></div>
+              <div class="detail-row" v-if="authState.level"><span class="label">{{ i18n.t('shellScreen.level') }}</span><span class="value">{{ authState.level }}</span></div>
+              <div class="detail-row"><span class="label">{{ i18n.t('shellScreen.session') }}</span><span class="value" :class="{ 'value--danger': needsReauth, 'value--warning': tokenExpiringSoon }">{{ formatExpiry(tokenExpiresIn) }}</span></div>
+              <div class="detail-row" v-if="pendingOps > 0"><span class="label">{{ i18n.t('shellScreen.queued') }}</span><span class="value value--warning">{{ pendingOps }}</span></div>
+              <div class="detail-row" v-if="vaultStatus.isUnlocked"><span class="label">{{ i18n.t('shellScreen.vault') }}</span><span class="value value--success">{{ i18n.t('shellScreen.unlocked') }}</span></div>
             </div>
             <div class="auth-actions">
-              <button v-if="needsReauth" class="bz-btn bz-btn--warning auth-action-btn fira-sans-condensed-black-italic" @click="handleReauth" :disabled="isReauthing" :class="{ 'bz-btn--running': isReauthing }"><span class="material-symbols-outlined mr-2">refresh</span>Reconnect Session</button>
-              <button v-else-if="tokenExpiringSoon" class="bz-btn bz-btn--primary auth-action-btn fira-sans-condensed-black-italic" @click="handleRefreshToken" :disabled="isRefreshingToken" :class="{ 'bz-btn--running': isRefreshingToken }"><span class="material-symbols-outlined mr-2">sync</span>Refresh Token</button>
-              <p v-else class="auth-ok">Your session is active. No action needed.</p>
+              <button v-if="needsReauth" class="bz-btn bz-btn--warning auth-action-btn fira-sans-condensed-black-italic" @click="handleReauth" :disabled="isReauthing" v-tip="i18n.t(isReauthing ? 'shellScreen.reconnecting' : 'shellScreen.reconnectTip')" :class="{ 'bz-btn--running': isReauthing }"><span class="material-symbols-outlined mr-2" aria-hidden="true">refresh</span>{{ i18n.t('shellScreen.reconnect') }}</button>
+              <button v-else-if="tokenExpiringSoon" class="bz-btn bz-btn--primary auth-action-btn fira-sans-condensed-black-italic" @click="handleRefreshToken" :disabled="isRefreshingToken" v-tip="i18n.t(isRefreshingToken ? 'shellScreen.refreshing' : 'shellScreen.refreshTokenTip')" :class="{ 'bz-btn--running': isRefreshingToken }"><span class="material-symbols-outlined mr-2" aria-hidden="true">sync</span>{{ i18n.t('shellScreen.refreshToken') }}</button>
+              <p v-else class="auth-ok">{{ i18n.t('shellScreen.sessionOk') }}</p>
             </div>
           </div>
         </div>
@@ -257,32 +259,28 @@
   <Teleport to="body">
     <Transition name="modal">
       <div v-if="showSpecsModal" class="bz-modal-overlay" @click.self="showSpecsModal = false">
-        <div ref="specsDialog" class="bz-modal" role="dialog" aria-modal="true" aria-label="System specifications">
+        <div ref="specsDialog" class="bz-modal" role="dialog" aria-modal="true" :aria-label="i18n.t('shellScreen.specsTitle')">
           <div class="bz-modal__header">
-            <div><span class="bz-eyebrow">System</span><h2 class="bz-h2" style="margin:0">Hardware Specifications</h2></div>
-            <BzCloseButton size="md" aria-label="Close" @click="showSpecsModal = false" />
+            <div><span class="bz-eyebrow">{{ i18n.t('shellScreen.specsEyebrow') }}</span><h2 class="bz-h2" style="margin:0">{{ i18n.t('shellScreen.specsTitle') }}</h2></div>
+            <BzCloseButton size="md" @click="showSpecsModal = false" />
           </div>
           <div class="bz-modal__body">
             <div v-if="specsData.hardware" class="bz-specs-grid">
-              <div class="bz-specs-item"><span class="bz-specs-item__label">CPU</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.cpu }}</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">Cores / Threads</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.cpuCores }} / {{ specsData.hardware.cpuThreads }}</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">CPU Speed</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.cpuSpeed }} GHz</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">GPU</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.gpu }}</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">Total RAM</span><span class="bz-specs-item__value bz-mono">{{ (specsData.hardware.ram / 1024**3).toFixed(0) }} GB</span></div>
-              <div class="bz-specs-item bz-specs-item--highlight"><span class="bz-specs-item__label" :title="$ui('Planning limit based on total RAM, not currently free memory.')">Model memory budget</span><span class="bz-specs-item__value bz-mono" style="color:var(--bz-emerald-500)">{{ (specsData.hardware.memBudget / 1024**3).toFixed(1) }} GB</span></div>
-              <div v-if="specsData.hardware.vram > 0" class="bz-specs-item"><span class="bz-specs-item__label">VRAM</span><span class="bz-specs-item__value bz-mono">{{ (specsData.hardware.vram / 1024).toFixed(0) }} GB</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">OS</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.os }}</span></div>
-              <div class="bz-specs-item"><span class="bz-specs-item__label">Architecture</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.arch }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.cpu') }}</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.cpu }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.cores') }}</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.cpuCores }} / {{ specsData.hardware.cpuThreads }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.cpuSpeed') }}</span><span class="bz-specs-item__value bz-mono">{{ i18n.t('shellScreen.ghz', { n: specsData.hardware.cpuSpeed }) }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.gpu') }}</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.gpu }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.ram') }}</span><span class="bz-specs-item__value bz-mono">{{ i18n.t('shellScreen.gb', { n: (specsData.hardware.ram / 1024**3).toFixed(0) }) }}</span></div>
+              <div class="bz-specs-item bz-specs-item--highlight"><span class="bz-specs-item__label" tabindex="0" v-tip="i18n.t('shellScreen.memoryBudgetHelp')">{{ i18n.t('shellScreen.memoryBudget') }}</span><span class="bz-specs-item__value bz-mono" style="color:var(--bz-emerald-500)">{{ i18n.t('shellScreen.gb', { n: (specsData.hardware.memBudget / 1024**3).toFixed(1) }) }}</span></div>
+              <div v-if="specsData.hardware.vram > 0" class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.vram') }}</span><span class="bz-specs-item__value bz-mono">{{ i18n.t('shellScreen.gb', { n: (specsData.hardware.vram / 1024).toFixed(0) }) }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.os') }}</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.os }}</span></div>
+              <div class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t('shellScreen.arch') }}</span><span class="bz-specs-item__value bz-mono">{{ specsData.hardware.arch }}</span></div>
             </div>
             <div v-if="specsData.performance" class="bz-specs-section">
-              <h3 class="bz-h3">Average Performance</h3>
+              <h3 class="bz-h3">{{ i18n.t('shellScreen.performance') }}</h3>
+              <p class="bz-specs-help">{{ i18n.t('shellScreen.performanceHelp') }}</p>
               <div class="bz-specs-grid">
-                <div class="bz-specs-item"><span class="bz-specs-item__label">Text</span><span v-if="specsData.performance.text.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.text.avgTokPerSec.toFixed(1) }} tok/s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
-                <div class="bz-specs-item"><span class="bz-specs-item__label">Image</span><span v-if="specsData.performance.image.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.image.avgElapsed.toFixed(1) }}s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
-                <div class="bz-specs-item"><span class="bz-specs-item__label">Video</span><span v-if="specsData.performance.video.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.video.avgElapsed.toFixed(1) }}s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
-                <div class="bz-specs-item"><span class="bz-specs-item__label">Audio</span><span v-if="specsData.performance.audioTts.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.audioTts.avgElapsed.toFixed(1) }}s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
-                <div class="bz-specs-item"><span class="bz-specs-item__label">Music</span><span v-if="specsData.performance.audioMusic.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.audioMusic.avgElapsed.toFixed(1) }}s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
-                <div class="bz-specs-item"><span class="bz-specs-item__label">3D</span><span v-if="specsData.performance.object.count > 0" class="bz-specs-item__value bz-mono">{{ specsData.performance.object.avgTokPerSec.toFixed(1) }} tok/s</span><span v-else class="bz-specs-item__value bz-mono" style="color:var(--bz-fg-faint)">--</span></div>
+                <div v-for="row in performanceRows" :key="row.key" class="bz-specs-item"><span class="bz-specs-item__label">{{ i18n.t(row.label) }}</span><span class="bz-specs-item__value bz-mono" :class="{ 'is-none': !row.value }">{{ row.value || i18n.t('shellScreen.noRun') }}</span></div>
               </div>
             </div>
           </div>
@@ -496,6 +494,21 @@ export default {
     let sysInfoInterval = null;
     const showSpecsModal = ref(false);
     const specsData = reactive({ hardware: null, performance: null });
+    // Averages of what ran on this device: speed for text and 3D, time per generation for media.
+    const performanceRows = computed(() => {
+      const p = specsData.performance;
+      if (!p) return [];
+      const speed = (row) => (row?.count > 0 ? i18n.t('shellScreen.tokensPerSecond', { n: row.avgTokPerSec.toFixed(1) }) : "");
+      const time = (row) => (row?.count > 0 ? i18n.t('shellScreen.secondsEach', { n: row.avgElapsed.toFixed(1) }) : "");
+      return [
+        { key: "text", label: "shellScreen.perfText", value: speed(p.text) },
+        { key: "image", label: "nav.image", value: time(p.image) },
+        { key: "video", label: "nav.video", value: time(p.video) },
+        { key: "audio", label: "nav.audio", value: time(p.audioTts) },
+        { key: "music", label: "shellScreen.perfMusic", value: time(p.audioMusic) },
+        { key: "object", label: "nav.game", value: speed(p.object) },
+      ];
+    });
 
     const openSpecsModal = async () => {
       specsData.hardware = await getHardwareSpecs();
@@ -667,15 +680,15 @@ const companyModelSummary = computed(() => {
     });
     const authStatusText = computed(() => {
       if (authProvider.value === 'privy') return "Privy";
-      if (needsReauth.value) return "Expired";
-      if (tokenExpiringSoon.value) return "Expiring";
-      return "Active";
+      if (needsReauth.value) return i18n.t('shellScreen.stateExpired');
+      if (tokenExpiringSoon.value) return i18n.t('shellScreen.stateExpiring');
+      return i18n.t('shellScreen.stateActive');
     });
     const formatExpiry = (seconds) => {
-      if (seconds <= 0) return "Expired";
-      if (seconds < 60) return `${seconds}s`;
-      if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-      return `${Math.round(seconds / 3600)}h`;
+      if (seconds <= 0) return i18n.t('shellScreen.stateExpired');
+      if (seconds < 60) return i18n.t('shellScreen.seconds', { n: seconds });
+      if (seconds < 3600) return i18n.t('shellScreen.minutes', { n: Math.round(seconds / 60) });
+      return i18n.t('shellScreen.hours', { n: Math.round(seconds / 3600) });
     };
 
     const handleReauth = async () => {
@@ -708,9 +721,14 @@ const companyModelSummary = computed(() => {
       setTimeout(() => (isRefreshing.value = false), 500);
     };
 
-    const copyAddress = () => {
+    const addressCopied = ref(false);
+    let copiedTimer = 0;
+    const copyAddress = async () => {
       if (!walletAddress.value) return;
-      navigator.clipboard.writeText(walletAddress.value);
+      try { await navigator.clipboard.writeText(walletAddress.value); } catch { return; }
+      addressCopied.value = true;
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => { addressCopied.value = false; }, 2000);
     };
 
     const handleNeedsReauth = () => { showAuthModal.value = true; };
@@ -841,7 +859,7 @@ const companyModelSummary = computed(() => {
       handleEarnAction,
       systemValues, videoImageBase64, goAnimateToVideo, goToCompanionChat,
       serverStatus, notifClass, serverStatusIcon, serverStatusDescription, handleServerRestart,
-      authState, skillStore, showSpecsModal, specsData, openSpecsModal,
+      authState, skillStore, showSpecsModal, specsData, performanceRows, openSpecsModal, addressCopied,
       showNetworkModal, showAuthModal,
       isConnected, isConnecting, walletAddress, truncatedAddress,
       totalBalance, formatBalance, displayedHighestLevelKey,
@@ -1463,12 +1481,13 @@ html, body {
   background: var(--bz-card);
   border: 1px solid var(--bz-border);
   border-radius: var(--bz-r-sm);
-  cursor: pointer;
   transition: border-color var(--bz-dur-fast);
   font-size: var(--bz-size-meta);
 }
 
-.bz-sidebar__wallet-info:hover { border-color: var(--bz-purple-300); }
+.bz-sidebar__wallet-info:has(.bz-sidebar__wallet-copy:hover) { border-color: var(--bz-purple-300); }
+.bz-sidebar__wallet-copy { display: flex; align-items: center; gap: var(--bz-space-2); flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bz-sidebar__wallet-copy:focus-visible, .bz-sidebar__level:focus-visible, .bz-sidebar__balance:focus-visible, .bz-specs-item__label:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-xs); }
 
 .bz-sidebar__up-avatar { width: 16px; height: 16px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
 .bz-sidebar__up-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -1572,7 +1591,9 @@ html, body {
 .bz-specs-item__label { font-size: var(--bz-size-meta); color: var(--bz-fg-low); }
 .bz-specs-item__value { font-size: var(--bz-size-data); color: var(--bz-fg); }
 .bz-specs-section { margin-top: var(--bz-space-5); }
-.bz-specs-section .bz-h3 { margin: 0 0 var(--bz-space-3); }
+.bz-specs-section .bz-h3 { margin: 0 0 var(--bz-space-2); }
+.bz-specs-help { margin: 0 0 var(--bz-space-3); max-width: var(--bz-measure); font-size: var(--bz-size-meta); color: var(--bz-fg-mid); }
+.bz-specs-item__value.is-none { color: var(--bz-fg-low); font: var(--bz-weight-regular) var(--bz-type-meta) / var(--bz-leading-meta) var(--bz-font-body); }
 
 /* ─── NETWORK MODAL ─────────────────────────────────────────────── */
 .network-modal-overlay {

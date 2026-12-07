@@ -6,7 +6,7 @@
       :aria-expanded="open"
       :aria-controls="panelId"
       :aria-label="modeLabel"
-      :title="modeLabel"
+      v-tip="compact ? { name: modeLabel, text: i18n.t('shellScreen.meshTip') } : i18n.t('shellScreen.meshTip')"
       @click="toggle"
     >
       <span class="material-symbols-outlined" aria-hidden="true">sensors</span>
@@ -18,7 +18,7 @@
       <span v-if="store.state.unread" class="mesh-presence__badge">{{ Math.min(store.state.unread, 9) }}</span>
     </button>
 
-    <div class="local-token-count" :title="usageAvailable ? i18n.number(lifetimeTokens) + ' ' + i18n.t('rc.mesh.tokens') : 'Available in desktop app'" :aria-label="i18n.t('rc.mesh.tokens')">
+    <div class="local-token-count" tabindex="0" :aria-label="i18n.t('rc.mesh.tokens')" v-tip="usageAvailable ? { name: `${i18n.number(lifetimeTokens)} · ${i18n.t('rc.mesh.tokens')}`, text: i18n.t('shellScreen.tokensTip') } : i18n.t('shellScreen.tokensDesktop')">
       <span class="material-symbols-outlined" aria-hidden="true">data_usage</span>
       <span class="local-token-count__copy"><span>{{ i18n.t('rc.mesh.tokens') }}</span><strong>{{ usageAvailable ? formattedTokenCount : '—' }}</strong></span>
     </div>
@@ -29,8 +29,8 @@
           <p class="bz-eyebrow">{{ i18n.t('rc.mesh.title') }}</p>
           <h2 class="bz-h2">{{ modeLabel }}</h2>
         </div>
-        <button class="bz-iconbtn bz-iconbtn--sm" :title="i18n.t('common.settings')" :aria-label="i18n.t('common.settings')" @click="openSettings">
-          <span class="material-symbols-outlined">tune</span>
+        <button class="bz-iconbtn bz-iconbtn--sm" v-tip="i18n.t('shellScreen.meshSettings')" :aria-label="i18n.t('shellScreen.meshSettings')" @click="openSettings">
+          <span class="material-symbols-outlined" aria-hidden="true">tune</span>
         </button>
       </header>
 

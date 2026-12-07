@@ -3,7 +3,7 @@
     <button
       type="button"
       class="bz-sidebar__theme-arrow"
-      :title="i18n.t('locale.previous')"
+      v-tip="i18n.t('locale.previous')"
       :aria-label="i18n.t('locale.previous')"
       @click="cycleLocale(-1)"
     >
@@ -18,7 +18,7 @@
     <button
       type="button"
       class="bz-sidebar__theme-arrow"
-      :title="i18n.t('locale.next')"
+      v-tip="i18n.t('locale.next')"
       :aria-label="i18n.t('locale.next')"
       @click="cycleLocale(1)"
     >

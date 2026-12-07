@@ -1,11 +1,5 @@
 {
   "files": {
-    "src/App.vue": {
-      "untipped": 8,
-      "titles": 20,
-      "unnamed": 2,
-      "uncatalogued": 54
-    },
     "src/components/AccessRequirements.vue": {
       "untipped": 1,
       "titles": 0,
@@ -36,17 +30,11 @@
       "unnamed": 0,
       "uncatalogued": 2
     },
-    "src/components/ApplicationActivityBar.vue": {
-      "untipped": 5,
-      "titles": 2,
-      "unnamed": 0,
-      "uncatalogued": 6
-    },
     "src/components/BonzaiBottomBar.vue": {
       "untipped": 8,
       "titles": 12,
       "unnamed": 3,
-      "uncatalogued": 23
+      "uncatalogued": 22
     },
     "src/components/BonzaiDataTable.vue": {
       "untipped": 2,
@@ -106,7 +94,7 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 2
+      "uncatalogued": 1
     },
     "src/components/GenerationInspector.vue": {
       "untipped": 0,
@@ -162,17 +150,11 @@
       "unnamed": 0,
       "uncatalogued": 16
     },
-    "src/components/LanguageSelector.vue": {
-      "untipped": 2,
-      "titles": 2,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
     "src/components/LegacyRewardsModal.vue": {
       "untipped": 6,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 34
+      "uncatalogued": 33
     },
     "src/components/LlmModelPickerModal.vue": {
       "untipped": 2,
@@ -191,18 +173,6 @@
       "titles": 2,
       "unnamed": 0,
       "uncatalogued": 7
-    },
-    "src/components/MeshDevices.vue": {
-      "untipped": 5,
-      "titles": 1,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
-    "src/components/MeshPresence.vue": {
-      "untipped": 1,
-      "titles": 3,
-      "unnamed": 0,
-      "uncatalogued": 0
     },
     "src/components/MintModal.vue": {
       "untipped": 9,
@@ -238,7 +208,7 @@
       "untipped": 10,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 126
+      "uncatalogued": 125
     },
     "src/components/PipelineStatus.vue": {
       "untipped": 0,
@@ -268,7 +238,7 @@
       "untipped": 13,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 74
+      "uncatalogued": 73
     },
     "src/components/ServerStatusOverlay.vue": {
       "untipped": 1,
@@ -382,7 +352,7 @@
       "untipped": 13,
       "titles": 2,
       "unnamed": 2,
-      "uncatalogued": 11
+      "uncatalogued": 10
     },
     "src/components/company/CompanyBrief.vue": {
       "untipped": 23,
@@ -472,7 +442,7 @@
       "untipped": 36,
       "titles": 5,
       "unnamed": 0,
-      "uncatalogued": 4
+      "uncatalogued": 1
     },
     "src/components/company/CompanyGmaoSettings.vue": {
       "untipped": 7,

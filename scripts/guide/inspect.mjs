@@ -39,10 +39,12 @@ const has = (el, name) => attr(el, name) || bind(el, name);
 const classes = (el) => `${attr(el, "class")?.value?.content || ""} ${bind(el, "class")?.exp?.content || ""}`;
 const isIcon = (el) => /material-(symbols|icons)/.test(classes(el)) || el.tag === "svg" || attr(el, "aria-hidden")?.value?.content === "true";
 const isComponent = (el) => /^[A-Z]/.test(el.tag) || el.tag.includes("-") || el.tag === "component";
-// An address, a host, a JSON example or the shape of a code to type (ABCD-EFGH) is shown as it is
-// in every language: it is not words.
-const TECHNICAL = /^(?:[a-z][\w+.-]*:\/\/\S*|[\w-]+(?:\.[\w-]+)+(?:[/:]\S*)?|\{[\s\S]*\}|\[[\s\S]*\])$/i, CODE = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/;
-const words = (text) => LETTERS.test(text) && !TECHNICAL.test(text.trim()) && !CODE.test(text.trim());
+// An address, a host, a JSON example, the shape of a code to type (ABCD-EFGH) or a code such as
+// LVL0 is shown as it is in every language: it is not words.
+const TECHNICAL = /^(?:[a-z][\w+.-]*:\/\/\S*|[\w-]+(?:\.[\w-]+)+(?:[/:]\S*)?|\{[\s\S]*\}|\[[\s\S]*\])$/i, CODE = /^(?:[A-Z0-9]+(?:-[A-Z0-9]+)+|[A-Z]{2,}\d+)$/;
+// The product's name and its token's symbol are names, the same in every language.
+const NAMES = new Set(["BonzAI", "BONZAI"]);
+const words = (text) => LETTERS.test(text) && !TECHNICAL.test(text.trim()) && !CODE.test(text.trim()) && !NAMES.has(text.trim());
 
 /** The strings of an expression, each with what stands before and after it. */
 function stringsIn(expression) {

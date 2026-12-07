@@ -9,7 +9,34 @@
  * step's are `guideTours.<id>.<key>Title` and `guideTours.<id>.<key>Text`. test/guide.test.mjs checks
  * the count of steps, that every anchor resolves inside its view, and the seven languages.
  */
-export const APP_TOURS = Object.freeze({});
+export const APP_TOURS = Object.freeze({
+  // App.vue, ApplicationActivityBar.vue and GuideControl.vue. Offered first; the tour of every view
+  // that has none of its own yet.
+  shell: {
+    steps: [
+      { target: "shell-nav", key: "purpose" },
+      { target: "shell-model", key: "model" },
+      { target: "shell-activity", key: "activity" },
+      // Only while something failed or waits for a decision.
+      { target: "shell-attention", key: "attention" },
+      // Only before a wallet or an email is connected.
+      { target: "shell-connect", key: "connect" },
+      { target: "shell-guide", key: "replay" },
+    ],
+  },
+});
+
+/** The tour of each view of the sidebar (App.vue's modes); a view with none shows the shell's. */
+export const VIEW_TOURS = Object.freeze({});
+
+/** The tour the "Guided tour" control starts on a view. */
+export function tourForView(mode) {
+  const id = VIEW_TOURS[mode];
+  return id && APP_TOURS[id] ? id : "shell";
+}
+
+/** The record of an app tour in the tour memory, apart from the team tours. */
+export const memoryId = (id) => `app:${id}`;
 
 const keyOf = (id, step, part) => `guideTours.${id}.${step.key}${part}`;
 

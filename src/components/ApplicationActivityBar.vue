@@ -1,9 +1,9 @@
 <template>
   <section data-i18n-skip ref="bar" class="app-activity" :class="{ 'is-starting': serverLoading }" :aria-label="$ui('Activity')" @keydown.esc="closePanel">
-    <div class="app-activity__strip">
+    <div class="app-activity__strip" data-tour="shell-activity">
       <button class="app-activity__overview" :aria-label="$ui('Activity')" :aria-expanded="open" aria-controls="application-activity-panel" @click="open = !open"><span class="material-symbols-outlined" aria-hidden="true">{{ attention.length ? 'notifications_active' : active.length ? 'graphic_eq' : 'check_circle' }}</span><span>{{ $ui('Activity') }}</span><strong v-if="active.length">{{ active.length }}</strong></button>
       <div ref="lane" class="app-activity__lane">
-        <button v-for="op in visible" :key="op.id" class="app-activity__chip" :class="{ 'is-server-loading': op.id === 'server' && op.status === 'running', 'is-running': op.status === 'running' }" :title="title(op)" @click="select(op)">
+        <button v-for="op in visible" :key="op.id" class="app-activity__chip" :class="{ 'is-server-loading': op.id === 'server' && op.status === 'running', 'is-running': op.status === 'running' }" v-tip="{ name: title(op), text: i18n.t('shellScreen.chipTip') }" @click="select(op)">
           <span class="material-symbols-outlined" :class="{ 'is-warning': needsAttention(op) }" aria-hidden="true">{{ icon(op) }}</span>
           <span v-if="op.status === 'running'" class="app-activity__running-dot" aria-hidden="true" />
           <span class="app-activity__chip-title">{{ title(op) }}</span>
@@ -14,16 +14,17 @@
         <span v-if="!visible.length" class="app-activity__quiet">{{ $ui(attention.length ? 'Needs attention' : queued.length ? 'Queued' : 'Ready') }}<span v-if="monitoring.length"> · {{ monitoring.length }} {{ $ui('Monitoring') }}</span></span>
       </div>
       <div class="app-activity__controls">
-        <button v-if="heartbeat" class="app-activity__heartbeat" :class="{ 'is-enabled': skills.autonomousMode }" :title="`${heartbeat.title} · ${heartbeat.stage}`" :aria-label="`Out of Office · ${heartbeat.title} · ${heartbeat.stage}`" @click="select(heartbeat)"><span class="material-symbols-outlined" aria-hidden="true">{{ skills.isGeneratingAutonomous ? 'autorenew' : 'favorite' }}</span><span>Out of Office</span><span class="heartbeat-summary">{{ heartbeat.stage }}</span></button>
-        <button v-if="active.length > capacity" class="app-activity__summary" @click="open = true">+{{ active.length - capacity }}</button>
-        <button v-if="queued.length" class="app-activity__summary" @click="activeFilter = 'queued'; open = true">{{ queued.length }} <span>{{ $ui('Queued') }}</span></button>
-        <button v-if="attention.length" class="app-activity__summary is-warning" :aria-label="$ui('Needs attention')" @click="select(attention[0])"><span class="material-symbols-outlined" aria-hidden="true">error_outline</span>{{ attention.length }}</button>
-        <button ref="toggle" class="bz-iconbtn" :aria-label="$ui('Activity')" :aria-expanded="open" aria-controls="application-activity-panel" @click="open = !open"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
+        <button v-if="heartbeat" class="app-activity__heartbeat" :class="{ 'is-enabled': skills.autonomousMode }" v-tip="{ name: heartbeat.title, text: i18n.t('shellScreen.awayTip') }" :aria-label="`${i18n.t('shellScreen.awayLabel')} · ${heartbeat.title} · ${heartbeat.stage}`" @click="select(heartbeat)"><span class="material-symbols-outlined" aria-hidden="true">{{ skills.isGeneratingAutonomous ? 'autorenew' : 'favorite' }}</span><span>{{ i18n.t('shellScreen.awayLabel') }}</span><span class="heartbeat-summary">{{ heartbeat.stage }}</span></button>
+        <button v-if="active.length > capacity" class="app-activity__summary" v-tip="i18n.t('shellScreen.moreRunning', { count: active.length - capacity })" :aria-label="i18n.t('shellScreen.moreRunning', { count: active.length - capacity })" @click="open = true">+{{ active.length - capacity }}</button>
+        <button v-if="queued.length" class="app-activity__summary" v-tip="i18n.t('shellScreen.queuedTip')" @click="activeFilter = 'queued'; open = true">{{ queued.length }} <span>{{ $ui('Queued') }}</span></button>
+        <button v-if="attention.length" class="app-activity__summary is-warning" data-tour="shell-attention" :aria-label="$ui('Needs attention')" v-tip="i18n.t('shellScreen.attentionTip', { count: attention.length })" @click="select(attention[0])"><span class="material-symbols-outlined" aria-hidden="true">error_outline</span>{{ attention.length }}</button>
+        <button ref="toggle" class="bz-iconbtn" :aria-label="$ui('Activity')" v-tip="{ name: $ui('Activity'), text: i18n.t('shellScreen.activityTip') }" :aria-expanded="open" aria-controls="application-activity-panel" @click="open = !open"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
+        <GuideControl :view="view" />
       </div>
     </div>
     <div v-if="serverLoading" class="app-activity__startup" role="progressbar" :aria-label="$ui('Starting BonzAI')" :aria-valuetext="$ui(stage(serverLoading))" aria-busy="true"><span /></div>
     <section v-if="open" id="application-activity-panel" class="app-activity__panel" :aria-label="$ui('Activity')">
-      <header><h2>{{ $ui('Activity') }}</h2><button class="bz-iconbtn" :aria-label="$ui('Close')" @click="closePanel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
+      <header><h2>{{ $ui('Activity') }}</h2><button class="bz-iconbtn" :aria-label="i18n.t('common.close')" v-tip="i18n.t('common.close')" @click="closePanel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
       <nav class="activity-filters" :aria-label="$ui('Activity')"><button v-for="filter in filters" :key="filter.id" :aria-pressed="activeFilter === filter.id" @click="activeFilter = filter.id">{{ $ui(filter.label) }}<span>{{ filter.count }}</span></button></nav>
       <button v-if="finished.length" class="bz-btn bz-btn--ghost bz-btn--sm activity-clear" @click="finished.forEach(dismiss)">{{ $ui('Clear finished') }}</button>
       <p v-if="!filteredGroups.length && rows.length" class="app-activity__empty">{{ $ui('No operations in this category') }}</p>
@@ -37,8 +38,8 @@
           <p v-if="op.approvals" class="app-activity__error">{{ op.approvals }} · {{ $ui('Awaiting review') }}</p>
           <p v-if="op.error" class="app-activity__error">{{ $ui(userFacingError(op.error)) }}</p>
           <div v-if="op.id === 'roleplay:away'" class="heartbeat-settings">
-            <label v-for="field in heartbeatFields" :key="field.key">{{ field.label }}<select :value="skills.autonomousConfig[field.key]" :disabled="skills.autonomousMode || skills.isGeneratingAutonomous" @change="changeHeartbeat(field.key, $event)"><option v-for="value in field.values" :key="value" :value="value">{{ value }} {{ field.key === 'maxMessages' ? 'updates' : 'min' }}</option></select></label>
-            <p>Private conversation updates. BonzAI must stay open and the device awake. Pause to change the schedule.</p>
+            <label v-for="field in heartbeatFields" :key="field.key">{{ i18n.t(field.label) }}<select :value="skills.autonomousConfig[field.key]" :disabled="skills.autonomousMode || skills.isGeneratingAutonomous" @change="changeHeartbeat(field.key, $event)"><option v-for="value in field.values" :key="value" :value="value">{{ i18n.t(field.key === 'maxMessages' ? 'shellScreen.updates' : 'shellScreen.minutes', { n: value }) }}</option></select></label>
+            <p>{{ i18n.t('shellScreen.awayHelp') }}</p>
           </div>
           <div class="app-activity__actions">
             <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="showDetails(op, false)">{{ $ui('Info') }}</button>
@@ -46,15 +47,15 @@
             <button v-if="op.teamId" class="bz-btn bz-btn--ghost bz-btn--sm" @click="navigate(op)">{{ $ui('Open team') }}</button>
             <button v-else-if="op.mode" class="bz-btn bz-btn--ghost bz-btn--sm" @click="navigate(op)">{{ $ui(op.mode==='roleplay'?'Open conversation':'Open') }}</button>
             <button v-if="op.id === 'roleplay:away' && skills.autonomousMode" class="bz-btn bz-btn--ghost bz-btn--sm" @click="skills.toggleAutonomousMode(false)">{{ $ui('Pause Out of Office') }}</button>
-            <button v-if="op.id === 'roleplay:away' && !skills.autonomousMode" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="skills.isGeneratingAutonomous" @click="skills.toggleAutonomousMode(true, { resume: true })">{{ skills.autonomousMessageCount >= skills.autonomousConfig.maxMessages ? 'Start new cycle' : 'Resume Out of Office' }}</button>
+            <button v-if="op.id === 'roleplay:away' && !skills.autonomousMode" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="skills.isGeneratingAutonomous" v-tip="i18n.t(skills.isGeneratingAutonomous ? 'shellScreen.resumeBusy' : 'shellScreen.resumeTip')" @click="skills.toggleAutonomousMode(true, { resume: true })">{{ i18n.t(skills.autonomousMessageCount >= skills.autonomousConfig.maxMessages ? 'shellScreen.startCycle' : 'shellScreen.resumeAway') }}</button>
             <button v-if="op.id==='server' && server.canRetry" class="bz-btn bz-btn--primary bz-btn--sm" @click="$emit('retry-server')">{{ $ui('Retry') }}</button>
-            <button v-if="isTerminal(op.status)" class="bz-iconbtn" :aria-label="$ui('Dismiss')" @click="dismiss(op)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+            <button v-if="isTerminal(op.status)" class="bz-iconbtn" :aria-label="$ui('Dismiss')" v-tip="i18n.t('shellScreen.dismissTip')" @click="dismiss(op)"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
           </div>
         </article>
       </div>
     </section>
   </section>
-  <Teleport to="body"><dialog ref="detailsDialog" class="activity-details" @close="detail = null" @click=" $event.target === detailsDialog && detailsDialog.close()"><header><h2>{{ logs ? $ui('Logs') : $ui('Generation Details') }}</h2><button class="bz-iconbtn" :aria-label="$ui('Close')" @click="detailsDialog.close()">×</button></header><p class="activity-details__context">{{ detail?.title }} · {{ detail?.status }}</p><div class="activity-terminal"><div class="activity-terminal__bar"><span class="material-symbols-outlined">terminal</span><span>Diagnostic output</span></div><pre tabindex="0">{{ detailText }}</pre></div></dialog></Teleport>
+  <Teleport to="body"><dialog ref="detailsDialog" class="activity-details" @close="detail = null" @click=" $event.target === detailsDialog && detailsDialog.close()"><header><h2>{{ logs ? $ui('Logs') : $ui('Generation Details') }}</h2><button class="bz-iconbtn" :aria-label="i18n.t('common.close')" v-tip="i18n.t('common.close')" @click="detailsDialog.close()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header><p class="activity-details__context">{{ detail?.title }} · {{ detail?.status }}</p><div class="activity-terminal"><div class="activity-terminal__bar"><span class="material-symbols-outlined" aria-hidden="true">terminal</span><span>{{ i18n.t('shellScreen.diagnostic') }}</span></div><pre tabindex="0">{{ detailText }}</pre></div></dialog></Teleport>
 </template>
 <script setup>
 import inspector from "../services/generationInspector.service.js";
@@ -70,10 +71,11 @@ import { heartbeatActivity, heartbeatConfig } from '../services/roleplayHeartbea
 import { useSkillStore } from '../stores/skillStore.js';
 import { useI18n } from '../i18n/index.js';
 import { operationText } from '../i18n/operations.js';
-const props = defineProps({ server: {type:Object,default:()=>({})} });
+import GuideControl from './GuideControl.vue';
+const props = defineProps({ server: {type:Object,default:()=>({})}, view: {type:String,default:''} });
 const emit = defineEmits(['open-team','open-mode','open-roleplay','retry-server']);
 const skills = useSkillStore();
-const heartbeatFields = [{key:'idleTimeout',label:'Away after',values:[1,3,5,10,15,30,60]},{key:'messageInterval',label:'Update every',values:[5,10,15,30,60,120]},{key:'maxMessages',label:'Stop after',values:[1,3,6,12,24,48]}];
+const heartbeatFields = [{key:'idleTimeout',label:'shellScreen.awayAfter',values:[1,3,5,10,15,30,60]},{key:'messageInterval',label:'shellScreen.updateEvery',values:[5,10,15,30,60,120]},{key:'maxMessages',label:'shellScreen.stopAfter',values:[1,3,6,12,24,48]}];
 const i18n = useI18n();
 const title = op => op.teamId || ['roleplay:away','workflow:active'].includes(op.id) ? op.title : operationText(op.title, i18n.state.locale);
 const open=ref(false), selected=ref(null), bar=ref(null), lane=ref(null), toggle=ref(null), capacity=ref(1), now=ref(Date.now());
@@ -88,7 +90,7 @@ const heartbeat = computed(() => {
   if (!skills.autonomousSession?.companion || !skills.autonomousSession?.sessionKey) return null;
   const state = heartbeatActivity({ enabled: skills.autonomousMode, generating: skills.isGeneratingAutonomous, busy: skills.foregroundRoleplayBusy, count: skills.autonomousMessageCount, config: skills.autonomousConfig, lastActive: skills.lastActiveTime, lastRun: skills.lastHeartbeatAt, now: now.value });
   const countdown = state.remaining ? ` · ${Math.floor(state.remaining / 60)}:${String(state.remaining % 60).padStart(2, '0')}` : '';
-  return { id: 'roleplay:away', title: skills.autonomousSession.companion.name || 'Roleplay', subtitle: `${skills.autonomousMessageCount} / ${skills.autonomousConfig.maxMessages} updates`, location: 'Out of Office', status: skills.isGeneratingAutonomous ? 'running' : 'monitoring', stage: state.stage + countdown, mode: 'roleplay', updatedAt: 0 };
+  return { id: 'roleplay:away', title: skills.autonomousSession.companion.name || i18n.t('shellScreen.navRoleplay'), subtitle: i18n.t('shellScreen.updates', { n: `${skills.autonomousMessageCount} / ${skills.autonomousConfig.maxMessages}` }), location: 'Out of Office', status: skills.isGeneratingAutonomous ? 'running' : 'monitoring', stage: state.stage + countdown, mode: 'roleplay', updatedAt: 0 };
 });
 function changeHeartbeat(key, event) {
   if (skills.autonomousMode || skills.isGeneratingAutonomous) return;

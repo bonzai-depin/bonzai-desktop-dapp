@@ -44,11 +44,11 @@ test('global activity survives navigation, reconnects truthfully and controls aw
  await page.evaluate(()=>{window.fixtureServer.type='ready';window.fireGeneration('gen_started',{generation_id:'video1',kind:'wan_video',meta:{prompt:'A fox crossing the snow',seed:42}});window.fireGeneration('gen_progress',{generation_id:'video1',stage:'denoising',step:3,total:4,pct:75});});
  assert.match(await page.locator('.app-activity__strip').innerText(),/75%/);
  await page.screenshot({path:'/tmp/bonzai-activity-running.png'});
- await page.getByRole('button',{name:'Pause heartbeat',exact:true}).click();
+ await page.getByRole('button',{name:'Pause Out of Office',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.fixtureSkills.autonomousMode),false);
  await page.getByLabel('Stop after').selectOption('6');
  assert.equal(await page.evaluate(()=>window.fixtureSkills.autonomousConfig.maxMessages),6);
- await page.getByRole('button',{name:'Resume heartbeat',exact:true}).click();
+ await page.getByRole('button',{name:'Resume Out of Office',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.fixtureSkills.autonomousMode),true);
  assert.equal(await page.locator('.app-activity__heartbeat').count(),1);
  const video = page.locator('[data-operation-id="generation:video1"]');
