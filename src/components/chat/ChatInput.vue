@@ -79,7 +79,7 @@
           <span class="material-symbols-outlined" aria-hidden="true">attach_file</span>
         </button>
         <button
-          v-if="enableDictation"
+          v-if="enableDictation && dictationSupported"
           type="button"
           class="bz-input__tool"
           :class="{ 'is-active': isDictating }"
@@ -89,7 +89,7 @@
           @click="toggleDictation"
         >
           <span class="material-symbols-outlined" aria-hidden="true">
-            {{ isDictating ? 'mic_off' : dictationSupported ? 'mic' : 'mic_none' }}
+            {{ isDictating ? 'mic_off' : 'mic' }}
           </span>
         </button>
         <span
@@ -140,6 +140,7 @@ const props = defineProps({
   modelValue: { type: String, default: "" },
   /** Empty: "Message BonzAI…" in the person's language. */
   placeholder: { type: String, default: "" },
+  /** No model can answer yet: Send and dictation are off and say what to do first. */
   disabled: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   /** The message goes to OpenRouter, not to a model on this device. */
@@ -149,7 +150,7 @@ const props = defineProps({
   attachments: { type: Array, default: () => [] },
   /** Whether to show the paperclip / attach button. */
   enableAttachments: { type: Boolean, default: true },
-  /** Whether to show Chromium/Web Speech dictation when available. */
+  /** Whether to offer Web Speech dictation. It shows only where the browser provides speech recognition. */
   enableDictation: { type: Boolean, default: true },
   /** Slash commands shown when the composer starts with "/". */
   slashCommands: { type: Array, default: () => [] },
@@ -216,15 +217,18 @@ const activeCommandIndex = ref(0);
 // good-enough via navigator.platform.
 const isMac = computed(() => /mac|iphone|ipad/i.test(navigator.platform));
 const sendHint = computed(() => (isMac.value ? "⌘⏎" : "Ctrl ⏎"));
+// Why the composer is off: no model is loaded here, or the remote chat has no connection or model yet.
+const noModelWhy = computed(() => i18n.t(props.remote ? "chatScreen.whyNoRemoteModel" : "chatScreen.whyNoModel"));
 const dictationTitle = computed(() => {
   if (isDictating.value) return i18n.t("chatScreen.dictationStop");
-  if (!dictationSupported.value) return i18n.t("chatScreen.dictationUnavailable");
   const name = i18n.t("chatScreen.dictationStart");
+  if (props.disabled) return { name, text: noModelWhy.value };
   return props.streaming ? { name, text: i18n.t("chatScreen.dictationBusy") } : name;
 });
 // Why send is off, or what it does and its shortcut.
 const sendTip = computed(() => {
-  if (props.disabled || props.loading) return "";
+  if (props.disabled) return noModelWhy.value;
+  if (props.loading) return "";
   if (!text.value.trim()) return i18n.t("chatScreen.sendEmpty");
   return i18n.t(props.remote ? "chatScreen.sendTipRemote" : "chatScreen.sendTip", { keys: sendHint.value });
 });
@@ -352,10 +356,7 @@ async function startDictation() {
   const SpeechRecognition = speechCtor();
   dictationSupported.value = !!SpeechRecognition;
   if (props.disabled || props.streaming) return;
-  if (!SpeechRecognition) {
-    setDictationNotice(i18n.t("chatScreen.dictationNotHere"), "warning", 4000);
-    return;
-  }
+  if (!SpeechRecognition) return;
 
   stopDictation();
   dictationBase.value = text.value.trimEnd();
@@ -510,9 +511,11 @@ defineExpose({
     0 0 0 1px var(--bz-border-brand),
     0 0 24px var(--bz-purple-soft);
 }
-.bz-input--disabled {
+/* Its controls are disabled one by one and still show why on hover. Send and the tools dim
+   themselves; dimming the box as well would leave their labels unreadable. */
+.bz-input--disabled .bz-input__field,
+.bz-input--disabled .bz-input__shortcut {
   opacity: 0.6;
-  pointer-events: none;
 }
 
 .bz-input__commands {
