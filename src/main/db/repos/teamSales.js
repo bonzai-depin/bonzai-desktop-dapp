@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { get } from "../connection.js";
 import * as sales from "./companySales.js";
 import { providerName } from "../../../shared/providerName.js";
@@ -65,6 +66,18 @@ export const stateOf = (kind, record) => JSON.stringify([record.stage, record.ne
 const legacyState = (kind, record) => (kind === "plan_followup" ? 0 : lastContact(record));
 export const sameState = (kind, record, state) => (typeof state === "number" ? state === legacyState(kind, record) : state === stateOf(kind, record));
 /**
+ * The text a proposal was written as, kept as a fingerprint: everything the wording reads (tax basis,
+ * case type, title, days, the company's name) is in it, so a change of any of them is seen at
+ * approval even when the state above stays the same.
+ */
+const writtenOf = (notice) => createHash("sha256").update(`${notice.subject}\n${notice.text}`).digest("hex").slice(0, 16);
+function sameText(ctx, action, record) {
+  const p = action.payload || {}, again = salesNotice(action.kind, record, ctx.provider, p.locale || "fr");
+  if (p.written) return p.written === writtenOf(again);
+  // Written before the fingerprint was kept: its subject, and its text while it is still the template's.
+  return (p.subject == null || p.subject === again.subject) && (action.drafter !== "template" || action.draft == null || action.draft === again.text);
+}
+/**
  * What the acting rules call for now: one candidate per case and kind. A candidate carries what
  * deciding needs; its text and facts are built by `build()`, only for the candidates inserted.
  */
@@ -80,7 +93,7 @@ export function candidates(ctx, rules, now, locale) {
           stats.built++;
           if (kind === "plan_followup") return { payload: { ...payload, nextAt: plannedFollowup(rule, record, now) } };
           const text = salesNotice(kind, record, ctx.provider, locale);
-          return { payload: { ...payload, subject: text.subject, locale }, text: text.text, facts: factsFor(ctx.companyId, record, ctx.names, ctx.provider) };
+          return { payload: { ...payload, subject: text.subject, locale, written: writtenOf(text) }, text: text.text, facts: factsFor(ctx.companyId, record, ctx.names, ctx.provider) };
         } });
     }
   return out;
@@ -94,7 +107,9 @@ export function stands(ctx, action, rules, now) {
   const record = ctx.byId.get(action.recordId), rule = rules.find((r) => r.id === action.ruleId && r.params.act);
   if (!record || !rule || !breaksRule(rule, record, now)) return false;
   if (action.payload?.rule && JSON.stringify(action.payload.rule.params) !== JSON.stringify(rule.params)) return false;
-  return action.payload?.state == null || sameState(action.kind, record, action.payload.state);
+  if (action.payload?.state != null && !sameState(action.kind, record, action.payload.state)) return false;
+  // A text is held to what it would say now: a basis corrected to TTC, or an enquiry become a complaint, writes it again.
+  return action.kind === "plan_followup" || sameText(ctx, action, record);
 }
 /** The day a waiting date proposal should say now: the one it holds while that is still ahead, else a fresh one. */
 export function refreshed(ctx, action, rules, now) {

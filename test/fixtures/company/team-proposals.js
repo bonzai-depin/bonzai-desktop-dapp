@@ -61,6 +61,44 @@ assert.equal(find("revised", offer.id).messages.length, 1);
 assert.match(find("revised", offer.id).messages[0].text, /10 200/);
 assert.equal(followup().streak, 1);
 
+// ── A text is held to what it would say now, not only to the fields its state keeps (review 5 #1) ──
+// A follow-up written at 1 200 € HT, the basis then corrected to TTC: approval files nothing that says "hors taxes".
+team("basis");
+const priced = sales.saveRecord("basis", { type: "opportunity", stage: "proposal", title: "Offre PAC", customer: "Maison Lebrun", scope: "PAC 8 kW", amountCents: 120000, amountBasis: "ht" });
+age("basis", priced.id, 20);
+rule("basis", "followup_within", 7);
+standing.propose("basis", { locale: "fr" });
+const ht = standing.waiting("basis")[0];
+assert.match(ht.draft, /1 200 € hors taxes/);
+sales.saveRecord("basis", { ...find("basis", priced.id), amountBasis: "ttc" });
+assert.throws(() => standing.decide("basis", { id: ht.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), changed);
+assert.equal(find("basis", priced.id).messages, undefined, "nothing was filed on the TTC case");
+const ttc = standing.waiting("basis")[0];
+assert.match(ttc.draft, /1 200 € toutes taxes comprises/);
+assert.doesNotMatch(ttc.draft, /hors taxes/);
+// An enquiry reclassified as a complaint: the acknowledgement written as "Votre demande" is written again.
+team("reclassed");
+const enquired = sales.saveRecord("reclassed", { type: "opportunity", stage: "enquiry", title: "Bruit chaudière", customer: "Résidence Iris", scope: "Bruit" });
+age("reclassed", enquired.id, 5);
+rule("reclassed", "answer_within", 1);
+standing.propose("reclassed", { locale: "fr" });
+const enquiry = standing.waiting("reclassed")[0];
+assert.match(enquiry.payload.subject, /^Votre demande/);
+sales.saveRecord("reclassed", { ...find("reclassed", enquired.id), type: "complaint" });
+assert.throws(() => standing.decide("reclassed", { id: enquiry.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), changed);
+const complaint = standing.waiting("reclassed")[0];
+assert.match(complaint.payload.subject, /^Votre réclamation/);
+assert.match(complaint.draft, /votre réclamation/);
+standing.decide("reclassed", { id: complaint.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
+assert.match(find("reclassed", enquired.id).messages[0].subject, /^Votre réclamation/);
+// A text written before the fingerprint was kept is held by its subject and its template text.
+standing.propose("basis", { locale: "fr" });
+const legacyText = standing.waiting("basis")[0], { written: fingerprint, ...unmarked } = legacyText.payload;
+assert.ok(fingerprint);
+db.prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify(unmarked), legacyText.id);
+sales.saveRecord("basis", { ...find("basis", priced.id), amountBasis: "ht" });
+assert.throws(() => standing.decide("basis", { id: legacyText.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), changed);
+
 // ── A proposed day that has passed is moved, never filed in the past (U10) ───────────────
 team("dates");
 const quiet = sales.saveRecord("dates", { type: "opportunity", stage: "enquiry", title: "Demande", customer: "Garage Nord", scope: "Devis" });
