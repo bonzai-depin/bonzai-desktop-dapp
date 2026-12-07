@@ -58,6 +58,25 @@ export function parseWorkerCall(raw, now = Date.now()) {
 }
 function BufferByteLength(value) { return new TextEncoder().encode(value).length; }
 
+/**
+ * A batch of shots in one paid video job: one funding, one run, one delivery for a production. At most
+ * as many shots as one delivery may carry, each a prompt, the frame's bytes and its render settings.
+ * The provider renders them in order and delivers the clips in that order: the order is the mapping.
+ */
+export const MAX_BATCH_SHOTS = 12;
+const SHOT_KEYS = ['prompt', 'image_base64', 'params'];
+export function videoBatch(input) {
+  const shots = input?.shots;
+  if (!Array.isArray(shots) || !shots.length || shots.length > MAX_BATCH_SHOTS) throw new Error(`Send between 1 and ${MAX_BATCH_SHOTS} shots in one job.`);
+  for (const shot of shots) {
+    if (!shot || typeof shot !== 'object' || Array.isArray(shot) || Object.keys(shot).some(key => !SHOT_KEYS.includes(key))) throw new Error('Each shot is a prompt, a frame and its settings.');
+    if (typeof shot.prompt !== 'string' || !shot.prompt.trim() || shot.prompt.length > 2000) throw new Error('Each shot needs a motion prompt under 2,000 characters.');
+    if (typeof shot.image_base64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(shot.image_base64)) throw new Error('Each shot needs its frame as image bytes.');
+    if (!shot.params || typeof shot.params !== 'object' || Array.isArray(shot.params)) throw new Error('Each shot needs its render settings.');
+  }
+  return shots;
+}
+
 // Remote callers supply values, never file paths, URLs, arbitrary IPC names or credentials.
 export function validateWorkerInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Missing worker inputs.');
