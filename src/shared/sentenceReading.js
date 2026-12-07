@@ -54,19 +54,72 @@ export function readingPrompt(text) {
 
 const flat = (v) => String(v ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 const one = (v, list) => (list.includes(v) ? v : null);
+// Scripts written without spaces between words, or with particles joined to the noun: a span there
+// ends where the model says it does.
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const WORDISH = /[\p{L}\p{N}]/u;
+const HYPHENS = /[-\u2010\u2011]/u;
+const APOSTROPHES = /[\u2018\u2019\u02BC\u0060\u00B4]/g;
+/** One character as compared: lower case, without accents, every apostrophe the same. */
+const foldChar = (c) => c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(APOSTROPHES, "'");
+/** A text folded for comparison, with the index in the text of each folded character. */
+function folded(text) {
+  let out = "";
+  const at = [];
+  for (let i = 0; i < text.length; ) {
+    const c = String.fromCodePoint(text.codePointAt(i)), f = foldChar(c);
+    for (let k = 0; k < f.length; k++) at.push(i);
+    out += f;
+    i += c.length;
+  }
+  return { out, at };
+}
+// What a model adds around the words it quotes: quotation marks, and the sentence's final stop.
+const QUOTES = "\"'\u00AB\u00BB\u201C\u201D\u2018\u2019\u300C\u300D";
+const TRIM = new RegExp(`^[\\s${QUOTES}]+|[\\s${QUOTES}.,;:!?\u2026\u3002\uFF0C\uFF01\uFF1F]+$`, "gu");
+/**
+ * Every place a quoted span stands in the sentence: compared without case, accents or the kind of
+ * apostrophe, and only on word boundaries ("PO" is not in "Dupont", "demain" is not in
+ * "après-demain"). Each place is returned in the owner's own characters, with its position in the
+ * sentence as `flat` spaces it.
+ */
+export function placesOf(text, quoted) {
+  const words = flat(text), want = flat(quoted).replace(TRIM, "");
+  if (!words || !want) return [];
+  const w = folded(words), q = folded(want).out;
+  const places = [];
+  for (let from = 0; ; ) {
+    const hit = w.out.indexOf(q, from);
+    if (hit < 0) break;
+    from = hit + 1;
+    const start = w.at[hit], lastAt = w.at[hit + q.length - 1];
+    const end = lastAt + String.fromCodePoint(words.codePointAt(lastAt)).length;
+    // A match that starts or ends inside one character's folding (the "ss" of "ß") is not a place.
+    if ((hit > 0 && w.at[hit - 1] === start) || (w.at[hit + q.length] ?? -1) === lastAt) continue;
+    // A hyphen between letters joins one word: "demain" is not a word of "après-demain".
+    const joined = (c, beyond) => WORDISH.test(c) || (HYPHENS.test(c) && WORDISH.test(beyond ?? ""));
+    const before = start > 0 ? words[start - 1] : "", after = words[end] ?? "", first = words[start], last = words[end - 1];
+    const open = !(joined(before, words[start - 2]) && WORDISH.test(first)) || UNSPACED.test(before) || UNSPACED.test(first);
+    const close = !(joined(after, words[end + 1]) && WORDISH.test(last)) || UNSPACED.test(after) || UNSPACED.test(last);
+    if (open && close && !places.some((p) => p.at === start)) places.push({ at: start, end, text: words.slice(start, end) });
+  }
+  return places;
+}
 /**
  * The model's answer held to the sentence. Returns null when the answer is no reading at all.
- * A span that is not in the sentence word for word is dropped with whatever it carried, and named
- * in `dropped`: a decision without its span is kept as `{ span: null }` so that the owner is asked,
- * never so that it is proposed.
+ * A span that is not in the sentence, word for word and on word boundaries, is dropped with whatever
+ * it carried, and named in `dropped`: a decision without its span is kept as `{ span: null }` so that
+ * the owner is asked, never so that it is proposed. A span found is returned as the owner wrote it,
+ * whatever case, accents or apostrophes the model quoted it with.
  */
 export function checkReading(text, raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const words = flat(text), dropped = [];
+  const dropped = [];
   const span = (v, what) => {
     const s = flat(v).slice(0, 400);
     if (!s) return null;
-    if (words.includes(s)) return s;
+    const found = placesOf(text, s)[0];
+    if (found) return found.text;
     dropped.push(what);
     return null;
   };
@@ -95,6 +148,6 @@ export function checkReading(text, raw) {
     followUp: follow ? { span: follow } : null,
     question: q ? { subject: one(q.subject, ["cases", "tasks"]), caseType: one(q.case_type, CASE_TYPES), stage: one(q.stage, ["enquiry", "qualified", "proposal", "accepted", "lost", "closed"]), taskState: one(q.task_state, ["blocked", "in_progress", "done", "open"]), open: q.open === true, period: one(q.period, ["today", "week", "month", "year"]), customer: span(q.customer, "question.customer"), measure: one(q.measure, ["count", "sum"]) || "count", asksDecision: one(q.asks_decision, ["accepted", "refused"]) } : null,
     instruction: i && one(i.rule, RULES) ? { rule: i.rule, span: span(i.span, "instruction.span"), prepares: i.prepares === true } : null,
-    order: o && one(o.act, ACTS) && span(o.span, "order.span") ? { act: o.act, span: flat(o.span), to: span(o.to, "order.to") } : null,
+    order: o && one(o.act, ACTS) ? ((at) => (at ? { act: o.act, span: at, to: span(o.to, "order.to") } : null))(span(o.span, "order.span")) : null,
   };
 }

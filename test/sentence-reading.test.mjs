@@ -70,6 +70,23 @@ test("a span the model invents is dropped, and what it carried is asked", () => 
   assert.equal(checkReading("Dupont a accepté", { kind: "case_change", decisions: [{ customer: "Dupont", decision: "signed", stated: "made", span: "a accepté" }] }).decisions.length, 0, "an unknown value is dropped");
 });
 
+test("a span is found whatever case, accents or apostrophe the model quotes it with, and only as whole words", () => {
+  // A local model often lowercases a name or drops an accent. Its reading is still the owner's words,
+  // and what is recorded is written as the owner wrote it, never as the model retyped it.
+  const loose = checkReading("Dupont a accepté l’offre", accepted("dupont", "a accepte l'offre."));
+  assert.deepEqual([loose.decisions[0].customer, loose.decisions[0].span, loose.dropped], ["Dupont", "a accepté l’offre", []]);
+  assert.equal(stageOf(take("Dupont a accepté le devis", accepted("DUPONT", "A ACCEPTÉ LE DEVIS"))), "accepted");
+  // A span that only stands inside another word proves nothing: "PO" is not in "Dupont", "demain" is
+  // not a day in "après-demain", "12 000 €" is not in "112 000 €".
+  const inside = checkReading("Dupont relance après-demain pour 112 000 €", R({ proofs: [{ span: "PO", status: "in_hand" }], follow_up: { span: "demain" }, amount: { span: "12 000 €", of: "offer" } }));
+  assert.deepEqual([inside.proofs, inside.followUp, inside.amount, inside.dropped], [[], null, null, ["proof.span", "amount.span", "follow_up.span"]]);
+  // Languages written without spaces between words, or with particles joined to the name, still match.
+  assert.equal(checkReading("杜兰接受了报价", accepted("杜兰", "接受了报价")).decisions[0].customer, "杜兰");
+  assert.equal(checkReading("두랑이 견적을 수락했습니다", accepted("두랑", "견적을 수락했습니다")).decisions[0].customer, "두랑");
+  // An order's words are the owner's too.
+  assert.equal(checkReading("Paie Durand", { kind: "order", order: { act: "pay", span: "paie" } }).order.span, "Paie");
+});
+
 test("proof announced or denied is never recorded, and a deposit never becomes the offer's amount", () => {
   const read = (text, o) => take(text, accepted("Dupont", "a accepté", "made", o)).proposal.fields;
   for (const status of ["announced", "denied"]) assert.equal(read("Dupont a accepté, bon de commande BC-9", { proofs: [{ span: "bon de commande BC-9", status }] }).evidenceReference.value, "", status);
