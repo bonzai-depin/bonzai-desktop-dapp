@@ -4,6 +4,7 @@ import test from "node:test";
 import { parse } from "@vue/compiler-sfc";
 import * as vue from "vue";
 import { tcgScreenMessages } from "../src/i18n/screen-tcg.js";
+import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 
 const file = new URL("../src/components/skills/TCGScannerSkill.vue", import.meta.url);
@@ -16,7 +17,9 @@ const catalog = (code) => tcgScreenMessages[code]?.tcgScreen || {};
 const en = catalog("en");
 
 // The screen's real setup, with the device, the network and the wallet stubbed: nothing reaches the app or outside.
-const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((v, part) => v?.[part], { tcgScreen: en }) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((v, part) => v?.[part], { tcgScreen: en, ...workflowFailureMessages.en }) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+// The shared failure rules, run as written, against this catalog.
+const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
 function loadScreen({ fetch, connected = false } = {}) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");
@@ -25,7 +28,7 @@ function loadScreen({ fetch, connected = false } = {}) {
     ...vue, onMounted: () => {}, onUnmounted: () => {}, watch: () => {},
     window: { electronAPI: { store: { get: async () => null, set: async (key, value) => saved.push([key, value]) } } },
     fetch: async (url, options) => { timeline.push(["fetch", String(url)]); return fetch(String(url), options); },
-    getAuthHeaders: () => ({ Authorization: "Bearer local" }), BonzaiPulse: {}, MintModal: {}, uuid: () => "mint-id", i18n, vTip: {},
+    getAuthHeaders: () => ({ Authorization: "Bearer local" }), BonzaiPulse: {}, MintModal: {}, uuid: () => "mint-id", i18n, vTip: {}, ...failureRules,
     web3Service: { state: vue.reactive({ isConnected: connected }) },
     setTimeout: () => 0, clearTimeout: () => {}, console: { warn() {}, error() {}, log() {} },
   };
@@ -74,7 +77,7 @@ test("a grade is an estimate from one photo and a price is a dated reference; no
   // The old "PGT Condition Grade" with a verified icon is gone; the condition is titled and saved as an estimate.
   assert.doesNotMatch(template, /verified|PGT/);
   assert.match(en.condition, /^Estimated/);
-  assert.match(script, /return \{ grade, label, score: avgScore, subGrades, estimate: true \};/);
+  assert.match(script, /return \{ grade, score: avgScore, subGrades, estimate: true \};/);
   assert.match(script, /metadata\.grading = \{[\s\S]*?estimate: true,/);
   // Each price carries its source and the time it was retrieved, on screen, in the copy and in the token's metadata.
   for (const { code } of supportedLocales) assert.ok(/\{source\}/.test(catalog(code).priceSource) && /\{time\}/.test(catalog(code).priceSource), `${code}: the price line lost its source or its time`);
@@ -137,7 +140,12 @@ test("a reading that could not run is said as such: no card is laid out and noth
   const failed = loadScreen({ fetch: async (url) => (url.endsWith("/vision/analyze") ? reply({}, 500) : assert.fail(url)) });
   await failed.state.analyzeCard();
   assert.equal(failed.state.scannedCard.value, null);
-  assert.equal(failed.state.scanError.value, "The local vision service returned an error (HTTP 500).");
+  assert.equal(failed.state.scanError.value, en.errorReading);
+  // The vision model missing (409 model_missing) is a download, said in the shared words.
+  const missing = loadScreen({ fetch: async (url) => (url.endsWith("/vision/analyze") ? reply({ error: "Vision model not found at /Users/someone/bonzai-models/vision", code: "model_missing" }, 409) : assert.fail(url)) });
+  await missing.state.analyzeCard();
+  assert.equal(missing.state.scanError.value, workflowFailureMessages.en.workflowFailure.missingFile);
+  assert.equal(missing.state.scanErrorDetail.value, "Vision model not found at /Users/someone/bonzai-models/vision");
   assert.equal(failed.state.stage.value, "failed");
   assert.equal(failed.timeline.some(([kind]) => kind === "card-scanned"), false);
   const unreachable = loadScreen({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
@@ -204,8 +212,11 @@ test("earlier readings and the price choice are kept through the app's settings 
 test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
   // The vision and download services answer in English: their words never stand in the screen's sentence.
   assert.doesNotMatch(script, /: e\.message;/, "the service's English reaches the screen");
-  assert.match(script, /scanError\.value = e\?\.screenText \? e\.message : i18n\.t\(unreachable \? "tcgScreen\.errorUnreachable" : "tcgScreen\.errorReading"\);\s*scanErrorDetail\.value = serviceDetail\(e\);/);
-  assert.match(script, /downloadStatus\.value = i18n\.t\("tcgScreen\.downloadFailed"\);\s*downloadDetail\.value = serviceDetail\(e\);/);
+  assert.match(script, /import \{ screenError, serviceFailure, responseFailure, failureText, failureDetail \} from "\.\/serviceError\.js";/);
+  assert.doesNotMatch(script, /const (?:screenError|serviceDetail) =/, "a second copy of the shared failure rules");
+  assert.match(script, /scanError\.value = unreachable \? i18n\.t\("tcgScreen\.errorUnreachable"\) : failureText\(e, "tcgScreen\.errorReading"\);\s*scanErrorDetail\.value = failureDetail\(e\);/);
+  assert.match(script, /downloadStatus\.value = i18n\.t\("tcgScreen\.downloadFailed"\);\s*downloadDetail\.value = failureDetail\(e\);/);
+  for (const { code } of supportedLocales) for (const [key, value] of Object.entries(catalog(code))) assert.doesNotMatch(value, /\{(?:message|status|error)\}/, `${code}: tcgScreen.${key} puts a service's words or a status on the screen`);
   for (const { code } of supportedLocales) assert.equal(catalog(code).downloadError, undefined, `${code}: a download sentence carrying the raw message`);
   assert.match(template, /<p v-tip="stage === 'failed' \? scanErrorDetail : null" class="tcg-now" :tabindex="stage === 'failed' && scanErrorDetail \? 0 : null">/);
   assert.match(template, /<p v-tip="downloadDetail" :tabindex="downloadDetail \? 0 : null">/);
@@ -230,9 +241,47 @@ test("a grade keeps the reader's decimal mark wherever it shows, saved readings 
   const { gradeFigure, gradeText } = make({ state: { locale: "fr" } });
   assert.equal(gradeFigure("8.5"), "8,5");
   assert.equal(gradeFigure("10"), "10");
-  // A reading saved before today carries "8.5 NM MT+": the number follows the reader, the band name stays.
-  assert.equal(gradeText("8.5 NM MT+"), "8,5 NM MT+");
-  assert.equal(gradeText("Gem Mint"), "Gem Mint");
-  assert.match(script, /markEstimate", \{ grade: `\$\{gradeFigure\(card\.grading\.grade\)\} \$\{card\.grading\.label\}` \}/);
-  assert.match(script, /markEstimate", \{ grade: gradeText\(entry\.grade\) \}/);
+  // A reading saved before today carries "8.5 NM MT+": the number follows the reader and the band name is dropped.
+  assert.equal(gradeText("8.5 NM MT+"), "8,5");
+  assert.equal(gradeText("8.5"), "8,5");
+  assert.equal(gradeText("Gem Mint"), "");
+  assert.match(script, /markEstimate", \{ grade: gradeFigure\(card\.grading\.grade\) \}/);
+  assert.match(script, /const grade = gradeText\(entry\.grade\);\s*return \[entry\.date, grade \? i18n\.t\("tcgScreen\.markEstimate", \{ grade \}\)/);
+});
+
+test("a grade is \"estimate N of 10\": no grader's band names, and \"not a grade\" is said once, beside the figure", () => {
+  // Band names (Gem Mint, NM MT+…) are a grading company's vocabulary: next to a 10 they contradict "not a grade".
+  assert.doesNotMatch(script, /Pristine|Gem Mint|NM MT|EX MT|VG EX|label: "(?:Mint|Good|Fair|Poor)"/);
+  assert.doesNotMatch(source, /grading\.label|g\.label/);
+  assert.match(template, /<strong>\{\{ \$t\('tcgScreen\.bandOf'\) \}\}<\/strong>/);
+  for (const { code } of supportedLocales) assert.match(catalog(code).markEstimate, /\{grade\}.*10|10.*\{grade\}/, `${code}: the estimate does not say its scale`);
+  assert.equal(catalog("en").markEstimate, "estimate {grade} of 10");
+  // The statement stands once, in the condition section; the headline and the band's tooltip no longer repeat it.
+  const says = (text) => /not a grade|professional|not an appraisal/i.test(text);
+  assert.deepEqual(Object.entries(en).filter(([, text]) => says(text)).map(([key]) => key), ["conditionBasis"]);
+  assert.match(template, /<p class="tcg-help">\{\{ \$t\('tcgScreen\.conditionBasis'\) \}\}<\/p>/);
+});
+
+test("a detail is shown only when it was read: an unread retreat cost is not 0 and an unread ink well is not \"No\"", async () => {
+  const pokemon = script.slice(script.indexOf("function buildPokemonDetails"), script.indexOf("function buildYugiohDetails"));
+  const lorcana = script.slice(script.indexOf("function buildLorcanaDetails"), script.indexOf("// Fallback zones"));
+  const run = (body, name) => new Function(`${body}; return ${name};`)();
+  const retreat = (fields) => run(pokemon, "buildPokemonDetails")(fields).find((d) => d.label === "Retreat Cost");
+  assert.equal(retreat({ NAME: "Example" }), undefined);
+  assert.equal(retreat({ RETREAT: "none" }), undefined);
+  assert.deepEqual(retreat({ RETREAT: "2" }), { label: "Retreat Cost", value: "2 Colorless" });
+  const inkable = (fields) => run(lorcana, "buildLorcanaDetails")(fields).find((d) => d.label === "Inkable");
+  assert.equal(inkable({}), undefined);
+  assert.deepEqual(inkable({ INKABLE: "yes" }), { label: "Inkable", value: "Yes" });
+  assert.deepEqual(inkable({ INKABLE: "no" }), { label: "Inkable", value: "No" });
+  // "Colorless" is named from the catalog in the reader's language.
+  const { state } = loadScreen({ fetch: async () => assert.fail("no request") });
+  assert.equal(state.detailValue("2 Colorless"), "2 Colorless");
+  assert.equal(tcgScreenMessages.fr.tcgScreen.vColorless.replace("{n}", "2"), "2 incolore");
+});
+
+test("the token form opens with the reading named in the screen's language", () => {
+  assert.doesNotMatch(script, /`TCG Analysis:|"Unknown Game"/);
+  assert.match(script, /mintPrompt\.value = i18n\.t\("tcgScreen\.mintPrompt", \{ card: /);
+  for (const { code } of supportedLocales) assert.match(catalog(code).mintPrompt, /\{card\}/, code);
 });

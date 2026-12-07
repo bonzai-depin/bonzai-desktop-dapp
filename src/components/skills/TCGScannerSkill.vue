@@ -187,7 +187,7 @@
                 <p class="tcg-band">
                   <b v-tip="$t('tcgScreen.bandTip')" class="bz-metric" tabindex="0">{{ gradeFigure(scannedCard.grading.grade) }}</b>
                   <span>
-                    <strong>{{ scannedCard.grading.label }}</strong>
+                    <strong>{{ $t('tcgScreen.bandOf') }}</strong>
                     <small>{{ $t('tcgScreen.bandScore', { score: scannedCard.grading.score }) }}</small>
                   </span>
                 </p>
@@ -324,19 +324,19 @@ import BonzaiPulse from "../BonzaiPulse.vue";
 import MintModal from "../MintModal.vue";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
+import { screenError, serviceFailure, responseFailure, failureText, failureDetail } from "./serviceError.js";
 import { web3Service } from "../../services/web3.service.js";
 
-// A failure the screen already words itself: shown as is, with no service detail behind it.
-const screenError = (key, params) => Object.assign(new Error(i18n.t(key, params)), { screenText: true });
-// The service's own words (English) wait in a tooltip; the screen says what failed in its language.
-const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || "").trim() || null);
 // A grade band such as 8.5 reads with the reader's decimal mark (8,5 in French).
 const gradeFigure = (value) => {
   const number = Number(value);
   return value !== "" && Number.isFinite(number) ? new Intl.NumberFormat(i18n.state.locale, { maximumFractionDigits: 1 }).format(number) : value;
 };
-// A saved grade such as "8.5 NM MT+" keeps its band name and shows its number the same way.
-const gradeText = (text) => String(text || "").replace(/^\d+(?:\.\d+)?/, (figure) => gradeFigure(figure));
+// A saved grade reads as its number alone: readings saved before carry a band name after it, which is dropped.
+const gradeText = (text) => {
+  const figure = String(text || "").match(/^\d+(?:\.\d+)?/)?.[0];
+  return figure ? gradeFigure(figure) : "";
+};
 
 
 const API_BASE =
@@ -347,33 +347,20 @@ const API_BASE =
 const POKEMON_TCG_API = "https://api.pokemontcg.io/v2";
 
 // ─── BonzAI Grading Scale (1000-point, 8 sub-grades) ───────────────
+// The mean sub-score placed on a 1 to 10 band. No band names: the screen says "estimate N of 10", never a grader's term.
 const GRADE_SCALE = [
-  { min: 990, grade: "10", label: "Pristine" },
-  { min: 950, grade: "10", label: "Gem Mint" },
-  { min: 900, grade: "9", label: "Mint" },
-  { min: 850, grade: "8.5", label: "NM MT+" },
-  { min: 800, grade: "8", label: "NM MT" },
-  { min: 750, grade: "7.5", label: "NM+" },
-  { min: 700, grade: "7", label: "NM" },
-  { min: 650, grade: "6.5", label: "EX MT+" },
-  { min: 600, grade: "6", label: "EX MT" },
-  { min: 550, grade: "5.5", label: "EX+" },
-  { min: 500, grade: "5", label: "EX" },
-  { min: 450, grade: "4.5", label: "VG EX+" },
-  { min: 400, grade: "4", label: "VG EX" },
-  { min: 350, grade: "3.5", label: "VG+" },
-  { min: 300, grade: "3", label: "VG" },
-  { min: 250, grade: "2.5", label: "Good+" },
-  { min: 200, grade: "2", label: "Good" },
-  { min: 150, grade: "1.5", label: "Fair" },
-  { min: 100, grade: "1", label: "Poor" },
+  { min: 950, grade: "10" }, { min: 900, grade: "9" }, { min: 850, grade: "8.5" }, { min: 800, grade: "8" },
+  { min: 750, grade: "7.5" }, { min: 700, grade: "7" }, { min: 650, grade: "6.5" }, { min: 600, grade: "6" },
+  { min: 550, grade: "5.5" }, { min: 500, grade: "5" }, { min: 450, grade: "4.5" }, { min: 400, grade: "4" },
+  { min: 350, grade: "3.5" }, { min: 300, grade: "3" }, { min: 250, grade: "2.5" }, { min: 200, grade: "2" },
+  { min: 150, grade: "1.5" }, { min: 100, grade: "1" },
 ];
 
 function scoreToGrade(score) {
   for (const entry of GRADE_SCALE) {
-    if (score >= entry.min) return { grade: entry.grade, label: entry.label };
+    if (score >= entry.min) return { grade: entry.grade };
   }
-  return { grade: "1", label: "Poor" };
+  return { grade: "1" };
 }
 
 // ─── TCG Card Game Reference Data ───────────────────────────────────
@@ -767,7 +754,8 @@ export default {
         // One model serves OCR and visual analysis.
         downloadStatus.value = i18n.t("tcgScreen.downloadPreparing");
         const visionResult = await prefetchPipeline("vision");
-        if (visionResult.status >= 400 || visionResult.data?.error) throw visionResult.data?.error ? new Error(visionResult.data.error) : screenError("tcgScreen.downloadFailed");
+        // This is the download itself: a failure is never told to go to Download Required.
+        if (visionResult.status >= 400 || visionResult.data?.error) throw serviceFailure("tcgScreen.downloadFailed", { error: visionResult.data?.error || `HTTP ${visionResult.status}` });
         if (visionResult.status === 202 && visionResult.data?.pipeline_id) {
           const ok = await pollPipelineComplete(visionResult.data.pipeline_id);
           if (!ok) { downloadStatus.value = i18n.t("tcgScreen.downloadFailed"); return; }
@@ -780,7 +768,7 @@ export default {
       } catch (e) {
         console.warn("[TCGAnalysis] Model prefetch failed:", e);
         downloadStatus.value = i18n.t("tcgScreen.downloadFailed");
-        downloadDetail.value = serviceDetail(e);
+        downloadDetail.value = failureDetail(e);
       } finally {
         modelLoading.value = false;
       }
@@ -984,10 +972,10 @@ export default {
       const avgScore = Math.round(
         subGrades.reduce((s, g) => s + g.score, 0) / subGrades.length,
       );
-      const { grade, label } = scoreToGrade(avgScore);
+      const { grade } = scoreToGrade(avgScore);
 
       // One photo and one model call: an estimate, and saved as one.
-      return { grade, label, score: avgScore, subGrades, estimate: true };
+      return { grade, score: avgScore, subGrades, estimate: true };
     }
 
     // ─── Structured Extraction Prompts (per TCG) ──────────────────────
@@ -1137,7 +1125,9 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
       if (fields.FLAVOR) details.push({ label: "Description", value: fields.FLAVOR });
       if (fields.WEAKNESS && fields.WEAKNESS.toLowerCase() !== "none") details.push({ label: "Weakness", value: fields.WEAKNESS });
       if (fields.RESISTANCE && fields.RESISTANCE.toLowerCase() !== "none") details.push({ label: "Resistance", value: fields.RESISTANCE });
-      details.push({ label: "Retreat Cost", value: fields.RETREAT ? `${fields.RETREAT} Colorless` : "0" });
+      // A row only for what was read: an unread retreat cost is not a cost of 0.
+      const retreat = String(fields.RETREAT || "").replace(/\D/g, "");
+      if (retreat) details.push({ label: "Retreat Cost", value: `${retreat} Colorless` });
       if (fields.RARITY) details.push({ label: "Rarity", value: fields.RARITY });
       if (fields.COLLECTOR) details.push({ label: "Collector #", value: fields.COLLECTOR });
       if (fields.REGULATION) details.push({ label: "Regulation Mark", value: fields.REGULATION });
@@ -1194,7 +1184,8 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
       const details = [];
       if (fields.CARD_TYPE) details.push({ label: "Card Type", value: fields.CARD_TYPE.split(/[\s,.]/)[0] });
       if (fields.INK_COST) details.push({ label: "Ink Cost", value: fields.INK_COST });
-      details.push({ label: "Inkable", value: fields.INKABLE && /yes/i.test(fields.INKABLE) ? "Yes" : "No" });
+      // Unread is not "No".
+      if (fields.INKABLE) details.push({ label: "Inkable", value: /yes/i.test(fields.INKABLE) ? "Yes" : "No" });
       if (fields.INK_TYPE) details.push({ label: "Ink Type", value: fields.INK_TYPE.split(/[\s,.]/)[0] });
       if (fields.CLASSIFICATION && fields.CLASSIFICATION.toLowerCase() !== "none") details.push({ label: "Classification", value: fields.CLASSIFICATION });
       if (fields.STRENGTH) details.push({ label: "Strength", value: fields.STRENGTH });
@@ -1241,7 +1232,8 @@ Only include keys where you can see the value. Skip keys with no visible data.`,
         });
         if (!structuredRes.ok) {
           const errBody = await structuredRes.json().catch(() => ({}));
-          throw errBody.error ? new Error(errBody.error) : screenError("tcgScreen.errorHttp", { status: structuredRes.status });
+          // 409, 412 or model_missing: the vision model is listed under Download Required.
+          throw responseFailure("tcgScreen.errorReading", structuredRes, errBody);
         }
         const structuredText = (await structuredRes.json()).response || "";
         const rawText = structuredText;
@@ -1440,7 +1432,7 @@ Replace the example numbers with your actual scores based on what you see. Check
         const thumbnail = createThumbnail();
         scanHistory.value.unshift({
           name: cardName,
-          grade: grading ? `${grading.grade} ${grading.label}` : null,
+          grade: grading ? grading.grade : null,
           rawText,
           analysis: scannedCard.value.analysis,
           details,
@@ -1465,8 +1457,8 @@ Replace the example numbers with your actual scores based on what you see. Check
         scannedCard.value = null;
         // What failed is said in the language of the screen; the service's own words wait in a tooltip.
         const unreachable = e?.name === "TypeError" && /fetch|network|load/i.test(e.message || "");
-        scanError.value = e?.screenText ? e.message : i18n.t(unreachable ? "tcgScreen.errorUnreachable" : "tcgScreen.errorReading");
-        scanErrorDetail.value = serviceDetail(e);
+        scanError.value = unreachable ? i18n.t("tcgScreen.errorUnreachable") : failureText(e, "tcgScreen.errorReading");
+        scanErrorDetail.value = failureDetail(e);
       } finally {
         isScanning.value = false;
         setStep("");
@@ -1495,7 +1487,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       const c = scannedCard.value;
       const g = c.grading;
       mintInferenceId.value = uuid();
-      mintPrompt.value = `TCG Analysis: ${c.name || "Unknown Card"} (${c.game || "Unknown Game"})`;
+      mintPrompt.value = i18n.t("tcgScreen.mintPrompt", { card: c.game ? `${shownName(c.name)} (${c.game})` : shownName(c.name) });
 
       // Build comprehensive metadata for the NFT
       const metadata = {
@@ -1510,7 +1502,6 @@ Replace the example numbers with your actual scores based on what you see. Check
       if (g) {
         metadata.grading = {
           grade: g.grade,
-          label: g.label,
           score: g.score,
           subGrades: g.subGrades,
           estimate: true,
@@ -1609,7 +1600,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       if (g) {
         lines.push(
           "",
-          row("tcgScreen.condition", `${g.grade} ${g.label} (${i18n.t("tcgScreen.bandScore", { score: g.score })})`),
+          row("tcgScreen.condition", `${i18n.t("tcgScreen.markEstimate", { grade: gradeFigure(g.grade) })} (${i18n.t("tcgScreen.bandScore", { score: g.score })})`),
           i18n.t("tcgScreen.conditionBasis"),
         );
         g.subGrades.forEach((s) => lines.push(` ${subLabel(s.name)}: ${s.score}`));
@@ -1659,7 +1650,12 @@ Replace the example numbers with your actual scores based on what you see. Check
     // ─── What the screen says ─────────────────────────────────────────
     function shownName(name) { return !name || name === UNREAD_NAME ? i18n.t("tcgScreen.nameUnread") : name; }
     function detailLabel(label) { const key = DETAIL_KEYS[String(label).trim()]; return key ? i18n.t(key) : String(label).trim(); }
-    function detailValue(value) { return VALUE_KEYS[value] ? i18n.t(VALUE_KEYS[value]) : value; }
+    function detailValue(value) {
+      if (VALUE_KEYS[value]) return i18n.t(VALUE_KEYS[value]);
+      // "2 Colorless" is stored in English with the reading; the energy is named in the screen's language.
+      const colorless = String(value || "").match(/^(\d+) Colorless$/);
+      return colorless ? i18n.t("tcgScreen.vColorless", { n: colorless[1] }) : value;
+    }
     function subLabel(name) { return SUB_KEYS[name] ? i18n.t(SUB_KEYS[name]) : name; }
     function finishLabel(type) { return FINISH_KEYS[type] ? i18n.t(FINISH_KEYS[type]) : type; }
     function money(value) {
@@ -1689,7 +1685,7 @@ Replace the example numbers with your actual scores based on what you see. Check
     }[stage.value]));
     const nowText = computed(() => {
       if (stage.value === "reading") return scanStatus.value || i18n.t("tcgScreen.stateReading");
-      if (stage.value === "failed") return i18n.t("tcgScreen.nowFailed", { message: scanError.value });
+      if (stage.value === "failed") return i18n.t("tcgScreen.nowFailed", { reason: scanError.value });
       if (stage.value === "blocked") return i18n.t(props.downloadsManaged ? "tcgScreen.nowBlockedManaged" : "tcgScreen.nowBlocked");
       return i18n.t({ models: "tcgScreen.nowModels", read: "tcgScreen.nowRead", camera: "tcgScreen.nowCamera", empty: "tcgScreen.nowEmpty" }[stage.value]);
     });
@@ -1733,7 +1729,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       return [
         { key: "name", on: named, label: i18n.t("tcgScreen.markName"), value: i18n.t(named ? "tcgScreen.markRead" : "tcgScreen.markUnread"), tip: i18n.t("tcgScreen.markNameTip") },
         { key: "printing", on: false, label: i18n.t("tcgScreen.markPrinting"), value: i18n.t("tcgScreen.markUnconfirmed"), tip: i18n.t("tcgScreen.markPrintingTip") },
-        { key: "condition", on: !!card.grading, label: i18n.t("tcgScreen.markCondition"), value: card.grading ? i18n.t("tcgScreen.markEstimate", { grade: `${gradeFigure(card.grading.grade)} ${card.grading.label}` }) : i18n.t("tcgScreen.markNoEstimate"), tip: i18n.t("tcgScreen.bandTip") },
+        { key: "condition", on: !!card.grading, label: i18n.t("tcgScreen.markCondition"), value: card.grading ? i18n.t("tcgScreen.markEstimate", { grade: gradeFigure(card.grading.grade) }) : i18n.t("tcgScreen.markNoEstimate"), tip: i18n.t("tcgScreen.bandTip") },
         { key: "price", on: priced, label: i18n.t("tcgScreen.markPrice"), value: i18n.t(priced ? (pricing.checkedAt ? "tcgScreen.markPriceDated" : "tcgScreen.markPriceUndated") : pricing?.loading ? "tcgScreen.stepPrices" : pricing?.status === "off" ? "tcgScreen.markPriceOff" : "tcgScreen.markPriceNone"), tip: i18n.t("tcgScreen.markPriceTip") },
       ];
     });
@@ -1747,7 +1743,8 @@ Replace the example numbers with your actual scores based on what you see. Check
     const identityDetails = computed(() => (scannedCard.value?.details || []).filter(isIdentity));
     const cardTextDetails = computed(() => (scannedCard.value?.details || []).filter((d) => !isIdentity(d)));
     function historyMeta(entry) {
-      return [entry.date, entry.grade ? i18n.t("tcgScreen.markEstimate", { grade: gradeText(entry.grade) }) : ""].filter(Boolean).join(" · ");
+      const grade = gradeText(entry.grade);
+      return [entry.date, grade ? i18n.t("tcgScreen.markEstimate", { grade }) : ""].filter(Boolean).join(" · ");
     }
     function noticeIcon(type) { return type === "success" ? "check_circle" : type === "danger" ? "error" : "info"; }
 
