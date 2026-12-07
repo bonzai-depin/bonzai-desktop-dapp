@@ -21,3 +21,10 @@ test('foreground cancellation has no shared-process kill fallback',()=>{
  assert.match(handler,/_abortChat\(event.sender.id\)/);
  assert.doesNotMatch(handler,/stopModel/);
 });
+test('a peer job cannot make this provider download a model',()=>{
+ // Only the provider's owner decides what is downloaded; a consumer's request asks for nothing.
+ const handler=source.slice(source.indexOf('ipcMain.handle("p2p-start"'),source.indexOf('async function routeInferenceRequest('));
+ const calls=handler.match(/routeInferenceRequest\([^;]*\);/g)||[];
+ assert.ok(calls.length>0);
+ for(const call of calls) assert.match(call,/auto_download: false/);
+});

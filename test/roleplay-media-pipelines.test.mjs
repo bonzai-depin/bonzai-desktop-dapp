@@ -135,6 +135,8 @@ test('H3 roleplay requests require consent and use the supported frame and sampl
   assert.equal(calls[0].payload.num_frames,124);
   assert.equal(calls[0].payload.num_inference_steps,8);
   assert.equal(calls[0].payload.license_accepted,true);
+  // Roleplay lists H3 under Download Required; a scene never starts a 27 GB download.
+  assert.equal(calls[0].payload.auto_download,false);
   assert.equal(calls[0].payload.audio_base64,undefined);
 });
 

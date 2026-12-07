@@ -5686,8 +5686,10 @@ def minimax_h3_video():
     image_b64 = (data.get("image_base64") or "").strip()
     image_url = (data.get("image_url") or "").strip()
 
+    # H3 is ~27 GB: only a request that asks with a JSON true starts the download.
+    # Without it, missing files are refused and listed so the screen can show them.
     guard = _ensure_files_present_or_start(
-        "video_sota", auto_download=bool(data.get("auto_download", True))
+        "video_sota", auto_download=data.get("auto_download") is True
     )
     if guard is not None:
         return guard

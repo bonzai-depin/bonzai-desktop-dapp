@@ -5805,7 +5805,7 @@ async function generateVideo(imageBase64OrNull, prompt, options = {}) {
     return callFlaskEndpoint('/video/sota', {
       prompt, image_base64: imageBase64OrNull ? await resolveImageBase64(imageBase64OrNull) : undefined,
       width: 512, height: 288, num_frames: 124, num_inference_steps: 8,
-      guidance_scale: 1, license_accepted: true, auto_download: true,
+      guidance_scale: 1, license_accepted: true, auto_download: false,
     });
   }
   // Pipeline selection:
@@ -9618,7 +9618,7 @@ Write ONLY the video description paragraph, nothing else:`;
           const videoImageBase64 = await resolveImageBase64(response.image);
           const videoPayload = { prompt: videoPrompt, image_base64: videoImageBase64,
             height: 288, width: 512, duration: 5, num_frames: 124, num_inference_steps: 8,
-            guidance_scale: 1, license_accepted: true, auto_download: true };
+            guidance_scale: 1, license_accepted: true, auto_download: false };
           const remoteVideo = await routeFlaskRequest('/video/sota', videoPayload);
           const videoResponse = remoteVideo.handled
             ? { ok: true, json: async () => remoteVideo.result }

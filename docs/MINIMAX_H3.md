@@ -81,10 +81,11 @@ MPS follows H3's official mixed-precision contract: the Qwen conditioner and tra
   "num_inference_steps": 8,
   "sampler": "euler_ancestral",
   "guidance_scale": 1,
-  "license_accepted": true,
-  "auto_download": true
+  "license_accepted": true
 }
 ```
+
+A request whose files are missing is refused with `412` and `assets_missing`, listing each missing file and repository; BonzAI's screens show them under Download Required. Only `"auto_download": true` (a JSON boolean) starts the download instead, answering `202`.
 
 H3 runs at 24 fps. Dimensions are normalized to multiples of 32 and frame counts to `17n + 5`. Supported duration is 5 to 15 seconds. `image_base64` or `image_url` adds first-frame conditioning.
 

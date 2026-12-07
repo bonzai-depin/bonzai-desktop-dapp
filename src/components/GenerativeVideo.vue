@@ -1719,7 +1719,8 @@ export default {
             // Backend selects the validated sampler for the installed H3 checkpoint.
             guidance_scale: 1,
             license_accepted: true,
-            auto_download: true,
+            // Generate is held until H3 is downloaded; a stale check is refused, not downloaded.
+            auto_download: false,
           }
         : isQuality
         ? {

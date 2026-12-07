@@ -1,13 +1,23 @@
 import re
 import ast
+import math
+import secrets
+import socket
+import sys
 import tempfile
+import time
 import unittest
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
+from typing import Any, Dict, List, Optional
+from unittest import mock
 
 
 ROOT = Path(__file__).parents[1]
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 PACKAGE = (ROOT / "package.json").read_text(encoding="utf-8")
+sys.path.insert(0, str(ROOT / "src" / "server"))
 
 
 class MiniMaxH3AssetContractTest(unittest.TestCase):
@@ -123,6 +133,68 @@ class MiniMaxH3AssetContractTest(unittest.TestCase):
     def test_public_step_count_maps_to_actual_transformer_evaluations(self):
         self.assertIn("num_inference_steps=steps + 1", DIFFUSER)
         self.assertIn('"num_inference_steps": steps', DIFFUSER)
+
+
+
+class MiniMaxH3DownloadConsentTest(unittest.TestCase):
+    """H3 is about 27 GB: a generation downloads it only when the request asks, otherwise it refuses and lists what is missing."""
+
+    ROUTE = ("minimax_h3_video", "_h3_image_canvas", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for",
+             "_sf", "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness",
+             "_repo_completeness", "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_nonzero")
+
+    def setUp(self):
+        from flask import Flask, jsonify, request
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        tree = ast.parse(DIFFUSER)
+        constants = [node for node in tree.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+                     and isinstance(node.targets[0], ast.Name)
+                     and (node.targets[0].id.startswith("MINIMAX_H3_") or node.targets[0].id == "EXPECTED_SIZES")]
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in self.ROUTE]
+        self.assertEqual(sorted(node.name for node in functions), sorted(self.ROUTE))
+        self.app = Flask(__name__)
+        self.prefetch = mock.Mock(return_value={"json": {"status": "downloading", "pipeline_id": "video_sota"}, "http_status": 202})
+        scope = dict(
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path,
+            math=math, secrets=secrets, time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
+            _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, REPO_SPECS={},
+            DEFAULT_SPEC={"must_files": ["model_index.json"]}, KOKORO_REPO="hexgrad/Kokoro-82M",
+            _hf_token=lambda: None, _start_prefetch_pipeline=self.prefetch,
+            requests=mock.Mock(**{"head.side_effect": AssertionError("a size was looked up online")}),
+            DeviceManager=mock.Mock(**{"get_device.side_effect": AssertionError("a refused request reached the device")}),
+        )
+        exec(compile(ast.Module(body=constants + functions, type_ignores=[]), "diffuser", "exec"), scope)
+        # Any connection, by any library, fails the test.
+        patcher = mock.patch.object(socket.socket, "connect", side_effect=AssertionError("a request opened a connection"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = self.app.test_client()
+
+    def generate(self, **options):
+        return self.client.post("/video/sota", json={"prompt": "A lantern boat on a lake", "license_accepted": True, **options})
+
+    def test_a_generation_without_the_flag_refuses_and_lists_every_missing_file(self):
+        response = self.generate()
+        self.assertEqual(response.status_code, 412, response.json)
+        self.assertEqual(response.json["error"], "assets_missing")
+        self.assertEqual({entry["name"] for entry in response.json["missing_files"]}, {
+            "minimax_h3_fl2va_pruned-ud-q2_k_xl.gguf", "qwen3vl_32b_minimax_h3-q2_k_m.gguf",
+            "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "h3_lora.safetensors",
+        })
+        self.assertEqual([entry["repo"] for entry in response.json["missing_repos"]], ["MiniMaxAI/MiniMax-H3"])
+        self.prefetch.assert_not_called()
+        self.assertEqual(list(self.root.rglob("*")), [], "a refused request wrote to the model directory")
+
+    def test_only_a_json_true_starts_the_download(self):
+        for value in (False, None, "true", 1, "yes"):
+            with self.subTest(auto_download=value):
+                self.assertEqual(self.generate(auto_download=value).status_code, 412)
+        self.prefetch.assert_not_called()
+        response = self.generate(auto_download=True)
+        self.assertEqual(response.status_code, 202, response.json)
+        self.prefetch.assert_called_once_with("video_sota")
 
 
 if __name__ == "__main__":

@@ -1901,7 +1901,9 @@ ipcMain.handle("p2p-start", async (_event, options = {}) => {
           }
         }
 
-        const result = await routeInferenceRequest(request);
+        // A consumer's job never starts a model download on this provider:
+        // its owner decides what to download.
+        const result = await routeInferenceRequest(isLLM ? request : { ...request, params: { ...request.params, auto_download: false } });
 
         const response = { ok: true, result };
         if (node.isLANPeer(remotePeer)) response.lanInference = true;
