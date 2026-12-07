@@ -48,17 +48,18 @@ export function typing(doc) {
  * app start, `now()` gives the time. All injectable, so the rules can be tested without the app.
  */
 export function createTourMemory({ load, save, legacy = () => null, session = memorySession(), now = () => Date.now() } = {}) {
-  let tours = {}, loaded = false;
+  let tours = {}, loaded = false, writable = false;
   const listeners = new Set();
   const notify = () => { for (const fn of listeners) fn(); };
   // A storage that fails only means a tour may be proposed again: never an error in front of the owner.
-  // Nothing is written before the store has been read: a write would replace what it holds.
-  const persist = () => { if (loaded) Promise.resolve().then(() => save?.({ tours, migrated: true })).catch(() => {}); };
+  // Nothing is written before the store has been read, nor after a read that failed: a write would replace
+  // records it could not see. Until the next start, what changes is kept in memory only.
+  const persist = () => { if (loaded && writable) Promise.resolve().then(() => save?.({ tours, migrated: true })).catch(() => {}); };
   const write = (id, record) => { if (!id) return; tours = { ...tours, [id]: record }; persist(); notify(); };
 
   const ready = (async () => {
-    let stored = null;
-    try { stored = await load?.(); } catch { stored = null; }
+    let stored = null, readable = true;
+    try { stored = await load?.(); } catch { stored = null; readable = false; }
     const fromStore = cleanTours(stored?.tours);
     const merged = { ...fromStore };
     // What was written while the store was being read is kept over it, by the same rule.
@@ -72,8 +73,8 @@ export function createTourMemory({ load, save, legacy = () => null, session = me
             if (state === "seen" || state === "dismissed") merged[id] = stronger(merged[id], { state });
       } catch { /* an unreadable old memory is left behind */ }
     }
-    tours = merged; loaded = true;
-    try { await save?.({ tours, migrated: true }); } catch { /* proposed again at worst */ }
+    tours = merged; loaded = true; writable = readable;
+    if (writable) { try { await save?.({ tours, migrated: true }); } catch { /* proposed again at worst */ } }
     notify();
   })();
 

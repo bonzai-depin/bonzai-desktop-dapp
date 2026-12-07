@@ -218,6 +218,23 @@ test("a storage that fails changes nothing and breaks nothing", async () => {
   assert.equal(memory.stateOf("today"), "seen", "kept for this start at least");
 });
 
+test("a read that fails leaves the stored records as they were", async () => {
+  // The profile holds what the owner decided; this start cannot read it, once.
+  const kept = { tours: { schedule: { state: "dismissed" }, today: { state: "seen" } }, migrated: true };
+  const store = settingsStore(kept), saves = [];
+  const memory = createTourMemory({ load: async () => { throw new Error("busy"); }, save: async (v) => { saves.push(v); await store.save(v); }, now: () => START });
+  await memory.ready;
+  memory.markSeen("library"); memory.postpone("agents"); memory.dismiss("market");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(saves, [], "the records it could not read were written over");
+  assert.deepEqual(store.read(), kept);
+  assert.equal(memory.stateOf("library"), "seen", "kept for this start at least");
+  // The next start reads them back whole.
+  const next = createTourMemory({ ...store, now: () => START });
+  await next.ready;
+  assert.deepEqual([next.stateOf("schedule"), next.stateOf("today")], ["dismissed", "seen"]);
+});
+
 test("the team screens keep their calls: a tour's state no longer depends on the team", () => {
   // The re-export is one line: no team file had to change.
   assert.equal(readFileSync(new URL("../src/services/company/guide/tourMemory.js", import.meta.url), "utf8").trim(), 'export * from "../../guide/tourMemory.js";');
