@@ -37,7 +37,8 @@
           <b v-tip="$t('fingerFrameScreen.stepTip')" class="bz-metric" tabindex="0">{{ stepFigure }}</b>
         </div>
 
-        <p v-if="error" class="finger-notice" role="alert">
+        <!-- Said in the screen's language; the service's own words wait in the tooltip. -->
+        <p v-if="error" v-tip="errorDetail" class="finger-notice" role="alert" :tabindex="errorDetail ? 0 : null">
           <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <span>{{ error }}</span>
         </p>
@@ -50,7 +51,8 @@
         </dl>
 
         <div v-if="sourcePath" class="finger-actions">
-          <button v-if="resultPath" type="button" class="bz-btn bz-btn--primary" @click="saveResult">
+          <!-- While a result is looked at, saving is a quiet action: the one filled button is the run below. -->
+          <button v-if="resultPath" type="button" class="bz-btn bz-btn--ghost" @click="saveResult">
             <span class="material-symbols-outlined" aria-hidden="true">save</span>
             {{ $t('fingerFrameScreen.save') }}
           </button>
@@ -65,44 +67,46 @@
     <!-- What plays inside the frame. -->
     <section class="finger-form">
       <h3>{{ $t('fingerFrameScreen.formTitle') }}</h3>
-      <fieldset v-tip="running ? $t('fingerFrameScreen.lockedTip') : null" class="finger-fields" :disabled="running">
-        <div class="finger-field">
-          <label for="finger-direction">{{ $t('fingerFrameScreen.directionLabel') }}</label>
-          <textarea id="finger-direction" v-model="direction" class="finger-input" rows="4" :placeholder="$t('fingerFrameScreen.directionPlaceholder')"></textarea>
-        </div>
-        <div class="finger-options">
+      <div class="finger-form__body">
+        <fieldset v-tip="running ? $t('fingerFrameScreen.lockedTip') : null" class="finger-fields" :disabled="running">
           <div class="finger-field">
-            <span id="finger-style-label" class="finger-field__label">{{ $t('fingerFrameScreen.worldLabel') }}</span>
-            <div class="finger-choices" role="radiogroup" aria-labelledby="finger-style-label">
-              <template v-for="preset in styles" :key="preset.id">
-                <input :id="`finger-style-${preset.id}`" v-model="style" type="radio" name="finger-style" :value="preset.id" />
-                <label :for="`finger-style-${preset.id}`">{{ $t(preset.labelKey) }}</label>
-              </template>
+            <label for="finger-direction">{{ $t('fingerFrameScreen.directionLabel') }}</label>
+            <textarea id="finger-direction" v-model="direction" class="finger-input" rows="4" :placeholder="$t('fingerFrameScreen.directionPlaceholder')"></textarea>
+          </div>
+          <div class="finger-options">
+            <div class="finger-field">
+              <span id="finger-style-label" class="finger-field__label">{{ $t('fingerFrameScreen.worldLabel') }}</span>
+              <div class="finger-choices" role="radiogroup" aria-labelledby="finger-style-label">
+                <template v-for="preset in styles" :key="preset.id">
+                  <input :id="`finger-style-${preset.id}`" v-model="style" type="radio" name="finger-style" :value="preset.id" />
+                  <label :for="`finger-style-${preset.id}`">{{ $t(preset.labelKey) }}</label>
+                </template>
+              </div>
+            </div>
+            <div class="finger-field">
+              <span id="finger-engine-label" class="finger-field__label">{{ $t('fingerFrameScreen.renderLabel') }}</span>
+              <div class="finger-choices" role="radiogroup" aria-labelledby="finger-engine-label">
+                <template v-for="option in engines" :key="option.id">
+                  <input :id="`finger-engine-${option.id}`" v-model="engine" type="radio" name="finger-engine" :value="option.id" />
+                  <label :for="`finger-engine-${option.id}`">{{ $t(option.labelKey) }}</label>
+                </template>
+              </div>
             </div>
           </div>
-          <div class="finger-field">
-            <span id="finger-engine-label" class="finger-field__label">{{ $t('fingerFrameScreen.renderLabel') }}</span>
-            <div class="finger-choices" role="radiogroup" aria-labelledby="finger-engine-label">
-              <template v-for="option in engines" :key="option.id">
-                <input :id="`finger-engine-${option.id}`" v-model="engine" type="radio" name="finger-engine" :value="option.id" />
-                <label :for="`finger-engine-${option.id}`">{{ $t(option.labelKey) }}</label>
-              </template>
-            </div>
-          </div>
-        </div>
-      </fieldset>
+        </fieldset>
 
-      <div class="finger-run">
-        <!-- The one network action of a run, said before it. -->
-        <p class="finger-network">
-          <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
-          <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
-        </p>
-        <div class="finger-actions">
-          <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
-            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
-            {{ running ? $t('fingerFrameScreen.creating') : $t('fingerFrameScreen.create') }}
-          </button>
+        <div class="finger-run">
+          <!-- The one network action of a run, said before it. -->
+          <p class="finger-network">
+            <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
+            <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
+          </p>
+          <div class="finger-actions">
+            <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
+              <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
+              {{ running ? $t('fingerFrameScreen.creating') : $t('fingerFrameScreen.create') }}
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -134,6 +138,15 @@ const ENGINES = [
 ];
 // Under this share of tracked frames the effect barely appears: it is shown as partial, with its figure.
 const DELIVERED_COVERAGE = 0.5;
+// What the service says, matched to what the screen can say in the reader's language.
+const KNOWN_ERRORS = [
+  [/no stable two-hand frame/i, "fingerFrameScreen.errorNoGesture"],
+  [/source video could not be opened|video file not found/i, "fingerFrameScreen.errorSourceUnreadable"],
+  [/limited to 250 MB/i, "fingerFrameScreen.errorTooLarge"],
+  [/failed to fetch|networkerror|load failed|ECONNREFUSED/i, "fingerFrameScreen.errorService"],
+];
+// A failure the screen already words itself: shown as is, with no service detail behind it.
+const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
 
 export default {
   name: "FingerFrameSkill",
@@ -154,6 +167,7 @@ export default {
     const progress = ref(0);
     const status = ref("");
     const error = ref("");
+    const errorDetail = ref(null);
     const analysis = ref(null);
     const resultPath = ref("");
 
@@ -191,15 +205,14 @@ export default {
         body: JSON.stringify(body),
       });
       const payload = await response.json().catch(() => ({}));
-      if (response.status === 202) {
-        throw new Error(i18n.t("fingerFrameScreen.errorDownloading"));
-      }
-      if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || i18n.t("fingerFrameScreen.errorWorkflow", { status: response.status }));
+      if (response.status === 202) throw screenError("fingerFrameScreen.errorDownloading");
+      if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || `HTTP ${response.status}`);
       return payload;
     };
 
     const selectVideo = async () => {
       error.value = "";
+      errorDetail.value = null;
       const path = await window.electronAPI?.selectVideoFile?.();
       if (!path) return;
       sourcePath.value = path;
@@ -213,9 +226,12 @@ export default {
       if (!sourcePath.value || running.value) return;
       running.value = true;
       error.value = "";
+      errorDetail.value = null;
       resultPath.value = "";
+      // The step under way names a failure the service did not word for the screen.
+      let step = "fingerFrameScreen.stageFinding";
       try {
-        setStage(i18n.t("fingerFrameScreen.stageFinding"), 12);
+        setStage(i18n.t(step), 12);
         analysis.value = await request("/workflows/finger-frame/analyze", {
           source_path: sourcePath.value,
         });
@@ -230,7 +246,8 @@ export default {
         const duration = Math.max(3, Math.min(8, analysis.value.duration || 5));
         const image = analysis.value.keyframe_base64;
 
-        setStage(i18n.t("fingerFrameScreen.stageGenerating"), 42);
+        step = "fingerFrameScreen.stageGenerating";
+        setStage(i18n.t(step), 42);
         const generated = engine.value === "quality"
           ? await request("/video/quality", {
               prompt: directorPrompt,
@@ -256,20 +273,24 @@ export default {
               auto_download: false,
             });
 
-        if (!generated.video_path) throw new Error(i18n.t("fingerFrameScreen.errorNoScene"));
-        setStage(i18n.t("fingerFrameScreen.stageProjecting"), 84);
+        if (!generated.video_path) throw screenError("fingerFrameScreen.errorNoScene");
+        step = "fingerFrameScreen.stageProjecting";
+        setStage(i18n.t(step), 84);
         const composite = await request("/workflows/finger-frame/composite", {
           source_path: sourcePath.value,
           generated_path: generated.video_path,
         });
-        if (!composite.video_path) throw new Error(i18n.t("fingerFrameScreen.errorNoComposite"));
+        if (!composite.video_path) throw screenError("fingerFrameScreen.errorNoComposite");
         resultPath.value = composite.video_path;
         analysis.value = { ...analysis.value, coverage: composite.coverage };
         setStage(i18n.t("fingerFrameScreen.stageReady"), 100);
         emit("effect-created", { ...composite, title: filename.value, prompt: directorPrompt, engine: engine.value,
           generatedScene: { video_path: generated.video_path }, sourceFilename: filename.value });
       } catch (exception) {
-        error.value = exception.message || i18n.t("fingerFrameScreen.errorGeneric");
+        const raw = String(exception?.message || "").trim();
+        const known = KNOWN_ERRORS.find(([pattern]) => pattern.test(raw));
+        error.value = exception?.screenText ? raw : i18n.t(known ? known[1] : "fingerFrameScreen.errorStep", { step: i18n.t(step) });
+        errorDetail.value = exception?.screenText ? null : raw || null;
         emit("status-update", "");
       } finally {
         running.value = false;
@@ -282,7 +303,7 @@ export default {
     };
 
     return {
-      analysis, coverageFigure, createEffect, createTip, direction, effectState, engine, engines, error,
+      analysis, coverageFigure, createEffect, createTip, direction, effectState, engine, engines, error, errorDetail,
       filename, mediaUrl, nowText, progress, resultPath, running, saveResult, selectVideo, sourcePath,
       sourceUrl, stageLabel, stateLabel, status, stepFigure, style, styles,
     };
@@ -298,7 +319,7 @@ export default {
 .finger :where(p, h3, dl, dd, figure, fieldset) { margin: 0; padding: 0; }
 .finger .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .finger .bz-btn { width: auto; flex: none; }
-.finger :is(.bz-btn, .finger-drop, .finger-figure, .bz-metric, video):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.finger :is(.bz-btn, .finger-drop, .finger-figure, .finger-notice, .bz-metric, video):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Head: the picture and, beside it, where the work stands. */
 .finger-head, .finger-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
@@ -308,7 +329,7 @@ export default {
 .finger-drop { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--bz-space-2); width: 100%; padding: var(--bz-space-4); background: none; border: 0; border-radius: var(--bz-r); color: var(--bz-fg-mid); font: inherit; text-align: center; cursor: pointer; transition: color var(--bz-dur-fast) var(--bz-ease), background var(--bz-dur-fast) var(--bz-ease); }
 .finger-drop .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
 .finger-drop strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
-.finger-drop:hover { background: var(--bz-card); }
+.finger-drop:hover { background: var(--bz-raised); }
 .finger-drop:focus-visible { outline-offset: -2px; }
 .finger-stage figcaption { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-2); align-items: baseline; font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .finger-stage figcaption strong { color: var(--bz-fg); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
@@ -329,7 +350,7 @@ export default {
 .finger-now { max-width: 56ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .finger-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-3); align-items: center; }
 .finger-progress .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); border-radius: var(--bz-r-xs); white-space: nowrap; }
-.finger-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.finger-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .finger-notice .material-symbols-outlined { color: var(--bz-danger); }
 .finger-figure { display: inline-flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; border-radius: var(--bz-r-xs); animation: finger-in var(--bz-dur-slow) var(--bz-ease-out) both; }
 .finger-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
@@ -337,8 +358,9 @@ export default {
 .finger-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .finger-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
 
-/* The world inside the frame */
-.finger-form { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-5); min-width: 0; }
+/* The world inside the frame: its title 12px over the fields, the run a group (24px) below them. */
+.finger-form { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-3); min-width: 0; }
+.finger-form__body { display: grid; gap: var(--bz-space-5); min-width: 0; }
 .finger-run { display: grid; gap: var(--bz-space-3); justify-items: start; min-width: 0; }
 .finger-form h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 .finger-fields { min-width: 0; border: 0; }
@@ -360,7 +382,7 @@ export default {
 .finger-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-mid); border-color: var(--bz-border-strong); }
 .finger-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-.finger-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 88ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.finger-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .finger-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 
 @keyframes finger-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

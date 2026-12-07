@@ -95,3 +95,29 @@ test("the screen promises nothing the effect does not do", () => {
   assert.equal([...template.matchAll(/@click="selectVideo"/g)].length, 2);
   assert.match(template, /<div v-if="sourcePath" class="finger-actions">/);
 });
+
+test("one filled button at a time: while a result is looked at, saving it is a quiet action", () => {
+  // Two filled buttons on one screen compete; the run stays the one strong action, saving sits beside Replace.
+  assert.match(template, /<button v-if="resultPath" type="button" class="bz-btn bz-btn--ghost" @click="saveResult">/);
+  assert.equal((template.match(/bz-btn--primary|bz-btn--agent-cta/g) || []).length, 1, "more than one filled button");
+});
+
+test("the form's title sits 12px over its fields, and the run is a group 24px below them", () => {
+  assert.match(template, /<h3>\{\{ \$t\('fingerFrameScreen\.formTitle'\) \}\}<\/h3>\s*<div class="finger-form__body">\s*<fieldset/);
+  assert.match(style, /\.finger-form \{ margin-top: var\(--bz-space-6\); display: grid; gap: var\(--bz-space-3\); min-width: 0; \}/);
+  assert.match(style, /\.finger-form__body \{ display: grid; gap: var\(--bz-space-5\); min-width: 0; \}/);
+  assert.doesNotMatch(style, /max-width: \d+ch;[^}]*font-size: var\(--bz-type-label\)/, "running text set wider than the measure");
+  // Panel and card are white on a near-white canvas in the light theme: hover and the notice need a surface that shows.
+  assert.match(style, /\.finger-drop:hover \{ background: var\(--bz-raised\); \}/);
+  assert.match(style, /\.finger-notice \{[^}]*background: var\(--bz-danger-soft\);/);
+});
+
+test("a failed run is said in the screen's language; the service's own words wait in a tooltip", () => {
+  // The service answers in English: the most common failure, no hand frame found, must read in the reader's language.
+  assert.match(script, /\[\/no stable two-hand frame\/i, "fingerFrameScreen\.errorNoGesture"\]/);
+  assert.match(script, /error\.value = exception\?\.screenText \? raw : i18n\.t\(known \? known\[1\] : "fingerFrameScreen\.errorStep", \{ step: i18n\.t\(step\) \}\);/);
+  assert.match(script, /errorDetail\.value = exception\?\.screenText \? null : raw \|\| null;/);
+  assert.match(template, /<p v-if="error" v-tip="errorDetail" class="finger-notice" role="alert" :tabindex="errorDetail \? 0 : null">/);
+  assert.doesNotMatch(script, /error\.value = exception\.message/, "the service's English reaches the screen");
+  for (const { code } of supportedLocales) assert.ok(catalog(code).errorStep.includes("{step}"), `${code}: a failed step is not named`);
+});
