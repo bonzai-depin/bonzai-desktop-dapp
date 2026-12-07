@@ -176,14 +176,69 @@ test("proof announced or denied is never recorded, and a deposit never becomes t
   // The model calls a deposit the offer's amount: the word beside the figure says otherwise, and the recorded amount stays.
   const deposit = read("Dupont a accepté, acompte de 3 000 € reçu", { amount: { span: "3 000 €", of: "offer" } });
   assert.deepEqual([deposit.amountCents.value, deposit.amountCents.source.kind], [1200000, "record"]);
-  // A figure that differs from the recorded one, in a sentence that does not say the price changed, is asked with both figures: the case's amount is never replaced on a guess.
-  const asked = take("Dupont a accepté à 11 500 €", accepted("Dupont", "a accepté", "made", { amount: { span: "11 500 €", of: "offer" } })).proposal;
-  assert.equal(asked.fields.amountCents.value, null);
-  assert.deepEqual(asked.questions.find((q) => q.code === "which_amount").choices.map((c) => c.value), [1200000, 1150000]);
-  // Said as a new price, it is read from its own words.
-  const price = read("Dupont a accepté, prix ramené à 11 500 €", { amount: { span: "11 500 €", of: "offer" } });
-  assert.deepEqual([price.amountCents.value, price.amountCents.source.quote], [1150000, "11 500 €"]);
+  // A figure that differs from the recorded one is asked with both figures, even said as a new price: the case's amount is
+  // never replaced on a reading, a price changes on the owner's word.
+  for (const text of ["Dupont a accepté à 11 500 €", "Dupont a accepté, prix ramené à 11 500 €"]) {
+    const asked = take(text, accepted("Dupont", "a accepté", "made", { amount: { span: "11 500 €", of: "offer" } })).proposal;
+    assert.equal(asked.fields.amountCents.value, null, text);
+    assert.deepEqual(asked.questions.find((q) => q.code === "which_amount").choices.map((c) => c.value), [1200000, 1150000], text);
+  }
   assert.equal(read("Dupont a accepté à 11 500 €", { amount: { span: "11 500 €", of: "deposit" } }).amountCents.value, 1200000);
+});
+
+test("a proof or an amount belongs to the customer whose clause names it, and only a document in hand is a proof", () => {
+  // A proof recorded on the wrong case tells the team that carries the work out that an order exists where none was given;
+  // a purchase order that is still to come is a promise, not a proof. So code, not the model, decides whose it is and whether it is held.
+  const whoseCase = (r) => (r.proposal.cases || []).map((c) => c.label.split(" · ")[0]).join("|");
+  const all = (r) => [r, ...(r.rest || [])].filter((x) => x.kind === "proposal");
+  const both = (text, spans, o = {}) => all(take(text, R({ customer: "Dupont", decisions: [["Dupont", spans[0]], ["Martin", spans[1]]].map(([customer, span]) => ({ customer, decision: "accepted", stated: "made", span })), ...o })));
+  const proofOf = (list, name) => list.find((r) => whoseCase(r) === name).proposal.fields.evidenceReference.value;
+  // Two customers, one proof: it goes to the one it names, the other is asked for theirs.
+  const named = both("Dupont a signé, Martin a signé aussi, bon de commande Martin n° 12 reçu", ["a signé", "a signé aussi"], { proofs: [{ span: "bon de commande Martin n° 12 reçu", status: "in_hand" }] });
+  assert.deepEqual([proofOf(named, "Dupont"), proofOf(named, "Martin")], ["", "bon de commande Martin n° 12 reçu"]);
+  // A sentence that speaks of one customer alone gives its proof to that customer, not to the one in the next sentence.
+  const own = all(take("Dupont a signé, bon de commande BC-9 reçu. Martin a refusé.", R({ customer: "Dupont", decisions: [{ customer: "Dupont", decision: "accepted", stated: "made", span: "a signé" }, { customer: "Martin", decision: "refused", stated: "made", span: "a refusé" }], proofs: [{ span: "bon de commande BC-9 reçu", status: "in_hand" }] })));
+  assert.deepEqual([proofOf(own, "Dupont"), proofOf(own, "Martin")], ["bon de commande BC-9 reçu", ""]);
+  // An amount said in one customer's clause is never the other's.
+  const amounts = both("Dupont a signé à 9 000 €, Martin a signé aussi", ["a signé", "a signé aussi"], { amount: { span: "9 000 €", of: "offer" } });
+  assert.notEqual(amounts.find((r) => whoseCase(r) === "Martin").proposal.fields.amountCents.value, 900000);
+
+  const proofIn = (text, span, status = "in_hand") => take(text, accepted("Dupont", "a signé", "made", { proofs: [{ span, status }] })).proposal.fields.evidenceReference.value;
+  // Announced, expected or missing, whatever status the model gives it: never recorded.
+  for (const [text, span] of [
+    ["Dupont a signé, le bon de commande arrive", "le bon de commande arrive"],
+    ["Dupont a signé, bon de commande prévu vendredi", "bon de commande prévu vendredi"],
+    ["Dupont a signé, il m'envoie le bon de commande lundi", "le bon de commande lundi"],
+    ["Dupont a signé, bon de commande introuvable", "bon de commande introuvable"],
+    ["Dupont a signé, bon de commande à récupérer", "bon de commande à récupérer"],
+    ["Dupont a signé, PO due Friday", "PO due Friday"],
+    ["Dupont a signé, he'll email the purchase order", "the purchase order"],
+    ["Dupont a signé, still no PO", "PO"],
+    ["Dupont a signé, je lui ai envoyé le bon de commande", "le bon de commande"],
+  ]) assert.equal(proofIn(text, span), "", text);
+  // A spoken word, a name or a figure is not a document: nothing is shown as proof.
+  for (const [text, span] of [["Dupont a signé par téléphone", "par téléphone"], ["Dupont a signé oralement", "oralement"], ["Dupont a signé, 15 000 €", "15 000 €"]]) assert.equal(proofIn(text, span), "", text);
+  // A document held, with its number or its mark, is kept as the owner wrote it, even beside words that sound like doubt.
+  for (const [text, span] of [["Dupont a signé, BC 2231 reçu sans réserve", "BC 2231 reçu sans réserve"], ["Dupont a signé, PO 1182 received, no changes", "PO 1182 received"], ["Dupont a signé, bon de commande signé en pièce jointe", "bon de commande signé en pièce jointe"]]) assert.equal(proofIn(text, span), span, text);
+
+  // A figure is the offer's only where nothing beside it says it is something else: the recorded 12 000 € stays.
+  const amountIn = (text, span) => take(text, accepted("Dupont", "a signé", "made", { amount: { span, of: "offer" } })).proposal.fields.amountCents;
+  for (const [text, span] of [
+    ["Dupont a signé, 3 000 € versés à la commande", "3 000 €"],
+    ["Dupont a signé, 30 % d'acompte soit 3 600 €", "3 600 €"],
+    ["Dupont a signé, 3 000 € paid upfront", "3 000 €"],
+    ["Dupont a signé, premier règlement de 4 000 €", "4 000 €"],
+    ["Dupont a signé avec une remise de 500 €", "500 €"],
+    ["Dupont a signé, le concurrent proposait 10 000 €", "10 000 €"],
+    ["Dupont a signé, pénalité de retard de 200 €", "200 €"],
+    ["Dupont a signé, prime CEE de 1 500 €", "1 500 €"],
+    ["Dupont a signé, 3 000 € d'acompte sur 12 000 €", "3 000 €"],
+  ]) {
+    const a = amountIn(text, span);
+    assert.deepEqual([a.value, a.source.kind], [1200000, "record"], text);
+  }
+  // The offer's own figure, said as its price, is taken when it agrees with the record.
+  assert.equal(amountIn("Dupont a signé le devis de 12 000 €", "12 000 €").value, 1200000);
 });
 
 test("what is shown as read is the owner's own words, and the owner's own answer is marked as theirs", () => {

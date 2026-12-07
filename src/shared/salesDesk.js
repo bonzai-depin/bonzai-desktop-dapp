@@ -356,8 +356,16 @@ function decisionsIn(t, stage) {
 // Any word that may carry a customer's decision. Without a model to read the sentence, its presence is enough to ask the owner rather than read.
 const hasDecisionWord = (t) => /\b(?:accept|acept|sign|valid|approuv|approv|refus|declin|rejet|reject|turn\w* down|bon de commande|purchase order|commande|order\b|accord|agree|d'accord|oui\b|yes\b|non\b|\bno\b|ok\b|gagn|won\b|perdu|lost\b|annul|cancel|retract|backed out|concurren|competitor|confirm)/.test(t);
 
+// A proof is a document: an order, a signed quote, a mail or a letter...
+const DOCUMENT = /\b(?:bons? de commande|bon de cde|bdc|bc|po|acomptes?|virements?|paiements?|payments?|cheques?|purchase orders?|commandes?|devis|contrats?|bon pour accord|signature|e?-?mails?|courriels?|courriers?|lettres?|letters?|sms|messages?|accord ecrit|ordres? de service|orders?|quotes?|confirmation|accuse de reception|fax|pdf|scan|documents?|pieces? jointes?|attachments?)\b/;
+// ...with a mark, inside the words quoted, that it is in hand: received, attached, signed, dated or numbered.
+const IN_HAND = /\b(?:recue?s?|received|joint|jointe|jointes|en pj|pj|attached|enclosed|signee?s?|signed|scannee?s?|scanned|dated|hier|ce matin|yesterday|this morning)\b|\b(?:mails?|e-?mails?|courriels?|courriers?|lettres?|letters?|sms|messages?|fax)\s+(?:de|du|des|from)\b|\d/;
+// A proof that also states the decision ("Quote signed by Dupont on 3 December") must name the document as received, dated or numbered.
+const RECEIVED = /\b(?:recue?s?|received|joint|jointe|attached|enclosed)\b|\d/;
+// What does not deny a proof although it holds a negation: "BC 2231 reçu sans réserve", "PO 1182 received, no changes".
+const NOT_A_DOUBT = /\b(?:sans (?:reserves?|modifications?|changements?|remarques?)|without (?:reservations?|changes?)|no (?:changes?|remarks?))\b/g;
 // What the words around a proof say when it is not in hand: cancelled, awaited, promised, to follow, absent.
-const NO_PROOF = /(?:\b(?:annule\w*|cancell?ed|attendu\w*|attend\w*|await\w*|wait\w*|en attente|pending|pas|sans|without|no|not|aucune?|manque\w*|missing|a venir|to come|promis\w*|promised|sera|will|suivra|suivront|a suivre|to follow|expected|doit|doivent|must|a confirmer|to be confirmed|to confirm|rien|nothing)\b|\bn'|n't\b)/;
+const NO_PROOF = /(?:'ll\b|\b(?:arriv\w*|en preparation|en cours|prevu\w*|coming|due|yet to|introuvable|egare\w*|perdu\w*|lost|a recuperer|to (?:collect|fetch)|requested|demande\w*|envoie|envoient|will (?:send|email|mail|post)|in the post|par la poste|says?|dit|invent\w*|fictif|fake|refus\w*|annule\w*|cancell?ed|attendu\w*|attend\w*|await\w*|wait\w*|en attente|pending|pas|sans|without|no|not|aucune?|manque\w*|missing|a venir|to come|promis\w*|promised|sera|will|suivra|suivront|a suivre|to follow|expected|doit|doivent|must|a confirmer|to be confirmed|to confirm|rien|nothing)\b|\bn'|n't\b)/;
 // The states an offer can be in for each change a sentence may propose.
 const MOVES = { proposal: ["enquiry", "qualified"], accepted: ["enquiry", "qualified", "proposal"], lost: ["enquiry", "qualified", "proposal"] };
 // ── A sentence read by the model, held to the sentence by code ───────────────
@@ -377,7 +385,8 @@ const REQUESTS = /\b(?:reclamation|plainte|se plaint|complain\w*|mecontent\w*|re
 // What follows the verb is its object: a decision about "nos excuses", "the NDA", "le créneau" is not one about the offer.
 const OBJECT = /^\s*(?:(?:nos|notre|le|la|les|un|une|des|du|the|a|an|my|our|mon|ma|mes|son|sa|ses|leur|leurs|their|his|her|its|this|that|ce|cet|cette|ces)\s+|l')\p{L}/u;
 const DEPOSIT = /\b(?:acompte|arrhes|avance|deposit|down payment|part payment|versement)\b/;
-const PRICE_CHANGED = /\b(?:nouveau (?:prix|montant|tarif)|new (?:price|amount)|prix (?:revu|revise|negocie|ramene|porte|final)|revis\p{L}*|revised|ramen\p{L}* a|port\p{L}* a|au lieu de|instead of|negoci\p{L}*|negotiated|remise|rabais|discount|finalement a|final price|baiss\p{L}*|augment\p{L}*|lowered|raised)\b/u;
+// A figure paid, taken off, charged as a penalty, offered by a competitor or granted by someone else is not the offer's price.
+const NOT_THE_PRICE = /\b(?:acompte|arrhes|avance|deposit|down payment|part payment|versements?|versee?s?|verse|paid|paye|payee?s?|upfront|a la commande|on order|reglements?|payments?|remises?|rabais|discounts?|reductions?|penalites?|penalty|penalties|par jour|per day|concurrents?|competitors?|concurrence|primes?|subventions?|aides?|grants?|subsidy|subsidies|soit|pieces?|unitaires?|each|per unit|l'unite)\b|%/;
 const escape = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The folded sentence with every given name blanked, so that "Pas-Perdus Habitat", "Non Stop Services" or "Lost & Found" never read as a guard word. */
 function withoutNames(f, names) {
@@ -414,8 +423,10 @@ function heldBack(t, index, end, refusal = false) {
   if (ASKED.test(t.slice(sentenceStart(t, index), index + t.slice(index).search(/[.!\n]|$/)))) return "asked";
   if (FIRST_PERSON.test(t.slice(start, index)) && !OURS.test(span)) return "other_party";
   // "a signé avec Engie", "signed with Atlas": the signature binds the customer to someone else.
+  // "avec une remise de 500 €", "with a discount" name the terms of our offer, not a partner.
   const partner = after.match(/^\s*(?:avec|chez|with|at)\s+([^,;:.!?]*)/);
-  if (!refusal && partner && !/^(?:nous|vous|moi|us|me)\b/.test(partner[1]) && !THE_OFFER.test(partner[1].split(/\s+/).slice(0, 3).join(" "))) return "other_party";
+  const terms = /^(?:(?:une?|la|le|les|des|l'|a|an|the|our|notre|nos|sa|son|ses|their|his|her)\s+)?(?:petite?s?\s+|small\s+|slight\s+)?(?:remises?|reductions?|rabais|ristournes?|geste commercial|discounts?|delais?|options?|acomptes?|deposit|modifications?|changes?|changements?|avenants?|garanties?|warrant(?:y|ies)|conditions de paiement|payment terms|echeancier|paiement en \p{L}+)\b/u;
+  if (!refusal && partner && !/^(?:nous|vous|moi|us|me)\b/.test(partner[1]) && !terms.test(partner[1]) && !THE_OFFER.test(partner[1].split(/\s+/).slice(0, 3).join(" "))) return "other_party";
   // "a signé ailleurs", "le devis du concurrent", "l'offre d'un autre prestataire": what was signed is not ours.
   if (!refusal && (/^\s*(?:ailleurs|elsewhere)\b/.test(after) || /\b(?:devis|offre|proposition|contrat|quote|offer|proposal|contract)(?:\s+(?:de|d'|of)?\s*[\p{L}-]+){0,2}?\s+(?:(?:de|du|des|of|from)\s+|d')(?:la concurrence|(?:un |the |a |l')?concurrent|(?:a )?competitor|(?:un |une |l')?autre|another|other|(?:l'|the )?ancien|previous|former)/u.test(after))) return "other_party";
   // "a accepté que je lui envoie le devis": the customer agrees to something said after it.
@@ -487,7 +498,9 @@ function subjectHolds(f, t, v, names, oneFollowed) {
   const asSubject = (from, p) => { const lead = f.t.slice(from, p.index); return !NOT_SUBJECT.test(lead) || OF_THE_DECISION.test(lead); };
   // The passive's agent decides: "signé par Dupont" is Dupont's; "Un petit devis a été signé par Martin", "budget validé
   // par sa direction" are someone else's, whatever the clause holds before.
-  if (/^\s*(?:par|by)\s+\S/.test(t.slice(v.end, end))) return places.some((p) => p.index >= v.end && p.index < end && /^\s*(?:par|by)\s+$/.test(f.t.slice(v.end, p.index)));
+  // An active verb's "par" or "by" says how ("a signé par mail", "signed by email"), not who.
+  const active = /^(?:a|ont|as|has|have|had)\s/.test(t.slice(v.index, v.verb));
+  if (!active && /^\s*(?:par|by)\s+\S/.test(t.slice(v.end, end))) return places.some((p) => p.index >= v.end && p.index < end && /^\s*(?:par|by)\s+$/.test(f.t.slice(v.end, p.index)));
   if (places.some((p) => p.index >= start && p.index < v.verb && asSubject(start, p))) return true;
   if (FIRST_PERSON.test(t.slice(start, v.index)) && OURS.test(t.slice(v.verb, v.end)) && places.some((p) => p.index >= v.end && p.index < end && /^(?:\s*(?:le|la|les|l'|un|une|the|a|an|marche|contrat|deal|chantier|projet|contract|job|de|du|d'|des|from|of|with|chez|aupres de)\b)*\s*$/.test(f.t.slice(v.end, p.index)))) return true;
   const window = t.slice(start, v.verb);
@@ -528,11 +541,35 @@ export function readSentence(text, { reading = null, records = [], clients = [],
   const mentioned = (names) => named(words, names.map((name) => ({ name })))?.name || null;
   // The amount the model read as the offer's, parsed from its own words and held to the sentence: the same figure must stand
   // there as a price, not as a deposit; a range or a multiplication around it is asked.
-  const offerFrom = (span) => {
-    const all = amountsIn(words), whole = offerAmount(words), text = String(words).normalize("NFKC"), needle = String(span).normalize("NFKC");
-    // The figure must stand in the sentence as an amount where the model read it: "− 500 €", a phone number or "1e6 €" is none.
-    const within = (x) => { for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) if (x.index < at + needle.length && at < x.index + x.quote.length) return true; return false; };
-    const mine = all.find((x) => within(x) && !x.deposit);
+  // The customers the sentence names: a proof or an amount belongs to one of several only when its own clause names it.
+  const sole = everyone.filter((n) => placesIn(f, n).length).length <= 1;
+  const owns = (text, index, names) => {
+    if (sole) return true;
+    const has = (part, n) => { const k = fold(n).trim(); return k.length >= 2 && new RegExp(`(?<![\\p{L}\\p{N}])${escape(k)}(?![\\p{L}\\p{N}])`, "u").test(part); };
+    const c = clauseAt(text, index), clause = fold(text.slice(c.start, c.end));
+    if (names.some((n) => has(clause, n))) return true;
+    // Its sentence speaks of this customer alone: "Dupont a signé, bon de commande BC-9 reçu. Martin a refusé."
+    const from = sentenceStart(text, index), stop = text.slice(index).search(/[.!?\n]/), sentence = fold(text.slice(from, stop < 0 ? text.length : index + stop));
+    const here = everyone.filter((n) => has(sentence, n));
+    return here.length > 0 && here.every((n) => names.some((m) => sameName(m, n)));
+  };
+  const offerFrom = (span, names = []) => {
+    const all = amountsIn(words), whole = offerAmount(words), text = String(words).normalize("NFKC"), lower = text.toLowerCase(), needle = String(span).normalize("NFKC");
+    // The figure must stand in the sentence as an amount where the model read it, whole: "12 000 €" is not in "112 000 €".
+    const at = [];
+    for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) if (!/[\p{N}.,]/u.test(text[i - 1] || "") && !(/\p{N}$/u.test(needle) && /\p{N}/u.test(text[i + needle.length] || ""))) at.push(i);
+    // The words quoted begin the figure: "200 000 €" is not the figure "1 200 000 €".
+    const within = (x) => at.some((i) => i <= x.index && x.index < i + needle.length);
+    // A figure paid, taken off, a penalty, a competitor's or a grant is not the price: the word introduces it or follows it
+    // ("remise de 500 €", "3 000 € versés à la commande"); "3 000 € d'acompte sur 12 000 €" leaves the second as the price.
+    // Nor is a figure said of another customer.
+    const priced = (x) => {
+      const c = clauseAt(lower, x.index), lead = fold(lower.slice(c.start, x.index)), after = fold(lower.slice(x.index + x.quote.length, c.end));
+      const word = [...lead.matchAll(new RegExp(NOT_THE_PRICE.source, "g"))].pop();
+      if (word && !/(?:€|eur|euros?)/.test(lead.slice(word.index)) && !/\b(?:sur|of|on|out of)\s*$/.test(lead)) return false;
+      return !/^\s*(?:d'|de |en |as (?:a )?)?\s*(?:acompte|arrhes|avance|remise|rabais|reduction|penalite|deposit|discount|penalty|upfront|par jour|per day|versee?s?|verse|paid|a la commande|on order|pieces?|each|per unit|l'unite|de prime|de subvention|d'aide)\b/.test(after);
+    };
+    const mine = all.find((x) => within(x) && !x.deposit && priced(x) && owns(lower, x.index, names));
     if (!mine) return null;
     if (whole?.ask && whole.choices.some((c) => c.cents === mine.cents)) return whole;
     // Given before tax and with tax, the before-tax figure is the offer's, whichever the model picked.
@@ -540,41 +577,48 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     return mine;
   };
 
-  const proposal = (name, stage, stageField) => {
+  const proposal = (name, stage, stageField, decidedAt = null) => {
+    const names = [name, ...(reading?.decisions || []).filter((d) => sameName(d.name || d.customer || "", name)).map((d) => d.customer)].filter(Boolean);
     const cases = able(stage).filter((r) => sameName(r.customer, name)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     const one = cases.length === 1 ? cases[0] : null, fields = {}, questions = [];
     fields.recordId = one ? field(one.id, "only") : field("", "missing");
     if (!one) questions.push({ field: "recordId", code: "which" });
     fields.stage = stageField;
     if (stage !== "lost") {
-      const a = reading?.amount, at = a ? placeOf(f, a.span) : null, clause = at ? clauseOf(t, at.index) : null;
-      // The offer's amount is the one the model read as such, parsed here from its own words; a deposit never is.
-      const read = a?.of === "offer" && clause && !DEPOSIT.test(t.slice(clause.start, clause.end)) ? offerFrom(a.span) : null;
-      // The case's amount changes only when the sentence says the price changed; a different figure with no such word is asked, both shown.
-      const differs = read && !read.ask && one?.amountCents != null && read.cents !== one.amountCents && !PRICE_CHANGED.test(t);
+      const a = reading?.amount;
+      // The offer's amount is the one the model read as such, parsed here from its own words, in this customer's clause; a deposit never is.
+      const read = a?.of === "offer" ? offerFrom(a.span, names) : null;
+      // A figure that differs from the offer on record is always asked, both shown: a price changes on the owner's word only.
+      const differs = read && !read.ask && one?.amountCents != null && read.cents !== one.amountCents;
       const money = differs ? { ask: "several", choices: [{ cents: one.amountCents, quote: "" }, read] } : read;
       fields.amountCents = money ? amountField(money, questions) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
       if (!money && fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
     }
     if (stage !== "proposal") {
-      const proof = proofsInHand().join(" ; ");
+      const proof = proofsInHand(names, decidedAt).join(" ; ");
       fields.evidenceReference = proof ? field(proof, "sentence", proof) : field("", "missing");
       if (!proof) questions.push({ field: "evidenceReference", code: "proof" });
     }
     return { domain: "sales", kind: "update", text: words, fields, questions, cases: cases.map((r) => ({ id: r.id, label: `${r.customer} · ${r.title}`.slice(0, 160) })), now };
   };
   // Proof the model read as in hand, unless the words around it say it is still to come or absent.
-  const proofsInHand = () => (reading?.proofs || []).filter((p) => {
+  const proofsInHand = (names = [], decidedAt = null) => [...new Set((reading?.proofs || []).filter((p) => {
     if (p.status !== "in_hand") return false;
-    const at = placeOf(f, p.span);
-    if (!at) return false;
-    // "je n'ai que le mail" restricts, it does not deny; "no 2231" is a number.
-    const { start, end } = clauseOf(t, at.index), clause = t.slice(start, Math.max(end, at.end)).replace(/\bn'(?:ai|a|as|avons|avez|ont) que\b/g, " ").replace(/\bn[o°]\.? ?(?=\d)/g, " ");
-    if (NO_PROOF.test(clause) || /^\s*[:–-]?\s*(?:non|no|none|aucune?|pas)\b/.test(t.slice(at.end))) return false;
-    // How our offer was sent, or a call of ours, says nothing of what the customer decided.
-    const before = t.slice(start, at.index), span = t.slice(at.index, at.end);
-    return !/(?:envoy|sent|transmis|remis|adress)\w*\s*$/.test(before) && !/\b(?:mon|ma|mes|notre|nos|my|our)\b/.test(`${before.split(/\s+/).slice(-2).join(" ")} ${span}`);
-  }).map((p) => p.span);
+    // The words quoted are a document, marked in hand, in the clause of this customer (or the sentence names one customer).
+    return placesIn(f, p.span).some((at) => {
+      const span = t.slice(at.index, at.end);
+      if (!DOCUMENT.test(span) || !IN_HAND.test(span) || !owns(f.t, at.index, names)) return false;
+      // The decision itself is not its own proof, unless what was received is the document ("Bon de commande Dupont reçu").
+      if (decidedAt && at.index < decidedAt.end && decidedAt.index < at.end && !RECEIVED.test(span)) return false;
+      // "je n'ai que le mail" restricts, it does not deny; "no 2231" is a number; "sans réserve" denies nothing.
+      const { start, end } = clauseOf(t, at.index), clause = t.slice(start, Math.max(end, at.end)).replace(NOT_A_DOUBT, " ").replace(/\bn'(?:ai|a|as|avons|avez|ont) que\b/g, " ").replace(/\bn[o°]\.? ?(?=\d)/g, " ");
+      if (NO_PROOF.test(clause) || AHEAD.test(clause) || /^\s*[:–-]?\s*(?:non|no|none|aucune?|pas)\b/.test(t.slice(at.end))) return false;
+      // How our offer was sent, or a call of ours, says nothing of what the customer decided.
+      const before = t.slice(start, at.index);
+      const sent = /\b(?:envoy|sent|transmis|remis|adress)\w*/.test(before);
+      return !(sent && (FIRST_PERSON.test(before) || /(?:envoy|sent|transmis|remis|adress)\w*\s*(?:(?:par|by|via)\s+)?$/.test(before))) && !/\b(?:mon|ma|mes|notre|nos|my|our)\b/.test(`${before.split(/\s+/).slice(-2).join(" ")} ${span}`);
+    });
+  }).map((p) => p.span))];
 
   if (decided) {
     // The owner answered the question: the state is theirs, the rest is still read from the sentence.
@@ -602,7 +646,7 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     fields.clientId = field(file?.id || null, file ? "file" : "rule");
     if (reading.caseType) fields.type = field(reading.caseType, "sentence", base.fields.type.source.quote);
     const feedback = ["complaint", "satisfaction"].includes(fields.type.value);
-    const money = !feedback && reading.amount?.of === "offer" ? offerFrom(reading.amount.span) : null;
+    const money = !feedback && reading.amount?.of === "offer" ? offerFrom(reading.amount.span, [fields.customer.value, said].filter(Boolean)) : null;
     fields.amountCents = amountField(money, questions);
     const sent = !feedback && reading.offerSent;
     fields.stage = sent && money && !money.ask ? field("proposal", "sentence", reading.offerSent) : field("enquiry", "rule");
@@ -665,7 +709,7 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     const opposite = decisionsIn(t, stage === "accepted" ? "lost" : "accepted").some((x) => (byCustomer.size === 1 && (stage === "accepted" || x.index > at.index)) || (x.index >= start && x.index < stop));
     if (veto || opposite) { ask(name, d, veto || "both"); continue; }
     if (!able(stage).some((r) => sameName(r.customer, name))) { out.push({ domain: "sales", kind: "none", reason: "no_case", stage, customer: name }); continue; }
-    out.push(proposal(name, stage, field(stage, "sentence", d.span)));
+    out.push(proposal(name, stage, field(stage, "sentence", d.span), at));
   }
   if (out.length) return out;
 
