@@ -11,12 +11,14 @@
       <button v-for="worker in filteredWorkers" :key="worker.key + worker.peerId" class="worker-choice" :class="{ selected: selected?.key === worker.key && selected?.peerId === worker.peerId }" :aria-pressed="selected?.key === worker.key && selected?.peerId === worker.peerId" @click="selected = worker; ticket = null">
         <span class="worker-choice__identity"><span class="material-symbols-outlined" aria-hidden="true">{{ worker.grant.offer?.assets.some(a=>a.use==='model') ? 'neurology' : 'person' }}</span><span>{{ worker.grant.name }}</span><small>{{ $ui(worker.busy ? 'Busy' : 'Connected') }}</small></span>
         <strong class="bz-h3">{{ worker.grant.offer?.title || worker.grant.name }}</strong><p>{{ worker.grant.offer?.outcome || worker.grant.capabilities.join(' · ') }}</p>
+        <span v-if="worker.grant.offer?.rendering" class="bz-meta">{{ renderingLabel(worker.grant.offer.rendering) }}</span>
         <div class="worker-asset-tags"><span v-for="asset in worker.grant.offer?.assets || []" :key="asset.collection+asset.tokenId">{{ asset.kind }} · {{ asset.title }}</span></div>
         <span class="worker-choice__price"><span v-if="worker.grant.offer"><b class="bz-metric">{{ worker.grant.offer.price }}</b> {{ $ui('agent tokens / job') }}</span><span v-else>{{ $ui('Custom quote') }}</span><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></span>
       </button>
     </div>
     <form v-if="selected" class="worker-request" @submit.prevent="hiring = true">
       <div v-if="selected.grant.offer" class="service-package"><div class="service-package__title"><h4 class="bz-h3">{{ selected.grant.offer.title }}</h4><span class="bz-meta">{{ $ui('One approved job') }}</span></div><p>{{ selected.grant.offer.outcome }}</p>
+        <p v-if="selected.grant.offer.rendering" class="bz-meta">{{ renderingLabel(selected.grant.offer.rendering) }}</p>
         <article v-for="asset in selected.grant.offer.assets" :key="asset.collection+asset.tokenId"><span class="material-symbols-outlined" aria-hidden="true">{{ asset.use==='model' ? 'neurology' : asset.use==='delivery' ? 'download' : 'library_books' }}</span><div><strong>{{ asset.title }}</strong><small>{{ $ui(accessLabels[asset.use]) }} · {{ asset.kind }}</small><p>{{ asset.license }}</p></div></article>
         <p class="bz-meta">{{ $ui('Provider-signed package. Ownership and local originals are checked at execution; this is not an independent quality certification.') }}</p>
       </div>
@@ -88,7 +90,8 @@
 </template>
 <script setup>
 import AgentServiceOfferEditor from './AgentServiceOfferEditor.vue';
-import {operationError} from '../i18n/operations.js';
+import {operationError,operationText} from '../i18n/operations.js';
+import { settingsParts } from '../shared/renderEstimate.js';
 import {useI18n} from '../i18n/index.js';
 import { ref, computed, watch, onMounted } from 'vue';
 import { loadSmartAgents } from '../services/smartAgentCatalog.js';
@@ -103,6 +106,12 @@ import CompanyMarkdown from './company/CompanyMarkdown.vue';
 import { workerDeliveryEvidence } from '../services/workerOutputs.js';
 import { receivedProblems } from '../shared/receivedResults.js';
 const i18n=useI18n();
+// A rendering offer's time per shot is the provider's own figure: the buyer reads it as stated, not as measured here.
+const renderingLabel = ({ settings, secondsPerShot }) => {
+  const parts = settingsParts(settings), locale = i18n.locale.value;
+  return [parts ? operationText('{width}×{height} · {frames} frames · {steps} steps', locale, parts) : settings,
+    operationText('{seconds} s per shot, stated by the provider', locale, { seconds: secondsPerShot })].join(' · ');
+};
 const deliveryEvidence = run => JSON.stringify(workerDeliveryEvidence(run));
 const emit = defineEmits(['request-agent-action']);
 const props = defineProps({ companyId: { type: String, default: '' } });

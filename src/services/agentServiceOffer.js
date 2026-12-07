@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import { measuredRendering } from '../shared/renderEstimate.js';
 
 export const OFFER_USES = Object.freeze(['knowledge', 'model', 'delivery']);
 const hash = value => ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(value)));
@@ -32,6 +33,18 @@ export function serviceOffer(input) {
   const value = { version: 1, title: input.title.trim(), outcome: input.outcome.trim(), price: input.price,
     access: 'per-job', assets: assets.sort((a,b) => serviceAssetKey(a).localeCompare(serviceAssetKey(b))), ...(rendering ? { rendering } : {}) };
   return { ...value, hash: hash(value) };
+}
+/**
+ * What a provider publishes to render shots for others: video only, at settings this device measured,
+ * with the median time it measured there (never a figure typed in), and the model's terms accepted by
+ * the provider's owner in their own rendering defaults. Without that acceptance nothing is offered.
+ */
+export function renderingOfferDraft({ timings, settings, accepted, title, outcome, price }) {
+  const terms = measuredRendering(timings).find((r) => r.settings === settings);
+  if (!terms) throw new Error('Render a shot at these settings on this device first: the offer states the time it took here.');
+  if (accepted !== true) throw new Error('Accept the MiniMax H3 terms to render shots for others.');
+  return { capabilities: ['video'], defaults: { video: { license_accepted: true } },
+    service: { title, outcome, price, rightsConfirmed: true, assets: [], rendering: { settings: terms.settings, secondsPerShot: terms.secondsPerShot } } };
 }
 export function validateServiceOffer(offer, grant) {
   if (offer?.version !== 1 || offer.access !== 'per-job' || serviceOffer(offer).hash !== offer.hash) throw new Error('This service offer has changed. Refresh it before hiring.');

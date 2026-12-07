@@ -57,3 +57,23 @@ export function estimateShots(timings, shots = []) {
 export function overLimit(estimate, limitMinutes = DEFAULT_RENDER_LIMIT_MINUTES) {
   return estimate?.seconds != null && estimate.shots > 0 && estimate.seconds > limitMinutes * 60;
 }
+
+const SETTINGS = /^(\d{2,4})x(\d{2,4}):(\d{1,5})f:(\d{1,3})s$/;
+/** A settings key as its parts, for a label: size, frames and steps. Null when it is not one. */
+export function settingsParts(settings) {
+  const m = SETTINGS.exec(String(settings));
+  return m ? { width: Number(m[1]), height: Number(m[2]), frames: Number(m[3]), steps: Number(m[4]) } : null;
+}
+
+/**
+ * What this device can offer to render for others: each settings measured here, with the median time a
+ * shot took at them rounded up to whole seconds, and how many shots that median comes from. An offer
+ * states only these figures: a time that was not measured here cannot be offered.
+ */
+export function measuredRendering(timings) {
+  const kept = timings && typeof timings === "object" ? timings : {};
+  return Object.keys(kept).filter((settings) => SETTINGS.test(settings))
+    .map((settings) => ({ settings, secondsPerShot: Math.ceil(medianSeconds(kept, settings) ?? 0), measured: (Array.isArray(kept[settings]) ? kept[settings] : []).filter(positive).length }))
+    .filter((r) => r.secondsPerShot > 0)
+    .sort((a, b) => b.measured - a.measured || a.settings.localeCompare(b.settings));
+}
