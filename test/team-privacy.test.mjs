@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createChatRoute, createCreationRoute } from "../src/main/chatRoute.js";
 import { creationSends, keepsRecords, mayUseProviders } from "../src/shared/teamPrivacy.js";
@@ -58,8 +58,138 @@ test("the remote check lives in one place, in main: no team view asks the networ
   for (const file of ["components/company/CompanyBrief.vue", "components/company/CompanyMaintenanceBrief.vue", "components/company/CompanySales.vue", "services/company/writtenBrief.js", "services/company/sentenceReader.js"]) {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /openRouter\?\.status/, file);
-    // Every model call of a team view names its team, so the main process can hold it to the team's rule.
-    for (const call of source.match(/_completeJSON\([^;]*?\}\)/g) || []) assert.match(call, /team:/, `${file}: ${call}`);
+  }
+});
+
+// Company code that forgets its team must stay on this device: main refuses a provider, a peer and a linked
+// device's memory to a company request that names no team, and every call in company code names its team.
+const SOURCES = (dir) => readdirSync(new URL(`../src/${dir}`, import.meta.url), { recursive: true }).filter((f) => /\.(js|vue)$/.test(f)).map((f) => `${dir}/${f}`);
+/** Every call of `name(` in the source, with its whole argument list. */
+function callsOf(source, name) {
+  const out = [];
+  for (let at = source.indexOf(name + "("); at >= 0; at = source.indexOf(name + "(", at + 1)) {
+    if (/[\w$]/.test(source[at - 1] ?? "") && source[at - 1] !== ".") continue;
+    if (/function\s+$|async\s+function\s+$/.test(source.slice(Math.max(0, at - 16), at))) continue;
+    let depth = 0, end = at + name.length;
+    for (; end < source.length; end++) { if (source[end] === "(") depth++; else if (source[end] === ")" && --depth === 0) break; }
+    out.push(source.slice(at, end + 1));
+  }
+  return out;
+}
+test("every call that can leave the device, in company code, names its team", () => {
+  // The local pool (`poolChat`) runs on this device only, whatever the team: it is not one of them.
+  const NAMES = ["_completeJSON", "electronAPI.chat", "deps.chat", "zhcChatStream", "inferenceRequest", "routeFlaskRequest", "executeSkill", "ensureModel", "extractLocalText", "extractIntakeFile"];
+  let seen = 0;
+  for (const file of [...SOURCES("services/company"), ...SOURCES("components/company")]) {
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+    for (const name of NAMES) for (const call of callsOf(source, name)) {
+      seen++;
+      // A call made inside the shared completion helper carries the route it stamped; a reader passes on its caller's options.
+      assert.match(call, /\bteam\b|teamRoute|\.\.\.options\b/, `${file}: ${call.slice(0, 160)}`);
+    }
+  }
+  assert.ok(seen >= 20, `${seen} calls read`);
+});
+
+test("main holds a company request that names no team on this device, and lets a team that may leave go", () => {
+  const r = route({ sales: SALES, switched: SWITCHED, media: MEDIA });
+  assert.deepEqual(r({ origin: "company", message: "Plan of the CEO with the maintenance records" }), { remote: false, held: true });
+  assert.deepEqual(r({ origin: "company", team: "sales", message: "x" }), { remote: false, held: true });
+  assert.equal(r({ origin: "company", team: "media", message: "x" }).remote, true);
+  assert.equal(r({ origin: "company", team: "switched", message: "x" }).held, false);
+  assert.equal(r({ message: "the owner's own chat" }).remote, true, "a request that is not company code keeps the app-wide rule");
+  // Held is held whatever the network mode: it decides about peers and linked devices too.
+  assert.equal(route({}, false)({ origin: "company" }).held, true);
+  const creation = createCreationRoute((id) => ({ sales: SALES, media: MEDIA })[id] ?? null);
+  assert.equal(creation({ pipeline: "ocr", params: {}, origin: "company" }).held, true, "maintenance OCR without its team stays here");
+  assert.equal(creation({ pipeline: "ocr", params: {}, team: "sales", origin: "company" }).held, true);
+  assert.equal(creation({ pipeline: "music", params: {}, team: "media", origin: "company" }).held, false);
+  assert.equal(creation({ pipeline: "music", params: {} }).held, false);
+});
+
+test("the bridge forwards a team's request with its team and where it comes from", async () => {
+  const { build } = await import("esbuild");
+  const vm = await import("node:vm");
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const out = await build({ entryPoints: [new URL("../src/preload.js", import.meta.url).pathname], bundle: true, write: false, platform: "node", format: "cjs", external: ["electron"], logLevel: "silent" });
+  const invoked = [], exposed = {};
+  const ipcRenderer = { invoke: (...args) => { invoked.push(args); return Promise.resolve(null); }, on() {}, once() {}, removeListener() {}, removeAllListeners() {}, send() {}, sendSync: () => null };
+  const electron = { contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api; } }, ipcRenderer, webFrame: { executeJavaScript: async () => {}, setZoomFactor() {}, getZoomFactor: () => 1 } };
+  const module = { exports: {} };
+  vm.runInNewContext(out.outputFiles[0].text, { require: (id) => (id === "electron" ? electron : require(id)), module, exports: module.exports, process, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, Buffer, window: { addEventListener() {} }, document: { addEventListener() {} } });
+  const api = exposed.__bonzaiBridge;
+  await api.zhcChatStream({ streamId: "s", prompt: "records", team: "hvac", sends: "sentence", origin: "company", cancelId: "c" });
+  await api.inferenceRequest("ocr", { image_base64: "A" }, { team: "hvac", origin: "company" });
+  await api.inferenceRequest("ocr", { image_base64: "A" }, { origin: "company" });
+  await api.chat("records", { team: "hvac", origin: "company" });
+  // The calls come from the bundle's own realm: compare them as plain data.
+  const sent = JSON.parse(JSON.stringify(invoked));
+  assert.deepEqual(sent[0], ["zhc-chat-stream", { streamId: "s", message: "records", isolated: true, team: "hvac", sends: "sentence", origin: "company", cancelId: "c" }]);
+  assert.deepEqual(sent[1], ["inference-request", { pipeline: "ocr", params: { image_base64: "A" }, team: "hvac", origin: "company" }]);
+  assert.equal(sent[2][1].origin, "company");
+  assert.deepEqual([invoked[3][0], invoked[3][1].team, invoked[3][1].origin], ["model-chat", "hvac", "company"]);
+});
+
+test("the shared completion helper says every call is company code and names the stream's team", async () => {
+  const calls = [];
+  globalThis.window = { electronAPI: {
+    openRouter: { status: async () => ({ active: true }) },
+    chat: async (_prompt, options) => { calls.push(["chat", options]); return '{"goals":[]}'; },
+    zhcChatStream: async (options) => { calls.push(["zhcChatStream", options]); return '{"goals":[]}'; },
+    onZhcChatToken: () => () => {},
+  } };
+  globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+  try {
+    const { _completeJSON } = await import("../src/services/company/dispatcher.js");
+    await _completeJSON("records", { streamContext: { companyId: "hvac-team", role: "CEO", action: "tickCEO" } });
+    await _completeJSON("records", {});
+    assert.deepEqual([calls[0][0], calls[0][1].team, calls[0][1].origin], ["zhcChatStream", "hvac-team", "company"]);
+    assert.deepEqual([calls[1][0], calls[1][1].team, calls[1][1].origin], ["chat", undefined, "company"], "a call that names no team still says it is company code: main keeps it here");
+  } finally { delete globalThis.window; }
+});
+
+test("a held team's workflow makes every shared helper's request say it is company code, and only while it runs", async () => {
+  const { beginHeldRun, heldRun } = await import("../src/services/heldRun.js");
+  const { routeFlaskRequest } = await import("../src/services/inferenceRouter.service.js");
+  const sent = [];
+  globalThis.window = { electronAPI: { inferenceRequest: async (pipeline, params, options) => { sent.push(options ?? null); return { useLocal: true }; } } };
+  try {
+    await routeFlaskRequest("/image/turbo", { prompt: "Façade" });
+    const end = beginHeldRun();
+    assert.deepEqual(heldRun(), { origin: "company" });
+    await routeFlaskRequest("/image/turbo", { prompt: "Façade" });
+    end();
+    await routeFlaskRequest("/image/turbo", { prompt: "Façade" });
+    assert.deepEqual(sent, [null, { origin: "company" }, null]);
+  } finally { delete globalThis.window; }
+  // The company workflow run opens the held run for a records team and closes it, also on failure.
+  const source = readFileSync(new URL("../src/services/company/workflowExecution.js", import.meta.url), "utf8");
+  assert.match(source, /mayUseProviders\(\{ templateId: charter\.template\?\.id, charter \}\) \? null : beginHeldRun\(\)/);
+  assert.match(source, /finally \{ held\?\.\(\); release\(\); \}/);
+});
+
+test("a held request never borrows a linked device's memory: it is refused with the version that fits", async () => {
+  const { createMeshController } = await import("../src/main/meshController.js");
+  const { tooLargeHere, smallerTier } = await import("../src/main/heldModel.js");
+  const mesh = (pooling, linked) => createMeshController({ devices: { list: () => linked, settings: () => ({ pooling }) }, node: () => ({ isStarted: true }), systemInformation: async () => ({}), version: "test", networkMode: () => "local", startRpcServer: async () => {}, rpcServerRunning: () => false });
+  const GB = 1e9;
+  assert.equal(mesh("auto", [{ peerId: "p" }]).wouldPool({ filesizeBytes: 40 * GB, localBudget: 24 * GB }), true);
+  assert.equal(mesh("auto", [{ peerId: "p" }]).wouldPool({ filesizeBytes: 8 * GB, localBudget: 24 * GB }), false, "a model that fits stays here");
+  assert.equal(mesh("off", [{ peerId: "p" }]).wouldPool({ filesizeBytes: 40 * GB, localBudget: 24 * GB }), false);
+  assert.equal(mesh("auto", []).wouldPool({ filesizeBytes: 40 * GB, localBudget: 24 * GB }), false);
+  assert.deepEqual(["qwen3.5-122b-a10b-ud-q8_k_xl.gguf", "qwen3.5-27b-ud-q4_k_xl.gguf", "model-q2_k.gguf"].map(smallerTier), ["Q4", "Q2", "none"]);
+  const refused = tooLargeHere("qwen3.5-122b-a10b-ud-q8_k_xl.gguf");
+  assert.equal(refused.code, "model_too_large");
+  assert.match(refused.message, /^Too large for this device: .*Q4 version/);
+  // Main asks before the running model is stopped, never prepares a pool for a held request, and marks a pooled model.
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const load = main.slice(main.indexOf("async function loadModel(_event, currentModel, options = {})"), main.indexOf("currentLoadedModel = {\n    ...currentModel,\n    pooled"));
+  assert.ok(load.indexOf("meshController.wouldPool") > 0 && load.indexOf("meshController.wouldPool") < load.indexOf("await llamaServer.stopModel()"));
+  assert.match(load, /if \(options\?\.pool !== false\) try \{\s*meshPool = await meshController\.preparePool/);
+  for (const fn of ["chat", "chatStream", "chatStreamStateless"]) {
+    const body = main.slice(main.indexOf(`async function ${fn}(`), main.indexOf("\n}", main.indexOf(`async function ${fn}(`)));
+    assert.match(body, /holding\(input, route\.held\)/, fn);
   }
 });
 
@@ -125,7 +255,7 @@ test("a team's creation names its team on every call, and a result made elsewher
 test("main holds a named team before the network mode and every result made elsewhere carries where", () => {
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   const handler = main.slice(main.indexOf('ipcMain.handle("inference-request"'), main.indexOf("\n});", main.indexOf('ipcMain.handle("inference-request"')));
-  assert.match(handler, /creationRoute\(\{ pipeline, params, team \}\)/);
+  assert.match(handler, /creationRoute\(\{ pipeline, params, team, origin \}\)/);
   assert.match(handler, /if \(!held && openRouter\.active\(\)\)/);
   assert.match(handler, /const networkMode = held \? "local"/);
   for (const line of handler.split("\n").filter((l) => /return \{ ok: true[^}]*(remote: true|private: true)/.test(l)))

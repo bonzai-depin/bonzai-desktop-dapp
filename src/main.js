@@ -1,6 +1,7 @@
 import { mediaCategory } from './main/openrouterMedia.js';
 import { createOpenRouter } from './main/openrouter.js';
 import { createChatRoute, createCreationRoute } from './main/chatRoute.js';
+import { tooLargeHere } from './main/heldModel.js';
 import { createMediaProduction } from './main/mediaProduction.js';
 import { localInference, startInferenceBroker } from './services/localInferenceCoordinator.js';
 import { createScenarioRunner } from './main/performance/scenarioRunner.js';
@@ -2715,7 +2716,7 @@ async function routeInferenceRequest(request) {
  * Returns true if a session is ready (or was just brought up), false if no
  * model info is available to reload from.
  */
-async function ensureLocalLLMReady() {
+async function ensureLocalLLMReady(options = {}) {
   if (llamaServer.isRunning()) return true;
   // Prefer the live currentLoadedModel; fall back to the persisted
   // lastLoadedSpec if the user (or pipeline) called unloadModel and
@@ -2729,20 +2730,22 @@ async function ensureLocalLLMReady() {
   }
   if (!spec) return false;
   try {
-    await loadModel(null, { ...spec });
+    await loadModel(null, { ...spec }, options);
     return llamaServer.isRunning();
   } catch (e) {
+    if (e?.code === "model_too_large") throw e;
     console.warn("[Inference] Failed to restore local model session:", e.message);
     return false;
   }
 }
 
-ipcMain.handle("inference-request", async (event, { pipeline, params, team = null }) => {
+ipcMain.handle("inference-request", async (event, { pipeline, params, team = null, origin = null }) => {
   try {
     // A creation that names its team is held to that team's rule before anything else: a records
     // team stays on this device unless the owner turned its switch on, a media team follows the
     // network mode. The team id itself is never forwarded; a result made elsewhere says where.
-    const { held, madeAt } = creationRoute({ pipeline, params, team });
+    // A request from company code that names no team is held: a forgotten team stays here.
+    const { held, madeAt } = creationRoute({ pipeline, params, team, origin });
     if (!held && openRouter.active()) {
       // Each media category is opt-in; unselected categories remain explicitly local.
       const category = mediaCategory(pipeline);
@@ -2761,7 +2764,7 @@ ipcMain.handle("inference-request", async (event, { pipeline, params, team = nul
         // LLM: let the component use chatStream directly (streaming + node-llama-cpp).
         // Make sure a model session exists — if the user previously ran in
         // consumer mode, it may have been unloaded.
-        const ready = await ensureLocalLLMReady();
+        const ready = await ensureLocalLLMReady({ pool: !held });
         if (!ready) {
           return {
             ok: false,
@@ -6464,8 +6467,10 @@ function resolveModelName(filename) {
  * @returns {{ ok: boolean, port?: number, filename?: string, error?: string }}
  */
 async function ensureModel(_event, modelOrKey, options = {}) {
-  // A records team loads its model on this device even when the app is set to use a provider.
-  if (openRouter.active() && !options?.localOnly) return { ok: true, remote: true, model: openRouter.status().model };
+  // A records team loads its model on this device even when the app is set to use a provider, and
+  // never on memory borrowed from a linked device.
+  const held = chatRoute(options && typeof options === "object" ? options : {}).held;
+  if (openRouter.active() && !held && !options?.localOnly) return { ok: true, remote: true, model: openRouter.status().model };
   try {
     let spec = null;
 
@@ -6522,6 +6527,7 @@ async function ensureModel(_event, modelOrKey, options = {}) {
       llamaServer.isRunning() &&
       currentLoadedModel?.filename?.toLowerCase() === requestedFilename
     ) {
+      if (held && currentLoadedModel.pooled) return { ok: false, code: "model_too_large", error: tooLargeHere(requestedFilename).message };
       return {
         ok: true,
         filename: requestedFilename,
@@ -6565,7 +6571,7 @@ async function ensureModel(_event, modelOrKey, options = {}) {
 
     // Delegate to the existing loadModel — it stops any active subprocess,
     // computes context via the heuristic, and spawns llama-server.
-    await loadModel(null, spec);
+    await loadModel(null, spec, { pool: !held });
 
     return {
       ok: true,
@@ -6575,14 +6581,14 @@ async function ensureModel(_event, modelOrKey, options = {}) {
     };
   } catch (err) {
     console.error("[ensureModel] failed:", err);
-    return { ok: false, error: err.message || String(err) };
+    return { ok: false, error: err.message || String(err), ...(err?.code ? { code: err.code } : {}) };
   }
 }
 
-async function loadModel(_event, currentModel) {
+async function loadModel(_event, currentModel, options = {}) {
   if (!localInference.ownsDevice()) {
     const spec = typeof currentModel === 'object' ? structuredClone(currentModel) : currentModel;
-    return localInference.run('llm', () => loadModel(_event, spec), { title: 'Loading language model' });
+    return localInference.run('llm', () => loadModel(_event, spec, options), { title: 'Loading language model' });
   }
   // Normalize string model keys to object form (e.g. from openclaw passing "llm_llama_3_1_8b")
   if (typeof currentModel === "string") {
@@ -6633,8 +6639,19 @@ async function loadModel(_event, currentModel) {
     (currentModel.specDraftNMax == null || currentModel.specDraftNMax === (currentLoadedModel.specDraftNMax ?? 2)) &&
     !currentModel.forceReload
   ) {
+    // A request its team keeps here never runs on memory borrowed from a linked device.
+    if (options?.pool === false && currentLoadedModel.pooled) throw tooLargeHere(requestedFilename);
     console.log(`[LLM] Model already loaded: ${requestedFilename}, skipping reload`);
     return true;
+  }
+  // Refused before the running model is stopped: a held request whose model would need a linked
+  // device's memory leaves the owner's loaded model as it was.
+  if (options?.pool === false) {
+    const name = normalizeModelFilename(currentModel.filename || "");
+    const parts = parseMultiPartGGUF(name);
+    const file = path.join(MODEL_DIR, parts && parts.totalParts > 1 ? normalizeModelFilename(`${parts.baseName}.gguf`) : name);
+    const size = name && fs.existsSync(file) ? fs.statSync(file).size : 0;
+    if (size && meshController.wouldPool?.({ filesizeBytes: size, localBudget: (await systemInformation()).memBudget })) throw tooLargeHere(currentModel.filename);
   }
 
   // Enrich model metadata from MODEL_SPECS if parameters/context are missing or invalid.
@@ -6762,7 +6779,7 @@ async function loadModel(_event, currentModel) {
   // llama.cpp places layers by the memory each device reports, so no manual
   // split is passed. Models that fit stay entirely local.
   let meshPool = null;
-  try {
+  if (options?.pool !== false) try {
     meshPool = await meshController.preparePool({ filesizeBytes: currentModel.filesizeBytes, localBudget: sysInfo.memBudget });
   } catch (err) {
     console.warn("[LLM] Linked-device pooling unavailable:", err.message);
@@ -6782,6 +6799,7 @@ async function loadModel(_event, currentModel) {
 
   currentLoadedModel = {
     ...currentModel,
+    pooled: !!meshPool,
     context: ctxSize,
     requestedContext: currentModel.context,
     isMultimodal: !!mmprojPath,
@@ -7022,7 +7040,7 @@ function runLLMRequest(input, operation, signal) {
     const history = input?.isolated ? [...chatHistory] : null;
     const systemPrompt = currentSystemPrompt;
     try {
-      if (selected) await loadModel(null, selected);
+      if (selected) await loadModel(null, selected, { pool: !input?.held });
       currentSystemPrompt = requestedSystemPrompt;
       return await operation();
     } finally {
@@ -7061,20 +7079,28 @@ function cancelChat(event, id) {
   return true;
 }
 
+// A request held on this device carries `held` to the model it runs on: no memory borrowed from a linked device.
+const holding = (input, held) => (held ? { ...(typeof input === "string" ? { message: input } : input), held: true } : input);
+/** A held request never answers from a model that runs on memory borrowed from a linked device. */
+function assertHere(input) {
+  if (input?.held && currentLoadedModel?.pooled) throw tooLargeHere(currentLoadedModel.filename);
+}
+
 async function chat(_event, input) {
   const route = chatRoute(input);
   if (route.remote) return route.answer(await remoteChat(_event, input));
   const cancel = chatCancelSignal(_event, input);
-  try { return await localChat(_event, input, cancel.signal); } finally { cancel.done(); }
+  try { return await localChat(_event, holding(input, route.held), cancel.signal); } finally { cancel.done(); }
 }
 
 async function localChat(_event, input, signal) {
   if (signal?.aborted) throw new Error("Reading cancelled");
   if (!localInference.ownsDevice()) return runLLMRequest(input, () => localChat(_event, { ...(typeof input === 'string' ? { message: input } : input), localOnly: true }, signal), signal);
   if (!llamaServer.isRunning()) {
-    const ready = await ensureLocalLLMReady();
+    const ready = await ensureLocalLLMReady({ pool: !input?.held });
     if (!ready) throw new Error("Model not loaded");
   }
+  assertHere(input);
 
   const userMessage = typeof input === "string" ? input : input.message;
   const maxTokens = (typeof input === "object" && input.maxTokens) || 2048;
@@ -7165,12 +7191,17 @@ async function runQueuedStream(event, input, operation) {
 }
 
 async function chatStreamStateless(event, input, requestController) {
-  if (!requestController && chatRoute(input).remote) return remoteChat(event, { ...input, isolated: true }, true);
+  if (!requestController) {
+    const route = chatRoute(input);
+    if (route.remote) return route.answer(await remoteChat(event, { ...input, isolated: true }, true));
+    input = holding(input, route.held);
+  }
   if (!localInference.ownsDevice()) return runQueuedStream(event, input, ctrl => chatStreamStateless(event, input, ctrl));
   if (!llamaServer.isRunning()) {
-    const ready = await ensureLocalLLMReady();
+    const ready = await ensureLocalLLMReady({ pool: !input?.held });
     if (!ready) throw new Error("Model not loaded");
   }
+  assertHere(input);
 
   const userMessage = input?.message;
   const streamId = input?.streamId;
@@ -7216,12 +7247,17 @@ async function chatStreamStateless(event, input, requestController) {
 }
 
 async function chatStream(event, input, requestController) {
-  if (!requestController && chatRoute(input).remote) return remoteChat(event, input, true);
+  if (!requestController) {
+    const route = chatRoute(input);
+    if (route.remote) return route.answer(await remoteChat(event, input, true));
+    input = holding(input, route.held);
+  }
   if (!localInference.ownsDevice()) return runQueuedStream(event, input, ctrl => chatStream(event, input, ctrl));
   if (!llamaServer.isRunning()) {
-    const ready = await ensureLocalLLMReady();
+    const ready = await ensureLocalLLMReady({ pool: !input?.held });
     if (!ready) throw new Error("Model not loaded");
   }
+  assertHere(input);
 
   let userMessage, maxTokens, temperature, seed, enableThinking;
   if (typeof input === "string") {

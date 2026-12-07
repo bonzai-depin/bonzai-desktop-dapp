@@ -138,7 +138,7 @@ class TurboRouteWiringTest(unittest.TestCase):
         self.assertNotRegex(route, r'voice=voice\b')
 
     def test_the_loader_gives_kokoro_both_files_so_it_makes_no_request(self):
-        loader = DIFFUSER[DIFFUSER.index('def _load_kokoro_pipeline(assets=None):'):]
+        loader = DIFFUSER[DIFFUSER.index('def _load_kokoro_pipeline(assets):'):]
         loader = loader[:loader.index('\n@app.route')]
         self.assertIn('KModel(repo_id=KOKORO_REPO, config=str(assets["config"]), model=str(assets["model"]))', loader)
         self.assertIn("KPipeline(lang_code='a', repo_id=KOKORO_REPO, model=model)", loader)

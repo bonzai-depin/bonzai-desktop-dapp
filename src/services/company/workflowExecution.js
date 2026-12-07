@@ -5,6 +5,8 @@ import { loadSmartAgents, smartAgentCatalog } from '../smartAgentCatalog.js';
 import { executeCreation } from './createCapabilities.js';
 import * as distribution from './distribution.solo.js';
 import { workflowResultArtifacts } from './workflowResults.js';
+import { mayUseProviders } from '../../shared/teamPrivacy.js';
+import { beginHeldRun } from '../heldRun.js';
 
 const RESULT_METADATA = new Set(['success', 'status', 'createdAt', 'completedAt', 'id', 'generation_id', 'generationId', 'sourceId', 'prompt', 'filename', 'model', 'meta', 'durationMs', 'tokensPerSecond']);
 function hasResult(value) {
@@ -163,8 +165,11 @@ export async function executeCompanyWorkflow(charter, roleKey, companion, action
     artifacts = [creation];
   } else {
     const release = workflow.execution?.managesGeneration ? () => {} : await runtime.lock();
+    // A team whose rule keeps it on this device runs its workflow with network routing refused: the shared
+    // helpers know no team, so every request they make meanwhile is held here.
+    const held = mayUseProviders({ templateId: charter.template?.id, charter }) ? null : beginHeldRun();
     try {
-      const result = await service.executeSkill(workflow.id, validation.normalizedInputs, context);
+      const result = await service.executeSkill(workflow.id, validation.normalizedInputs, { ...context, team: charter.id, ...(held ? { origin: 'company' } : {}) });
       ({ artifacts, failures } = collectResults(workflow, result));
       if (ctx.workerExecution) return {
         text: artifacts.filter(artifact => ['text', 'code'].includes(artifact.pipeline)).map(artifact => artifact.payload).join('\n\n'),
@@ -172,7 +177,7 @@ export async function executeCompanyWorkflow(charter, roleKey, companion, action
         ok: failures.length === 0, status: failures.length ? 'requires_input' : 'completed', scope: 'local_draft', workflowId: workflow.id,
         ...(failures.length ? { partialResult: { failures }, error: 'The workflow is incomplete. Available outputs are included for review.' } : {}),
       };
-    } finally { release(); }
+    } finally { held?.(); release(); }
   }
   return saveResults(charter, roleKey, companion, workflow, validation.normalizedInputs, context, artifacts, failures, runtime);
 }

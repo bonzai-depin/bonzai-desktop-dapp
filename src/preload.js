@@ -608,9 +608,11 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    * tagged with `streamId` so concurrent ticks (or Generative Text) do
    * not interleave.
    */
-  zhcChatStream: ({ streamId, prompt, temperature, maxTokens, enableThinking, model }) =>
+  zhcChatStream: ({ streamId, prompt, temperature, maxTokens, enableThinking, model, team, sends, origin, cancelId }) =>
     ipcRenderer.invoke("zhc-chat-stream", {
       streamId, message: prompt, temperature, maxTokens, enableThinking, model, isolated: true,
+      // A team's request names it, and company code says so: main holds it to the team's rule.
+      ...(team ? { team: String(team) } : {}), ...(sends ? { sends } : {}), ...(origin === "company" ? { origin } : {}), ...(cancelId ? { cancelId } : {}),
     }),
   /**
    * Subscribe to ZHC stream tokens. The callback receives `{ streamId, chunk }`.
@@ -912,7 +914,7 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    * @param {{team?: string}} [options] - The team the request is made for; main holds it to that team's rule
    * @returns {Promise<{ok: boolean, result?: Record<string, unknown>, remote?: boolean, where?: {provider: string, pipeline: string, sent: string}, error?: string}>}
    */
-  inferenceRequest: (pipeline, params, options = {}) => ipcRenderer.invoke("inference-request", { pipeline, params, team: options?.team ? String(options.team) : null }),
+  inferenceRequest: (pipeline, params, options = {}) => ipcRenderer.invoke("inference-request", { pipeline, params, team: options?.team ? String(options.team) : null, origin: options?.origin === "company" ? "company" : null }),
 
   /**
    * Privacy-pipeline service-time ledger access. The shard worker and

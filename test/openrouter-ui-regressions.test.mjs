@@ -28,7 +28,7 @@ test('OpenRouter chat forwards tokens over IPC before completion',async()=>{
  const tree=parse(main,{ecmaVersion:'latest',sourceType:'module'});
  const fn=tree.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='remoteChat');
  let finish;const hold=new Promise(r=>finish=r);let first;const tokenSeen=new Promise(r=>first=r);const events=[];
- const context=vm.createContext({AbortController,remoteChatHistory:[],_setChatAbort:()=>{},openRouter:{models:async()=>[{id:'remote/chat',context:32768}],status:()=>({model:'remote/chat',maxTokens:2048}),complete:async({onToken})=>{onToken('Hello');first();await hold;onToken(' world');return{text:'Hello world'};}}});
+ const context=vm.createContext({AbortController,remoteChatHistory:[],_setChatAbort:()=>{},_clearChatAbort:()=>{},openRouter:{models:async()=>[{id:'remote/chat',context:32768}],status:()=>({model:'remote/chat',maxTokens:2048}),complete:async({onToken})=>{onToken('Hello');first();await hold;onToken(' world');return{text:'Hello world'};}}});
  const chat=vm.runInContext(`(${main.slice(fn.start,fn.end)})`,context);
  let completed=false;const pending=chat({sender:{id:1,isDestroyed:()=>false,send:(channel,text)=>events.push({channel,text})}},{message:'Hi',isolated:true},true).then(v=>{completed=true;return v;});
  await tokenSeen;assert.equal(completed,false);assert.deepEqual(events,[{channel:'chat-token',text:'Hello'}]);finish();assert.equal(await pending,'Hello world');

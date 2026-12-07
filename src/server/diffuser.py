@@ -2045,11 +2045,17 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
     if pipeline in ("audio", "audio_turbo", "kokoro"):
         tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)]
         return {"repos_to_fetch": [KOKORO_REPO], "single_files": tagger}
+    # A designed voice is seeded by a Kokoro speaker, so design and persona need Kokoro too.
     if pipeline in (
-        "audio_quality", "audio_quality_clone", "audio_quality_design", "audio_quality_persona",
-        "chatterbox", "chatterbox_clone", "chatterbox_design", "chatterbox_persona",
+        "audio_quality_design", "audio_quality_persona",
+        "chatterbox_design", "chatterbox_persona",
         # Legacy aliases keep persisted skills/download state working.
-        "qwen3_tts_clone", "qwen3_tts_design", "qwen3_tts_persona",
+        "qwen3_tts_design", "qwen3_tts_persona",
+    ):
+        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)]
+        return {"repos_to_fetch": [CHATTERBOX_REPO, KOKORO_REPO], "single_files": tagger}
+    if pipeline in (
+        "audio_quality", "audio_quality_clone", "chatterbox", "chatterbox_clone", "qwen3_tts_clone",
     ):
         return {"repos_to_fetch": [CHATTERBOX_REPO], "single_files": []}
     if pipeline in ("music", "ace_step"):
@@ -3827,8 +3833,8 @@ _kokoro_pipeline = None
 _kokoro_pipeline_lock = threading.Lock()
 
 
-def _load_kokoro_pipeline(assets=None):
-    """Load or get cached Kokoro TTS pipeline; from the given local files when the caller checked them."""
+def _load_kokoro_pipeline(assets):
+    """Load or get cached Kokoro TTS pipeline from the local files the caller checked."""
     global _kokoro_pipeline
 
     with _kokoro_pipeline_lock:
@@ -3840,18 +3846,14 @@ def _load_kokoro_pipeline(assets=None):
 
             logger.info("[Kokoro] Loading KPipeline...")
 
+            # Weights and config read from disk: KModel makes no request when both are given.
+            from kokoro import KModel
+            # The device KPipeline picks for itself.
+            device = ("cuda" if torch.cuda.is_available() else
+                      "mps" if os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1" and torch.backends.mps.is_available() else "cpu")
+            model = KModel(repo_id=KOKORO_REPO, config=str(assets["config"]), model=str(assets["model"])).to(device).eval()
             # lang_code='a' for American English
-            if assets:
-                # Weights and config read from disk: KModel makes no request when both are given.
-                from kokoro import KModel
-                # The device KPipeline picks for itself.
-                device = ("cuda" if torch.cuda.is_available() else
-                          "mps" if os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1" and torch.backends.mps.is_available() else "cpu")
-                model = KModel(repo_id=KOKORO_REPO, config=str(assets["config"]), model=str(assets["model"])).to(device).eval()
-                _kokoro_pipeline = KPipeline(lang_code='a', repo_id=KOKORO_REPO, model=model)
-            else:
-                # Other callers keep the library's own loading.
-                _kokoro_pipeline = KPipeline(lang_code='a')
+            _kokoro_pipeline = KPipeline(lang_code='a', repo_id=KOKORO_REPO, model=model)
 
             logger.info("[Kokoro] Pipeline loaded successfully")
             return _kokoro_pipeline
@@ -4073,11 +4075,13 @@ class _ChatterboxAdapter:
         gender = "male" if re.search(r"\b(male|man|masculine)\b", description) else "female"
         candidates = [name for name, meta in KOKORO_VOICES.items() if meta["gender"] == gender]
         voice = candidates[int(hashlib.sha256(description.encode()).hexdigest(), 16) % len(candidates)]
-        pipeline = _load_kokoro_pipeline()
+        # Read from this device or refuse with KokoroModelMissing: the seed never fetches a file.
+        assets = kokoro_assets_for(repo_local_dir(KOKORO_REPO), MODEL_DIR, voice, KOKORO_VOICES)
+        pipeline = _load_kokoro_pipeline(assets)
         seed_text = text if _chatterbox_language_code(language) == "en" else (
             "Hello, this is my natural speaking voice. It is wonderful to meet you."
         )
-        seed_segments = [segment for _, _, segment in pipeline(seed_text, voice=voice, speed=1.0)]
+        seed_segments = [segment for _, _, segment in pipeline(seed_text, voice=str(assets["voice"]), speed=1.0)]
         if not seed_segments:
             raise RuntimeError("Kokoro did not produce a persona seed")
         seed = np.concatenate(seed_segments).astype(np.float32)
@@ -4151,7 +4155,7 @@ def audio_quality_design():
     instruct = (data.get("instruct") or "").strip()
     language = (data.get("language") or "English").strip()
     voice_id = (data.get("voice_id") or "").strip()
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = data.get("auto_download") is True
 
     if not text:
         return jsonify({"error": "Missing 'text' - sample text for the voice"}), 400
@@ -4227,6 +4231,9 @@ def audio_quality_design():
             "generation_websocket_url": generation_url(),
         }), 201
 
+    except KokoroModelMissing as exc:
+        genbus.error(gen_id, str(exc))
+        return jsonify({"error": str(exc), "code": exc.code, "pipeline": "audio_quality_design", "missing": exc.missing}), 409
     except Exception as e:
         logger.exception("Chatterbox voice design failed")
         genbus.error(gen_id, str(e))
@@ -4404,7 +4411,7 @@ def audio_quality_persona():
     language = (data.get("language") or "English").strip()
     force_redesign = bool(data.get("force_redesign", False))
     return_sample = bool(data.get("return_sample", False))
-    auto_dl = bool(data.get("auto_download", False))
+    auto_dl = data.get("auto_download") is True
 
     if not text:
         return jsonify({"error": "Missing 'text' to synthesize"}), 400
@@ -4583,6 +4590,9 @@ def audio_quality_persona():
 
         return jsonify(response_data), 201
 
+    except KokoroModelMissing as exc:
+        genbus.error(gen_id, str(exc))
+        return jsonify({"error": str(exc), "code": exc.code, "pipeline": "audio_quality_persona", "missing": exc.missing}), 409
     except Exception as e:
         logger.exception("Chatterbox persona generation failed")
         genbus.error(gen_id, str(e))

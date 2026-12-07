@@ -112,7 +112,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     // A team that keeps records stays on this device until its owner turns the providers on, and the switch says what would be sent.
     await categories.getByRole('button',{name:'Privacy',exact:true}).click();
     await page.getByRole('heading',{name:'Where this team is read'}).waitFor();
-    await page.getByText(/everything it reads and writes stays on this device/).waitFor();
+    await page.getByText(/only models on this device read them, never a provider, a peer or a linked device/).waitFor();
     const providers=page.getByRole('switch',{name:/Use the providers selected in Network/});
     assert.equal(await providers.isChecked(),false,'off until the owner turns it on');
     assert.match(await page.locator('.charter-privacy__switch').textContent(),/sentences you type.*prompts of its creations/);

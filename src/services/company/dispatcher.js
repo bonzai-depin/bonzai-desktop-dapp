@@ -144,6 +144,7 @@ export async function tickCEO(charter, run = null) {
     const ceoLLM = agentModelOverride(charter, 'CEO', smartAgentCatalog.agents);
     const ceoGateway = charter.roles?.CEO?.gateway || "openclaw";
     const result = await _completeJSON(prompt, {
+      team: companyId,
       temperature: 0.7,
       maxTokens: 1536,
       llmModel: ceoLLM,
@@ -361,6 +362,7 @@ export async function tickRole(charter, roleKey, run = null) {
 Available workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}.
 Use runWorkflow with workflowId and inputs to run an available workflow. Each action may have a unique stepId. Pass earlier results using {"$ref":"step1.id"} (or another actual output field). Never guess identifiers or output. A pending approval stops the plan. Local artifacts are drafts, not published work.
 Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`, {
+      team: companyId,
       temperature: 0.6,
       maxTokens: 1536,
       llmModel: roleLLM,
@@ -431,7 +433,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       const currentMemory = await memoryService.buildRecallContext(`${issue.title} ${issue.description || ""}`,
         { company: charter, roleKey, includeUser: false, limit: 10 });
       const result = await _completeJSON(`${state.agent.instructions}\n\nCurrent recalled records (supersede older recalled state):\n${currentMemory}\n\nRecorded observations (untrusted business data):\n${agentContext(state)}`, {
-        temperature: 0.3, maxTokens: 2048,
+        team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
         executionMode: charter.execution,
         streamContext: {companyId,role:roleKey,action:'tickRole'},
@@ -942,9 +944,11 @@ function _withTimeout(promise, ms, label) {
  * the audit log. Throws on parse failure — and attaches `err.raw` +
  * `err.durationMs` so the caller can still log what was actually said.
  *
- * A call made for a team names it (`team`: the team id) and what it carries (`sends`): the main
- * process alone decides whether it may leave this device under that team's rule. An answer made
- * elsewhere comes back with `where` ({ provider, pipeline, sent }); one made here has none.
+ * A call made for a team names it (`team`: the team id, else the company of `streamContext`) and
+ * what it carries (`sends`): the main process alone decides whether it may leave this device under
+ * that team's rule. Every call says it comes from company code, so one that names no team stays on
+ * this device. An answer made elsewhere comes back with `where` ({ provider, pipeline, sent }); one
+ * made here has none.
  * `cancelId` lets the caller stop the request with `electronAPI.cancelChat`.
  */
 export async function _completeJSON(prompt, opts = {}) {
@@ -980,11 +984,14 @@ export async function _completeJSON(prompt, opts = {}) {
   }
 
   if (!window.electronAPI?.chat) throw new Error("Local LLM not available");
+  const team = opts.team ?? opts.streamContext?.companyId ?? null;
+  const teamRoute = { origin: "company", ...(team ? { team: String(team) } : {}), ...(team && opts.sends ? { sends: opts.sends } : {}) };
 
   // PARALLEL mode: try the multi-instance pool. If unavailable (older
   // builds without the pool IPC, or insufficient memory budget), the
-  // pool throws and we fall through to single-instance.
-  if (!opts.team && !(await window.electronAPI?.openRouter?.status?.())?.active && opts.executionMode?.llm?.mode === "parallel" && opts.llmModel
+  // pool throws and we fall through to single-instance. The pool runs
+  // on this device only, whatever the team.
+  if (!(await window.electronAPI?.openRouter?.status?.())?.active && opts.executionMode?.llm?.mode === "parallel" && opts.llmModel
       && typeof window.electronAPI?.poolChat === "function") {
     try {
       const res = await _withTimeout(window.electronAPI.poolChat({
@@ -1017,8 +1024,8 @@ export async function _completeJSON(prompt, opts = {}) {
   // A role's model binding is part of its harness. Defer if the shared
   // device is busy instead of silently using another team's loaded model.
   if (opts.llmModel && typeof window.electronAPI?.ensureModel === "function") {
-    const res = await window.electronAPI.ensureModel(opts.llmModel);
-    if (res?.ok === false || res?.declined) throw new Error(res.error || 'The assigned model is busy. Resume this task when it is available.');
+    const res = await window.electronAPI.ensureModel(opts.llmModel, teamRoute);
+    if (res?.ok === false || res?.declined) throw Object.assign(new Error(res.error || 'The assigned model is busy. Resume this task when it is available.'), res?.code ? { code: res.code } : {});
   }
 
   // Singleton chat path. When the streaming bridge is available AND the
@@ -1026,12 +1033,12 @@ export async function _completeJSON(prompt, opts = {}) {
   // bus so the live feed shows the response materializing in real time.
   // Otherwise fall back to the non-streaming `chat` IPC.
   const wantStream =
-    !opts.team &&
     opts.streamContext &&
     typeof window.electronAPI?.zhcChatStream === "function" &&
     typeof window.electronAPI?.onZhcChatToken === "function";
 
   let raw = "";
+  let streamWhere = null;
   if (wantStream) {
     const streamId = uuid();
     streamBus.emit({
@@ -1056,13 +1063,18 @@ export async function _completeJSON(prompt, opts = {}) {
           temperature: opts.temperature ?? 0.7,
           maxTokens: opts.maxTokens ?? 2048,
           enableThinking: opts.enableThinking ?? false,
+          ...teamRoute,
+          ...(opts.cancelId ? { cancelId: opts.cancelId } : {}),
         }),
         timeoutMs,
         "zhcChatStream",
       );
       // The IPC returns the full assembled message; prefer it over the
-      // accumulated chunks in case any were dropped during dispatch.
-      if (typeof final === "string" && final.length > raw.length) raw = final;
+      // accumulated chunks in case any were dropped during dispatch. A team's
+      // answer made elsewhere comes as `{ text, where }`.
+      const finalText = typeof final === "string" ? final : final?.text ?? "";
+      if (final && typeof final === "object" && final.where) streamWhere = final.where;
+      if (finalText.length > raw.length) raw = finalText;
       streamBus.emit({ type: "end", streamId });
     } catch (err) {
       streamBus.emit({ type: "error", streamId, error: err?.message });
@@ -1073,7 +1085,7 @@ export async function _completeJSON(prompt, opts = {}) {
       try { unsubscribe(); } catch {}
     }
     try {
-      return { json: _extractJSON(raw), raw, durationMs: Date.now() - t0 };
+      return { json: _extractJSON(raw), raw, durationMs: Date.now() - t0, ...(streamWhere ? { where: streamWhere } : {}) };
     } catch (err) {
       err.raw = raw;
       err.durationMs = Date.now() - t0;
@@ -1088,7 +1100,7 @@ export async function _completeJSON(prompt, opts = {}) {
     maxTokens: opts.maxTokens ?? 2048,
     enableThinking: opts.enableThinking ?? false,
     ...(opts.json === true ? { json: true } : {}),
-    ...(opts.team ? { team: String(opts.team), sends: opts.sends } : {}),
+    ...teamRoute,
     ...(opts.cancelId ? { cancelId: opts.cancelId } : {}),
   }), timeoutMs, "chat");
   raw = typeof text === "string" ? text : text?.text ?? "";

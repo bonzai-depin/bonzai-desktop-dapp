@@ -215,7 +215,7 @@ async function importFiles(event) {
   for (const file of files) {
     if (!/\.(xlsx|xlsm|xls)$/i.test(file.name)) continue;
     try {
-      const sheets = sheetSummary(await extractIntakeFile(file));
+      const sheets = sheetSummary(await extractIntakeFile(file, { team: props.companyId }));
       if (sheets.length > 1 || sheets.some((x) => !x.detected)) books.push({ file, sheets: sheets.map((x) => ({ ...x, role: "auto" })) });
     } catch { /* an unreadable workbook is imported as before and reported by the analysis */ }
   }

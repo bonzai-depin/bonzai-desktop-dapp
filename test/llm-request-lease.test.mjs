@@ -56,7 +56,8 @@ test('remote chat requests start in parallel while the local device is occupied'
   const queue = new InferenceCoordinator();
   const release = await queue.acquire('media');
   const started = [], finish = [];
-  const context = vm.createContext({localInference:queue,openRouter:{active:()=>true},
+  // The route main gives a request the owner's own screens send: providers are on, so it goes there.
+  const context = vm.createContext({localInference:queue,openRouter:{active:()=>true},chatRoute:()=>({remote:true,answer:(result)=>result}),
     remoteChat:(_event,input)=>{started.push(input.message);return new Promise(resolve=>finish.push(resolve));}});
   for (const name of ['chat','chatStream','chatStreamStateless']) {
     const node=tree.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name===name);

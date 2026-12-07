@@ -68,7 +68,8 @@ test("no model loaded is said apart: the patterns read alone, and the file is a 
   assert.deepEqual(reader.models.present.value.map((m) => m.key), [DEFAULT_READER_KEY]);
   assert.deepEqual(reader.models.missing.value, []);
   assert.equal(await reader.load(), true);
-  assert.deepEqual(ensured, [[DEFAULT_READER_KEY, { localOnly: true }]]);
+  // Loading the reader names its team: a model that would need a linked device is refused for it.
+  assert.deepEqual(ensured, [[DEFAULT_READER_KEY, { localOnly: true, team: "team-1", origin: "company" }]]);
 
   api({ answers: [new Error("Model not loaded")], files: {} });
   const missing = useSentenceReader(() => "team-1", { models: () => ["llm_inkling_2_mini_q2"] });

@@ -133,7 +133,7 @@ export async function ingestDocumentFile(companyId, file, input = {}) {
   });
   if (!blob?.id) throw new Error("Le document n'a pas pu être stocké localement.");
   let extractedText = input.extractedText || ''; let extractionError = null;
-  try { if (!extractedText) extractedText = await extractLocalText(file); } catch (error) { extractionError = error?.code === 'PDF_XFA_REVIEW_REQUIRED' ? error.message : 'Lecture locale indisponible. Renseignez les champs avant validation.'; }
+  try { if (!extractedText) extractedText = await extractLocalText(file, { team: companyId }); } catch (error) { extractionError = error?.code === 'PDF_XFA_REVIEW_REQUIRED' ? error.message : 'Lecture locale indisponible. Renseignez les champs avant validation.'; }
   if (!String(extractedText).trim()) extractionError = extractionError || 'Aucun texte extrait. Vérifiez le document et renseignez les champs.';
   return ingestDocument(companyId, {
     ...input, blobId: blob.id, originalName: file.name,
@@ -141,7 +141,11 @@ export async function ingestDocumentFile(companyId, file, input = {}) {
   });
 }
 
-export async function extractLocalText(file, {requireComplete = false, onPage, cachedPages = []} = {}) {
+/**
+ * The text of a document, read on this device. A scanned page is read by OCR through the team's rule:
+ * `team` names the team it is read for; with none it stays on this device.
+ */
+export async function extractLocalText(file, {requireComplete = false, onPage, cachedPages = [], team = null} = {}) {
   if (file.type.startsWith("text/") || /\.(csv|txt|md)$/i.test(file.name)) return file.text();
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -166,7 +170,7 @@ export async function extractLocalText(file, {requireComplete = false, onPage, c
         const viewport=page.getViewport({scale:1.6}),canvas=document.createElement('canvas');
         canvas.width=viewport.width;canvas.height=viewport.height;
         await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
-        try { pageText=await ocrLocalBase64(canvas.toDataURL('image/jpeg',0.88).split(',')[1]); method='ocr'; } finally { canvas.width=0;canvas.height=0; }
+        try { pageText=await ocrLocalBase64(canvas.toDataURL('image/jpeg',0.88).split(',')[1], team); method='ocr'; } finally { canvas.width=0;canvas.height=0; }
         if(!pageText?.trim())throw new Error(`Page ${pageNumber} could not be read. Review or provide a text version.`);
       }
       if(onPage) await onPage({page:pageNumber,total:pdf.numPages,text:pageText,method});
@@ -182,21 +186,22 @@ export async function extractLocalText(file, {requireComplete = false, onPage, c
       const canvas = document.createElement("canvas");
       canvas.width = viewport.width; canvas.height = viewport.height;
       await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-      const ocr = await ocrLocalBase64(canvas.toDataURL("image/jpeg", 0.88).split(",")[1]);
+      const ocr = await ocrLocalBase64(canvas.toDataURL("image/jpeg", 0.88).split(",")[1], team);
       if (ocr) ocrPages.push(ocr);
       canvas.width=0;canvas.height=0;
     }
     return ocrPages.join("\n");
     } finally { await pdf.destroy(); }
   }
-  if (file.type.startsWith("image/")) return ocrLocalBase64(await fileToBase64(file));
+  if (file.type.startsWith("image/")) return ocrLocalBase64(await fileToBase64(file), team);
   return "";
 }
 
-async function ocrLocalBase64(imageBase64) {
+async function ocrLocalBase64(imageBase64, team = null) {
   if (!window.electronAPI?.inferenceRequest) return "";
   try {
-    const result = await window.electronAPI.inferenceRequest("ocr", { image_base64: imageBase64, mode: "text" });
+    // A maintenance document is the team's records: its rule decides in main, and without a team it stays here.
+    const result = await window.electronAPI.inferenceRequest("ocr", { image_base64: imageBase64, mode: "text" }, { team, origin: "company" });
     return result?.text || result?.result?.text || result?.caption || result?.result || "";
   } catch (error) {
     console.warn("[gmao] OCR local indisponible:", error?.message);

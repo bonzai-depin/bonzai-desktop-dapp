@@ -21,6 +21,8 @@
  * local fallback, so a failed paid request cannot silently start another engine.
  */
 
+import { heldRun } from './heldRun.js';
+
 // Endpoints we know how to route. Anything not in this table is left to the
 // caller's localhost fallback — image-to-image, generation websockets,
 // model-management endpoints, etc. live outside the P2P surface.
@@ -98,8 +100,10 @@ export async function routeFlaskRequest(endpoint, payload, options = {}) {
 
   let response;
   try {
-    // A request made for a team names it: main holds it to that team's rule (records stay here).
-    response = options.team ? await ipc(pipeline, payload, { team: options.team }) : await ipc(pipeline, payload);
+    // A request made for a team names it: main holds it to that team's rule (records stay here). One from
+    // company code says so, and so does any request made while a held team's workflow runs: without a team it stays here.
+    const route = { ...(options.team ? { team: options.team } : {}), ...(options.origin === "company" ? { origin: "company" } : {}), ...heldRun() };
+    response = Object.keys(route).length ? await ipc(pipeline, payload, route) : await ipc(pipeline, payload);
   } catch (err) {
     if ((await window.electronAPI?.openRouter?.status?.())?.active) throw err;
     console.warn(`[InferenceRouter] IPC failed for ${endpoint}; using local fallback:`, err?.message);

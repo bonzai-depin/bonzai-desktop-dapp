@@ -1,4 +1,5 @@
 import { routeFlaskRequest } from '../inferenceRouter.service.js';
+import { heldRun } from '../heldRun.js';
 import { DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER } from '../../config/modelDefaults.js';
 import { pick3dLlmTier } from '../modelRecommendation.js';
 import { visibleText } from '../../shared/visibleText.js';
@@ -122,10 +123,10 @@ async function defaultDependencies() {
     async chat(prompt, options) {
       if (options.serviceModel) return window.electronAPI.agentServiceAssetUse(options.serviceModel.binding,options.serviceModel.asset,prompt);
       if (options.llmModel && window.electronAPI?.ensureModel) {
-        const loaded = await window.electronAPI.ensureModel(options.llmModel);
+        const loaded = await window.electronAPI.ensureModel(options.llmModel, { team: options.team });
         if (loaded?.ok === false || loaded?.success === false || loaded?.error) throw new Error(loaded.error || `Download and load ${options.llmModel.toLowerCase()} before running this smart agent.`);
       }
-      return window.electronAPI.chat(prompt, { ...options, isolated: true, returnMetadata: true });
+      return window.electronAPI.chat(prompt, { ...options, team: options.team, ...heldRun(), isolated: true, returnMetadata: true });
     },
     async request(endpoint, payload, options = {}) {
       if (!options.localOnly && !endpoint.startsWith('/training/')) {

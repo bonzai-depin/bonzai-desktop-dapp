@@ -34,6 +34,7 @@ const modelOptions = (charter) => ({
   enableThinking: false,
   llmModel: agentModelOverride(charter, charter.roles?.DocumentController ? 'DocumentController' : 'CEO', smartAgentCatalog.agents),
   executionMode: charter.execution,
+  team: charter.id,
   streamContext: {
     companyId: charter.id,
     role: charter.roles?.DocumentController ? "DocumentController" : "CEO",
@@ -84,7 +85,7 @@ async function processIntakeStep(charter, run, complete, api) {
               md: "text/plain",
             }[job.ext] || "",
         }),
-        { cachedPages:job.pages || [], onPage: api.checkpoint ? page=>api.checkpoint(charter.id,{id:job.id,lease:job.lease,page}) : undefined },
+        { team: charter.id, cachedPages:job.pages || [], onPage: api.checkpoint ? page=>api.checkpoint(charter.id,{id:job.id,lease:job.lease,page}) : undefined },
       );
       const current = await run.check();
       if (!current.ok) throw new Error(current.reason);

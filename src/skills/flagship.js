@@ -20,6 +20,7 @@ import {
   ensureAuth,
 } from "../services/auth.service.js";
 import { routeFlaskRequest } from "../services/inferenceRouter.service.js";
+import { heldRun } from "../services/heldRun.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // AGE VALIDATION - COMPANION SAFETY
@@ -4252,7 +4253,7 @@ async function generateText(prompt, systemPrompt = "") {
 
 
   const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-  const response = await window.electronAPI.chat(fullPrompt, { isolated: true, model: DEFAULT_LLM });
+  const response = await window.electronAPI.chat(fullPrompt, { isolated: true, model: DEFAULT_LLM, ...heldRun() });
 
   if (!response || (typeof response === "string" && response.trim() === "")) {
     throw new Error("LLM returned empty response");
@@ -4281,11 +4282,11 @@ async function generateTextWithModel(
     });
     try {
       response = await window.electronAPI.zhcChatStream({
-        streamId, model: llmConfig, prompt: fullPrompt, maxTokens: options.maxTokens || 2048, enableThinking: false,
+        streamId, model: llmConfig, prompt: fullPrompt, maxTokens: options.maxTokens || 2048, enableThinking: false, ...heldRun(),
       });
     } finally { unsubscribe(); }
   } else {
-    response = await window.electronAPI.chat(fullPrompt, { maxTokens: options.maxTokens || 2048, isolated: true, model: llmConfig });
+    response = await window.electronAPI.chat(fullPrompt, { maxTokens: options.maxTokens || 2048, isolated: true, model: llmConfig, ...heldRun() });
   }
 
   if (!response || (typeof response === "string" && response.trim() === "")) {
@@ -6641,6 +6642,7 @@ ${userInFrame ? `- Weave appearance terms from ${userGenderLabel.toUpperCase()} 
       model: ROLEPLAY_LLM, isolated: true,
       maxTokens: 1024,
       temperature: 0.3,
+      ...heldRun(),
     });
     return cleanImagePrompt(result);
   };
@@ -11113,7 +11115,7 @@ export const massChat = createSkillDefinition({
         updateStatus?.(`Running ${filename}…`);
         const startedAt = Date.now();
         try {
-          const reply = await api.chat(prompt, { temperature, maxTokens, model: { filename }, isolated: true });
+          const reply = await api.chat(prompt, { temperature, maxTokens, model: { filename }, isolated: true, ...heldRun() });
           const durationMs = Date.now() - startedAt;
           const text = typeof reply === "string" ? reply : reply?.text || "";
           const tokenCount = text.split(/\s+/).filter(Boolean).length;

@@ -238,6 +238,17 @@ export function createMeshController({
     return { rpcPeers: poolTunnels.map(item => `127.0.0.1:${item.localPort}`), devices: poolDevices };
   }
 
+  /**
+   * Whether loading a model of this size would borrow memory from linked devices: it does not fit
+   * here and pooling is on with devices linked. A request its team keeps on this device is refused
+   * rather than pooled.
+   */
+  function wouldPool({ filesizeBytes, localBudget }) {
+    if (!started() || devices.list().length === 0 || devices.settings().pooling !== 'auto') return false;
+    const need = modelMemoryNeed(filesizeBytes);
+    return need > 0 && need > Number(localBudget || 0);
+  }
+
   async function releasePool() {
     const closing = poolTunnels;
     if (closing.length === 0) return;
@@ -249,7 +260,7 @@ export function createMeshController({
 
   return {
     identity, attach, state, invite, cancelInvite: () => { devices.closeInvitation(); return { ok: true }; },
-    join, unlink, updateSettings, authorizeTunnel, ensureLending, preparePool, releasePool,
+    join, unlink, updateSettings, authorizeTunnel, ensureLending, preparePool, wouldPool, releasePool,
     linkedPeerIds: () => devices.list().map(device => device.peerId),
   };
 }

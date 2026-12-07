@@ -117,7 +117,8 @@ export function useSentenceReader(team, { models = () => [], slowSeconds = READI
     loading.value = true;
     loadError.value = "";
     try {
-      const result = await window.electronAPI.ensureModel(spec.key, { localOnly: true });
+      // Loaded for the team: never on memory borrowed from a linked device unless its rule allows it.
+      const result = await window.electronAPI.ensureModel(spec.key, { localOnly: true, team: team(), origin: "company" });
       if (result?.ok === false || result?.declined) throw new Error(result.error || result.reason || "The model could not be loaded.");
       state.value = "idle";
       return true;
