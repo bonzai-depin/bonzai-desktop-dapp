@@ -108,6 +108,9 @@ test("a tooltip goes under its control, or over it when there is no room below",
   assert.deepEqual(tipPosition({ left: 100, top: 10, width: 80, height: 30, bottom: 40 }, size, view), { top: 48, left: 40 });
   assert.equal(tipPosition({ left: 100, top: 560, width: 80, height: 30, bottom: 590 }, size, view).top, 492);
   assert.equal(tipPosition({ left: 780, top: 10, width: 20, height: 30, bottom: 40 }, size, view).left, 592);
+  // A control as tall as the window has no room above or below: the tooltip goes beside it, never over it.
+  assert.deepEqual(tipPosition({ left: 8, top: 8, width: 120, height: 584, right: 128, bottom: 592 }, size, view), { top: 270, left: 136 });
+  assert.deepEqual(tipPosition({ left: 672, top: 8, width: 120, height: 584, right: 792, bottom: 592 }, size, view), { top: 270, left: 464 });
   assert.equal(tipContent(""), null);
   assert.deepEqual(tipContent("Texte"), { name: "", text: "Texte", badge: "" });
 });

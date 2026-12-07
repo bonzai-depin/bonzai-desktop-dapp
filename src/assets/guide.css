@@ -1,0 +1,29 @@
+/* Tooltips and guided tours of the whole app (src/services/guide). Tokens only; both themes.
+   Both layers are popovers drawn in the top layer: the browser's own popover box is undone here. */
+
+/* ── Tooltip ─────────────────────────────────────────────────────────────── */
+.bz-tip {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  z-index: var(--bz-z-toast);
+  display: grid;
+  gap: var(--bz-space-1);
+  width: max-content;
+  max-width: min(calc(var(--bz-measure) / 2), calc(100vw - 2 * var(--bz-space-2)));
+  margin: 0;
+  padding: var(--bz-space-2) var(--bz-space-3);
+  overflow: visible;
+  border: 1px solid var(--bz-border-strong);
+  border-radius: var(--bz-r);
+  background: var(--bz-panel);
+  color: var(--bz-fg);
+  box-shadow: var(--bz-shadow-lg);
+  font: var(--bz-weight-regular) var(--bz-type-label) / var(--bz-leading-label) var(--bz-font-body);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.bz-tip[popover]:not(:popover-open), .bz-tip[hidden], .bz-tip [hidden] { display: none; }
+.bz-tip__name { font-weight: var(--bz-weight-strong); }
+.bz-tip__text { color: var(--bz-fg-mid); }
+.bz-tip__badge { color: var(--bz-fg); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }

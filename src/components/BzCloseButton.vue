@@ -6,8 +6,8 @@
       `bz-close--${size}`,
       `bz-close--${variant}`,
     ]"
-    :aria-label="ariaLabel"
-    :title="title || ariaLabel"
+    :aria-label="ariaLabel || $t('common.close')"
+    v-tip="title || ariaLabel || $t('common.close')"
     @click="$emit('click', $event)"
   >
     <span class="material-symbols-outlined" aria-hidden="true">close</span>
@@ -28,7 +28,9 @@ defineProps({
     default: "ghost",
     validator: (v) => ["ghost", "subtle"].includes(v),
   },
-  ariaLabel: { type: String, default: "Close" },
+  /** The button's name; "Close" in the reader's language when none is given. */
+  ariaLabel: { type: String, default: "" },
+  /** A longer tooltip, when closing does more than close (it discards, it stops). */
   title: { type: String, default: "" },
 });
 defineEmits(["click"]);

@@ -7,12 +7,12 @@ import { chromium } from "playwright";
 
 const FILES = {
   "/tokens.css": ["src/assets/tokens.css", "text/css"], "/themes.css": ["src/assets/themes.css", "text/css"], "/buttons.css": ["src/assets/buttons.css", "text/css"],
-  "/guide.css": ["src/components/company/company-guide.css", "text/css"],
-  "/tour.js": ["src/services/company/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/company/guide/tooltip.js", "text/javascript"],
+  "/guide.css": ["src/assets/guide.css", "text/css"], "/company-guide.css": ["src/components/company/company-guide.css", "text/css"],
+  "/tour.js": ["src/services/company/guide/tour.js", "text/javascript"], "/tooltip.js": ["src/services/guide/tooltip.js", "text/javascript"],
   "/memory.js": ["src/services/company/guide/tourMemory.js", "text/javascript"],
 };
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css"><link rel="stylesheet" href="/company-guide.css">
 <style>body{margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg);font:14px sans-serif}nav{display:flex;gap:8px}section{margin-top:24px;padding:16px;border:1px solid var(--bz-border)}#far{margin-top:1600px}</style></head><body>
 <button id="launch">Visite guidée</button>
 <nav><button id="tab-a" data-tour="demo-tab-a">Liste</button><button id="tab-b" data-tour="demo-tab-b">Détail</button><button id="save" data-tour="demo-save">Enregistrer</button></nav>
@@ -182,5 +182,78 @@ test("a tooltip names a control, says what it is for and what its badge counts",
       assert.equal(await tip.isVisible(), false, "a click dismisses it");
       await page.close();
     }
+  } finally { await browser.close(); await web.close(); }
+});
+
+// Controls the app's tooltip meets outside the team screens: an icon, a disabled action, a dialog, an old title.
+const CONTROLS = `<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css">
+<style>body{margin:0;padding:16px;background:var(--bz-canvas);color:var(--bz-fg);font:14px sans-serif} #edge{position:fixed;right:4px;top:200px} #tall{position:fixed;left:8px;top:8px;width:120px;height:calc(100vh - 16px)}
+dialog{width:420px;height:260px;padding:24px;border:0;background:rgb(255,0,0)} dialog::backdrop{background:rgb(0,0,255)}</style></head><body>
+<button id="icon" class="bz-btn"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+<button id="named" class="bz-btn" title="Ancien titre">Exporter</button>
+<button id="off" class="bz-btn" disabled>Publier</button>
+<button id="edge" class="bz-btn">Plus</button>
+<button id="tall" class="bz-btn">Colonne</button>
+<dialog id="modal"><h2 tabindex="-1" autofocus>Message</h2><button id="inside" class="bz-btn">Envoyer</button></dialog>
+<script type="module">
+import { attachTip } from "/tooltip.js";
+attachTip(document.getElementById("icon"), "Supprimer ce brouillon");
+attachTip(document.getElementById("named"), "Enregistre le fichier sur cet appareil.");
+attachTip(document.getElementById("off"), "Choisissez une image pour publier.");
+attachTip(document.getElementById("edge"), "Les autres actions de cette vue, dans un menu.");
+attachTip(document.getElementById("tall"), "Toute la colonne.");
+attachTip(document.getElementById("inside"), "Envoie le message après votre accord.");
+</script></body></html>`;
+
+test("the app's tooltip names an icon, explains a disabled action and shows over a modal dialog", { timeout: 60000 }, async () => {
+  const web = await site(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 720, height: 520 } })).newPage(), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/controls", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: CONTROLS }));
+    await page.goto(`${web.url}controls`);
+    const tip = page.locator("#bz-tip"), shown = () => tip.evaluate((el) => el.matches(":popover-open"));
+    // An icon has no name of its own: the tooltip gives it one, and does not read it a second time as a description.
+    assert.equal(await page.getByRole("button", { name: "Supprimer ce brouillon" }).count(), 1);
+    await page.keyboard.press("Tab");
+    await tip.waitFor();
+    assert.equal(await page.locator("#icon").getAttribute("aria-describedby"), null);
+    // A control with a name keeps it and is described; its old title is gone, so only one tooltip ever shows.
+    assert.equal(await page.locator("#named").getAttribute("title"), null);
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.querySelector("#bz-tip").innerText.startsWith("Enregistre"));
+    assert.deepEqual(await page.locator("#named").evaluate((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-describedby")]), [null, "bz-tip"]);
+    await page.keyboard.press("Escape");
+    assert.equal(await shown(), false, "Escape hides it");
+    // A disabled action cannot take focus, but the pointer still learns why it is off.
+    await page.locator("#off").hover({ force: true });
+    await page.waitForFunction(() => document.querySelector("#bz-tip").innerText === "Choisissez une image pour publier.");
+    // At the right edge of a 720 px window it stays whole and beside its control; a control as tall as the window gets it at its side.
+    for (const id of ["edge", "tall"]) {
+      await page.mouse.move(360, 500); await page.locator(`#${id}`).hover();
+      await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open"));
+      const t = await box(tip), c = await box(page.locator(`#${id}`));
+      assert.ok(within(t, 720, 520), `${id}: inside the window ${JSON.stringify(t)}`);
+      assert.ok(apart(t, c), `${id}: it does not cover its control ${JSON.stringify([t, c])}`);
+    }
+    // Opening a modal dialog closes the tooltip shown outside it, and lets its control go.
+    await page.locator("#named").focus(); await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+    await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open"));
+    await page.mouse.move(5, 5);
+    await page.evaluate(() => document.getElementById("modal").showModal());
+    assert.deepEqual([await shown(), await page.locator("#named").getAttribute("aria-describedby")], [false, null]);
+    // Inside a dialog opened with showModal(), drawn in the top layer, the tooltip is drawn above it.
+    await page.locator("#inside").focus();
+    await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+    await page.waitForFunction(() => document.querySelector("#bz-tip").matches(":popover-open") && document.querySelector("#bz-tip").innerText.startsWith("Envoie"));
+    const t = await box(tip), shot = (await page.screenshot({ clip: { x: t.x + t.width / 2 - 1, y: t.y + t.height / 2 - 1, width: 2, height: 2 } })).toString("base64");
+    const pixel = await page.evaluate(async (b64) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0); return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, shot);
+    assert.ok(!(pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40) && !(pixel[2] > 200 && pixel[0] < 40), `the tooltip is drawn over the dialog and its backdrop, not under them: ${pixel}`);
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); await web.close(); }
 });

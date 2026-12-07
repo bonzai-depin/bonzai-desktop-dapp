@@ -1,11 +1,11 @@
 {
   "areas": {
     "teams": {
-      "fontSize": 1043,
-      "spacing": 1851,
+      "fontSize": 1042,
+      "spacing": 1850,
       "radius": 160,
-      "fontWeight": 338,
-      "lineHeight": 475
+      "fontWeight": 336,
+      "lineHeight": 474
     },
     "3d": {
       "fontSize": 53,

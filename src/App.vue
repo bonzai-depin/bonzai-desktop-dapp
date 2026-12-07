@@ -868,6 +868,7 @@ const companyModelSummary = computed(() => {
 @import "./assets/buttons.css";
 @import "./assets/notices.css";
 @import "./assets/fields.css";
+@import "./assets/guide.css";
 
 html, body {
   -webkit-app-region: no-drag;

@@ -33,6 +33,7 @@ import App from "./App.vue";
 import { authService } from './services/auth.service.js';
 import { createI18nPlugin } from './i18n/index.js';
 import { installLegacyI18nBridge } from './i18n/legacy.js';
+import { vTip } from './services/guide/tooltip.js';
 
 // Add axios interceptor to include auth headers on all requests
 axios.interceptors.request.use(
@@ -107,6 +108,8 @@ const pinia = createPinia();
 
 app.use(pinia);
 app.use(createI18nPlugin());
+// One tooltip for every view: a template writes v-tip without registering it.
+app.directive('tip', vTip);
 const appRoot = document.querySelector('#app');
 installLegacyI18nBridge(appRoot);
 app.mount(appRoot);
