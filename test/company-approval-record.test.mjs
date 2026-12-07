@@ -5,7 +5,8 @@ import {
   approvalRecordLabel,
   approvalRecordTitle,
 } from "../src/services/company/approvalRecord.js";
-import { approvalSummary } from "../src/services/company/approvalPresentation.js";
+import { approvalSummary, approvalSentence } from "../src/services/company/approvalPresentation.js";
+import { ACTION_LABELS } from "../src/services/company/actionLabels.js";
 test("record-backed approvals retain their exact record and revision for owner inspection", () => {
   const invoice = {
     type: "billing.chorusAction",
@@ -75,4 +76,22 @@ test('message approvals inspect the exact saved message rather than another invo
  const target=approvalRecordTarget({type:'records.sendMessage',recordId:'message-42',input:{revision:1}});
  assert.deepEqual(target,{kind:'recordMessage',id:'message-42',revision:1});
  assert.equal(approvalRecordLabel(target,'fr'),'Voir le message');
+});
+
+// The brief tells the owner what an agent wants to do, in their language: never the action's kind in
+// code, and never English in a Japanese, Korean, Chinese, Spanish or Russian app.
+test("a waiting agent action reads as a sentence in each of the seven languages", () => {
+  const chorus = { type: "billing.chorusAction", recordId: "invoice-42", input: { operation: "submit" } };
+  assert.equal(approvalSentence(chorus, "Coordinateur", "fr"), "Coordinateur demande votre accord : Déposer la facture dans Chorus");
+  assert.equal(approvalSentence(chorus, "Coordinator", "en"), "Coordinator asks for your approval: Submit invoice to Chorus");
+  assert.equal(approvalSentence(chorus, "", "ja"), "チームがあなたの承認を求めています：Chorusに請求書を提出");
+  assert.equal(approvalSentence({ type: "purchasing.approveRequest", recordId: "p-8", input: { decision: "rejected" } }, "Acheteur", "es"), "Acheteur pide su aprobación: Rechazar la solicitud de compra");
+  const kinds = [...Object.keys(ACTION_LABELS), "team.requestInvoice", "team.requestQuote", "team.acceptDossier", "team.reportOutcome", "gmao.recordServiceAcceptance", "gmao.saveInvoice", "email.send", "records.sendMessage", "purchasing.issueOrder", "purchasing.sendRfq"];
+  for (const locale of ["zh", "ko", "ja", "ru"]) for (const type of kinds) {
+    const sentence = approvalSentence({ type, recordId: "r-1" }, "", locale);
+    assert.doesNotMatch(sentence, /[a-z]{4,}/, `${locale} ${type}: ${sentence}`);
+    assert.ok(!sentence.includes(type), `${locale} ${type}`);
+  }
+  for (const type of kinds) assert.doesNotMatch(approvalSentence({ type }, "", "es"), /\b(?:the|and|of|to|from)\b/i, type);
+  for (const type of ["team.requestInvoice", "team.reportOutcome", "gmao.recordServiceAcceptance"]) assert.doesNotMatch(approvalSentence({ type }, "", "en"), /[éèàù’]/, type);
 });

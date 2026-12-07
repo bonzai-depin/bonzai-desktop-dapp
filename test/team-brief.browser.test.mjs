@@ -274,7 +274,7 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
       const { default: Brief } = await import("/src/components/company/CompanyBrief.vue");
       const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
       i18n.setLocale("fr");
-      const now = Date.now(), approval = { code: "approvals_waiting", count: 1, params: {}, refs: [{ type: "approval", id: "p1", label: "Payer le fournisseur" }] };
+      const now = Date.now(), approval = { code: "approvals_waiting", count: 1, params: {}, refs: [{ type: "approval", id: "p1", label: "billing.chorusAction", role: "CEO", action: { type: "billing.chorusAction", recordId: "invoice-42", input: { operation: "submit" } } }] };
       const methods = {
         brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ["team", "sales"], empty: false,
           outcome: { domain: "sales", days: 30, first: true, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 0, cents: 0 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
@@ -289,6 +289,13 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
     });
     await page.locator(".brief-head h3").getByText("1 décision vous attend.", { exact: true }).waitFor();
     assert.match(await page.locator(".brief-standing").innerText(), /^Aucun dossier client n’est encore suivi ici\./);
+    // A waiting agent action reads as what it wants to do, in the owner's language, never as its kind in code.
+    await page.locator(".brief-line__head").filter({ hasText: "attend" }).first().click();
+    const asked = page.locator(".brief-ref strong").filter({ hasText: "demande votre accord" });
+    assert.match(await asked.innerText(), /demande votre accord : Déposer la facture dans Chorus$/);
+    assert.equal(await page.getByText("billing.chorusAction").count(), 0);
+    await page.evaluate(async () => (await import("/src/i18n/index.js")).i18n.setLocale("ja"));
+    await page.locator(".brief-ref strong").filter({ hasText: "Chorusに請求書を提出" }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

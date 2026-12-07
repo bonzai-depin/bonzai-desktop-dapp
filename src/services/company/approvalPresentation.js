@@ -111,3 +111,14 @@ export function approvalSummary(
     fields,
   };
 }
+
+/**
+ * What an agent's waiting action asks the owner, as a sentence in the app's language: who asks, and
+ * what it would do once approved. `role` is the role's display name, or empty when none is known.
+ */
+export function approvalSentence(action, role, locale = "en") {
+  const what = approvalSummary(action && typeof action === "object" ? action : {}, {}, locale).title;
+  return role
+    ? operationText("{role} demande votre accord : {action}", locale, { role, action: what })
+    : operationText("L’équipe demande votre accord : {action}", locale, { action: what });
+}

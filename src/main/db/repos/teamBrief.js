@@ -60,7 +60,15 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
 
   // ── What needs the owner ───────────────────────────────────────────────────
   const approvals = read("id, cls, action, role, requested_at", "pending_approvals WHERE company_id=? AND status='pending'", "ORDER BY requested_at LIMIT 50", companyId);
-  sections.decide.push(...line("approvals_waiting", approvals, (a) => ({ type: "approval", id: a.id, label: String(parse(a.action, {}).type || a.cls || "").slice(0, 160), role: a.role || null })));
+  // The view says what the agent wants to do, in the owner's language, from the action's kind and the
+  // record it names; the raw kind stays as the label only for a reader that has no words for it.
+  const approvalRef = (a) => {
+    const action = parse(a.action, {});
+    const input = action.input && typeof action.input === "object" ? { operation: action.input.operation, decision: action.input.decision } : undefined;
+    return { type: "approval", id: a.id, label: String(action.type || a.cls || "").slice(0, 160), role: a.role || null,
+      action: { type: String(action.type || a.cls || ""), ...(typeof action.recordId === "string" ? { recordId: action.recordId } : {}), ...(input ? { input } : {}) } };
+  };
+  sections.decide.push(...line("approvals_waiting", approvals, approvalRef));
   sections.decide.push(...line("questions_waiting", tasks("status NOT IN ('done','cancelled') AND json_extract(execution,'$.agent.status')='waiting_owner'"), taskRef));
   const goals = read("id, title", "goals WHERE company_id=? AND status='active' AND json_extract(outcome,'$.status')='pending_review'", "ORDER BY updated_at DESC LIMIT 50", companyId);
   sections.decide.push(...line("goals_to_confirm", goals, (g) => ({ type: "goal", id: g.id, label: String(g.title).slice(0, 160) })));

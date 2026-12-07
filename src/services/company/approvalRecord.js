@@ -1,3 +1,4 @@
+import { operationText } from "../../i18n/operations.js";
 // Read-only navigation targets for approvals whose payload lives in a saved record.
 // Preserve the approved ID and revision; never choose the first record in a list.
 export function approvalRecordTarget(action = {}) {
@@ -30,32 +31,14 @@ export function approvalRecordLabel(target, locale = "en") {
       : "View supplier request";
 }
 export function approvalRecordTitle(action, locale = "en") {
-  const fr = String(locale).startsWith("fr");
-  if (action?.type === "records.sendMessage") return fr ? "Envoyer le message validé" : "Send reviewed message";
+  // Each title is catalog copy, so it reads in every language of the app, not only English and French.
+  const t = (source) => operationText(source, locale);
+  if (action?.type === "records.sendMessage") return t("Envoyer le message validé");
   if (action?.type === "purchasing.approveRequest")
-    return action.input?.decision === "rejected"
-      ? fr
-        ? "Refuser la demande d’achat"
-        : "Reject purchase request"
-      : fr
-        ? "Valider la demande d’achat"
-        : "Approve purchase request";
-  if (action?.type === "purchasing.issueOrder")
-    return fr ? "Créer le bon de commande" : "Create purchase order";
-  if (action?.type === "purchasing.sendRfq")
-    return fr ? "Envoyer la demande fournisseur" : "Send supplier request";
+    return action.input?.decision === "rejected" ? t("Refuser la demande d’achat") : t("Valider la demande d’achat");
+  if (action?.type === "purchasing.issueOrder") return t("Créer le bon de commande");
+  if (action?.type === "purchasing.sendRfq") return t("Envoyer la demande fournisseur");
   if (action?.type === "billing.chorusAction")
-    return (
-      {
-        upload: fr
-          ? "Transmettre le PDF à Chorus"
-          : "Upload invoice PDF to Chorus",
-        submit: fr
-          ? "Déposer la facture dans Chorus"
-          : "Submit invoice to Chorus",
-        status: fr ? "Consulter le statut Chorus" : "Check Chorus status",
-      }[action.input?.operation] ||
-      (fr ? "Action Chorus à valider" : "Review Chorus action")
-    );
+    return t({ upload: "Transmettre le PDF à Chorus", submit: "Déposer la facture dans Chorus", status: "Consulter le statut Chorus" }[action.input?.operation] || "Action Chorus à valider");
   return null;
 }

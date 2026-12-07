@@ -21,6 +21,7 @@ import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import { formatRoleTitle } from "../../services/company/presentation.js";
+import { approvalSentence } from "../../services/company/approvalPresentation.js";
 import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
@@ -372,6 +373,8 @@ const command = ref(null);
 const root = ref(null);
 watch([answer, command], ([a, c]) => { if (a || c) nextTick(() => root.value?.querySelector(".brief-nothing, .brief-command, .brief-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); });
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
+// A waiting agent action reads as what it wants to do, never as its kind in code.
+const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale) : r.label);
 // An order to pay, send, publish or delete is never handed to an agent: the verbs are read at once,
 // and a loaded local model reads the sentence too. Either signal refuses, as on every team's brief.
 let commandSerial = 0;
@@ -620,7 +623,7 @@ async function decide(l, decision) {
           <ul>
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
               <button class="brief-ref" @click="openRef(r)">
-                <strong>{{ r.label }}</strong>
+                <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
                 <small v-else-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>

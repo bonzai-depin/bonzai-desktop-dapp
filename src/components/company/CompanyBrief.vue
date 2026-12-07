@@ -15,6 +15,7 @@ import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js
 import { TEAM_RULES } from "../../shared/teamRules.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import { formatRoleTitle } from "../../services/company/presentation.js";
+import { approvalSentence } from "../../services/company/approvalPresentation.js";
 import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyProposal from "./CompanyProposal.vue";
@@ -109,6 +110,8 @@ async function run(fn, done) {
 // ── One field: what the owner says is read, shown back, and only then acted on ──
 const said = ref(""), heard = ref(null), role = ref(""), queue = ref([]), whose = ref("");
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
+// A waiting agent action reads as what it wants to do, never as its kind in code.
+const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale) : visibleText(r.label));
 const money = (cents) => new Intl.NumberFormat(i18n.state.locale, { style: "currency", currency: "EUR" }).format(cents / 100);
 // The local model reads the sentence; the main process holds the reading to the sentence and alone
 // writes what is proposed. Whether the sentence may leave this device is the team's rule, held in the
@@ -521,7 +524,7 @@ const examples = computed(() => (hasTrade.value
                   </template>
                 </template>
                 <button v-else class="brief-ref" @click="openRef(r)">
-                  <strong>{{ visibleText(r.label) }}</strong>
+                  <strong>{{ refLabel(r) }}</strong>
                   <small v-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>
                   <small v-if="r.from">{{ ui("Constat de {team} · {reference}", r.from) }}</small>
