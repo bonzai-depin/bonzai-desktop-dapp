@@ -471,7 +471,7 @@ async function decide(approved) {
   color: var(--bz-fg-mid);
 }
 .inbox-toolbar b {
-  font-size: var(--bz-type-28);
+  font-size: var(--bz-type-metric);
   line-height: var(--bz-leading-metric);
   color: var(--bz-fg);
 }
@@ -708,8 +708,7 @@ async function decide(approved) {
   min-width: 0;
 }
 .inbox-detail__head {
-  padding: 0 0 var(--bz-space-4);
-  border-bottom: 1px solid var(--bz-border);
+  padding: 0 0 var(--bz-space-3);
 }
 .inbox-detail__kind {
   display: flex;

@@ -584,11 +584,13 @@
     .inbox-detail__head,
     .deliverable-preview__head
   ) {
-  padding: 0 0 var(--bz-space-4);
+  /* A record's title sits on its own content: no rule between them, the title's own short gap. */
+  padding: 0 0 var(--bz-space-3);
+  margin-bottom: 0;
   background: transparent;
-  border-bottom: 1px solid var(--bz-border);
+  border-bottom: 0;
 }
-/* The record's follow-up opens right under its head: the head's hairline is the only one. */
+/* The record's follow-up is the record's own content: it opens right under its head, unruled. */
 .company-screen
   :is(.billing-detail__head, .buy-detail-head, .inbox-detail__head)
   + .record-flow {
@@ -699,7 +701,7 @@
 .company-screen.grants-workspace .grant-detail h2 {
   font-size: var(--bz-type-section-title);
   line-height: var(--bz-leading-section-title);
-  margin: var(--bz-space-3) 0 var(--bz-space-5);
+  margin: var(--bz-space-3) 0 var(--bz-space-3);
 }
 .company-screen.grants-workspace .grant-fields {
   gap: 20px;
@@ -748,8 +750,8 @@
   padding: 0 0 0 var(--bz-space-5);
 }
 .company-screen.buy-workspace .buy-detail-head {
-  padding: 0 0 var(--bz-space-4);
-  margin-bottom: var(--bz-space-5);
+  padding: 0 0 var(--bz-space-3);
+  margin-bottom: 0;
 }
 .company-screen.buy-workspace .buy-grid {
   gap: 0 var(--bz-space-5);
@@ -953,7 +955,7 @@
   gap: var(--bz-space-2);
 }
 .company-screen.inbox-workspace .inbox-toolbar__count > b {
-  font-size: var(--bz-type-28);
+  font-size: var(--bz-type-metric);
 }
 .company-screen.intake .intake-head h3 {
   font-size: 18px;

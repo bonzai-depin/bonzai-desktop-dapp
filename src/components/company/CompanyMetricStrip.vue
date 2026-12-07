@@ -71,7 +71,7 @@ defineEmits(["select"]);
 }
 .company-metric strong {
   order: -1;
-  font-size: var(--bz-type-28);
+  font-size: var(--bz-type-metric);
   line-height: var(--bz-leading-metric);
   font-variant-numeric: tabular-nums;
   color: var(--bz-fg);

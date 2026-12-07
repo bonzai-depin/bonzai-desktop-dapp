@@ -2116,7 +2116,7 @@ async function downloadDossier() {
   justify-content: space-between;
   gap: var(--bz-space-4);
   align-items: center;
-  margin-bottom: var(--bz-space-5);
+  padding-bottom: var(--bz-space-3);
 }
 .billing-detail__head small {
   color: var(--bz-fg-mid);

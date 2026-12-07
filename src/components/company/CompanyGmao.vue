@@ -3175,7 +3175,7 @@ onBeforeUnmount(() => {
 }
 .ops-metrics strong {
   order: -1;
-  font-size: var(--bz-type-28);
+  font-size: var(--bz-type-metric);
   line-height: var(--bz-leading-metric);
 }
 .ops-metrics strong.is-none {
