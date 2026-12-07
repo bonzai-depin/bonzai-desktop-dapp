@@ -111,6 +111,9 @@ test("the guide's words exist in the seven languages, tour titles included", () 
   })(guideRows, "guide");
   for (const id of Object.keys(APP_TOURS)) {
     assert.ok(tourKeys(id).includes(`guideTours.${id}.title`));
+    // A tour whose steps are all off the page still has something to say: its intro, on the card it shows instead.
+    assert.ok(tourKeys(id).includes(`guideTours.${id}.intro`), `${id} has no intro`);
+    for (const locale of LOCALES) assert.ok(appTour(id, (key) => get(guideMessages[locale], key)).intro?.trim(), `${id} shows an empty card in ${locale}`);
     for (const key of tourKeys(id)) for (const locale of LOCALES) assert.equal(typeof get(guideMessages[locale], key), "string", `${key} has no ${locale}`);
   }
   // The engine reads its buttons from the catalog, not from built-in English.
