@@ -5029,7 +5029,20 @@
     "Sans modèle de texte chargé, seuls les verbes de votre phrase sont lus.": "cmms_73e009d06",
     "With no text model loaded, only the verbs of your sentence are read.": "cmms_73e009d06",
     "Sans modèle de texte chargé, l’équipe lit votre phrase avec ses règles fixes ; vérifiez chaque valeur proposée.": "cmms_b0e37ac2f",
-    "With no text model loaded, the team reads your sentence with its fixed rules; check each proposed value.": "cmms_b0e37ac2f"
+    "With no text model loaded, the team reads your sentence with its fixed rules; check each proposed value.": "cmms_b0e37ac2f",
+    "Where this team is read": "cmms_9bd2458eb",
+    "This team may use the providers selected in Network when the app is set to use them. Each result made there says where.": "cmms_64bb6ce5f",
+    "This team keeps records about people and companies: everything it reads and writes stays on this device, whatever the app’s network mode.": "cmms_696481619",
+    "Use the providers selected in Network": "cmms_a0cde96ca",
+    "Turning this on sends them the sentences you type, the messages this team rewords, your questions, the lines of the daily brief and the prompts of its creations, with any file a creation holds.": "cmms_96f2afce5",
+    "This media team follows the app’s network mode: when the app is set to use providers, its prompts may be sent there. Each result made there says where.": "cmms_16daa5249",
+    "Made by {provider}: the prompt was sent there.": "cmms_3d080fed2",
+    "Made by {provider}: the prompt and the input image were sent there.": "cmms_a19a3bb5d",
+    "Made by {provider}: the prompt and the input audio were sent there.": "cmms_014cd6cc9",
+    "Made by {provider}: the prompt and the input video were sent there.": "cmms_97b26a401",
+    "Made by {provider}: the prompt and its input files were sent there.": "cmms_b1407f4d8",
+    "Partly computed by {provider}: the model’s intermediate values for this request were sent there.": "cmms_57e7d1bd5",
+    "Privacy": "cmms_cf01481f6"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8193,7 +8206,20 @@
     "cmms_a49e0bb84": "Reworded by {provider}: the message text was sent there.",
     "cmms_0f6c694bc": "The rewording did not complete. The proposed text can still be used.",
     "cmms_73e009d06": "With no text model loaded, only the verbs of your sentence are read.",
-    "cmms_b0e37ac2f": "With no text model loaded, the team reads your sentence with its fixed rules; check each proposed value."
+    "cmms_b0e37ac2f": "With no text model loaded, the team reads your sentence with its fixed rules; check each proposed value.",
+    "cmms_9bd2458eb": "Where this team is read",
+    "cmms_64bb6ce5f": "This team may use the providers selected in Network when the app is set to use them. Each result made there says where.",
+    "cmms_696481619": "This team keeps records about people and companies: everything it reads and writes stays on this device, whatever the app’s network mode.",
+    "cmms_a0cde96ca": "Use the providers selected in Network",
+    "cmms_96f2afce5": "Turning this on sends them the sentences you type, the messages this team rewords, your questions, the lines of the daily brief and the prompts of its creations, with any file a creation holds.",
+    "cmms_16daa5249": "This media team follows the app’s network mode: when the app is set to use providers, its prompts may be sent there. Each result made there says where.",
+    "cmms_3d080fed2": "Made by {provider}: the prompt was sent there.",
+    "cmms_a19a3bb5d": "Made by {provider}: the prompt and the input image were sent there.",
+    "cmms_014cd6cc9": "Made by {provider}: the prompt and the input audio were sent there.",
+    "cmms_97b26a401": "Made by {provider}: the prompt and the input video were sent there.",
+    "cmms_b1407f4d8": "Made by {provider}: the prompt and its input files were sent there.",
+    "cmms_57e7d1bd5": "Partly computed by {provider}: the model’s intermediate values for this request were sent there.",
+    "cmms_cf01481f6": "Privacy"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11357,6 +11383,19 @@
     "cmms_a49e0bb84": "Reformulé par {provider} : le texte du message y a été envoyé.",
     "cmms_0f6c694bc": "La reformulation n’a pas abouti. Le texte proposé reste utilisable.",
     "cmms_73e009d06": "Sans modèle de texte chargé, seuls les verbes de votre phrase sont lus.",
-    "cmms_b0e37ac2f": "Sans modèle de texte chargé, l’équipe lit votre phrase avec ses règles fixes ; vérifiez chaque valeur proposée."
+    "cmms_b0e37ac2f": "Sans modèle de texte chargé, l’équipe lit votre phrase avec ses règles fixes ; vérifiez chaque valeur proposée.",
+    "cmms_9bd2458eb": "Où cette équipe est lue",
+    "cmms_64bb6ce5f": "Cette équipe peut utiliser les fournisseurs choisis dans Réseau quand l’app est réglée pour les utiliser. Chaque résultat fait là-bas dit où.",
+    "cmms_696481619": "Cette équipe tient des dossiers sur des personnes et des entreprises : tout ce qu’elle lit et écrit reste sur cet appareil, quel que soit le mode réseau de l’app.",
+    "cmms_a0cde96ca": "Utiliser les fournisseurs choisis dans Réseau",
+    "cmms_96f2afce5": "L’activer leur envoie les phrases que vous tapez, les messages que cette équipe reformule, vos questions, les lignes du point du jour et les consignes de ses créations, avec tout fichier qu’une création contient.",
+    "cmms_16daa5249": "Cette équipe média suit le mode réseau de l’app : quand l’app est réglée pour utiliser des fournisseurs, ses consignes peuvent y être envoyées. Chaque résultat fait là-bas dit où.",
+    "cmms_3d080fed2": "Fait par {provider} : la consigne y a été envoyée.",
+    "cmms_a19a3bb5d": "Fait par {provider} : la consigne et l’image d’entrée y ont été envoyées.",
+    "cmms_014cd6cc9": "Fait par {provider} : la consigne et l’audio d’entrée y ont été envoyés.",
+    "cmms_97b26a401": "Fait par {provider} : la consigne et la vidéo d’entrée y ont été envoyées.",
+    "cmms_b1407f4d8": "Fait par {provider} : la consigne et ses fichiers d’entrée y ont été envoyés.",
+    "cmms_57e7d1bd5": "Calculé en partie par {provider} : les valeurs intermédiaires du modèle pour cette demande y ont été envoyées.",
+    "cmms_cf01481f6": "Confidentialité"
   }
 }

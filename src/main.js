@@ -1,6 +1,6 @@
 import { mediaCategory } from './main/openrouterMedia.js';
 import { createOpenRouter } from './main/openrouter.js';
-import { createChatRoute } from './main/chatRoute.js';
+import { createChatRoute, createCreationRoute } from './main/chatRoute.js';
 import { createMediaProduction } from './main/mediaProduction.js';
 import { localInference, startInferenceBroker } from './services/localInferenceCoordinator.js';
 import { createScenarioRunner } from './main/performance/scenarioRunner.js';
@@ -2735,18 +2735,22 @@ async function ensureLocalLLMReady() {
   }
 }
 
-ipcMain.handle("inference-request", async (event, { pipeline, params }) => {
+ipcMain.handle("inference-request", async (event, { pipeline, params, team = null }) => {
   try {
-    if (openRouter.active()) {
+    // A creation that names its team is held to that team's rule before anything else: a records
+    // team stays on this device unless the owner turned its switch on, a media team follows the
+    // network mode. The team id itself is never forwarded; a result made elsewhere says where.
+    const { held, madeAt } = creationRoute({ pipeline, params, team });
+    if (!held && openRouter.active()) {
       // Each media category is opt-in; unselected categories remain explicitly local.
       const category = mediaCategory(pipeline);
       if (category && openRouter.status().mediaModels?.[category]) {
-        try { return { ok: true, remote: true, result: await openRouter.media.generate(pipeline, params) }; }
+        try { return { ok: true, remote: true, result: await openRouter.media.generate(pipeline, params), ...madeAt("OpenRouter") }; }
         catch (error) { return { ok: false, code: 'openrouter_error', error: error.message }; }
       }
       return { useLocal: true, transport: category ? 'local-media' : 'openrouter' };
     }
-    const networkMode = store.get("p2p.networkMode", "local");
+    const networkMode = held ? "local" : store.get("p2p.networkMode", "local");
 
     // ── LOCAL or PROVIDER mode: always local ──
     if (networkMode !== "consumer") {
@@ -2839,7 +2843,7 @@ ipcMain.handle("inference-request", async (event, { pipeline, params }) => {
             event.sender.send("pipeline-status", msg);
           },
         });
-        return { ok: true, result, remote: true, pipeline: true };
+        return { ok: true, result, remote: true, pipeline: true, ...madeAt("BonzAI network") };
       } catch (err) {
         console.warn(`[Inference] Pipeline failed: ${err.message}, falling back`);
         // Surface actionable errors to the renderer so the user sees a
@@ -2897,7 +2901,7 @@ ipcMain.handle("inference-request", async (event, { pipeline, params }) => {
             console.log(`[Inference] Private mode: routing ${pipeline} via peer ${peer.peerId.slice(0, 12)}…`);
             const result = await routeInferenceRequest({ pipeline, params: enrichedParams });
             planner.markSuccess(peer.peerId);
-            return { ok: true, result, remote: false, private: true, peerId: peer.peerId };
+            return { ok: true, result, remote: false, private: true, peerId: peer.peerId, ...madeAt("BonzAI network", "layers") };
           } catch (err) {
             // Categorize the error so the planner state machine takes
             // the right transition. Timeouts / TRIM-class are transient
@@ -2974,7 +2978,7 @@ ipcMain.handle("inference-request", async (event, { pipeline, params }) => {
             console.log(`[Inference] Routing ${pipeline} to ${provider.peerId.slice(0, 12)}...`);
             const response = await node.sendInferenceRequest(provider.peerId, { pipeline, params: enrichedParams });
             if (response?.ok) {
-              return { ok: true, result: response.result, remote: true, peerId: provider.peerId, free: !!provider.free };
+              return { ok: true, result: response.result, remote: true, peerId: provider.peerId, free: !!provider.free, ...madeAt("BonzAI network") };
             }
             if (response?.error === "provider_busy") {
               console.log(`[Inference] Provider ${provider.peerId.slice(0, 12)} busy, trying next...`);
@@ -7027,16 +7031,16 @@ function runLLMRequest(input, operation, signal) {
 
 // Whether a text request leaves this device: one rule, here, for every caller. A request that names
 // its team is held to that team's rule (records teams stay on this device unless their switch is on).
-const chatRoute = createChatRoute({
-  active: () => openRouter.active(),
-  teamOf: (id) => {
-    const row = getWorkerDatabase().db.prepare("SELECT template_id AS templateId, charter FROM companies WHERE id = ?").get(id);
-    if (!row) return null;
-    let charter = {};
-    try { charter = JSON.parse(row.charter || "{}") || {}; } catch { charter = {}; }
-    return { templateId: row.templateId, charter };
-  },
-});
+function teamOf(id) {
+  const row = getWorkerDatabase().db.prepare("SELECT template_id AS templateId, charter FROM companies WHERE id = ?").get(id);
+  if (!row) return null;
+  let charter = {};
+  try { charter = JSON.parse(row.charter || "{}") || {}; } catch { charter = {}; }
+  return { templateId: row.templateId, charter };
+}
+const chatRoute = createChatRoute({ active: () => openRouter.active(), teamOf });
+// The same rule for a creation (image, audio, video…) that names its team.
+const creationRoute = createCreationRoute(teamOf);
 
 // A request the renderer may cancel carries `cancelId`; cancelling stops it in the queue or mid-generation.
 const _chatCancels = new Map();

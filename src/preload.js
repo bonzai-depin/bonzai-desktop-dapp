@@ -909,9 +909,10 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
    * or falls back to local Flask/OpenClaw.
    * @param {string} pipeline - Pipeline name (e.g. 'image_turbo', 'audio_turbo', 'llm')
    * @param {Record<string, unknown>} params - Pipeline-specific request parameters
-   * @returns {Promise<{ok: boolean, result?: Record<string, unknown>, remote?: boolean, error?: string}>}
+   * @param {{team?: string}} [options] - The team the request is made for; main holds it to that team's rule
+   * @returns {Promise<{ok: boolean, result?: Record<string, unknown>, remote?: boolean, where?: {provider: string, pipeline: string, sent: string}, error?: string}>}
    */
-  inferenceRequest: (pipeline, params) => ipcRenderer.invoke("inference-request", { pipeline, params }),
+  inferenceRequest: (pipeline, params, options = {}) => ipcRenderer.invoke("inference-request", { pipeline, params, team: options?.team ? String(options.team) : null }),
 
   /**
    * Privacy-pipeline service-time ledger access. The shard worker and

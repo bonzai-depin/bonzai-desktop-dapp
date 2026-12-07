@@ -31,3 +31,16 @@ export function mayUseProviders(team) {
 
 /** What a team request says it carries, named so the result can say what was sent. */
 export const SENDS = Object.freeze(["sentence", "draft", "question", "brief"]);
+
+/**
+ * What a creation request carries when it is made elsewhere, read from its parameters: the prompt,
+ * and the input files the request holds (an image to edit, a voice to clone…). Named so the result
+ * can say what was sent: `prompt`, `prompt_image`, `prompt_audio`, `prompt_video`, or
+ * `prompt_inputs` when it holds more than one kind.
+ */
+export function creationSends(params) {
+  const kinds = new Set(Object.entries(params && typeof params === "object" ? params : {})
+    .filter(([key, value]) => /_base64$/.test(key) && value)
+    .map(([key]) => (/audio|voice/.test(key) ? "audio" : /video/.test(key) ? "video" : "image")));
+  return kinds.size === 0 ? "prompt" : kinds.size > 1 ? "prompt_inputs" : `prompt_${[...kinds][0]}`;
+}

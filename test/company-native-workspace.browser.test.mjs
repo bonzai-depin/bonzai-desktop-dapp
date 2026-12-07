@@ -18,7 +18,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());
     await page.goto(`${url}/src/assets/tokens.css`);
-    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>');
     await page.evaluate(async()=>{
       window.runtimeSnapshot={loaded:1,loading:0,activeRequests:1,activityComplete:true};
       window.electronAPI={localExecutionStatus:async()=>{if(window.runtimeFailure)throw new Error('unavailable');return {...window.runtimeSnapshot,observedAt:Date.now()};},onModelChanged:cb=>{window.runtimeChanged=cb;return ()=>{window.runtimeChanged=null;};},store:{get:async()=>[]},db:{team:{onChanged:()=>()=>{},brief:async(_id,method)=>method==='brief'?{generatedAt:Date.now(),since:Date.now()-3600000,seenAt:null,domains:['team'],empty:false,sections:{arrived:[],done:[],decide:[],unplaced:[],watch:[{code:'tasks_blocked',count:1,params:{},refs:[{type:'task',id:'quote',label:'Prepare the ventilation quote'}]}]}}:[]},companions:{list:async()=>[]},teams:{list:async()=>[],directory:async()=>[],onChanged:()=>()=>{}},issues:{answerQuestion:async(...args)=>{
@@ -109,6 +109,20 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     await page.getByRole('button',{name:'Save settings',exact:true}).click();
     await page.getByText('Settings saved',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>{const c=window.fixture.saves.at(-1);return{role:c.roles.CEO.companion,mission:c.mission,instructions:c.experience.instructions,tone:c.experience.tone};}),{role:'alex',mission:'Prepare verified quotes and schedule customer visits within two business days.',instructions:'Ask before sending any quote to a customer.',tone:'formal'});
+    // A team that keeps records stays on this device until its owner turns the providers on, and the switch says what would be sent.
+    await categories.getByRole('button',{name:'Privacy',exact:true}).click();
+    await page.getByRole('heading',{name:'Where this team is read'}).waitFor();
+    await page.getByText(/everything it reads and writes stays on this device/).waitFor();
+    const providers=page.getByRole('switch',{name:/Use the providers selected in Network/});
+    assert.equal(await providers.isChecked(),false,'off until the owner turns it on');
+    assert.match(await page.locator('.charter-privacy__switch').textContent(),/sentences you type.*prompts of its creations/);
+    await providers.check();
+    await page.getByRole('button',{name:'Save settings',exact:true}).click();
+    await page.getByText('Settings saved',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.fixture.saves.at(-1).privacy?.providers),true);
+    await page.getByText(/may use the providers selected in Network/).waitFor();
+    if(process.env.BONZAI_SHOTS)for(const theme of ['default','light'])for(const width of [1440,390]){await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});await page.screenshot({path:`${process.env.BONZAI_SHOTS}/team-privacy-${theme}-${width}.png`,fullPage:true});}
+    await page.evaluate(()=>document.documentElement.dataset.theme='default');await page.setViewportSize({width:1440,height:1000});
     await categories.getByRole('button',{name:'Team identity',exact:true}).click();
     await nav.getByRole('button',{name:'Tools',exact:true}).click();
     await page.getByLabel('Search tools',{exact:true}).fill('Stripe');
@@ -117,7 +131,7 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     await page.getByText('No tools match your search.',{exact:true}).waitFor();
     await page.getByLabel('Search tools',{exact:true}).fill('');
     assert.equal(await page.locator('.finance-records').count(),0,'finance records require a connected provider');
-    await page.evaluate(()=>window.fixture.state.catalog.push({id:'quote-report',pipeline:'text',role:'CEO',createdAt:Date.now(),price:0,sales:0,revenue:0,payload:'# Lyon workshop — site assessment\n\nThe ventilation inspection is scheduled for Thursday at 14:00.\n\n- Inspect the intake filters.\n- Record air flow at each outlet.\n- Attach measurements before preparing the quote.',prompt:'Prepare the inspection brief for the Lyon workshop.'}));
+    await page.evaluate(()=>window.fixture.state.catalog.push({id:'quote-report',pipeline:'text',role:'CEO',createdAt:Date.now(),price:0,sales:0,revenue:0,payload:'# Lyon workshop — site assessment\n\nThe ventilation inspection is scheduled for Thursday at 14:00.\n\n- Inspect the intake filters.\n- Record air flow at each outlet.\n- Attach measurements before preparing the quote.',prompt:'Prepare the inspection brief for the Lyon workshop.',meta:{where:{provider:'OpenRouter',pipeline:'chat',sent:'prompt'}}}));
     for(const theme of ['default','light'])for(const width of [1440,800,390]){
       await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:1000});
       for(const view of ['Team','Mission','Backlog','Activity','Tools','Team settings','Results']) {
@@ -129,6 +143,9 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     }
     await page.locator('.company-modes').getByRole('button',{name:/Creations & files/}).click();
     await page.locator('.deliverable-preview').waitFor();
+    // A result made elsewhere says where it was made and what was sent there.
+    assert.equal((await page.locator('.deliverable-preview__where').textContent()).trim(),'Made by OpenRouter: the prompt was sent there.');
+    if(process.env.BONZAI_SHOTS)for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${process.env.BONZAI_SHOTS}/result-where-${width}.png`,fullPage:true});}
     assert.equal(await page.locator('.operational-files').count(),0);
     assert.equal(await page.locator('.deliverable-preview__metrics').count(),0,'local business reports do not display empty sales metrics');
     await page.setViewportSize({width:1440,height:1000});

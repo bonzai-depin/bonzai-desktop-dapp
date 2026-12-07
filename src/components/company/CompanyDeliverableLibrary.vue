@@ -103,6 +103,7 @@
         {{ notice }}
       </p>
       <div class="deliverable-preview__caption"><h3 v-if="artifactKind(selected) !== 'text'">{{ title(selected) }}</h3><span class="deliverable-file__status" :class="`is-${review(selected).tone}`">{{ ui(review(selected).label) }}</span></div>
+      <p v-if="madeElsewhere(selected)" class="deliverable-preview__where">{{ madeElsewhere(selected) }}</p>
       <div class="deliverable-preview__body">
         <CompanyArtifactPreview :key="selected.id" :row="selected" />
       </div>
@@ -153,7 +154,21 @@ const props = defineProps({
     default: (value, currency) => `${value} ${currency || ""}`.trim(),
   },
 });
-const ui = (text) => operationText(text, i18n.state.locale);
+const ui = (text, params) => operationText(text, i18n.state.locale, params);
+// A result made elsewhere says where it was made and what was sent there; one made here says nothing.
+const SENT = {
+  prompt: "Made by {provider}: the prompt was sent there.",
+  prompt_image: "Made by {provider}: the prompt and the input image were sent there.",
+  prompt_audio: "Made by {provider}: the prompt and the input audio were sent there.",
+  prompt_video: "Made by {provider}: the prompt and the input video were sent there.",
+  prompt_inputs: "Made by {provider}: the prompt and its input files were sent there.",
+  layers: "Partly computed by {provider}: the model’s intermediate values for this request were sent there.",
+};
+const madeElsewhere = (row) => {
+  const where = row?.meta?.where;
+  if (!where?.provider) return "";
+  return ui(SENT[where.sent] || SENT.prompt, { provider: where.provider });
+};
 const type = ref('all');
 const query = ref(""),
   selectedId = ref(""),
@@ -375,6 +390,7 @@ async function perform(action, success) {
   overflow-wrap: anywhere;
 }
 .deliverable-file__status { font: 400 var(--bz-size-meta)/1.5 var(--bz-font-body); color: var(--bz-fg-mid); }
+.deliverable-preview__where { margin: 0; padding: var(--bz-space-2) var(--bz-space-7) 0; color: var(--bz-fg-mid); font: var(--bz-weight-regular) var(--bz-type-meta)/var(--bz-leading-meta) var(--bz-font-body); }
 .deliverable-file__status.is-warning { color: var(--bz-warning); }
 .deliverable-file__status.is-success { color: var(--bz-success); }
 .deliverable-file small {
@@ -532,6 +548,7 @@ async function perform(action, success) {
     overflow-y: auto;
   }
   .deliverable-preview__caption { padding: var(--bz-space-5) var(--bz-space-5) 0; }
+  .deliverable-preview__where { padding: var(--bz-space-2) var(--bz-space-5) 0; }
   .deliverable-library__empty { padding: var(--bz-space-5) 0; }
   .deliverable-preview__body {
     padding: var(--bz-space-5);

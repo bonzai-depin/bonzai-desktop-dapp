@@ -820,6 +820,21 @@
             </div>
           </section>
 
+          <section v-show="teamSettingsSection === 'privacy'" class="charter-card" data-tour="charter-privacy">
+            <div class="charter-card__head">
+              <span class="material-symbols-outlined">lock</span>
+              <h3 class="fira-sans-condensed-black-italic">{{ $ui('Where this team is read') }}</h3>
+            </div>
+            <template v-if="teamKeepsRecords">
+              <p class="charter-privacy__state" role="status">{{ $ui(charterDraft.providers ? 'This team may use the providers selected in Network when the app is set to use them. Each result made there says where.' : 'This team keeps records about people and companies: everything it reads and writes stays on this device, whatever the app’s network mode.') }}</p>
+              <label class="charter-privacy__switch">
+                <input v-model="charterDraft.providers" type="checkbox" role="switch" class="charter-toggle" />
+                <span><strong>{{ $ui('Use the providers selected in Network') }}</strong><small>{{ $ui('Turning this on sends them the sentences you type, the messages this team rewords, your questions, the lines of the daily brief and the prompts of its creations, with any file a creation holds.') }}</small></span>
+              </label>
+            </template>
+            <p v-else class="charter-privacy__state">{{ $ui('This media team follows the app’s network mode: when the app is set to use providers, its prompts may be sent there. Each result made there says where.') }}</p>
+          </section>
+
           <section v-show="teamSettingsSection === 'background'" class="charter-card">
             <div class="charter-card__head">
               <span class="material-symbols-outlined">notifications</span>
@@ -1196,6 +1211,7 @@ import DownloadRequirement from "../DownloadRequirement.vue";
 import { cancelLocalDownloads } from "../../services/downloadCancellation.js";
 import "./company-design.css";
 import { actionDisplayName } from "../../services/company/actionLabels.js";
+import { keepsRecords, providersSwitchedOn } from "../../shared/teamPrivacy.js";
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick, provide } from "vue";
 import companyStore from "../../stores/companyStore.js";
 import { DEFAULT_COMPANIONS, listAllLLMs } from "../../skills/flagship.js";
@@ -1336,6 +1352,7 @@ export default {
       { id: 'autonomy', label: 'Autonomy and memory', icon: 'verified_user' },
       { id: 'cadence', label: 'Cadence', icon: 'schedule' },
       { id: 'execution', label: 'Model execution', icon: 'memory' },
+      { id: 'privacy', label: 'Privacy', icon: 'lock' },
       { id: 'background', label: 'Background and alerts', icon: 'notifications' },
     ];
     const exportMessage = ref('');
@@ -1362,7 +1379,12 @@ export default {
       memory: "full",
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       dailyBrief: true,
+      providers: false,
     });
+    // A team that keeps records stays on this device unless its owner turns the providers on.
+    // The rule reads a team as main stores it: the template it was made from, and its charter.
+    const asTeam = (charter) => ({ templateId: charter?.template?.id || null, charter: charter || {} });
+    const teamKeepsRecords = computed(() => keepsRecords(asTeam(props.charter)));
     const modelAvailability = reactive({});
     const modelDownloading = reactive({});
     const roleDownloadError = ref('');
@@ -1392,6 +1414,7 @@ export default {
       charterDraft.memory = props.charter.experience?.memory || "full";
       charterDraft.timezone = props.charter.experience?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       charterDraft.dailyBrief = props.charter.experience?.dailyBrief !== false;
+      charterDraft.providers = providersSwitchedOn(asTeam(props.charter));
     }
 
     watch(() => props.charter?.id, () => { resetCharterDraft(); charterError.value = ''; charterSaved.value = false; }, { immediate: true });
@@ -1445,6 +1468,8 @@ export default {
           timezone: charterDraft.timezone,
           dailyBrief: charterDraft.dailyBrief,
         };
+        // The switch is the owner's yes, and only a records team has one: anything else leaves it off.
+        if (keepsRecords(asTeam(next))) next.privacy = { ...(next.privacy || {}), providers: charterDraft.providers === true };
         await store.update(next); charterSaved.value = true;
       } catch (err) {
         charterError.value = err.message || String(err);
@@ -2620,7 +2645,7 @@ export default {
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,
-      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft,
+      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords,
       state: displayState,
       goalLimit, auditLimit, expandedWorkResults,
       filledRoles, treasuryEntries, totalSales,
@@ -3456,6 +3481,11 @@ hr {
   min-height: 120px;
 }
 .charter-toggle { width: 20px; height: 20px; accent-color: var(--bz-purple-500); }
+.charter-privacy__state { max-width: 64ch; margin: 0 0 var(--bz-space-4); color: var(--bz-fg-mid); font: var(--bz-weight-regular) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body); }
+.charter-privacy__switch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--bz-space-3); align-items: start; padding: var(--bz-space-4) 0; border-top: 1px solid var(--bz-border); cursor: pointer; }
+.charter-privacy__switch span { display: grid; gap: var(--bz-space-1); min-width: 0; max-width: 64ch; }
+.charter-privacy__switch strong { color: var(--bz-fg); font: var(--bz-weight-strong) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body); }
+.charter-privacy__switch small { color: var(--bz-fg-mid); font: var(--bz-weight-regular) var(--bz-type-meta)/var(--bz-leading-meta) var(--bz-font-body); }
 .org-card__identity { display: flex; align-items: center; gap: var(--bz-space-3); }
 .org-card__avatar { width: 38px; height: 38px; display: grid; place-items: center; flex: 0 0 auto; overflow: hidden; border: 1px solid var(--bz-border); border-radius: 50%; background: var(--bz-raised); color: var(--bz-fg-mid); }
 .org-card__avatar img { width: 100%; height: 100%; object-fit: cover; }

@@ -44,6 +44,10 @@ Use {"type":"produce","pipeline":"image","mode":"turbo","prompt":"...","params":
 /** Dependencies are injectable so fallbacks, errors and resource release can be tested without a model. */
 export async function executeCreation(action, context = {}, dependencies = {}) {
   const request = creationRequest(action);
+  // A creation made for a team names it, so the main process holds it to that team's rule: a team
+  // that keeps records stays on this device unless its owner switched the providers on. A worker
+  // serving a job is not a team.
+  const team = typeof context.companyId === 'string' && context.companyId && !context.companyId.startsWith('worker:') ? context.companyId : null;
   if (request.pipeline === 'fineTune' && !context.approved) throw new Error('Training requires owner approval.');
   if (Object.keys(request.params).some(key => /(?:_path|_url)$/.test(key)) && !context.approved) throw new Error('Using file paths or network assets requires owner approval.');
   const deps = Object.keys(dependencies).length ? dependencies : await defaultDependencies();
@@ -54,10 +58,10 @@ export async function executeCreation(action, context = {}, dependencies = {}) {
       const system = request.pipeline === '3d'
         ? 'Return only JavaScript: export default async function generate(params) { const THREE = params.THREE; const root = new THREE.Group(); /* build the complete scene here */ params.scene.add(root); return root; }. No imports, fetch, network, filesystem, eval, or external assets. Use built-in Three.js geometry and materials. Only THREE and scene are supplied. Do not assume a gameplay runtime or other injected helpers.'
         : request.pipeline === 'skill' ? 'Draft a complete, readable skill specification in Markdown with inputs, steps, permissions and outputs. Do not execute it or claim it is installed.' : '';
-      const response = await deps.chat([system, context.instructions, request.prompt].filter(Boolean).join('\n\n'), { maxTokens: request.pipeline === '3d' ? 8192 : 4096, localOnly:context.localOnly, serviceModel:context.serviceModel, llmModel: request.pipeline === '3d' ? `llm_${DEFAULT_3D_LLM_ID}_${await threeDTier(deps)}` : context.llm || undefined });
+      const response = await deps.chat([system, context.instructions, request.prompt].filter(Boolean).join('\n\n'), { maxTokens: request.pipeline === '3d' ? 8192 : 4096, localOnly:context.localOnly, serviceModel:context.serviceModel, ...(team ? { team, sends: 'prompt' } : {}), llmModel: request.pipeline === '3d' ? `llm_${DEFAULT_3D_LLM_ID}_${await threeDTier(deps)}` : context.llm || undefined });
       const text = visibleText(typeof response === 'string' ? response : response?.text);
       if (!String(text || '').trim()) throw new Error('The creation engine returned no output.');
-      result = { text, ...(response?.source === "openrouter" ? { metadata: { source: response.source, model: response.model, usage: response.usage, elapsedMs: response.elapsedMs } } : {}) };
+      result = { text, ...(response?.source === "openrouter" ? { metadata: { source: response.source, model: response.model, usage: response.usage, elapsedMs: response.elapsedMs } } : {}), ...(response?.where ? { where: response.where } : {}) };
       if (request.pipeline === '3d') result.text = text.replace(/^```(?:javascript|js)?\s*/i, '').replace(/\s*```$/, '');
     } else {
       let payload = request.params;
@@ -67,12 +71,12 @@ export async function executeCreation(action, context = {}, dependencies = {}) {
         const directive = request.pipeline === 'audio'
           ? 'Write only the requested narration, ready for speech synthesis.'
           : `Write only a complete ${request.pipeline} generation prompt for the requested result.`;
-        const planned = await deps.chat([directive, 'Use the licensed references only to inform the requested result. Do not reproduce the reference bundle or these instructions.', context.instructions, request.prompt].join('\n\n'), {maxTokens:4096,localOnly:true,serviceModel:context.serviceModel});
+        const planned = await deps.chat([directive, 'Use the licensed references only to inform the requested result. Do not reproduce the reference bundle or these instructions.', context.instructions, request.prompt].join('\n\n'), {maxTokens:4096,localOnly:true,serviceModel:context.serviceModel,...(team ? { team } : {})});
         const mediaPrompt = visibleText(typeof planned === 'string' ? planned : planned?.text);
         if (!mediaPrompt?.trim()) throw new Error('The agent could not prepare this creation.');
         payload = {...request.params, prompt:mediaPrompt, ...(request.params.text ? {text:mediaPrompt} : {})};
       }
-      result = await deps.request(request.endpoint, payload, {localOnly:context.localOnly});
+      result = await deps.request(request.endpoint, payload, {localOnly:context.localOnly, team});
       if (result?.error || result?.success === false) throw new Error(result.error || 'Creation failed.');
       if (request.pipeline === 'fineTune') {
         if (!result?.training_id) throw new Error('Training was not accepted by the local server.');
@@ -84,6 +88,8 @@ export async function executeCreation(action, context = {}, dependencies = {}) {
     if (!payload) throw new Error('The creation engine returned no artifact.');
     const localPath = result.audio_path || result.video_path || result.image_path || null;
     const meta = { mode: request.mode, endpoint: request.endpoint, raw: result.metadata || null, format: request.pipeline === '3d' ? 'javascript' : null, localPath, payloadEncoding: localPath && payload === localPath ? 'path' : ['3d', 'text', 'skill', 'vision'].includes(request.pipeline) ? 'text' : 'base64' };
+    // A result made elsewhere keeps where it was made and what was sent there, and shows it.
+    if (result.where) meta.where = result.where;
     if (request.pipeline === 'audio' && Number.isFinite(result.duration_seconds)) {
       meta.durationSeconds = result.duration_seconds;
       meta.requestedDurationSeconds = result.requested_duration_seconds ?? null;
@@ -123,8 +129,8 @@ async function defaultDependencies() {
     },
     async request(endpoint, payload, options = {}) {
       if (!options.localOnly && !endpoint.startsWith('/training/')) {
-        const routed = await routeFlaskRequest(endpoint, payload);
-        if (routed.handled) return routed.result;
+        const routed = await routeFlaskRequest(endpoint, payload, { team: options.team });
+        if (routed.handled) return routed.where ? { ...routed.result, where: routed.where } : routed.result;
       }
       const base = window.electronAPI?.env?.API_BASE || import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:65000';
       // Company data stays local by default. Remote providers are not selected implicitly.

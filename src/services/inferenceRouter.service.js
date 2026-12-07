@@ -83,7 +83,7 @@ export function isShardablePipeline(pipeline) {
  * the same. Hard inference errors from a remote provider DO throw, since
  * those represent a real generation failure the caller should surface.
  */
-export async function routeFlaskRequest(endpoint, payload) {
+export async function routeFlaskRequest(endpoint, payload, options = {}) {
   const ipc = window.electronAPI?.inferenceRequest;
   if (typeof ipc !== 'function') {
     return { handled: false, reason: 'no-ipc' };
@@ -98,7 +98,8 @@ export async function routeFlaskRequest(endpoint, payload) {
 
   let response;
   try {
-    response = await ipc(pipeline, payload);
+    // A request made for a team names it: main holds it to that team's rule (records stay here).
+    response = options.team ? await ipc(pipeline, payload, { team: options.team }) : await ipc(pipeline, payload);
   } catch (err) {
     if ((await window.electronAPI?.openRouter?.status?.())?.active) throw err;
     console.warn(`[InferenceRouter] IPC failed for ${endpoint}; using local fallback:`, err?.message);
@@ -124,7 +125,7 @@ export async function routeFlaskRequest(endpoint, payload) {
   }
 
   if (response.ok && response.result) {
-    return { handled: true, result: response.result, remote: !!response.remote };
+    return { handled: true, result: response.result, remote: !!response.remote, ...(response.where ? { where: response.where } : {}) };
   }
 
   // Anything else is an unexpected shape — treat as fallback rather than
