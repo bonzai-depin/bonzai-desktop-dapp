@@ -447,8 +447,10 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     await statement.click();
     await page.waitForFunction(() => window.__calls.some((c) => c.method === "understand" && c.input.as === "statement"));
-    await page.locator(".brief-command, .brief-choose").first().waitFor();
+    // A statement is kept as said: it never becomes a task, and it no longer reads as a refused order.
+    await page.locator(".brief-nothing").getByText("Cette phrase n’a rien changé.", { exact: true }).waitFor();
     assert.equal(await page.getByText("L’équipe n’envoie rien hors de l’application.").count(), 0, "taken as a statement, the words are read as such");
+    assert.equal(await page.locator(".brief-command, .brief-choose").count(), 0, "a statement is not turned into a task");
     await page.getByRole("button", { name: "Annuler", exact: true }).click().catch(() => {});
 
     await ask.fill("Paie Durand");
