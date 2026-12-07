@@ -96,3 +96,16 @@ test("an empty journal says what is waiting and where to act; a failure says the
   assert.match(script, /defineExpose\(\{ selectTask \}\)/);
   assert.match(script, /setInterval\(\(\) => void refresh\(\), 2000\)/);
 });
+
+test("figures read as in every workflow screen: the value over its label, at the metric size", () => {
+  // A label over a 24px value was the one figure laid out differently from the other screens of a team.
+  const figures = template.slice(template.indexOf('class="production__figures"'), template.indexOf("</dl>"));
+  const rows = figures.match(/<div [^>]*class="production__figure"[^>]*>[\s\S]*?<\/div>/g) || [];
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    assert.ok(row.indexOf("<dd>") < row.indexOf("<dt>"), "a label sits over its value");
+    assert.match(row, /tabindex="0"/, "a figure's tooltip cannot be reached by keyboard");
+  }
+  assert.match(style, /\.production__figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  assert.match(style, /\.production__figure dt \{ color: var\(--bz-fg-mid\); font-size: var\(--bz-type-label\);/);
+});

@@ -17,9 +17,10 @@
         </div>
       </div>
       <dl v-if="state" class="production__figures">
-        <div v-tip="$t('productionScreen.figDoneTip')"><dt>{{ $t('productionScreen.figDone') }}</dt><dd><b class="bz-metric">{{ $n(completed) }}</b></dd></div>
-        <div v-if="workSeconds" v-tip="$t('productionScreen.figWorkTip')"><dt>{{ $t('productionScreen.figWork') }}</dt><dd><b class="bz-metric">{{ duration(workSeconds) }}</b></dd></div>
-        <div v-if="state.updatedAt" v-tip="$t('productionScreen.figSavedTip')"><dt>{{ $t('productionScreen.figSaved') }}</dt><dd><b class="bz-metric">{{ lastSaved }}</b></dd></div>
+        <!-- Value over its label, at the metric size, as in every workflow screen. -->
+        <div v-tip="$t('productionScreen.figDoneTip')" class="production__figure" tabindex="0"><dd><b class="bz-metric">{{ $n(completed) }}</b></dd><dt>{{ $t('productionScreen.figDone') }}</dt></div>
+        <div v-if="workSeconds" v-tip="$t('productionScreen.figWorkTip')" class="production__figure" tabindex="0"><dd><b class="bz-metric">{{ duration(workSeconds) }}</b></dd><dt>{{ $t('productionScreen.figWork') }}</dt></div>
+        <div v-if="state.updatedAt" v-tip="$t('productionScreen.figSavedTip')" class="production__figure" tabindex="0"><dd><b class="bz-metric">{{ lastSaved }}</b></dd><dt>{{ $t('productionScreen.figSaved') }}</dt></div>
       </dl>
     </div>
     <div v-if="stages.length" class="production__stages">
@@ -153,7 +154,7 @@ async function resume() {
 .production, .production * { box-sizing: border-box; }
 /* Sections 32px apart, groups 24px, items 16px; the title sits closer to what it names than to what came before. */
 .production { container-type: inline-size; display: grid; gap: 0; min-width: 0; padding-top: var(--bz-space-6); border-top: 1px solid var(--bz-border); color: var(--bz-fg); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); text-align: start; }
-.production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.production:focus-visible, .production ol:focus-visible, .production :is(.bz-btn, select, .production__figure):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 .production :is(h3, h4, p, dl, dd, ol) { margin: 0; }
 .production__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-5); }
 .production h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
@@ -168,12 +169,15 @@ async function resume() {
 .is-wait .production__headline .material-symbols-outlined { color: var(--bz-warning); }
 .is-fail .production__headline .material-symbols-outlined { color: var(--bz-danger); }
 .is-ready .production__headline .material-symbols-outlined { color: var(--bz-success); }
-.production__where { max-width: 72ch; color: var(--bz-fg-mid); }
-.production__error { max-width: 72ch; color: var(--bz-danger); overflow-wrap: anywhere; }
+.production__where { max-width: var(--bz-measure); color: var(--bz-fg-mid); }
+.production__error { max-width: var(--bz-measure); color: var(--bz-danger); overflow-wrap: anywhere; }
 .production__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); margin-top: var(--bz-space-4); }
-.production__figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) var(--bz-space-6); }
-.production__figures dt { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); }
-.production__figures dd { margin-top: var(--bz-space-1); font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); white-space: nowrap; }
+/* Figures side by side, no frame around them: the value over its label, a hairline between two. */
+.production__figures { display: flex; flex-wrap: wrap; gap: var(--bz-space-4) 0; }
+.production__figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); border-radius: var(--bz-r-xs); }
+.production__figure:first-child { padding-left: 0; border-left: 0; }
+.production__figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); white-space: nowrap; }
+.production__figure dt { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 .production__stages { margin-top: var(--bz-space-6); display: grid; gap: var(--bz-space-2); min-width: 0; }
 .production h4 { font-family: var(--bz-font-body); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); font-weight: var(--bz-weight-regular); }
 .production ol { max-height: 336px; overflow: auto; padding: 0; list-style: none; }
