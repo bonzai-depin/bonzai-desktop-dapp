@@ -176,3 +176,30 @@ test("the screen draws from the design tokens only, and its controls say what th
   // No model is named on the screen: a missing one is a download requirement of the workflow.
   for (const { code } of supportedLocales) assert.doesNotMatch(Object.values(catalog(code)).join("\n"), /qwen|0\.8b|llava|florence|moondream/i, `${code}: a model name is in the catalog`);
 });
+
+test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
+  // The download and vision services answer in English: their words never stand in the screen's sentence.
+  assert.doesNotMatch(script, /analysisError\.value = e\.message/, "the service's English reaches the screen");
+  assert.match(script, /analysisError\.value = i18n\.t\("captioningScreen\.errorFrame"\);\s*analysisErrorDetail\.value = serviceDetail\(e\);/);
+  assert.match(script, /sourceErrorDetail\.value = serviceDetail\(e\);/);
+  for (const { code } of supportedLocales) assert.doesNotMatch(catalog(code).errorDownload, /\{message\}/, `${code}: the download failure carries the raw message`);
+  for (const [line, detail] of [["analysisError", "analysisErrorDetail"], ["sourceError && !videoLoaded", "sourceErrorDetail"]])
+    assert.ok(template.includes(`<p v-if="${line}" v-tip="${detail}" class="cap-notice" role="alert" :tabindex="${detail} ? 0 : null">`), `${line}: the service's words are not reachable`);
+});
+
+test("one filled button at a time, titles 12px over their rows, and surfaces that show in light", () => {
+  // Play leads while the video is watched; once it is over, saving the account does, and play steps back.
+  assert.match(template, /<button type="button" class="bz-btn" :class="\{ 'bz-btn--primary': !exportLeads \}" @click="togglePlayPause">/);
+  assert.match(template, /:class="\{ 'bz-btn--primary': exportLeads \}" @click="exportTranscript"/);
+  assert.equal((template.match(/class="bz-btn bz-btn--primary"/g) || []).length, 0, "a button filled in every state");
+  // Spacing: no negative margin pulls a list onto its title; the title stands 12px over it; status groups 24px apart.
+  assert.doesNotMatch(style, /margin[a-z-]*: calc\(-1/);
+  assert.match(style, /\.cap-section \{ display: grid; gap: var\(--bz-space-3\);/);
+  assert.match(style, /\.cap-status \{ display: grid; gap: var\(--bz-space-5\);/);
+  // Figures at the metric size, as on every workflow screen.
+  assert.match(style, /\.cap-figure dd b \{ font-size: var\(--bz-type-metric\); line-height: var\(--bz-leading-metric\);/);
+  // Panel and card are white on a near-white canvas in light: hover and the notice need a surface that shows.
+  assert.match(style, /\.cap-drop:hover \{ background: var\(--bz-raised\); \}/);
+  assert.match(style, /\.cap-notice \{[^}]*background: var\(--bz-danger-soft\);/);
+  assert.doesNotMatch(style, /max-width: \d+ch/, "running text set wider or narrower than the measure by hand");
+});

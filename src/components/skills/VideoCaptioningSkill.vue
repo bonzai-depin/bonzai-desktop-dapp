@@ -63,13 +63,13 @@
           </p>
         </div>
 
-        <p v-if="analysisError" class="cap-notice" role="alert">
+        <p v-if="analysisError" v-tip="analysisErrorDetail" class="cap-notice" role="alert" :tabindex="analysisErrorDetail ? 0 : null">
           <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <span>{{ analysisError }}</span>
         </p>
 
         <div v-if="videoLoaded" class="cap-actions">
-          <button type="button" class="bz-btn bz-btn--primary" @click="togglePlayPause">
+          <button type="button" class="bz-btn" :class="{ 'bz-btn--primary': !exportLeads }" @click="togglePlayPause">
             <span class="material-symbols-outlined" aria-hidden="true">{{ isPlaying ? 'pause' : 'play_arrow' }}</span>
             {{ playLabel }}
           </button>
@@ -98,7 +98,7 @@
           </div>
         </details>
 
-        <p v-if="sourceError && !videoLoaded" class="cap-notice" role="alert">
+        <p v-if="sourceError && !videoLoaded" v-tip="sourceErrorDetail" class="cap-notice" role="alert" :tabindex="sourceErrorDetail ? 0 : null">
           <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <span>{{ sourceError }}</span>
         </p>
@@ -131,7 +131,7 @@
       <section class="cap-section">
         <header class="cap-section__head">
           <h3>{{ $t('captioningScreen.cuesTitle') }}</h3>
-          <button v-if="transcript.length" type="button" class="bz-btn bz-btn--sm" :class="{ 'bz-btn--primary': stageState === 'ended' || stageState === 'session' }" @click="exportTranscript">
+          <button v-if="transcript.length" type="button" class="bz-btn bz-btn--sm" :class="{ 'bz-btn--primary': exportLeads }" @click="exportTranscript">
             <span class="material-symbols-outlined" aria-hidden="true">download</span>
             {{ $t('captioningScreen.exportSrt') }}
           </button>
@@ -174,6 +174,11 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { getAuthHeaders } from "../../services/auth.service.js";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
+
+// A failure the screen already words itself: shown as is, with no service detail behind it.
+const screenError = (key) => Object.assign(new Error(i18n.t(key)), { screenText: true });
+// The service's own words (English) wait in a tooltip; the screen says what failed in its language.
+const serviceDetail = (error) => (error?.screenText ? null : String(error?.message || "").trim() || null);
 
 const STORAGE_KEY = "video-captioning-sessions";
 const MAX_FRAME_WIDTH = 960;
@@ -243,6 +248,11 @@ export default {
     const analysisError = ref("");
     // Why a source could not be opened, said beside the source until the next attempt.
     const sourceError = ref("");
+    // Each failure line keeps the service's words behind it; a new line, or none, drops them.
+    const analysisErrorDetail = ref(null);
+    const sourceErrorDetail = ref(null);
+    watch(analysisError, () => { analysisErrorDetail.value = null; }, { flush: "sync" });
+    watch(sourceError, () => { sourceErrorDetail.value = null; }, { flush: "sync" });
     // The cues as last saved: the screen says whether what is listed is what was saved.
     const savedSnapshot = ref("");
     const generationStatus = ref("");
@@ -369,13 +379,14 @@ export default {
           videoSrc.value = `local-video://${tempPath}`;
           generationProgress.value = 100;
         } else {
-          throw new Error(i18n.t("captioningScreen.errorNoFile"));
+          throw screenError("captioningScreen.errorDownload");
         }
       } catch (e) {
         console.error("[VideoCaptioning] Failed to download video:", e);
         isGenerating.value = false;
         generationStatus.value = "";
-        sourceError.value = i18n.t("captioningScreen.errorDownload", { message: e.message });
+        sourceError.value = e?.screenText ? e.message : i18n.t("captioningScreen.errorDownload");
+        sourceErrorDetail.value = serviceDetail(e);
       }
     };
 
@@ -421,7 +432,7 @@ export default {
 
         const data = await response.json();
         if (!response.ok || response.status === 202 || data.success === false || !data.response) {
-          throw new Error(data.error || i18n.t("captioningScreen.errorFrame"));
+          throw data.error ? new Error(data.error) : screenError("captioningScreen.errorFrame");
         }
         modelReady.value = true;
         const text = data.response.trim();
@@ -440,7 +451,8 @@ export default {
         return text;
       } catch (e) {
         console.error("[VideoCaptioning] Frame analysis error:", e);
-        analysisError.value = e.message || i18n.t("captioningScreen.errorFrame");
+        analysisError.value = i18n.t("captioningScreen.errorFrame");
+        analysisErrorDetail.value = serviceDetail(e);
         videoPlayer.value?.pause();
         stopCaptionLoop();
         return null;
@@ -814,6 +826,8 @@ export default {
       paused: "captioningScreen.statePaused",
       ended: "captioningScreen.stateEnded",
     };
+    // Once the video is over, saving the account is the one strong action; until then, playing it is.
+    const exportLeads = computed(() => transcript.value.length > 0 && ["ended", "session"].includes(stageState.value));
     const stageState = computed(() => {
       if (videoLoaded.value) return isPlaying.value ? "live" : videoEnded.value ? "ended" : hasEverPlayed.value ? "paused" : "ready";
       if (isGenerating.value) return "loading";
@@ -946,7 +960,10 @@ export default {
       isGenerating,
       isAnalyzing,
       analysisError,
+      analysisErrorDetail,
       sourceError,
+      sourceErrorDetail,
+      exportLeads,
       generationStatus,
       generationProgress,
       showOverlayIcon,
@@ -1009,7 +1026,7 @@ export default {
 .cap :where(ul, ol) { list-style: none; }
 .cap .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .cap .bz-btn { width: auto; flex: none; }
-.cap :is(.bz-btn, .cap-tool, .cap-cue, .cap-drop, .cap-input, .cap-range, .cap-figure, .cap-saved, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
+.cap :is(.bz-btn, .cap-tool, .cap-cue, .cap-drop, .cap-input, .cap-range, .cap-figure, .cap-saved, .cap-notice, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
 /* Head: the video and, beside it, the state and the next step; the figures under both. */
 .cap-head { display: grid; grid-template-columns: var(--cap-columns); gap: var(--bz-space-5) var(--bz-space-6); align-items: start; }
@@ -1020,7 +1037,7 @@ export default {
 .cap-drop { background: none; border: 0; border-radius: var(--bz-r); font: inherit; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease); }
 .cap-drop .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
 .cap-drop strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
-.cap-drop:hover { background: var(--bz-card); }
+.cap-drop:hover { background: var(--bz-raised); }
 .cap-drop:focus-visible { outline-offset: -2px; }
 .cap-screen__wait { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .cap-screen__wait .material-symbols-outlined { font-size: var(--bz-type-28); color: var(--bz-accent); }
@@ -1041,8 +1058,8 @@ export default {
 .cap-stage.is-fullscreen .cap-progress { padding: var(--bz-space-3) var(--bz-space-5) 0; }
 .cap-stage.is-fullscreen .cap-caption { margin: var(--bz-space-3) var(--bz-space-5) var(--bz-space-4); font-size: var(--bz-type-lead); line-height: var(--bz-leading-lead); }
 
-/* The state, then what to do: groups 16px apart, the lines of a group closer. */
-.cap-status { display: grid; gap: var(--bz-space-4); min-width: 0; align-content: start; }
+/* The state, then what to do: groups 24px apart, the lines of a group closer. */
+.cap-status { display: grid; gap: var(--bz-space-5); min-width: 0; align-content: start; }
 .cap-where { display: grid; gap: var(--bz-space-2); min-width: 0; }
 .cap-state { display: inline-flex; align-items: center; gap: var(--bz-space-2); --cap-tone: var(--bz-fg-low); }
 .cap-state strong { font-size: var(--bz-type-section-title); line-height: var(--bz-leading-section-title); font-weight: var(--bz-weight-strong); overflow-wrap: anywhere; }
@@ -1055,7 +1072,7 @@ export default {
 .cap-state.is-live .cap-state__dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--cap-tone); animation: cap-running 1.6s var(--bz-ease-out) infinite; }
 .cap-file { display: flex; gap: var(--bz-space-2); align-items: flex-start; min-width: 0; color: var(--bz-fg); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
 .cap-file .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
-.cap-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 60ch; min-width: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
+.cap-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); min-width: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; }
 .cap-now .material-symbols-outlined { color: var(--bz-accent); }
 .cap-saved { display: inline-flex; gap: var(--bz-space-2); align-items: center; justify-self: start; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .cap-saved .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
@@ -1080,18 +1097,20 @@ export default {
 .cap-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); }
 .cap-figure:first-child { padding-left: 0; border-left: 0; }
 .cap-figure dd { display: flex; gap: var(--bz-space-2); align-items: baseline; flex-wrap: wrap; }
-.cap-figure dd b { font-size: var(--bz-type-28); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+.cap-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 .cap-figure dd span { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); }
 .cap-figure dd .material-symbols-outlined { align-self: center; font-size: var(--bz-type-18); color: var(--bz-warning); }
 .cap-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 /* What went wrong, said once where it happened. */
-.cap-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+/* Panel and card are white on a near-white canvas in the light theme: the notice takes the danger tint. */
+.cap-notice { display: flex; gap: var(--bz-space-3); align-items: flex-start; max-width: var(--bz-measure); padding: var(--bz-space-2) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .cap-notice .material-symbols-outlined { color: var(--bz-danger); }
 
 /* Body: the same two columns as the head. */
 .cap-body { display: grid; grid-template-columns: var(--cap-columns); gap: var(--bz-space-6); align-items: start; min-width: 0; margin-top: var(--bz-space-6); }
-.cap-section { display: grid; gap: var(--bz-space-4); align-content: start; min-width: 0; }
+/* A title stands 12px over what it names. */
+.cap-section { display: grid; gap: var(--bz-space-3); align-content: start; min-width: 0; }
 .cap-section__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-2) var(--bz-space-4); align-items: center; justify-content: space-between; min-height: 44px; }
 .cap-section h3 { font-family: var(--bz-font-body); font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
 
@@ -1103,11 +1122,11 @@ export default {
 .cap-input { flex: 1 1 200px; width: 100%; min-width: 0; min-height: 40px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-bg); color: var(--bz-fg); font: inherit; }
 .cap-input::placeholder { color: var(--bz-fg-low); }
 .cap-range { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--bz-accent); cursor: pointer; border-radius: var(--bz-r-sm); }
-.cap-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
+.cap-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
 .cap-network .material-symbols-outlined { font-size: var(--bz-type-16); color: var(--bz-fg-low); }
 
-/* Rows under hairlines, starting right under the rule of their section. */
-.cap-list { display: grid; margin-top: calc(-1 * var(--bz-space-4)); min-width: 0; }
+/* Rows under hairlines. */
+.cap-list { display: grid; min-width: 0; }
 .cap-list--cues { max-height: 420px; overflow-y: auto; }
 .cap-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--bz-space-2); align-items: center; min-width: 0; border-bottom: 1px solid var(--bz-border); }
 .cap-cue { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--bz-space-1) var(--bz-space-4); align-items: baseline; width: 100%; min-width: 0; padding: var(--bz-space-3) 0; background: none; border: 0; border-radius: var(--bz-r-sm); color: var(--bz-fg-mid); font: inherit; text-align: start; overflow-wrap: anywhere; }
@@ -1124,9 +1143,9 @@ button.cap-cue:hover { color: var(--bz-fg); }
 .cap-tool:hover { background: var(--bz-raised); color: var(--bz-fg); }
 
 /* Nothing to show yet: what is missing, and how it arrives. */
-.cap-empty { display: grid; gap: var(--bz-space-1); justify-items: start; margin-top: calc(-1 * var(--bz-space-4)); padding: var(--bz-space-4) 0; border-bottom: 1px solid var(--bz-border); }
+.cap-empty { display: grid; gap: var(--bz-space-1); justify-items: start; padding: var(--bz-space-4) 0; border-bottom: 1px solid var(--bz-border); }
 .cap-empty strong { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-weight: var(--bz-weight-strong); }
-.cap-empty p { max-width: 60ch; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
+.cap-empty p { max-width: var(--bz-measure); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 
 .cap-spin { animation: cap-turn 1s linear infinite; }
 @keyframes cap-turn { to { transform: rotate(360deg); } }
