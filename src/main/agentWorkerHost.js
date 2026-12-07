@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseWorkerCall, verifyWorkerGrant, workerKey, workerCallMessage, validateWorkerInput, sameAddress } from '../services/agentWorkerProtocol.js';
+import { parseWorkerCall, verifyWorkerGrant, workerKey, workerCallMessage, validateWorkerInput, sameAddress, grantableWorkflow } from '../services/agentWorkerProtocol.js';
 import { ethers } from 'ethers';
 
 /** One durable execution journal on the existing peer transport. No discovery-triggered execution. */
@@ -61,7 +61,7 @@ export function createAgentWorkerHost({ store, journal, peerId, mode, resolveIde
       }
       if (busy) throw new Error('Provider is busy. Retry this same request later.');
       if (!grant.capabilities.includes(call.capability)) throw new Error('Capability is outside this delegation.');
-      if (call.capability === 'workflow' && !grant.workflows.includes(call.input?.workflowId)) throw new Error('Workflow is outside this delegation.');
+      if (call.capability === 'workflow' && (!grant.workflows.includes(call.input?.workflowId) || !grantableWorkflow(call.input?.workflowId))) throw new Error('Workflow is outside this delegation.');
       validateWorkerInput(call.input);
       // A caller-agent may consume a worker, but cannot impersonate a different agent.
       if (call.callerAgent) {

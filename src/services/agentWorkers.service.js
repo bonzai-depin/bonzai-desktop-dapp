@@ -3,7 +3,7 @@ import { prepareServicePackage } from './agentServiceAssets.js';
 import { validateServiceOffer } from './agentServiceOffer.js';
 import { web3Service } from './web3.service.js';
 import { CONFIG, ECONOMY_NETWORK_KEY } from '../config/web3.config.js';
-import { workerKey, workerGrantMessage, workerCallMessage, verifyWorkerGrant } from './agentWorkerProtocol.js';
+import { workerKey, workerGrantMessage, workerCallMessage, verifyWorkerGrant, grantableWorkflow, validateWorkerGrant } from './agentWorkerProtocol.js';
 import { resolveWorkerIdentity, verifyWorkerSignature } from './agentWorkerRuntime.js';
 
 async function ownerSigner() {
@@ -18,6 +18,8 @@ export async function publishWorker(agent, capabilities, workflows = [], default
   if (identity.token === ethers.ZeroAddress) throw new Error('Issue this minted agent’s social token before offering paid work.');
   const signer = await ownerSigner();
   if ((await signer.getAddress()).toLowerCase() !== identity.owner.toLowerCase()) throw new Error('Connect the current NFT owner.');
+  // Each workflow is granted by name; market research and French paperwork never are.
+  if (workflows.some(id => !grantableWorkflow(id))) throw new Error('Market research and French paperwork workflows are never offered to others.');
   const { getAvailableAgentWorkflows } = await import('./agentWorkflows.js');
   const { companyWorkflowMode } = await import('./company/workflowExecution.js');
   const catalog = await getAvailableAgentWorkflows();
@@ -26,6 +28,7 @@ export async function publishWorker(agent, capabilities, workflows = [], default
   const grant = { ...(bundle ? { offer:bundle.offer } : {}), version: 1, ...ref, epoch: identity.epoch, peerId: targetPeerId || peer.peerId, name: agent.name,
     capabilities, workflows: headless, expiresAt: Date.now() + 7 * 86400000 };
   if (bundle) validateServiceOffer(bundle.offer, grant);
+  validateWorkerGrant(grant);
   const descriptor = { grant, signature: await signer.signMessage(workerGrantMessage(grant)) };
   if (!targetPeerId || targetPeerId === peer.peerId) await window.electronAPI.agentWorkerPublish(descriptor, { agentId: agent.id, defaults, ...(bundle ? { assets:bundle.bindings } : {}) });
   return descriptor;

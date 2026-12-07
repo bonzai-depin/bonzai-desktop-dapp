@@ -8,7 +8,7 @@ import { loadSmartAgents } from './smartAgentCatalog.js';
 import { executeCreation } from './company/createCapabilities.js';
 import { executeCompanyWorkflow } from './company/workflowExecution.js';
 import { verifyAcceptedWorkerJob } from './workerJobAuthorization.js';
-import { sameAddress, workerKey } from './agentWorkerProtocol.js';
+import { grantableWorkflow, sameAddress, workerKey } from './agentWorkerProtocol.js';
 import { fetchSmartAgentJob } from './smartAgentJobs.service.js';
 
 export async function verifyWorkerSignature({ signer, message, signature }) {
@@ -84,6 +84,8 @@ export async function executeWorkerCapability(binding, call) {
     knowledge = serviceKnowledge(sources, call.input.prompt);
   } else if (call.capability === 'assets') throw new Error('Select an offer with licensed originals.');
   if (call.capability === 'workflow') {
+    // Checked again where the call runs: a grant signed elsewhere never brings a workflow that is not offered.
+    if (!grantableWorkflow(call.input?.workflowId)) throw new Error('This workflow is never offered to others.');
     if (!(await getAvailableAgentWorkflows()).some(w => w.id === call.input.workflowId)) throw new Error('This workflow is unavailable.');
     if (call.input.workflowId === 'meditation-forge-v1.0.0') {
       const { createMeditation } = await import('./chat/meditation.js');

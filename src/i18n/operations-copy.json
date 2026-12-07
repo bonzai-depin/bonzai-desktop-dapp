@@ -5042,7 +5042,12 @@
     "Made by {provider}: the prompt and the input video were sent there.": "cmms_97b26a401",
     "Made by {provider}: the prompt and its input files were sent there.": "cmms_b1407f4d8",
     "Partly computed by {provider}: the model’s intermediate values for this request were sent there.": "cmms_57e7d1bd5",
-    "Privacy": "cmms_cf01481f6"
+    "Privacy": "cmms_cf01481f6",
+    "Workflows offered": "cmms_d7a397c50",
+    "Each workflow is offered only once you tick it. Market research and French paperwork are never offered to others.": "cmms_67a39351f",
+    "Market research and French paperwork workflows are never offered to others.": "cmms_93f070eb3",
+    "Choose each workflow this worker offers.": "cmms_bdcc3e411",
+    "This workflow is never offered to others.": "cmms_ebb1e4074"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8219,7 +8224,12 @@
     "cmms_97b26a401": "Made by {provider}: the prompt and the input video were sent there.",
     "cmms_b1407f4d8": "Made by {provider}: the prompt and its input files were sent there.",
     "cmms_57e7d1bd5": "Partly computed by {provider}: the model’s intermediate values for this request were sent there.",
-    "cmms_cf01481f6": "Privacy"
+    "cmms_cf01481f6": "Privacy",
+    "cmms_d7a397c50": "Workflows offered",
+    "cmms_67a39351f": "Each workflow is offered only once you tick it. Market research and French paperwork are never offered to others.",
+    "cmms_93f070eb3": "Market research and French paperwork workflows are never offered to others.",
+    "cmms_bdcc3e411": "Choose each workflow this worker offers.",
+    "cmms_ebb1e4074": "This workflow is never offered to others."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11396,6 +11406,11 @@
     "cmms_97b26a401": "Fait par {provider} : la consigne et la vidéo d’entrée y ont été envoyées.",
     "cmms_b1407f4d8": "Fait par {provider} : la consigne et ses fichiers d’entrée y ont été envoyés.",
     "cmms_57e7d1bd5": "Calculé en partie par {provider} : les valeurs intermédiaires du modèle pour cette demande y ont été envoyées.",
-    "cmms_cf01481f6": "Confidentialité"
+    "cmms_cf01481f6": "Confidentialité",
+    "cmms_d7a397c50": "Workflows proposés",
+    "cmms_67a39351f": "Chaque workflow n’est proposé qu’une fois coché. Les études de marché et la paperasse française ne sont jamais proposées à d’autres.",
+    "cmms_93f070eb3": "Les workflows d’études de marché et de paperasse française ne sont jamais proposés à d’autres.",
+    "cmms_bdcc3e411": "Choisissez chaque workflow que ce prestataire propose.",
+    "cmms_ebb1e4074": "Ce workflow n’est jamais proposé à d’autres."
   }
 }

@@ -51,16 +51,21 @@
       <label>{{ $ui('Smart agent') }}<select v-model="agentId"><option value="">{{ $t('common.select') }}</option><option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }}</option></select></label>
       <template v-if="agent">
         <div class="worker-scopes"><label v-for="cap in allowedCaps" :key="cap"><input v-model="scopes" type="checkbox" role="switch" :value="cap" />{{ cap }}</label></div>
+        <fieldset v-if="scopes.includes('workflow')" class="worker-workflows">
+          <legend>{{ $ui('Workflows offered') }}</legend>
+          <label v-for="flow in grantableFlows" :key="flow.id"><input v-model="grantedWorkflows" type="checkbox" :value="flow.id" />{{ flow.name || flow.id }}</label>
+          <p class="bz-meta">{{ $ui('Each workflow is offered only once you tick it. Market research and French paperwork are never offered to others.') }}</p>
+        </fieldset>
         <div v-if="scopes.includes('fineTune')" class="worker-request">
           <label>{{ $ui('Local training model') }}<input v-model="trainingModel" /></label>
           <label>{{ $ui('Training mode') }}<select v-model="trainingMode"><option value="llm">Tune</option><option value="abliterate">Uncensor</option></select></label>
           <label v-if="trainingMode === 'llm'">{{ $ui('Local dataset ID') }}<input v-model="trainingDataset" /></label>
         </div>
         <p class="bz-meta">{{ $ui('Authorize this device for seven days. Only selected capabilities are public. Private memory and credentials stay here.') }}</p>
-        <div class="worker-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !scopes.length" @click="publish">{{ $ui('Authorize worker') }}</button><button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="unpublish">{{ $ui('Stop offering work') }}</button></div>
+        <div class="worker-actions"><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !scopes.length || workflowsMissing" @click="publish">{{ $ui('Authorize worker') }}</button><button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="unpublish">{{ $ui('Stop offering work') }}</button></div>
         <details><summary>{{ $ui('Delegate to another device') }}</summary>
           <label>{{ $ui('Provider peer ID') }}<input v-model="delegatePeer" /></label>
-          <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !delegatePeer || !scopes.length" @click="delegate">{{ $ui('Sign provider authorization') }}</button>
+          <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !delegatePeer || !scopes.length || workflowsMissing" @click="delegate">{{ $ui('Sign provider authorization') }}</button>
           <label>{{ $ui('Signed authorization') }}<textarea v-model="authorization" /></label>
           <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !authorization" @click="importAuthorization">{{ $ui('Import authorization on this device') }}</button>
         </details>
@@ -83,7 +88,8 @@ import {useI18n} from '../i18n/index.js';
 import { ref, computed, watch, onMounted } from 'vue';
 import { loadSmartAgents } from '../services/smartAgentCatalog.js';
 import { publishWorker, discoverWorkers, callWorker, receiveWorkerMedia, transferWorker, setWorkerWallet } from '../services/agentWorkers.service.js';
-import { workerKey } from '../services/agentWorkerProtocol.js';
+import { workerKey, grantableWorkflow } from '../services/agentWorkerProtocol.js';
+import { companyWorkflowMode } from '../services/company/workflowExecution.js';
 import { listSmartAgentJobs, fetchSmartAgentJob } from '../services/smartAgentJobs.service.js';
 import { createJobPacket } from '../services/smartAgentHandoff.js';
 import { ethers } from 'ethers';
@@ -106,6 +112,11 @@ const providerRuns = ref([]);
 const acceptedJobs = ref([]), received = ref([]), delegatePeer = ref(''), authorization = ref('');
 const workers = ref([]), agents = ref([]), selected = ref(null), agentId = ref(''), scopes = ref(['text', 'image', 'audio']), busy = ref(false), error = ref(''), notice = ref(''), prompt = ref(''), capability = ref('text'), hiring = ref(false), ticket = ref(null), recipient = ref(''), executionWallet = ref('');
 const allowedCaps = ['text', 'image', 'audio', 'music', 'video', 'vision', '3d', 'skill', 'workflow', 'fineTune'];
+// Workflows are offered one by one, none until ticked; those never offered to others are not listed.
+const grantedWorkflows = ref([]);
+const grantableFlows = computed(() => workflowCatalog.value.filter(w => grantableWorkflow(w.id) && (w.id === 'meditation-forge-v1.0.0' || companyWorkflowMode(w) !== 'interactive')));
+const offeredWorkflows = computed(() => scopes.value.includes('workflow') ? grantedWorkflows.value.filter(id => grantableFlows.value.some(w => w.id === id)) : []);
+const workflowsMissing = computed(() => scopes.value.includes('workflow') && !offeredWorkflows.value.length);
 const trainingModel = ref(''), trainingDataset = ref(''), trainingMode = ref('llm');
 const workerDefaults = computed(() => scopes.value.includes('fineTune') ? { fineTune: { base_model: trainingModel.value, dataset_id: trainingDataset.value, mode: trainingMode.value } } : {});
 const agent = computed(() => agents.value.find(a => a.id === agentId.value));
@@ -117,8 +128,8 @@ async function work(fn) { if (busy.value) return; busy.value = true; error.value
 async function refresh() { await work(async () => { providerRuns.value = await window.electronAPI.agentWorkerRuns(); workers.value = await discoverWorkers(); agents.value = (await loadSmartAgents()).filter(a => !a.isLocal);
     acceptedJobs.value = (await Promise.all((await listSmartAgentJobs(props.companyId)).filter(j => j.execution && j.employerSignature).map(async j => { try { return (await fetchSmartAgentJob(j.jobId)).status === 2 ? j : null; } catch { return null; } }))).filter(Boolean);
   }); }
-async function publish() { await work(async () => { await publishWorker(agent.value, scopes.value, scopes.value.includes('workflow') ? workflowCatalog.value.map(workflow => workflow.id) : [], workerDefaults.value); notice.value = 'Worker authorization saved. Provider mode is required to serve requests.'; }); }
-async function delegate() { await work(async () => { authorization.value = JSON.stringify(await publishWorker(agent.value, scopes.value, scopes.value.includes('workflow') ? workflowCatalog.value.map(workflow => workflow.id) : [], workerDefaults.value, delegatePeer.value.trim()), null, 2); }); }
+async function publish() { await work(async () => { await publishWorker(agent.value, scopes.value, offeredWorkflows.value, workerDefaults.value); notice.value = 'Worker authorization saved. Provider mode is required to serve requests.'; }); }
+async function delegate() { await work(async () => { authorization.value = JSON.stringify(await publishWorker(agent.value, scopes.value, offeredWorkflows.value, workerDefaults.value, delegatePeer.value.trim()), null, 2); }); }
 async function importAuthorization() { await work(async () => { if (authorization.value.length > 65536) throw new Error('Authorization is too large.'); await window.electronAPI.agentWorkerPublish(JSON.parse(authorization.value), { agentId: agent.value.id, defaults: workerDefaults.value }); notice.value = 'Provider authorization imported.'; }); }
 async function unpublish() { await work(() => window.electronAPI.agentWorkerUnpublish(workerKey({ chainId: agent.value.chainId, collection: agent.value.contractAddress, tokenId: agent.value.tokenId }))); }
 async function transfer() { await work(async () => { const tx = await transferWorker(agent.value, recipient.value); notice.value = tx.hash; await tx.wait(); notice.value = 'NFT transferred. Previous grants revoked.'; }); }
@@ -166,7 +177,11 @@ onMounted(async () => { try { workflowCatalog.value = await (await import('../se
 .worker-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:var(--bz-space-3); }
 .worker-choice { display:grid; gap:var(--bz-space-2); text-align:left; padding:var(--bz-space-4); border:1px solid var(--bz-border); border-radius:var(--bz-radius-md); background:var(--bz-panel); color:var(--bz-fg); }
 .worker-choice.selected { border-color:var(--bz-accent); }.worker-choice small { color:var(--bz-fg-mid); overflow-wrap:anywhere; }
-.worker-request,.worker-owner[open],.worker-owner details[open] { display:grid; gap:var(--bz-space-3); }.worker-owner summary { cursor:pointer; padding-block:var(--bz-space-3); }
+.worker-request,.worker-owner[open],.worker-owner details[open] { display:grid; gap:var(--bz-space-3); }
+.worker-workflows { display:grid; gap:var(--bz-space-2); margin:0; padding:var(--bz-space-3) 0 0; border:0; border-top:1px solid var(--bz-border); }
+.worker-workflows legend { padding:0; color:var(--bz-fg); font:var(--bz-weight-strong) var(--bz-type-label)/var(--bz-leading-label) var(--bz-font-body); }
+.worker-panel .worker-workflows label { display:flex; align-items:center; gap:var(--bz-space-2); justify-content:flex-start; color:var(--bz-fg); cursor:pointer; }
+.worker-panel .worker-workflows input { flex:none; width:auto; margin:0; padding:0; accent-color:var(--bz-accent); }.worker-owner summary { cursor:pointer; padding-block:var(--bz-space-3); }
 .worker-panel input,.worker-panel select,.worker-panel textarea { min-width:0; width:100%; padding:var(--bz-space-3); background-color:var(--bz-panel); color:var(--bz-fg); border:1px solid var(--bz-border-strong); border-radius:var(--bz-radius-sm); }.worker-panel textarea { min-height:90px; }
 .worker-scopes { display:flex; flex-wrap:wrap; gap:var(--bz-space-3); }.worker-scopes label { display:flex; align-items:center; }.worker-scopes input { appearance:none; width:32px; height:18px; padding:0; border-radius:20px; position:relative; cursor:pointer; background:var(--bz-raised); transition:background .15s; }
 .worker-scopes input::after { content:''; position:absolute; width:12px; height:12px; border-radius:50%; top:2px; left:2px; background:var(--bz-fg-mid); transition:transform .15s; }

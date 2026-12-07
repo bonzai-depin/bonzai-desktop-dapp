@@ -24,6 +24,19 @@ test('peer worker view stays readable in light/dark themes and constrained width
   await page.getByText('Delegate to another device',{exact:true}).click();
   await page.getByText('Ownership and execution wallet',{exact:true}).click();
   assert.equal(await page.getByRole('switch').count(),10);
+  // Ticking the workflow capability offers no workflow: each one is ticked by name, and the market-research ones are not listed.
+  await page.getByRole('switch').nth(8).check();
+  const offered=page.getByRole('group',{name:'Workflows offered'});
+  await offered.waitFor();
+  assert.ok(await page.getByRole('button',{name:'Authorize worker',exact:true}).isDisabled(),'no workflow chosen, nothing to authorize');
+  assert.equal(await offered.getByRole('checkbox',{checked:true}).count(),0);
+  const names=(await offered.locator('label').allTextContents()).join('|');
+  assert.match(names,/Podcast/);
+  assert.doesNotMatch(names,/Robinhood|Polymarket|Chart Forecaster|Prediction Market/i);
+  await offered.getByRole('checkbox').first().check();
+  assert.ok(await page.getByRole('button',{name:'Authorize worker',exact:true}).isEnabled());
+  if(process.env.BONZAI_SHOTS)for(const theme of ['default','light'])for(const width of [1280,360]){await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:900});await offered.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.BONZAI_SHOTS}/worker-workflows-${theme}-${width}.png`});}
+  await page.setViewportSize({width:1280,height:900});
   for(const theme of ['default','light']) for(const width of [1280,360]) {
    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    await page.setViewportSize({width,height:900});

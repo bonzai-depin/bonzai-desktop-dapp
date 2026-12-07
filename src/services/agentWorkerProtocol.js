@@ -4,6 +4,17 @@ import { validateServiceOffer } from './agentServiceOffer.js';
 export const WORKER_VERSION = 1;
 export const WORKER_CAPABILITIES = Object.freeze(['text', 'image', 'audio', 'music', 'video', 'vision', '3d', 'skill', 'fineTune', 'workflow', 'assets']);
 export const sameAddress = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+/**
+ * Workflows that are never offered to another party, whoever signs the grant: the market-research
+ * workflows (brokerage council, prediction-market positions and proposals, chart forecasts) and
+ * French paperwork. The rule holds where a grant is validated and where a call is executed, not
+ * only in the screen. Ids are compared without their version suffix.
+ */
+export const NEVER_GRANTED_WORKFLOWS = Object.freeze(['robinhood-portfolio-council', 'polymarket-top-performers', 'prediction-market-maker', 'chart-forecaster']);
+export function grantableWorkflow(id) {
+  const base = String(id ?? '').trim().toLowerCase().replace(/-v\d.*$/, '');
+  return Boolean(base) && !NEVER_GRANTED_WORKFLOWS.includes(base) && !/^paperasse(?:[_-]|$)/.test(base);
+}
 const digest = value => ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(value)));
 export const workerKey = ref => `${ref.chainId}:${String(ref.collection).toLowerCase()}:${ref.tokenId}`;
 export const workerGrantMessage = grant => `BonzAI worker delegation v1\n${digest(grant)}`;
@@ -17,6 +28,9 @@ export function validateWorkerGrant(grant, now = Date.now()) {
     || grant.capabilities.some(c => !WORKER_CAPABILITIES.includes(c))
     || !Array.isArray(grant.workflows) || grant.workflows.length > 100 || grant.workflows.some(w => typeof w !== 'string' || w.length > 160)
     || typeof grant.name !== 'string' || grant.name.length > 100) throw new Error('Invalid or expired worker delegation.');
+  // Workflows are granted one by one: the capability alone grants none, and some are never granted.
+  if (grant.workflows.some(id => !grantableWorkflow(id))) throw new Error('Market research and French paperwork workflows are never offered to others.');
+  if (grant.capabilities.includes('workflow') && !grant.workflows.length) throw new Error('Choose each workflow this worker offers.');
   if (grant.offer) validateServiceOffer(grant.offer, grant);
   return grant;
 }
