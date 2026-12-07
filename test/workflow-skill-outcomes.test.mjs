@@ -13,10 +13,13 @@ import { polymarketScreenMessages } from '../src/i18n/screen-polymarket.js';
 import { productionScreenMessages } from '../src/i18n/screen-production.js';
 import { robinhoodScreenMessages } from '../src/i18n/screen-robinhood.js';
 import { tcgScreenMessages } from '../src/i18n/screen-tcg.js';
+import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 
 // The screens' own catalogs, in English: what a notice or a log line says is part of the outcome.
-const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en);
+const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en, workflowFailureMessages.en);
 const i18n = { state: { locale: 'en' }, t: (key, params = {}) => String(key.split('.').reduce((value, part) => value?.[part], catalog) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
+// The shared failure rules the screens import (serviceError.js), bound to the same catalog.
+const failureRules = new Function('i18n', `${fs.readFileSync(new URL('../src/components/skills/serviceError.js', import.meta.url), 'utf8').replace(/^import[^\n]*\n/m, '').replace(/^export /gm, '')}; return { isMissingFile, screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
 
 // Exercise the real setup functions with device and network boundaries stubbed.
 // No inference, model loading, connection, download or wallet call reaches the app.
@@ -36,6 +39,8 @@ function loadSkill(name, { api = {}, fetch = async () => { throw Error('Unexpect
     ...vue, onMounted: () => {}, onUnmounted: () => {}, onBeforeUnmount: () => {}, watch: () => {},
     window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [],
     BonzaiPulse: {}, VueMarkdown: {}, BzCloseButton: {}, MintModal: {}, uuid: () => 'scan-id', i18n, vTip: {},
+    // The shared rules, as imported; a screen that words its failures with a helper of its own keeps that one.
+    ...Object.fromEntries(Object.entries(failureRules).filter(([key]) => !new RegExp(`\\b(?:const|let|function)\\s+${key}\\b`).test(code))),
     setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     setInterval: fn => { timers.push(fn); return timers.length; }, clearInterval: () => {},
     canStartGeneration: () => true, startGeneration: () => true, stopGeneration: () => {},
