@@ -68,4 +68,3 @@
 .agent-stage-label { display:block; font:600 10px/1.3 var(--bz-font-body); letter-spacing:.08em; text-transform:uppercase; color:var(--bz-accent); margin-bottom:16px; }
 .bz-page-header.bz-page-header.bz-text-chat__head > .bz-text-chat__head-left { display:flex; align-items:center; justify-content:flex-start; gap:16px; flex-wrap:wrap; min-height:52px; }
 .bz-page-header.bz-page-header.bz-text-chat__head h1 { flex:none; text-align:left; }
-.bz-text-chat__model { color:var(--bz-fg-mid); font:500 15px/1.4 var(--bz-font-body); overflow-wrap:anywhere; min-width:0; }

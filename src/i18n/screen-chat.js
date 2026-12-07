@@ -124,6 +124,9 @@ const rows = {
   sending: ['Sending…', '发送中…', '보내는 중…', '送信中…', 'Enviando…', 'Envoi…', 'Отправка…'],
   sendTip: ['Sends the message. Shortcut: {keys}', '发送消息。快捷键：{keys}', '메시지를 보냅니다. 단축키: {keys}', 'メッセージを送信します。ショートカット：{keys}', 'Envía el mensaje. Atajo: {keys}', 'Envoie le message. Raccourci : {keys}', 'Отправляет сообщение. Сочетание клавиш: {keys}'],
   sendEmpty: ['Type a message to send.', '输入消息后才能发送。', '보낼 메시지를 입력하세요.', '送信するメッセージを入力してください。', 'Escribe un mensaje para enviar.', 'Tapez un message à envoyer.', 'Введите сообщение для отправки.'],
+  sendTipRemote: ['Sends the message to OpenRouter. Shortcut: {keys}', '将消息发送到 OpenRouter。快捷键：{keys}', '메시지를 OpenRouter로 보냅니다. 단축키: {keys}', 'メッセージを OpenRouter に送信します。ショートカット：{keys}', 'Envía el mensaje a OpenRouter. Atajo: {keys}', 'Envoie le message à OpenRouter. Raccourci : {keys}', 'Отправляет сообщение в OpenRouter. Сочетание клавиш: {keys}'],
+  remoteNote: ['Remote chat: this conversation and its attachments are sent to OpenRouter.', '远程聊天：此对话及其附件会发送到 OpenRouter。', '원격 채팅: 이 대화와 첨부 파일이 OpenRouter로 전송됩니다.', 'リモートチャット：この会話と添付ファイルは OpenRouter に送られます。', 'Chat remoto: esta conversación y sus adjuntos se envían a OpenRouter.', 'Chat distant : cette conversation et ses pièces jointes sont envoyées à OpenRouter.', 'Удалённый чат: этот разговор и вложения отправляются в OpenRouter.'],
+  emptyHeadline: ['What are we making today?', '今天我们来做点什么？', '오늘은 무엇을 만들어 볼까요?', '今日は何を作りましょう？', '¿Qué creamos hoy?', 'Que crée-t-on aujourd’hui ?', 'Что создадим сегодня?'],
   composer: ['Message composer', '消息编辑框', '메시지 작성', 'メッセージ作成欄', 'Redactor de mensajes', 'Zone de message', 'Поле сообщения'],
   composerPlaceholder: ['Message BonzAI…', '给 BonzAI 发消息…', 'BonzAI에게 메시지…', 'BonzAI にメッセージ…', 'Escribe a BonzAI…', 'Écrire à BonzAI…', 'Сообщение для BonzAI…'],
   // Messages

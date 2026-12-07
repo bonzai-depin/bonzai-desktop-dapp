@@ -1,5 +1,5 @@
 <template>
-  <div class="company-markdown" data-i18n-skip @click="copyCode">
+  <div class="company-markdown" data-i18n-skip @click="copyCode" @pointerover="tipCodeCopy" @focusin="tipCodeCopy">
     <VueMarkdown
       :key="i18n.state.locale"
       :source="visibleText(source)"
@@ -17,6 +17,7 @@ import { computed, ref, onBeforeUnmount } from "vue";
 import VueMarkdown from "vue-markdown-render";
 import { visibleText } from "../../shared/visibleText.js";
 import { localizedCodeBlockPlugin } from "../../shared/markdownCode.js";
+import { tipRendered } from "../../services/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
 
@@ -49,6 +50,8 @@ const plugins = computed(() => [
     };
   },
 ]);
+// Code blocks arrive as HTML: their copy buttons get the product tooltip when first reached.
+const tipCodeCopy = (event) => tipRendered(event, ".bz-code__copy");
 const copyNotice = ref("");
 let timer;
 async function copyCode(event) {

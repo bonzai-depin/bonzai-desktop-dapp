@@ -37,7 +37,6 @@
               <h1 class="bz-h1 fira-sans-condensed-black-italic"><span class="material-symbols-outlined bz-title-icon" aria-hidden="true">chat_bubble</span>
                 Chat
               </h1>
-              <span class="bz-text-chat__model">{{ chatHeaderTitle }}</span>
             </div>
             <div class="bz-text-chat__head-actions">
               <button
@@ -52,7 +51,7 @@
                   {{ isHistoryCollapsed ? 'left_panel_open' : 'left_panel_close' }}
                 </span>
               </button>
-              <button type="button" class="bz-btn bz-btn--ghost" data-tour="chat-model" @click="openModelPicker">
+              <button type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
                 <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>{{ $ui("Open model") }}
               </button>
               <span class="bz-text-chat__files" data-tour="chat-files">
@@ -116,8 +115,7 @@
           <!-- Default empty state when model is ready but no conversation is active -->
           <div v-else-if="!threadInferences.length" class="bz-text-chat__empty">
             <EmptyChat
-              :model-name="chatHeaderTitle"
-              :headline="`What are we making with ${chatHeaderTitle}?`"
+              :headline="$t('chatScreen.emptyHeadline')"
               subhead=""
               @pick="pickPrompt"
               @browse-models="openModelPicker"
@@ -140,7 +138,6 @@
               <!-- Assistant -->
               <ChatMessage
                 role="assistant"
-                :model="inf.model"
                 :content="stripThinkBlocks(inf.answer.text)"
                 :ts="inf.timestamp"
                 :streaming="isLoading && inf.answer.id === streamingInferenceId"
@@ -164,7 +161,7 @@
                   </template>
                 </template>
                 <!-- Only catches clicks from the copy buttons of its code blocks, which are real buttons. -->
-                <div class="answer markdown-body" role="presentation" @click="handleAnswerClick">
+                <div class="answer markdown-body" role="presentation" @click="handleAnswerClick" @pointerover="tipCodeCopy" @focusin="tipCodeCopy">
                   <div
                     v-if="inf.tokensPerSecond || (inf.networkMode && inf.networkMode !== 'local')"
                     class="bz-msg-extra-meta"
@@ -295,10 +292,14 @@
               ></textarea>
             </label>
           </div>
+          <p v-if="remoteInference.active" class="bz-meta bz-text-chat__remote">
+            <span class="material-symbols-outlined" aria-hidden="true">cloud</span>{{ $t('chatScreen.remoteNote') }}
+          </p>
           <ChatInput
             ref="chatInputRef"
             v-model="form.prompt"
             data-tour="chat-composer"
+            :remote="remoteInference.active"
             :placeholder="$t('chatScreen.placeholder')"
             :aria-label="$t('chatScreen.inputLabel')"
             :streaming="isLoading"
@@ -403,6 +404,7 @@ import { useGenerationDraft } from "../composables/useGenerationDraft.js";
 import { visibleText } from "../shared/visibleText.js";
 import { reportOperation } from "../stores/activityStore.js";
 import { localizedCodeBlockPlugin } from "../shared/markdownCode.js";
+import { tipRendered } from "../services/guide/tooltip.js";
 import {
   ref,
   reactive,
@@ -731,7 +733,6 @@ export default {
       || _entryFromResolved(resolveLLM(DEFAULT_LLM_ID, DEFAULT_LLM_TIER)));
     const loadedModel = ref(null);
     const hasUserSelectedModel = ref(false);
-    const chatHeaderTitle = computed(() => remoteInference.active ? `OpenRouter · ${remoteInference.model}` : loadedModel.value?.modelname || currentModel.value?.modelname);
     const activeModelProvenance = computed(() =>
       remoteInference.active ? null : currentModel.value?.model_provenance ||
       currentModel.value?.provenance ||
@@ -2029,6 +2030,9 @@ export default {
     };
     const markdownPlugins = [localizedCodeBlockPlugin(i18n.t("chatScreen.copyCode"))];
 
+    // Code blocks arrive as HTML: their copy buttons get the product tooltip when first reached.
+    const tipCodeCopy = (event) => tipRendered(event, ".bz-code__copy");
+
     const handleAnswerClick = async (event) => {
       const btn = event.target.closest(".bz-code__copy");
       if (!btn) return;
@@ -2321,7 +2325,7 @@ export default {
       loadedModel,
       isCurrentModelLoaded,
       isChatReady,
-      chatHeaderTitle,
+      tipCodeCopy,
       sysInfo, desktopModelsAvailable,
       handleRecommendedModel,
       availableModels,
@@ -2574,6 +2578,14 @@ export default {
   color: var(--bz-fg-low);
 }
 .bz-text-chat__head-left h1 { margin: 0; font-size: var(--bz-size-h1); }
+.bz-text-chat__remote {
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-2);
+  margin: 0 0 var(--bz-space-3);
+  color: var(--bz-fg-mid);
+}
+.bz-text-chat__remote .material-symbols-outlined { font-size: var(--bz-type-body); }
 
 .bz-text-chat__head-actions,
 .bz-text-chat__files {

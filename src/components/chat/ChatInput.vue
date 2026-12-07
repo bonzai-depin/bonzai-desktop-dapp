@@ -142,6 +142,8 @@ const props = defineProps({
   placeholder: { type: String, default: "" },
   disabled: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
+  /** The message goes to OpenRouter, not to a model on this device. */
+  remote: { type: Boolean, default: false },
   streaming: { type: Boolean, default: false },
   /** Attachments shown as chips above the textarea. */
   attachments: { type: Array, default: () => [] },
@@ -224,7 +226,7 @@ const dictationTitle = computed(() => {
 const sendTip = computed(() => {
   if (props.disabled || props.loading) return "";
   if (!text.value.trim()) return i18n.t("chatScreen.sendEmpty");
-  return i18n.t("chatScreen.sendTip", { keys: sendHint.value });
+  return i18n.t(props.remote ? "chatScreen.sendTipRemote" : "chatScreen.sendTip", { keys: sendHint.value });
 });
 
 function autosize() {

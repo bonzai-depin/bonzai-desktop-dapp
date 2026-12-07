@@ -70,14 +70,19 @@ test("components no screen mounts stay unmounted, and are kept rather than delet
   }
 });
 
-test("every swept view has a tour of three to six steps, anchored in its own files", () => {
+test("every swept view has a tour of three to six steps, anchored in its own files or the shell around it", () => {
   const swept = VIEWS.filter((v) => v.state === "swept");
+  // The shell is on screen with every view: a view's tour may show what it holds for that view,
+  // such as the model in use, which the sidebar names once for the whole app.
+  const shell = new Set(VIEWS.find((v) => v.id === "shell").files.flatMap((path) => inspect(path).anchors.map((a) => a.target)));
   for (const view of swept.filter((v) => v.kind === "view")) {
     const tour = APP_TOURS[view.tour];
     assert.ok(tour, `${view.id} has no tour in src/services/guide/tours.js`);
     assert.ok(tour.steps.length >= 3 && tour.steps.length <= 6, `${view.id}: ${tour.steps.length} steps`);
     const anchors = new Set(view.files.flatMap((path) => inspect(path).anchors.map((a) => a.target)));
-    for (const step of tour.steps) assert.ok(anchors.has(step.target), `${view.id}: step ${step.key} points at data-tour="${step.target}", which none of its files has`);
+    for (const step of tour.steps) assert.ok(anchors.has(step.target) || shell.has(step.target), `${view.id}: step ${step.key} points at data-tour="${step.target}", which none of its files has`);
+    // A tour is about its view: most of its steps are in the view itself.
+    assert.ok(tour.steps.filter((step) => anchors.has(step.target)).length * 2 > tour.steps.length, `${view.id}: most steps point outside the view`);
   }
   // A tour belongs to a swept view, so its anchors are checked.
   for (const id of Object.keys(APP_TOURS)) assert.ok(swept.some((v) => v.tour === id), `the tour ${id} belongs to no swept view`);

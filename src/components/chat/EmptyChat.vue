@@ -25,9 +25,8 @@
 
     <!-- Browse models CTA — a quiet secondary action so it doesn't
          compete with the prompt cards above it. -->
-    <p v-if="showBrowseModels || modelName" class="bz-empty-chat__cta">
+    <p v-if="showBrowseModels" class="bz-empty-chat__cta">
       <button
-        v-if="showBrowseModels"
         type="button"
         class="bz-empty-chat__link"
         @click="$emit('browse-models')"
@@ -35,9 +34,6 @@
         <span class="material-symbols-outlined" aria-hidden="true">memory</span>
         <span>Choose a different model</span>
       </button>
-      <span class="bz-meta bz-empty-chat__model" v-if="modelName">
-        Currently loaded: <span class="bz-mono">{{ modelName }}</span>
-      </span>
     </p>
   </section>
 </template>
@@ -61,8 +57,6 @@ defineProps({
       { icon: "menu_book", title: "Explain a concept", subtitle: "ELI5 or technical", value: "Explain " },
     ],
   },
-  /** Currently loaded model name — shown as a quiet hint. */
-  modelName: { type: String, default: "" },
   /** Whether to show the secondary browse-models link. */
   showBrowseModels: { type: Boolean, default: true },
 });
@@ -162,6 +156,4 @@ defineEmits(["pick", "browse-models"]);
 }
 .bz-empty-chat__link:hover { color: var(--bz-fg); }
 .bz-empty-chat__link .material-symbols-outlined { font-size: 18px !important; }
-
-.bz-empty-chat__model { color: var(--bz-fg-low); }
 </style>

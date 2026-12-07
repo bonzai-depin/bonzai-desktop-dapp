@@ -48,7 +48,6 @@
               :role="msg.role"
               :content="msg.content"
               :thinking="msg.thinking"
-              :model="msg.model"
               :ts="msg.ts"
               :streaming="msg.streaming"
               :attachments="msg.attachments"
@@ -69,7 +68,6 @@
             :headline="emptyHeadline"
             :subhead="emptySubhead"
             :prompts="emptyPrompts"
-            :model-name="modelName"
             @pick="onPickPrompt"
             @browse-models="$emit('browse-models')"
           />
@@ -110,15 +108,13 @@ const props = defineProps({
   /** Default rendering: pass an array of messages and the layout
    *  iterates them through ChatMessage. Use the `stream` slot to opt
    *  out and render your own.
-   *  Each item: { id, role, content, thinking, model, ts, streaming,
+   *  Each item: { id, role, content, thinking, ts, streaming,
    *               attachments, toolCalls } */
   messages: { type: Array, default: () => [] },
   /** Empty-state hooks. */
   emptyHeadline: { type: String, default: "What are we making today?" },
   emptySubhead:  { type: String, default: "Pick a starter or type your own." },
   emptyPrompts:  { type: Array,  default: () => [] },
-  /** Currently loaded model name — shown in EmptyChat hint. */
-  modelName: { type: String, default: "" },
   /** Auto-scroll to bottom on new messages. */
   autoscroll: { type: Boolean, default: true },
   /** Whether the stream is currently receiving a response. */

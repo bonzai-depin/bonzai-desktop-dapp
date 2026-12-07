@@ -302,3 +302,35 @@ test("a tooltip opened from the keyboard follows its control when focus scrolls 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await web.close(); }
 });
+
+// Markup rendered as HTML (a code block in an answer) cannot carry v-tip: its container hands it the tooltip.
+const RENDERED = `<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/buttons.css"><link rel="stylesheet" href="/guide.css">
+<style>body{margin:0;padding:48px;background:var(--bz-canvas);color:var(--bz-fg);font:14px sans-serif}</style></head><body>
+<button id="before" class="bz-btn">Avant</button>
+<div id="answer"><figure class="bz-code"><button type="button" class="bz-code__copy" aria-label="Copier le code"><span aria-hidden="true">copy</span></button><pre><code>x = 1</code></pre></figure></div>
+<script type="module">
+import { tipRendered } from "/tooltip.js";
+const answer = document.getElementById("answer");
+for (const type of ["pointerover", "focusin"]) answer.addEventListener(type, (event) => tipRendered(event, ".bz-code__copy"));
+</script></body></html>`;
+
+test("a copy button rendered as HTML gets the app's tooltip, from the pointer and from the keyboard", { timeout: 60000 }, async () => {
+  const web = await site(), browser = await chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    for (const way of ["pointer", "keyboard"]) {
+      const page = await (await browser.newContext({ viewport: { width: 720, height: 520 } })).newPage(), errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/rendered", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: RENDERED }));
+      await page.goto(`${web.url}rendered`);
+      const copy = page.locator(".bz-code__copy");
+      // The first time it is reached already shows it: no native title, no second hover needed.
+      if (way === "pointer") await copy.hover();
+      else { await page.locator("#before").focus(); await page.keyboard.press("Tab"); }
+      await page.waitForFunction(() => document.querySelector("#bz-tip")?.matches(":popover-open") && document.querySelector("#bz-tip").innerText === "Copier le code");
+      assert.equal(await copy.getAttribute("title"), null, way);
+      assert.deepEqual(errors, [], way);
+      await page.close();
+    }
+  } finally { await browser.close(); await web.close(); }
+});

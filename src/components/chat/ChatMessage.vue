@@ -18,11 +18,10 @@
       aria-hidden="true"
     ></span>
 
-    <!-- Header — role label + model badge + timestamp + ellipsis menu -->
+    <!-- Header — role label + timestamp -->
     <header class="bz-msg__head">
       <div class="bz-msg__identity">
         <span class="bz-eyebrow bz-msg__role">{{ roleLabel }}</span>
-        <span v-if="model" class="bz-msg__model bz-mono">{{ model }}</span>
       </div>
 
       <span v-if="ts" class="bz-msg__ts bz-mono bz-meta">{{ tsLabel }}</span>
@@ -187,8 +186,6 @@ const props = defineProps({
   content: { type: String, default: "" },
   /** Optional thinking / reasoning text — collapsed by default. */
   thinking: { type: String, default: "" },
-  /** Model name shown as a mono badge in the header. */
-  model: { type: String, default: "" },
   /** Unix ts (ms) — rendered as relative ("12s ago") in the header. */
   ts: { type: Number, default: 0 },
   /** True while the message is being streamed from the model. */
@@ -327,7 +324,7 @@ function copyWithTextarea(text) {
 .bz-msg__marker--tool      { background: var(--bz-info); }
 .bz-msg__marker--system    { background: var(--bz-warning); }
 
-/* Header — role / model / time / actions */
+/* Header — role / time */
 .bz-msg__head {
   grid-column: 2;
   display: grid;
@@ -350,14 +347,6 @@ function copyWithTextarea(text) {
   line-height: 1;
   text-transform: uppercase;
   flex-shrink: 0;
-}
-.bz-msg__model {
-  color: var(--bz-fg-low);
-  font-size: var(--bz-size-meta);
-  line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .bz-msg__ts {
   justify-self: end;

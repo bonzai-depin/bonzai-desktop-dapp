@@ -174,6 +174,17 @@ export function detachTip(el) {
   el.__bzTipBound = false;
 }
 
+/** Controls rendered as HTML (v-html, markdown) cannot carry v-tip. Their container passes its
+ *  pointerover and focusin here: a control matching the selector gets the tooltip its aria-label
+ *  words, the first time it is reached. */
+export function tipRendered(event, selector) {
+  const el = event.target?.closest?.(selector);
+  if (!el || el.__bzTipBound) return;
+  attachTip(el, el.getAttribute("aria-label") || "");
+  // Pointerenter follows pointerover and reaches the new listener; focus has already passed.
+  if (event.type === "focusin") HANDLERS.focus({ currentTarget: el });
+}
+
 export const vTip = {
   mounted(el, binding) { attachTip(el, binding.value); },
   updated(el, binding) { updateTip(el, binding.value); },

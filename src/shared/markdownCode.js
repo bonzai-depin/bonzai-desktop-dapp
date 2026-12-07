@@ -137,7 +137,7 @@ export function renderCodeBlock(code, lang, copyLabel = "Copy code") {
   const normalizedLang = normalizeCodeLang(lang);
   const displayLang = normalizedLang || "code";
   const highlighted = highlightCode(code, normalizedLang);
-  return `<figure class="bz-code" data-lang="${escapeHtml(displayLang)}"><header class="bz-code__head"><span class="bz-code__lang bz-mono">${escapeHtml(displayLang)}</span><button type="button" class="bz-code__copy" title="${escapeHtml(copyLabel)}" aria-label="${escapeHtml(copyLabel)}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></header><pre class="bz-code__body"><code class="language-${escapeHtml(displayLang)}">${highlighted}</code></pre></figure>`;
+  return `<figure class="bz-code" data-lang="${escapeHtml(displayLang)}"><header class="bz-code__head"><span class="bz-code__lang bz-mono">${escapeHtml(displayLang)}</span><button type="button" class="bz-code__copy" aria-label="${escapeHtml(copyLabel)}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></header><pre class="bz-code__body"><code class="language-${escapeHtml(displayLang)}">${highlighted}</code></pre></figure>`;
 }
 
 export function bonzaiCodeBlockPlugin(md) {

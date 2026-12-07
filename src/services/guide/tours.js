@@ -28,7 +28,8 @@ export const APP_TOURS = Object.freeze({
   chat: {
     steps: [
       { target: "chat-purpose", key: "purpose" },
-      { target: "chat-model", key: "model" },
+      // The sidebar names the model in use; the chat itself does not.
+      { target: "shell-model", key: "model" },
       { target: "chat-composer", key: "composer" },
       { target: "chat-params", key: "params" },
       // Only while the history rail is open, on a window wide enough to show it.
