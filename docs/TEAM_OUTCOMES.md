@@ -149,7 +149,7 @@ How they run today:
   1. A watch: notices are found only when the owner searches.
   2. The buyer's file read: award criteria, their weights and the pieces asked, as a checklist the draft answers point by point.
   3. The candidature forms prefilled from company records.
-  4. The outcome computed from the responses, and a row in [Workflow acceptance](WORKFLOW_ACCEPTANCE.md).
+  4. The outcome computed from the responses; until then, [Workflow acceptance](WORKFLOW_ACCEPTANCE.md#public-tenders-notice-to-deposit-receipt) reads it from the dossiers.
   5. Sources beyond the bulletin: buyer profiles below the publication threshold, European notices.
 - **Market.** None. A watch costs nothing to run on the device.
 - **Default.** The watch is an instruction the owner keeps: saved searches run when the app is open, at most twice a day, each run shown in the brief as a network call. The team states the fit and what the company cannot yet prove; bidding or not is the owner's decision. Deposit stays the owner's act, and it is judged on the date and time printed on the platform's receipt.
