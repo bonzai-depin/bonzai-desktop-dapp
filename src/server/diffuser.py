@@ -124,6 +124,9 @@ from diffusers import (
 from diffusers.utils import load_image, export_to_video
 from diffusers.hooks import apply_group_offloading
 from finger_frame_workflow import (
+    HAND_LANDMARKER_FILE,
+    HAND_LANDMARKER_URL,
+    HandModelMissing,
     analyze_video as analyze_finger_frame_video,
     composite_video as composite_finger_frame_video,
     materialize_uploaded_video,
@@ -2132,6 +2135,10 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
             _sf(VISION_MMPROJ_NAME, VISION_MMPROJ_URL),
         ]}
 
+    # MediaPipe Hand Landmarker for Finger Frame, read where the workflow reads it.
+    if pipeline == "hand_tracking":
+        return {"repos_to_fetch": [], "single_files": [_sf(HAND_LANDMARKER_FILE, HAND_LANDMARKER_URL)]}
+
     # Time-series forecast pipeline (Google TimesFM 2.0 500M)
     if pipeline in ("forecast", "timesfm"):
         return {"repos_to_fetch": [TIMESFM_REPO], "single_files": []}
@@ -2446,7 +2453,8 @@ def _download_single_file(pl: PipelineDownload, tid: str, name: str, url: str, s
         if url.startswith("https://huggingface.co/") and _hf_token():
             headers["Authorization"] = f"Bearer {_hf_token()}"
         dest = MODEL_DIR / normalized_name
-        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        # A plan may place a file in a folder of the model directory (vision/...).
+        dest.parent.mkdir(parents=True, exist_ok=True)
         expected_size = int(size_hint or 0) or _expected_size(normalized_name, url)
         if dest.exists() and dest.stat().st_size > 0:
             size_ok = expected_size <= 0 or dest.stat().st_size == expected_size
@@ -4871,6 +4879,12 @@ def _finger_frame_source(data: Dict[str, Any]) -> Tuple[str, bool]:
     raise ValueError("Provide 'source_path' or 'video_base64'")
 
 
+def _finger_frame_model_missing(gen_id: str, exc: HandModelMissing):
+    """A run without the hand-tracking model: refused, never fetched; the screen names the requirement."""
+    genbus.error(gen_id, str(exc))
+    return jsonify({"error": str(exc), "code": exc.code, "pipeline": exc.pipeline, "generation_id": gen_id}), 409
+
+
 @app.route("/workflows/finger-frame/analyze", methods=["POST"])
 def finger_frame_analyze():
     """Validate the gesture and extract the local video-generation keyframe."""
@@ -4889,6 +4903,8 @@ def finger_frame_analyze():
         temporary = False
         genbus.finish(gen_id, result)
         return jsonify(result)
+    except HandModelMissing as exc:
+        return _finger_frame_model_missing(gen_id, exc)
     except (ValueError, RuntimeError) as exc:
         genbus.error(gen_id, str(exc))
         return jsonify({"error": str(exc), "generation_id": gen_id}), 422
@@ -4920,6 +4936,8 @@ def finger_frame_composite():
         result["generation_id"] = gen_id
         genbus.finish(gen_id, result)
         return jsonify(result)
+    except HandModelMissing as exc:
+        return _finger_frame_model_missing(gen_id, exc)
     except (ValueError, RuntimeError) as exc:
         genbus.error(gen_id, str(exc))
         return jsonify({"error": str(exc), "generation_id": gen_id}), 422

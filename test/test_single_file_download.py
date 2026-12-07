@@ -94,6 +94,26 @@ class SingleFileDownloadTest(unittest.TestCase):
                                               size_hint=len(correct), sha256=digest)
         self.assertFalse(path.exists())
 
+    def test_hand_tracking_plan_fetches_the_file_finger_frame_reads_into_its_folder(self):
+        # Finger Frame refuses without its hand model; Download Required fetches it through this plan, to the path the run reads.
+        from finger_frame_workflow import HAND_LANDMARKER_FILE, HAND_LANDMARKER_URL
+        env = dict(self.env, HAND_LANDMARKER_FILE=HAND_LANDMARKER_FILE, HAND_LANDMARKER_URL=HAND_LANDMARKER_URL,
+                   _sf=lambda name, url: {'name': name, 'url': url})
+        plan_for = next(node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name == '_plan_for')
+        exec(compile(ast.Module(body=[plan_for], type_ignores=[]), str(SOURCE), 'exec'), env)
+        self.assertEqual(env['_plan_for']('hand_tracking'), {
+            'repos_to_fetch': [], 'single_files': [{'name': HAND_LANDMARKER_FILE, 'url': HAND_LANDMARKER_URL}]})
+        self.assertEqual(HAND_LANDMARKER_FILE, HAND_LANDMARKER_FILE.lower())
+        # The file sits in a folder of the model directory: the download creates it.
+        model = b'hand landmarker fixture'
+        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(model))
+        self.env['_download_single_file'](self.pipeline, 'hand', HAND_LANDMARKER_FILE, HAND_LANDMARKER_URL,
+                                          size_hint=len(model))
+        self.assertEqual((self.root / HAND_LANDMARKER_FILE).read_bytes(), model)
+        status = self.env['_single_file_status']({'name': HAND_LANDMARKER_FILE, 'size': len(model)})
+        self.assertTrue(status['ok'])
+        self.assertEqual(status['path'], str(self.root / HAND_LANDMARKER_FILE))
+
 
 if __name__ == '__main__':
     unittest.main()

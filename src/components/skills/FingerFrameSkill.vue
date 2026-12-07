@@ -96,11 +96,6 @@
         </fieldset>
 
         <div class="finger-run">
-          <!-- The one network action of a run, said before it. -->
-          <p class="finger-network">
-            <span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>
-            <span>{{ $t('fingerFrameScreen.networkNotice') }}</span>
-          </p>
           <div class="finger-actions">
             <button v-tip="createTip" type="button" class="bz-btn bz-btn--agent-cta bz-btn--lg" :disabled="!sourcePath || running" :aria-busy="running" @click="createEffect">
               <span class="material-symbols-outlined" aria-hidden="true">auto_awesome_motion</span>
@@ -159,8 +154,9 @@ export default {
     const filename = ref("");
     const style = ref("anime");
     const engine = ref("fast");
+    // Every model a run reads, so Download Required lists the hand tracking with the render.
     watch(engine, value => emit('model-requirements-change', {
-      workflowId: 'finger-frame-director-v1.0.0', keys: [value === 'quality' ? 'video_quality' : 'video_fast'],
+      workflowId: 'finger-frame-director-v1.0.0', keys: [value === 'quality' ? 'video_quality' : 'video_fast', 'hand_tracking'],
     }), { immediate: true });
     const direction = ref(i18n.t("fingerFrameScreen.directionDefault"));
     const running = ref(false);
@@ -206,6 +202,8 @@ export default {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.status === 202) throw screenError("fingerFrameScreen.errorDownloading");
+      // The service refuses a run without the hand-tracking model rather than fetching it.
+      if (payload.code === "model_missing") throw screenError("fingerFrameScreen.errorHandModel");
       if (!response.ok || payload.success === false || payload.error) throw new Error(payload.error || `HTTP ${response.status}`);
       return payload;
     };
@@ -382,8 +380,6 @@ export default {
 .finger-choices input:disabled:not(:checked) + label:hover { color: var(--bz-fg-mid); border-color: var(--bz-border-strong); }
 .finger-choices input:focus-visible + label { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
 
-.finger-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
-.finger-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 
 @keyframes finger-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes finger-running { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }

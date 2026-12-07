@@ -2036,6 +2036,18 @@ export const MODEL_REQUIREMENTS = {
     description: "Cross-platform frame captioning through llama.cpp",
   },
 
+  // Finger Frame reads it before a run and refuses without it; only Download Required fetches it.
+  hand_tracking: {
+    name: "MediaPipe Hand Landmarker",
+    type: "vision",
+    pipeline: "hand_tracking",
+    endpoint: "/workflows/finger-frame/analyze",
+    license: "Apache-2.0",
+    licenseUrl: "https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker",
+    size: "~8 MB",
+    description: "On-device hand tracking for the Finger Frame gesture",
+  },
+
   ocr: {
     name: "Qwen 3.5 Vision OCR",
     type: "ocr",
@@ -2059,7 +2071,7 @@ export const SKILL_MODEL_REQUIREMENTS = {
   "podcast-studio-v1.0.0": ["llm_qwen3_5_9b", "audio_turbo", "image_turbo"],
   "meditation-forge-v1.0.0": ["llm_qwen3_5_9b", "image_turbo", "audio_turbo"],
   "video-captioning-v1.0.0": ["vision_caption"],
-  "finger-frame-director-v1.0.0": ["video_fast"],
+  "finger-frame-director-v1.0.0": ["video_fast", "hand_tracking"],
   "tcg-analysis-v1.0.0": ["vision"],
   "virtual-staging-pro-v1.0.0": ["llm_llama_3_1_8b", "image_turbo"],
   "virtual-try-on-v1.0.0": ["llm_llama_3_1_8b", "image_turbo"],

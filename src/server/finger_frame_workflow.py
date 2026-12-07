@@ -7,7 +7,6 @@ import math
 import os
 import subprocess
 import tempfile
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
@@ -19,10 +18,29 @@ import numpy as np
 Point = tuple[float, float]
 Quad = list[Point]
 Progress = Optional[Callable[[str, int, int], None]]
+# The hand-tracking model, relative to the model directory. Only the
+# `hand_tracking` download plan in diffuser.py fetches it, when the person asks
+# for it in Download Required; a run never reaches the network for it.
+HAND_LANDMARKER_FILE = "vision/hand_landmarker.task"
 HAND_LANDMARKER_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/1/hand_landmarker.task"
 )
+# A smaller file is an interrupted copy, not the model.
+HAND_LANDMARKER_MIN_BYTES = 1_000_000
+
+
+class HandModelMissing(RuntimeError):
+    """A run refused because the hand-tracking model is not on this computer."""
+
+    code = "model_missing"
+    pipeline = "hand_tracking"
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"The hand-tracking model {HAND_LANDMARKER_FILE} is missing: "
+            "download the hand_tracking requirement"
+        )
 
 
 def _distance(a: Point, b: Point) -> float:
@@ -162,25 +180,20 @@ class HandDetector:
 
 
 def _hand_model_path() -> str:
-    root = Path(os.environ.get("BONZAI_MODEL_DIR", Path.home() / "bonzai-models")) / "vision"
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / "hand_landmarker.task"
-    if not path.exists() or path.stat().st_size < 1_000_000:
-        temporary = path.with_suffix(".download")
-        try:
-            urllib.request.urlretrieve(HAND_LANDMARKER_URL, temporary)
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+    """Where the hand-tracking model is; refuses when it is not there."""
+    root = Path(os.environ.get("BONZAI_MODEL_DIR") or Path.home() / "bonzai-models")
+    path = root / HAND_LANDMARKER_FILE
+    if not path.is_file() or path.stat().st_size < HAND_LANDMARKER_MIN_BYTES:
+        raise HandModelMissing()
     return str(path)
 
 
-def _create_hand_detector():
+def _create_hand_detector(model_path: str):
     try:
         import mediapipe  # noqa: F401
     except ImportError as exc:
         raise RuntimeError("Finger Frame requires the mediapipe Python package") from exc
-    return HandDetector(_hand_model_path())
+    return HandDetector(model_path)
 
 
 def _extract_window(frame: np.ndarray, quad: Quad, width: int = 768, height: int = 432) -> np.ndarray:
@@ -194,6 +207,7 @@ def _extract_window(frame: np.ndarray, quad: Quad, width: int = 768, height: int
 
 
 def analyze_video(source_path: str, progress: Progress = None) -> dict:
+    model_path = _hand_model_path()
     capture = cv2.VideoCapture(source_path)
     if not capture.isOpened():
         raise ValueError("The source video could not be opened")
@@ -202,7 +216,7 @@ def analyze_video(source_path: str, progress: Progress = None) -> dict:
     fps = capture.get(cv2.CAP_PROP_FPS) or 24.0
     frame_count = max(1, int(capture.get(cv2.CAP_PROP_FRAME_COUNT)))
     tracker = FingerFrameTracker(width, height)
-    detector = _create_hand_detector()
+    detector = _create_hand_detector(model_path)
     tracked = 0
     strongest = None
     strongest_confidence = -1.0
@@ -265,6 +279,7 @@ def composite_video(
     ffmpeg_path: str,
     progress: Progress = None,
 ) -> dict:
+    model_path = _hand_model_path()
     source = cv2.VideoCapture(source_path)
     generated = cv2.VideoCapture(generated_path)
     if not source.isOpened() or not generated.isOpened():
@@ -285,7 +300,7 @@ def composite_video(
         raise ValueError("The generated video contains no readable frames")
     generated_count = len(generated_frames)
 
-    detector = _create_hand_detector()
+    detector = _create_hand_detector(model_path)
     tracker = FingerFrameTracker(width, height)
     silent_path = str(Path(output_path).with_suffix(".silent.mp4"))
     writer = cv2.VideoWriter(

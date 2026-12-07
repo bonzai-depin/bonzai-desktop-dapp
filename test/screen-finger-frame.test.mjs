@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fingerFrameScreenMessages } from "../src/i18n/screen-finger-frame.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { featureMessages } from "../src/i18n/features.js";
 
 const source = readFileSync(new URL("../src/components/skills/FingerFrameSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -41,7 +42,7 @@ test("the screen shows no model name and draws from the design tokens only", () 
   for (const { code } of supportedLocales) assert.doesNotMatch(Object.values(catalog(code)).join("\n"), /LTX|Wan\s*2|MediaPipe/i, `${code}: a model name is in the catalog`);
   assert.equal(/\{\{[^}]*(model|skill)[^}]*\}\}/i.test(template), false, "a model or skill name is printed on the screen");
   // The requirement itself still reaches the workflow, which lists a missing model as a download.
-  assert.match(script, /emit\('model-requirements-change', \{\s*workflowId: 'finger-frame-director-v1\.0\.0', keys: \[value === 'quality' \? 'video_quality' : 'video_fast'\]/);
+  assert.match(script, /emit\('model-requirements-change', \{\s*workflowId: 'finger-frame-director-v1\.0\.0', keys: \[value === 'quality' \? 'video_quality' : 'video_fast', 'hand_tracking'\]/);
   assert.equal(/\sstyle="/.test(template), false, "an inline style escapes the themes");
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|gradient\(/.test(style), false, "a colour or a gradient written by hand");
   assert.match(style, /prefers-reduced-motion: reduce/);
@@ -59,16 +60,23 @@ test("icon-only controls are named, and a control that can be disabled says why"
   assert.match(template, /<video[^>]*:aria-label="stageLabel"/);
 });
 
-test("the download of the hand-tracking model is said before the run, in every language", () => {
-  // The first run fetches the hand model from storage.googleapis.com: every network action is surfaced before it happens.
-  const notice = template.indexOf("fingerFrameScreen.networkNotice"), create = template.indexOf('@click="createEffect"');
-  assert.ok(notice > 0 && notice < create, "the notice does not stand before the control that starts the run");
-  // It is always on the page, not behind a condition: the screen cannot know whether the model is already there.
-  assert.doesNotMatch(template.slice(template.lastIndexOf("<p", notice), notice), /v-if|v-show/);
+test("a run never fetches the hand-tracking model: it is a download requirement, and without it the run is refused in words", () => {
+  // A network action happens only when the person asks for it: the hand model comes through Download Required, with the render's model.
+  const flagship = readFileSync(new URL("../src/skills/flagship.js", import.meta.url), "utf8");
+  const entry = flagship.match(/\n  hand_tracking: \{([\s\S]*?)\n  \},/)?.[1] || "";
+  assert.match(entry, /type: "vision",/, "the requirement is not one the workflow checks and fetches through the planner");
+  assert.match(entry, /pipeline: "hand_tracking",/);
+  assert.match(flagship, /"finger-frame-director-v1\.0\.0": \["video_fast", "hand_tracking"\],/);
+  const service = readFileSync(new URL("../src/server/finger_frame_workflow.py", import.meta.url), "utf8");
+  assert.doesNotMatch(service, /urllib|urlretrieve|requests\./, "the workflow can still reach the network on its own");
+  // With the download gone from the run, so is the screen's warning about it.
+  assert.doesNotMatch(source, /networkNotice|storage\.googleapis\.com|finger-network/);
+  for (const { code } of supportedLocales) assert.equal(catalog(code).networkNotice, undefined, `${code}: the notice of a download that no longer happens`);
+  // The service's refusal is a code; the screen says it in the reader's language and points at the panel by its name there.
+  assert.match(script, /if \(payload\.code === "model_missing"\) throw screenError\("fingerFrameScreen\.errorHandModel"\);/);
   for (const { code } of supportedLocales) {
-    assert.match(catalog(code).networkNotice, /storage\.googleapis\.com/, `${code}: the host is not named`);
-    // "Private on-device tracking" is not claimed beside a download.
-    assert.doesNotMatch(Object.values(catalog(code)).join("\n"), /private|on-device|privé|privad|приватн|私密|비공개|プライベート/i, `${code}: a privacy claim stands beside the download`);
+    const panel = featureMessages[code].create.downloadRequired;
+    assert.ok(catalog(code).errorHandModel.includes(panel), `${code}: the sentence does not name "${panel}"`);
   }
 });
 
