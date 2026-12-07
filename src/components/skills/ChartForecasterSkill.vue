@@ -29,7 +29,7 @@
           <span class="material-symbols-outlined" aria-hidden="true">public</span>
           <span>{{ networkText }}</span>
         </p>
-        <div v-if="error" class="chart-notice" role="alert">
+        <div v-if="error" v-tip="errorDetail" class="chart-notice" role="alert" :tabindex="errorDetail ? 0 : null">
           <span class="material-symbols-outlined" aria-hidden="true">error</span>
           <!-- The state above already says the run did not complete: the notice gives the reason and what to try. -->
           <div class="chart-notice__body">
@@ -217,7 +217,8 @@ const SERIES_TONES = ['--chart-s0', '--chart-s1', '--chart-s2'];
 const DAY = 86400;
 
 // An error the screen can explain: its sentence, and the key of what to try next.
-const fail = (key, params, hintKey) => Object.assign(new Error(i18n.t(key, params)), { hintKey });
+// Worded by the screen in the reader's language; the service's own words, if any, are kept as the detail.
+const fail = (key, params, hintKey, detail = null) => Object.assign(new Error(i18n.t(key, params)), { hintKey, detail, screenText: true });
 
 // Every call goes to the local service on this device; it is the one that reaches the price source.
 async function post(path, payload) {
@@ -240,7 +241,7 @@ async function fetchHistoryViaProxy(symbol, assetType, days) {
   const r = await post('/forecast/history', { symbol, assetType, days });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) {
-    throw Object.assign(new Error(body.error || i18n.t('chartScreen.errHistory', { status: r.status })), { hintKey: 'chartScreen.hintSource' });
+    throw fail('chartScreen.errHistory', { status: r.status }, 'chartScreen.hintSource', body.error ? String(body.error) : null);
   }
   return body.series || [];
 }
@@ -263,6 +264,7 @@ export default {
     const isForecasting = ref(false);
     const error = ref(null);
     const errorHint = ref(null);
+    const errorDetail = ref(null);
 
     const assetResults = ref([]);
     const narrative = ref('');
@@ -600,6 +602,7 @@ export default {
       isForecasting.value = true;
       error.value = null;
       errorHint.value = null;
+      errorDetail.value = null;
       assetResults.value = [];
       narrative.value = '';
       const run = {
@@ -656,7 +659,9 @@ export default {
         say(i18n.t('chartScreen.statusDone'));
       } catch (e) {
         console.error('[ChartForecaster]', e);
-        error.value = e?.message || String(e);
+        // Said in the screen's language; the service's or the engine's own words wait in the tooltip.
+        error.value = e?.screenText ? e.message : i18n.t('chartScreen.errOther');
+        errorDetail.value = e?.screenText ? e.detail || null : String(e?.message || e || '').trim() || null;
         errorHint.value = e?.hintKey ? i18n.t(e.hintKey) : null;
       } finally {
         isForecasting.value = false;
@@ -675,6 +680,7 @@ export default {
       modeHelp,
       isForecasting,
       error,
+      errorDetail,
       errorHint,
       assetResults,
       narrative,
@@ -716,7 +722,7 @@ export default {
 .chart-forecaster-skill :where(p, h3, h4, dl, dt, dd, figure, figcaption) { margin: 0; padding: 0; }
 .chart-forecaster-skill .material-symbols-outlined { font-size: var(--bz-type-20); flex: none; }
 .chart-forecaster-skill .bz-btn { width: auto; flex: none; }
-.chart-forecaster-skill :is(.bz-btn, .chart-ticker, .chart-state, .chart-figure, .chart-input, .bz-metric, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
+.chart-forecaster-skill :is(.bz-btn, .chart-ticker, .chart-state, .chart-figure, .chart-notice, .chart-input, .bz-metric, summary):focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
 .chart-forecaster-skill .bz-btn.is-off { opacity: 0.5; cursor: default; }
 
 /* Head: the state and the one action, the notice of what leaves the device, and why a run stopped. */
@@ -732,10 +738,10 @@ export default {
 .chart-state.is-idle .chart-state__dot { background: none; border: 1px solid var(--chart-tone); }
 .chart-now { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 72ch; color: var(--bz-fg-mid); font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); overflow-wrap: anywhere; min-width: 0; }
 .chart-now .material-symbols-outlined { color: var(--bz-accent); }
-.chart-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: 96ch; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.chart-network { display: flex; gap: var(--bz-space-2); align-items: flex-start; max-width: var(--bz-measure); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
 .chart-network .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-low); }
 .chart-actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
-.chart-notice { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-3) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-panel); overflow-wrap: anywhere; }
+.chart-notice { display: flex; flex-wrap: wrap; gap: var(--bz-space-3); align-items: flex-start; padding: var(--bz-space-3) var(--bz-space-4); border-left: 2px solid var(--bz-danger); border-radius: 0 var(--bz-r-sm) var(--bz-r-sm) 0; background: var(--bz-danger-soft); overflow-wrap: anywhere; }
 .chart-notice > .material-symbols-outlined { color: var(--bz-danger); }
 .chart-notice__body { display: grid; gap: var(--bz-space-1); flex: 1 1 280px; min-width: 0; }
 .chart-notice__body p { color: var(--bz-fg); line-height: var(--bz-leading-body); }
@@ -762,7 +768,7 @@ export default {
 /* Symbols: ten tiles on one even grid, every tile the same height, its symbol on the same line as its neighbours'. */
 .chart-tickers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--bz-space-2); }
 .chart-ticker { display: grid; grid-template-rows: auto auto; align-content: start; gap: var(--bz-space-1); justify-items: start; min-width: 0; min-height: 60px; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: none; color: var(--bz-fg); font: inherit; text-align: start; cursor: pointer; transition: background var(--bz-dur-fast) var(--bz-ease), border-color var(--bz-dur-fast) var(--bz-ease), color var(--bz-dur-fast) var(--bz-ease); }
-.chart-ticker strong { font-weight: var(--bz-weight-strong); letter-spacing: var(--bz-track-mono); }
+.chart-ticker strong { font-weight: var(--bz-weight-strong); }
 .chart-ticker span { max-width: 100%; color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-ticker:hover { border-color: var(--bz-fg-low); }
 .chart-ticker.is-selected { background: var(--bz-control-selected-bg); border-color: var(--bz-control-selected-border); color: var(--bz-control-selected-fg); }
@@ -789,7 +795,7 @@ export default {
 .chart-asset:first-child { padding-top: 0; border-top: 0; }
 .chart-asset:last-child { padding-bottom: 0; }
 .chart-asset__head { display: flex; flex-wrap: wrap; gap: var(--bz-space-1) var(--bz-space-3); align-items: center; min-width: 0; }
-.chart-asset__head strong { font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); font-weight: var(--bz-weight-strong); letter-spacing: var(--bz-track-mono); }
+.chart-asset__head strong { font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); font-weight: var(--bz-weight-strong); }
 .chart-asset__head span:last-child { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
 .chart-swatch { flex: none; width: var(--bz-space-4); height: 2px; background: var(--chart-s0); }
 .chart-swatch.is-s1 { background: var(--chart-s1); }
@@ -797,7 +803,7 @@ export default {
 .chart-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bz-space-4) 0; }
 .chart-figure { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); }
 .chart-figure:first-child { padding-left: 0; border-left: 0; }
-.chart-figure dd b { font-size: var(--bz-type-20); line-height: var(--bz-leading-section-title); color: var(--bz-fg); overflow-wrap: anywhere; }
+.chart-figure dd b { font-size: var(--bz-type-20); line-height: var(--bz-leading-metric); color: var(--bz-fg); overflow-wrap: anywhere; }
 .chart-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .chart-plot { display: grid; gap: var(--bz-space-3); min-width: 0; }
 /* The canvas reads its type size and face from here when it is drawn. */

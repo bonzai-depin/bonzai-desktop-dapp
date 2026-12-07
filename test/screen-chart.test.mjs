@@ -75,7 +75,11 @@ test("the screen informs its owner and advises nobody", () => {
   const advice = /\b(thesis|recommend\w*|suggest\w*|advice|advis\w*|undervalued|overvalued|should (buy|sell)|buy|sell|target price|position size|trader|investor)\b/i;
   const denials = /not advice|recommends nothing|not a target|no recommendation/g;
   for (const [key, value] of Object.entries(catalog("en"))) assert.doesNotMatch(value.replace(denials, ""), advice, `chartScreen.${key} reads as advice`);
-  assert.match(catalog("en").nowIdle, /model’s projection from past prices, not advice/);
+  assert.match(catalog("en").nowIdle, /model’s projection from past prices\.$/);
+  // "Not advice" is said once where it belongs, in the limits and under the description, not in every line of the head.
+  for (const key of ["nowIdle", "nowReady"]) assert.doesNotMatch(catalog("en")[key], /advice/, `chartScreen.${key} repeats the denial`);
+  assert.match(catalog("en").factLimitsText, /recommends nothing/);
+  assert.match(catalog("en").descriptionNote, /recommends nothing/);
   assert.match(catalog("en").figEndTip, /A projection, not a target/);
   // The description used to be written "for a retail trader" from a prompt that ended "No disclaimers.".
   assert.doesNotMatch(script, /retail trader|No disclaimers|financial analyst/);
@@ -180,7 +184,9 @@ test("one page under hairlines: no framed figures, no nested cards, sections set
   // The old screen framed every figure in a tape of cards and nested dark panels inside panels.
   assert.doesNotMatch(template, /forecast-tape|skill-panel|asset-legend/);
   const surfaces = [...style.matchAll(/\n([^{\n]+)\{[^}]*background: var\(--bz-(panel|card|canvas|raised|scrim)[^)]*\)/g)].map((m) => m[1].trim());
-  assert.deepEqual(surfaces, [".chart-notice"], "a surface other than the notice frames part of the page");
+  assert.deepEqual(surfaces, [], "a surface frames part of the page");
+  // Panel and card are white on a near-white canvas in the light theme: the notice takes the danger tint instead.
+  assert.match(rule(".chart-notice"), /background: var\(--bz-danger-soft\)/);
   for (const selector of [".chart-figure", ".chart-section", ".chart-asset"]) assert.doesNotMatch(rule(selector), /border-radius|background/, `${selector} is framed`);
   // Sections 32px apart, 48px on wide views, set apart by space alone; a title sits 16px above its content.
   assert.match(rule(".chart-page"), /gap: var\(--bz-space-6\)/);
@@ -210,4 +216,18 @@ test("controls that can be held back say why, and figures say what they count", 
   }
   // The one action is never disabled outright: it stays focusable and its tooltip says why it waits.
   assert.doesNotMatch(template, /<button[^>]*\s:disabled=/);
+});
+
+test("a failed run is said in the screen's language; the service's own words wait in a tooltip", () => {
+  // The price proxy answers in English: its words are the detail, never the sentence.
+  assert.match(script, /throw fail\('chartScreen\.errHistory', \{ status: r\.status \}, 'chartScreen\.hintSource', body\.error \? String\(body\.error\) : null\);/);
+  assert.match(script, /error\.value = e\?\.screenText \? e\.message : i18n\.t\('chartScreen\.errOther'\);/);
+  assert.doesNotMatch(script, /error\.value = e\?\.message/, "an engine's English reaches the screen");
+  assert.match(template, /<div v-if="error" v-tip="errorDetail" class="chart-notice" role="alert" :tabindex="errorDetail \? 0 : null">/);
+});
+
+test("figures sit on the metric leading, and symbols are not spaced as code", () => {
+  assert.match(rule(".chart-figure dd b"), /line-height: var\(--bz-leading-metric\)/);
+  assert.doesNotMatch(style, /letter-spacing: var\(--bz-track-mono\)/);
+  assert.match(rule(".chart-network"), /max-width: var\(--bz-measure\)/);
 });
