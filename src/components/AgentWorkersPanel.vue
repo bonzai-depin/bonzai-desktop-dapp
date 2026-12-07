@@ -40,7 +40,7 @@
       <template v-if="ticket.status === 'completed' && companyId">
         <ul v-if="ticketChecks.length" class="worker-error worker-checks"><li v-for="check in ticketChecks" :key="check">{{ $ui(check) }}</li></ul>
         <p v-else-if="kept" class="bz-meta">{{ $ui('Kept in team Results.') }}</p>
-        <div v-else class="worker-actions"><span class="bz-meta">{{ $ui(allReceived ? 'Check the delivery, then keep it in Results.' : 'Open each file before keeping the delivery.') }}</span><button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !allReceived" @click="keepDelivery">{{ $ui('Keep in Results') }}</button></div>
+        <div v-else class="worker-actions"><span class="bz-meta">{{ $ui(allReceived ? 'Check the delivery, then keep it in Results.' : 'Open each file before keeping the delivery.') }}</span><button v-tip="$ui('Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert.')" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !allReceived" @click="keepDelivery">{{ $ui('Keep in Results') }}</button></div>
       </template>
     </div>
     <details v-if="providerRuns.length" class="worker-owner"><summary>{{ $ui('Work on this device') }}</summary>

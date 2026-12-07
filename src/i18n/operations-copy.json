@@ -5152,7 +5152,15 @@
     "Media saved locally.": "cmms_67fadedb5",
     "The result could not be saved to this team. Refresh the delivery to retry.": "cmms_1593373bc",
     "Media downloaded, but could not be added to company deliverables.": "cmms_b6ce5fff3",
-    "Save file": "cmms_bedc846b2"
+    "Save file": "cmms_bedc846b2",
+    "Valide exactement le résultat affiché : la tâche le compte alors comme livré.": "cmms_de2ea5d97",
+    "Approves exactly the result shown: the task then counts it as delivered.": "cmms_de2ea5d97",
+    "Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.": "cmms_66e4c3abd",
+    "Sends the step back with your note: it is done again, and any paid or external action asks for your approval again.": "cmms_66e4c3abd",
+    "Enregistre votre constat sur cette étape, avec la preuve saisie.": "cmms_655472806",
+    "Saves what you found on this step, with the evidence entered.": "cmms_655472806",
+    "Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert.": "cmms_a18d82dbe",
+    "Keeps this delivery in the team's Results, once each file has been opened.": "cmms_a18d82dbe"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8411,7 +8419,11 @@
     "cmms_67fadedb5": "Media saved locally.",
     "cmms_1593373bc": "The result could not be saved to this team. Refresh the delivery to retry.",
     "cmms_b6ce5fff3": "Media downloaded, but could not be added to company deliverables.",
-    "cmms_bedc846b2": "Save file"
+    "cmms_bedc846b2": "Save file",
+    "cmms_de2ea5d97": "Approves exactly the result shown: the task then counts it as delivered.",
+    "cmms_66e4c3abd": "Sends the step back with your note: it is done again, and any paid or external action asks for your approval again.",
+    "cmms_655472806": "Saves what you found on this step, with the evidence entered.",
+    "cmms_a18d82dbe": "Keeps this delivery in the team's Results, once each file has been opened."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11670,6 +11682,10 @@
     "cmms_67fadedb5": "Média enregistré sur cet appareil.",
     "cmms_1593373bc": "Le résultat n’a pas pu être enregistré dans cette équipe. Actualisez la livraison pour réessayer.",
     "cmms_b6ce5fff3": "Média téléchargé, mais impossible de l’ajouter aux livrables de l’équipe.",
-    "cmms_bedc846b2": "Enregistrer le fichier"
+    "cmms_bedc846b2": "Enregistrer le fichier",
+    "cmms_de2ea5d97": "Valide exactement le résultat affiché : la tâche le compte alors comme livré.",
+    "cmms_66e4c3abd": "Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.",
+    "cmms_655472806": "Enregistre votre constat sur cette étape, avec la preuve saisie.",
+    "cmms_a18d82dbe": "Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert."
   }
 }

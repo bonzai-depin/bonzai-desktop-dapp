@@ -10,7 +10,7 @@
         <ul v-if="checks.length" class="task-review__checks"><li v-for="check in checks" :key="check">{{ $ui(check) }}</li></ul>
         <p v-if="loadError" role="alert">{{ $ui(loadError) }}</p>
         <section v-for="record in records" :key="record.id" class="task-review__artifact"><h3>{{ record.meta?.title || record.prompt || $ui('Saved result') }}</h3><CompanyArtifactPreview :row="record" /></section>
-        <button v-if="approvable" class="bz-btn bz-btn--primary" :disabled="busy || !records.length" @click="approve">{{ $ui(busy ? 'Approving…' : 'Approve result') }}</button>
+        <button v-if="approvable" v-tip="$ui('Valide exactement le résultat affiché : la tâche le compte alors comme livré.')" class="bz-btn bz-btn--primary" :disabled="busy || !records.length" @click="approve">{{ $ui(busy ? 'Approving…' : 'Approve result') }}</button>
       </template>
       <details><summary>{{ $ui('Saved inputs and result') }}</summary><pre>{{ JSON.stringify({ action: step.resolvedAction || step.action, output: step.output, error: step.error }, null, 2) }}</pre></details>
       <button v-if="approvalTarget" class="bz-btn bz-btn--ghost" @click="openRecord">{{ approvalRecordLabel(approvalTarget, i18n.state.locale) }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
@@ -21,7 +21,7 @@
         <label>{{ $ui(decision === 'completed' ? 'Deliverable or verification evidence' : 'How you confirmed that no action occurred') }}<textarea v-model="evidence" rows="6" :placeholder="$ui(decision === 'completed' ? 'Paste the finished output or a verified receipt, with enough detail to review it later.' : 'Record what you checked at the destination.')" /></label>
       </template>
       <p class="task-review__hint">{{ $ui(chosen === 'completed' ? 'This is recorded as an owner-verified result.' : 'Completed steps remain saved. Any external action needs a fresh approval.') }}</p>
-      <button :class="['bz-btn', received ? 'bz-btn--ghost' : 'bz-btn--primary']" :disabled="busy || evidence.trim().length < 10" @click="save">{{ $ui(busy ? 'Saving…' : received ? 'Send back' : 'Save review') }}</button>
+      <button v-tip="$ui(received ? 'Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.' : 'Enregistre votre constat sur cette étape, avec la preuve saisie.')" :class="['bz-btn', received ? 'bz-btn--ghost' : 'bz-btn--primary']" :disabled="busy || evidence.trim().length < 10" @click="save">{{ $ui(busy ? 'Saving…' : received ? 'Send back' : 'Save review') }}</button>
     </template>
     <p v-else>{{ $ui('No uncertain step is recorded. Retry planning from the task list.') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
