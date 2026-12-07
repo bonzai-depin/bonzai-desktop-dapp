@@ -215,7 +215,7 @@ const proposeToSales = (r) => run(() => gmao.proposeFindingToSales(props.company
 // Accepted work handed over by another team becomes a work order here, on a site of this team; nothing is carried out before.
 const handoverSites = ref({});
 const takeOn = (r, createSite = false) => run(async () => {
-  const done = await gmao.takeOnHandoff(props.companyId, { conversationId: r.id, ...(createSite ? { createSite: true } : { siteId: handoverSites.value[r.id] }), confirmed: true });
+  const done = await gmao.takeOnHandoff(props.companyId, { conversationId: r.id, ...(createSite ? { createSite: true } : r.workOrderId ? {} : { siteId: handoverSites.value[r.id] }), confirmed: true });
   emit("open-order", done.workOrderId);
   return done;
 }, (done) => (done?.sameOrder ? ui("Travaux repris sur l’intervention {number}. L’équipe qui les a vendus les voit pris en charge.", { number: done.workOrderNumber || "" }) : done?.workOrderNumber ? ui("Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.", { number: done.workOrderNumber }) : ui("Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.")));

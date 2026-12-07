@@ -113,7 +113,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
       const { outcome, lines } = purchasingStanding(snap, now, now - DAY);
       const methods = { brief: () => ({ generatedAt: now, since: now - DAY, seenAt: null, capped: false, domains: ["team"], empty: false, outcome, sections: { arrived: [], done: [], unplaced: [], ...lines } }), rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}) };
       window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone(methods[method](input)), onChanged: () => () => {} } } };
-      window.__app = createApp({ render: () => h(Brief, { companyId: "buying", tasks: [], roles: ["CEO"], onOpenView: (view) => opened.push(view) }) });
+      window.__app = createApp({ render: () => h(Brief, { companyId: "buying", tasks: [], roles: ["CEO"], onOpenView: (view) => opened.push(view), onOpenRecord: (record) => opened.push(record) }) });
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
     });
@@ -133,7 +133,9 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     assert.match((await blockers.innerText()).replace(/\s+/g, " "), /1 facture fournisseur rapprochée, à payer depuis votre banque.*1 commande non reçue en entier à la date promise/);
     await blockers.getByRole("button", { name: /commande non reçue/ }).click();
     await page.getByRole("button", { name: /PO-2026-00003 · Carte de régulation/ }).click();
-    assert.deepEqual(await page.evaluate(() => window.__opened), ["purchasing"], "a request opens in the purchasing view");
+    const [openedRecord] = await page.evaluate(() => window.__opened);
+    assert.equal(openedRecord.kind, "purchaseRequest", "a request under a blocker opens that request, not the list it is in");
+    assert.ok(openedRecord.id);
     // Kept for a person to look at, when asked: the brief at a desktop and at a constrained width.
     if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/purchasing-brief-${width}.png`, fullPage: true }); }
     // The same brief in a language that puts the count last.

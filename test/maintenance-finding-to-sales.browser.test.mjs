@@ -50,3 +50,71 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// One dossier is one sales case. The maintenance brief reads that case back, adds what was filed
+// since to it, says why a finding is in front of the owner again, and takes accepted work back on
+// the work order the finding was made on: no site to choose, no second work order.
+test("the maintenance brief follows a finding at the sales team and takes the accepted work back on its own work order", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []);
+      const found = (label, nextAction) => ({ label, outcome: "degraded", finding: "fault", nextAction, measurements: "", estimate: null, on: "2026-11-19", by: "A. Martin" });
+      const sales = (state) => ({ teamId: "ventes", team: "Ventes Froid", caseId: "c1", state });
+      const sections = { arrived: [], done: [], unplaced: [],
+        decide: [
+          { code: "work_received", count: 1, params: {}, refs: [{ type: "handover", id: "t1", label: "ACME · Condenseur C-2", team: "Ventes Froid", customer: "ACME", scope: "Nettoyage chimique", amountCents: 480000, proof: "Bon pour accord du 02/12", handedAt: now, workOrderId: "wo9", workOrderNumber: "OI-2026-0051" }] },
+          { code: "quotes_to_prepare", count: 2, params: {}, refs: [
+            { type: "quote_needed", id: "wo1", workOrderId: "wo1", label: "OI-2026-0042 · Bruit anormal en toiture", site: "SITE NORD", sales: sales("open"), findings: [found("Vanne V3V-1", "Vanne grippée : à remplacer avec le compresseur")] },
+            { type: "quote_needed", id: "wo2", workOrderId: "wo2", label: "OI-2026-0047 · Fuite circuit", site: "SITE NORD", sales: sales("lost"), findings: [found("Circuit C-1", "Reprendre la brasure")] }] }],
+        watch: [{ code: "findings_at_sales", count: 1, params: {}, refs: [{ type: "finding_case", id: "wo3", workOrderId: "wo3", label: "OI-2026-0049 · Ventilateur bruyant", team: "Ventes Froid", stage: "proposal", amountCents: 125000, handed: false }] }] };
+      const api = new Proxy({
+        brief: async () => structuredClone({ generatedAt: now, since: now - 86400000, seenAt: null, sections, empty: false }),
+        briefSeen: async () => ({}),
+        quoteFindingTeams: async () => [{ id: "ventes", name: "Ventes Froid" }],
+        proposeFindingToSales: async (companyId, input) => { calls.push({ call: "propose", input }); return { caseId: "c1", teamId: "ventes", team: "Ventes Froid", added: true }; },
+        takeOnHandoff: async (companyId, input) => { calls.push({ call: "takeOn", input }); return { workOrderId: "wo9", workOrderNumber: "OI-2026-0051", sameOrder: true }; },
+        onChanged: () => () => {},
+      }, { get: (target, key) => target[key] ?? (async () => ({})) });
+      window.electronAPI = { db: { gmao: api } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance" }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    // The case is read back with its price.
+    await page.locator(".brief-line__head").filter({ hasText: /constat proposé à l’équipe qui vend/ }).first().click();
+    await page.getByText(/Chiffré 1[\s ]250,00[\s ]€ par Ventes Froid · le client n’a pas répondu/).waitFor();
+    // What was filed since goes to the case already open; the dossier takes no quote of its own meanwhile.
+    await page.locator(".brief-line__head").filter({ hasText: /constats de technicien à chiffrer/ }).first().click();
+    await page.getByText("Classé depuis la proposition à Ventes Froid").waitFor();
+    await page.getByText("Le dossier ouvert chez Ventes Froid est perdu").waitFor();
+    const open = page.locator(".brief-item").filter({ hasText: "OI-2026-0042" }), lost = page.locator(".brief-item").filter({ hasText: "OI-2026-0047" });
+    assert.equal(await open.getByRole("button", { name: "Préparer le devis" }).count(), 0, "one fault, one price");
+    assert.equal(await lost.getByRole("button", { name: "Préparer le devis" }).count(), 1);
+    assert.equal(await lost.getByRole("button", { name: "Proposer à Ventes Froid" }).count(), 1, "a lost case lets the finding be proposed again");
+    await open.getByLabel("Votre nom").fill("W. Pujar");
+    if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-case-${width}.png`, fullPage: true }); }
+    await open.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).click();
+    await page.getByText("Constat ajouté au dossier de Ventes Froid.").waitFor();
+    // Accepted work comes back on the work order the finding was made on.
+    await page.locator(".brief-line__head").filter({ hasText: /travaux acceptés par un client/ }).first().click();
+    const back = page.locator(".brief-item").filter({ hasText: "ACME · Condenseur C-2" });
+    assert.equal(await back.getByText("Site où les travaux sont réalisés").count(), 0, "no site to choose");
+    await back.getByRole("button", { name: "Reprendre sur l’intervention OI-2026-0051" }).click();
+    await page.getByText(/Travaux repris sur l’intervention OI-2026-0051/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__calls), [
+      { call: "propose", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "W. Pujar", confirmed: true } },
+      { call: "takeOn", input: { conversationId: "t1", confirmed: true } }]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
