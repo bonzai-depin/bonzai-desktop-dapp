@@ -127,6 +127,7 @@ from kokoro_assets import (
     KOKORO_REPO,
     KokoroModelMissing,
     SPACY_WHEEL_FILE,
+    SPACY_WHEEL_SHA256,
     SPACY_WHEEL_URL,
     assets_for as kokoro_assets_for,
     missing_repo_files as kokoro_missing_files,
@@ -2015,6 +2016,11 @@ def _sf(name, url):
     return {"name": normalized_name, "url": url, "size": _expected_size(normalized_name, url)}
 
 
+def _spacy_wheel_entry():
+    """The tagger wheel misaki reads, checked against the release digest when it is downloaded and before it is unpacked."""
+    return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL), "sha256": SPACY_WHEEL_SHA256}
+
+
 def _plan_for(pipeline: str) -> Dict[str, Any]:
     """
     Pipeline naming convention:
@@ -2052,7 +2058,7 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
     # The spaCy tagger misaki reads is listed only when it is not installed already.
     # "audio" is an alias for audio_turbo (used by skill requirements)
     if pipeline in ("audio", "audio_turbo", "kokoro"):
-        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)]
+        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_spacy_wheel_entry()]
         return {"repos_to_fetch": [KOKORO_REPO], "single_files": tagger}
     # A designed voice is seeded by a Kokoro speaker, so design and persona need Kokoro too.
     if pipeline in (
@@ -2061,7 +2067,7 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
         # Legacy aliases keep persisted skills/download state working.
         "qwen3_tts_design", "qwen3_tts_persona",
     ):
-        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)]
+        tagger = [] if kokoro_tagger_installed(MODEL_DIR) else [_spacy_wheel_entry()]
         return {"repos_to_fetch": [CHATTERBOX_REPO, KOKORO_REPO], "single_files": tagger}
     if pipeline in (
         "audio_quality", "audio_quality_clone", "chatterbox", "chatterbox_clone", "qwen3_tts_clone",

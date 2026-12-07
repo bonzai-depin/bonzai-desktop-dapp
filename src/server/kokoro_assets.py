@@ -5,6 +5,7 @@ installs the spaCy English tagger with pip when it is absent. A run must never d
 either: the files come through Download Required, and the route refuses until they
 are on this device.
 """
+import hashlib
 import importlib
 import os
 import sys
@@ -19,6 +20,8 @@ SPACY_MODEL = "en_core_web_sm"
 SPACY_WHEEL_FILE = "speech/en_core_web_sm-3.8.0-py3-none-any.whl"
 SPACY_WHEEL_URL = ("https://github.com/explosion/spacy-models/releases/download/"
                    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl")
+# The release wheel's digest, as pip recorded it when it installed this tagger from SPACY_WHEEL_URL.
+SPACY_WHEEL_SHA256 = "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
 SPACY_SITE_DIR = "speech/site-packages"
 
 
@@ -79,17 +82,34 @@ def spacy_model_installed(model_dir: Path) -> bool:
     return _tagger_installed()
 
 
+def _wheel_digest_matches(wheel: Path) -> bool:
+    digest = hashlib.sha256()
+    with open(wheel, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest() == SPACY_WHEEL_SHA256
+
+
 def ensure_spacy_model(model_dir: Path) -> bool:
-    """Unpack the downloaded wheel beside the models when the tagger is not installed. No network."""
+    """Unpack the downloaded wheel beside the models when the tagger is not installed. No network.
+
+    A wheel that is not the release (a partial or altered download) or not a readable archive counts as
+    missing: it is listed under Download Required again and nothing of it is unpacked.
+    """
     if spacy_model_installed(model_dir):
         return True
     wheel = Path(model_dir) / SPACY_WHEEL_FILE
-    if not _nonempty(wheel):
+    if not _nonempty(wheel) or not _wheel_digest_matches(wheel):
         return False
-    site = Path(model_dir) / SPACY_SITE_DIR
-    site.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(wheel) as archive:
-        archive.extractall(site)
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            if archive.testzip() is not None:
+                return False
+            site = Path(model_dir) / SPACY_SITE_DIR
+            site.mkdir(parents=True, exist_ok=True)
+            archive.extractall(site)
+    except zipfile.BadZipFile:
+        return False
     return spacy_model_installed(model_dir)
 
 

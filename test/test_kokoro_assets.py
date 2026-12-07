@@ -1,5 +1,6 @@
 """A meditation's narration never fetches a file: Kokoro's weights, voices and English tagger come
 through Download Required, and /audio/turbo refuses with model_missing until they are on this device."""
+import hashlib
 import importlib
 import re
 import socket
@@ -61,12 +62,23 @@ class KokoroAssetsTest(unittest.TestCase):
         for name in kokoro_assets.repo_files(VOICES):
             self.write(self.repo, name)
 
-    def write_wheel(self):
+    def write_wheel(self, data=None):
         wheel = self.models / kokoro_assets.SPACY_WHEEL_FILE
         wheel.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(wheel, 'w') as archive:
-            archive.writestr('en_core_web_sm/__init__.py', '')
-            archive.writestr('en_core_web_sm-3.8.0.dist-info/METADATA', 'Name: en_core_web_sm\nVersion: 3.8.0\n')
+        if data is None:
+            with zipfile.ZipFile(wheel, 'w') as archive:
+                archive.writestr('en_core_web_sm/__init__.py', '')
+                archive.writestr('en_core_web_sm-3.8.0.dist-info/METADATA', 'Name: en_core_web_sm\nVersion: 3.8.0\n')
+        else:
+            wheel.write_bytes(data)
+        # This fixture stands for the release: its digest is the one the wheel is checked against.
+        self.pin(hashlib.sha256(wheel.read_bytes()).hexdigest())
+        return wheel
+
+    def pin(self, digest):
+        patch = mock.patch.object(kokoro_assets, 'SPACY_WHEEL_SHA256', digest)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_nothing_on_the_device_is_refused_by_name_and_nothing_is_written(self):
         with self.assertRaises(kokoro_assets.KokoroModelMissing) as refused:
@@ -105,6 +117,28 @@ class KokoroAssetsTest(unittest.TestCase):
         self.assertEqual(assets['voice'], cached / 'voices/af_heart.pt')
         self.assertFalse(self.repo.exists())
 
+    def test_a_wheel_that_is_not_the_release_is_missing_and_nothing_of_it_is_unpacked(self):
+        # A partial or altered download is listed under Download Required again, never unpacked and imported.
+        self.write_repo()
+        self.write_wheel()
+        self.pin('0' * 64)
+        with self.assertRaises(kokoro_assets.KokoroModelMissing) as refused:
+            kokoro_assets.assets_for(self.repo, self.models, 'af_heart', VOICES)
+        self.assertEqual(refused.exception.missing, [kokoro_assets.SPACY_WHEEL_FILE])
+        self.assertFalse((self.models / kokoro_assets.SPACY_SITE_DIR).exists())
+
+    def test_a_wheel_that_is_not_an_archive_is_missing(self):
+        self.write_repo()
+        self.write_wheel(b'not a zip archive')
+        with self.assertRaises(kokoro_assets.KokoroModelMissing) as refused:
+            kokoro_assets.assets_for(self.repo, self.models, 'af_heart', VOICES)
+        self.assertEqual(refused.exception.missing, [kokoro_assets.SPACY_WHEEL_FILE])
+        self.assertFalse((self.models / kokoro_assets.SPACY_SITE_DIR).exists())
+
+    def test_the_pinned_digest_is_the_release_wheel(self):
+        self.assertRegex(kokoro_assets.SPACY_WHEEL_SHA256, r'^[0-9a-f]{64}$')
+        self.assertEqual(kokoro_assets.SPACY_WHEEL_SHA256, '1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85')
+
     def test_an_empty_file_is_not_a_download(self):
         self.write_repo()
         self.write(self.repo, kokoro_assets.KOKORO_MODEL_FILE, b'')
@@ -123,7 +157,9 @@ class TurboRouteWiringTest(unittest.TestCase):
         plan = DIFFUSER[DIFFUSER.index('if pipeline in ("audio", "audio_turbo", "kokoro"):'):]
         plan = plan[:plan.index('\n    if pipeline in (', 10)]
         self.assertIn('"repos_to_fetch": [KOKORO_REPO]', plan)
-        self.assertIn('_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL)', plan)
+        self.assertIn('_spacy_wheel_entry()', plan)
+        # The downloader and the readiness check verify the wheel against the release digest.
+        self.assertIn('return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL), "sha256": SPACY_WHEEL_SHA256}', DIFFUSER)
         self.assertNotIn('always report as ready', DIFFUSER)
         self.assertRegex(DIFFUSER, r'if repo_id == KOKORO_REPO:\n\s+# .*\n\s+return kokoro_repo_files\(KOKORO_VOICES\)')
         self.assertRegex(DIFFUSER, r'if repo_id == KOKORO_REPO:\n\s+# .*\n\s+missing = kokoro_missing_files\(root, KOKORO_VOICES\)')
