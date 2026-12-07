@@ -15,15 +15,26 @@ export const AREAS = [
 ];
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.(vue|css)$/.test(e.name) ? [join(dir, e.name)] : []));
 const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
-// A value is on the scale when every length in it comes from a token, or is none at all.
-const literalLength = /(?<![\w.-])\d*\.?\d+(px|rem|em|pt)\b/g;
+// A value is on the scale when every length in it comes from a token, or is none at all. A negative length is a length.
+const literalLength = /(?<![\w.-])-?\d*\.?\d+(px|rem|em|pt)\b/g;
 const free = (value) => value.replace(/var\([^()]*(\([^()]*\))?[^()]*\)/g, "").replace(/calc\(|\)/g, " ");
 /** Areas whose font weights and line heights are held too: there, both come from the roles of the type scale. */
 export const TYPE_RATCHET = ["teams"];
-/** Hard-coded font sizes, spacing values, font weights and line heights in one stylesheet or component. */
+/** Hard-coded font sizes, spacing values, font weights, line heights and corner radii in one stylesheet or component. */
 export function measure(text) {
   const source = stripComments(text);
-  let fontSize = 0, spacing = 0, fontWeight = 0, lineHeight = 0;
+  let fontSize = 0, spacing = 0, fontWeight = 0, lineHeight = 0, radius = 0;
+  // The `font` shorthand writes a size, a weight and a line height in one value: each literal in it counts as its own.
+  for (const m of source.matchAll(/(?<![\w-])font\s*:\s*([^;}"\n]+)/g)) {
+    const value = m[1].trim(), bare = free(value);
+    if (/^(inherit|unset|initial|revert)\b/.test(value)) continue;
+    if ((bare.match(literalLength) || []).length || /(^|\s)(x+-)?(small|large|medium)(\s|\/|$)/.test(bare)) fontSize += 1;
+    if (/(^|\s)([1-9]00|bold|bolder|lighter)(\s|$)/.test(bare)) fontWeight += 1;
+    if (/\/\s*[\d.]/.test(bare)) lineHeight += 1;
+  }
+  // A corner written by hand is off the scale of radii (--bz-r-*), whatever its size.
+  for (const m of source.matchAll(/(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:\s*([^;}"\n]+)/g))
+    if ((free(m[1]).match(literalLength) || []).some((l) => !/^-?0(px|rem|em|pt)$/.test(l))) radius += 1;
   // A weight or a line height written as a number or a keyword is a literal; one taken from a token, or inherited, is not.
   for (const m of source.matchAll(/(?<![\w-])(font-weight|line-height)\s*:\s*([^;}"\n]+)/g)) {
     const value = m[2].trim();
@@ -34,13 +45,13 @@ export function measure(text) {
   for (const m of source.matchAll(/(?<![\w-])(font-size|padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|gap|row-gap|column-gap)\s*:\s*([^;}"\n]+)/g)) {
     const lengths = free(m[2]).match(literalLength) || [];
     if (m[1] === "font-size") { if (lengths.length || /^\s*(x+-)?(small|large|medium)/.test(m[2])) fontSize += 1; }
-    // 1px and 2px are borders and optical nudges, not spacing.
-    else if (lengths.some((l) => !/^(0|1|2)px$/.test(l))) spacing += 1;
+    // 1px and 2px are borders and optical nudges, not spacing, either way.
+    else if (lengths.some((l) => !/^-?(0|1|2)px$/.test(l))) spacing += 1;
   }
-  return { fontSize, spacing, fontWeight, lineHeight };
+  return { fontSize, spacing, fontWeight, lineHeight, radius };
 }
 export function survey() {
-  const areas = Object.fromEntries(AREAS.map(([name]) => [name, { fontSize: 0, spacing: 0, ...(TYPE_RATCHET.includes(name) ? { fontWeight: 0, lineHeight: 0 } : {}) }])), files = {};
+  const areas = Object.fromEntries(AREAS.map(([name]) => [name, { fontSize: 0, spacing: 0, radius: 0, ...(TYPE_RATCHET.includes(name) ? { fontWeight: 0, lineHeight: 0 } : {}) }])), files = {};
   for (const file of walk(join(root, "src"))) {
     const path = relative(root, file).split("\\").join("/"), count = measure(readFileSync(file, "utf8"));
     const area = AREAS.find(([, re]) => re.test(path))[0];

@@ -1,22 +1,26 @@
 {
   "areas": {
     "teams": {
-      "fontSize": 878,
-      "spacing": 1867,
-      "fontWeight": 137,
-      "lineHeight": 275
+      "fontSize": 1043,
+      "spacing": 1851,
+      "radius": 160,
+      "fontWeight": 338,
+      "lineHeight": 475
     },
     "3d": {
       "fontSize": 53,
-      "spacing": 110
+      "spacing": 110,
+      "radius": 18
     },
     "foundation": {
-      "fontSize": 9,
-      "spacing": 12
+      "fontSize": 11,
+      "spacing": 12,
+      "radius": 1
     },
     "app": {
-      "fontSize": 1023,
-      "spacing": 1768
+      "fontSize": 1088,
+      "spacing": 1770,
+      "radius": 324
     }
   },
   "clean": [

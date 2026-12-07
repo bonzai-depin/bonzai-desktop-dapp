@@ -73,9 +73,13 @@ Spacing uses the `--bz-space-*` scale only.
 | `--bz-space-7` | 48px | Around an empty state |
 | `--bz-space-8` | 64px | Page-level breathing room on wide screens |
 
-Related things sit closer than unrelated things: the gap inside a group is always smaller than the gap between groups. A 1px or 2px value for a border, an outline or an optical nudge is not spacing and stays literal.
+Related things sit closer than unrelated things: the gap inside a group is always smaller than the gap between groups. A 1px or 2px value for a border, an outline or an optical nudge is not spacing and stays literal, negative or not. A control's height is built from the scale: `calc(var(--bz-space-6) + var(--bz-space-2))` for a 40px field or icon button.
 
-`npm run test:design` counts the hard-coded font sizes and spacing values per product area against `test/fixtures/design-baseline.json`. A count may only go down, and a file listed there as clean holds none.
+### Radii
+
+Corners use the `--bz-r-*` scale only: `--bz-r-xs` (4px), `--bz-r-sm` (6px) for buttons, fields and chips, `--bz-r` (10px) for icon buttons and focus rings, `--bz-r-lg` (14px) for panels, `--bz-r-pill` for pills. A circle is `50%`.
+
+`npm run test:design` counts the hard-coded font sizes, spacing values and corner radii per product area against `test/fixtures/design-baseline.json`, the `font` shorthand and negative lengths included. A count may only go down, and a file listed there as clean holds none.
 
 ## Color and contrast
 
