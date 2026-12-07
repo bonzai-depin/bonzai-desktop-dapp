@@ -226,8 +226,9 @@ export function waiting(companyId, { clientId = null } = {}) {
   return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='proposed' AND (? IS NULL OR client_id=?) ORDER BY json_extract(payload,'$.deadline'), created_at LIMIT 500").all(companyId, clientId, clientId)
     .map((r) => ({ ...view(r), refused: parse(r.payload, {}).refused || null }));
 }
+// What went without asking here: a decision imported with a restored copy was taken in the original, never here.
 export function carriedOut(companyId, { clientId = null, since = 0 } = {}) {
-  return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='done' AND decision='auto' AND decided_at>=? AND (? IS NULL OR client_id=?) ORDER BY decided_at DESC LIMIT 200").all(companyId, since, clientId, clientId).map(view);
+  return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='done' AND decision='auto' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? AND (? IS NULL OR client_id=?) ORDER BY decided_at DESC LIMIT 200").all(companyId, since, clientId, clientId).map(view);
 }
 
 /**

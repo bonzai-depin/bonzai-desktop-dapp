@@ -3,6 +3,7 @@ import { get } from "./connection.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
 import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as intake from "../../../src/main/db/repos/companyIntake.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import { brief, markSeen } from "../../../src/main/db/repos/gmaoBrief.js";
@@ -119,6 +120,10 @@ intake.decideGroup(id, { key: intake.reviewGroups(id)[0].key, decision: "dismiss
 // A site of an autonomous kind is not concerned: only the kind that was turned on.
 const filedLine = brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "auto_filed");
 assert.deepEqual([filedLine.count, filedLine.refs[0].label], [1, "GOLF"]);
+// A restored copy shows nothing as filed without asking: that filing was the original's.
+const copy = portability.importBundle(portability.exportBundle(id));
+assert.deepEqual(intake.autonomy(copy.id).flatMap((k) => k.filed.map((f) => f.title)), []);
+assert.equal(brief(copy.id, { now: Date.now() }).sections.done.some((l) => l.code === "auto_filed"), false);
 const golfId = golf.actions[0].result[0].id;
 // Once the record is in use, it is corrected where it lives, not undone.
 const used = gmao.saveSite(id, { name: "SITE GOLF", trigram: "GLF", clientId: golfId });

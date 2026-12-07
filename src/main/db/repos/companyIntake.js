@@ -866,8 +866,9 @@ export function autonomy(id) {
       .all(id, kind);
     const streak = unchangedStreak(decisions);
     const row = enabled.get(kind);
+    // Filed without asking here: one imported with a restored copy was filed in the original.
     const filed = db()
-      .prepare("SELECT id, source_id, data, decided_at FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision='auto' AND status='applied' ORDER BY decided_at DESC LIMIT 50")
+      .prepare("SELECT id, source_id, data, decided_at FROM company_intake_actions WHERE company_id=? AND json_extract(data,'$.type')=? AND decision='auto' AND status='applied' AND json_extract(data,'$.imported') IS NULL ORDER BY decided_at DESC LIMIT 50")
       .all(id, kind)
       .map((r) => ({ actionId: r.id, sourceId: r.source_id, decidedAt: r.decided_at, title: String(JSON.parse(r.data).data?.name || JSON.parse(r.data).data?.title || JSON.parse(r.data).data?.assetCode || kind).slice(0, 200) }));
     return { kind, enabled: !!row, enabledAt: row?.enabled_at || null, enabledBy: row?.enabled_by || null, streak, needed: AUTONOMY_STREAK, offered: !row && streak >= AUTONOMY_STREAK, filed };

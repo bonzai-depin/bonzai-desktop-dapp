@@ -5,6 +5,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as actions from "../../../src/main/db/repos/gmaoActions.js";
+import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
 import { actionFor } from "../../../src/shared/maintenancePolicies.js";
@@ -180,6 +181,10 @@ assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").
 assert.ok(brief(id, { now: stamp + HOUR }).sections.done.some((l) => l.code === "actions_carried_out" && l.refs.some((r) => r.id === carried.id && r.reversible)));
 const logged = db.prepare("SELECT extra FROM audit_entries WHERE company_id=? AND action='gmao.action' AND status='auto'").get(id);
 assert.equal(JSON.parse(logged.extra).approvedBy, "R. Martin");
+// A restored copy shows nothing as carried out without asking: that decision was taken in the original.
+const copy = portability.importBundle(portability.exportBundle(id));
+assert.deepEqual(actions.carriedOut(copy.id).map((a) => a.kind), []);
+assert.equal(brief(copy.id, { now: stamp + HOUR }).sections.done.some((l) => l.code === "actions_carried_out"), false);
 // A text that failed the check never qualifies, whatever the owner allowed.
 assert.equal(actions.goesWithoutAsking({ grounded: false, createdAt: 2 }, { enabledAt: 1 }), false);
 assert.equal(actions.goesWithoutAsking({ grounded: true, createdAt: 2 }, { enabledAt: 1 }), true);
