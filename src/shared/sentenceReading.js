@@ -60,6 +60,8 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 const WORDISH = /[\p{L}\p{N}]/u;
 const HYPHENS = /[-\u2010\u2011]/u;
 const APOSTROPHES = /[\u2018\u2019\u02BC\u0060\u00B4]/g;
+// The pronouns French joins to a verb with a hyphen: "Paie-le", "Fais-lui", "Envoie-t-il".
+const CLITIC = /^(?:le|la|les|lui|leur|moi|toi|nous|vous|en|y|t)(?![\p{L}\p{N}])/iu;
 /** One character as compared: lower case, without accents, every apostrophe the same. */
 const foldChar = (c) => c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(APOSTROPHES, "'");
 /** A text folded for comparison, with the index in the text of each folded character. */
@@ -96,11 +98,12 @@ export function placesOf(text, quoted) {
     const end = lastAt + String.fromCodePoint(words.codePointAt(lastAt)).length;
     // A match that starts or ends inside one character's folding (the "ss" of "ß") is not a place.
     if ((hit > 0 && w.at[hit - 1] === start) || (w.at[hit + q.length] ?? -1) === lastAt) continue;
-    // A hyphen between letters joins one word: "demain" is not a word of "après-demain".
-    const joined = (c, beyond) => WORDISH.test(c) || (HYPHENS.test(c) && WORDISH.test(beyond ?? ""));
+    // A hyphen between letters joins one word: "demain" is not a word of "après-demain". A hyphen before an object or
+    // subject pronoun ends the verb: "Paie" is a word of "Paie-le", "Efface" of "Efface-les".
+    const joined = (c, beyond, at) => WORDISH.test(c) || (HYPHENS.test(c) && WORDISH.test(beyond ?? "") && !(at != null && CLITIC.test(words.slice(at))));
     const before = start > 0 ? words[start - 1] : "", after = words[end] ?? "", first = words[start], last = words[end - 1];
     const open = !(joined(before, words[start - 2]) && WORDISH.test(first)) || UNSPACED.test(before) || UNSPACED.test(first);
-    const close = !(joined(after, words[end + 1]) && WORDISH.test(last)) || UNSPACED.test(after) || UNSPACED.test(last);
+    const close = !(joined(after, words[end + 1], end + 1) && WORDISH.test(last)) || UNSPACED.test(after) || UNSPACED.test(last);
     if (open && close && !places.some((p) => p.at === start)) places.push({ at: start, end, text: words.slice(start, end) });
   }
   return places;
@@ -148,6 +151,8 @@ export function checkReading(text, raw) {
     followUp: follow ? { span: follow } : null,
     question: q ? { subject: one(q.subject, ["cases", "tasks"]), caseType: one(q.case_type, CASE_TYPES), stage: one(q.stage, ["enquiry", "qualified", "proposal", "accepted", "lost", "closed"]), taskState: one(q.task_state, ["blocked", "in_progress", "done", "open"]), open: q.open === true, period: one(q.period, ["today", "week", "month", "year"]), customer: span(q.customer, "question.customer"), measure: one(q.measure, ["count", "sum"]) || "count", asksDecision: one(q.asks_decision, ["accepted", "refused"]) } : null,
     instruction: i && one(i.rule, RULES) ? { rule: i.rule, span: span(i.span, "instruction.span"), prepares: i.prepares === true } : null,
-    order: o && one(o.act, ACTS) ? ((at) => (at ? { act: o.act, span: at, to: span(o.to, "order.to") } : null))(span(o.span, "order.span")) : null,
+    // A reading of an order is kept whatever its words: one quoted outside the sentence, or with no act of the four,
+    // keeps `span` or `act` null, and is refused on that, never let through as no order.
+    order: kind === "order" || (o && one(o.act, ACTS)) ? { act: one(o?.act, ACTS), span: o ? span(o.span, "order.span") : null, to: o ? span(o.to, "order.to") : null } : null,
   };
 }

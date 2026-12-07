@@ -362,6 +362,7 @@ export function nothingText(ui, heard) {
       cannot_send: { head: ui("L’équipe n’envoie rien hors de l’application."), next: ui("L’envoi est le vôtre, depuis votre messagerie. L’équipe peut préparer le texte si vous lui confiez ce travail.") },
       cannot_publish: { head: ui("L’équipe ne publie rien."), next: ui("La publication est la vôtre. L’équipe peut préparer le contenu si vous lui confiez ce travail.") },
       cannot_delete: { head: ui("Rien n’est supprimé depuis une phrase."), next: ui("Ouvrez l’enregistrement concerné : la suppression s’y fait par vous, avec confirmation.") },
+      cannot_act: { head: ui("L’équipe ne fait rien hors de l’application sur une phrase : ni paiement, ni envoi, ni publication, ni suppression."), next: ui("Ces actes sont les vôtres. L’équipe peut préparer ce qui les justifie si vous lui confiez ce travail.") },
     }[heard.reason] || { head: ui("Cette phrase n’a rien changé."), next: "" }
   );
 }

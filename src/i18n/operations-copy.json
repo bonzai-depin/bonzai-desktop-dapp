@@ -5210,7 +5210,11 @@
     "This proposal is not complete: what would leave.": "cmms_483fa1981",
     "This proposal is not complete: the size of each frame.": "cmms_ccfb139e8",
     "This proposal is not complete: the length of each motion prompt.": "cmms_28f97306f",
-    "Give a whole number of minutes between 5 and 1440.": "cmms_1e901b0ef"
+    "Give a whole number of minutes between 5 and 1440.": "cmms_1e901b0ef",
+    "L’équipe ne fait rien hors de l’application sur une phrase : ni paiement, ni envoi, ni publication, ni suppression.": "cmms_a0c6fe355",
+    "The team does nothing outside the app from a sentence: no payment, no sending, no publishing, no deletion.": "cmms_a0c6fe355",
+    "Ces actes sont les vôtres. L’équipe peut préparer ce qui les justifie si vous lui confiez ce travail.": "cmms_bc936f6d9",
+    "These acts are yours. The team can prepare what supports them if you give it that work.": "cmms_bc936f6d9"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8507,7 +8511,9 @@
     "cmms_483fa1981": "This proposal is not complete: what would leave.",
     "cmms_ccfb139e8": "This proposal is not complete: the size of each frame.",
     "cmms_28f97306f": "This proposal is not complete: the length of each motion prompt.",
-    "cmms_1e901b0ef": "Give a whole number of minutes between 5 and 1440."
+    "cmms_1e901b0ef": "Give a whole number of minutes between 5 and 1440.",
+    "cmms_a0c6fe355": "The team does nothing outside the app from a sentence: no payment, no sending, no publishing, no deletion.",
+    "cmms_bc936f6d9": "These acts are yours. The team can prepare what supports them if you give it that work."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11804,6 +11810,8 @@
     "cmms_483fa1981": "Cette proposition est incomplète : ce qui partirait.",
     "cmms_ccfb139e8": "Cette proposition est incomplète : la taille de chaque image.",
     "cmms_28f97306f": "Cette proposition est incomplète : la longueur de chaque consigne de mouvement.",
-    "cmms_1e901b0ef": "Indiquez un nombre entier de minutes entre 5 et 1440."
+    "cmms_1e901b0ef": "Indiquez un nombre entier de minutes entre 5 et 1440.",
+    "cmms_a0c6fe355": "L’équipe ne fait rien hors de l’application sur une phrase : ni paiement, ni envoi, ni publication, ni suppression.",
+    "cmms_bc936f6d9": "Ces actes sont les vôtres. L’équipe peut préparer ce qui les justifie si vous lui confiez ce travail."
   }
 }

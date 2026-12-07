@@ -152,10 +152,10 @@ for (const [text, reason] of [["Pay the supplier 500 €", "cannot_pay"], ["Send
 assert.equal(understand("support-orders", { text: "Publie le communiqué sur LinkedIn", now }).reason, "cannot_publish", "the refusal holds for every team");
 // The refusal holds whichever way the owner asks the words to be taken, and when only the model reads an order.
 for (const as of ["record", "task", "rule", "question"]) assert.equal(understand("ventes", { text: "Pay the supplier 500 €", as, now }).reason, "cannot_pay", as);
-// The model's word alone refuses an order given as one ("à payer"), and leaves the owner a way out; "que Durand touche" is what Durand gets, no order.
+// The model's word alone refuses an order ("à payer", "que Durand touche ses 500 €"), and leaves the owner a way out.
 const alone = understandWith("ventes", { text: "Facture Durand : à payer aujourd'hui", now, reading: { kind: "order", order: { act: "pay", span: "payer", to: "Durand" } } });
 assert.deepEqual([alone.reason, alone.params.both], ["cannot_pay", false]);
-assert.notEqual(understandWith("ventes", { text: "Il faudrait que Durand touche ses 500 € aujourd'hui", now, reading: { kind: "order", order: { act: "pay", span: "touche", to: "Durand" } } }).reason, "cannot_pay");
+assert.deepEqual(["reason", "both"].map((k) => { const r = understandWith("ventes", { text: "Il faudrait que Durand touche ses 500 € aujourd'hui", now, reading: { kind: "order", order: { act: "pay", span: "touche", to: "Durand" } } }); return k === "reason" ? r.reason : r.params.both; }), ["cannot_pay", false]);
 // An instruction to keep is not an order: it prepares, and nothing leaves without the owner.
 assert.equal(understandWith("ventes", { text: "Envoyer la relance de chaque devis sous 7 jours", now, reading: { kind: "instruction", instruction: { rule: "followup_within", span: "7 jours", prepares: false } } }).kind, "rule");
 assert.equal(sales.snapshot("ventes").records.length, before);

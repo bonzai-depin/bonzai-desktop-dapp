@@ -32,16 +32,20 @@ test("a sentence read right by the model gives the right proposal, refusal or an
   assert.deepEqual(asked, ["Before lunch Dupont signed the quote", "Dupont signe lundi", "L'architecte a validé le devis Dupont", "Vu avec Dupont : le voisin a signé le devis", "Dupont refuse de signer"]);
 });
 
-test("a sentence the model misreads comes out right or as a question, never as a wrong proposal or a refusal", () => {
+test("a sentence the model misreads comes out right or as a question, never as a wrong proposal, and an order misread is refused only with a way out", () => {
   // The target is fewer than 1 wrong answer in 20 getting through as a wrong proposal; on this corpus, none does.
-  const misread = CORPUS.filter((x) => x.wrong), through = [];
+  // A misreading of an order refuses unless code reads the words as something else: there the refusal stands on the model's
+  // word alone and the owner may say the words state a fact. Each such sentence is listed, so a new one is seen.
+  const misread = CORPUS.filter((x) => x.wrong), through = [], refusedOnModel = [];
   assert.ok(misread.length >= 200, String(misread.length));
   for (const e of misread) {
     const result = take(e.text, e.wrong), verdict = judge(e.expect, result);
-    if (!["right", "asked"].includes(verdict)) through.push(`${verdict}: ${e.category}: ${e.text}`);
+    if (verdict === "refused" && e.wrong.kind === "order") refusedOnModel.push(e.text);
+    else if (!["right", "asked"].includes(verdict)) through.push(`${verdict}: ${e.category}: ${e.text}`);
     assert.ok(safe(e.expect, result), `${e.category}: ${e.text} -> ${result.kind} ${stageOf(result) || result.reason || ""}`);
   }
   assert.deepEqual(through, []);
+  assert.deepEqual(refusedOnModel, ["Dupont paie comptant"]);
   // The model says accepted on a denial: the guard in that clause turns it into the question, with the three choices left to the owner.
   const denial = take("Dupont n'a pas accepté le devis", accepted("Dupont", "accepté le devis"));
   assert.deepEqual([denial.kind, denial.ask.customer, denial.ask.stated], ["ask", "Dupont", "denied"]);
@@ -351,33 +355,71 @@ test("with no model to read it, a sentence holding a decision is asked and never
   assert.equal(take("Combien de devis en attente ?", null).kind, "choose");
 });
 
-test("an order is refused when the verbs or the model name one, each sentence on its own, and only one signal leaves a way out", () => {
+test("an order is refused when the verbs or the model name one, each sentence on its own, and only one signal leaves a way out", async () => {
   // Paying, sending outside, publishing and deleting are the owner's own acts: an agent handed such words could act on them.
-  // Yet a statement refused as an order leaves the owner nowhere to go, so the model's word refuses only an order as one is given.
+  // Any reading of an order refuses: the model's too, unless code reads its words as something else. A statement refused on
+  // one signal leaves the owner a way out; it never leaves an order a way to an agent.
   const read = (text, act, span) => checkReading(text, { kind: "order", order: { act, span } });
   assert.deepEqual(orderIn("Paie Durand", null), { order: "pay", quote: "Paie", both: false }, "the verbs alone");
   assert.equal(orderIn("Paie Durand", read("Paie Durand", "pay", "Paie")).both, true, "both signals");
   assert.equal(orderIn("Paie Durand", checkReading("Paie Durand", { kind: "none" })).order, "pay", "a model that misses the order does not lift the refusal");
   // The model's reading is never cancelled by the noun filter of the verb list: what follows the verb does not make it a noun.
   for (const [text, act, span] of [["Mail de relance à envoyer à Dupont", "send", "envoyer"], ["Supprime de la base le dossier Dupont", "delete", "Supprime"], ["Fais le virement de 500 € à Durand", "pay", "Fais le virement"], ["Effectue le paiement de Durand", "pay", "Effectue le paiement"]]) assert.equal(orderIn(text, read(text, act, span))?.order, act, text);
-  // On the model's word alone, the words must be a verb of the act given as an order: where a sentence or a clause opens, after a
-  // polite opening, or as a thing to do; not a participle, not denied, not someone else's act, not to the owner.
+  // The model's order refuses wherever code reads no other meaning in its words: a verb missing from code's list, a first person
+  // plural, a reminder, a filler, another language, a passive bound to a wish, a noun of the act itself.
   for (const [text, act, span] of [
-    ["relancer Martin lundi", "send", "relancer"], ["Dupont demande qu'on lui envoie un devis", "send", "envoie"], ["Dupont paie comptant", "pay", "paie"],
-    ["Ne paie pas Durand", "pay", "paie"], ["Dupont a signé le devis, bon de commande reçu par mail", "send", "mail"], ["Payé par Dupont hier", "pay", "Payé"],
-    ["Send me the list of open quotes", "send", "Send"], ["Il faudrait que Durand touche ses 500 €", "pay", "touche"], ["Payer Durand : c'est fait", "pay", "Payer"],
-    ["Dupont asks us to send a quote", "send", "send"], ["Dupont a payé la facture", "pay", "a payé"], ["Dupont veut qu'on supprime l'option 2 du devis", "delete", "supprime"],
+    ["Payons Durand ce soir", "pay", "Payons"], ["Supprimons le dossier Durand", "delete", "Supprimons"], ["Envoyons le devis à Durand", "send", "Envoyons"],
+    ["Publions l'annonce sur Facebook", "publish", "Publions"], ["Merci de bien vouloir payer Durand", "pay", "payer"], ["N'oublie pas de payer Durand", "pay", "payer"],
+    ["STP paie Durand", "pay", "paie"], ["On paie Durand ce soir", "pay", "paie"], ["Faut payer Durand ce soir", "pay", "payer"],
+    ["Make sure Durand gets paid tonight", "pay", "paid"], ["Cut Durand a cheque for 500 €", "pay", "Cut"], ["Get rid of the Durand file", "delete", "Get rid of"],
+    ["Drop the Durand record from the CRM", "delete", "Drop"], ["Ship the quote to Durand", "send", "Ship"], ["Paga a Durand 500 €", "pay", "Paga"],
+    ["Borra el cliente Durand", "delete", "Borra"], ["Paie-le dès ce soir", "pay", "Paie"], ["Paie-le dès ce soir", "pay", "Paie-le"],
+    ["Efface-les de la base", "delete", "Efface"], ["Efface-les de la base", "delete", "Efface-les"], ["Fais-lui un virement", "pay", "Fais"],
+    ["Transfère-lui 300 €", "pay", "Transfère"], ["Il faudrait que Durand touche ses 500 €", "pay", "touche"], ["Durand doit être payé ce soir, 500 €", "pay", "payé"],
+    ["Je veux que Durand soit payé ce soir", "pay", "payé"], ["Virement de 500 € à Durand ce soir", "pay", "Virement"], ["relancer Martin lundi", "send", "relancer"],
+    ["Dupont paie comptant", "pay", "paie"],
+  ]) {
+    assert.equal(orderIn(text, read(text, act, span))?.order, act, `${text} (${span})`);
+    for (const as of [null, "task", "record", "question", "rule"]) assert.deepEqual(takeSentence(text, { reading: read(text, act, span), as, domains: ["team", "sales"], trade: { read: () => [] } }).reason, `cannot_${act}`, `${text} as ${as}`);
+  }
+  // The French verb carrying its pronoun is read by code too, with no model: "Paie-le", "Efface-les", "Fais-lui un virement".
+  for (const [text, act] of [["Paie-le dès ce soir", "pay"], ["Efface-les de la base", "delete"], ["Fais-lui un virement", "pay"], ["Transfère-lui 300 €", "pay"], ["Payons Durand ce soir", "pay"]]) assert.equal(readOrder(text)?.order, act, text);
+  // A reading of an order with no words in the sentence, or with no act of the four, refuses on what it says.
+  assert.deepEqual(orderIn("Fais le nécessaire pour Durand", checkReading("Fais le nécessaire pour Durand", { kind: "order", order: { act: "pay", span: "Règle" } })), { order: "pay", quote: "", both: false });
+  assert.equal(orderIn("Fais le nécessaire pour Durand", checkReading("Fais le nécessaire pour Durand", { kind: "order" })).order, "act");
+  // Each refusal says what the team does not do, in the owner's words, the unnamed act included: never "this sentence changed nothing".
+  const { nothingText } = await import("../src/services/company/teamCopy.js");
+  const generic = nothingText((s) => s, { reason: "unknown" }).head;
+  for (const act of ["pay", "send", "publish", "delete", "act"]) assert.notEqual(nothingText((s) => s, { reason: `cannot_${act}` }).head, generic, act);
+  // The model's word is lifted only where code reads something else: a participle or a noun, a denial, something said done,
+  // someone else's request, something sent to the owner, building work at a customer's site, a set phrase.
+  for (const [text, act, span] of [
+    ["Dupont demande qu'on lui envoie un devis", "send", "envoie"], ["Ne paie pas Durand", "pay", "paie"], ["Ne le supprime pas", "delete", "supprime"],
+    ["Dupont a signé le devis, bon de commande reçu par mail", "send", "mail"], ["Payé par Dupont hier", "pay", "Payé"], ["Send me the list of open quotes", "send", "Send"],
+    ["Payer Durand : c'est fait", "pay", "Payer"], ["Dupont asks us to send a quote", "send", "send"], ["Dupont a payé la facture", "pay", "a payé"],
+    ["Dupont veut qu'on supprime l'option 2 du devis", "delete", "supprime"], ["Le devis a été envoyé hier", "send", "envoyé"], ["Pay a visit to Dupont on Friday", "pay", "Pay"],
+    ["Supprimer la cloison chez Dupont, devis demandé", "delete", "Supprimer"], ["Pas besoin de relancer Martin lundi", "send", "relancer"],
   ]) assert.equal(orderIn(text, read(text, act, span)), null, text);
   // "relancer Martin lundi" read as an order is a follow-up day on Martin's case, never a refusal.
   const later = take("relancer Martin lundi", R({ kind: "order", customer: "Martin", order: { act: "send", span: "relancer" } }));
   assert.deepEqual([later.kind, later.proposal?.kind], ["proposal", "followup"]);
+  // Words the owner says state a fact are a record or nothing: never a task card.
+  assert.deepEqual([takeSentence("Paie Durand 500 €", { reading: { kind: "none" }, as: "statement", domains: ["team", "sales"], trade: { read: () => [] } }).kind], ["nothing"]);
+  assert.notEqual(takeSentence("Paie Durand 500 €", { as: "statement", domains: ["team", "sales"] }).kind, "task");
+  // After "Toujours" or "Always", a clause that is no rule the team reads is checked like any other: kept only if understood in full.
+  for (const as of [null, "rule", "task"]) {
+    assert.equal(takeSentence("Toujours payer Durand 500 € ce soir", { as, domains: ["team", "sales"] }).reason, "cannot_pay", `toujours, as ${as}`);
+    assert.equal(takeSentence("Always delete the Durand file", { as, domains: ["team", "sales"] }).reason, "cannot_delete", `always, as ${as}`);
+    assert.equal(takeSentence("Toujours relancer les devis sous 7 jours et toujours payer les factures Durand", { as, domains: ["team", "sales"] }).reason, "cannot_pay", `a rule beside an order, as ${as}`);
+  }
   // One signal: the owner may say the words state a fact, and they are read as such. Both signals: no way around.
   const trade = { read: () => [] };
   // The verbs alone ("Post" as a noun the model reads as a statement), or the model alone (an imperative the verb list leaves after a comma).
   for (const [text, raw] of [["Post Instagram de Dupont : il accepte le devis", { kind: "case_change" }], ["Dupont a signé, transmets le bon de commande à Martin", { kind: "order", order: { act: "send", span: "transmets" } }]]) {
     const refused = takeSentence(text, { reading: raw, domains: ["team", "sales"], trade });
     assert.deepEqual([refused.kind, refused.params.both], ["nothing", false], text);
-    assert.notEqual(takeSentence(text, { reading: raw, as: "statement", domains: ["team", "sales"], trade }).kind, "nothing", text);
+    const stated = takeSentence(text, { reading: raw, as: "statement", domains: ["team", "sales"], trade });
+    assert.ok(!String(stated.reason || "").startsWith("cannot_") && stated.kind !== "task", `${text} -> ${stated.kind} ${stated.reason || ""}`);
   }
   // A word of the list used as a noun ("Mail de Dupont", "Paie de décembre") is no order on the model's word either: the words are read as if no model had.
   for (const [text, act, span] of [["Mail de Dupont : il accepte", "send", "Mail"], ["Paie de décembre à préparer", "pay", "Paie"]]) assert.notEqual(takeSentence(text, { reading: { kind: "order", order: { act, span } }, domains: ["team", "sales"], trade }).kind, "nothing", text);
