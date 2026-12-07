@@ -2004,70 +2004,28 @@ async function downloadDossier() {
   font: 400 14px/1.55 var(--bz-font-body);
   min-width: 0;
 }
+/* The section strip carries the one hairline of the toolbar, up to the button beside it. */
 .billing-toolbar {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--bz-border);
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--bz-space-3) var(--bz-space-4);
 }
 .billing-modes {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
 }
-.billing-modes button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid transparent;
-  border-radius: var(--bz-r-sm);
-  background: transparent;
-  color: var(--bz-fg-mid);
-  font: inherit;
-  cursor: pointer;
-}
-.billing-modes button[aria-pressed="true"] {
-  color: var(--bz-fg);
-  background: var(--bz-accent-soft);
-  border-color: var(--bz-accent);
+.billing-toolbar > .bz-btn {
+  margin-bottom: var(--bz-space-2);
 }
 .billing :is(button, input, select, textarea, a, summary):focus-visible {
   outline: 2px solid var(--bz-accent);
   outline-offset: 3px;
 }
-.billing-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 28px 0;
-  gap: 24px;
-}
-.billing-metrics > div + div {
-  border-left: 1px solid var(--bz-border);
-  padding-left: 24px;
-}
-.billing-metrics small {
-  display: block;
-  color: var(--bz-fg-mid);
-  font-size: 13px;
-}
-.billing-metrics strong {
-  display: block;
-  font-size: 29px;
-  line-height: 1.3;
-  margin-top: 8px;
-}
 .billing-layout {
   display: grid;
   grid-template-columns: minmax(330px, 0.9fr) minmax(0, 1.65fr);
-  border-top: 1px solid var(--bz-border);
   min-height: 510px;
-}
-.billing-list {
-  padding: 24px 24px 24px 0;
-  border-right: 1px solid var(--bz-border);
 }
 .billing-search {
   display: flex;
@@ -2151,27 +2109,27 @@ async function downloadDossier() {
   font-size: 20px;
 }
 .billing-detail {
-  padding: 28px 0 36px 32px;
   min-width: 0;
 }
 .billing-detail__head {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--bz-space-4);
   align-items: center;
-  margin-bottom: 28px;
+  margin-bottom: var(--bz-space-5);
 }
 .billing-detail__head small {
   color: var(--bz-fg-mid);
 }
 .billing-detail h3 {
-  font: italic 900 27px/1.25 var(--bz-font-metric);
-  margin: 8px 0;
+  font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body);
+  margin: var(--bz-space-1) 0;
 }
 .billing-detail__head p {
-  margin: 5px 0;
+  margin: var(--bz-space-1) 0;
   color: var(--bz-fg-mid);
-  font-size: 12px;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
 }
 .billing-state {
   display: inline-flex;
@@ -2197,7 +2155,7 @@ async function downloadDossier() {
   display: flex;
   list-style: none;
   padding: 0;
-  margin: 0 0 30px;
+  margin: 0 0 var(--bz-space-5);
   gap: 0;
   overflow-x: auto;
 }
@@ -2205,14 +2163,15 @@ async function downloadDossier() {
   flex: 1;
   min-width: 80px;
   border-top: 2px solid var(--bz-border);
-  padding: 10px 5px 0;
+  padding: var(--bz-space-2) var(--bz-space-1) 0;
   color: var(--bz-fg-mid);
-  font-size: 12px;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
 }
 .billing-progress li.active {
   border-color: var(--bz-accent);
   color: var(--bz-fg);
-  font-weight: 600;
+  font-weight: var(--bz-weight-strong);
 }
 .billing-progress li.done {
   border-color: var(--bz-success);
@@ -2533,51 +2492,22 @@ async function downloadDossier() {
   .billing-layout {
     grid-template-columns: minmax(290px, 0.9fr) minmax(0, 1.2fr);
   }
-  .billing-detail {
-    padding-left: 24px;
-  }
-  .billing-toolbar {
-    align-items: flex-start;
-  }
-  .billing-modes button {
-    padding: 9px;
-  }
-  .billing-metrics {
-    gap: 16px;
-  }
-  .billing-metrics > div + div {
-    padding-left: 16px;
-  }
 }
 @media (max-width: 760px) {
   .billing-layout {
     grid-template-columns: 1fr;
   }
-  .billing-list {
-    border-right: 0;
-    border-bottom: 1px solid var(--bz-border);
-    padding: 20px 0;
-  }
   .billing-records {
     max-height: 320px;
     overflow: auto;
   }
-  .billing-detail {
-    padding: 26px 0;
-  }
-  .billing-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
-  }
-  .billing-metrics > div:nth-child(3) {
-    padding-left: 0;
-    border: 0;
-  }
   .billing-toolbar {
     flex-direction: column;
+    align-items: stretch;
   }
   .billing-toolbar > .bz-btn {
     width: 100%;
+    margin-bottom: 0;
   }
   .billing-line-editor {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2589,27 +2519,16 @@ async function downloadDossier() {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--bz-space-1);
     padding-inline: 2px;
     text-align: center;
     overflow-wrap: anywhere;
-    font-size: 11px;
   }
   .billing-progress .material-symbols-outlined {
     margin-right: 0;
   }
   .billing-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .billing-modes {
-    gap: 4px;
-  }
-  .billing-modes button {
-    font-size: 12px;
-    gap: 5px;
-  }
-  .billing-modes .material-symbols-outlined {
-    font-size: 18px;
   }
   .billing-actions > .bz-btn {
     flex: 1 1 100%;

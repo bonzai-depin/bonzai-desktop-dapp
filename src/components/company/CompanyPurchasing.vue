@@ -2568,32 +2568,6 @@ async function generateOrder(order) {
   align-items: center;
   margin: 0 0 22px;
 }
-.buy-toolbar nav {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.buy-toolbar nav button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  color: var(--bz-fg-mid);
-  border: 1px solid transparent;
-  border-radius: var(--bz-r-md);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-  min-height: 42px;
-}
-.buy-toolbar nav button[aria-current] {
-  color: var(--bz-accent-fg, var(--bz-fg));
-  background: var(--bz-accent-soft);
-  border-color: var(--bz-accent);
-}
-.buy-toolbar nav button:hover {
-  background: var(--bz-hover);
-}
 .buy-search {
   display: flex;
   align-items: center;
@@ -2796,38 +2770,41 @@ async function generateOrder(order) {
 .buy-context strong {
   font-weight: 500;
 }
+/* Quotations are rows of the request under hairlines: who, what they checked, what it costs. */
 .buy-quotes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
+  border-top: 1px solid var(--bz-border);
 }
 .buy-quotes article {
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-md);
-  padding: 17px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  background: var(--bz-bg);
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: var(--bz-space-3) var(--bz-space-5);
+  align-items: center;
+  padding: var(--bz-space-4) 0;
+  border-bottom: 1px solid var(--bz-border);
 }
 .buy-quotes article.chosen {
-  border-color: var(--bz-accent);
+  padding-left: var(--bz-space-3);
+  background: var(--bz-accent-soft);
+  box-shadow: inset 2px 0 0 var(--bz-accent);
 }
 .buy-quotes h5 {
-  font-size: 14px;
-  margin: 4px 0 8px;
+  font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body);
+  margin: var(--bz-space-1) 0;
+  overflow-wrap: anywhere;
 }
 .buy-quotes small,
 .buy-quotes article > div > span:last-child {
-  font-size: 11px;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
   color: var(--bz-fg-mid);
   display: block;
 }
 .buy-quote-price {
-  font-size: 25px;
+  font-size: var(--bz-type-metric);
   display: block;
-  line-height: 1.3;
-  margin-bottom: 6px;
+  line-height: var(--bz-leading-metric);
+  margin: var(--bz-space-1) 0;
 }
 .buy-quotes dl,
 .buy-equipment dl {
@@ -3234,7 +3211,7 @@ td small {
   .buy-progress li {
     font-size: 10px;
   }
-  .buy-quotes {
+  .buy-quotes article {
     grid-template-columns: minmax(0, 1fr);
   }
   .buy-grid {
@@ -3248,9 +3225,6 @@ td small {
   .buy-invoice {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .buy-toolbar nav button {
-    padding: 8px;
   }
   .buy-toolbar nav button .material-symbols-outlined {
     display: none;

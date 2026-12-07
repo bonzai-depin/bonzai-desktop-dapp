@@ -132,7 +132,7 @@
             "
           >
             <span>{{ m.label }}</span
-            ><strong class="bz-metric" :class="'tone-' + m.tone">{{
+            ><strong class="bz-metric" :class="['tone-' + m.tone, { 'is-none': !Number(m.value) }]">{{
               m.value
             }}</strong
             ><small>{{ m.detail }}</small>
@@ -3080,41 +3080,44 @@ onBeforeUnmount(() => {
 .ops-local .material-symbols-outlined {
   font-size: 16px;
 }
+/* The sections are the shared strip of words over a hairline: the one shown is underlined, never boxed. */
 .ops-nav {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: flex-end;
+  gap: 0 var(--bz-space-5);
   border-bottom: 1px solid var(--bz-border);
   overflow-x: auto;
-  margin-bottom: 24px;
+  margin-bottom: var(--bz-space-5);
   scrollbar-width: thin;
 }
 .ops-nav button {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--bz-space-2);
   white-space: nowrap;
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 13px 12px;
+  margin-bottom: -1px;
+  padding: var(--bz-space-2) 0;
+  min-height: calc(var(--bz-space-6) + var(--bz-space-2));
   color: var(--bz-fg-mid);
-  font: inherit;
+  font: var(--bz-weight-regular) var(--bz-type-label)/var(--bz-leading-label) var(--bz-font-body);
   cursor: pointer;
+}
+.ops-nav button:hover {
+  color: var(--bz-fg);
 }
 .ops-nav button[aria-current] {
   color: var(--bz-fg);
   border-color: var(--bz-accent);
-  background: var(--bz-accent-soft);
 }
 .ops-nav .material-symbols-outlined {
-  font-size: 18px;
+  font-size: var(--bz-type-18);
 }
 .ops-count {
-  background: var(--bz-raised);
-  padding: 0 6px;
-  border-radius: 4px;
-  color: var(--bz-fg);
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-label);
 }
 .ops-notice {
   display: flex;
@@ -3138,44 +3141,55 @@ onBeforeUnmount(() => {
   font-size: 20px;
   cursor: pointer;
 }
+/* The figures read as the brief's: the figure first, its name under it, hairlines between, no boxes. */
 .ops-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--bz-border);
-  border-radius: var(--ops-radius);
-  background: var(--bz-panel);
-  margin-bottom: 32px;
-  overflow: hidden;
+  gap: var(--bz-space-5) 0;
+  margin: 0 0 var(--bz-space-6);
 }
 .ops-metrics > button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 20px 24px;
+  gap: var(--bz-space-1);
+  min-width: 0;
+  padding: 0 var(--bz-space-5);
   border: 0;
-  border-right: 1px solid var(--bz-border);
+  border-left: 1px solid var(--bz-border);
+  border-radius: 0;
   background: none;
   text-align: left;
   color: var(--bz-fg);
+  font: inherit;
   cursor: pointer;
 }
-.ops-metrics > button:last-child {
-  border: 0;
+.ops-metrics > button:first-child {
+  padding-left: 0;
+  border-left: 0;
 }
-.ops-metrics > button:hover {
-  background: var(--bz-raised);
+.ops-metrics > button:hover > span {
+  color: var(--bz-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .ops-metrics strong {
-  font-size: 40px;
-  line-height: 1;
+  order: -1;
+  font-size: var(--bz-type-28);
+  line-height: var(--bz-leading-metric);
+}
+.ops-metrics strong.is-none {
+  color: var(--bz-fg-low);
 }
 .ops-metrics span {
-  font-size: 13px;
+  font-size: var(--bz-type-label);
+  line-height: var(--bz-leading-label);
+  color: var(--bz-fg-mid);
 }
 .ops-metrics small {
-  font-size: 11px;
-  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
+  color: var(--bz-fg-low);
 }
 .ops-cockpit {
   display: grid;
@@ -3186,15 +3200,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: var(--bz-space-4);
+  margin-bottom: var(--bz-space-4);
 }
 .ops-section-head h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: 600;
+  gap: var(--bz-space-2);
+  font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body);
 }
 .ops-task {
   display: flex;
@@ -3251,18 +3264,18 @@ onBeforeUnmount(() => {
   font-size: 18px;
   color: var(--bz-accent);
 }
+/* The day beside the actions: not framed, a hairline parts them. */
 .ops-day {
-  background: var(--bz-panel);
-  border: 1px solid var(--bz-border);
-  padding: 22px;
-  border-radius: var(--ops-radius);
+  padding: 0 0 0 var(--bz-space-5);
+  border-left: 1px solid var(--bz-border);
 }
 .ops-agenda-item {
   display: flex;
-  gap: 14px;
+  gap: var(--bz-space-3);
   width: 100%;
+  font: inherit;
   text-align: left;
-  padding: 18px 0;
+  padding: var(--bz-space-4) 0;
   background: none;
   border: 0;
   border-bottom: 1px solid var(--bz-border);
@@ -3270,7 +3283,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .ops-agenda-item time {
-  font-size: 22px;
+  font-size: var(--bz-type-metric-dense);
   min-width: 56px;
   flex-shrink: 0;
   color: var(--bz-accent);
@@ -3326,16 +3339,15 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .ops-summary .bz-metric {
-  font-size: 22px;
+  font-size: var(--bz-type-metric-dense);
 }
 .ops-day > .ops-summary {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  min-height: 56px;
-  padding: var(--bz-space-3) var(--bz-space-4);
-  border-radius: var(--bz-r);
+  padding: var(--bz-space-3) 0;
+  border-radius: 0;
 }
 .ops-day > .ops-summary > span {
   min-width: 0;
@@ -3354,8 +3366,8 @@ onBeforeUnmount(() => {
   line-height: 1.65;
 }
 .ops-divider {
-  margin-top: 24px;
-  padding-top: 20px;
+  margin-top: var(--bz-space-5);
+  padding-top: var(--bz-space-5);
   border-top: 1px solid var(--bz-border);
 }
 .ops-toolbar {
@@ -4071,19 +4083,13 @@ onBeforeUnmount(() => {
     display: block;
     border: 0;
     border-top: 1px solid var(--bz-border);
-    padding: 24px 0 0;
+    padding: var(--bz-space-5) 0 0;
   }
   .ops-runtime {
     display: none;
   }
-  .ops-metrics > button {
-    padding: 18px 16px;
-  }
   .ops-metrics small {
     display: none;
-  }
-  .ops-metrics span {
-    font-size: 12px;
   }
   .ops-calendar-day {
     min-height: 100px;
@@ -4120,13 +4126,14 @@ onBeforeUnmount(() => {
   }
   .ops-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-bottom: 22px;
+    margin-bottom: var(--bz-space-5);
   }
   .ops-metrics > button {
-    border-bottom: 1px solid var(--bz-border);
+    padding: 0 var(--bz-space-3);
   }
-  .ops-metrics strong {
-    font-size: 32px;
+  .ops-metrics > button:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
   }
   .ops-nav {
     margin-bottom: 18px;
@@ -4139,9 +4146,24 @@ onBeforeUnmount(() => {
     gap: 10px;
     align-items: flex-start;
   }
+  /* The title keeps the row's width; kind, state and next step wrap under it. */
+  .ops-cockpit .ops-task {
+    flex-wrap: wrap;
+    row-gap: var(--bz-space-2);
+  }
+  .ops-cockpit .ops-task-main {
+    flex: 1 1 calc(100% - 46px);
+  }
+  .ops-cockpit .ops-task > .ops-kind {
+    margin-left: 46px;
+  }
+  .ops-cockpit .ops-next {
+    max-width: none;
+    margin-left: auto;
+  }
   .ops-next {
     max-width: 100px;
-    font-size: 11px;
+    font-size: var(--bz-type-meta);
   }
   .ops-next > .material-symbols-outlined {
     display: none;

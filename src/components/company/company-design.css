@@ -334,7 +334,8 @@
 .company-screen.company-workspace .company-execution-strip__scope {
   display: inline;
 }
-/* Secondary modes have one visual vocabulary, with no saturated navigation pills. */
+/* Secondary modes read as one strip of words over a hairline, as the brief's parts: the one shown is underlined.
+   No box around them, no pill. */
 .company-screen
   :is(
     .company-modes,
@@ -345,17 +346,19 @@
     .intake-tabs,
     .tools-categories,
     .work-status-tabs,
-    .live__filters
+    .live__filters,
+    .tenders__tabs
   ) {
   display: flex;
-  gap: 4px;
-  align-items: center;
+  gap: 0 var(--bz-space-5);
+  align-items: flex-end;
   flex-wrap: wrap;
-  padding: 4px;
-  margin: 0 0 24px;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
+  padding: 0;
+  margin: 0 0 var(--bz-space-5);
+  border: 0;
+  border-bottom: 1px solid var(--bz-border);
+  border-radius: 0;
+  background: transparent;
 }
 .company-screen
   :is(
@@ -367,20 +370,23 @@
     .intake-tabs,
     .tools-categories,
     .work-status-tabs,
-    .live__filters
+    .live__filters,
+    .tenders__tabs
   )
   > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 9px 12px;
-  min-height: 38px;
-  border: 1px solid transparent;
-  border-radius: var(--bz-r-sm);
+  gap: var(--bz-space-2);
+  padding: var(--bz-space-2) 0;
+  min-height: calc(var(--bz-space-6) + var(--bz-space-2));
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--bz-fg-mid);
-  font: 400 13px/1.4 var(--bz-font-body);
+  font: var(--bz-weight-regular) var(--bz-type-label)/var(--bz-leading-label) var(--bz-font-body);
   cursor: pointer;
   white-space: normal;
 }
@@ -394,12 +400,13 @@
     .intake-tabs,
     .tools-categories,
     .work-status-tabs,
-    .live__filters
+    .live__filters,
+    .tenders__tabs
   )
   > button:is([aria-pressed="true"], [aria-current="page"], .is-active) {
-  background: var(--bz-raised);
+  background: transparent;
   color: var(--bz-fg);
-  border-color: var(--bz-border-strong);
+  border-bottom-color: var(--bz-accent);
 }
 .company-screen
   :is(
@@ -411,10 +418,11 @@
     .intake-tabs,
     .tools-categories,
     .work-status-tabs,
-    .live__filters
+    .live__filters,
+    .tenders__tabs
   )
   > button:hover {
-  background: var(--bz-raised);
+  background: transparent;
   color: var(--bz-fg);
 }
 .company-screen
@@ -424,12 +432,13 @@
     .grant-sections,
     .grant-detail-tabs,
     .buy-toolbar > nav,
-    .intake-tabs
+    .intake-tabs,
+    .tenders__tabs
   )
   .material-symbols-outlined {
-  font-size: 19px;
+  font-size: var(--bz-type-18);
 }
-/* Queue + record: wider readable queues; one contained working surface. */
+/* Queue + record: the queue is rows under hairlines; the record beside it is not framed, a hairline parts them. */
 .company-screen
   :is(
     .billing-layout,
@@ -444,7 +453,7 @@
   display: grid;
   grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.7fr);
   align-items: start;
-  gap: 24px;
+  gap: var(--bz-space-5);
 }
 .company-screen
   :is(
@@ -464,10 +473,11 @@
   background: transparent;
 }
 .company-screen
-  :is(.billing-records, .inbox-queue__items, .deliverable-library__entries) {
+  :is(.billing-records, .inbox-queue__items, .deliverable-library__entries, .buy-records) {
   display: grid;
-  gap: 6px;
-  margin-top: 16px;
+  gap: 0;
+  margin-top: var(--bz-space-4);
+  border-top: 1px solid var(--bz-border);
 }
 .company-screen
   :is(
@@ -482,21 +492,20 @@
   ) {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--bz-space-3);
   width: 100%;
   min-width: 0;
-  margin: 0 0 6px;
-  padding: 18px;
-  border: 1px solid transparent;
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
+  margin: 0;
+  padding: var(--bz-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--bz-border);
+  border-radius: 0;
+  background: transparent;
   color: var(--bz-fg);
   text-align: left;
   cursor: pointer;
   box-shadow: none;
-  transition:
-    background var(--bz-dur-fast),
-    border-color var(--bz-dur-fast);
+  transition: background var(--bz-dur-fast);
 }
 .company-screen
   :is(
@@ -510,7 +519,6 @@
     .files-layout > aside > button
   ):hover {
   background: var(--bz-raised);
-  border-color: var(--bz-border-strong);
 }
 .company-screen
   :is(
@@ -524,12 +532,11 @@
     .files-layout > aside > button
   ):is([aria-current="true"], [aria-pressed="true"], .selected) {
   background: var(--bz-accent-soft);
-  border-color: var(--bz-border-brand);
-  box-shadow: none;
+  box-shadow: inset 2px 0 0 var(--bz-accent);
 }
 .company-screen.company-screen :is(.grant-row, .buy-records > button, .sales-select) {
   display: grid;
-  gap: 6px;
+  gap: var(--bz-space-1);
 }
 .company-screen
   :is(
@@ -542,14 +549,14 @@
     .deliverable-file
   )
   strong {
-  font: 500 14px/1.5 var(--bz-font-body);
+  font: var(--bz-weight-strong) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body);
   overflow-wrap: anywhere;
 }
 .company-screen
   :is(.grant-row, .buy-records > button, .sales-select)
   :is(small, span) {
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
   color: var(--bz-fg-mid);
 }
 .company-screen
@@ -563,10 +570,11 @@
     .deliverable-preview
   ) {
   min-width: 0;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-lg);
-  background: var(--bz-panel);
-  overflow: hidden;
+  padding: 0 0 0 var(--bz-space-5);
+  border: 0;
+  border-left: 1px solid var(--bz-border);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
 .company-screen
@@ -576,28 +584,36 @@
     .inbox-detail__head,
     .deliverable-preview__head
   ) {
-  padding: 24px;
+  padding: 0 0 var(--bz-space-4);
   background: transparent;
   border-bottom: 1px solid var(--bz-border);
+}
+/* The record's follow-up opens right under its head: the head's hairline is the only one. */
+.company-screen
+  :is(.billing-detail__head, .buy-detail-head, .inbox-detail__head)
+  + .record-flow {
+  border-top: 0;
+  padding-top: 0;
 }
 .company-screen
   :is(.billing-detail__head, .buy-detail-head, .inbox-detail__head)
   h3 {
-  font: italic 900 26px/1.25 var(--bz-font-metric);
-  margin: 8px 0;
+  font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body);
+  margin: var(--bz-space-1) 0;
 }
 .company-screen
   :is(.billing-detail__body, .inbox-detail__body, .deliverable-preview__body) {
-  padding: 24px;
+  padding: var(--bz-space-5) 0 0;
 }
 .company-screen
   :is(.billing-detail__footer, .inbox-detail__actions, .grant-save-footer) {
-  padding: 16px 24px;
-  background: var(--bz-panel);
+  padding: var(--bz-space-4) 0 0;
+  margin-top: var(--bz-space-5);
+  background: transparent;
   border-top: 1px solid var(--bz-border);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--bz-space-2);
 }
 .company-screen
   :is(
@@ -611,8 +627,8 @@
     .ops-empty
   ) {
   color: var(--bz-fg-mid);
-  font: 400 14px/1.65 var(--bz-font-body);
-  padding: 32px 24px;
+  font: var(--bz-weight-regular) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body);
+  padding: var(--bz-space-6) 0;
   text-align: left;
 }
 .company-screen
@@ -627,7 +643,7 @@
     .ops-empty
   )
   > h3 {
-  font: 500 17px/1.4 var(--bz-font-body);
+  font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body);
 }
 .company-screen
   :is(
@@ -641,24 +657,27 @@
     .ops-empty
   )
   > .material-symbols-outlined {
-  font-size: 28px;
+  font-size: var(--bz-type-28);
   color: var(--bz-fg-low);
 }
 /* Billing and grants: scan the financial/deadline queue before opening a record. */
 .company-screen.billing .billing-toolbar {
-  align-items: center;
-  margin-bottom: 24px;
-  gap: 16px;
+  align-items: flex-end;
+  margin-bottom: var(--bz-space-5);
+  gap: var(--bz-space-4);
 }
-.company-screen.billing .billing-modes {
+.company-screen.billing .billing-modes,
+.company-screen.tenders .tenders__tabs {
   margin: 0;
 }
 .company-screen.billing .billing-record__end strong {
-  font: italic 900 20px/1.2 var(--bz-font-metric);
+  font-size: var(--bz-type-metric-dense);
+  line-height: var(--bz-leading-metric);
 }
 .company-screen.billing .billing-detail__head small {
   color: var(--bz-fg-mid);
-  font-size: 12px;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
 }
 .company-screen.grants-workspace .grant-toolbar {
   gap: 12px;
@@ -675,11 +694,12 @@
   justify-self: start;
 }
 .company-screen.grants-workspace .grant-detail {
-  padding: 24px;
+  padding: 0 0 0 var(--bz-space-5);
 }
 .company-screen.grants-workspace .grant-detail h2 {
-  font-size: 26px;
-  margin: 12px 0 20px;
+  font-size: var(--bz-type-section-title);
+  line-height: var(--bz-leading-section-title);
+  margin: var(--bz-space-3) 0 var(--bz-space-5);
 }
 .company-screen.grants-workspace .grant-fields {
   gap: 20px;
@@ -725,25 +745,32 @@
   margin: 0;
 }
 .company-screen.buy-workspace .buy-detail {
-  padding: 24px;
+  padding: 0 0 0 var(--bz-space-5);
 }
 .company-screen.buy-workspace .buy-detail-head {
-  padding: 0 0 20px;
-  margin-bottom: 20px;
+  padding: 0 0 var(--bz-space-4);
+  margin-bottom: var(--bz-space-5);
 }
-.company-screen.buy-workspace :is(.buy-grid, .buy-form-grid) {
-  gap: 20px;
+.company-screen.buy-workspace .buy-grid {
+  gap: 0 var(--bz-space-5);
+}
+.company-screen.buy-workspace .buy-form-grid {
+  gap: var(--bz-space-5);
 }
 .company-screen.buy-workspace .buy-state {
   background: var(--bz-raised);
   color: var(--bz-fg);
   border: 0;
   border-radius: var(--bz-r-sm);
-  font-size: 12px;
+  font-size: var(--bz-type-meta);
+  line-height: var(--bz-leading-meta);
 }
-.company-screen.buy-workspace :is(.buy-quote, .buy-supplier, .buy-item) {
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
+/* Suppliers and equipment are entries under hairlines, not tiles. */
+.company-screen.buy-workspace :is(.buy-equipment, .buy-supplier, .buy-item) {
+  padding: var(--bz-space-4) 0;
+  border: 0;
+  border-bottom: 1px solid var(--bz-border);
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
@@ -758,16 +785,16 @@
   max-width: 540px;
 }
 .company-screen.logistics form {
-  padding: 24px;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-lg);
-  background: var(--bz-panel);
-  gap: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: var(--bz-space-5);
 }
 .company-screen.logistics h3 {
-  font: 500 18px/1.4 var(--bz-font-body);
-  margin-top: 12px;
-  padding-top: 24px;
+  font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body);
+  margin-top: var(--bz-space-3);
+  padding-top: var(--bz-space-5);
   border-top: 1px solid var(--bz-border);
 }
 .company-screen.logistics .logistics-cost {
@@ -820,33 +847,18 @@
   padding: 0;
   margin-bottom: 24px;
 }
-.company-screen .ops-metrics {
-  gap: 12px;
-  padding: 0;
-  margin: 0 0 32px;
+.company-screen .settings-list {
+  border: 1px solid var(--bz-border);
+  border-radius: var(--bz-r-lg);
+  background: var(--bz-panel);
+  overflow: auto;
+}
+/* Work orders: rows under hairlines on the page's own ground. */
+.company-screen .ops-table-wrap {
   border: 0;
-}
-.company-screen .ops-metrics > button {
-  padding: 22px;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-lg);
-  min-height: 132px;
-  background: var(--bz-panel);
-}
-.company-screen .ops-metrics > button > strong {
-  font-size: 36px;
-  line-height: 1.2;
-}
-.company-screen .ops-metrics > button > span {
-  font-size: 13px;
-}
-.company-screen .ops-metrics > button > small {
-  font-size: 12px;
-}
-.company-screen :is(.ops-table-wrap, .settings-list) {
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-lg);
-  background: var(--bz-panel);
+  border-top: 1px solid var(--bz-border);
+  border-radius: 0;
+  background: transparent;
   overflow: auto;
 }
 .company-screen :is(.ops-table, .buy-table) {
@@ -854,20 +866,18 @@
   width: 100%;
 }
 .company-screen :is(.ops-table, .buy-table) th {
-  padding: 12px 16px;
-  font: 500 12px/1.5 var(--bz-font-body);
+  padding: var(--bz-space-3) var(--bz-space-4);
+  font: var(--bz-weight-regular) var(--bz-type-meta)/var(--bz-leading-meta) var(--bz-font-body);
   text-transform: none;
   letter-spacing: 0;
-  background: var(--bz-raised);
+  background: transparent;
+  border-bottom: 1px solid var(--bz-border);
   color: var(--bz-fg-mid);
 }
 .company-screen :is(.ops-table, .buy-table) td {
-  padding: 16px;
-  font-size: 14px;
+  padding: var(--bz-space-4);
+  font-size: var(--bz-type-body);
   border-bottom: 1px solid var(--bz-border);
-}
-.company-screen :is(.ops-table, .buy-table) tr:last-child td {
-  border-bottom: 0;
 }
 .company-screen :is(.ops-table, .buy-table) tbody tr:hover {
   background: var(--bz-raised);
@@ -879,7 +889,7 @@
   gap: 32px;
 }
 .company-screen .ops-cockpit h3 {
-  font: 500 18px/1.4 var(--bz-font-body);
+  font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body);
 }
 .company-screen .ops-task {
   padding: 18px 16px;
@@ -904,24 +914,24 @@
   gap: 20px;
 }
 .company-screen .ops-client {
-  padding: 24px;
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r-lg);
-  background: var(--bz-panel);
+  padding: var(--bz-space-4) 0;
+  border: 0;
+  border-top: 1px solid var(--bz-border);
+  border-radius: 0;
+  background: transparent;
 }
 .company-screen .ops-client-head h3 {
-  font: 500 18px/1.4 var(--bz-font-body);
+  font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body);
 }
 .company-screen .ops-client-stats {
   border-block: 1px solid var(--bz-border);
   padding: 16px 0;
 }
 .company-screen .ops-summary {
-  padding: 14px 16px;
-  min-height: 52px;
-  gap: 20px;
+  padding: var(--bz-space-3) 0;
+  gap: var(--bz-space-5);
   align-items: center;
-  border-radius: var(--bz-r-sm);
+  border-radius: 0;
 }
 .company-screen .ops-summary:hover {
   background: var(--bz-raised);
@@ -932,40 +942,18 @@
 }
 /* Intake and review: source, proposed change, then explicit decision. */
 .company-screen.inbox-workspace .inbox-toolbar {
-  padding: 0 0 20px;
+  padding: 0 0 var(--bz-space-5);
   margin: 0;
 }
 .company-screen.inbox-workspace .inbox-layout.is-empty {
   grid-template-columns: minmax(0, 1fr);
 }
-.company-screen.inbox-workspace .inbox-layout.is-empty :is(.inbox-detail, .inbox-empty) {
-  min-height: 300px;
-}
 .company-screen.inbox-workspace .inbox-toolbar__count {
-  font-size: 13px;
-  gap: 10px;
+  font-size: var(--bz-type-label);
+  gap: var(--bz-space-2);
 }
 .company-screen.inbox-workspace .inbox-toolbar__count > b {
-  font-size: 28px;
-}
-.company-screen.inbox-workspace .inbox-item__icon {
-  color: var(--bz-fg-mid);
-  width: 28px;
-  height: 28px;
-  font-size: 20px;
-  border: 0;
-  background: transparent;
-}
-.company-screen.inbox-workspace .inbox-item__type {
-  font-size: 11px;
-  color: var(--bz-fg-low);
-}
-.company-screen.inbox-workspace .inbox-item__status {
-  font-size: 12px;
-  margin-top: 4px;
-}
-.company-screen.inbox-workspace .inbox-detail__title {
-  font: italic 900 26px/1.3 var(--bz-font-metric);
+  font-size: var(--bz-type-28);
 }
 .company-screen.intake .intake-head h3 {
   font-size: 18px;
@@ -1594,7 +1582,7 @@
       .deliverable-library
     ) {
     grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1.3fr);
-    gap: 20px;
+    gap: var(--bz-space-5);
   }
   .company-screen.buy-workspace .buy-toolbar {
     grid-template-columns: 1fr;
@@ -1620,6 +1608,21 @@
       .deliverable-library
     ) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* One column: the record follows its queue under a hairline. */
+  .company-screen
+    :is(
+      .billing-detail,
+      .grant-detail,
+      .buy-detail,
+      .inbox-detail,
+      .intake-card,
+      .sales-grid > form,
+      .deliverable-preview
+    ) {
+    padding: var(--bz-space-5) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--bz-border);
   }
   .company-screen
     :is(
@@ -1669,24 +1672,6 @@
   }
   .company-screen.company-workspace .company-channel-head h1 {
     font-size: 26px !important;
-  }
-  .company-screen
-    :is(
-      .billing-detail__head,
-      .buy-detail-head,
-      .inbox-detail__head,
-      .deliverable-preview__head,
-      .billing-detail__body,
-      .inbox-detail__body,
-      .deliverable-preview__body
-    ) {
-    padding: 18px;
-  }
-  .company-screen.grants-workspace .grant-detail,
-  .company-screen.buy-workspace .buy-detail,
-  .company-screen.intake .intake-card,
-  .company-screen.sales .sales-grid > form {
-    padding: 18px;
   }
   .company-screen :is(.billing-toolbar, .buy-head, .inbox-toolbar) {
     flex-wrap: wrap;

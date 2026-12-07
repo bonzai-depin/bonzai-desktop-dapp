@@ -337,55 +337,68 @@ const markReviewed = (doc) =>
 </template>
 
 <style scoped>
-.tenders { display: grid; gap: var(--bz-space-5, 24px); color: var(--bz-fg); min-width: 0; }
-.tenders__tabs, .tenders__actions, .tenders__pager, .tenders__attach, .tenders__chips { display: flex; flex-wrap: wrap; gap: var(--bz-space-2, 8px); align-items: center; }
-.tenders__tabs button, .tenders__chips button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-md, 10px); background: var(--bz-panel); color: var(--bz-fg-mid); font: inherit; cursor: pointer; }
-.tenders__tabs button[aria-pressed="true"], .tenders__chips button[aria-pressed="true"] { border-color: var(--bz-accent); background: var(--bz-raised); color: var(--bz-fg); }
+/* The brief's standard: rows under hairlines, no nested cards, type and spacing from their roles.
+   The tabs are the shared strip of words (company-design.css). */
+.tenders { display: grid; gap: var(--bz-space-5); color: var(--bz-fg); min-width: 0; }
+.tenders__tabs .bz-metric { font-size: var(--bz-type-label); }
+.tenders__actions, .tenders__pager, .tenders__attach, .tenders__chips { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); align-items: center; }
+/* Required pieces: toggles in the label role, filled when the piece is asked for. */
+.tenders__chips button { display: inline-flex; align-items: center; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-pill); background: transparent; color: var(--bz-fg-mid); font: var(--bz-weight-regular) var(--bz-type-label)/var(--bz-leading-label) var(--bz-font-body); cursor: pointer; }
+.tenders__chips button[aria-pressed="true"] { border-color: var(--bz-accent); background: var(--bz-accent-soft); color: var(--bz-fg); }
 .tenders__chips button:disabled { cursor: default; opacity: 0.7; }
-.tenders__panel, .tenders__detail { display: grid; gap: var(--bz-space-4, 16px); min-width: 0; }
-.tenders__search { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(120px, 1fr) minmax(140px, 1fr); gap: var(--bz-space-3, 12px); align-items: end; }
+.tenders__panel, .tenders__detail { display: grid; gap: var(--bz-space-5); min-width: 0; }
+.tenders__search { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(120px, 1fr) minmax(140px, 1fr); gap: var(--bz-space-3); align-items: end; }
 .tenders__search .bz-btn { justify-self: start; }
-.tenders label { display: grid; gap: 6px; font-size: var(--bz-size-small, 13px); color: var(--bz-fg-mid); min-width: 0; }
-.tenders input:not([type="checkbox"]), .tenders select, .tenders textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm, 8px); background: var(--bz-canvas); color: var(--bz-fg); font: inherit; }
-.tenders label.tenders__check { display: flex; align-items: center; gap: 8px; color: var(--bz-fg); }
-.tenders small, .tenders__muted, .tenders__meta { color: var(--bz-fg-mid); font-size: var(--bz-size-small, 13px); margin: 0; overflow-wrap: anywhere; }
-.tenders__notice { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-md, 10px); background: var(--bz-info-soft, var(--bz-panel)); color: var(--bz-fg); font-size: var(--bz-size-small, 13px); }
-.tenders__error, .tenders__blockers { margin: 0; padding: 12px 16px; border: 1px solid var(--bz-danger); border-radius: var(--bz-r-md, 10px); background: var(--bz-danger-soft); color: var(--bz-fg); overflow-wrap: anywhere; }
-.tenders__blockers { border-color: var(--bz-warning); background: var(--bz-warning-soft); padding-left: 32px; }
-.tenders__empty { margin: 0; padding: 32px 16px; border: 1px dashed var(--bz-border); border-radius: var(--bz-r-md, 10px); color: var(--bz-fg-mid); text-align: center; }
-.tenders__list, .tenders__docs, .tenders__steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bz-space-2, 8px); }
-.tenders__card { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--bz-space-3, 12px); padding: 16px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-md, 10px); background: var(--bz-card); }
-.tenders__card > div:first-child { flex: 1 1 320px; min-width: 0; display: grid; gap: 6px; }
-.tenders h3 { margin: 0; font-family: var(--bz-font-display); font-size: var(--bz-size-h3, 16px); line-height: 1.35; overflow-wrap: anywhere; }
+.tenders label { display: grid; gap: var(--bz-space-1); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); min-width: 0; }
+.tenders input:not([type="checkbox"]), .tenders select, .tenders textarea { width: 100%; padding: var(--bz-space-2) var(--bz-space-3); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-canvas); color: var(--bz-fg); font: var(--bz-weight-regular) var(--bz-type-body)/var(--bz-leading-body) var(--bz-font-body); }
+.tenders label.tenders__check { display: flex; align-items: center; gap: var(--bz-space-2); color: var(--bz-fg); }
+.tenders small, .tenders__muted, .tenders__meta { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); margin: 0; overflow-wrap: anywhere; }
+.tenders__notice { display: flex; gap: var(--bz-space-2); align-items: flex-start; margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.tenders__error, .tenders__blockers { margin: 0; padding: 0 0 0 var(--bz-space-3); border-left: 2px solid var(--bz-danger); color: var(--bz-fg); overflow-wrap: anywhere; }
+.tenders__blockers { border-left-color: var(--bz-warning); padding-left: var(--bz-space-6); }
+.tenders__empty { margin: 0; padding: var(--bz-space-6) 0; color: var(--bz-fg-mid); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
+.tenders__list, .tenders__docs, .tenders__steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.tenders__list, .tenders__docs { border-top: 1px solid var(--bz-border); }
+.tenders__card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--bz-space-3) var(--bz-space-5); padding: var(--bz-space-4) 0; border-bottom: 1px solid var(--bz-border); }
+.tenders__card > div:first-child { flex: 1 1 320px; min-width: 0; display: grid; gap: var(--bz-space-1); }
+.tenders h3 { margin: 0; font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body); overflow-wrap: anywhere; }
 .tenders__card h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tenders__detail h3, .tenders legend { font: var(--bz-weight-strong) var(--bz-type-section-title)/var(--bz-leading-section-title) var(--bz-font-body); color: var(--bz-fg); }
 .tenders__late { color: var(--bz-danger); }
-.tenders__split { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(0, 2fr); gap: var(--bz-space-5, 24px); align-items: start; }
-.tenders__split aside { display: grid; gap: var(--bz-space-2, 8px); min-width: 0; }
-.tenders__row { display: grid; gap: 6px; justify-items: start; text-align: left; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-md, 10px); background: var(--bz-panel); color: var(--bz-fg); font: inherit; cursor: pointer; min-width: 0; }
-.tenders__row b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tenders__row[aria-current="true"] { border-color: var(--bz-accent); background: var(--bz-raised); }
-.tenders__badge { padding: 2px 10px; border-radius: var(--bz-r-pill, 999px); border: 1px solid var(--bz-border); font-size: var(--bz-size-caption, 12px); color: var(--bz-fg); background: var(--bz-panel); }
+/* Responses: the queue is rows under hairlines, the record beside it unframed behind one hairline. */
+.tenders__split { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(0, 2fr); gap: var(--bz-space-5); align-items: start; }
+.tenders__split aside { display: grid; min-width: 0; border-top: 1px solid var(--bz-border); }
+.tenders__split aside > .tenders__empty { border: 0; }
+.tenders__row { display: grid; gap: var(--bz-space-1); justify-items: start; text-align: left; padding: var(--bz-space-3); border: 0; border-bottom: 1px solid var(--bz-border); border-radius: 0; background: transparent; color: var(--bz-fg); font: inherit; cursor: pointer; min-width: 0; transition: background var(--bz-dur-fast); }
+.tenders__row:hover { background: var(--bz-raised); }
+.tenders__row b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: var(--bz-weight-strong); }
+.tenders__row[aria-current="true"] { background: var(--bz-accent-soft); box-shadow: inset 2px 0 0 var(--bz-accent); }
+.tenders__split > .tenders__detail { padding-left: var(--bz-space-5); border-left: 1px solid var(--bz-border); }
+.tenders__badge { padding: 2px var(--bz-space-2); border-radius: var(--bz-r-pill); border: 1px solid var(--bz-border); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg); background: transparent; }
 .tenders__badge[data-stage="review"] { border-color: var(--bz-warning); background: var(--bz-warning-soft); }
 .tenders__badge[data-stage="approved"], .tenders__badge[data-stage="deposited"], .tenders__badge[data-stage="awarded"] { border-color: var(--bz-success); background: var(--bz-success-soft); }
 .tenders__steps { grid-auto-flow: column; grid-auto-columns: 1fr; }
-.tenders__steps li { padding: 8px; border-bottom: 2px solid var(--bz-border); color: var(--bz-fg-mid); font-size: var(--bz-size-small, 13px); text-align: center; }
-.tenders__steps li[aria-current="step"] { border-color: var(--bz-accent); color: var(--bz-fg); }
-.tenders fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-3, 12px); margin: 0; padding: 16px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-md, 10px); min-width: 0; }
+.tenders__steps li { padding: var(--bz-space-2); border-bottom: 2px solid var(--bz-border); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); text-align: center; }
+.tenders__steps li[aria-current="step"] { border-color: var(--bz-accent); color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
+.tenders fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-4) var(--bz-space-3); margin: 0; padding: 0; border: 0; min-width: 0; }
 .tenders fieldset:disabled { opacity: 0.75; }
-.tenders legend, .tenders__label { color: var(--bz-fg-mid); font-size: var(--bz-size-small, 13px); }
-.tenders__wide { grid-column: 1 / -1; display: grid; gap: 6px; }
-.tenders__docs li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm, 8px); background: var(--bz-panel); overflow-wrap: anywhere; }
+.tenders legend { padding: 0; margin-bottom: var(--bz-space-3); }
+.tenders__label { color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
+.tenders__wide { grid-column: 1 / -1; display: grid; gap: var(--bz-space-1); }
+.tenders__docs li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); overflow-wrap: anywhere; }
 .tenders__docs li > :first-child { flex: 1 1 220px; min-width: 0; }
-.tenders__detail > section { display: grid; gap: var(--bz-space-3, 12px); }
-.tenders__approval { padding: 16px; border: 1px solid var(--bz-border-strong, var(--bz-border)); border-radius: var(--bz-r-md, 10px); background: var(--bz-card); }
+.tenders__detail > section { display: grid; gap: var(--bz-space-3); }
+/* What the owner validates or records is its own part of the record, under a hairline, not a card. */
+.tenders__approval { padding: var(--bz-space-5) 0 0; border-top: 1px solid var(--bz-border); }
 .tenders__approval p { margin: 0; }
-.tenders__approval dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.tenders__approval dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--bz-space-2) var(--bz-space-4); margin: 0; }
 .tenders__approval dt { color: var(--bz-fg-mid); }
 .tenders__approval dd { margin: 0; overflow-wrap: anywhere; }
 .tenders code { font-family: var(--bz-font-mono); overflow-wrap: anywhere; }
-.tenders .material-symbols-outlined { font-size: 20px; }
+.tenders .material-symbols-outlined { font-size: var(--bz-type-18); }
 @media (max-width: 860px) {
   .tenders__split, .tenders__search, .tenders fieldset { grid-template-columns: minmax(0, 1fr); }
+  .tenders__split > .tenders__detail { padding: var(--bz-space-5) 0 0; border-left: 0; border-top: 1px solid var(--bz-border); }
   .tenders__steps { grid-auto-flow: row; }
 }
 </style>

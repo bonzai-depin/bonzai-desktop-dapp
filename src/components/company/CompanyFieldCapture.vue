@@ -100,7 +100,7 @@ async function send(kind) {
   <section class="capture" :aria-label="ui('Depuis le terrain')">
     <header class="capture-head">
       <div>
-        <p class="ops-overline">{{ ui("DEPUIS LE TERRAIN") }}</p>
+        <h3>{{ ui("Depuis le terrain") }}</h3>
         <p class="capture-sub">{{ ui("Une photo de plaque ou une note de technicien devient une proposition à relire.") }}</p>
       </div>
       <div class="capture-actions">
@@ -158,28 +158,29 @@ async function send(kind) {
 </template>
 
 <style scoped>
-.capture { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-surface); }
-.capture-head { display: flex; gap: 12px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
+.capture { display: grid; gap: var(--bz-space-3); min-width: 0; padding: var(--bz-space-4) 0; border-top: 1px solid var(--bz-border); }
+.capture-head { display: flex; gap: var(--bz-space-3) var(--bz-space-4); flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
 .capture-head > div:first-child { min-width: 0; flex: 1 1 260px; }
-.capture-sub { margin: 4px 0 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
-.capture-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.capture-actions .bz-btn, .capture-submit .bz-btn, .capture-received .bz-btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.capture-actions .material-symbols-outlined { font-size: 18px; }
-.capture-received { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin: 0; font-size: 14px; color: var(--bz-fg); }
-.capture-received .material-symbols-outlined { font-size: 18px; color: var(--bz-fg-mid); }
+.capture-head h3 { margin: 0; font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body); }
+.capture-sub { margin: var(--bz-space-1) 0 0; color: var(--bz-fg-mid); font-size: var(--bz-type-body); overflow-wrap: anywhere; }
+.capture-actions { display: flex; gap: var(--bz-space-2); flex-wrap: wrap; }
+.capture-actions .bz-btn, .capture-submit .bz-btn, .capture-received .bz-btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: var(--bz-space-2); }
+.capture-actions .material-symbols-outlined { font-size: var(--bz-type-18); }
+.capture-received { display: flex; gap: var(--bz-space-2) var(--bz-space-3); flex-wrap: wrap; align-items: center; margin: 0; font-size: var(--bz-type-body); color: var(--bz-fg); }
+.capture-received .material-symbols-outlined { font-size: var(--bz-type-18); color: var(--bz-fg-mid); }
 .capture-received > span:nth-child(2) { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
-.capture-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding-top: 12px; border-top: 1px solid var(--bz-border); min-width: 0; }
-.capture-form label { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--bz-fg-mid); }
-.capture-form label > span { font-weight: 600; color: var(--bz-fg); }
-.capture-form small { color: var(--bz-fg-mid); font-size: 13px; overflow-wrap: anywhere; }
-.capture-form input[type="text"], .capture-form input[type="date"], .capture-form select, .capture-form textarea { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; min-height: 40px; width: 100%; box-sizing: border-box; }
-.capture-form textarea { resize: vertical; min-height: 96px; }
-.capture-form input[type="file"] { font: inherit; font-size: 14px; color: var(--bz-fg); max-width: 100%; }
-.capture-form input[type="file"]::file-selector-button { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 6px 12px; margin-right: 12px; cursor: pointer; }
+.capture-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bz-space-3) var(--bz-space-4); padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); min-width: 0; }
+.capture-form label { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-type-body); color: var(--bz-fg-mid); }
+.capture-form label > span { font-weight: var(--bz-weight-strong); color: var(--bz-fg); }
+.capture-form small { color: var(--bz-fg-mid); font-size: var(--bz-type-label); overflow-wrap: anywhere; }
+.capture-form input[type="text"], .capture-form input[type="date"], .capture-form select, .capture-form textarea { font: inherit; font-size: var(--bz-type-body); color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-2) var(--bz-space-3); min-height: calc(var(--bz-space-6) + var(--bz-space-2)); width: 100%; box-sizing: border-box; }
+.capture-form textarea { resize: vertical; min-height: calc(var(--bz-space-8) + var(--bz-space-6)); }
+.capture-form input[type="file"] { font: inherit; font-size: var(--bz-type-body); color: var(--bz-fg); max-width: 100%; }
+.capture-form input[type="file"]::file-selector-button { font: inherit; font-size: var(--bz-type-body); color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-1) var(--bz-space-3); margin-right: var(--bz-space-3); cursor: pointer; }
 .capture-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
 .capture-wide, .capture-submit, .capture-error, .capture-empty, .capture-form :deep(.bz-download-requirement) { grid-column: 1 / -1; }
-.capture-error { margin: 0; color: var(--bz-fg); font-size: 14px; border-left: 3px solid var(--bz-accent); padding-left: 8px; overflow-wrap: anywhere; }
-.capture-empty { margin: 0; color: var(--bz-fg-mid); font-size: 14px; }
+.capture-error { margin: 0; color: var(--bz-fg); font-size: var(--bz-type-body); border-left: 2px solid var(--bz-accent); padding-left: var(--bz-space-2); overflow-wrap: anywhere; }
+.capture-empty { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-body); }
 .capture-submit { display: flex; justify-content: flex-end; }
 @media (max-width: 640px) {
   .capture-form { grid-template-columns: minmax(0, 1fr); }

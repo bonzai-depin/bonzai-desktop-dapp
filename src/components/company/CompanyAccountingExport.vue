@@ -131,36 +131,37 @@ const download = (again) => run(async () => {
 </template>
 
 <style scoped>
-.acc { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-surface); }
-.acc-head { display: flex; gap: 12px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
+/* One line of the invoices screen under hairlines, as the brief's rows: no frame, no fill. */
+.acc { display: grid; gap: var(--bz-space-3); min-width: 0; margin: 0 0 var(--bz-space-5); padding: var(--bz-space-4) 0; border-top: 1px solid var(--bz-border); border-bottom: 1px solid var(--bz-border); }
+.acc-head { display: flex; gap: var(--bz-space-3) var(--bz-space-4); flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
 .acc-head > div { min-width: 0; flex: 1 1 260px; }
-.acc-head h3 { margin: 0; }
-.acc-sub { margin: 4px 0 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
-.acc-actions { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; }
-.acc .bz-btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.acc .material-symbols-outlined { font-size: 18px; }
+.acc-head h3 { margin: 0; font: var(--bz-weight-strong) var(--bz-type-item-title)/var(--bz-leading-item-title) var(--bz-font-body); }
+.acc-sub { margin: var(--bz-space-1) 0 0; color: var(--bz-fg-mid); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); overflow-wrap: anywhere; }
+.acc-actions { display: flex; gap: var(--bz-space-2) var(--bz-space-3); flex-wrap: wrap; align-items: center; }
+.acc .bz-btn { width: auto; flex: none; display: inline-flex; align-items: center; gap: var(--bz-space-2); }
+.acc .material-symbols-outlined { font-size: var(--bz-type-18); }
 .acc-end { justify-content: flex-end; align-self: end; }
-.acc-body, .acc-form { display: grid; gap: 16px; min-width: 0; }
-.acc-body { padding-top: 12px; border-top: 1px solid var(--bz-border); }
-.acc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; min-width: 0; }
+.acc-body, .acc-form { display: grid; gap: var(--bz-space-4); min-width: 0; }
+.acc-body { padding-top: var(--bz-space-3); border-top: 1px solid var(--bz-border); }
+.acc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bz-space-3) var(--bz-space-4); min-width: 0; }
 .acc-span { grid-column: span 2; }
-.acc label { display: grid; gap: 4px; min-width: 0; font-size: 14px; color: var(--bz-fg-mid); align-content: start; }
-.acc label > span { font-weight: 600; color: var(--bz-fg); overflow-wrap: anywhere; }
-.acc :is(input, select) { font: inherit; font-size: 14px; color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: 8px; padding: 8px 12px; height: 40px; width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
+.acc label { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); align-content: start; }
+.acc label > span { font-weight: var(--bz-weight-strong); color: var(--bz-fg); overflow-wrap: anywhere; }
+.acc :is(input, select) { font: inherit; font-size: var(--bz-type-body); color: var(--bz-fg); background: var(--bz-bg); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); padding: var(--bz-space-2) var(--bz-space-3); min-height: calc(var(--bz-space-6) + var(--bz-space-2)); width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
 .acc :is(input, select):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
-.acc-vat { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.acc-vat li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px 12px; align-items: end; min-width: 0; }
+.acc-vat { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bz-space-2); }
+.acc-vat li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto; gap: var(--bz-space-2) var(--bz-space-3); align-items: end; min-width: 0; }
 .acc-settings { min-width: 0; }
-.acc-settings summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--bz-fg); margin-bottom: 12px; }
-.acc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.acc-list li { display: flex; gap: 12px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: 12px; min-width: 0; }
+.acc-settings summary { cursor: pointer; font-weight: var(--bz-weight-strong); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg); margin-bottom: var(--bz-space-3); }
+.acc-list { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--bz-border); }
+.acc-list li { display: flex; gap: var(--bz-space-3) var(--bz-space-4); flex-wrap: wrap; align-items: center; justify-content: space-between; padding: var(--bz-space-3) 0; border-bottom: 1px solid var(--bz-border); min-width: 0; }
 .acc-list li > div { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .acc-list strong { overflow-wrap: anywhere; }
-.acc-list small { color: var(--bz-fg-mid); font-size: 13px; overflow-wrap: anywhere; }
+.acc-list small { color: var(--bz-fg-mid); font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); overflow-wrap: anywhere; }
 .acc-list li.off strong { color: var(--bz-fg-mid); }
-.acc-note { margin: 0; color: var(--bz-fg-mid); font-size: 14px; overflow-wrap: anywhere; }
-.acc-error, .acc-warn { margin: 0; color: var(--bz-fg); font-size: 14px; border-left: 3px solid var(--bz-accent); padding-left: 8px; overflow-wrap: anywhere; }
-.acc-warn ul { margin: 4px 0 0; padding-left: 18px; color: var(--bz-fg-mid); }
+.acc-note { margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); overflow-wrap: anywhere; }
+.acc-error, .acc-warn { margin: 0; color: var(--bz-fg); font-size: var(--bz-type-body); border-left: 2px solid var(--bz-accent); padding-left: var(--bz-space-2); overflow-wrap: anywhere; }
+.acc-warn ul { margin: var(--bz-space-1) 0 0; padding-left: var(--bz-space-4); color: var(--bz-fg-mid); }
 @media (max-width: 720px) {
   .acc-grid, .acc-vat li { grid-template-columns: minmax(0, 1fr); }
   .acc-span { grid-column: auto; }
