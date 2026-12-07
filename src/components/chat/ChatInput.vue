@@ -78,28 +78,6 @@
         >
           <span class="material-symbols-outlined" aria-hidden="true">attach_file</span>
         </button>
-        <button
-          v-if="enableDictation && dictationSupported"
-          type="button"
-          class="bz-input__tool"
-          :class="{ 'is-active': isDictating }"
-          v-tip="dictationTitle"
-          :aria-pressed="isDictating ? 'true' : 'false'"
-          :disabled="disabled || streaming"
-          @click="toggleDictation"
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">
-            {{ isDictating ? 'mic_off' : 'mic' }}
-          </span>
-        </button>
-        <span
-          v-if="dictationNotice"
-          class="bz-input__dictation bz-meta"
-          :class="`bz-input__dictation--${dictationTone}`"
-          aria-live="polite"
-        >
-          {{ dictationNotice }}
-        </span>
         <slot name="tools"></slot>
         <span v-if="hint" class="bz-input__hint bz-meta">{{ hint }}</span>
       </div>
@@ -134,13 +112,13 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
+import { ref, computed, watch, onMounted, nextTick } from "vue";
 import { i18n } from "../../i18n/index.js";
 const props = defineProps({
   modelValue: { type: String, default: "" },
   /** Empty: "Message BonzAI…" in the person's language. */
   placeholder: { type: String, default: "" },
-  /** No model can answer yet: Send and dictation are off and say what to do first. */
+  /** No model can answer yet: Send is off and says what to do first. */
   disabled: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   /** The message goes to OpenRouter, not to a model on this device. */
@@ -150,8 +128,6 @@ const props = defineProps({
   attachments: { type: Array, default: () => [] },
   /** Whether to show the paperclip / attach button. */
   enableAttachments: { type: Boolean, default: true },
-  /** Whether to offer Web Speech dictation. It shows only where the browser provides speech recognition. */
-  enableDictation: { type: Boolean, default: true },
   /** Slash commands shown when the composer starts with "/". */
   slashCommands: { type: Array, default: () => [] },
   /** Optional caption next to the tools (e.g. "Roleplay · Adult"). */
@@ -177,15 +153,6 @@ const emit = defineEmits([
 const taEl = ref(null);
 const isFocused = ref(false);
 const height = ref(props.minHeight);
-const recognition = ref(null);
-const isDictating = ref(false);
-const dictationSupported = ref(false);
-const dictationNotice = ref("");
-const dictationTone = ref("muted");
-const dictationBase = ref("");
-let dictationFinal = "";
-let dictationNoticeTimer = null;
-let dictationHadResult = false;
 
 const text = computed({
   get: () => props.modelValue,
@@ -219,12 +186,6 @@ const isMac = computed(() => /mac|iphone|ipad/i.test(navigator.platform));
 const sendHint = computed(() => (isMac.value ? "⌘⏎" : "Ctrl ⏎"));
 // Why the composer is off: no model is loaded here, or the remote chat has no connection or model yet.
 const noModelWhy = computed(() => i18n.t(props.remote ? "chatScreen.whyNoRemoteModel" : "chatScreen.whyNoModel"));
-const dictationTitle = computed(() => {
-  if (isDictating.value) return i18n.t("chatScreen.dictationStop");
-  const name = i18n.t("chatScreen.dictationStart");
-  if (props.disabled) return { name, text: noModelWhy.value };
-  return props.streaming ? { name, text: i18n.t("chatScreen.dictationBusy") } : name;
-});
 // Why send is off, or what it does and its shortcut.
 const sendTip = computed(() => {
   if (props.disabled) return noModelWhy.value;
@@ -282,177 +243,15 @@ function onKeydown(e) {
 
 function submit() {
   if (!canSubmit.value) return;
-  stopDictation();
   emit("submit", text.value);
 }
 function stop() {
-  stopDictation();
   emit("stop");
 }
 
 function runSlashCommand(cmd) {
   if (!cmd) return;
-  stopDictation();
   emit("run-command", cmd);
-}
-
-function speechCtor() {
-  if (typeof window === "undefined") return null;
-  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
-}
-
-function clearDictationNoticeTimer() {
-  if (!dictationNoticeTimer) return;
-  window.clearTimeout(dictationNoticeTimer);
-  dictationNoticeTimer = null;
-}
-
-function setDictationNotice(message, tone = "muted", timeout = 0) {
-  clearDictationNoticeTimer();
-  dictationNotice.value = message;
-  dictationTone.value = tone;
-  if (timeout > 0) {
-    dictationNoticeTimer = window.setTimeout(() => {
-      dictationNotice.value = "";
-      dictationNoticeTimer = null;
-    }, timeout);
-  }
-}
-
-function dictationErrorMessage(error) {
-  switch (error) {
-    case "not-allowed":
-    case "service-not-allowed":
-      return i18n.t("chatScreen.micBlocked");
-    case "no-speech":
-      return i18n.t("chatScreen.noSpeech");
-    case "audio-capture":
-      return i18n.t("chatScreen.noMic");
-    case "network":
-      return i18n.t("chatScreen.speechOffline");
-    case "aborted":
-      return i18n.t("chatScreen.dictationStopped");
-    default:
-      return i18n.t("chatScreen.dictationFailed");
-  }
-}
-
-async function requestMicAccess() {
-  if (!navigator.mediaDevices?.getUserMedia) return true;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  stream.getTracks().forEach((track) => track.stop());
-  return true;
-}
-
-function mergeDictationText(liveText) {
-  const base = dictationBase.value;
-  const heard = liveText.trim();
-  if (!heard) return base;
-  if (!base) return heard;
-  return `${base}${/\s$/.test(base) ? "" : " "}${heard}`;
-}
-
-async function startDictation() {
-  const SpeechRecognition = speechCtor();
-  dictationSupported.value = !!SpeechRecognition;
-  if (props.disabled || props.streaming) return;
-  if (!SpeechRecognition) return;
-
-  stopDictation();
-  dictationBase.value = text.value.trimEnd();
-  dictationFinal = "";
-  dictationHadResult = false;
-  setDictationNotice(i18n.t("chatScreen.requestingMic"), "muted");
-
-  try {
-    await requestMicAccess();
-  } catch (e) {
-    const permissionName =
-      e?.name === "NotAllowedError" || e?.name === "SecurityError"
-        ? "not-allowed"
-        : "audio-capture";
-    setDictationNotice(dictationErrorMessage(permissionName), "warning", 5000);
-    return;
-  }
-
-  const rec = new SpeechRecognition();
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.lang = navigator.language || "en-US";
-  rec.onstart = () => {
-    setDictationNotice(i18n.t("chatScreen.listening"), "active");
-  };
-  rec.onaudiostart = () => {
-    setDictationNotice(i18n.t("chatScreen.listening"), "active");
-  };
-  rec.onspeechstart = () => {
-    setDictationNotice(i18n.t("chatScreen.hearing"), "active");
-  };
-  rec.onresult = (event) => {
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const transcript = event.results[i][0]?.transcript || "";
-      if (event.results[i].isFinal) {
-        dictationFinal += transcript;
-      } else {
-        interim += transcript;
-      }
-    }
-    dictationHadResult = true;
-    setDictationNotice(i18n.t("chatScreen.listening"), "active");
-    text.value = mergeDictationText(`${dictationFinal} ${interim}`);
-    nextTick(autosize);
-  };
-  rec.onnomatch = () => {
-    setDictationNotice(i18n.t("chatScreen.noSpeech"), "warning", 3500);
-  };
-  rec.onerror = (event) => {
-    recognition.value = null;
-    isDictating.value = false;
-    setDictationNotice(dictationErrorMessage(event?.error), "warning", 5000);
-  };
-  rec.onend = () => {
-    recognition.value = null;
-    isDictating.value = false;
-    // Still listening when it ended: say how it ended. An error already said so.
-    if (dictationTone.value === "active") {
-      setDictationNotice(i18n.t(dictationHadResult ? "chatScreen.dictationStopped" : "chatScreen.noSpeech"), "muted", 2500);
-    }
-    nextTick(() => taEl.value?.focus());
-  };
-
-  recognition.value = rec;
-  isDictating.value = true;
-  try {
-    rec.start();
-  } catch (e) {
-    recognition.value = null;
-    isDictating.value = false;
-    setDictationNotice(
-      i18n.t(e?.name === "InvalidStateError" ? "chatScreen.dictationRunning" : "chatScreen.dictationFailed"),
-      "warning",
-      4000,
-    );
-  }
-}
-
-function stopDictation() {
-  if (!recognition.value) {
-    isDictating.value = false;
-    return;
-  }
-  const rec = recognition.value;
-  recognition.value = null;
-  isDictating.value = false;
-  try { rec.stop(); } catch { /* recognition may already be stopped */ }
-}
-
-function toggleDictation() {
-  if (isDictating.value) {
-    stopDictation();
-  } else {
-    startDictation();
-  }
 }
 
 const ATTACHMENT_ICON = {
@@ -467,18 +266,9 @@ watch(() => props.modelValue, () => nextTick(autosize));
 watch(filteredSlashCommands, () => {
   activeCommandIndex.value = 0;
 });
-watch(
-  () => [props.disabled, props.streaming],
-  ([disabled, streaming]) => {
-    if ((disabled || streaming) && isDictating.value) stopDictation();
-  },
-);
 onMounted(() => {
-  dictationSupported.value = !!speechCtor();
   nextTick(autosize);
 });
-onBeforeUnmount(stopDictation);
-onBeforeUnmount(clearDictationNoticeTimer);
 
 defineExpose({
   focus() { taEl.value?.focus(); },
@@ -682,30 +472,9 @@ defineExpose({
   color: var(--bz-fg);
   border-color: var(--bz-border);
 }
-.bz-input__tool:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.bz-input__tool.is-active {
-  color: var(--bz-purple-300);
-  background: var(--bz-purple-soft);
-  border-color: var(--bz-border-brand);
-}
 .bz-input__tool .material-symbols-outlined {
   font-size: 18px !important;
   overflow: visible;
-}
-.bz-input__dictation {
-  max-width: 220px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.bz-input__dictation--active {
-  color: var(--bz-purple-300);
-}
-.bz-input__dictation--warning {
-  color: var(--bz-error, #d32f2f);
 }
 .bz-input__hint {
   margin-left: var(--bz-space-2);
