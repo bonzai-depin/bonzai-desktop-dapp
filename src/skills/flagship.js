@@ -1866,7 +1866,7 @@ export const MODEL_REQUIREMENTS = {
   audio_turbo: {
     name: "Kokoro TTS",
     type: "audio",
-    pipeline: "audio_turbo", // Auto-downloads via KPipeline, always ready
+    pipeline: "audio_turbo", // Weights and voices are listed under Download Required; /audio/turbo refuses until they are on the device
     endpoint: "/audio/turbo",
     repo: "hexgrad/Kokoro-82M",
     license: "Apache-2.0",
