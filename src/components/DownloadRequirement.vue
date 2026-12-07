@@ -5,8 +5,8 @@
       <p class="bz-download-requirement__title">{{ heading }}</p>
       <div class="bz-download-requirement__actions">
         <span v-if="active" class="bz-download-requirement__percent" role="status">{{ percent }}%</span>
-        <button v-if="active && cancellable" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="cancelling" @click="$emit('cancel')">{{ $t('common.cancel') }}</button>
-        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="disabled" @click="$emit('download')">
+        <button v-if="active && cancellable" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="cancelling" v-tip="t(cancelling ? 'genScreen.downloadCancelling' : 'genScreen.downloadCancelTip')" @click="$emit('cancel')">{{ $t('common.cancel') }}</button>
+        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="disabled" v-tip="disabled ? disabledReason : t('genScreen.downloadTip')" @click="$emit('download')">
           {{ actionLabel || $t('common.download') }}
         </button>
       </div>
@@ -27,7 +27,7 @@
         <span class="bz-download-requirement__percent">{{ task.progress }}%</span>
       </li>
     </ul>
-    <p v-if="error" class="bz-download-requirement__error" role="alert">{{ displayError }}</p>
+    <p v-if="error" class="bz-download-requirement__error" role="alert" :tabindex="error !== displayError ? 0 : null" v-tip="error !== displayError ? error : ''">{{ displayError }}</p>
   </section>
 </template>
 
@@ -45,6 +45,9 @@ const props = defineProps({
   progress: { type: Number, default: 0 },
   tasks: { type: Array, default: () => [] },
   disabled: Boolean,
+  // Why the download cannot start now, shown in the button's tooltip.
+  disabledReason: { type: String, default: '' },
+  // The raw error stays out of the card: it is read in the tooltip of the short message.
   error: { type: String, default: '' },
   title: { type: String, default: '' },
   actionLabel: { type: String, default: '' },

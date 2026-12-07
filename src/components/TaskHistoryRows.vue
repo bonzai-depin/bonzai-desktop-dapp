@@ -1,16 +1,16 @@
 <template>
-  <ol v-if="tasks.length" class="bz-tasks" :aria-label="t('levelEditor.taskListLabel')">
+  <ol v-if="tasks.length" class="bz-tasks" :aria-label="t('genScreen.taskList')">
     <li v-for="task in tasks" :key="task.id" class="bz-tasks__row" :class="`bz-tasks__row--${task.status}`" :data-task="task.id" :data-status="task.status">
       <span class="material-symbols-outlined bz-tasks__icon" aria-hidden="true">{{ icon(task) }}</span>
       <div class="bz-tasks__body">
-        <p class="bz-tasks__title" :title="task.prompt || task.title">{{ task.title || task.prompt }}</p>
-        <p class="bz-tasks__state" role="status">{{ state(task) }}</p>
+        <p class="bz-tasks__title" :tabindex="task.prompt ? 0 : null" v-tip="task.prompt || ''">{{ task.title || task.prompt }}</p>
+        <p class="bz-tasks__state" role="status" :tabindex="task.status === 'failed' ? 0 : null" v-tip="task.status === 'failed' ? task.error || t('genScreen.taskNoReason') : ''">{{ state(task) }}</p>
       </div>
       <div v-if="task.status !== 'running'" class="bz-tasks__actions">
-        <button type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" :title="busy ? t('levelEditor.taskBusyHint') : ''" @click="$emit('resume', task)">
-          {{ task.status === 'failed' || task.restart ? t('levelEditor.taskRetry') : t('levelEditor.taskResume') }}
+        <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" v-tip="busy ? t('genScreen.taskBusy') : ''" @click="$emit('resume', task)">
+          {{ task.status === 'failed' || task.restart ? t('genScreen.taskRetry') : t('genScreen.taskResume') }}
         </button>
-        <button type="button" class="bz-iconbtn" :title="t('levelEditor.taskDismiss')" :aria-label="t('levelEditor.taskDismiss')" @click="$emit('dismiss', task)">
+        <button type="button" class="bz-iconbtn" :aria-label="t('genScreen.taskDismiss')" v-tip="t('genScreen.taskDismiss')" @click="$emit('dismiss', task)">
           <span class="material-symbols-outlined" aria-hidden="true">close</span>
         </button>
       </div>
@@ -37,10 +37,11 @@ export default {
     const { t } = useI18n();
     const icon = task => (task.status === 'running' ? 'progress_activity' : task.status === 'failed' ? 'error' : 'pause_circle');
     const state = task => {
-      if (task.status === 'running') return [t('levelEditor.taskRunning'), task.stage, task.tokens ? t('levelEditor.taskTokens', { count: task.tokens }) : ''].filter(Boolean).join(' · ');
-      if (task.status === 'failed') return t('levelEditor.taskFailed', { reason: task.error || t('levelEditor.taskNoReason') });
-      if (task.checkpoint?.code) return t('levelEditor.taskReady');
-      return task.stage ? t('levelEditor.taskInterruptedAt', { stage: task.stage }) : t('levelEditor.taskInterrupted');
+      if (task.status === 'running') return [t('genScreen.generating'), task.stage, task.tokens ? t('genScreen.taskTokens', { count: task.tokens }) : ''].filter(Boolean).join(' · ');
+      // The raw error stays out of the row: its tooltip carries it, reachable from the keyboard.
+      if (task.status === 'failed') return t('genScreen.taskFailed');
+      if (task.checkpoint?.code) return t('genScreen.taskReady');
+      return task.stage ? t('genScreen.taskInterruptedAt', { stage: task.stage }) : t('genScreen.taskInterrupted');
     };
     return { t, icon, state };
   },

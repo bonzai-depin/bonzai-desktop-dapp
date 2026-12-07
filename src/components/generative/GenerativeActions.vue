@@ -7,8 +7,7 @@
       class="bz-gen-action"
       :class="actionClass(a)"
       :disabled="a.disabled"
-      :title="$ui(a.title || a.label)"
-      :aria-label="$ui(a.label || a.title || a.id)"
+      v-tip="actionTip(a)"
       @click="$emit('action', a.id)"
     >
       <span class="material-symbols-outlined" aria-hidden="true">
@@ -22,11 +21,18 @@
 
 <script setup>
 import { computed } from "vue";
+import { useI18n } from "../../i18n/index.js";
+import { operationText } from "../../i18n/operations.js";
+
+const i18n = useI18n();
+const ui = (text) => (text ? operationText(text, i18n.state.locale) : "");
 
 const props = defineProps({
   /**
    * Array of action descriptors. Common shape:
-   *   { id, icon, label, title?, disabled?, hidden?, variant? }
+   *   { id, icon, label, title?, why?, disabled?, hidden?, variant? }
+   * `label` names the action, `title` says what it does, `why` says why it is disabled. They are
+   * English phrases the legacy bridge translates, or text already translated.
    * `variant` values: "default" · "primary" · "success" · "warning" ·
    * "destructive". Visual treatment maps via `.bz-gen-action--*`.
    */
@@ -44,6 +50,13 @@ function actionClass(a) {
     `bz-gen-action--${a.variant || "default"}`,
     { "bz-gen-action--icon-only": isIconOnly(a) },
   ];
+}
+
+/** An icon names itself through its tooltip; a disabled action says why, the others what they do. */
+function actionTip(a) {
+  const name = ui(a.label || a.title || a.id);
+  const said = a.disabled && a.why ? ui(a.why) : a.title && a.title !== a.label ? ui(a.title) : "";
+  return isIconOnly(a) ? { name, text: said } : said;
 }
 
 function isIconOnly(a) {

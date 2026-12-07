@@ -7,20 +7,12 @@
     </div>
 
     <div class="bz-access__body">
-      <span class="bz-access__eyebrow bz-eyebrow">Access required</span>
+      <span class="bz-access__eyebrow bz-eyebrow">{{ $t("genScreen.accessRequired") }}</span>
       <p class="bz-access__title fira-sans-condensed-black-italic">
-        <template v-if="!isConnected">
-          Connect your wallet to unlock this module.
-        </template>
-        <template v-else-if="isConnecting || isCheckingLevels">
-          Checking access&hellip;
-        </template>
-        <template v-else-if="allLevelsUnlocked">
-          All levels unlocked.
-        </template>
-        <template v-else>
-          Stake {{ $n(holdingRequired) }}+ BONZAI to unlock this minting level.
-        </template>
+        <template v-if="!isConnected">{{ $t("genScreen.connectToUnlock") }}</template>
+        <template v-else-if="isConnecting || isCheckingLevels">{{ $t("genScreen.checkingAccess") }}</template>
+        <template v-else-if="allLevelsUnlocked">{{ $t("genScreen.allUnlocked") }}</template>
+        <template v-else>{{ $t("genScreen.stakeToUnlock", { amount: $n(holdingRequired) }) }}</template>
       </p>
     </div>
 
@@ -31,18 +23,19 @@
         type="button"
         class="bz-btn bz-btn--primary bz-access__cta"
         :disabled="isConnecting"
+        v-tip="isConnecting ? $t('genScreen.connectingTip') : ''"
         @click="connect"
       >
         <span class="material-symbols-outlined" aria-hidden="true">
           {{ isConnecting ? "hourglass_empty" : "wallet" }}
         </span>
-        {{ isConnecting ? "Connecting…" : "Connect Wallet" }}
+        {{ $t(isConnecting ? "genScreen.connecting" : "genScreen.connectWallet") }}
       </button>
 
       <!-- Loading while checking -->
       <span v-else-if="isCheckingLevels" class="bz-access__pending bz-meta">
         <span class="material-symbols-outlined rotating" aria-hidden="true">progress_activity</span>
-        Checking&hellip;
+        {{ $t("genScreen.checking") }}
       </span>
 
       <button
@@ -52,7 +45,7 @@
         @click="openStaking"
       >
         <span class="material-symbols-outlined" aria-hidden="true">savings</span>
-        Stake BONZAI
+        {{ $t("genScreen.stake") }}
       </button>
     </div>
   </div>

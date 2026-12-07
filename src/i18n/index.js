@@ -26,9 +26,10 @@ import { workflowFailureMessages } from './workflow-failures.js'
 import { guideMessages } from './guide.js'
 import { shellScreenMessages } from './screen-shell.js'
 import { chatScreenMessages } from './screen-chat.js'
+import { generationScreenMessages } from './screen-generation.js'
 
 for (const locale of supportedLocales.map(item => item.code)) {
-  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...liveStreamMessages[locale], ...robinhoodScreenMessages[locale], ...polymarketScreenMessages[locale], ...meditationScreenMessages[locale], ...captioningScreenMessages[locale], ...fingerFrameScreenMessages[locale], ...tcgScreenMessages[locale], ...massChatScreenMessages[locale], ...chartScreenMessages[locale], ...productionScreenMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale], ...workflowFailureMessages[locale], ...guideMessages[locale], ...shellScreenMessages[locale], ...chatScreenMessages[locale] }
+  messages[locale] = { ...messages[locale], ...teamExchangeMessages[locale], ...featureMessages[locale], ...rcShellMessages[locale], ...rcWorkflowMessages[locale], ...liveStreamMessages[locale], ...robinhoodScreenMessages[locale], ...polymarketScreenMessages[locale], ...meditationScreenMessages[locale], ...captioningScreenMessages[locale], ...fingerFrameScreenMessages[locale], ...tcgScreenMessages[locale], ...massChatScreenMessages[locale], ...chartScreenMessages[locale], ...productionScreenMessages[locale], ...rcLicenseMessages[locale], ...rcTrainingMessages[locale], ...connectionMessages[locale], ...rcDownloadMessages[locale], ...basketMessages[locale], ...smartAgentMessages[locale], ...meshDeviceMessages[locale], ...publicMarketMessages[locale], ...levelEditorMessages[locale], ...workflowFailureMessages[locale], ...guideMessages[locale], ...shellScreenMessages[locale], ...chatScreenMessages[locale], ...generationScreenMessages[locale] }
 }
 
 const STORAGE_KEY = 'bonzai.locale'

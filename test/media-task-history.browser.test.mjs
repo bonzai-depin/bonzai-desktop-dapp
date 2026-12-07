@@ -18,7 +18,8 @@ const html = view => `<!doctype html><html><head><link rel="stylesheet" href="/s
   const { createPinia } = await import(storeSource.match(/from ["']([^"']*pinia[^"']*)["']/)[1]);
   const { createI18nPlugin } = await import('/src/i18n/index.js');
   const { default: View } = await import('/src/components/${view}.vue');
-  window.vm = createApp(View).use(createPinia()).use(createI18nPlugin()).mount('#app');
+  const { vTip } = await import('/src/services/guide/tooltip.js');
+  window.vm = createApp(View).use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#app');
 </script></body></html>`;
 
 async function open(browser, view = 'GenerativeImage', kind = 'image') {
@@ -60,13 +61,17 @@ test('an image request that fails, is held back or is refreshed away stays in th
   try {
     const { page, service, ready, settle } = await open(browser);
 
-    // It fails: the prompt stays at the head of the history, with the reason.
+    // It fails: the prompt stays at the head of the history; the reason is kept out of the row and read from
+    // the keyboard, in the tooltip of its state.
     service.next.push({ status: 500, json: { error: 'The image model ran out of memory.' } });
     await page.evaluate(() => window.vm.sendMessage('A lighthouse at dusk'));
     await idle(page);
     let [row] = await rows(page);
     assert.deepEqual([row.status, row.title, row.buttons], ['failed', 'A lighthouse at dusk', ['Try again', 'Remove from history']]);
-    assert.match(row.state, /^Failed: \S/);
+    assert.equal(row.state, 'Stopped by an error');
+    await page.focus('[data-task] .bz-tasks__title');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => { const tip = document.getElementById('bz-tip'); return tip && !tip.hidden && tip.textContent.trim().length > 0; }, null, { timeout: 5000 });
     assert.deepEqual(await history(page), []);
 
     // Tried again from the row, it is generated: the result is in the history and the row is gone.

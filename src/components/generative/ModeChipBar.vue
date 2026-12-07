@@ -11,8 +11,7 @@
       }"
       :disabled="m.disabled || disabled"
       :aria-pressed="modelValue === m.value"
-      :aria-label="m.label || m.title"
-      :title="m.title"
+      v-tip="chipTip(m)"
       @click="$emit('update:modelValue', m.value)"
     >
       <span v-if="m.icon" class="material-symbols-outlined" :style="iconStyle" aria-hidden="true">{{ m.icon }}</span>
@@ -25,6 +24,8 @@
 
 <script setup>
 import { computed } from "vue";
+import { useI18n } from "../../i18n/index.js";
+import { operationText } from "../../i18n/operations.js";
 /**
  * ModeChipBar
  * ──────────
@@ -33,7 +34,10 @@ import { computed } from "vue";
  * patterns used in Image, Video, Audio, and 3D tabs.
  *
  * Props:
- *   `items`      — Array<{value, label, icon?, badge?, title?, disabled?}>
+ *   `items`      — Array<{value, label, icon?, badge?, title?, why?, disabled?}>
+ *                  `title` says what the mode does, `why` why it is disabled (English phrases the legacy
+ *                  bridge translates, or text already translated).
+ *   `disabledReason` — Why every chip is off; the catalog's "Modes lock while a generation runs." by default
  *   `modelValue` — Currently selected value (v-model)
  *   `disabled`   — Global disabled state
  *   `compact`    — Smaller chips for dense rows (FPS, resolution, etc.)
@@ -44,12 +48,24 @@ const props = defineProps({
   items:      { type: Array,  default: () => [] },
   modelValue: { type: [String, Number], default: "" },
   disabled:   { type: Boolean, default: false },
+  disabledReason: { type: String, default: "" },
   compact:    { type: Boolean, default: false },
   iconOnly:   { type: Boolean, default: false },
   iconSize:   { type: Number,  default: 18 },
 });
 
 defineEmits(["update:modelValue"]);
+
+const i18n = useI18n();
+const ui = (text) => (text ? operationText(text, i18n.state.locale) : "");
+
+/** An icon chip is named by its tooltip; a chip says what its mode does, or why it is off. */
+function chipTip(m) {
+  const said = props.disabled ? props.disabledReason || i18n.t("genScreen.modesLocked")
+    : m.disabled && m.why ? ui(m.why)
+    : m.title && m.title !== m.label ? ui(m.title) : "";
+  return props.iconOnly ? { name: ui(m.label || m.title), text: said } : said;
+}
 
 const iconStyle = computed(() => ({
   fontSize: `${props.iconSize}px !important`,

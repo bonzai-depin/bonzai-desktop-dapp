@@ -1,11 +1,5 @@
 {
   "files": {
-    "src/components/AccessRequirements.vue": {
-      "untipped": 1,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 3
-    },
     "src/components/AgentJobBoard.vue": {
       "untipped": 1,
       "titles": 0,
@@ -71,12 +65,6 @@
       "titles": 3,
       "unnamed": 0,
       "uncatalogued": 62
-    },
-    "src/components/DownloadRequirement.vue": {
-      "untipped": 2,
-      "titles": 0,
-      "unnamed": 0,
-      "uncatalogued": 0
     },
     "src/components/FAQ.vue": {
       "untipped": 0,
@@ -257,12 +245,6 @@
       "titles": 0,
       "unnamed": 0,
       "uncatalogued": 28
-    },
-    "src/components/TaskHistoryRows.vue": {
-      "untipped": 2,
-      "titles": 3,
-      "unnamed": 0,
-      "uncatalogued": 0
     },
     "src/components/ThemeGallery.vue": {
       "untipped": 1,
@@ -714,31 +696,7 @@
       "unnamed": 0,
       "uncatalogued": 0
     },
-    "src/components/generative/GenerationDrafts.vue": {
-      "untipped": 4,
-      "titles": 1,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
-    "src/components/generative/GenerativeActions.vue": {
-      "untipped": 1,
-      "titles": 1,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
-    "src/components/generative/GenerativeInput.vue": {
-      "untipped": 2,
-      "titles": 1,
-      "unnamed": 2,
-      "uncatalogued": 0
-    },
     "src/components/generative/GenerativeWorkspace.vue": {
-      "untipped": 1,
-      "titles": 1,
-      "unnamed": 0,
-      "uncatalogued": 0
-    },
-    "src/components/generative/ModeChipBar.vue": {
       "untipped": 1,
       "titles": 1,
       "unnamed": 0,

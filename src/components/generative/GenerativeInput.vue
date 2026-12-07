@@ -28,7 +28,7 @@
         class="bz-mode-chip"
         :class="{ 'bz-mode-chip--on': mode === m.value }"
         :disabled="disabled || (m.disabled === true)"
-        :title="m.title"
+        v-tip="modeTip(m)"
         @click="$emit('update:mode', m.value)"
       >
         <span v-if="m.icon" class="material-symbols-outlined" aria-hidden="true">
@@ -51,6 +51,7 @@
         ref="taEl"
         v-model="text"
         :placeholder="placeholder || i18n.t('workspace.defaultPrompt')"
+        :aria-label="ariaLabel || i18n.t('genScreen.prompt')"
         :disabled="disabled"
         class="bz-gen-input__field"
         :style="{ height: height + 'px' }"
@@ -77,6 +78,7 @@
           class="bz-gen-input__field bz-gen-input__field--neg"
           rows="2"
           :placeholder="i18n.t('workspace.blurryPrompt')"
+          :aria-label="i18n.t('workspace.negative')"
           :disabled="disabled"
         ></textarea>
       </details>
@@ -89,20 +91,21 @@
         </div>
 
         <div class="bz-gen-input__send">
-          <span v-if="shortcutHint" class="bz-mono bz-meta bz-gen-input__shortcut">
-            {{ shortcutHint }}
+          <span v-if="shortcutHint" class="bz-mono bz-meta bz-gen-input__shortcut" aria-hidden="true">
+            {{ sendKeys }}
           </span>
           <slot name="before-submit" />
           <button
             type="button"
             class="bz-btn bz-btn--primary bz-gen-input__submit"
             :disabled="!canSubmit"
+            v-tip="submitTip"
             @click="submit"
           >
             <BonzaiPulse v-if="running" variant="dot" />
-            <span v-if="running">{{ runningLabel }}</span>
-            <span v-else-if="loading">{{ loadingLabel }}</span>
-            <span v-else>{{ submitLabel }}</span>
+            <span v-if="running">{{ ui(runningLabel || i18n.t('genScreen.generating')) }}</span>
+            <span v-else-if="loading">{{ ui(loadingLabel || i18n.t('genScreen.starting')) }}</span>
+            <span v-else>{{ ui(submitLabel || i18n.t('genScreen.generate')) }}</span>
           </button>
         </div>
       </div>
@@ -113,7 +116,7 @@
          `is-info notification` + Bulma progress bar combo is retired. -->
     <div v-if="running && progressPercent != null" class="bz-gen-input__progress">
       <div class="bz-gen-input__progress-row">
-        <span class="bz-shout">{{ progressLabel }}</span>
+        <span class="bz-shout">{{ ui(progressLabel || i18n.t('genScreen.crafting')) }}</span>
         <span class="bz-mono bz-gen-input__pct">{{ progressPercent }}%</span>
       </div>
       <BonzaiPulse variant="bar" :percent="progressPercent" />
@@ -125,8 +128,10 @@
 import { ref, computed, watch, onMounted, nextTick } from "vue";
 import BonzaiPulse from "../BonzaiPulse.vue";
 import { useI18n } from "../../i18n/index.js";
+import { operationText } from "../../i18n/operations.js";
 
 const i18n = useI18n();
+const ui = (text) => operationText(text, i18n.state.locale);
 
 const props = defineProps({
   // Content
@@ -143,23 +148,31 @@ const props = defineProps({
   modes:             { type: Array, default: () => [] },
   mode:              { type: [String, Number], default: "" },
 
-  // Submit
-  submitLabel:       { type: String, default: "Generate" },
-  loadingLabel:      { type: String, default: "Starting…" },
-  runningLabel:      { type: String, default: "Generating" },
+  // Accessible name of the prompt box; the catalog's "Prompt" when empty.
+  ariaLabel:         { type: String, default: "" },
+
+  // Submit. Labels are English phrases the legacy bridge translates, or text already translated;
+  // empty ones fall back to the catalog's Generate / Starting / Generating.
+  submitLabel:       { type: String, default: "" },
+  loadingLabel:      { type: String, default: "" },
+  runningLabel:      { type: String, default: "" },
   loading:           { type: Boolean, default: false },
   running:           { type: Boolean, default: false },
   disabled:          { type: Boolean, default: false },
   // Blocks submitting while the brief stays editable (another action may still use it).
   submitDisabled:    { type: Boolean, default: false },
+  // Why the button cannot start now (a missing model, the access gate…), shown in its tooltip.
+  disabledReason:    { type: String, default: "" },
+  // The prompt leaves the device for a remote provider: the button's tooltip says so.
+  remote:            { type: Boolean, default: false },
 
   // Optional in-flight progress (0–100)
   progressPercent:   { type: Number, default: null },
-  progressLabel:     { type: String, default: "Crafting…" },
+  progressLabel:     { type: String, default: "" },
 
   // Hints
   hint:              { type: String, default: "" },
-  /** Shortcut hint shown next to the send button (e.g. "⌘⏎"). */
+  /** Any value shows the send shortcut next to the button, in this platform's keys (⌘⏎ or Ctrl ⏎). */
   shortcutHint:      { type: String, default: "" },
 
   // Negative prompt
@@ -196,6 +209,23 @@ const negativeText = computed({
 const canSubmit = computed(
   () => !props.disabled && !props.submitDisabled && !props.loading && !props.running && text.value.trim().length > 0,
 );
+
+// navigator.platform is deprecated but still the simplest way to tell a Mac keyboard apart.
+const sendKeys = computed(() => (/mac|iphone|ipad/i.test(navigator.platform) ? "⌘⏎" : "Ctrl ⏎"));
+
+/** A chip says what its mode does, or why it cannot be chosen now. */
+function modeTip(m) {
+  if (props.disabled) return i18n.t("genScreen.modesLocked");
+  return m.title ? ui(m.title) : "";
+}
+
+const submitTip = computed(() => {
+  if (canSubmit.value) return i18n.t(props.remote ? "genScreen.submitTipRemote" : "genScreen.submitTip", { keys: sendKeys.value });
+  if (props.running || props.loading) return i18n.t("genScreen.submitBusy");
+  if (props.disabledReason) return props.disabledReason;
+  if (!text.value.trim()) return i18n.t("genScreen.submitEmpty");
+  return "";
+});
 
 function autosize() {
   const el = taEl.value;
@@ -265,6 +295,8 @@ defineExpose({ focus() { taEl.value?.focus(); } });
   box-shadow: none;
 }
 .bz-gen-input--disabled { opacity: 0.6; pointer-events: none; }
+/* The disabled button still answers the pointer, so its tooltip can say why it is off. */
+.bz-gen-input--disabled .bz-gen-input__submit { pointer-events: auto; }
 
 /* Header */
 .bz-gen-input__head { display: grid; gap: var(--bz-space-2); }

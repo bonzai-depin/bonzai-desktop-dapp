@@ -70,13 +70,6 @@ Object.assign(fr, { rendererDrawn: 'Cette vue est dessinée avec {name}.', rende
   rendererAsked: 'Cette vue utilise toujours WebGL.', rendererUnavailable: 'Cet appareil n’a pas de carte graphique compatible WebGPU : WebGL dessine.',
   rendererFailed: 'WebGPU n’a pas démarré sur cet appareil : WebGL dessine jusqu’au redémarrage de l’application ({detail}).',
   rendererScene: 'Cette scène apporte des shaders que seul WebGL sait dessiner ({detail}).' });
-// Generations that have not reached their end, at the head of the history (TaskHistoryRows.vue).
-Object.assign(en, { taskListLabel: 'Unfinished generations', taskRunning: 'Generating', taskTokens: '{count} tokens', taskInterrupted: 'Interrupted before it finished',
-  taskInterruptedAt: 'Interrupted at “{stage}”', taskReady: 'Written and waiting to be built', taskFailed: 'Failed: {reason}', taskNoReason: 'no reason was given',
-  taskResume: 'Resume', taskRetry: 'Try again', taskDismiss: 'Remove from history', taskBusyHint: 'Available when the current generation ends' });
-Object.assign(fr, { taskListLabel: 'Générations inachevées', taskRunning: 'Génération en cours', taskTokens: '{count} jetons', taskInterrupted: 'Interrompue avant la fin',
-  taskInterruptedAt: 'Interrompue à l’étape « {stage} »', taskReady: 'Écrite, en attente de construction', taskFailed: 'Échec : {reason}', taskNoReason: 'aucune raison indiquée',
-  taskResume: 'Reprendre', taskRetry: 'Réessayer', taskDismiss: 'Retirer de l’historique', taskBusyHint: 'Disponible à la fin de la génération en cours' });
 Object.assign(en, { generationLog: 'Generation log', logSaved: 'Saved to history', logFailed: 'failed: {reason}', logRunning: 'not finished', logCut: 'stopped at the context limit',
   logTokens: '{count} tokens', logSpeed: '{speed} tok/s', contextSize: '{size} context', previewMissing: 'No preview yet. Open this result to take one.' });
 Object.assign(fr, { generationLog: 'Journal de génération', logSaved: 'Enregistré dans l’historique', logFailed: 'échec : {reason}', logRunning: 'non terminé', logCut: 'arrêté à la limite du contexte',
