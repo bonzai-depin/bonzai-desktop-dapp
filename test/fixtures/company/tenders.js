@@ -13,6 +13,9 @@ import { makeCharter } from "../../../src/services/company/charter.js";
 import { tendersStanding } from "../../../src/shared/tradeOutcomes.js";
 import { boampResponse } from "./boamp.mjs";
 
+// The recorded open notice closed on 2026-12-07. The lifecycle answers it on the day the test runs,
+// so its deadline is moved three weeks after the run; the rest is the recorded response.
+const recorded = { ...boampResponse, results: boampResponse.results.map((record, i) => (i === 0 ? { ...record, datelimitereponse: new Date(Date.now() + 21 * 86400000).toISOString() } : record)) };
 for (const id of ["bids", "other"]) companies.save({ ...makeCharter({ name: id, mission: "Tenders" }), id, status: "paused" });
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "bonzai-tender-files-"));
 const file = (name, content) => { const target = path.join(folder, name); fs.writeFileSync(target, content); return target; };
@@ -21,7 +24,7 @@ let picked = [];
 const workspace = createTenderWorkspace({
   repo: tendersRepo, blobs, audit,
   dialog: { showOpenDialog: async () => ({ canceled: !picked.length, filePaths: picked }) },
-  client: createBoampClient({ fetchImpl: async (url, options) => { requests.push({ url, options }); return { ok: true, status: 200, json: async () => boampResponse }; } }),
+  client: createBoampClient({ fetchImpl: async (url, options) => { requests.push({ url, options }); return { ok: true, status: 200, json: async () => recorded }; } }),
 });
 const actions = () => audit.all("bids").map((row) => row.action);
 
