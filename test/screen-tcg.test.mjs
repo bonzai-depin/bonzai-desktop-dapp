@@ -34,7 +34,7 @@ function loadScreen({ fetch, connected = false } = {}) {
   };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
-  const state = component.setup({ skill: null, downloadsManaged: true, modelAvailable: true }, { emit: (event, payload) => timeline.push([event, payload]) });
+  const state = component.setup({ skill: null, modelAvailable: true }, { emit: (event, payload) => timeline.push([event, payload]) });
   state.modelReady.value = true; // the watch on the prop is stubbed
   state.frontBase64.value = state.frontPreview.value = "data:image/png;base64,AAAA";
   return { state, timeline, saved, wallet: bindings.web3Service.state };
@@ -210,16 +210,14 @@ test("earlier readings and the price choice are kept through the app's settings 
 });
 
 test("a failure is said in the screen's language; the service's own words wait in a tooltip", () => {
-  // The vision and download services answer in English: their words never stand in the screen's sentence.
+  // The vision service answers in English: its words never stand in the screen's sentence.
   assert.doesNotMatch(script, /: e\.message;/, "the service's English reaches the screen");
-  assert.match(script, /import \{ screenError, serviceFailure, responseFailure, failureText, failureDetail \} from "\.\/serviceError\.js";/);
+  assert.match(script, /import \{ screenError, responseFailure, failureText, failureDetail \} from "\.\/serviceError\.js";/);
   assert.doesNotMatch(script, /const (?:screenError|serviceDetail) =/, "a second copy of the shared failure rules");
   assert.match(script, /scanError\.value = unreachable \? i18n\.t\("tcgScreen\.errorUnreachable"\) : failureText\(e, "tcgScreen\.errorReading"\);\s*scanErrorDetail\.value = failureDetail\(e\);/);
-  assert.match(script, /downloadStatus\.value = i18n\.t\("tcgScreen\.downloadFailed"\);\s*downloadDetail\.value = failureDetail\(e\);/);
   for (const { code } of supportedLocales) for (const [key, value] of Object.entries(catalog(code))) assert.doesNotMatch(value, /\{(?:message|status|error)\}/, `${code}: tcgScreen.${key} puts a service's words or a status on the screen`);
   for (const { code } of supportedLocales) assert.equal(catalog(code).downloadError, undefined, `${code}: a download sentence carrying the raw message`);
   assert.match(template, /<p v-tip="stage === 'failed' \? scanErrorDetail : null" class="tcg-now" :tabindex="stage === 'failed' && scanErrorDetail \? 0 : null">/);
-  assert.match(template, /<p v-tip="downloadDetail" :tabindex="downloadDetail \? 0 : null">/);
 });
 
 test("one filled button at a time, a grade in the reader's numbers, and surfaces that show in light", () => {

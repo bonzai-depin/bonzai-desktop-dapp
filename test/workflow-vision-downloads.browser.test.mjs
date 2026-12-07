@@ -2,11 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const url = process.env.BONZAI_UI_URL;
-test('embedded card analysis has one download owner and unlocks when shared requirements become ready', {skip: !url, timeout: 60000}, async () => {
+// Card analysis never fetches a model itself: its files are listed under Download Required with the
+// rest of the workflow's, and the screen unlocks once they are on this device.
+test('card analysis offers no download of its own, asks for none, and unlocks when the listed files are ready', {skip: !url, timeout: 60000}, async () => {
  const browser = await chromium.launch({channel:'chrome',headless:true});
  try {
   const page = await browser.newPage();
-  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
+  const asked = [];
+  await page.route('**/*', route => {
+   const target = new URL(route.request().url());
+   if (target.origin !== new URL(url).origin) return route.abort();
+   if (/\/(pipelines|downloads)\//.test(target.pathname)) asked.push(target.pathname);
+   return route.continue();
+  });
   await page.goto(`${url}/src/assets/tokens.css`);
   await page.setContent('<div id="app"></div>');
   await page.evaluate(async () => {
@@ -16,14 +24,17 @@ test('embedded card analysis has one download owner and unlocks when shared requ
    const {createI18nPlugin,i18n} = await import(source.match(/from ["'](\/src\/i18n\/index\.js[^"']*)["']/)[1]);
    i18n.setLocale('en');
    const {default:View} = await import('/src/components/skills/TCGScannerSkill.vue');
-   const state = window.fixture = reactive({managed:true,ready:false});
-   createApp({render:()=>h(View,{downloadsManaged:state.managed,modelAvailable:state.ready})}).use(createI18nPlugin()).mount('#app');
+   const state = window.fixture = reactive({ready:false});
+   createApp({render:()=>h(View,{modelAvailable:state.ready})}).use(createI18nPlugin()).mount('#app');
   });
-  assert.equal(await page.getByRole('button',{name:/Download models/i}).count(),0);
+  await page.getByText('The files listed under Download Required come first.').waitFor();
+  assert.equal(await page.getByRole('button',{name:/Download/i}).count(),0, 'the screen offers a download of its own');
   assert.equal(await page.getByRole('button',{name:/Choose a photo/}).count(),0);
   await page.evaluate(()=>window.fixture.ready=true);
   await page.getByRole('button',{name:/Choose a photo/}).waitFor();
-  await page.evaluate(()=>{window.fixture.ready=false;window.fixture.managed=false;});
-  await page.getByRole('button',{name:/Download models/i}).waitFor();
+  await page.evaluate(()=>window.fixture.ready=false);
+  await page.getByText('The files listed under Download Required come first.').waitFor();
+  assert.equal(await page.getByRole('button',{name:/Download/i}).count(),0);
+  assert.deepEqual(asked, [], 'the screen asked the local service for a download');
  } finally { await browser.close(); }
 });

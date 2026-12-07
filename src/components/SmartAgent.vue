@@ -299,7 +299,6 @@
                 class="meditation-interface agent-skill-runtime"
               >
                 <TCGScannerSkill
-                  :downloads-managed="true"
                   :skill="selectedSkill"
                   :model-available="modelAvailabilityChecked && !hasMissingModels"
                   @card-scanned="handleWorkflowResult('tcg-analysis-v1.0.0', $event, 'smartAgent.resultCardAnalysis')"

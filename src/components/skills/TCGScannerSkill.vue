@@ -16,7 +16,7 @@
                 <strong>{{ stateLabel }}</strong>
               </p>
               <p v-tip="stage === 'failed' ? scanErrorDetail : null" class="tcg-now" :tabindex="stage === 'failed' && scanErrorDetail ? 0 : null">
-                <span v-if="isScanning || modelLoading" class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
+                <span v-if="isScanning" class="material-symbols-outlined tcg-spin" aria-hidden="true">progress_activity</span>
                 <span>{{ nowText }}</span>
               </p>
             </div>
@@ -73,26 +73,6 @@
               <span>{{ notification.message }}</span>
             </p>
           </Transition>
-        </div>
-      </section>
-
-      <!-- The models, when this screen is the one that fetches them. -->
-      <section v-if="modelLoading" class="tcg-section tcg-download">
-        <p>
-          <span>{{ downloadStatus || $t('tcgScreen.downloadPreparing') }}</span>
-          <b v-tip="$t('tcgScreen.downloadTip')" class="bz-metric" tabindex="0">{{ downloadProgress + '%' }}</b>
-        </p>
-        <BonzaiPulse variant="bar" :progress="downloadProgress" :label="$t('tcgScreen.downloadPreparing')" />
-      </section>
-      <section v-else-if="!downloadsManaged && !modelReady" class="tcg-section tcg-download">
-        <p v-tip="downloadDetail" :tabindex="downloadDetail ? 0 : null">
-          <span>{{ downloadStatus || $t('tcgScreen.downloadNeeded') }}</span>
-        </p>
-        <div class="tcg-row">
-          <button type="button" class="bz-btn" @click="ensureModelLoaded">
-            <span class="material-symbols-outlined" aria-hidden="true">download</span>
-            {{ $t('tcgScreen.downloadModels') }}
-          </button>
         </div>
       </section>
 
@@ -320,11 +300,10 @@
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { v4 as uuid } from "uuid";
 import { getAuthHeaders } from "../../services/auth.service.js";
-import BonzaiPulse from "../BonzaiPulse.vue";
 import MintModal from "../MintModal.vue";
 import { i18n } from "../../i18n/index.js";
 import { vTip } from "../../services/company/guide/tooltip.js";
-import { screenError, serviceFailure, responseFailure, failureText, failureDetail } from "./serviceError.js";
+import { screenError, responseFailure, failureText, failureDetail } from "./serviceError.js";
 import { web3Service } from "../../services/web3.service.js";
 
 // A grade band such as 8.5 reads with the reader's decimal mark (8,5 in French).
@@ -599,12 +578,11 @@ const UNREAD_NAME = "Unknown Card";
 
 export default {
   name: "TCGScannerSkill",
-  components: { BonzaiPulse, MintModal },
+  components: { MintModal },
   directives: { tip: vTip },
 
   props: {
     skill: { type: Object, default: null },
-    downloadsManaged: { type: Boolean, default: false },
     modelAvailable: { type: [Function, Boolean], default: true },
   },
 
@@ -620,7 +598,6 @@ export default {
     const frontBase64 = ref(null);
     const isScanning = ref(false);
     const scanStatus = ref("");
-    const modelLoading = ref(false);
     const modelReady = ref(false);
     watch(() => props.modelAvailable, available => {
       if (typeof available === 'boolean') modelReady.value = available;
@@ -703,75 +680,6 @@ export default {
       if (score >= 700) return "sg-nm";
       if (score >= 500) return "sg-ex";
       return "sg-low";
-    }
-
-    // ─── Model Download & Readiness ─────────────────────────────────
-    // OCR and visual grading share the cross-platform GGUF vision runtime.
-    const downloadProgress = ref(0);
-    const downloadStatus = ref("");
-    const downloadDetail = ref(null);
-    watch(downloadStatus, () => { downloadDetail.value = null; }, { flush: "sync" });
-
-    async function prefetchPipeline(pipeline) {
-      const res = await fetch(`${API_BASE}/pipelines/prefetch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        body: JSON.stringify({ pipeline, deep_validate: true }),
-      });
-      const data = await res.json().catch(() => ({}));
-      return { status: res.status, data };
-    }
-
-    async function pollPipelineComplete(pipelineId) {
-      // Poll /downloads/status/:id until completed or failed
-      for (let i = 0; i < 300; i++) { // max 5 minutes (300 × 1s)
-        await new Promise(r => setTimeout(r, 1000));
-        try {
-          const res = await fetch(`${API_BASE}/downloads/status/${pipelineId}`, {
-            headers: getAuthHeaders(),
-          });
-          if (!res.ok) continue;
-          const data = await res.json();
-          // Compute progress from tasks
-          const tasks = Object.values(data.tasks || {});
-          if (tasks.length) {
-            const completed = tasks.filter(t => t.status === "completed").length;
-            downloadProgress.value = Math.round((completed / tasks.length) * 100);
-          }
-          if (data.status === "completed") return true;
-          if (data.status === "failed") return false;
-        } catch (e) { /* retry */ }
-      }
-      return false;
-    }
-
-    async function ensureModelLoaded() {
-      if (modelReady.value || modelLoading.value) return;
-      modelLoading.value = true;
-      downloadProgress.value = 0;
-
-      try {
-        // One model serves OCR and visual analysis.
-        downloadStatus.value = i18n.t("tcgScreen.downloadPreparing");
-        const visionResult = await prefetchPipeline("vision");
-        // This is the download itself: a failure is never told to go to Download Required.
-        if (visionResult.status >= 400 || visionResult.data?.error) throw serviceFailure("tcgScreen.downloadFailed", { error: visionResult.data?.error || `HTTP ${visionResult.status}` });
-        if (visionResult.status === 202 && visionResult.data?.pipeline_id) {
-          const ok = await pollPipelineComplete(visionResult.data.pipeline_id);
-          if (!ok) { downloadStatus.value = i18n.t("tcgScreen.downloadFailed"); return; }
-        }
-
-        downloadProgress.value = 100;
-        downloadStatus.value = "";
-        modelReady.value = true;
-        console.log("[TCGAnalysis] Vision model ready");
-      } catch (e) {
-        console.warn("[TCGAnalysis] Model prefetch failed:", e);
-        downloadStatus.value = i18n.t("tcgScreen.downloadFailed");
-        downloadDetail.value = failureDetail(e);
-      } finally {
-        modelLoading.value = false;
-      }
     }
 
     // ─── File Selection ───────────────────────────────────────────────
@@ -1672,7 +1580,6 @@ Replace the example numbers with your actual scores based on what you see. Check
       return new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeStyle: "short" }).format(at);
     }
     const stage = computed(() => {
-      if (modelLoading.value) return "models";
       if (isScanning.value) return "reading";
       if (scannedCard.value) return "read";
       if (scanError.value) return "failed";
@@ -1680,14 +1587,14 @@ Replace the example numbers with your actual scores based on what you see. Check
       return cameraActive.value ? "camera" : "empty";
     });
     const stateLabel = computed(() => i18n.t({
-      models: "tcgScreen.stateModels", reading: "tcgScreen.stateReading", read: "tcgScreen.stateRead",
+      reading: "tcgScreen.stateReading", read: "tcgScreen.stateRead",
       failed: "tcgScreen.stateFailed", blocked: "tcgScreen.stateBlocked", camera: "tcgScreen.stateCamera", empty: "tcgScreen.stateEmpty",
     }[stage.value]));
     const nowText = computed(() => {
       if (stage.value === "reading") return scanStatus.value || i18n.t("tcgScreen.stateReading");
       if (stage.value === "failed") return i18n.t("tcgScreen.nowFailed", { reason: scanError.value });
-      if (stage.value === "blocked") return i18n.t(props.downloadsManaged ? "tcgScreen.nowBlockedManaged" : "tcgScreen.nowBlocked");
-      return i18n.t({ models: "tcgScreen.nowModels", read: "tcgScreen.nowRead", camera: "tcgScreen.nowCamera", empty: "tcgScreen.nowEmpty" }[stage.value]);
+      if (stage.value === "blocked") return i18n.t("workflowFailure.waitForDownload");
+      return i18n.t({ read: "tcgScreen.nowRead", camera: "tcgScreen.nowCamera", empty: "tcgScreen.nowEmpty" }[stage.value]);
     });
     const cardName = computed(() => shownName(scannedCard.value?.name));
     const identityLine = computed(() => [scannedCard.value?.game, scannedCard.value?.set, scannedCard.value?.rarity].filter(Boolean).join(" · "));
@@ -1768,7 +1675,6 @@ Replace the example numbers with your actual scores based on what you see. Check
       frontBase64,
       isScanning,
       scanStatus,
-      modelLoading,
       modelReady,
       cameraActive,
       scannedCard,
@@ -1795,10 +1701,7 @@ Replace the example numbers with your actual scores based on what you see. Check
       removeHistory,
       copyResults,
       showNotification,
-      downloadProgress,
-      downloadStatus,
-      ensureModelLoaded,
-      scanError, scanErrorDetail, downloadDetail, gradeFigure, priceLookup, setPriceLookup, priceSourceAvailable, pickFile, openCamera, lookUpPrices, canLookUp,
+      scanError, scanErrorDetail, gradeFigure, priceLookup, setPriceLookup, priceSourceAvailable, pickFile, openCamera, lookUpPrices, canLookUp,
       stage, stateLabel, nowText, marks, cardName, identityLine, shownName,
       detailLabel, detailValue, subLabel, finishLabel, money, rangeText,
       priceSourceLine, priceReason, priceCandidates, historyMeta, noticeIcon,
@@ -1876,8 +1779,6 @@ Replace the example numbers with your actual scores based on what you see. Check
 .tcg-row { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
 
 /* Models fetched from this screen */
-.tcg-download p { display: flex; gap: var(--bz-space-3); align-items: baseline; justify-content: space-between; color: var(--bz-fg-mid); overflow-wrap: anywhere; }
-.tcg-download .bz-metric { font-size: var(--bz-type-metric-dense); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 
 /* A choice among a few: the real radio keeps the keyboard, its label is what is seen. */
 .tcg-choices { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
