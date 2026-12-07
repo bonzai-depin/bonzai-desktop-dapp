@@ -68,6 +68,7 @@
       @download="downloadMissingRoleModels"
       @cancel="cancelRoleDownloads"
     />
+    <CompanyModelFit v-if="!['command', 'studio'].includes(active)" class="company-model-requirements" :items="tooLargeRoleModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerRoleModel" />
 
     <section v-if="active === 'activity' || active === 'connectors'" class="company-execution-strip" :class="{ 'is-running': !runtime.error && runtime.snapshot?.activeRequests > 0 }" :aria-label="$ui('Local execution')" data-i18n-skip>
       <span class="material-symbols-outlined" aria-hidden="true">memory</span><strong>{{ $ui('Local execution') }}</strong>
@@ -97,6 +98,7 @@
         <template #controls><CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen"><button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button></CompanyTeamStatus></template>
         <template #requirements>
           <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
+          <CompanyModelFit class="company-model-requirements company-model-requirements--studio" :items="tooLargeRoleModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerRoleModel" />
         </template>
       </CompanyWorkflowStudio></div>
       <!-- ─── Command center ─── -->
@@ -1243,7 +1245,8 @@ import { visibleText as stripReasoningTags, visibleRecord } from "../../shared/v
 import CompanyGmao from "./CompanyGmao.vue";
 import CompanyBrief from "./CompanyBrief.vue";
 import CompanyWorkerModel from "./CompanyWorkerModel.vue";
-import { canonicalWorkerModelKey } from "../../services/company/workerModels.js";
+import { canonicalWorkerModelKey, splitByFit, withRoleModel } from "../../services/company/workerModels.js";
+import CompanyModelFit from "./CompanyModelFit.vue";
 import CompanyOperationalFiles from "./CompanyOperationalFiles.vue";
 import CompanyGettingStarted from "./CompanyGettingStarted.vue";
 import CompanyGrants from "./CompanyGrants.vue";
@@ -1270,7 +1273,7 @@ export default {
   name: "CompanyDashboard",
   directives: { tip: vTip },
   components: {
-    OverflowMenu, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyBrief, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
+    OverflowMenu, CompanyModelFit, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyBrief, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
   props: {
     charter: { type: Object, required: true },
@@ -2402,13 +2405,29 @@ export default {
       const spec = modelSpec(llmKey);
       return Boolean(spec?.filename && modelAvailability[spec.filename] === false);
     }
-    const missingRoleModels = computed(() => {
+    // The models the custom agents' roles need and this device does not have.
+    const neededRoleModels = computed(() => {
       const seen = new Set();
       return Object.values(props.charter.roles || {})
         .filter(role => smartAgentCatalog.agents.find(agent => agent.id === role?.companion)?.isCustom).map((role) => role?.llm)
         .filter((key) => key && modelNeedsDownload(key) && !seen.has(key) && seen.add(key))
         .map((key) => ({ key, label: llmLabel(key) }));
     });
+    // A needed model that does not fit this device is not a download: it is said, with the smaller version that fits.
+    const deviceHardware = ref(null), fitBusy = ref(false), fitError = ref('');
+    const fullModels = listAllLLMs().filter((model) => !model.draft);
+    const fullSpec = (key) => fullModels.find((model) => model.key === key) || fullModels.find((model) => canonicalWorkerModelKey(model.key) === canonicalWorkerModelKey(key));
+    const roleModelFit = computed(() => splitByFit(neededRoleModels.value.map((model) => fullSpec(model.key) && { ...fullSpec(model.key), roleKey: model.key }).filter(Boolean), fullModels, deviceHardware.value));
+    const missingRoleModels = computed(() => neededRoleModels.value.filter((model) => !roleModelFit.value.tooLarge.some((item) => item.model.roleKey === model.key)));
+    const tooLargeRoleModels = computed(() => roleModelFit.value.tooLarge.map(({ model, smaller }) => ({ key: model.roleKey, smaller })));
+    async function useSmallerRoleModel(item) {
+      if (!item?.smaller || fitBusy.value) return;
+      fitBusy.value = true; fitError.value = '';
+      try { await store.update(withRoleModel(props.charter, item.key, item.smaller.key, (id) => smartAgentCatalog.agents.find((agent) => agent.id === id)?.isCustom)); }
+      catch (error) { fitError.value = operationText(error?.message || String(error), i18n.state.locale); }
+      finally { fitBusy.value = false; }
+    }
+    onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
     const missingRoleModelsDownloading = computed(() => missingRoleModels.value.some((model) => modelDownloading[model.key] != null));
     const roleDownloadItems = computed(() => {
       const sizes = missingRoleModels.value.map(model => modelSpec(model.key)?.filesizeBytes || 0);
@@ -2666,7 +2685,7 @@ export default {
       catalogColumns, treasuryColumns, auditColumns,
       companionName, companionImage, roleDisplayName, llmLabel, pipelineLabel, skillShortName, fmtMoney, fmtCount, fmtTime,
       modelAvailability, modelDownloading, modelNeedsDownload, downloadRoleModel, saveWorkerModel, refreshModelAvailability,
-      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels,
+      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel,
       roleDownloadItems, roleDownloadProgress, roleDownloadError, isCancellingRoleDownloads, cancelRoleDownloads,
       roleConnectorCount, auditActionLabel,
       clearCatalog, removeContent, requestDeleteIssue, requestDeleteContent,

@@ -23,6 +23,7 @@
         :error="downloadError"
         @download="downloadMissingModels"
       />
+      <CompanyModelFit :items="tooLargeModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerModel" />
 
       <div ref="timeline" class="goal-room__timeline" data-tour="command-timeline" aria-live="polite" @scroll="onTimelineScroll">
         <button v-if="allConversation.length > messageLimit" class="bz-btn bz-btn--ghost bz-btn--sm" @click="messageLimit += 50">{{ $ui('Earlier messages') }}</button>
@@ -137,7 +138,7 @@
         <textarea
           v-model="draft"
           rows="2"
-          :disabled="busy || (!replyThread && missingModels.length > 0)"
+          :disabled="busy || (!replyThread && missingModels.length + tooLargeModels.length > 0)"
           placeholder="Describe the outcome you want, the context that matters, and any boundaries…"
           aria-label="Describe a business goal"
           @keydown.meta.enter.prevent="submit"
@@ -145,7 +146,7 @@
         ></textarea>
         <div class="goal-composer__footer">
           <span><span class="material-symbols-outlined" aria-hidden="true">shield_lock</span> Private company context stays on this device</span>
-          <button class="bz-btn bz-btn--primary goal-composer__send" :class="{ 'bz-btn--running': busy }" :disabled="busy || (!replyThread && missingModels.length > 0) || !draft.trim()">
+          <button class="bz-btn bz-btn--primary goal-composer__send" :class="{ 'bz-btn--running': busy }" :disabled="busy || (!replyThread && missingModels.length + tooLargeModels.length > 0) || !draft.trim()">
             <span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>
             {{ busy ? $ui('Saving…') : replyThread ? $ui('Send reply') : $ui('Brief the team') }}
           </button>
@@ -211,6 +212,8 @@ import { listTeamConversations, replyToTeam, onTeamMessages } from '../../servic
 import companyStore from "../../stores/companyStore.js";
 import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import DownloadRequirement from "../DownloadRequirement.vue";
+import CompanyModelFit from "./CompanyModelFit.vue";
+import { splitByFit, withRoleModel } from "../../services/company/workerModels.js";
 import { smartAgentCatalog } from "../../services/smartAgentCatalog.js";
 import { DEFAULT_COMPANIONS, listAllLLMs } from "../../skills/flagship.js";
 import {i18n} from "../../i18n/index.js";
@@ -280,13 +283,26 @@ const team = computed(() => Object.entries(props.charter.roles || {}).map(([key,
   model: modelLabel(role.llm),
   missing: Boolean(role.llm && modelAvailability[modelSpec(role.llm)?.filename] === false),
 })).filter((member) => member.name));
-const missingModels = computed(() => {
+const neededModels = computed(() => {
   const seen = new Set();
   return team.value.filter((member) => member.missing && !seen.has(member.modelKey) && seen.add(member.modelKey)).map((member) => ({
     key: member.modelKey,
     label: member.model,
   }));
 });
+// A needed model that does not fit this device is not a download: it is said, with the smaller version that fits.
+const deviceHardware = ref(null), fitBusy = ref(false), fitError = ref("");
+const modelFit = computed(() => splitByFit(neededModels.value.map((model) => modelSpec(model.key) && { ...modelSpec(model.key), roleKey: model.key }).filter(Boolean), modelSpecs, deviceHardware.value));
+const missingModels = computed(() => neededModels.value.filter((model) => !modelFit.value.tooLarge.some((item) => item.model.roleKey === model.key)));
+const tooLargeModels = computed(() => modelFit.value.tooLarge.map(({ model, smaller }) => ({ key: model.roleKey, smaller })));
+async function useSmallerModel(item) {
+  if (!item?.smaller || fitBusy.value) return;
+  fitBusy.value = true; fitError.value = "";
+  try { await companyStore.update(withRoleModel(props.charter, item.key, item.smaller.key, (id) => smartAgentCatalog.agents.find((agent) => agent.id === id)?.isCustom)); await refreshModelAvailability(); }
+  catch (error) { fitError.value = operationText(error?.message || String(error), i18n.state.locale); }
+  finally { fitBusy.value = false; }
+}
+onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
 const missingModelsDownloading = computed(() => missingModels.value.some((model) => modelDownloading[model.key] != null));
 
 const allConversation = computed(() => {

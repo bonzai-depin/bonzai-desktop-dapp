@@ -5174,7 +5174,17 @@
     "Enregistre votre constat sur cette étape, avec la preuve saisie.": "cmms_655472806",
     "Saves what you found on this step, with the evidence entered.": "cmms_655472806",
     "Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert.": "cmms_a18d82dbe",
-    "Keeps this delivery in the team's Results, once each file has been opened.": "cmms_a18d82dbe"
+    "Keeps this delivery in the team's Results, once each file has been opened.": "cmms_a18d82dbe",
+    "Modèles trop grands pour cet appareil": "cmms_77ecdf272",
+    "Models too large for this device": "cmms_77ecdf272",
+    "Un modèle de l’équipe ne tient pas sur cet appareil. Sa version plus petite y tient : {size} à télécharger.": "cmms_0747dda1e",
+    "A model of this team does not fit this device. Its smaller version does: {size} to download.": "cmms_0747dda1e",
+    "Un modèle de l’équipe ne tient pas sur cet appareil, et aucune version plus petite n’y tient.": "cmms_7aba9111a",
+    "A model of this team does not fit this device, and no smaller version does.": "cmms_7aba9111a",
+    "Les rôles qui utilisent ce modèle passent à sa version plus petite ; elle s’ajoute ensuite aux téléchargements requis.": "cmms_b92af8ae1",
+    "The roles that use this model move to its smaller version; it is then added to the required downloads.": "cmms_b92af8ae1",
+    "Utiliser la version plus petite": "cmms_1bb268d11",
+    "Use the smaller version": "cmms_1bb268d11"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -8446,7 +8456,12 @@
     "cmms_de2ea5d97": "Approves exactly the result shown: the task then counts it as delivered.",
     "cmms_66e4c3abd": "Sends the step back with your note: it is done again, and any paid or external action asks for your approval again.",
     "cmms_655472806": "Saves what you found on this step, with the evidence entered.",
-    "cmms_a18d82dbe": "Keeps this delivery in the team's Results, once each file has been opened."
+    "cmms_a18d82dbe": "Keeps this delivery in the team's Results, once each file has been opened.",
+    "cmms_77ecdf272": "Models too large for this device",
+    "cmms_0747dda1e": "A model of this team does not fit this device. Its smaller version does: {size} to download.",
+    "cmms_7aba9111a": "A model of this team does not fit this device, and no smaller version does.",
+    "cmms_b92af8ae1": "The roles that use this model move to its smaller version; it is then added to the required downloads.",
+    "cmms_1bb268d11": "Use the smaller version"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -11718,6 +11733,11 @@
     "cmms_de2ea5d97": "Valide exactement le résultat affiché : la tâche le compte alors comme livré.",
     "cmms_66e4c3abd": "Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.",
     "cmms_655472806": "Enregistre votre constat sur cette étape, avec la preuve saisie.",
-    "cmms_a18d82dbe": "Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert."
+    "cmms_a18d82dbe": "Garde cette livraison dans les Résultats de l’équipe, une fois chaque fichier ouvert.",
+    "cmms_77ecdf272": "Modèles trop grands pour cet appareil",
+    "cmms_0747dda1e": "Un modèle de l’équipe ne tient pas sur cet appareil. Sa version plus petite y tient : {size} à télécharger.",
+    "cmms_7aba9111a": "Un modèle de l’équipe ne tient pas sur cet appareil, et aucune version plus petite n’y tient.",
+    "cmms_b92af8ae1": "Les rôles qui utilisent ce modèle passent à sa version plus petite ; elle s’ajoute ensuite aux téléchargements requis.",
+    "cmms_1bb268d11": "Utiliser la version plus petite"
   }
 }
