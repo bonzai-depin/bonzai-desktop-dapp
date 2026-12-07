@@ -10976,7 +10976,7 @@
     "cmms_9cdb572ad": "Transmis à {team} · pas encore d’intervention",
     "cmms_3daf4b223": "Ouvrez l’équipe {team} : ces travaux y attendent sous « À décider », jusqu’à la création de l’intervention.",
     "cmms_9d55d1592": "Aucune de vos équipes ne tient d’interventions : créez une équipe Maintenance, puis transmettez-lui ces travaux ici.",
-    "cmms_c2a3c36b5": "{count} travaux acceptés par un client, transmis par une autre équipe : à prendre en charge",
+    "cmms_c2a3c36b5": "{count} [[count|one=chantier accepté par un client, transmis|other=chantiers acceptés par un client, transmis]] par une autre équipe : à prendre en charge",
     "cmms_eed5f780d": "Transmis par",
     "cmms_495a100d8": "Site où les travaux sont réalisés",
     "cmms_2c4c6630d": "Créer l’intervention",
