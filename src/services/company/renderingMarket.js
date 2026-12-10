@@ -41,26 +41,40 @@ export function providerFor(workers, settings, localSeconds) {
     .sort((a, b) => a.grant.offer.rendering.secondsPerShot - b.grant.offer.rendering.secondsPerShot || String(a.key).localeCompare(String(b.key)))[0] || null;
 }
 
-const inflight = new Map();
+const queued = new Map();
 /**
  * Weighs one production and keeps its proposal in step: filed (or refreshed) while the shots left are
  * over the limit and a provider offers them, withdrawn as soon as they are not. Returns what the studio
  * says: `{ status: 'unserved' | 'done' | 'unmeasured' | 'within' | 'no-provider' | 'proposed', … }`.
+ * A production is weighed one at a time; a state that arrives meanwhile is weighed right after, so
+ * the proposal always ends on the latest state (a shot rendered here is never left in a batch to buy).
  */
 export function weighRendering(input, deps) {
-  const key = input.productionKey;
-  if (inflight.has(key)) return inflight.get(key);
-  // What the studio says is kept with the production's market journal: the status and its figures, never the frames' bytes.
-  const run = weigh(input, deps).then(async (result) => {
-    if (result.status === 'unserved') return result;
-    const market = (await deps.store.get(marketKey(key), null)) || { frames: {} };
-    const { status, estimate = null, limit = null, settings = null } = result;
-    market.weighed = { status, estimate, limit, settings, at: Date.now() };
-    await deps.store.set(marketKey(key), JSON.parse(JSON.stringify(market)));
+  const key = input.productionKey, entry = queued.get(key);
+  if (entry) { entry.latest = { input, deps }; return entry.done; }
+  const next = { latest: { input, deps } };
+  next.done = (async () => {
+    let result, failure;
+    while (next.latest) {
+      const { input: now, deps: with_ } = next.latest;
+      next.latest = null;
+      try { result = await weighOnce(now, with_); failure = null; } catch (error) { failure = error; }
+    }
+    if (failure) throw failure;
     return result;
-  }).finally(() => inflight.delete(key));
-  inflight.set(key, run);
-  return run;
+  })().finally(() => queued.delete(key));
+  queued.set(key, next);
+  return next.done;
+}
+async function weighOnce(input, deps) {
+  // What the studio says is kept with the production's market journal: the status and its figures, never the frames' bytes.
+  const result = await weigh(input, deps);
+  if (result.status === 'unserved') return result;
+  const key = input.productionKey, market = (await deps.store.get(marketKey(key), null)) || { frames: {} };
+  const { status, estimate = null, limit = null, settings = null } = result;
+  market.weighed = { status, estimate, limit, settings, at: Date.now() };
+  await deps.store.set(marketKey(key), JSON.parse(JSON.stringify(market)));
+  return result;
 }
 async function weigh({ charter, companyId, issueId, workflowId, productionKey, title = '', state }, deps) {
   if (!marketServes({ charter }) || !rendersShots(charter)) return { status: 'unserved' };
@@ -99,12 +113,36 @@ async function weigh({ charter, companyId, issueId, workflowId, productionKey, t
     productionKey, issueId, workflowId, title: String(title).slice(0, 160),
     shotsLeft: left.length, estimateSeconds: estimate.seconds, perShotSeconds: local, settings,
     batch: { shots: batch.shots.map((s) => s.index), requestBytes: batch.requestBytes },
-    provider: { peerId: worker.peerId, worker: worker.key, name: String(worker.grant.offer.title || worker.identity?.name || 'Provider').slice(0, 120) },
+    provider: { peerId: worker.peerId, worker: worker.key, name: String(worker.grant.offer.title || worker.identity?.name || 'Provider').slice(0, 120),
+      offerHash: worker.grant.offer.hash, secondsPerShot: worker.grant.offer.rendering.secondsPerShot },
     price: { amount: worker.grant.offer.price, symbol: quote.symbol },
     leaves: batch.shots.flatMap((s) => [{ what: 'frame', shot: s.index, format: 'JPEG', bytes: frames[s.index].bytes }, { what: 'prompt', shot: s.index, chars: s.prompt.length }]),
   };
   const action = await deps.fileNeed(companyId, { domain: 'market', need });
   return action ? { status: 'proposed', estimate, limit, need, action } : { status: 'decided', estimate, limit, need };
+}
+
+/**
+ * The job an approved purchase funds: the shots it bought, each with its motion prompt and the frame
+ * kept when it was weighed, exactly the bytes the owner was told would leave. A frame that changed
+ * since is refused: the production is weighed again instead.
+ */
+export async function batchExecution(funding, deps) {
+  const state = await deps.store.get(funding.productionKey, null), market = await deps.store.get(marketKey(funding.productionKey), null);
+  const shots = (Array.isArray(state?.shots) ? state.shots : []).filter((shot) => funding.shots.includes(shot.index));
+  if (shots.length !== funding.shots.length) throw new Error('The shots of this purchase are no longer in the production.');
+  const frames = {};
+  for (const shot of shots) {
+    const kept = market?.frames?.[shot.index];
+    if (!kept?.path || kept.source !== shot.frame) throw new Error('A frame of this purchase changed since it was approved: it cannot be funded as approved.');
+    frames[shot.index] = { base64: await deps.readFrame(kept.path) };
+  }
+  return { capability: 'video', input: jobInput(state.workflowId, shots, frames) };
+}
+/** The provider of an approved purchase as discovered now: the same worker, reached at the peer approved first. */
+export async function approvedProvider(funding, discover) {
+  const workers = (await discover()).filter((w) => w.key === funding.provider.worker);
+  return workers.find((w) => w.peerId === funding.provider.peerId) || workers[0] || null;
 }
 
 /** This app's own ways to weigh a production: its store, the brief, discovery, the quote, and a canvas for frames. */

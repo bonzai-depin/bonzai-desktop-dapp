@@ -12,6 +12,8 @@
       <p v-if="workflowMode" class="inbox-purpose">{{ ui('Review saved results and requests for permission. Your workflow waits for your decision.') }}</p>
       <button v-else class="bz-btn bz-btn--primary" @click="intakeOpen=true"><span class="material-symbols-outlined">upload_file</span>{{ ui('Import document') }}</button>
     </header>
+    <!-- A rendering purchase waits here too, with every figure it rests on, for teams that do not open the studio first. -->
+    <CompanyRenderingPurchases :company-id="charter.id" class="inbox-purchases" @count="purchaseCount = $event" />
     <div class="inbox-layout" data-tour="approvals-queue-layout" :class="{ 'is-empty': !hasQueueContent }">
       <aside v-if="hasQueueContent" class="inbox-queue" :aria-label="ui('Review queue')">
         <div class="inbox-queue__filters">
@@ -322,6 +324,7 @@ const intakeOpen=ref(false);
 const intakeSource = ref("");
 defineExpose({ openIntake: (sourceId) => { if (workflowMode.value) return; intakeSource.value = typeof sourceId === "string" ? sourceId : ""; intakeOpen.value = true; } });
 import CompanyMarkdown from "./CompanyMarkdown.vue";
+import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
 import CompanyArtifactPreview from "./CompanyArtifactPreview.vue";
 import {
   approvalRecordTarget,
@@ -368,8 +371,9 @@ const items = computed(() =>
     : [...resultItems.value, ...inboxItems(props.state, i18n.state.locale, history.value)],
 );
 const hasQueueContent = computed(() => workflowMode.value ? items.value.length > 0 : !!intakeReviewCount.value || resultItems.value.length > 0 || inboxItems(props.state, i18n.state.locale, true).length > 0);
+const purchaseCount = ref(0);
 const pendingCount = computed(
-  () => items.value.filter((item) => item.pending).length + intakeReviewCount.value,
+  () => items.value.filter((item) => item.pending).length + intakeReviewCount.value + purchaseCount.value,
 );
 const filtered = computed(() =>
   items.value.filter(
@@ -454,6 +458,9 @@ async function decide(approved) {
 .intake-count{padding:0 var(--bz-space-1);font-size:var(--bz-type-label);line-height:var(--bz-leading-label);color:var(--bz-fg-mid)}
 .inbox-workspace {
   min-width: 0;
+}
+.inbox-purchases {
+  margin-bottom: var(--bz-space-6);
 }
 .inbox-toolbar {
   display: flex;

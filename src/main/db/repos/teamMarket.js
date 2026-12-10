@@ -1,6 +1,6 @@
 import { get } from "../connection.js";
 import { marketConfigured } from "../../../shared/marketConfig.js";
-import { BUY_RENDERING, checkNeed, needKey, needStands, rendersShots, limitMinutes } from "../../../shared/renderingProposal.js";
+import { BUY_RENDERING, checkNeed, needKey, needStands, rendersShots, limitMinutes, sameFigures } from "../../../shared/renderingProposal.js";
 
 /**
  * The job market behind the shared brief of a production team: what it proposes to buy. A proposal
@@ -30,14 +30,40 @@ export function need(_companyId, input = {}) {
   return { kind: BUY_RENDERING, key: needKey(value.productionKey), recordId: value.issueId, payload: { label: value.title || `${shots} shot(s)`, need: value } };
 }
 
-/** Whether the proposal still has its reason: the production's task is open and its shots left are over the owner's limit. */
+/**
+ * Where a production's journal is read from (the app's store, set by the main process at start): a
+ * proposal is held to the shots as they are rendered here, not only to the figures it was filed with.
+ */
+let production = null;
+export const readProductions = (read) => { production = typeof read === "function" ? read : null; };
+const renderedHere = (state) => new Set(Object.entries(state?.stages || {}).filter(([id, stage]) => /^video-\d+$/.test(id) && stage?.status === "completed").map(([id]) => Number(id.slice(6))));
+
+/**
+ * Whether the proposal still has its reason: the production's task is open, its shots left are over the
+ * owner's limit, and none of the shots it would buy was rendered here since it was filed.
+ */
 export function stands(ctx, action, rules) {
   const value = action.payload?.need;
   if (!value) return false;
   const task = db().prepare("SELECT status FROM issues WHERE company_id=? AND id=?").get(ctx.companyId, value.issueId);
   if (!task || ["done", "cancelled"].includes(task.status)) return false;
+  if (production) {
+    const state = production(value.productionKey);
+    if (!state || state.status === "completed") return false;
+    const done = renderedHere(state);
+    if (value.batch.shots.some((shot) => done.has(shot))) return false;
+  }
   return needStands(value, limitMinutes(rules));
 }
+/** The owner's limit, for the screens that show a proposal. */
+export const limit = (rules) => limitMinutes(rules);
+/** Approval holds only for the figures the owner was shown: the provider, its offer, the price, the shots, the time and the limit. */
+export const confirms = (action, shown, rules) => sameFigures(shown, action.payload?.need, limitMinutes(rules));
+/**
+ * Whether a decided proposal still holds its production: one set aside does; one approved does while a
+ * new need would buy any of the same shots. Once that batch is rendered, the shots left may be proposed.
+ */
+export const holds = (decided, filed) => decided.status !== "done" || filed.payload.need.batch.shots.some((shot) => decided.payload?.need?.batch?.shots?.includes(shot));
 
 /** Approving records the decision and hands the same figures to the funding step. Nothing is paid here. */
 export function perform(_companyId, action) {

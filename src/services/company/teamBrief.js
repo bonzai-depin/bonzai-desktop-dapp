@@ -26,6 +26,10 @@ export const forget = call("forget");
 /** Files a need this screen measured as a proposal (a market purchase), or withdraws it when it is gone. */
 export const fileNeed = call("fileNeed");
 export const withdrawNeed = call("withdrawNeed");
+/** The waiting purchases of a team with the owner's limit. */
+export const marketProposals = call("market");
+/** The owner's wallet funded an approved purchase: the job is kept with the decision. */
+export const recordFunding = call("funded");
 /** Subscribes to anything that can change the brief; returns the function that stops it. */
 export function onBriefChanged(companyId, cb) {
   const db = globalThis.window?.electronAPI?.db;

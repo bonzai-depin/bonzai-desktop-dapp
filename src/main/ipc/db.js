@@ -10,6 +10,7 @@ import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
 import * as teamBrief from '../db/repos/teamBrief.js';
 import * as teamStanding from '../db/repos/teamStanding.js';
+import * as teamMarket from '../db/repos/teamMarket.js';
 import * as companySales from '../db/repos/companySales.js';
 import * as companyIntake from '../db/repos/companyIntake.js';
 import { workspaceLicense, registerWorkspaceIpc } from '../workspace/ipc.js';
@@ -101,7 +102,9 @@ function broadcast(channel, payload) {
 }
 
 /** Register every IPC handler. Called once from main.js after DB open. */
-export function registerDbIpc({ connectorRequest, readConnectorCredential, ownerAttention, morningDigest } = {}) {
+export function registerDbIpc({ connectorRequest, readConnectorCredential, ownerAttention, morningDigest, readProduction } = {}) {
+  // A market proposal is held to the production as rendered here: its journal is in the app's store.
+  teamMarket.readProductions(readProduction);
   registerWorkspaceIpc();
   const ipcMain = { handle(channel, handler) {
     electronIpcMain.handle(channel, (event, ...args) => {
@@ -628,12 +631,14 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     decide: (id, o) => teamStanding.decide(id, o || {}), setDraft: (id, o) => teamStanding.setDraft(id, o || {}), undo: (id, o) => teamStanding.undo(id, o || {}),
     autonomy: (id) => teamStanding.autonomy(id), setAutonomy: (id, o) => teamStanding.setAutonomy(id, o || {}), corrections: (id) => teamStanding.corrections(id), forget: (id, o) => teamStanding.forget(id, o || {}),
     // A need the owner's screen measured (a market proposal), filed or withdrawn from the owner's screen only.
-    fileNeed: (id, o) => teamStanding.fileNeed(id, o || {}), withdrawNeed: (id, o) => teamStanding.withdrawNeed(id, o || {}) };
+    fileNeed: (id, o) => teamStanding.fileNeed(id, o || {}), withdrawNeed: (id, o) => teamStanding.withdrawNeed(id, o || {}),
+    // The waiting purchases with the owner's limit, for the studio and the Review inbox: reading prepares nothing.
+    market: (id) => teamStanding.needsWaiting(id, "market"), funded: (id, o) => teamStanding.recordFunding(id, o || {}) };
   ipcMain.handle("db:team:brief", (_e, companyId, method, input) => {
     if (!Object.hasOwn(TEAM_BRIEF, method)) throw new Error("Unknown team action.");
     try { return TEAM_BRIEF[method](companyId, input); }
     finally {
-      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
+      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen", "market"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
     }
   });
   const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"

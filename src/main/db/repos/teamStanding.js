@@ -174,7 +174,7 @@ export function fileNeed(companyId, input = {}) {
   const c = handler.need(companyId, input), now = Date.now(), acting = rules(companyId).filter((r) => r.domain === input.domain);
   const all = db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY rowid").all(companyId, input.domain).filter((r) => subjectOf(r.request_key) === c.key);
   const last = all.at(-1);
-  if (last && ["done", "dismissed"].includes(last.status)) return null;
+  if (last && ["done", "dismissed"].includes(last.status) && (!handler.holds || handler.holds(view(last), c))) return null;
   const draft = { kind: c.kind, recordId: c.recordId, payload: c.payload };
   if (!handler.stands(handler.context(companyId), draft, acting, now)) {
     if (last?.status === "proposed") settle(companyId, last, { status: "withdrawn", decision: "withdrawn", result: { reason: "gone" } });
@@ -198,6 +198,31 @@ export function withdrawNeed(companyId, { domain, key } = {}) {
   for (const r of waiting_) settle(companyId, r, { status: "withdrawn", decision: "withdrawn", result: { reason: "gone" } });
   return waiting_.length;
 }
+/**
+ * The purchases of a measured need for the screens that show them, with the owner's limit: those that
+ * wait for the owner's decision, and those approved and not yet funded. Reading prepares nothing.
+ */
+export function needsWaiting(companyId, domain = "market") {
+  const handler = HANDLERS[domain];
+  if (!handler?.need || !domains(companyId).includes(domain)) return { proposals: [], toFund: [], limit: null };
+  const toFund = db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND domain=? AND status='done' AND json_extract(result,'$.funding') IS NOT NULL AND json_extract(result,'$.funded') IS NULL ORDER BY decided_at DESC LIMIT 20").all(companyId, domain).map(view);
+  return { proposals: waiting(companyId).filter((a) => a.domain === domain), toFund, limit: handler.limit ? handler.limit(rules(companyId).filter((r) => r.domain === domain)) : null };
+}
+/**
+ * The owner's wallet funded an approved purchase: the job it funded is kept with the decision, once,
+ * so the purchase is not offered for funding again. Paying is never done here.
+ */
+export function recordFunding(companyId, input = {}) {
+  const r = row(companyId, input.id), result = parse(r.result, null);
+  if (r.status !== "done" || !HANDLERS[r.domain]?.need || !result?.funding) throw new Error("Only an approved purchase is funded.");
+  if (result.funded) throw new Error("This purchase is already funded.");
+  const jobId = String(input.jobId ?? ""), txHash = String(input.txHash ?? "");
+  if (!/^[0-9]{1,78}$|^0x[0-9a-fA-F]{1,64}$/.test(jobId) || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new Error("This purchase needs the funded job and its transaction.");
+  const funded = { jobId, txHash, at: Date.now() };
+  db().prepare("UPDATE company_team_actions SET result=?, updated_at=? WHERE id=?").run(JSON.stringify({ ...result, funded }), funded.at, r.id);
+  audit.append(companyId, { kind: "team", action: "team.action", status: "funded", note: r.kind, actionId: r.id, recordId: r.record_id, result: { funded } });
+  return view(row(companyId, r.id));
+}
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
 /** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */
 export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
@@ -215,6 +240,8 @@ export function setDraft(companyId, input = {}) {
 }
 /** Raised when a proposal was written from records that changed since: it is withdrawn and a new one prepared. */
 export const CHANGED = "This proposal was written from records that have changed since: a new one is prepared from the case as it is.";
+/** Raised when an approval does not carry the figures the proposal holds now: the owner approves what they saw, nothing else. */
+export const UNSEEN = "Approve this purchase from its figures as they are now: the provider, the price, the shots and the time.";
 /**
  * The owner's decision on one proposal: approve it as it stands, approve it changed, or dismiss it,
  * always under a name. Before anything is carried out, the proposal is held again to the case, the
@@ -235,6 +262,9 @@ export function decide(companyId, input = {}) {
     propose(companyId, { now, locale: current.payload.locale || "fr" });
     throw new Error(CHANGED);
   }
+  // A purchase is approved on the figures the owner saw, and has no follow-up date to set.
+  if (handler.confirms && !handler.confirms(current, input.shown, acting)) throw new Error(UNSEEN);
+  if (handler.need && input.nextAt != null) throw new Error("A purchase has no follow-up date.");
   return db().transaction(() => {
     let action = r, edited = r.drafter === "owner", typed = false;
     if (r.draft != null && input.draft != null && String(input.draft).trim() !== r.draft) {

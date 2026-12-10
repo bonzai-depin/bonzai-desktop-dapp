@@ -40,6 +40,7 @@ export function checkNeed(input = {}) {
   if (!int(n.batch.requestBytes, 1, REQUEST_BYTES)) fail("This proposal is not complete: a request within 2 MiB.");
   const p = n.provider || {};
   if (!text(p.peerId, 200) || !text(p.worker, 240) || !text(p.name, 120)) fail("This proposal is not complete: the provider.");
+  if (typeof p.offerHash !== "string" || !/^0x[0-9a-f]{64}$/.test(p.offerHash) || !int(p.secondsPerShot, 1, 86400)) fail("This proposal is not complete: the provider's signed offer.");
   const price = n.price || {};
   if (typeof price.amount !== "string" || !/^\d{1,18}(?:\.\d{1,18})?$/.test(price.amount) || !(Number(price.amount) > 0) || !/^[A-Za-z0-9]{1,11}$/.test(price.symbol || "")) fail("This proposal is not complete: the price as the provider posted it.");
   const leaves = n.leaves;
@@ -54,7 +55,7 @@ export function checkNeed(input = {}) {
     productionKey: n.productionKey, issueId: n.issueId, workflowId: n.workflowId, title: text(n.title, 160) ? n.title : "",
     shotsLeft: n.shotsLeft, estimateSeconds: n.estimateSeconds, perShotSeconds: Math.round(Number(n.perShotSeconds) * 10) / 10, settings: n.settings,
     batch: { shots: [...shots], requestBytes: n.batch.requestBytes },
-    provider: { peerId: p.peerId, worker: p.worker, name: p.name.trim(), ...(text(p.agentId, 120) ? { agentId: p.agentId } : {}) },
+    provider: { peerId: p.peerId, worker: p.worker, name: p.name.trim(), offerHash: p.offerHash, secondsPerShot: p.secondsPerShot, ...(text(p.agentId, 120) ? { agentId: p.agentId } : {}) },
     price: { amount: price.amount, symbol: price.symbol },
     leaves: leaves.map((item) => (item.what === "frame" ? { what: "frame", shot: item.shot, format: "JPEG", bytes: item.bytes } : { what: "prompt", shot: item.shot, chars: item.chars })),
   };
@@ -63,4 +64,31 @@ export function checkNeed(input = {}) {
 /** Whether a filed need still has its reason under the owner's limit as it is now. */
 export function needStands(need, minutes) {
   return !!need && need.shotsLeft > 0 && need.estimateSeconds > minutes * 60;
+}
+
+/**
+ * The figures an owner approves, as one value: the provider and its signed offer, the price as posted,
+ * the shots bought, the time measured here and the owner's limit. The screen shows these and sends them
+ * back with the approval; approval holds only when they are still the proposal's own.
+ */
+export function shownFigures(need, minutes) {
+  if (!need?.provider || !need?.price || !need?.batch) return null;
+  return { provider: need.provider.worker, offerHash: need.provider.offerHash ?? null, price: `${need.price.amount} ${need.price.symbol}`,
+    shots: [...need.batch.shots], shotsLeft: need.shotsLeft, estimateSeconds: need.estimateSeconds, limit: minutes };
+}
+const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+/** Whether what the owner was shown is the proposal as it stands now. */
+export const sameFigures = (shown, need, minutes) => !!shown && canonical(shown) === canonical(shownFigures(need, minutes));
+
+/**
+ * The funding of an approved purchase, held to the approval: the same provider, its same signed offer,
+ * the token it posted and exactly the price approved. Anything else is refused before the wallet opens.
+ */
+export function checkFunding(funding, { worker, offerHash, symbol, amount } = {}) {
+  if (!funding?.provider || !funding?.price) throw new Error("Only an approved purchase is funded here.");
+  if (worker !== funding.provider.worker) throw new Error("This provider is not the one you approved.");
+  if (!funding.provider.offerHash || offerHash !== funding.provider.offerHash) throw new Error("The provider's offer changed since you approved it: it cannot be funded as approved.");
+  if (symbol !== funding.price.symbol) throw new Error("This payment is not in the token you approved.");
+  if (String(amount ?? "").trim() !== funding.price.amount) throw new Error("Fund exactly the price you approved.");
+  return funding;
 }

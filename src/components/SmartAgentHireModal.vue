@@ -22,7 +22,7 @@
               <details v-if="execution" class="hire-brief"><summary>{{ $ui('Exact inputs shared with the provider') }}</summary><pre>{{ JSON.stringify(execution.input,null,2) }}</pre></details>
               <label>Desired outcome<input v-model="form.title" required :readonly="reviewing" placeholder="Reconcile this month’s invoices" /></label>
               <label>Scope and acceptance criteria<textarea v-model="form.outcome" required :readonly="reviewing" placeholder="Describe the work, permitted data, deliverables, and how success will be checked." /></label>
-              <label>Job payment ({{ quote.symbol }})<input v-model="form.amount" required inputmode="decimal" :readonly="reviewing || !!quote.serviceOffer" placeholder="0.00" /></label>
+              <label>Job payment ({{ quote.symbol }})<input v-model="form.amount" required inputmode="decimal" :readonly="reviewing || !!quote.serviceOffer || !!funding" placeholder="0.00" /></label>
               <label>Pay with<select v-model="form.paymentMethod" :disabled="reviewing || busy"><option value="social">{{ quote.symbol }}</option><option value="usdc" :disabled="!usdcConfigured">USDC · convert automatically</option></select></label>
               <p v-if="form.paymentMethod==='usdc'" class="bz-meta">Only the missing agent tokens are purchased. The swap and escrow are separate wallet confirmations. If funding stops, purchased tokens stay in your wallet. Refunds are in {{ quote.symbol }}.</p>
               <p v-if="reviewing && checkout && checkout.output!=='0'" class="hire-review">USDC estimate: {{ formatUsdc(checkout.input) }} · Maximum: {{ formatUsdc(checkout.maximumInput) }} · 0.5% slippage · Quote valid for 10 minutes. Network fees are additional.</p>
@@ -62,6 +62,7 @@ import { ethers } from 'ethers';
 import { stablecoinCheckoutConfigured, quoteWorkflowCheckout } from '../services/workflowCheckout.js';
 import { smartAgentJobsConfigured, fetchSmartAgentQuote, fundSmartAgentJob } from '../services/smartAgentJobs.service.js';
 import { buildSmartAgentJobTerms } from '../services/smartAgentJobTerms.js';
+import { checkFunding } from '../shared/renderingProposal.js';
 import { web3Service } from '../services/web3.service.js';
 import { requestConnection } from '../services/connectionDialog.service.js';
 import { useModalAccessibility } from '../composables/useModalAccessibility.js';
@@ -71,10 +72,12 @@ import { useI18n } from '../i18n/index.js';
 import { withTimeout } from '../utils/withTimeout.js';
 
 const i18n = useI18n();
-const props = defineProps({ agent: { type: Object, required: true }, companyId: { type: String, default: '' }, execution: { type: Object, default: null } });
+// `funding` is an approved purchase: the job is funded at its provider, its signed offer, its token and its price, nothing else.
+const props = defineProps({ agent: { type: Object, required: true }, companyId: { type: String, default: '' }, execution: { type: Object, default: null }, funding: { type: Object, default: null } });
 const emit = defineEmits(['close', 'hired']);
 const dialog = ref(null), quote = ref(null), result = ref(null), loading = ref(false), busy = ref(false), error = ref(''), reviewing = ref(false);
-const form = reactive({ title: props.agent.offer?.title || '', outcome: '', amount: props.agent.offer?.price || '', executionCaller: '', paymentMethod: 'social' });
+const form = reactive({ title: props.agent.offer?.title || '', outcome: '', amount: props.funding?.price?.amount || props.agent.offer?.price || '', executionCaller: '', paymentMethod: 'social' });
+const heldToApproval = () => { if (props.funding) checkFunding(props.funding, { worker: props.agent.id, offerHash: quote.value?.serviceOffer?.hash, symbol: quote.value?.symbol, amount: form.amount }); };
 const usdcConfigured=stablecoinCheckoutConfigured(),checkout=ref(null);
 const formatUsdc=value=>ethers.formatUnits(value,6);
 const configured = computed(smartAgentJobsConfigured);
@@ -89,14 +92,14 @@ async function load() {
   quote.value = null; reviewing.value = false; error.value = '';
   if (!configured.value || !wallet.value) { loading.value = false; return; }
   loading.value = true;
-  try { const next = await withTimeout(fetchSmartAgentQuote(props.agent), 15000); if (current === revision) { quote.value = next; if(next.serviceOffer) form.amount=next.serviceOffer.price; } }
+  try { const next = await withTimeout(fetchSmartAgentQuote(props.agent), 15000); if (current === revision) { quote.value = next; if(next.serviceOffer && !props.funding) form.amount=next.serviceOffer.price; if (props.funding) heldToApproval(); } }
   catch (failure) { if (current === revision) error.value = operationError(failure.shortMessage || failure, i18n.locale.value); }
   finally { if (current === revision) loading.value = false; }
 }
 async function review() {
   if(busy.value)return;error.value='';busy.value=true;checkout.value=null;
   const account=wallet.value,rev=revision;
-  try { buildSmartAgentJobTerms(quote.value, { ...form, execution: props.execution, executionPeer: props.agent.peerId });
+  try { heldToApproval(); buildSmartAgentJobTerms(quote.value, { ...form, execution: props.execution, executionPeer: props.agent.peerId });
     const result=form.paymentMethod==='usdc'?await quoteWorkflowCheckout(quote.value,form.amount,account):null;
     if(rev===revision&&wallet.value===account){checkout.value=result;reviewing.value=true;}
   } catch(failure){error.value=operationError(failure, i18n.locale.value);} finally{busy.value=false;}
@@ -104,7 +107,7 @@ async function review() {
 async function fund() {
   if (busy.value || !reviewing.value || !quote.value) return;
   busy.value = true; error.value = '';
-  try { result.value = await fundSmartAgentJob(props.agent, quote.value, { ...form, checkout: checkout.value, execution: props.execution, executionPeer: props.agent.peerId, companyId: props.companyId, expectedWallet: wallet.value }); emit('hired', result.value); }
+  try { heldToApproval(); result.value = await fundSmartAgentJob(props.agent, quote.value, { ...form, checkout: checkout.value, execution: props.execution, executionPeer: props.agent.peerId, companyId: props.companyId, expectedWallet: wallet.value }); emit('hired', result.value); }
   catch (failure) { error.value = operationError(failure.shortMessage || failure, i18n.locale.value); reviewing.value = false; }
   finally { busy.value = false; }
 }

@@ -23,6 +23,8 @@
         <div v-if="state.updatedAt" v-tip="$t('productionScreen.figSavedTip')" class="production__figure" tabindex="0"><dd><b class="bz-metric">{{ lastSaved }}</b></dd><dt>{{ $t('productionScreen.figSaved') }}</dt></div>
       </dl>
     </div>
+    <!-- A purchase this production proposes or waits to fund: decided here, with every figure it rests on. -->
+    <CompanyRenderingPurchases v-if="selectedId" :company-id="companyId" :production-key="productionKey(workflowId, { companyId, issueId: selectedId })" />
     <div v-if="stages.length" class="production__stages">
       <h4>{{ $t('productionScreen.stagesLabel') }}</h4>
       <ol tabindex="0" :aria-label="$t('productionScreen.stagesLabel')">
@@ -39,6 +41,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { productionKey } from '../../services/company/mediaProduction.js';
+import CompanyRenderingPurchases from './CompanyRenderingPurchases.vue';
 import { getIssue, reopenIssue, tickRoleNow } from '../../services/company.service.js';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';

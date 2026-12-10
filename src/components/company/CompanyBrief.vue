@@ -20,6 +20,7 @@ import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyProposal from "./CompanyProposal.vue";
 import SecondStep from "./SecondStep.vue";
+import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -492,7 +493,9 @@ const examples = computed(() => (hasTrade.value
               <li v-for="r in l.refs" :key="r.id" class="brief-item">
                 <template v-if="r.type === 'action'">
                   <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small></button>
-                  <div v-if="s.id === 'decide'" class="brief-action">
+                  <!-- A purchase is decided on its own figures, with no follow-up date: the same panel as the studio's. -->
+                  <CompanyRenderingPurchases v-if="s.id === 'decide' && r.need" :company-id="companyId" :production-key="r.need.productionKey" />
+                  <div v-else-if="s.id === 'decide'" class="brief-action">
                     <template v-if="r.draft != null">
                       <small>{{ r.subject }}</small>
                       <textarea v-model="drafts[r.id]" rows="7" maxlength="4000" :aria-label="ui('Texte préparé')" :placeholder="r.draft" @focus="drafts[r.id] ??= r.draft" />

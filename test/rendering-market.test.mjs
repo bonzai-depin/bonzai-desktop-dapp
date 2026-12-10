@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config/web3.config.js';
-import { weighRendering, batchOf, providerFor, marketKey, ENVELOPE_BYTES } from '../src/services/company/renderingMarket.js';
+import { weighRendering, batchOf, providerFor, marketKey, ENVELOPE_BYTES, batchExecution, approvedProvider } from '../src/services/company/renderingMarket.js';
 import { checkNeed, REQUEST_BYTES } from '../src/shared/renderingProposal.js';
 import { withShotTime, RENDER_TIMINGS_KEY } from '../src/shared/renderEstimate.js';
 
@@ -12,7 +12,8 @@ const MUSIC = 'music-video-forge-v1.0.0', FULL = '512x288:240f:8s', LAST = '512x
 const charter = { id: 'forge', template: { id: MUSIC }, workspace: { executionWorkflowId: MUSIC } };
 const shots = (n) => Array.from({ length: n }, (_, index) => ({ index, duration: index === n - 1 ? 3.3 : 10, settings: index === n - 1 ? LAST : FULL, prompt: `Slow pan across scene ${index}`, frame: `/frames/${index}.png` }));
 const state = (n, done = 0) => ({ workflowId: MUSIC, status: 'running', shots: shots(n), stages: Object.fromEntries(Array.from({ length: done }, (_, i) => [`video-${i}`, { status: 'completed' }])) });
-const offer = (secondsPerShot, settings = FULL) => ({ title: 'Render Hall', price: '12.5', rendering: { settings, secondsPerShot } });
+const HASH = `0x${'ab'.repeat(32)}`;
+const offer = (secondsPerShot, settings = FULL) => ({ title: 'Render Hall', price: '12.5', hash: HASH, rendering: { settings, secondsPerShot } });
 const worker = (key, secondsPerShot, settings) => ({ key, peerId: `peer-${key}`, busy: false, grant: { capabilities: ['video'], tokenId: '7', collection: `0x${'5'.repeat(40)}`, offer: offer(secondsPerShot, settings) } });
 function deps({ timings = {}, rules = [], workers = [worker('a', 95)], frameBytes = 30000 } = {}) {
   const store = new Map([[RENDER_TIMINGS_KEY, timings]]), calls = { filed: [], withdrawn: 0, encoded: 0 };
@@ -53,6 +54,8 @@ test('a production is weighed from this device\'s timings and filed with the pro
   const need = d.calls.filed[0];
   assert.deepEqual(checkNeed(need), need, 'the need passes the main process\'s own check unchanged');
   assert.equal(need.provider.worker, 'a', 'the fastest stated time per shot');
+  assert.equal(need.provider.offerHash, HASH, 'the purchase names the offer the provider signed');
+  assert.equal(need.provider.secondsPerShot, 95, 'and the time per shot the provider states, which the owner is shown');
   assert.deepEqual(need.price, { amount: '12.5', symbol: 'HALL' }, 'the price as posted, with the token\'s own symbol');
   assert.equal(need.shotsLeft, 17);
   assert.equal(need.estimateSeconds, 16 * 300 + 150);
@@ -82,4 +85,41 @@ test('a batch and a provider are chosen by code alone', () => {
   assert.equal(batchOf(MUSIC, shots(19), frames, LAST).shots.length, 1);
   assert.equal(providerFor([{ ...worker('busy', 10), busy: true }], FULL, 300), null, 'a busy provider is not proposed');
   assert.equal(providerFor([{ ...worker('two', 10), grant: { ...worker('two', 10).grant, capabilities: ['video', 'image'] } }], FULL, 300), null);
+});
+
+test('a production weighed again while it is being weighed ends on its latest state', async (t) => {
+  CONFIG.contributionEconomy.jobEscrowAddress = `0x${'4'.repeat(40)}`; CONFIG.companionTokenFactory.contractAddress = `0x${'5'.repeat(40)}`;
+  t.after(() => { CONFIG.contributionEconomy.jobEscrowAddress = null; CONFIG.companionTokenFactory.contractAddress = null; });
+  const d = deps({ timings: measured(300) });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const discover = d.value.discover;
+  d.value.discover = async () => { await gate; return discover(); };
+  const first = weighRendering(input(state(19, 2)), d.value);
+  // Fifteen more shots rendered here while the first state was being weighed.
+  const second = weighRendering(input(state(19, 17)), d.value);
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(b.status, 'within', 'the latest state is weighed, not left behind the first');
+  assert.equal(a.status, 'within', 'every caller hears the outcome of the latest state');
+  assert.equal(d.calls.filed.length, 1);
+  assert.equal(d.calls.withdrawn, 1, 'the proposal filed from the older state is withdrawn: a shot rendered here is never bought');
+});
+
+test('an approved purchase funds exactly the shots and frames the owner approved, from the provider approved', async () => {
+  const productionKey = `media-production/forge/task/${MUSIC}`;
+  const funding = { provider: { worker: 'a', peerId: 'peer-a', offerHash: HASH }, price: { amount: '12.5', symbol: 'HALL' }, shots: [2, 3], productionKey };
+  const store = new Map([[productionKey, state(19, 2)], [marketKey(productionKey), { frames: { 2: { source: '/frames/2.png', path: '/kept/2.jpg' }, 3: { source: '/frames/3.png', path: '/kept/3.jpg' } } }]]);
+  const read = [];
+  const job = { store: { get: async (k, d) => structuredClone(store.get(k) ?? d) }, readFrame: async (path) => { read.push(path); return `bytes-of-${path}`; } };
+  const execution = await batchExecution(funding, job);
+  assert.equal(execution.capability, 'video');
+  assert.deepEqual(execution.input.shots.map((s) => [s.prompt, s.image_base64]), [['Slow pan across scene 2', 'bytes-of-/kept/2.jpg'], ['Slow pan across scene 3', 'bytes-of-/kept/3.jpg']], 'the frames kept when it was weighed: the bytes the owner was told would leave');
+  store.get(marketKey(productionKey)).frames[3].source = '/frames/3-redrawn.png';
+  await assert.rejects(batchExecution(funding, job), /changed since it was approved/);
+  await assert.rejects(batchExecution({ ...funding, shots: [2, 40] }, job), /no longer in the production/);
+  const workers = [worker('b', 50), { ...worker('a', 95), peerId: 'peer-a2' }, worker('a', 95)];
+  assert.equal((await approvedProvider(funding, async () => workers)).peerId, 'peer-a', 'the worker approved, at the peer approved first');
+  assert.equal((await approvedProvider(funding, async () => workers.slice(0, 2))).peerId, 'peer-a2', 'the same worker reached at another peer');
+  assert.equal(await approvedProvider(funding, async () => [worker('b', 50)]), null, 'another provider is never funded in its place');
 });

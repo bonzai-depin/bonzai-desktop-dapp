@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+const url = process.env.BONZAI_UI_URL;
+const shots = process.env.BONZAI_SHOTS_DIR;
+
+// A rendering purchase is decided where the owner sees every figure it would approve: the provider,
+// the price as posted, the shots, the time measured here and stated by the provider, the owner's
+// limit, and each item that leaves with its size. Approve sends those figures back, so the approval
+// holds only for what was on the screen; it stays disabled while a figure is missing or no name is
+// given. Nothing is paid by approving.
+const need = (over = {}) => ({
+  productionKey: 'media-production/forge/task/music-video-forge-v1.0.0', issueId: 'task', workflowId: 'music-video-forge-v1.0.0', title: 'Night Train',
+  shotsLeft: 18, estimateSeconds: 18 * 300, perShotSeconds: 300, settings: '512x288:240f:8s',
+  batch: { shots: [3, 4, 5], requestBytes: 160000 },
+  provider: { peerId: '12D3KooWFixture', worker: '4663:0x5555555555555555555555555555555555555555:7', name: 'Render Hall', offerHash: `0x${'ab'.repeat(32)}`, secondsPerShot: 95 },
+  price: { amount: '12.5', symbol: 'HALL' },
+  leaves: [3, 4, 5].flatMap((shot) => [{ what: 'frame', shot, format: 'JPEG', bytes: 38912 }, { what: 'prompt', shot, chars: 212 }]),
+  ...over,
+});
+
+async function mount(page, { proposals, limit = 60, theme = 'dark', locale = 'en', owner = '' }) {
+  await page.goto(`${url}/src/assets/tokens.css`);
+  await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-7);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>`);
+  await page.evaluate(async ({ proposals, limit, locale, owner }) => {
+    localStorage.setItem('bz.owner.name', owner);
+    window.calls = [];
+    window.electronAPI = { store: { get: async () => null, set: async () => {} }, db: { team: {
+      onChanged: () => () => {},
+      brief: async (companyId, method, input) => {
+        window.calls.push({ companyId, method, input: input == null ? input : JSON.parse(JSON.stringify(input)) });
+        if (method === 'market') return { proposals, toFund: [], limit };
+        if (method === 'decide') return { id: input.id, status: 'done' };
+        return null;
+      },
+    } } };
+    const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
+    const { default: View } = await import('/src/components/company/CompanyRenderingPurchases.vue');
+    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js'); i18n.setLocale(locale);
+    window.fixture = { i18n };
+    createApp({ render: () => h(View, { companyId: 'forge' }) }).use(createI18nPlugin()).mount('#app');
+  }, { proposals, limit, locale, owner });
+}
+
+test('a rendering purchase shows every figure it approves, and approves only those', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+    const proposal = { id: 'action-1', status: 'proposed', payload: { need: need() } };
+    await mount(page, { proposals: [proposal] });
+    const card = page.getByRole('region', { name: 'Rendering purchases' });
+    await card.getByRole('heading', { name: 'Buy the rendering of 3 shots' }).waitFor();
+    await card.getByText('12.5 HALL', { exact: true }).waitFor();
+    for (const figure of ['Render Hall', 'Price as posted', 'Per shot, measured here', 'Per shot, stated by the provider', '300s', '95s']) {
+      assert.ok(await card.getByText(figure, { exact: true }).count() >= 1, `the card shows ${figure}`);
+    }
+    await card.getByText('The 18 shots left would take 1 h 30 min on this device, over your limit of 1 h 00 min.').waitFor();
+    assert.equal(await card.getByRole('listitem').count(), 3, 'each shot that leaves is listed');
+    await card.getByText('Shot 4: its frame as a JPEG of 39 kB, and its motion prompt of 212 characters').waitFor();
+    await card.getByText('One request of 160 kB, with the job terms you write when you fund it.').waitFor();
+    // No date to choose: a purchase has no follow-up.
+    assert.equal(await card.locator('input[type="date"], input[type="datetime-local"]').count(), 0);
+
+    const approve = card.getByRole('button', { name: 'Approve', exact: true });
+    assert.equal(await approve.isDisabled(), true, 'no name, no approval');
+    await card.getByLabel('Your name, for the log').fill('Camille');
+    assert.equal(await approve.isDisabled(), false);
+    await approve.click();
+    await page.waitForFunction(() => window.calls.some((c) => c.method === 'decide'));
+    const decided = await page.evaluate(() => window.calls.find((c) => c.method === 'decide').input);
+    assert.deepEqual(decided, {
+      id: 'action-1', decision: 'approve', confirmed: true, decidedBy: 'Camille',
+      shown: { provider: need().provider.worker, offerHash: need().provider.offerHash, price: '12.5 HALL', shots: [3, 4, 5], shotsLeft: 18, estimateSeconds: 5400, limit: 60 },
+    }, 'the approval carries the figures that were on the screen');
+    assert.deepEqual(errors, []);
+    await page.close();
+
+    // A proposal missing a figure, or a team with no limit, cannot be approved.
+    for (const [label, setup] of [['no signed offer', { proposals: [{ id: 'a', status: 'proposed', payload: { need: need({ provider: { ...need().provider, offerHash: undefined } }) } }] }],
+      ['no limit', { proposals: [proposal], limit: null }]]) {
+      const other = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await other.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+      await mount(other, { ...setup, owner: 'Camille' });
+      const button = other.getByRole('button', { name: 'Approve', exact: true });
+      await button.waitFor();
+      assert.equal(await button.isDisabled(), true, label);
+      await other.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('a rendering purchase reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+      await mount(page, { proposals: [{ id: 'action-1', status: 'proposed', payload: { need: need() } }], theme, owner: '' });
+      const card = page.getByRole('region', { name: 'Rendering purchases' });
+      await card.waitFor({ timeout: 10000 }).catch(async (e) => { console.log(theme, width, errors, await page.content()); throw e; });
+      const box = await card.boundingBox();
+      assert.ok(box.x + box.width <= width, `${theme} ${width}: nothing runs off the right edge`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/rendering-purchase-${theme}-${width}.png`, fullPage: true });
+      for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        // The region's own name is translated too: find it by its element.
+        const text = await page.locator('section.purchases').innerText();
+        assert.notEqual(await page.locator('section.purchases').getAttribute('aria-label'), 'Rendering purchases', `${locale}: the region is named in the owner's language`);
+        assert.doesNotMatch(text, /Price as posted|What leaves this device|Your name, for the log/, `${locale}: every line is in the owner's language`);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

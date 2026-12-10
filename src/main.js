@@ -5056,7 +5056,7 @@ app.on("ready", async () => {
     if (result.skipped.length) console.log(`[Startup] ${result.skipped.length} migrations already applied`);
     const { clearBusinessDemos } = await import("./main/workspace/cleanup.js");
     clearBusinessDemos();
-    dbIpc.registerDbIpc({ connectorRequest: performConnectorRequest, readConnectorCredential, ownerAttention: db => ownerAttention.evaluate(db), morningDigest });
+    dbIpc.registerDbIpc({ connectorRequest: performConnectorRequest, readConnectorCredential, ownerAttention: db => ownerAttention.evaluate(db), morningDigest, readProduction: key => (typeof key === "string" && key.startsWith("media-production/") ? store.get(key, null) : null) });
     for (const id of recoverStoppedExecutors()) recoverInterruptedCompanyTasks(id, Date.now()+1);
     // Contractual HVAC monitoring stays in the main process: it keeps
     // evaluating P0-P3 deadlines and generating due preventive work even
