@@ -1141,7 +1141,7 @@
         </div>
 
         <!-- User Profile (global — applies to all companions and sessions) -->
-        <div class="user-profile-section roleplay-settings__panel mt-4">
+        <div class="user-profile-section roleplay-settings__panel">
           <h4 class="roleplay-settings__label fira-sans-condensed-black-italic mb-4">
             <span class="material-symbols-outlined mr-2 is-size-2">badge</span>
             <span>Your role</span>
@@ -10929,7 +10929,7 @@ hr {
 }
 
 .roleplay-away-mode .columns {
-  margin-top: 0 !important;
+  margin-top: var(--bz-space-3) !important;
 }
 
 .roleplay-away-mode > .columns > .column > .field {
@@ -11227,7 +11227,7 @@ button:is(.card-action-btn,
 .media-option-description { display:block; font-size:13px; color:var(--bz-fg-mid); margin-top:4px; }
 .media-option-state { margin-left:auto; font-size:12px; color:var(--bz-fg); }
 .roleplay-settings .is-selected { border-color:var(--bz-accent); background:var(--bz-accent-soft); box-shadow:none; }
-.roleplay-settings .user-profile-section { margin-top:16px!important; }
+.roleplay-settings .user-profile-section { margin-top:var(--bz-space-5)!important; }
 .roleplay-settings .textarea { min-height:120px; padding:16px; }
 .stage-tile:focus-visible,.roleplay-settings button:focus-visible { outline:2px solid var(--bz-fg); outline-offset:2px; }
 .companion-selector__featured .spending-chart-container { justify-content:center; }

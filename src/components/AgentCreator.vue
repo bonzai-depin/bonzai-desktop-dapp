@@ -338,7 +338,7 @@ export default {
 .is-agent-management .agent-creation-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--bz-space-4); margin: var(--bz-space-4) 0 0; }
 .is-agent-management .agent-identity-control { min-width: 0; }
 .is-agent-management .agent-identity-control .select { display: block; margin: 0 !important; width: 100%; font-size: 13px; }
-.is-agent-management .agent-identity-control select { width: 100%; height: 40px; border-radius: var(--bz-r-md); }
+.is-agent-management .agent-identity-control select { width: 100%; height: 40px; padding-inline-start: var(--bz-space-2); border-radius: var(--bz-r-md); }
 .is-agent-management .agent-generate-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); padding-top: var(--bz-space-2); }
 .is-agent-management .agent-generate-actions .bz-btn { margin: 0 !important; font-size: 13px; min-height: 40px; }
 .is-agent-management .agent-generate-actions .bz-btn--agent-cta { min-width: 160px; padding-inline: var(--bz-space-5); }

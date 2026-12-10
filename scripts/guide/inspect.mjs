@@ -38,9 +38,10 @@ const CATALOG_CALL = /(?:\$t[ce]?|(?<![\w$.])t[ce]?|\bi18n\.tc?)\(\s*$/;
 const KEY_CALLS = /(\$t[ce]?|(?<![\w$.])t[ce]?|\bi18n\.tc?)\(\s*/g;
 // The legacy bridge, which no swept view may use: its words reach the page untranslated in any language it lacks.
 const LEGACY_CALL = /(?<![\w$.])\$ui\(/g;
-// Bulma 0.9.4 is loaded for the whole app (index.html), so an element wearing one of its classes takes its look
-// instead of the design tokens'. Its components, elements, form controls, layout and helpers are counted; its
-// modifiers (is-primary, is-small) do nothing without one of those, and a view's own state classes share them.
+// Bulma's classes still have a look, from src/assets/bulma-compat.css, which keeps the behaviours the views were built
+// on; an element wearing one takes that look instead of its view's own. Its components, elements, form controls,
+// layout and helpers are counted; its modifiers (is-primary, is-small) do nothing without one of those, and a view's
+// own state classes share them. Once no view wears a class, its rules leave the compat sheet.
 const BULMA_BASE = new Set(("box button buttons content delete icon icon-text image notification progress table table-container tag tags title "
   + "subtitle heading number block field field-label field-body control label input textarea select checkbox radio file file-label "
   + "file-input file-cta file-name file-icon help breadcrumb card card-header card-header-title card-header-icon card-image card-content "

@@ -29,6 +29,8 @@
 import { createApp } from "vue";
 import { createPinia } from 'pinia';
 import axios from 'axios';
+// Before the app's own styles, which build on it. It replaces Bulma, which was loaded from a CDN at startup.
+import "./assets/bulma-compat.css";
 import App from "./App.vue";
 import { authService } from './services/auth.service.js';
 import { createI18nPlugin } from './i18n/index.js';

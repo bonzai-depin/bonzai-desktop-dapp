@@ -1,0 +1,347 @@
+/**
+ * Bulma compatibility, from the design tokens
+ * ───────────────────────────────────────────
+ * The app once loaded Bulma 0.9.4 from a CDN at startup: offline, its modal showed inline and its selects lost their
+ * padding, and a local-first app made a network request before it drew anything. This file keeps only the behaviours
+ * the views still rely on, written for this app with its tokens, and none of Bulma's own colours.
+ *
+ * It shrinks as the views are swept: once no view wears a class, its rules here go too. The guide baseline's Bulma
+ * count (scripts/guide) is the ratchet. New code never uses these classes: reach for the tokens and the bz-
+ * components instead.
+ */
+
+/* Bulma measured in rem, and this app's root is 14px (tokens.css, :root), not the 16px its rem was drawn for: each
+   of its sizes was the scale's value times 14/16. That factor keeps every view where it was until it is swept. These
+   sizes are off the 4px scale; setting the factor to 1 puts them on it, a few pixels larger. */
+:root { --bz-bulma-rem: 0.875; }
+
+/* ─── 1. A reset: the browser's own margins and sizes, which every view was laid out without ─────────────────────── */
+html { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: inherit; }
+html, body, p, ol, ul, li, dl, dt, dd, blockquote, figure, fieldset, legend, textarea, pre, iframe, hr, h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  padding: 0;
+}
+h1, h2, h3, h4, h5, h6 { font-size: 100%; font-weight: var(--bz-weight-regular); }
+ul { list-style: none; }
+button, input, select, textarea { margin: 0; }
+img, video { height: auto; max-width: 100%; }
+iframe { border: 0; }
+table { border-collapse: collapse; border-spacing: 0; }
+td, th { padding: 0; vertical-align: top; }
+td:not([align]), th:not([align]) { text-align: inherit; }
+fieldset { border: none; }
+
+/* ─── 2. The page's base ─────────────────────────────────────────────────────────────────────────────────────────── */
+html {
+  background-color: var(--bz-canvas);
+  min-width: 300px;
+  text-rendering: optimizeLegibility;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+article, aside, figure, footer, header, hgroup, section { display: block; }
+/* Form controls take the interface's type, never the browser's (a textarea would otherwise be monospace). */
+body, button, input, optgroup, select, textarea { font-family: var(--bz-font-ui); }
+body { font-size: 100%; font-weight: var(--bz-weight-regular); line-height: var(--bz-leading-lead); }
+code, pre { font-family: var(--bz-font-mono); -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; }
+a { color: var(--bz-accent); cursor: pointer; text-decoration: none; }
+a strong { color: currentColor; }
+a:hover { color: var(--bz-fg); }
+small { font-size: 87.5%; }
+span { font-style: inherit; font-weight: inherit; }
+strong { font-weight: var(--bz-weight-strong); }
+input[type="checkbox"], input[type="radio"] { vertical-align: baseline; }
+hr { background: var(--bz-border); border: none; display: block; height: 2px; margin: calc(var(--bz-space-5) * var(--bz-bulma-rem)) 0; }
+code { background: var(--bz-raised); color: var(--bz-fg); font-size: 87.5%; padding: var(--bz-space-1) var(--bz-space-2); }
+pre {
+  background: var(--bz-raised);
+  color: var(--bz-fg);
+  font-size: 87.5%;
+  overflow-x: auto;
+  padding: var(--bz-space-4) var(--bz-space-5);
+  white-space: pre;
+  word-wrap: normal;
+}
+pre code { background: transparent; color: currentColor; font-size: 100%; padding: 0; }
+th { color: var(--bz-fg); }
+
+/* ─── 3. Columns: a row of flexible columns, stacked on a narrow window ──────────────────────────────────────────── */
+/* The gutter is the padding before every column but the first, never a column's padding pulled back by a negative
+   margin: the first and last columns meet the row's edges, as they did. Its selectors weigh no more than one class, as
+   Bulma's did, so a view that zeroes a column's padding to drop the gutter still drops it. A sized column's share is of
+   the row and its gutters, its content as wide as it was: is-6 and is-6 fill the row. */
+.columns { --bz-columns-gap: calc(var(--bz-space-5) * var(--bz-bulma-rem)); }
+.columns:not(:last-child) { margin-bottom: var(--bz-columns-gap); }
+.column { display: block; flex: 1 1 0; }
+.columns.is-vcentered { align-items: center; }
+.column.is-12 { flex: none; width: 100%; }
+@media (max-width: 768px) {
+  :where(.columns) > .column:where(:not(:first-child)) { padding-top: var(--bz-columns-gap); }
+}
+@media (min-width: 769px) {
+  .columns { display: flex; }
+  :where(.columns) > .column:where(:not(:first-child)) { padding-left: var(--bz-columns-gap); }
+  .column.is-narrow { flex: none; width: auto; }
+  .column.is-1 { --bz-column-span: 1; }
+  .column.is-2 { --bz-column-span: 2; }
+  .column.is-3 { --bz-column-span: 3; }
+  .column.is-4 { --bz-column-span: 4; }
+  .column.is-5 { --bz-column-span: 5; }
+  .column.is-6 { --bz-column-span: 6; }
+  .column:is(.is-1, .is-2, .is-3, .is-4, .is-5, .is-6) {
+    flex: none;
+    width: calc((100% + var(--bz-columns-gap)) * var(--bz-column-span) / 12 - var(--bz-columns-gap));
+  }
+  .column:is(.is-1, .is-2, .is-3, .is-4, .is-5, .is-6):where(:not(:first-child)) {
+    width: calc((100% + var(--bz-columns-gap)) * var(--bz-column-span) / 12);
+  }
+}
+
+/* ─── 4. Level: a row with its items centred, one group at each end ──────────────────────────────────────────────── */
+.level { align-items: center; justify-content: space-between; }
+.level:not(:last-child) { margin-bottom: calc(var(--bz-space-5) * var(--bz-bulma-rem)); }
+.level.is-mobile { display: flex; }
+.level:not(.is-mobile) > * + * { margin-top: calc(var(--bz-space-3) * var(--bz-bulma-rem)); }
+@media (min-width: 769px) {
+  .level { display: flex; }
+  .level:not(.is-mobile) > * + * { margin-top: 0; }
+}
+.level-left, .level-right { align-items: center; display: flex; flex: 0 0 auto; gap: calc(var(--bz-space-3) * var(--bz-bulma-rem)); }
+.level-item { align-items: center; display: flex; flex: 0 0 auto; justify-content: center; }
+.level > .level-item:not(:last-child) { margin-right: calc(var(--bz-space-3) * var(--bz-bulma-rem)); }
+
+/* ─── 5. Forms ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.field:not(:last-child) { margin-bottom: calc(var(--bz-space-3) * var(--bz-bulma-rem)); }
+.field.has-addons { display: flex; justify-content: flex-start; }
+.field.has-addons .control:not(:last-child) :is(.input, .button, .select select) { border-bottom-right-radius: 0; border-top-right-radius: 0; }
+.field.has-addons .control:not(:first-child) :is(.input, .button, .select select) { border-bottom-left-radius: 0; border-top-left-radius: 0; }
+.control { box-sizing: border-box; clear: both; font-size: var(--bz-type-14); position: relative; text-align: inherit; }
+.control.is-expanded { flex: 1 1 0; }
+.label { color: var(--bz-fg); display: block; font-size: var(--bz-type-14); font-weight: var(--bz-weight-strong); }
+.label:not(:last-child) { margin-bottom: calc(var(--bz-space-2) * var(--bz-bulma-rem)); }
+.help { display: block; font-size: calc(var(--bz-type-12) * var(--bz-bulma-rem)); margin-top: calc(var(--bz-space-1) * var(--bz-bulma-rem)); }
+
+/* A control's size: its type, and the padding drawn from it, half of it high and three quarters of it wide, less the
+   border. A view that sets its own font size keeps this padding. */
+.input, .textarea, .select { --bz-control-size: var(--bz-type-14); }
+:is(.input, .textarea, .select).is-small { --bz-control-size: calc(var(--bz-type-12) * var(--bz-bulma-rem)); }
+:is(.input, .textarea, .select).is-medium { --bz-control-size: calc(var(--bz-type-20) * var(--bz-bulma-rem)); }
+:is(.input, .textarea, .select).is-large { --bz-control-size: calc(var(--bz-type-24) * var(--bz-bulma-rem)); }
+.input, .textarea, .select select {
+  background-color: var(--bz-panel);
+  border: 1px solid var(--bz-border-strong);
+  border-radius: var(--bz-r-xs);
+  color: var(--bz-fg);
+  font-size: var(--bz-control-size);
+  line-height: var(--bz-leading-lead);
+  max-width: 100%;
+  vertical-align: top;
+}
+.input, .select select {
+  height: 2.5em;
+  padding: calc(var(--bz-control-size) * 0.5 - 1px) calc(var(--bz-control-size) * 0.75 - 1px);
+}
+.input { align-items: center; box-shadow: none; display: inline-flex; justify-content: flex-start; width: 100%; }
+.textarea { display: block; min-width: 100%; padding: calc(var(--bz-control-size) * 0.75 - 1px); resize: vertical; width: 100%; }
+.textarea:not([rows]) { max-height: 40em; min-height: 8em; }
+.textarea[rows] { height: initial; }
+.input::placeholder, .textarea::placeholder { color: var(--bz-fg-mid); }
+.input:is(:disabled, [readonly]), .textarea:is(:disabled, [readonly]) { cursor: not-allowed; }
+.select { display: inline-block; font-size: var(--bz-control-size); height: 2.5em; max-width: 100%; position: relative; vertical-align: top; }
+.select select { cursor: pointer; display: block; font-size: 100%; max-width: 100%; outline: none; }
+.select.is-fullwidth, .select.is-fullwidth select { width: 100%; }
+.checkbox, .radio { cursor: pointer; display: inline-block; line-height: 1.25; position: relative; }
+.checkbox input, .radio input { cursor: pointer; }
+.radio + .radio { margin-left: calc(var(--bz-space-2) * var(--bz-bulma-rem)); }
+
+/* ─── 6. Buttons, tags and notifications ─────────────────────────────────────────────────────────────────────────── */
+/* Their is-primary, is-success, is-warning, is-danger and is-info fills live in buttons.css. A button's padding is
+   drawn from its size, as a field's is. */
+.button { --bz-control-size: var(--bz-type-14); }
+.button.is-small { --bz-control-size: calc(var(--bz-type-12) * var(--bz-bulma-rem)); }
+.button.is-medium { --bz-control-size: calc(var(--bz-type-20) * var(--bz-bulma-rem)); }
+.button.is-large { --bz-control-size: calc(var(--bz-type-24) * var(--bz-bulma-rem)); }
+.button {
+  align-items: center;
+  background-color: var(--bz-panel);
+  border: 1px solid var(--bz-border-strong);
+  border-radius: var(--bz-r-xs);
+  color: var(--bz-fg);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--bz-control-size);
+  height: 2.5em;
+  justify-content: center;
+  line-height: var(--bz-leading-lead);
+  padding: calc(var(--bz-control-size) * 0.5 - 1px) var(--bz-control-size);
+  text-align: center;
+  user-select: none;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.button:hover { border-color: var(--bz-border-brand); }
+.button:is(:disabled, [disabled]) { cursor: not-allowed; opacity: 0.5; }
+.button.is-fullwidth { display: flex; width: 100%; }
+.button.is-rounded { border-radius: var(--bz-r-pill); }
+.buttons { align-items: center; display: flex; flex-wrap: wrap; gap: calc(var(--bz-space-2) * var(--bz-bulma-rem)); justify-content: flex-start; }
+.buttons.is-centered { justify-content: center; }
+.buttons.is-right { justify-content: flex-end; }
+
+.tag {
+  align-items: center;
+  background-color: var(--bz-raised);
+  border-radius: var(--bz-r-xs);
+  color: var(--bz-fg);
+  display: inline-flex;
+  font-size: var(--bz-type-12);
+  height: 2em;
+  justify-content: center;
+  line-height: var(--bz-leading-lead);
+  padding: 0 var(--bz-space-2);
+  white-space: nowrap;
+}
+.tags { align-items: center; display: flex; flex-wrap: wrap; gap: calc(var(--bz-space-2) * var(--bz-bulma-rem)); }
+.tag.is-success { background: var(--bz-success-soft); color: var(--bz-success); }
+.tag.is-warning { background: var(--bz-warning-soft); color: var(--bz-warning); }
+.tag.is-danger { background: var(--bz-danger-soft); color: var(--bz-danger); }
+.tag.is-info { background: var(--bz-info-soft); color: var(--bz-info); }
+
+.notification {
+  background-color: var(--bz-raised);
+  border-radius: var(--bz-r-sm);
+  color: var(--bz-fg);
+  padding: var(--bz-space-5);
+  position: relative;
+}
+.notification:not(:last-child) { margin-bottom: calc(var(--bz-space-5) * var(--bz-bulma-rem)); }
+.notification > .delete { position: absolute; right: var(--bz-space-2); top: var(--bz-space-2); }
+.notification.is-success { background: var(--bz-success-soft); color: var(--bz-success); }
+.notification.is-warning { background: var(--bz-warning-soft); color: var(--bz-warning); }
+.notification.is-danger { background: var(--bz-danger-soft); color: var(--bz-danger); }
+.notification.is-info { background: var(--bz-info-soft); color: var(--bz-info); }
+
+/* A round close control: its cross is drawn, the button has no text. */
+.delete { --bz-delete-size: calc(var(--bz-space-4) + var(--bz-space-1)); }
+.delete.is-medium { --bz-delete-size: var(--bz-space-5); }
+.delete.is-large { --bz-delete-size: var(--bz-space-6); }
+.delete {
+  appearance: none;
+  background-color: var(--bz-raised);
+  border: none;
+  border-radius: var(--bz-r-pill);
+  cursor: pointer;
+  display: inline-block;
+  flex: 0 0 auto;
+  font-size: 0;
+  height: var(--bz-delete-size);
+  width: var(--bz-delete-size);
+  min-height: var(--bz-delete-size);
+  min-width: var(--bz-delete-size);
+  position: relative;
+  vertical-align: top;
+}
+.delete::before, .delete::after {
+  background-color: var(--bz-fg);
+  content: "";
+  display: block;
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translateX(-50%) translateY(-50%) rotate(45deg);
+  transform-origin: center center;
+}
+.delete::before { height: 2px; width: 50%; }
+.delete::after { height: 50%; width: 2px; }
+.delete:hover { background-color: var(--bz-border-strong); }
+
+/* ─── 7. Modal: hidden until it is active, then over the page and centred ────────────────────────────────────────── */
+.modal {
+  align-items: center;
+  display: none;
+  flex-direction: column;
+  inset: 0;
+  justify-content: center;
+  overflow: hidden;
+  position: fixed;
+  z-index: 40;
+}
+.modal.is-active { display: flex; }
+.modal-background { background-color: var(--bz-overlay); inset: 0; position: absolute; }
+.modal-content, .modal-card { margin: 0 var(--bz-space-5); max-height: calc(100vh - 160px); overflow: auto; position: relative; width: 100%; }
+@media (min-width: 769px) { .modal-content, .modal-card { margin: 0 auto; max-height: calc(100vh - 40px); width: 640px; } }
+.modal-card { display: flex; flex-direction: column; overflow: hidden; }
+.modal-card-head, .modal-card-foot { align-items: center; background-color: var(--bz-card); display: flex; flex-shrink: 0; justify-content: flex-start; padding: var(--bz-space-5); position: relative; }
+.modal-card-head { border-bottom: 1px solid var(--bz-border); border-top-left-radius: var(--bz-r-sm); border-top-right-radius: var(--bz-r-sm); }
+.modal-card-foot { border-top: 1px solid var(--bz-border); border-bottom-left-radius: var(--bz-r-sm); border-bottom-right-radius: var(--bz-r-sm); }
+.modal-card-title { color: var(--bz-fg); flex: 1 0 0; font-size: calc(var(--bz-type-24) * var(--bz-bulma-rem)); line-height: 1; }
+.modal-card-body { background-color: var(--bz-card); flex: 1 1 auto; overflow: auto; padding: var(--bz-space-5); }
+
+/* ─── 8. Titles, panels and small elements ───────────────────────────────────────────────────────────────────────── */
+.title { color: var(--bz-fg); font-size: var(--bz-type-28); font-weight: var(--bz-weight-strong); line-height: 1.125; word-break: break-word; }
+.title:not(:last-child) { margin-bottom: calc(var(--bz-space-5) * var(--bz-bulma-rem)); }
+.title.is-5 { font-size: calc(var(--bz-type-20) * var(--bz-bulma-rem)); }
+.heading { display: block; font-size: var(--bz-size-micro); letter-spacing: 1px; margin-bottom: calc(var(--bz-space-1) + 1px); text-transform: uppercase; }
+.panel { border-radius: var(--bz-r-sm); box-shadow: var(--bz-shadow-sm); font-size: var(--bz-type-14); }
+.panel:not(:last-child) { margin-bottom: calc(var(--bz-space-5) * var(--bz-bulma-rem)); }
+.message-header { align-items: center; border-radius: var(--bz-r-xs) var(--bz-r-xs) 0 0; display: flex; font-weight: var(--bz-weight-strong); justify-content: space-between; line-height: 1.25; padding: calc(var(--bz-space-3) * var(--bz-bulma-rem)) calc(var(--bz-space-4) * var(--bz-bulma-rem)); position: relative; }
+.image { display: block; position: relative; }
+.number { align-items: center; background-color: var(--bz-raised); border-radius: var(--bz-r-pill); display: inline-flex; font-size: calc(var(--bz-type-20) * var(--bz-bulma-rem)); height: 2em; justify-content: center; margin-right: calc(var(--bz-space-5) * var(--bz-bulma-rem)); min-width: 2.5em; padding: calc(var(--bz-space-1) * var(--bz-bulma-rem)) calc(var(--bz-space-2) * var(--bz-bulma-rem)); text-align: center; vertical-align: top; }
+
+/* ─── 9. Helpers: they win over a view's own rule, as they always have ───────────────────────────────────────────── */
+.is-size-1 { font-size: calc(var(--bz-type-24) * 2 * var(--bz-bulma-rem)) !important; }
+.is-size-2 { font-size: calc(var(--bz-size-display) * var(--bz-bulma-rem)) !important; }
+.is-size-3 { font-size: var(--bz-type-28) !important; }
+.is-size-4 { font-size: calc(var(--bz-type-24) * var(--bz-bulma-rem)) !important; }
+.is-size-5 { font-size: calc(var(--bz-type-20) * var(--bz-bulma-rem)) !important; }
+.is-size-6 { font-size: var(--bz-type-14) !important; }
+.is-size-7 { font-size: calc(var(--bz-type-12) * var(--bz-bulma-rem)) !important; }
+.has-text-centered { text-align: center !important; }
+.has-text-left { text-align: left !important; }
+.has-text-right { text-align: right !important; }
+.has-text-weight-bold { font-weight: var(--bz-weight-strong) !important; }
+.is-italic { font-style: italic !important; }
+/* Colours from the theme: white is the theme's text, so it stays readable in the light themes. */
+.has-text-white { color: var(--bz-fg) !important; }
+.has-text-grey, .has-text-grey-light { color: var(--bz-fg-mid) !important; }
+.has-text-success { color: var(--bz-success) !important; }
+.has-text-warning, .has-text-warning-dark { color: var(--bz-warning) !important; }
+.has-text-danger { color: var(--bz-danger) !important; }
+.has-text-info { color: var(--bz-info) !important; }
+.has-background-success-dark { background-color: var(--bz-success) !important; }
+.has-background-danger-dark { background-color: var(--bz-danger) !important; }
+.is-flex { display: flex !important; }
+.is-inline { display: inline !important; }
+.is-align-items-center { align-items: center !important; }
+.is-justify-content-space-between { justify-content: space-between !important; }
+.is-justify-content-flex-end { justify-content: flex-end !important; }
+/* Spacing: 1 to 6 were a quarter, a half, three quarters, one, one and a half and three of Bulma's rem. */
+.m-0 { margin: 0 !important; }
+.m-3 { margin: calc(var(--bz-space-3) * var(--bz-bulma-rem)) !important; }
+.m-4 { margin: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; }
+.m-5 { margin: calc(var(--bz-space-5) * var(--bz-bulma-rem)) !important; }
+.mx-4 { margin-left: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; margin-right: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; }
+.mt-1 { margin-top: calc(var(--bz-space-1) * var(--bz-bulma-rem)) !important; }
+.mt-2 { margin-top: calc(var(--bz-space-2) * var(--bz-bulma-rem)) !important; }
+.mt-3 { margin-top: calc(var(--bz-space-3) * var(--bz-bulma-rem)) !important; }
+.mt-4 { margin-top: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; }
+.mt-5 { margin-top: calc(var(--bz-space-5) * var(--bz-bulma-rem)) !important; }
+.mb-0 { margin-bottom: 0 !important; }
+.mb-1 { margin-bottom: calc(var(--bz-space-1) * var(--bz-bulma-rem)) !important; }
+.mb-2 { margin-bottom: calc(var(--bz-space-2) * var(--bz-bulma-rem)) !important; }
+.mb-3 { margin-bottom: calc(var(--bz-space-3) * var(--bz-bulma-rem)) !important; }
+.mb-4 { margin-bottom: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; }
+.mb-5 { margin-bottom: calc(var(--bz-space-5) * var(--bz-bulma-rem)) !important; }
+.ml-1 { margin-left: calc(var(--bz-space-1) * var(--bz-bulma-rem)) !important; }
+.ml-2 { margin-left: calc(var(--bz-space-2) * var(--bz-bulma-rem)) !important; }
+.mr-1 { margin-right: calc(var(--bz-space-1) * var(--bz-bulma-rem)) !important; }
+.mr-2 { margin-right: calc(var(--bz-space-2) * var(--bz-bulma-rem)) !important; }
+.mr-3 { margin-right: calc(var(--bz-space-3) * var(--bz-bulma-rem)) !important; }
+.mr-5 { margin-right: calc(var(--bz-space-5) * var(--bz-bulma-rem)) !important; }
+.p-0 { padding: 0 !important; }
+.p-3 { padding: calc(var(--bz-space-3) * var(--bz-bulma-rem)) !important; }
+.p-4 { padding: calc(var(--bz-space-4) * var(--bz-bulma-rem)) !important; }
+.p-5 { padding: calc(var(--bz-space-5) * var(--bz-bulma-rem)) !important; }
+.py-6 { padding-bottom: calc(var(--bz-space-7) * var(--bz-bulma-rem)) !important; padding-top: calc(var(--bz-space-7) * var(--bz-bulma-rem)) !important; }

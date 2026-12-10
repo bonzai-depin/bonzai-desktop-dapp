@@ -99,8 +99,8 @@ view also owes:
 - no words given to `$ui`, `ui`, `operationText` or any other helper, which shows the English it
   is given wherever its phrase is missing;
 - no words in either branch of an expression, or in a prop, static or bound;
-- no Bulma class: Bulma loads from a CDN, so its look replaces the tokens' online and disappears
-  offline.
+- no Bulma class: its look comes from `src/assets/bulma-compat.css`, which stands in for Bulma
+  (once loaded from a CDN) only until the last view that wears the class is swept.
 
 A key held in data (`$t(row.label)`) or put together (`` `agentScreen.${missing}` ``) is declared
 in `scripts/guide/dynamic-keys.mjs` with every key it can be. Each declared key must be written in

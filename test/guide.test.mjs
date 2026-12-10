@@ -117,7 +117,7 @@ test("a swept view owes nothing: tips, names, no title, every word from a catalo
     assert.equal(owed.uncatalogued, 0, `${path}: words shown with no catalog entry`);
     assert.deepEqual(owed.dynamic, [], `${path}: keys built at run time and not declared in scripts/guide/dynamic-keys.mjs, lines`);
     assert.deepEqual(owed.legacy, [], `${path}: words looked up through the legacy bridge ($ui), lines`);
-    assert.deepEqual(owed.bulma, [], `${path}: Bulma classes, whose look changes when it cannot load, lines`);
+    assert.deepEqual(owed.bulma, [], `${path}: Bulma classes, which keep the compat sheet (src/assets/bulma-compat.css) in use, lines`);
     // Every key the view reads, written or declared, says something in each language.
     const keys = [...file.keys, ...Object.values(DYNAMIC_KEYS[path] || {}).flat().map((key) => ({ line: "declared", key }))];
     for (const { line, key } of keys) for (const locale of LOCALES) {
