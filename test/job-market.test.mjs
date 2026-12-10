@@ -25,12 +25,19 @@ test('only a media production team is ever served by the market; a records team 
   assert.deepEqual([...MARKET_ACTIONS].sort(), ['smartAgent.acceptJob', 'smartAgent.runWorker', 'smartAgent.submitResult', 'smartAgent.withdrawEarnings']);
 });
 
-test('what the market cannot buy is said, never proposed, and only where the market exists', () => {
-  // Speech captions: no provider has speech and a request cannot carry audio. Paid viewer requests:
+test('what the market cannot buy is said, never proposed, and only where the market exists', async () => {
+  // Speech captions: no provider transcribes speech, and a request carries only about thirty seconds of sound. Paid viewer requests:
   // no settlement. A named model: a job cannot name its model.
   assert.equal(marketLimit({ templateId: 'video-captioning-v1.0.0' }, configured), MARKET_LIMITS['video-captioning']);
   assert.equal(marketLimit({ charter: { template: { id: 'live-streaming-v1.0.0' } } }, configured), MARKET_LIMITS['live-streaming']);
   assert.match(MARKET_LIMITS['video-captioning'], /parole/);
+  // Said as it is: a request can carry sound, about thirty seconds of it (2 MiB); what is missing is a transcription.
+  assert.match(MARKET_LIMITS['video-captioning'], /transcrit la parole/);
+  assert.match(MARKET_LIMITS['video-captioning'], /trente secondes/);
+  assert.doesNotMatch(MARKET_LIMITS['video-captioning'], /ne peut pas transporter/);
+  const { operationText } = await import('../src/i18n/operations.js');
+  assert.match(operationText(MARKET_LIMITS['video-captioning'], 'en'), /no provider transcribes speech, and a request carries only about thirty seconds/);
+  for (const locale of ['es', 'ja', 'ko', 'ru', 'zh']) assert.match(operationText(MARKET_LIMITS['video-captioning'], locale), /2 (MiB|МиБ)/, `${locale}: the same sentence`);
   assert.match(NAMED_MODEL_LIMIT, /nommer son modèle/);
   for (const templateId of ['video-captioning-v1.0.0', 'live-streaming-v1.0.0']) {
     assert.equal(marketLimit({ templateId }, unset), null, `${templateId}: no market wording where there is no market`);

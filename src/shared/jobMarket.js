@@ -37,11 +37,11 @@ export function marketServes(team, config = CONFIG) {
 
 /**
  * What the market cannot buy, said in the product instead of proposed. Speech captions need a
- * speech capability no provider has and audio a request cannot carry; a paid viewer request has no
+ * transcription no provider offers, and more sound than a request carries (2 MiB, about thirty seconds); a paid viewer request has no
  * settlement; and a job cannot name the model it runs on.
  */
 export const MARKET_LIMITS = Object.freeze({
-  "video-captioning": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne traite la parole, et une demande ne peut pas transporter d’audio.",
+  "video-captioning": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio).",
   "live-streaming": "Les demandes payantes du public ne sont pas proposées : le marché n’a aucun règlement pour elles.",
 });
 export const NAMED_MODEL_LIMIT = "Un passage payant sur un modèle précis ne s’achète pas sur le marché : une mission ne peut pas nommer son modèle.";

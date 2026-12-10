@@ -495,7 +495,6 @@
     "cmms_3aeaa409f": "Cobrar a una tarjeta guardada",
     "cmms_3b029d6e7": "Las vistas que no caben en el ancho de la ventana.",
     "cmms_3b1035305": "El equipo lee una aceptación, pero no reconoce a ningún cliente con una oferta en curso.",
-    "cmms_3b2cae245": "Los subtítulos del habla no se compran en el mercado: ningún proveedor procesa el habla y una solicitud no puede llevar audio.",
     "cmms_3b31a5a65": "No se pudo cargar el modelo de texto.",
     "cmms_3b4bf1f83": "Conserve solo las tareas en curso, las que requieren su atención o las terminadas.",
     "cmms_3b4ff82d7": "[[count|one=objetivo alcanzado|other=objetivos alcanzados]]",
@@ -2191,7 +2190,8 @@
     "to_schedule_d6102": "Por planificar",
     "type_3deb7": "Tipo",
     "cmms_59dafff6d": "Buscando un proveedor para los planos restantes…",
-    "cmms_b55862344": "No superó las comprobaciones"
+    "cmms_b55862344": "No superó las comprobaciones",
+    "cmms_1ce56edf3": "Los subtítulos del habla no se compran en el mercado: ningún proveedor transcribe el habla y una solicitud solo lleva unos treinta segundos de sonido (2 MiB)."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -2689,7 +2689,6 @@
     "cmms_3aeaa409f": "保存済みのカードに請求",
     "cmms_3b029d6e7": "ウィンドウの幅に収まらないビューです。",
     "cmms_3b1035305": "チームは承諾と読み取りましたが、進行中の提案があるお客様を特定できません。",
-    "cmms_3b2cae245": "音声の字幕はマーケットで購入できません。音声を扱う提供者がおらず、依頼に音声を含めることもできません。",
     "cmms_3b31a5a65": "テキストモデルを読み込めませんでした。",
     "cmms_3b4bf1f83": "進行中のタスク、対応が必要なタスク、完了したタスクのいずれかだけを表示します。",
     "cmms_3b4ff82d7": "達成した目標",
@@ -4385,7 +4384,8 @@
     "to_schedule_d6102": "要日程調整",
     "type_3deb7": "種類",
     "cmms_59dafff6d": "残りのショットを引き受けるプロバイダーを探しています…",
-    "cmms_b55862344": "チェック不合格"
+    "cmms_b55862344": "チェック不合格",
+    "cmms_1ce56edf3": "音声の字幕はマーケットで購入できません。音声を文字起こしする提供者がおらず、依頼に含められる音声は約30秒（2 MiB）までです。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -4883,7 +4883,6 @@
     "cmms_3aeaa409f": "저장된 카드로 결제",
     "cmms_3b029d6e7": "창 너비에 들어가지 않는 보기입니다.",
     "cmms_3b1035305": "팀은 수락으로 읽었지만 진행 중인 제안이 있는 고객을 찾지 못했습니다.",
-    "cmms_3b2cae245": "음성 자막은 마켓에서 구매할 수 없습니다. 음성을 처리하는 제공자가 없고, 요청에 오디오를 담을 수 없습니다.",
     "cmms_3b31a5a65": "텍스트 모델을 불러오지 못했습니다.",
     "cmms_3b4bf1f83": "진행 중인 작업, 확인이 필요한 작업 또는 완료된 작업만 남기세요.",
     "cmms_3b4ff82d7": "달성한 목표",
@@ -6579,7 +6578,8 @@
     "to_schedule_d6102": "일정 미정",
     "type_3deb7": "유형",
     "cmms_59dafff6d": "남은 샷을 맡을 공급자를 찾는 중…",
-    "cmms_b55862344": "검사 실패"
+    "cmms_b55862344": "검사 실패",
+    "cmms_1ce56edf3": "음성 자막은 마켓에서 구매할 수 없습니다. 음성을 받아쓰는 제공자가 없고, 요청에는 약 30초 분량의 소리(2 MiB)만 담을 수 있습니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -7077,7 +7077,6 @@
     "cmms_3aeaa409f": "Списать с сохранённой карты",
     "cmms_3b029d6e7": "Разделы, которые не помещаются по ширине окна.",
     "cmms_3b1035305": "Команда читает согласие, но не узнаёт клиента с открытым предложением.",
-    "cmms_3b2cae245": "Субтитры речи нельзя купить на рынке: ни один поставщик не обрабатывает речь, а запрос не может передать звук.",
     "cmms_3b31a5a65": "Не удалось загрузить текстовую модель.",
     "cmms_3b4bf1f83": "Оставьте только текущие задачи, требующие вашего внимания или завершённые.",
     "cmms_3b4ff82d7": "[[count|one=цель достигнута|few=цели достигнуты|many=целей достигнуто|other=цели достигнуто]]",
@@ -8773,7 +8772,8 @@
     "to_schedule_d6102": "Запланировать",
     "type_3deb7": "Тип",
     "cmms_59dafff6d": "Поиск поставщика для оставшихся кадров…",
-    "cmms_b55862344": "Не прошёл проверки"
+    "cmms_b55862344": "Не прошёл проверки",
+    "cmms_1ce56edf3": "Субтитры речи нельзя купить на рынке: ни один поставщик не расшифровывает речь, а запрос вмещает лишь около тридцати секунд звука (2 МиБ)."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -9271,7 +9271,6 @@
     "cmms_3aeaa409f": "从已保存的卡扣款",
     "cmms_3b029d6e7": "窗口宽度放不下的视图。",
     "cmms_3b1035305": "团队读到的是接受，但未识别出任何有进行中报价的客户。",
-    "cmms_3b2cae245": "语音字幕无法在市场上购买：没有提供方处理语音，而且请求无法携带音频。",
     "cmms_3b31a5a65": "无法加载文本模型。",
     "cmms_3b4bf1f83": "只保留进行中的任务、需要您关注的任务或已完成的任务。",
     "cmms_3b4ff82d7": "已达成的目标",
@@ -10967,6 +10966,7 @@
     "to_schedule_d6102": "待排期",
     "type_3deb7": "类型",
     "cmms_59dafff6d": "正在为剩余镜头寻找提供者…",
-    "cmms_b55862344": "未通过检查"
+    "cmms_b55862344": "未通过检查",
+    "cmms_1ce56edf3": "语音字幕无法在市场上购买：没有提供方转写语音，而且一次请求只能携带约三十秒的声音（2 MiB）。"
   }
 }
