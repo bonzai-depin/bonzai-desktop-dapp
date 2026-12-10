@@ -197,13 +197,14 @@ export function grantsStanding(snap, now = Date.now(), since = now - DAY) {
   push("done", "grants_filed", all.filter((d) => at(d, "submitted") >= since));
   push("done", "grants_settled", all.filter((d) => d.stage === "settled" && at(d, "settled") >= since));
   const sum = (rows, key) => rows.reduce((n, d) => n + (Number.isSafeInteger(d[key]) ? d[key] : 0), 0);
-  const filedDay = (d) => localDay(at(d, "submitted")), invoiced = filed.filter((d) => d.invoiceDay);
+  // An invoice day after the filing is a mistyped day, not a negative delay: like a missing one, it is not checked.
+  const filedDay = (d) => localDay(at(d, "submitted")), invoiced = filed.filter((d) => d.invoiceDay && d.invoiceDay <= filedDay(d));
   const late = invoiced.filter((d) => filedDay(d) > addMonths(d.invoiceDay, GRANT_FILING_MONTHS)), asked = filed.filter((d) => (d.corrections || []).length);
   const paidAfter = settled.filter((d) => at(d, "submitted"));
   const measures = [
-    measure("filed_in_window", { count: invoiced.length, inside: invoiced.length - late.length, unchecked: filed.length - invoiced.length }, [...late, ...filed.filter((d) => !d.invoiceDay)].map(ref)),
+    measure("filed_in_window", { count: invoiced.length, inside: invoiced.length - late.length, unchecked: filed.length - invoiced.length }, [...late, ...filed.filter((d) => !invoiced.includes(d))].map(ref)),
     measure("corrections", { count: filed.length, corrections: filed.reduce((n, d) => n + (d.corrections || []).length, 0), dossiers: asked.length }, asked.map(ref)),
-    measure("invoice_to_filing", { count: invoiced.length, days: mean(invoiced.map((d) => daysBetween(d.invoiceDay, filedDay(d)))), unchecked: filed.length - invoiced.length }, [...filed.filter((d) => !d.invoiceDay), ...invoiced].map(ref)),
+    measure("invoice_to_filing", { count: invoiced.length, days: mean(invoiced.map((d) => daysBetween(d.invoiceDay, filedDay(d)))), unchecked: filed.length - invoiced.length }, [...filed.filter((d) => !invoiced.includes(d)), ...invoiced].map(ref)),
     measure("filing_to_payment", { count: paidAfter.length, days: mean(paidAfter.map((d) => daysBetween(filedDay(d), localDay(at(d, "settled"))))) }, paidAfter.map(ref)),
     measure("amounts", { count: settled.length, estimatedCents: sum(settled, "estimatedCents"), awardedCents: sum(settled, "awardedCents"), receivedCents: sum(settled, "receivedCents") }, settled.map(ref)),
   ];

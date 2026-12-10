@@ -1,4 +1,5 @@
 import { currentGrantDocument } from './grantDocuments.js';
+import { localDay } from '../../shared/calendarDay.js';
 export const GRANT_DOCUMENT_TYPES = [
   ['company_identity','Company identity'],['qualification','Professional qualification'],
   ['quote','Quote'],['invoice','Invoice'],['tax_notice','Tax notice'],
@@ -78,13 +79,30 @@ export function validateDossier(input, previous) {
   // The day the premium offer was accepted and the day the customer signed the quote: calendar days, each with the
   // document it was read on. The outcome rests on their order, so they are locked once the dossier is filed.
   // The day of the works invoice dates the end of the operation, from which the 12-month filing window runs: kept the same way.
+  // A dossier filed before its invoice day was recorded takes that day once, named and with the document it was read on;
+  // without it the filing window could never be checked. It is locked from then on, like the others.
+  const filed = !!previous && GRANT_STAGES.indexOf(previous.stage) >= 3;
+  const lateInvoice = filed && !previous.invoiceDay && !!value.invoiceDay;
   for (const key of ["offerAcceptedDay", "quoteSignedDay", "invoiceDay"]) {
     const source = key.replace("Day", "Source");
     value[key] = value[key] || null;
     value[source] = value[key] ? String(value[source] || "").slice(0, 200) : "";
-    if (previous && GRANT_STAGES.indexOf(previous.stage) >= 3 && ((value[key] || null) !== (previous[key] || null) || (value[source] || "") !== (previous[source] || "")))
+    if (key === "invoiceDay" && lateInvoice) continue;
+    if (filed && ((value[key] || null) !== (previous[key] || null) || (value[source] || "") !== (previous[source] || "")))
       throw new Error("The offer, signature and invoice days are locked once the dossier is filed.");
   }
+  value.invoiceEnteredBy = previous?.invoiceEnteredBy || null;
+  if (lateInvoice) {
+    if (!value.invoiceSource.trim()) throw new Error("Name the document the invoice day was read on.");
+    const by = String(value.invoiceEnteredByName || "").trim().slice(0, 120);
+    if (!by) throw new Error("Name who records the invoice day.");
+    value.invoiceEnteredBy = by;
+  }
+  delete value.invoiceEnteredByName;
+  // The works end before the filing: an invoice dated after the day the dossier was filed is a mistyped day.
+  const filedOn = (previous?.history || []).find((h) => h.to === "submitted")?.at;
+  if (value.invoiceDay && filedOn && value.invoiceDay > localDay(filedOn))
+    throw new Error("The works invoice cannot be dated after the filing day.");
   for (const key of ["dueDate", "offerAcceptedDay", "quoteSignedDay", "invoiceDay"])
     if (
       value[key] &&
@@ -194,6 +212,8 @@ export function transitionDossier(dossier, input, documents, now = Date.now()) {
       );
   }
   if (next === "submitted") {
+    if (dossier.invoiceDay && dossier.invoiceDay > localDay(now))
+      throw new Error("The works invoice cannot be dated after the filing day.");
     required(dossier.portalUrl, "Portal URL");
     required(dossier.applicationReference, "Application reference");
   }

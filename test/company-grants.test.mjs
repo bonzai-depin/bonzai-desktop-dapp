@@ -209,3 +209,34 @@ test("corrected eligibility facts reopen qualification and drafts cannot prove a
     /supporting/,
   );
 });
+
+// The 12 months for filing run from the works invoice (review 5, 9). An invoice dated after the filing is a mistyped day,
+// refused, and never read as a negative delay. A dossier filed before its invoice day was recorded takes that day once,
+// named and with the document it was read on; otherwise its filing window could never be checked.
+test("a works invoice is never dated after the filing, and a dossier filed without one takes it once, named and sourced", async () => {
+  const { grantsStanding } = await import("../src/shared/tradeOutcomes.js");
+  const { localDay, addDays } = await import("../src/shared/calendarDay.js");
+  const docs = [{ id: "proof", dossierId: "application", documentType: "notice", validUntil: "2099-01-01" }, { id: "bank", dossierId: "application", documentType: "bank" }];
+  const now = Date.now(), today = localDay(now), filedAt = now - 10 * 86400000, filedDay = localDay(filedAt);
+  let d = base();
+  for (const stage of ["documents", "review"]) d = transitionDossier(d, { revision: d.revision, stage, evidence: "Owner reviewed", evidenceDocumentId: "proof" }, docs, filedAt);
+  // Filing is refused while the invoice says the works ended after today.
+  const ahead = validateDossier({ ...d, invoiceDay: addDays(today, 3), invoiceSource: "invoice.pdf" }, d);
+  assert.throws(() => transitionDossier(ahead, { revision: ahead.revision, stage: "submitted", evidence: "Receipt", evidenceDocumentId: "proof" }, docs, now), /after the filing day/);
+  d = transitionDossier(d, { revision: d.revision, stage: "submitted", evidence: "Receipt", evidenceDocumentId: "proof" }, docs, filedAt);
+  // Filed with no invoice day: the day is taken once, with its document and the name of who records it.
+  const late = { ...d, invoiceDay: addDays(filedDay, -40), invoiceSource: "invoice.pdf" };
+  assert.throws(() => validateDossier({ ...late, invoiceSource: "" }, d), /document the invoice day was read on/);
+  assert.throws(() => validateDossier(late, d), /Name who records/);
+  assert.throws(() => validateDossier({ ...late, invoiceDay: addDays(filedDay, 2), invoiceEnteredByName: "Claire" }, d), /after the filing day/);
+  const recorded = validateDossier({ ...late, invoiceEnteredByName: "Claire" }, d);
+  assert.deepEqual([recorded.invoiceDay, recorded.invoiceSource, recorded.invoiceEnteredBy, "invoiceEnteredByName" in recorded], [addDays(filedDay, -40), "invoice.pdf", "Claire", false]);
+  // Then it is locked like the others.
+  assert.throws(() => validateDossier({ ...recorded, invoiceDay: addDays(filedDay, -41), invoiceEnteredByName: "Claire" }, recorded), /locked/);
+  assert.equal(validateDossier({ ...recorded, invoiceEnteredBy: "Someone else" }, recorded).invoiceEnteredBy, "Claire", "who recorded it is the server's, never the form's");
+  // A dossier that holds a day after its filing (recorded before this rule) is not checked, never a negative delay.
+  const wrong = { ...recorded, id: "wrong", invoiceDay: addDays(filedDay, 32) };
+  const measures = grantsStanding({ dossiers: [recorded, wrong] }, now).outcome.measures, m = (code) => measures.find((x) => x.code === code);
+  assert.deepEqual([m("invoice_to_filing").count, m("invoice_to_filing").days, m("invoice_to_filing").unchecked], [1, 40, 1]);
+  assert.deepEqual([m("filed_in_window").count, m("filed_in_window").unchecked, m("filed_in_window").refs.map((r) => r.id)], [1, 1, ["wrong"]]);
+});

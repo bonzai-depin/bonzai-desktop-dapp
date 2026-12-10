@@ -2195,7 +2195,14 @@
     "cmms_07079a089": "El modelo de este dispositivo está trabajando ahora con dispositivos vinculados, y los registros de este equipo nunca salen de este dispositivo. Vuelva a intentarlo cuando ese trabajo haya terminado.",
     "cmms_12b1b8f85": "Facturado {billed} frente a {quoted} presupuestado, en {count} [[count|one=pedido|other=pedidos]]",
     "cmms_5996e1a83": "{count} sin factura: precio no comprobado",
-    "cmms_9ad0a0f3b": "{count} sin precio de venta o con costes incompletos: margen no comprobado"
+    "cmms_9ad0a0f3b": "{count} sin precio de venta o con costes incompletos: margen no comprobado",
+    "cmms_8e99c7760": "Registrado por",
+    "cmms_356904b71": "El expediente ya está presentado: el día de la factura se registra una sola vez, con el documento donde se lee y el nombre de quien lo registra.",
+    "cmms_4d1f7acff": "Día de factura registrado después de la presentación por {name}",
+    "cmms_e8530251f": "La factura de las obras no puede tener fecha posterior al día de presentación.",
+    "cmms_1e71cd6b4": "Indique el documento en el que se leyó el día de la factura.",
+    "cmms_afe28ae4c": "Indique quién registra el día de la factura.",
+    "cmms_97d4dea56": "Elija el documento"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -4393,7 +4400,14 @@
     "cmms_07079a089": "このデバイスのモデルは現在、リンクされたデバイスと連携して動作しています。このチームの記録がこのデバイスの外に出ることはありません。その作業が終わってから、もう一度お試しください。",
     "cmms_12b1b8f85": "注文 {count} 件：見積 {quoted} に対し {billed} を請求",
     "cmms_5996e1a83": "請求書なし {count} 件：価格未確認",
-    "cmms_9ad0a0f3b": "販売価格なし、または費用が未確定 {count} 件：マージン未確認"
+    "cmms_9ad0a0f3b": "販売価格なし、または費用が未確定 {count} 件：マージン未確認",
+    "cmms_8e99c7760": "記録者",
+    "cmms_356904b71": "この申請書類はすでに提出済みです。請求書の日付は一度だけ、記載されている書類と記録者の名前とともに入力します。",
+    "cmms_4d1f7acff": "提出後に {name} が請求書の日付を記録",
+    "cmms_e8530251f": "工事の請求書の日付を提出日より後にすることはできません。",
+    "cmms_1e71cd6b4": "請求書の日付を確認した書類を指定してください。",
+    "cmms_afe28ae4c": "請求書の日付を記録する人の名前を入力してください。",
+    "cmms_97d4dea56": "書類を選択"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -6591,7 +6605,14 @@
     "cmms_07079a089": "이 기기의 모델이 지금 연결된 기기와 함께 작동하고 있으며, 이 팀의 기록은 이 기기를 벗어나지 않습니다. 그 작업이 끝난 뒤 다시 시도하세요.",
     "cmms_12b1b8f85": "주문 {count}건: 견적 {quoted} 대비 {billed} 청구",
     "cmms_5996e1a83": "송장 없음 {count}건: 가격 미확인",
-    "cmms_9ad0a0f3b": "판매가 없음 또는 비용 미확정 {count}건: 마진 미확인"
+    "cmms_9ad0a0f3b": "판매가 없음 또는 비용 미확정 {count}건: 마진 미확인",
+    "cmms_8e99c7760": "기록한 사람",
+    "cmms_356904b71": "이 서류는 이미 제출되었습니다. 송장 날짜는 확인한 문서와 입력하는 사람의 이름과 함께 한 번만 입력합니다.",
+    "cmms_4d1f7acff": "제출 후 {name} 님이 송장 날짜를 기록함",
+    "cmms_e8530251f": "공사 송장 날짜는 제출일 이후일 수 없습니다.",
+    "cmms_1e71cd6b4": "송장 날짜를 확인한 문서를 지정하세요.",
+    "cmms_afe28ae4c": "송장 날짜를 입력하는 사람의 이름을 적으세요.",
+    "cmms_97d4dea56": "문서 선택"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -8789,7 +8810,14 @@
     "cmms_07079a089": "Модель этого устройства сейчас работает вместе со связанными устройствами, а записи этой команды никогда не покидают это устройство. Повторите попытку, когда эта работа завершится.",
     "cmms_12b1b8f85": "Выставлено {billed} при смете {quoted}, заказов: {count}",
     "cmms_5996e1a83": "Без счёта: {count} — цена не проверена",
-    "cmms_9ad0a0f3b": "Без цены продажи или с неполными затратами: {count} — маржа не проверена"
+    "cmms_9ad0a0f3b": "Без цены продажи или с неполными затратами: {count} — маржа не проверена",
+    "cmms_8e99c7760": "Внесено",
+    "cmms_356904b71": "Досье уже подано: день счёта вносится один раз, с документом, в котором он указан, и именем того, кто его вносит.",
+    "cmms_4d1f7acff": "День счёта внесён после подачи: {name}",
+    "cmms_e8530251f": "Счёт за работы не может быть датирован позже дня подачи.",
+    "cmms_1e71cd6b4": "Укажите документ, в котором указан день счёта.",
+    "cmms_afe28ae4c": "Укажите, кто вносит день счёта.",
+    "cmms_97d4dea56": "Выберите документ"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -10987,6 +11015,13 @@
     "cmms_07079a089": "此设备的模型正在与已关联的设备协同运行，而该团队的记录从不离开此设备。请在该工作结束后重试。",
     "cmms_12b1b8f85": "{count} 张订单开票 {billed}，报价 {quoted}",
     "cmms_5996e1a83": "{count} 张没有发票：价格未核对",
-    "cmms_9ad0a0f3b": "{count} 张没有售价或成本不完整：毛利未核对"
+    "cmms_9ad0a0f3b": "{count} 张没有售价或成本不完整：毛利未核对",
+    "cmms_8e99c7760": "录入人",
+    "cmms_356904b71": "该申请已提交：发票日期只能录入一次，并注明其出处文件和录入人姓名。",
+    "cmms_4d1f7acff": "提交后由 {name} 录入发票日期",
+    "cmms_e8530251f": "工程发票的日期不能晚于提交日。",
+    "cmms_1e71cd6b4": "请注明读取发票日期的文件。",
+    "cmms_afe28ae4c": "请注明录入发票日期的人。",
+    "cmms_97d4dea56": "选择文件"
   }
 }

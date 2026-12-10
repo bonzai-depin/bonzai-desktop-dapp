@@ -12,6 +12,7 @@ import {
 } from "../../services/company/grantsDomain.js";
 import { documentBelongsToGrant, grantDocumentScope } from '../../services/company/grantDocuments.js';
 import { i18n } from '../../i18n/index.js';
+import { operationText } from '../../i18n/operations.js';
 import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import CompanyBrowserPanel from "./CompanyBrowserPanel.vue";
 const props = defineProps({ companyId: { type: String, required: true } });
@@ -34,6 +35,10 @@ const state = ref({ dossiers: [], documents: [], events: [] }),
 useCompanyDraft(() => props.companyId + ':grants', {draft, savedDraft, tab, detailTab, evidence, evidenceDocumentId, payment, correction});
 // The two days the outcome compares are fixed once the dossier is with the administration.
 const daysLocked = computed(() => ["submitted", "instruction", "awarded", "settled", "rejected", "withdrawn"].includes(draft.value?.stage));
+// A dossier filed before its works invoice day was recorded takes that day once, with the document it was read on and
+// the name of who records it: without it, the 12-month filing window could never be checked.
+const invoiceOpen = computed(() => ["submitted", "instruction", "awarded", "settled"].includes(draft.value?.stage) && !state.value.dossiers.find((d) => d.id === draft.value?.id)?.invoiceDay);
+const said = (source, params) => operationText(source, i18n.state.locale, params);
 const hasUnsavedChanges = computed(() => !!draft.value?.id && !!savedDraft.value && JSON.stringify(savedDraft.value) !== JSON.stringify(draft.value));
 async function openRecord(id) { await load(); const record=state.value.dossiers.find(d=>d.id===id); if(record) {tab.value='dossiers';select(record);} else error.value='Record not found in this team.'; }
 defineExpose({openRecord, openSection(section) { if (section === 'new') {tab.value='dossiers';create();} else if (section === 'documents') tab.value='documents'; else {tab.value='dossiers'; detailTab.value=section;} }});
@@ -364,11 +369,14 @@ async function reconcile() {
             /></label>
             <template v-for="[day, source, label, tip] in [['offerAcceptedDay', 'offerAcceptedSource', 'Offre de prime acceptée le', 'La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.'], ['quoteSignedDay', 'quoteSignedSource', 'Devis signé par le client le', 'La prime doit être acceptée avant la signature du devis : les deux jours sont comparés, et ne changent plus une fois le dossier déposé.'], ['invoiceDay', 'invoiceSource', 'Facture des travaux du', 'Le jour de la facture des travaux date la fin de l’opération : le dossier se dépose dans les 12 mois qui suivent. Il ne change plus une fois le dossier déposé.']]" :key="day">
               <label v-tip="$ui(tip)"
-                >{{ $ui(label) }}<input v-model="draft[day]" type="date" :disabled="daysLocked" /></label
+                >{{ $ui(label) }}<input v-model="draft[day]" type="date" :disabled="daysLocked && !(day === 'invoiceDay' && invoiceOpen)" /></label
               ><label
-                >{{ $ui("Lu sur") }}<select v-model="draft[source]" :disabled="daysLocked || !draft[day]"><option value="">{{ $ui("Saisi sans pièce") }}</option><option v-for="doc in documents.filter((d) => !d.draft && draft.documentIds?.includes(d.id))" :key="doc.id" :value="doc.label">{{ doc.label }}</option></select></label
+                >{{ $ui("Lu sur") }}<select v-model="draft[source]" :disabled="(daysLocked && !(day === 'invoiceDay' && invoiceOpen)) || !draft[day]"><option v-if="day === 'invoiceDay' && invoiceOpen" value="" disabled>{{ said("Choisissez la pièce") }}</option><option v-else value="">{{ $ui("Saisi sans pièce") }}</option><option v-for="doc in documents.filter((d) => !d.draft && draft.documentIds?.includes(d.id))" :key="doc.id" :value="doc.label">{{ doc.label }}</option></select></label
               >
             </template>
+            <label v-if="invoiceOpen && draft.invoiceDay" v-tip="said('Le dossier est déjà déposé : le jour de la facture se saisit une seule fois, avec la pièce où il est lu et le nom de qui le saisit.')"
+              >{{ said("Saisi par") }}<input v-model="draft.invoiceEnteredByName" autocomplete="name" /></label
+            ><p v-else-if="draft.invoiceEnteredBy" class="grant-day-note">{{ said("Jour de facture saisi après le dépôt par {name}", { name: draft.invoiceEnteredBy }) }}</p>
           </div>
           <div v-show="['info','followup'].includes(detailTab)" class="grant-amounts">
             <label
@@ -684,6 +692,7 @@ async function reconcile() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
+.grant-day-note { grid-column: 1 / -1; margin: 0; color: var(--bz-fg-mid); font-size: var(--bz-type-13); }
 .grant-fields .wide {
   grid-column: 1/-1;
 }

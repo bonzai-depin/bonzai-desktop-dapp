@@ -5809,7 +5809,14 @@
     "This device's model is running with linked devices right now, and this team's records never leave this device. Try again once that work has ended.": "cmms_07079a089",
     "Facturé {billed} pour {quoted} au devis, sur {count} commande(s)": "cmms_12b1b8f85",
     "{count} sans facture : prix non vérifié": "cmms_5996e1a83",
-    "{count} sans prix de vente ou aux coûts incomplets : marge non vérifiée": "cmms_9ad0a0f3b"
+    "{count} sans prix de vente ou aux coûts incomplets : marge non vérifiée": "cmms_9ad0a0f3b",
+    "Saisi par": "cmms_8e99c7760",
+    "Le dossier est déjà déposé : le jour de la facture se saisit une seule fois, avec la pièce où il est lu et le nom de qui le saisit.": "cmms_356904b71",
+    "Jour de facture saisi après le dépôt par {name}": "cmms_4d1f7acff",
+    "The works invoice cannot be dated after the filing day.": "cmms_e8530251f",
+    "Name the document the invoice day was read on.": "cmms_1e71cd6b4",
+    "Name who records the invoice day.": "cmms_afe28ae4c",
+    "Choisissez la pièce": "cmms_97d4dea56"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9412,7 +9419,14 @@
     "cmms_07079a089": "This device's model is running with linked devices right now, and this team's records never leave this device. Try again once that work has ended.",
     "cmms_12b1b8f85": "Billed {billed} against {quoted} quoted, on {count} [[count|one=order|other=orders]]",
     "cmms_5996e1a83": "{count} with no invoice: price not checked",
-    "cmms_9ad0a0f3b": "{count} with no selling price or incomplete costs: margin not checked"
+    "cmms_9ad0a0f3b": "{count} with no selling price or incomplete costs: margin not checked",
+    "cmms_8e99c7760": "Recorded by",
+    "cmms_356904b71": "The dossier is already filed: the invoice day is recorded once, with the document it is read on and the name of who records it.",
+    "cmms_4d1f7acff": "Invoice day recorded after filing by {name}",
+    "cmms_e8530251f": "The works invoice cannot be dated after the filing day.",
+    "cmms_1e71cd6b4": "Name the document the invoice day was read on.",
+    "cmms_afe28ae4c": "Name who records the invoice day.",
+    "cmms_97d4dea56": "Choose the document"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13015,6 +13029,13 @@
     "cmms_07079a089": "Le modèle de cet appareil travaille en ce moment avec des appareils liés, et les dossiers de cette équipe ne quittent jamais cet appareil. Réessayez une fois ce travail terminé.",
     "cmms_12b1b8f85": "Facturé {billed} pour {quoted} au devis, sur {count} [[count|one=commande|other=commandes]]",
     "cmms_5996e1a83": "{count} sans facture : prix non vérifié",
-    "cmms_9ad0a0f3b": "{count} sans prix de vente ou aux coûts incomplets : marge non vérifiée"
+    "cmms_9ad0a0f3b": "{count} sans prix de vente ou aux coûts incomplets : marge non vérifiée",
+    "cmms_8e99c7760": "Saisi par",
+    "cmms_356904b71": "Le dossier est déjà déposé : le jour de la facture se saisit une seule fois, avec la pièce où il est lu et le nom de qui le saisit.",
+    "cmms_4d1f7acff": "Jour de facture saisi après le dépôt par {name}",
+    "cmms_e8530251f": "La facture des travaux ne peut pas être datée après le jour du dépôt.",
+    "cmms_1e71cd6b4": "Indiquez la pièce où le jour de la facture a été lu.",
+    "cmms_afe28ae4c": "Indiquez qui saisit le jour de la facture.",
+    "cmms_97d4dea56": "Choisissez la pièce"
   }
 }
