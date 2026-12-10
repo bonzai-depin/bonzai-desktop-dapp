@@ -1130,9 +1130,7 @@ hr {
 }
 
 @media (max-width: 720px) {
-  .company-toolbar { flex-wrap: wrap; gap: 16px; }
-  .company-toolbar__left { flex-basis: 100%; }
-  .company-toolbar__actions { width: 100%; }
+  /* The team toolbar stays on one line at every width: what gives way is folded (company-guide.css, toolbarGivingWay). */
   .company-shell {
     padding: var(--bz-space-3) !important;
   }
