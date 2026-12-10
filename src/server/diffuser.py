@@ -384,6 +384,15 @@ WAN_PINNED_FILES = {
     "tokenizer/tokenizer.json": (16_837_459, "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"),
     "vae/diffusion_pytorch_model.safetensors": (507_591_892, "d6e524b3fffede1787a74e81b30976dce5400c4439ba64222168e607ed19e793"),
 }
+# The pinned files of each repository. A download checks each one against its size and SHA-256 when it finishes, so a
+# file cut short, or changed upstream since it was pinned, is refused instead of loaded.
+PINNED_REPO_FILES = {
+    SDXL_BASE_REPO: SDXL_BASE_PINNED_FILES,
+    SDXL_REFINER_REPO: SDXL_REFINER_PINNED_FILES,
+    Z_REPO: Z_PINNED_FILES,
+    LTX2_REPO: LTX2_PINNED_FILES,
+    WAN_REPO: WAN_PINNED_FILES,
+}
 # Dasiwa GGUFs — pre-merged Wan 2.2 I2V variant with all LoRAs (Lightning
 # distillation + animation style) baked into the quantized weights.
 # Designed for: 4 steps, CFG 1.0, Sampler/Scheduler Euler/Simple or
@@ -2611,6 +2620,10 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
 
     base.mkdir(parents=True, exist_ok=True)
 
+    # A pinned file is measured by its pinned size, whatever the listing says, and checked by its SHA-256 below.
+    pinned = PINNED_REPO_FILES.get(repo_id, {})
+    manifest = [{**f, "size": pinned[f["path"]][0]} if f["path"] in pinned else f for f in manifest]
+
     # Calculate total bytes; if sizes unknown, use file count for consistent tracking
     byte_total = sum(int(f.get("size") or 0) for f in manifest)
     use_bytes = byte_total > 0
@@ -2671,6 +2684,13 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
         if dest.suffix == ".gguf" and not _is_valid_gguf(dest):
             dest.unlink(missing_ok=True)
             raise ValueError(f"Downloaded {rel} is not a valid GGUF file")
+        if rel in pinned:
+            from video_enhance import verify_asset
+            try:
+                verify_asset(dest, pinned[rel][1])
+            except ValueError:
+                dest.unlink(missing_ok=True)
+                raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
         download_manager.update_progress(pl, tid, done, total)
         time.sleep(0)
 
