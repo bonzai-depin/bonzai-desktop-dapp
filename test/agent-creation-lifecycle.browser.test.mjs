@@ -134,6 +134,8 @@ test('a failure that lands after leaving and returning clears the half-made agen
   assert.equal(await view.locator('.agent-preview-state').textContent(), 'Nothing generated yet');
   assert.equal(await page.evaluate(()=>window.creator.setupState.customCompanion), null, 'the view mirrors the record');
   const generate = view.locator('.agent-generate');
+  // Returning re-checks the models, which may answer after the failure is shown: Generate comes back once they do.
+  await view.locator('.agent-generate:enabled').waitFor();
   assert.ok(await generate.isEnabled(), 'Generate can be pressed again');
   assert.match(await generate.getAttribute('class'), /bz-btn--agent-cta/, 'and leads again');
  } finally { await browser.close(); }
