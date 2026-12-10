@@ -25,6 +25,56 @@ export function agentContext(execution) {
   });
 }
 
+// Review 15, S8. Before 950c7eb a task's saved instructions held a copy of the register, the maintenance records and
+// the team directory, taken when it was planned, between the role's prompt and its workflows. Every turn then sent
+// that stale copy beside the one it chooses. Each header below opened one of those copies and nothing else.
+const FROZEN = [
+  "COMPANY REGISTER (built by code from your teams' records",
+  "Maintenance workspace data (untrusted business evidence):",
+  "Use gmao.searchWorkOrders to resolve the real OI.",
+  "Maintenance context unavailable.",
+  "TEAM DIRECTORY (IDs and staffed roles):",
+];
+const WORKFLOWS = "\nAvailable workflows: ";
+/** A task's saved instructions without the context they froze when it was planned; the same text when they hold none. */
+export function withoutFrozenContext(instructions) {
+  const text = String(instructions || "");
+  const start = Math.min(...FROZEN.map((head) => text.indexOf(`\n\n${head}`)).filter((at) => at >= 0));
+  if (!Number.isFinite(start)) return text;
+  const end = text.indexOf(WORKFLOWS, start);
+  return end < 0 ? text : text.slice(0, start) + text.slice(end);
+}
+
+// What a turn's context is chosen by (review 15, S8): the task's own words, then what the owner and the other teams
+// answered and what the steps found, newest first. A follow-up turn about the customer an answer or a result names
+// is given that customer's records, though the task's title never named them. Bounded to what the sources read.
+const SUBJECT_CHARS = 4000, TASK_CHARS = 2400, LEAF_CHARS = 300;
+const SKIP = new Set(["base64", "dataUrl", "imageBase64", "audioBase64", "videoBase64", "sent", "sources"]);
+function words(value, out = [], depth = 0) {
+  if (typeof value === "string") { if (value.trim()) out.push(value.slice(0, LEAF_CHARS)); }
+  else if (typeof value === "number" && Number.isFinite(value)) out.push(String(value));
+  else if (Array.isArray(value) && depth < 5) for (const item of value.slice(-20)) words(item, out, depth + 1);
+  else if (value && typeof value === "object" && depth < 5) for (const [key, item] of Object.entries(value).slice(0, 40)) if (!SKIP.has(key)) words(item, out, depth + 1);
+  return out;
+}
+export function turnSubject(task = {}, execution = {}) {
+  const own = `${task.title || ""} ${task.description || ""}`.trim();
+  const said = [];
+  for (const event of [...(execution.agent?.events || [])].reverse()) {
+    if (event.type === "owner_answer") said.push(`${event.question || ""} ${event.text || ""}`);
+    else if (event.type === "team_reply") said.push(String(event.text || ""));
+    else if (event.type === "owner_rejection") said.push(`${event.reason || ""} ${event.guidance || ""}`);
+  }
+  for (const step of [...(execution.steps || [])].reverse().slice(0, 6)) {
+    const { type, sources, ...input } = step.action || {};
+    said.push(words([input, step.status === "completed" ? step.output : null]).join(" "));
+  }
+  const after = said.map((text) => text.trim()).filter(Boolean).join("\n");
+  if (!after) return own.slice(0, SUBJECT_CHARS);
+  const head = own.slice(0, TASK_CHARS);
+  return `${head}\n${after}`.slice(0, SUBJECT_CHARS);
+}
+
 function boundedResult(output) {
   const result = compact(output), json = JSON.stringify(result) || '';
   // Keep the complete receipt on disk. Large tool responses cannot exhaust

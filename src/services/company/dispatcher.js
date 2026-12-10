@@ -48,7 +48,7 @@ import { allowsAutonomousPlanning, automationPolicy, isAutonomousWorkflowTask, i
 import { CREATE_ACTION_GUIDE, CREATE_PIPELINES, executeCreation } from "./createCapabilities.js";
 import { loadSmartAgents, smartAgentCatalog } from "../smartAgentCatalog.js";
 import { createTaskExecution, runTaskExecution, executionOutcome } from './taskExecution.js';
-import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL, withSent } from './agentLoop.js';
+import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL, withSent, withoutFrozenContext, turnSubject } from './agentLoop.js';
 import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
@@ -429,6 +429,10 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
     return run ? run.check() : checkHarness(harness);
   };
   const execute = issue.execution.agent ? runAgentLoop : runTaskExecution;
+  // A task planned before each turn chose its own context still carries the copy it froze: dropped here, once, and
+  // saved without it at the turn's first checkpoint (review 15, S8).
+  const instructions = issue.execution.agent?.instructions;
+  const agent = instructions != null && withoutFrozenContext(instructions) !== instructions ? { ...issue.execution.agent, instructions: withoutFrozenContext(instructions) } : issue.execution.agent;
   const execution = await execute({
     companyId,
     decide: async state => {
@@ -436,7 +440,8 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
       // note, and neither wins by being newer: two records that disagree are a question for the owner.
       const observed = agentContext(state);
-      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
+      // Chosen by the task and by what its answers and steps have said since (review 15, S8).
+      const context = await assembleContext(charter, { text: turnSubject(issue, state), roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue), reserve: state.agent.instructions.length + observed.length + 64 });
       const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${observed}`, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
@@ -447,7 +452,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // model's JSON cannot hold.
       return withSent(result.json, context.sent(state.agent.instructions.length));
     },
-    execution: {...issue.execution,harness:plannedHarness},
+    execution: {...issue.execution,...(agent ? { agent } : {}),harness:plannedHarness},
     approval,
     save: async state => {
       const saved = await issues.saveExecution(companyId, issue.id, state, revision);

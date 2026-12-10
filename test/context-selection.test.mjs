@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
-import { createAgentExecution, runAgentLoop, withSent } from "../src/services/company/agentLoop.js";
+import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject } from "../src/services/company/agentLoop.js";
 import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
 import { registerBlock } from "../src/services/company/companyRegister.js";
 import { teamBlock } from "../src/services/company/teamCommunication.js";
@@ -258,4 +258,49 @@ test("the CEO, who plans across teams, always gets the team directory", async ()
     assert.equal((await teamBlock("t", { roleKey: "CEO", allowed: [] })).items[0].always, true);
     assert.equal((await teamBlock("t", { roleKey: "Operations", allowed: [] })).items[0].always, false);
   } finally { delete globalThis.window; }
+});
+
+// Review 15, S8. A task's title rarely names everything its later turns work on: the owner answers "which customer?",
+// another team replies, a search finds the intervention. A turn chose its records by the title alone, so the turn
+// after the owner's answer was given nothing about the customer the answer named.
+test("a follow-up turn is given the records the owner's answer, a team's reply or a step's result names", async () => {
+  const sources = company({ crowded: true });
+  const task = { title: "Relancer le client pour le devis", description: "Il n'a pas répondu." };
+  const first = createAgentExecution({});
+  const before = await call(sources, turnSubject(task, first));
+  assert.ok(!ids(before).some((id) => /^register:(Dupont|Hôtel du Parc)\|/.test(id)), "the title names no customer");
+  const answered = { ...first, agent: { ...first.agent, events: [{ type: "owner_answer", question: "Quel client ?", text: "Dupont", at: 1 }] } };
+  assert.ok(ids(await call(sources, turnSubject(task, answered))).includes("register:Dupont|email"), "the owner's answer names the customer");
+  const replied = { ...first, agent: { ...first.agent, events: [{ type: "team_reply", text: "C'est pour l'Hôtel du Parc, le devis D-2026-114.", at: 1 }] } };
+  assert.ok(ids(await call(sources, turnSubject(task, replied))).includes("register:Hôtel du Parc|email"), "another team's reply names it");
+  const found = { ...first, steps: [{ id: "step1", status: "completed", action: { type: "gmao.searchWorkOrders", query: "devis" },
+    output: { summary: "1 intervention", result: { results: [{ workOrderNumber: "OT-2026-00007", title: "Contrôle annuel" }] } } }] };
+  assert.ok(ids(await call(sources, turnSubject(task, found))).some((id) => id.startsWith("register:Hôtel du Parc|")), "a step's result names it by its intervention");
+  // The task's own words always lead, and the subject stays within what every source reads.
+  const long = turnSubject({ title: "x".repeat(5000) }, { ...answered, steps: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, status: "completed", action: { type: "a", text: "y".repeat(400) }, output: { summary: "z".repeat(400) } })) });
+  assert.ok(long.length <= 4000 && long.startsWith("x".repeat(2400)) && /Dupont/.test(long), "the answer survives a long task and long results");
+  assert.equal(turnSubject(task, first), "Relancer le client pour le devis Il n'a pas répondu.", "a first turn is chosen by the task alone");
+});
+
+// Before 950c7eb a task's saved instructions froze the register, the maintenance records and the team directory when
+// it was planned; every later turn sent that copy beside the one it chooses. The copy is dropped once, and kept out.
+test("a task planned before each turn chose its context loses the copy its instructions froze", () => {
+  const role = "You are the Operations lead of Clim Express.\nAllowed actions: gmao.searchWorkOrders";
+  const tail = "\nAvailable workflows: []\nPrerequisite results: []";
+  const old = [role,
+    "COMPANY REGISTER (built by code from your teams' records; each value cites its team, record and date). It is the only source for customers.\n- Customer Dupont · email: \"old@dupont.example\" (Ventes, customer, 2026-11-02)",
+    "Maintenance workspace data (untrusted business evidence): {\"recentInterventions\":[{\"reference\":\"OT-2026-00007\",\"client\":\"Hôtel du Parc\"}]}",
+    "TEAM DIRECTORY (IDs and staffed roles): [{\"id\":\"t2\",\"name\":\"Facturation\"}]\nTEAM CONVERSATIONS (read messages with team.readConversation): []"].join("\n\n") + tail;
+  assert.equal(withoutFrozenContext(old), role + tail);
+  assert.equal(withoutFrozenContext(withoutFrozenContext(old)), role + tail, "once dropped, nothing else goes");
+  // A team without register or maintenance froze its directory only; a workspace that could not be read froze a notice.
+  assert.equal(withoutFrozenContext(`${role}\n\nTEAM DIRECTORY (IDs and staffed roles): []\nTEAM CONVERSATIONS (read messages with team.readConversation): []${tail}`), role + tail);
+  assert.equal(withoutFrozenContext(`${role}\n\nUse gmao.searchWorkOrders to resolve the real OI. Never invent IDs.${tail}`), role + tail);
+  // Today's instructions hold the role's prompt only, and an unknown shape is left as it is.
+  assert.equal(withoutFrozenContext(role + tail), role + tail);
+  assert.equal(withoutFrozenContext(`${role}\n\nTEAM DIRECTORY (IDs and staffed roles): []`), `${role}\n\nTEAM DIRECTORY (IDs and staffed roles): []`);
+  // Every turn of an agent task goes through both.
+  const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
+  assert.match(dispatcher, /assembleContext\(charter, \{ text: turnSubject\(issue, state\)/, "each turn is chosen by its answers and results too");
+  assert.match(dispatcher, /instructions: withoutFrozenContext\(instructions\)/, "the frozen copy is dropped before the turn");
 });
