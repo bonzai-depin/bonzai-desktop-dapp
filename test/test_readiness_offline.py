@@ -324,6 +324,53 @@ class ReadinessOfflineTest(OfflineScope):
             self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100, "reason": "other_revision"}])
         self.assertOffline()
 
+    def test_a_folder_holding_every_pinned_file_but_its_tokenizer_needs_the_tokenizers_bytes(self):
+        # The card and the server agree: a folder the server finds missing is never "nothing to download". What
+        # it lacks counts at its listed size, and what has no listed size makes the size unknown, never 0.
+        repo = "test/tokenizer-less"
+        spec = {"file_sizes": {"model.safetensors": 100}, "must_tokenizers": ["tokenizer"]}
+        listed = {"model.safetensors": (100, None), "tokenizer/tokenizer.json": (30, None),
+                  "tokenizer/tokenizer_config.json": (5, None)}
+        with mock.patch.dict(self.scope["REPO_SPECS"], {repo: spec}), \
+                mock.patch.dict(self.scope["LISTED_REPO_FILES"], {repo: listed}):
+            root = self.scope["repo_local_dir"](repo)
+            self.assertEqual(self.scope["_repo_completeness"](repo)["bytes"], 135, "nothing held: the weights and the tokenizer")
+            root.mkdir(parents=True)
+            (root / "model.safetensors.part").write_bytes(b"x" * 40)
+            self.assertEqual(self.scope["_repo_completeness"](repo)["bytes"], 95, "a resumed download counts the same files")
+            (root / "model.safetensors.part").unlink()
+            (root / "model.safetensors").write_bytes(b"x" * 100)
+            report = self.scope["_repo_completeness"](repo)
+            self.assertEqual(report["missing"], ["tokenizer (tokenizer files)"])
+            self.assertEqual(report["bytes"], 35)
+            (root / "tokenizer").mkdir()
+            (root / "tokenizer" / "tokenizer_config.json").write_bytes(b"y" * 5)
+            self.assertEqual(self.scope["_repo_completeness"](repo)["bytes"], 30, "only what is not held")
+            with mock.patch.dict(self.scope["LISTED_REPO_FILES"], {repo: {"model.safetensors": (100, None)}}):
+                self.assertIsNone(self.scope["_repo_completeness"](repo)["bytes"], "no listing: unknown, not 0")
+            (root / "tokenizer" / "tokenizer.json").write_bytes(b"z" * 30)
+            report = self.scope["_repo_completeness"](repo)
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["bytes"], 0)
+        # The plan's total reads a missing repository's 0 as the card does: not known, never a known nothing.
+        for bytes_ in (0, None):
+            self.assertFalse(self.scope["_download_need"]([{"repo": repo, "ok": False, "bytes": bytes_}], [])["download_bytes_known"])
+        self.assertOffline()
+
+    def test_every_file_readiness_requires_next_to_pinned_weights_has_a_size(self):
+        # A repository with pinned weights sizes each config, index and tokenizer file its readiness requires, so a
+        # folder lacking one is counted, never unknown or nothing.
+        unsized = []
+        for repo, spec in self.scope["REPO_SPECS"].items():
+            pinned = spec.get("file_sizes")
+            if not pinned:
+                continue
+            sizes = {**self.scope["REQUIRED_FILE_SIZES"].get(repo, {}), **self.scope["LISTED_REPO_FILES"].get(repo, {}), **pinned}
+            unsized += [f"{repo}: {name}" for name in spec.get("must_files", []) if name not in sizes]
+            unsized += [f"{repo}: {tok}/" for tok in spec.get("must_tokenizers", [])
+                        if not any(name.startswith(f"{tok}/") for name in sizes)]
+        self.assertEqual(unsized, [])
+
 class DownloadNeedTest(OfflineScope):
     """Before anything downloads, the screen knows how much it takes and whether it fits."""
 
@@ -332,7 +379,9 @@ class DownloadNeedTest(OfflineScope):
 
     def test_the_video_model_shows_its_whole_size_before_it_downloads(self):
         data = self.plan("video_fast")
-        pinned = sum(size for size, _ in self.scope["LTX2_PINNED_FILES"].values())
+        # The weights and the configs, index and tokenizer files that come with them.
+        pinned = sum(size for size, _ in self.scope["LTX2_PINNED_FILES"].values()) \
+            + sum(self.scope["REQUIRED_FILE_SIZES"]["Lightricks/LTX-2"].values())
         files = self.scope["EXPECTED_SIZES"][self.scope["LTX2_GGUF_NAME"]] + self.scope["LTX2_I2V_LORA_SIZE"]
         self.assertEqual(data["download_bytes"], pinned + files)
         self.assertTrue(data["download_bytes_known"])

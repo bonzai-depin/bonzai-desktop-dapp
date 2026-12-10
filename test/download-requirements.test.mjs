@@ -169,6 +169,22 @@ test('a download shows what it takes before it starts, counting a shared reposit
   }
 });
 
+test('a missing repository is never counted as nothing to download', () => {
+  // A folder holding every pinned file but lacking its tokenizer is missing: the server counts the tokenizer's bytes,
+  // or sends no figure when it cannot. A 0 from an older answer is read the same way, never as a known nothing.
+  const tokenizer = { ok: false, free_bytes: 80e9, required_files: [],
+    repos: [{ repo: 'test/tokenizer-less', ok: false, missing: ['tokenizer (tokenizer files)'], bytes: 35 }] };
+  assert.deepEqual(presentation.downloadNeed(tokenizer), { needBytes: 35, needKnown: true, freeBytes: 80e9 });
+  assert.equal(presentation.planRows(tokenizer, 'image')[0].bytes, 35);
+  for (const bytes of [0, null, undefined]) {
+    const unsized = { ...tokenizer, repos: [{ ...tokenizer.repos[0], bytes }] };
+    assert.deepEqual(presentation.downloadNeed(unsized), { needBytes: 0, needKnown: false, freeBytes: 80e9 }, String(bytes));
+    assert.equal(presentation.planRows(unsized, 'image')[0].bytes, null, String(bytes));
+  }
+  // A ready repository needs nothing, whatever it carries.
+  assert.deepEqual(presentation.downloadNeed({ ...tokenizer, ok: true }), { needBytes: 0, needKnown: true, freeBytes: null });
+});
+
 // The total is what its rows add up to, so a person can check it. One row without a pinned size makes it a lower
 // bound, never a smaller number said as exact. A download that cannot fit says so before it starts.
 test('the card shows the total before a download, and says so instead of starting when it cannot fit', async () => {

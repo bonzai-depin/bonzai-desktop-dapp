@@ -559,6 +559,78 @@ LISTED_REPO_FILES = {
         "ve.pt": (5_698_626, "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1"),
     },
 }
+# The small files readiness requires of a repository whose weights are pinned (configs, indexes, tokenizer files),
+# which no pin covers: their sizes, from each repository's listing at its pinned commit in HUB_REVISIONS, 2026-12-10
+# (https://huggingface.co/api/models/<repo>/tree/<commit>?recursive=true). A folder that holds every pinned file but
+# lacks one of these still needs it downloaded, and these bytes are what it needs.
+REQUIRED_FILE_SIZES = {
+    "Lightricks/LTX-2": {
+        "audio_vae/config.json": 505,
+        "connectors/config.json": 649,
+        "model_index.json": 616,
+        "scheduler/scheduler_config.json": 487,
+        "text_encoder/config.json": 2_960,
+        "text_encoder/generation_config.json": 168,
+        "text_encoder/model.safetensors.index.json": 108_642,
+        "tokenizer/added_tokens.json": 35,
+        "tokenizer/chat_template.jinja": 1_532,
+        "tokenizer/preprocessor_config.json": 570,
+        "tokenizer/processor_config.json": 70,
+        "tokenizer/special_tokens_map.json": 662,
+        "tokenizer/tokenizer_config.json": 1_155_387,
+        "transformer/config.json": 1_149,
+        "vae/config.json": 1_324,
+        "vocoder/config.json": 544,
+    },
+    "stabilityai/stable-diffusion-xl-base-1.0": {
+        "model_index.json": 609,
+        "scheduler/scheduler_config.json": 479,
+        "text_encoder/config.json": 565,
+        "text_encoder_2/config.json": 575,
+        "tokenizer/merges.txt": 524_619,
+        "tokenizer/special_tokens_map.json": 472,
+        "tokenizer/tokenizer_config.json": 737,
+        "tokenizer/vocab.json": 1_059_962,
+        "tokenizer_2/merges.txt": 524_619,
+        "tokenizer_2/special_tokens_map.json": 460,
+        "tokenizer_2/tokenizer_config.json": 725,
+        "tokenizer_2/vocab.json": 1_059_962,
+        "unet/config.json": 1_680,
+        "vae/config.json": 642,
+    },
+    "stabilityai/stable-diffusion-xl-refiner-1.0": {
+        "model_index.json": 612,
+        "scheduler/scheduler_config.json": 479,
+        "tokenizer_2/merges.txt": 524_619,
+        "tokenizer_2/special_tokens_map.json": 460,
+        "tokenizer_2/tokenizer_config.json": 725,
+        "tokenizer_2/vocab.json": 1_059_962,
+        "unet/config.json": 1_709,
+    },
+    "Tongyi-MAI/Z-Image-Turbo": {
+        "model_index.json": 467,
+        "scheduler/scheduler_config.json": 173,
+        "text_encoder/config.json": 726,
+        "text_encoder/generation_config.json": 239,
+        "text_encoder/model.safetensors.index.json": 32_819,
+        "tokenizer/merges.txt": 1_671_853,
+        "tokenizer/tokenizer_config.json": 9_732,
+        "tokenizer/vocab.json": 2_776_833,
+        "transformer/config.json": 473,
+        "vae/config.json": 805,
+    },
+    "Wan-AI/Wan2.2-I2V-A14B-Diffusers": {
+        "model_index.json": 600,
+        "scheduler/scheduler_config.json": 820,
+        "text_encoder/config.json": 855,
+        "text_encoder/model.safetensors.index.json": 22_476,
+        "tokenizer/special_tokens_map.json": 7_079,
+        "tokenizer/tokenizer_config.json": 61_758,
+        "transformer/config.json": 495,
+        "transformer_2/config.json": 495,
+        "vae/config.json": 724,
+    },
+}
 # The pinned files of each repository. A download checks each one against its size and SHA-256 when it finishes, so a
 # file cut short, or changed upstream since it was pinned, is refused instead of loaded.
 PINNED_REPO_FILES = {
@@ -2264,10 +2336,17 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
                 "missing": missing, "bytes": sum(listed[name][0] for name in missing) if sized else None}
     spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
     pinned = spec.get("file_sizes", {})
+    # The small files readiness requires next to the pinned ones (configs, indexes, tokenizer files), at their listed
+    # sizes: a download fetches them with the pinned files, so their bytes count with them.
+    tokenizers = tuple(f"{tok}/" for tok in spec.get("must_tokenizers", []))
+    required = {name: entry for name, entry in
+                {**{name: (size, None) for name, size in REQUIRED_FILE_SIZES.get(repo_id, {}).items()}, **listed}.items()
+                if name not in pinned and (name in spec.get("must_files", []) or name.startswith(tokenizers))}
     # What is still to download: from the pinned sizes, or else from the listing, each file the folder does not hold
     # less what a resumed download holds of it. None when this repository has neither.
     report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": [], "updates": [],
-              "bytes": sum(pinned.values()) if pinned else _listed_bytes(root, listed) if listed else None}
+              "bytes": sum(pinned.values()) + sum(size for size, _sha256 in required.values()) if pinned
+              else _listed_bytes(root, listed) if listed else None}
     if not root.exists():
         # Some models are downloaded via `huggingface_hub.hf_hub_download` /
         # `snapshot_download` which default to `~/.cache/huggingface/hub`.
@@ -2346,6 +2425,15 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         has_weights = _has_any_weights(root)
         if not has_weights:
             report["missing"].append("*.safetensors or *.bin (model weights)")
+    if pinned:
+        # A missing tokenizer or required file comes with the pinned ones, so a folder that holds every pinned file
+        # but lacks its tokenizer never reads as nothing to download: each one it does not hold counts.
+        lacking = [tok for tok in spec.get("must_tokenizers", []) if f"{tok} (tokenizer files)" in report["missing"]]
+        report["bytes"] += _listed_bytes(root, {name: entry for name, entry in required.items()
+                                                if name in report["missing"] or name.startswith(tuple(f"{tok}/" for tok in lacking))})
+    if report["missing"] and report["bytes"] == 0:
+        # Missing, yet nothing counted: what it lacks has no listed size, so the size is not known.
+        report["bytes"] = None
     report["ok"] = len(report["missing"]) == 0
     return report
 
@@ -2827,7 +2915,8 @@ def _download_need(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) -> 
     for repo in repos:
         if repo.get("ok"):
             continue
-        if repo.get("bytes") is None:
+        if not repo.get("bytes"):
+            # A missing repository lacks something: with no figure, or 0, what it needs is not known.
             known = False
         else:
             need += int(repo["bytes"])

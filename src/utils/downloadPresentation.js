@@ -73,12 +73,16 @@ export function sizedRows(rows = [], needBytes = 0, needKnown = true) {
   return rows.map(row => row === unsized[0] ? { ...row, bytes: needBytes - known } : row);
 }
 
+// What a missing repository still takes. A repository the plan lists as missing always lacks something, so 0 bytes is
+// never its figure: the server sends none when it cannot size what is missing, and an older answer's 0 reads as unknown.
+const missingRepoBytes = repo => Number.isFinite(repo?.bytes) && repo.bytes > 0 ? repo.bytes : null;
+
 /** The rows a /pipelines/plan answer still lists: each missing repository and file, with the bytes it pinned. */
 export function planRows(plan, category) {
   if (!plan) return [];
   const missing = value => Array.isArray(value) ? value.length : Number(value) || 0;
   const repos = (Array.isArray(plan.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || missing(repo.missing) > 0))
-    .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: Number.isFinite(repo.bytes) ? repo.bytes : null }));
+    .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: missingRepoBytes(repo) }));
   const files = (Array.isArray(plan.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true)
     .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: fileBytes(file) }));
   return [...repos, ...files].filter(row => row.repo || row.name);
@@ -183,7 +187,8 @@ export function downloadNeed(...plans) {
     }
     for (const repo of repos || []) {
       if (!repo || repo.ok) continue;
-      if (Number.isFinite(repo.bytes)) counted.set(`repo:${repo.repo}`, repo.bytes);
+      const bytes = missingRepoBytes(repo);
+      if (bytes !== null) counted.set(`repo:${repo.repo}`, bytes);
       else needKnown = false;
     }
     for (const file of files || []) {

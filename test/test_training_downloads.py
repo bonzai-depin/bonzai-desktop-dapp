@@ -66,7 +66,7 @@ class TrainingRefusalTest(unittest.TestCase):
             _start_prefetch_pipeline=self.prefetch, requests=mock.Mock(head=self.lookups),
             threading=mock.Mock(Thread=self.threads), logger=mock.Mock(),
         )
-        body = constants("LLM_FINETUNE_MODELS", "EXPECTED_SIZES", "LISTED_REPO_FILES") + functions(TREE, *GUARD, "start_llm_finetuning")
+        body = constants("LLM_FINETUNE_MODELS", "EXPECTED_SIZES", "LISTED_REPO_FILES", "REQUIRED_FILE_SIZES") + functions(TREE, *GUARD, "start_llm_finetuning")
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
         # The training repositories' completeness rules, as the service writes them in REPO_SPECS.
         specs, = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
