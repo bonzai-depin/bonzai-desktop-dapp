@@ -66,7 +66,8 @@
       :error="roleDownloadError"
       cancellable
       :cancelling="isCancellingRoleDownloads"
-      :disabled="isCancellingRoleDownloads"
+      :disabled="isCancellingRoleDownloads || !hardwareRead"
+      :disabled-reason="hardwareRead ? '' : $t('companyScreen.fitReading')"
       @download="downloadMissingRoleModels"
       @cancel="cancelRoleDownloads"
     />
@@ -99,7 +100,7 @@
       <div v-if="studioOpened" v-show="active === 'studio'"><CompanyWorkflowStudio ref="workflowStudio" class="company-production" :charter="charter" :state="state" @open-view="openChannelByKey" @refresh="$emit('reload')">
         <template #controls><CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen"><button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button></CompanyTeamStatus></template>
         <template #requirements>
-          <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :need-bytes="roleDownloadNeed.needBytes" :need-known="roleDownloadNeed.needKnown" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
+          <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :need-bytes="roleDownloadNeed.needBytes" :need-known="roleDownloadNeed.needKnown" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads || !hardwareRead" :disabled-reason="hardwareRead ? '' : $t('companyScreen.fitReading')" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
           <CompanyModelFit class="company-model-requirements company-model-requirements--studio" :items="tooLargeRoleModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerRoleModel" />
         </template>
       </CompanyWorkflowStudio></div>
@@ -2427,7 +2428,8 @@ export default {
         .map((key) => ({ key, label: llmLabel(key) }));
     });
     // A needed model that does not fit this device is not a download: it is said, with the smaller version that fits.
-    const deviceHardware = ref(null), fitBusy = ref(false), fitError = ref('');
+    // Until the device's memory is read, nothing is offered for download: a model too large for it would look like one that fits.
+    const deviceHardware = ref(null), hardwareRead = ref(false), fitBusy = ref(false), fitError = ref('');
     const fullModels = listAllLLMs().filter((model) => !model.draft);
     const fullSpec = (key) => fullModels.find((model) => model.key === key) || fullModels.find((model) => canonicalWorkerModelKey(model.key) === canonicalWorkerModelKey(key));
     const roleModelFit = computed(() => splitByFit(neededRoleModels.value.map((model) => fullSpec(model.key) && { ...fullSpec(model.key), roleKey: model.key }).filter(Boolean), fullModels, deviceHardware.value));
@@ -2440,7 +2442,7 @@ export default {
       catch (error) { fitError.value = operationText(error?.message || String(error), i18n.state.locale); }
       finally { fitBusy.value = false; }
     }
-    onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
+    onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; hardwareRead.value = true; });
     const missingRoleModelsDownloading = computed(() => missingRoleModels.value.some((model) => modelDownloading[model.key] != null));
     const roleDownloadItems = computed(() => [{ category: 'language' }]);
     // The card's total, in the reader's language: the published size of each missing model, a lower bound when one has none.
@@ -2500,7 +2502,7 @@ export default {
       }
     }
     async function downloadMissingRoleModels() {
-      if (isCancellingRoleDownloads.value || missingRoleModelsDownloading.value) return;
+      if (isCancellingRoleDownloads.value || missingRoleModelsDownloading.value || !hardwareRead.value) return;
       const run = ++roleDownloadRun;
       for (const model of missingRoleModels.value) {
         if (run !== roleDownloadRun) return;
@@ -2696,7 +2698,7 @@ export default {
       catalogColumns, treasuryColumns, auditColumns,
       companionName, companionImage, roleDisplayName, llmLabel, pipelineLabel, skillShortName, fmtMoney, fmtCount, fmtTime,
       modelAvailability, modelDownloading, modelNeedsDownload, downloadRoleModel, saveWorkerModel, refreshModelAvailability,
-      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel,
+      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel, hardwareRead,
       roleDownloadItems, roleDownloadNeed, roleDownloadProgress, roleDownloadError, isCancellingRoleDownloads, cancelRoleDownloads,
       roleConnectorCount, auditActionLabel,
       clearCatalog, removeContent, requestDeleteIssue, requestDeleteContent,

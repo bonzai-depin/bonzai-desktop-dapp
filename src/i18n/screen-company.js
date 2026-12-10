@@ -178,6 +178,8 @@ const rows = {
   acToolTeams: ["Team list", "团队列表", "팀 목록", "チーム一覧", "Lista de equipos", "Liste des équipes", "Список команд"],
   acToolRegister: ["Register search", "登记册搜索", "등록부 검색", "台帳の検索", "Búsqueda en el registro", "Recherche dans le registre", "Поиск в реестре"],
   acToolTasks: ["Open tasks", "未完成的任务", "진행 중인 작업", "未完了のタスク", "Tareas abiertas", "Tâches ouvertes", "Открытые задачи"],
+  // Download waits until the device's memory is read: a model too large for it is never fetched.
+  fitReading: ["Reading this device’s memory first, so nothing too large is downloaded.", "正在先读取本设备的内存，以免下载放不下的模型。", "너무 큰 모델을 내려받지 않도록 먼저 이 기기의 메모리를 확인하는 중입니다.", "大きすぎるモデルをダウンロードしないよう、まずこのデバイスのメモリを確認しています。", "Leyendo primero la memoria de este dispositivo, para no descargar nada demasiado grande.", "Lecture de la mémoire de cet appareil d’abord, pour ne rien télécharger de trop grand.", "Сначала проверяем память этого устройства, чтобы не скачать слишком большую модель."],
 };
 const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
 export const companyScreenMessages = Object.fromEntries(locales.map((locale, index) => [locale, {

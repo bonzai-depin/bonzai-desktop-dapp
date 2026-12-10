@@ -67,3 +67,24 @@ test('a built-in member never makes its team wait on a model, and the composer w
   assert.equal(composerWaits([], [{ key: 'llm_big', smaller: null }]), false, 'too large with nothing smaller: said, and nothing blocked');
   assert.equal(room.match(/\(!replyThread && composerWaits\)/g)?.length, 2, 'the field and the send button both follow it');
 });
+
+test('nothing is offered for download before the device\'s memory is read', () => {
+  // Before the read, every model looks like one that fits: a model too large for the device could be fetched.
+  // Once read (or when the device cannot tell, as above), the fit decides.
+  for (const [file, download, card] of [
+    ['src/components/company/CompanyGoalRoom.vue', 'async function downloadMissingModels() {', /:disabled="!hardwareRead"/],
+    ['src/components/company/CompanyDashboard.vue', 'async function downloadMissingRoleModels() {', /:disabled="isCancellingRoleDownloads \|\| !hardwareRead"/],
+  ]) {
+    const view = readFileSync(file, 'utf8');
+    assert.match(view, /hardwareRead = ref\(false\)/, `${file}: unread at first`);
+    assert.match(view, /systemInformation\?\.\(\)\)\.catch\(\(\) => null\) \|\| null; hardwareRead\.value = true; \}\);/, `${file}: read once the device answers or cannot`);
+    const start = view.indexOf(download);
+    assert.match(view.slice(start, view.indexOf('\n', view.indexOf('\n', start) + 1)), /!hardwareRead\.value\) return;/, `${file}: the download itself waits`);
+    assert.ok((view.match(new RegExp(card.source, 'g')) || []).length >= 1, `${file}: the button says it waits`);
+    assert.equal((view.match(/:disabled-reason="hardwareRead \? '' : \$t\('companyScreen\.fitReading'\)"/g) || []).length, (view.match(/!hardwareRead"/g) || []).length, `${file}: every held button says why`);
+  }
+  const catalog = readFileSync('src/i18n/screen-company.js', 'utf8');
+  const row = catalog.match(/fitReading: \[(.*)\],/)?.[1];
+  assert.ok(row, 'the reason is in the catalog');
+  assert.equal(JSON.parse(`[${row}]`).filter((text) => text.trim()).length, 7, 'in all seven languages');
+});

@@ -23,6 +23,8 @@
         :need-bytes="downloadNeed.needBytes"
         :need-known="downloadNeed.needKnown"
         :error="downloadError"
+        :disabled="!hardwareRead"
+        :disabled-reason="hardwareRead ? '' : $t('companyScreen.fitReading')"
         @download="downloadMissingModels"
       />
       <CompanyModelFit :items="tooLargeModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerModel" />
@@ -296,7 +298,8 @@ const neededModels = computed(() => {
   }));
 });
 // A needed model that does not fit this device is not a download: it is said, with the smaller version that fits.
-const deviceHardware = ref(null), fitBusy = ref(false), fitError = ref("");
+// Until the device's memory is read, nothing is offered for download: a model too large for it would look like one that fits.
+const deviceHardware = ref(null), hardwareRead = ref(false), fitBusy = ref(false), fitError = ref("");
 const modelFit = computed(() => splitByFit(neededModels.value.map((model) => modelSpec(model.key) && { ...modelSpec(model.key), roleKey: model.key }).filter(Boolean), modelSpecs, deviceHardware.value));
 const missingModels = computed(() => neededModels.value.filter((model) => !modelFit.value.tooLarge.some((item) => item.model.roleKey === model.key)));
 const tooLargeModels = computed(() => modelFit.value.tooLarge.map(({ model, smaller }) => ({ key: model.roleKey, smaller })));
@@ -309,7 +312,7 @@ async function useSmallerModel(item) {
   catch (error) { fitError.value = operationText(error?.message || String(error), i18n.state.locale); }
   finally { fitBusy.value = false; }
 }
-onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
+onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; hardwareRead.value = true; });
 const missingModelsDownloading = computed(() => missingModels.value.some((model) => modelDownloading[model.key] != null));
 // The card's total: the published size of each missing model, a lower bound when one has none.
 const downloadNeed = computed(() => publishedNeed(missingModels.value.map((model) => modelSpec(model.key) || {})));
@@ -512,7 +515,7 @@ async function downloadModel(key) {
   }
 }
 async function downloadMissingModels() {
-  if (isCancellingDownloads.value) return;
+  if (isCancellingDownloads.value || !hardwareRead.value) return;
   const run = ++downloadRun;
   for (const model of missingModels.value) {
     if (run !== downloadRun) return;
