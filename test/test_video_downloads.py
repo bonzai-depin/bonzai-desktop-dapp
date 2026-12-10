@@ -26,7 +26,8 @@ TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero")
-ROUTES = {"/video": ("ltx2_gguf_video", "ltx2_video_gguf", {"prompt": "A harbour at dawn", "mode": "t2v"}),
+# Text-to-video reads no image, so it starts the plan without the image adapter.
+ROUTES = {"/video": ("ltx2_gguf_video", "video_fast_t2v", {"prompt": "A harbour at dawn", "mode": "t2v"}),
           "/video/quality": ("wan_i2v_video", "video_quality", {"prompt": "A harbour at dawn", "image_base64": "aGk="})}
 LOADERS = {"from_pretrained", "from_single_file", "load_config"}
 
