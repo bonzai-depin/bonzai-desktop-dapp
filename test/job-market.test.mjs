@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MARKET_ACTIONS, MARKET_LIMITS, NAMED_MODEL_LIMIT, marketConfigured, marketLimit, marketServes } from '../src/shared/jobMarket.js';
+import { readFileSync } from 'node:fs';
+import { MARKET_ACTIONS, MARKET_LIMITS, NAMED_MODEL_LIMIT, SELLING_ACTIONS, marketConfigured, marketLimit, marketServes, roleMarketActions, workerRunAllowed } from '../src/shared/jobMarket.js';
 import { MEDIA_WORKFLOW_IDS } from '../src/skills/mediaProduction.js';
 
 // Fixture addresses only.
@@ -37,4 +38,31 @@ test('what the market cannot buy is said, never proposed, and only where the mar
   }
   for (const id of MEDIA_WORKFLOW_IDS) assert.equal(marketLimit({ templateId: id }, configured), null, id);
   assert.equal(marketLimit({ templateId: 'maintenance' }, configured), null);
+});
+
+test('a role sells nothing until the selling test exists, and buys only the batch the owner funded', () => {
+  // A team sells once its "Delivered when" test passed ten times in a row unattended (TEAM_OUTCOMES); nothing
+  // counts those passes yet, so taking a job and sending its result are never a role's to propose.
+  assert.deepEqual([...SELLING_ACTIONS].sort(), ['smartAgent.acceptJob', 'smartAgent.submitResult']);
+  assert.deepEqual(roleMarketActions().sort(), ['smartAgent.runWorker', 'smartAgent.withdrawEarnings']);
+  assert.deepEqual(roleMarketActions({ sellingTestPassed: true }).sort(), [...MARKET_ACTIONS].sort());
+  // Buying: the video batch of a purchase the owner filed, approved and funded, named by its funded job.
+  const funded = ['7'];
+  assert.equal(workerRunAllowed({ capability: 'video', job: { jobId: '7' } }, funded), true);
+  assert.equal(workerRunAllowed({ capability: 'video', job: { jobId: 7 } }, funded), true, 'a job id read back as a number');
+  assert.equal(workerRunAllowed({ capability: 'text', job: { jobId: '7' } }, funded), false, 'any other paid capability');
+  assert.equal(workerRunAllowed({ capability: 'video', job: { jobId: '8' } }, funded), false, 'a job the owner did not fund');
+  assert.equal(workerRunAllowed({ capability: 'video' }, funded), false, 'no job at all');
+  assert.equal(workerRunAllowed({ capability: 'video', job: { jobId: '7' } }, []), false, 'nothing funded');
+});
+
+test('the dispatcher grants and runs the market only as the rules above allow, and records teams get no hire panel', () => {
+  const dispatcher = readFileSync('src/services/company/dispatcher.js', 'utf8');
+  assert.match(dispatcher, /allowed\.push\(\.\.\.roleMarketActions\(\)\)/, 'roles are granted the held list, not every market action');
+  const run = dispatcher.slice(dispatcher.indexOf("case 'smartAgent.runWorker'"));
+  assert.ok(run.indexOf('workerRunAllowed(') > 0 && run.indexOf('workerRunAllowed(') < run.indexOf('executeCompanyWorker('), 'checked before any job is sent');
+  // Hiring sends the team's work to a provider: the panel follows the same rule as the dispatcher.
+  const dashboard = readFileSync('src/components/company/CompanyDashboard.vue', 'utf8');
+  assert.match(dashboard, /const marketReady = computed\(\(\) => marketServes\(/);
+  assert.doesNotMatch(dashboard, /marketConfigured\(\)/);
 });

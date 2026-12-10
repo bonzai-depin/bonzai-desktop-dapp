@@ -92,7 +92,7 @@ test("the team only reads: the view hands work over on the owner's click, and th
   assert.match(fs.readFileSync("src/components/company/CompanyDashboard.vue", "utf8"), /if \(target\?\.intake\) return openCompanyIntake\(target\.intake\);/, "a source opens in the team's intake");
   const ipc = fs.readFileSync("src/main/ipc/db.js", "utf8");
   assert.match(ipc, /workFound: \(id\) => workFound\.list\(id\)/);
-  assert.match(ipc, /"registerGuarded", "workFound"\]\.includes\(method\)/, "reading announces no change");
+  assert.match(ipc, /\[[^\]]*"workFound"[^\]]*\]\.includes\(method\)/, "reading announces no change");
   const mailIntake = fs.readFileSync("src/services/company/mailIntake.js", "utf8");
   assert.match(mailIntake, /receivedAt: Number\(m\.internalDate\) \|\| 0/);
   assert.match(mailIntake, /receivedAt: Date\.parse\(m\.receivedDateTime \|\| ""\) \|\| 0/);

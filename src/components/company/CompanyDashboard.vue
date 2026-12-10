@@ -1231,7 +1231,7 @@ import { requestSmartAgentJobAction } from '../../services/company.service.js';
 import { loadSmartAgents, smartAgentCatalog, SMART_AGENT_CREATE_CAPABILITIES } from "../../services/smartAgentCatalog.js";
 import CompanyTaskReview from './CompanyTaskReview.vue';
 import { awaitsReview } from '../../shared/receivedResults.js';
-import { marketConfigured, marketLimit } from '../../shared/jobMarket.js';
+import { marketServes, marketLimit } from '../../shared/jobMarket.js';
 import CompanyWorkflowProgress from "./CompanyWorkflowProgress.vue";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import CompanyMission from "./CompanyMission.vue";
@@ -1333,7 +1333,8 @@ export default {
     const displayState = computed(() => visibleRecord(props.state));
     const taskReview = ref(null);
     // The paid job market: reached from the organisation view, and only where it is configured.
-    const marketReady = computed(() => marketConfigured()), hiring = ref(false);
+    // Hiring sends the team's work to a provider: never offered to a team that keeps records about people or companies.
+    const marketReady = computed(() => marketServes({ templateId: props.charter.template?.id, charter: props.charter })), hiring = ref(false);
     const marketLimitText = computed(() => marketLimit({ charter: props.charter }));
     watch(() => props.charter.id, () => { hiring.value = false; });
     const store = companyStore;

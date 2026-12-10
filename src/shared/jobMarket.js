@@ -9,6 +9,25 @@ import { marketConfigured } from "./marketConfig.js";
  */
 export const MARKET_ACTIONS = Object.freeze(["smartAgent.runWorker", "smartAgent.acceptJob", "smartAgent.submitResult", "smartAgent.withdrawEarnings"]);
 
+/**
+ * Selling (taking a job, sending its result) waits for the selling test: the team's "Delivered when" test passed
+ * ten times in a row with nobody watching, on the owner's own material (docs/TEAM_OUTCOMES.md). Nothing counts
+ * those passes yet, so no role sells.
+ */
+export const SELLING_ACTIONS = Object.freeze(["smartAgent.acceptJob", "smartAgent.submitResult"]);
+/** What a media team's roles may propose on the market. */
+export function roleMarketActions({ sellingTestPassed = false } = {}) {
+  return MARKET_ACTIONS.filter((type) => sellingTestPassed || !SELLING_ACTIONS.includes(type));
+}
+/**
+ * A role buys only what the owner bought: the video batch of a purchase the owner filed, approved and funded,
+ * named by its funded job. Any other capability, or a job the owner did not fund, is refused.
+ */
+export function workerRunAllowed(action, fundedJobIds = []) {
+  const jobId = String(action?.job?.jobId ?? "");
+  return action?.capability === "video" && !!jobId && fundedJobIds.map(String).includes(jobId);
+}
+
 export { marketConfigured };
 
 /** True when the market may propose work to this team: configured, and a media production team. */

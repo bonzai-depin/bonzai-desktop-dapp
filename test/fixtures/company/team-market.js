@@ -114,6 +114,9 @@ assert.equal(funded.result.paid, false, "the record keeps that this app paid not
 assert.deepEqual(standing.needsWaiting("forge").toFund, [], "a funded purchase is not offered for funding again");
 assert.throws(() => standing.recordFunding("forge", { id: proposal.id, jobId: "8", txHash: `0x${"ef".repeat(32)}` }), /already funded/);
 assert.throws(() => standing.recordFunding("forge", { id: first.id, jobId: "9", txHash: `0x${"ef".repeat(32)}` }), /Only an approved purchase/);
+// The only job a role of this team may run on the market is one the owner funded here, and no other team's.
+assert.deepEqual(standing.fundedJobs("forge"), ["7"]);
+assert.deepEqual(standing.fundedJobs("other-team"), []);
 // Once those shots are rendered, the shots still left over the limit may be proposed.
 const next = file("forge", need(task, { shotsLeft: 15, estimateSeconds: 15 * 300, batch: { shots: [6, 7, 8], requestBytes: 160000 }, leaves: [6, 7, 8].flatMap((shot) => [{ what: "frame", shot, format: "JPEG", bytes: 38912 }, { what: "prompt", shot, chars: 212 }]) }));
 assert.equal(next.status, "proposed", "a completed batch does not close the production for good");

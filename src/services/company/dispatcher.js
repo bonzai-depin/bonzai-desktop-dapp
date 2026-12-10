@@ -54,7 +54,7 @@ import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflo
 import { executeCompanyWorkflow } from './workflowExecution.js';
 import { receivedProblems } from '../../shared/receivedResults.js';
 import { COMMAND_LABEL } from '../../shared/maintenanceCommands.js';
-import { MARKET_ACTIONS, marketServes } from '../../shared/jobMarket.js';
+import { roleMarketActions, marketServes, workerRunAllowed } from '../../shared/jobMarket.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
 // Legacy queue storage key — kept only for migration cleanup on dissolve.
@@ -521,7 +521,8 @@ export async function _roleCapabilities(charter, roleKey, companion) {
   const allowed = [...(ROLE_LIBRARY[roleKey]?.allowedActions || []), ...skillActionTypes].filter(type => implemented.has(type));
   if (availableWorkflows.length) allowed.push('runWorkflow');
   // The paid market serves only where it is configured, and only a media production team.
-  if (marketServes({ templateId: charter.template?.id, charter })) allowed.push(...MARKET_ACTIONS);
+  // Its roles buy only what the owner funded, and sell nothing until the selling test exists (shared/jobMarket.js).
+  if (marketServes({ templateId: charter.template?.id, charter })) allowed.push(...roleMarketActions());
   if (_roleMediaPipelines(charter, roleKey).length && !allowed.includes("produce")) allowed.push("produce");
   return { allowed, grantedSkills, workflowCatalog, availableWorkflows };
 }
@@ -584,6 +585,10 @@ export async function dispatchAction(charter, roleKey, companion, action, ctx = 
 
   switch (action.type) {
     case 'smartAgent.runWorker': {
+      // Only the video batch of a purchase the owner filed, approved and funded, named by its funded job.
+      const teamApi = globalThis.window?.electronAPI?.db?.team;
+      const fundedJobs = teamApi ? await teamApi.brief(companyId, 'fundedJobs').catch(() => []) : [];
+      if (!workerRunAllowed(action, fundedJobs)) throw new Error('A role runs a paid job only for a video batch you approved and funded.');
       const { executeCompanyWorker } = await import('../agentWorkers.service.js');
       const { ethers } = await import('ethers');
       const scopedAction = { ...action, requestId: action.requestId || ethers.id(`worker:${ctx.idempotencyKey || `${companyId}:${ctx.issueId}`}`) };

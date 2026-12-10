@@ -502,13 +502,18 @@ console.log('PASS: a team asked nothing plans nothing on schedule, and plans as 
 // The market serves only where it is configured, and only a media production team: fixture addresses, no network.
 const marketWas = { escrow: CONFIG.contributionEconomy.jobEscrowAddress, factory: CONFIG.companionTokenFactory.contractAddress };
 CONFIG.contributionEconomy.jobEscrowAddress = `0x${'4'.repeat(40)}`; CONFIG.companionTokenFactory.contractAddress = `0x${'5'.repeat(40)}`;
-const hireTeam = { ...structuredClone(nativeTeam), id: 'hire-team', name: 'Hiring team', status: 'active', template: { id: 'podcast-studio-v1.0.0' } };
+const hireTeam = { ...structuredClone(nativeTeam), id: 'hire-team', name: 'Hiring team', status: 'active', template: { id: 'music-video-forge-v1.0.0' } };
+// A role buys only the video batch of a purchase the owner approved and funded: the funded jobs are read from the
+// team's purchases (test/fixtures/company/team-market.js checks that read); here job 7 is the one the owner funded.
+const fundedJobs = { 'hire-team': ['7'] };
+window.electronAPI.db.team = { brief: async (id, method) => method === 'fundedJobs' ? (fundedJobs[id] || []) : null };
 companies.save(hireTeam);
-let workerAnswer = { text: 'Fixture summary: the tender closes in three weeks and asks for two references.', artifacts: [], pipeline: 'text' };
+const clip = blobs.write(Buffer.from('fixture rendered clip'), 'mp4', { source: 'fixture', mimeType: 'video/mp4' });
+let workerAnswer = { text: 'Shots 3 to 5 rendered at the approved settings.', artifacts: [{ id: clip.id, ext: 'mp4', mimeType: 'video/mp4', size: 21 }], pipeline: 'workflow' };
 const workerCalls = [];
 globalThis.__fixtureWorker = async action => { workerCalls.push(action); return { ...workerAnswer, requestId: action.requestId }; };
-const workerStep = { type: 'smartAgent.runWorker', worker: { key: 'fixture-worker', peerId: 'fixture-peer' }, capability: 'text', input: { prompt: 'Summarise the fixture tender.' } };
-const hired = issues.create(hireTeam.id, { title: 'Summarise the tender with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([workerStep]) });
+const workerStep = { type: 'smartAgent.runWorker', worker: { key: 'fixture-worker', peerId: 'fixture-peer' }, capability: 'video', job: { jobId: '7' }, input: { prompt: 'Render shots 3 to 5 of the fixture production.' } };
+const hired = issues.create(hireTeam.id, { title: 'Render the funded shots with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([workerStep]) });
 const hireTick = await tickRole(hireTeam, 'CEO');
 assert.equal(hireTick.queued, 1, 'a worker call waits for the owner before anything is shared');
 assert.equal(workerCalls.length, 0);
@@ -529,9 +534,9 @@ hiredTask = issues.reviewWorkflowResult(hireTeam.id, hired.id, receivedStep.id, 
 assert.equal(hiredTask.execution.steps[0].status, 'completed');
 assert.equal(hiredTask.execution.steps[0].output.verifiedBy, 'owner');
 assert.equal(audit.all(hireTeam.id).some(row => row.action === 'reviewWorkflowResult' && row.issueId === hired.id), true);
-workerAnswer = { text: '', artifacts: [], pipeline: 'image' };
-const emptyStep = { ...workerStep, capability: 'image', input: { prompt: 'Draw the fixture site plan.' } };
-const empty = issues.create(hireTeam.id, { title: 'Draw the site plan with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([emptyStep]) });
+workerAnswer = { text: '', artifacts: [], pipeline: 'workflow' };
+const emptyStep = { ...workerStep, input: { prompt: 'Render shots 6 to 8 of the fixture production.' } };
+const empty = issues.create(hireTeam.id, { title: 'Render the next shots with a hired specialist', assigneeRole: 'CEO', execution: createTaskExecution([emptyStep]) });
 assert.equal((await tickRole(hireTeam, 'CEO')).queued, 1);
 await resumeApprovedTask(hireTeam, approvals.pending(hireTeam.id).find(row => row.issueId === empty.id));
 const failedStep = issues.getById(hireTeam.id, empty.id).execution.steps[0];
@@ -541,6 +546,21 @@ assert.match(failedStep.error, /Nothing came back/);
 assert.throws(() => issues.reviewWorkflowResult(hireTeam.id, empty.id, failedStep.id, { contentIds: failedStep.output.contentIds }), /no saved result awaiting review/);
 const sentBack = issues.reconcileExecution(hireTeam.id, empty.id, failedStep.id, { decision: 'not_performed', evidence: 'The specialist sent nothing back; ask again.' });
 assert.equal(sentBack.execution.steps[0].status, 'planned', 'sent back, the step is tried again under a fresh approval');
+// A job the owner did not fund, or any other paid capability, is refused before anything is sent, even approved.
+for (const [n, title, step] of [[1, 'Render shots the owner never funded', { ...workerStep, job: { jobId: '8' } }], [2, 'Ask a specialist for a summary', { ...workerStep, capability: 'text', input: { prompt: 'Summarise the fixture tender.' } }]]) {
+  const team = { ...structuredClone(hireTeam), id: `hire-team-${n}`, name: `Hiring team ${n}` };
+  companies.save(team); fundedJobs[team.id] = ['7'];
+  const unfunded = issues.create(team.id, { title, assigneeRole: 'CEO', execution: createTaskExecution([step]) });
+  const before = workerCalls.length;
+  await tickRole(team, 'CEO');
+  const pending = approvals.pending(team.id).find(row => row.issueId === unfunded.id);
+  assert.ok(pending, `${title}: the owner is asked first, as for any job`);
+  await resumeApprovedTask(team, pending).catch(() => {});
+  assert.equal(workerCalls.length, before, `${title}: nothing is sent to a worker`);
+  const after = issues.getById(team.id, unfunded.id).execution.steps[0];
+  assert.notEqual(after.status, 'completed', title);
+  assert.match(after.error || '', /approved and funded/, title);
+}
 // A records team gets no market proposal of any kind: its plan cannot call a worker, configured or not.
 const recordsHire = issues.create(nativeTeam.id, { title: 'Ask a specialist about the ledger', assigneeRole: 'CFO', execution: createTaskExecution([{ ...workerStep, input: { prompt: 'Read our ledger.' } }]) });
 const callsBefore = workerCalls.length;
@@ -549,7 +569,7 @@ assert.equal(approvals.pending(nativeTeam.id).some(row => row.issueId === record
 assert.equal(workerCalls.length, callsBefore, 'and nothing is sent to a worker');
 assert.notEqual(issues.getById(nativeTeam.id, recordsHire.id).execution.steps[0].status, 'completed');
 CONFIG.contributionEconomy.jobEscrowAddress = marketWas.escrow; CONFIG.companionTokenFactory.contractAddress = marketWas.factory;
-delete globalThis.__fixtureWorker;
-console.log('PASS: a provider answer is received, checked and approved by the owner before it counts; a failed one is sent back; a records team never hires');
+delete globalThis.__fixtureWorker; delete window.electronAPI.db.team;
+console.log('PASS: a provider answer is received, checked and approved by the owner before it counts; a failed one is sent back; a role buys only the batch the owner funded; a records team never hires');
 
 db.close();

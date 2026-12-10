@@ -643,7 +643,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     // A need the owner's screen measured (a market proposal), filed or withdrawn from the owner's screen only.
     fileNeed: (id, o) => teamStanding.fileNeed(id, o || {}), withdrawNeed: (id, o) => teamStanding.withdrawNeed(id, o || {}),
     // The waiting purchases with the owner's limit, for the studio and the Review inbox: reading prepares nothing.
-    market: (id) => teamStanding.needsWaiting(id, "market"), funded: (id, o) => teamStanding.recordFunding(id, o || {}),
+    market: (id) => teamStanding.needsWaiting(id, "market"), funded: (id, o) => teamStanding.recordFunding(id, o || {}), fundedJobs: (id) => teamStanding.fundedJobs(id),
     // The company register, built by code from every team's records: read by the team's screen and prompts, answered by the owner.
     register: (id) => companyRegister.read(id), registerPrompt: (id, o) => companyRegister.promptLines(id, { text: String(o?.text || "").slice(0, 4000) }),
     registerGuarded: () => companyRegister.guarded(), registerAnswer: (id, o) => companyRegister.answer(id, o || {}),
@@ -653,7 +653,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     if (!Object.hasOwn(TEAM_BRIEF, method)) throw new Error("Unknown team action.");
     try { return TEAM_BRIEF[method](companyId, input); }
     finally {
-      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen", "market", "register", "registerPrompt", "registerGuarded", "workFound"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
+      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen", "market", "register", "registerPrompt", "registerGuarded", "workFound", "fundedJobs"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
     }
   });
   const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"

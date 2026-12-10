@@ -223,6 +223,9 @@ export function recordFunding(companyId, input = {}) {
   audit.append(companyId, { kind: "team", action: "team.action", status: "funded", note: r.kind, actionId: r.id, recordId: r.record_id, result: { funded } });
   return view(row(companyId, r.id));
 }
+/** The funded jobs of this team's approved purchases: the only jobs one of its roles may run on the market. */
+export const fundedJobs = (companyId) => db().prepare("SELECT result FROM company_team_actions WHERE company_id=? AND domain='market' AND status='done'").all(companyId)
+  .map((r) => parse(r.result, null)?.funded?.jobId).filter(Boolean).map(String);
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
 /** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */
 export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
