@@ -66,7 +66,11 @@ async function mountMaintenanceDecisions(page) {
     const names = ['ALPHA SERVICES', 'BRAVO LOGISTIQUE', 'CHARLIE AUTOMOBILES', 'DELTA HÔTELLERIE', 'ECHO NETTOYAGE', 'FOXTROT IMMOBILIER'];
     const group = { key: 'g1', expected: names.length, sources: [{ name: 'clients-2026.xlsx' }], items: names.map((title, i) => ({ actionId: `ia${i}`, title })) };
     const api = new Proxy({
-      brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], done: [], unplaced: [],
+      brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], unplaced: [],
+        // What the owner refused, each with the reason they gave (review 25): an announcement, and a proposed week.
+        done: [{ code: 'actions_declined', count: 2, params: {}, refs: [
+          { type: 'declined', id: 'd1', kind: 'announce', workOrderId: 'wo-9', label: 'OI_000100011 · Panne chaudière', declined: { reason: 'Le client préfère être appelé.', by: 'Camille', at: now - 3600000 } },
+          { type: 'declined', id: 'd2', kind: 'week', workOrderId: null, label: null, week: '2026-12-14', declined: { reason: 'Semaine de fermeture.', by: 'Camille', at: now - 7200000 } }] }],
         watch: [{ code: 'deadline_drift', count: 1, params: {}, refs: [drift] }],
         decide: [{ code: 'quote_approvals', count: 1, params: {}, refs: [agreement] }, { code: 'client_requests', count: 1, params: {}, refs: [request] },
           { code: 'proposals_ready', count: names.length, params: { type: 'client' }, refs: group.items.slice(0, 2).map((x) => ({ type: 'proposal', id: x.actionId, label: x.title })), group }] } }),
@@ -95,13 +99,17 @@ async function mountSales(page) {
     const now = Date.now();
     const text = { type: 'action', id: 't1', kind: 'followup', recordId: 'r1', label: 'Garage Martin · Trois climatiseurs', subject: 'Votre devis du 2 décembre',
       draft: 'Bonjour, nous revenons vers vous au sujet du devis de 14 000 € envoyé le 2 décembre.', drafter: 'template', grounded: false, issues: [{ kind: 'number', value: '14 000 €' }],
-      rule: { rule: 'answer_within', params: { days: 3, act: true } } };
+      rule: { rule: 'answer_within', params: { days: 3, act: true } },
+      // Prepared again after the owner refused the last one for this case: it carries the reason they gave (review 25).
+      declined: { reason: 'Le client a demandé d’attendre janvier.', by: 'Camille', at: new Date(2026, 10, 30, 10).getTime() } };
+    const refused = { type: 'action', id: 'x1', kind: 'followup', recordId: 'r3', label: 'Atelier Roux · Contrat d’entretien', decision: 'owner_dismissed', decidedBy: 'Camille',
+      declined: { reason: 'Déjà relancé par téléphone.', by: 'Camille', at: now - 3600000 } };
     const day = { type: 'action', id: 'd1', kind: 'plan_followup', recordId: 'r2', label: 'Atelier Roux · Pompe à chaleur', nextAt: now + 5 * 86400000, draft: null,
       rule: { rule: 'next_date_within', params: { days: 5, act: true } } };
     const methods = {
       brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ['team', 'sales'], empty: false,
         outcome: { domain: 'sales', days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 2, cents: 2245000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
-        sections: { arrived: [], done: [], unplaced: [], watch: [], decide: [{ code: 'actions_proposed', count: 1, params: { kind: 'followup' }, refs: [text] }, { code: 'actions_proposed', count: 1, params: { kind: 'plan_followup' }, refs: [day] }] } }),
+        sections: { arrived: [], done: [{ code: 'actions_declined', count: 1, params: {}, refs: [refused] }], unplaced: [], watch: [], decide: [{ code: 'actions_proposed', count: 1, params: { kind: 'followup' }, refs: [text] }, { code: 'actions_proposed', count: 1, params: { kind: 'plan_followup' }, refs: [day] }] } }),
       rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}), decide: (input) => ({ id: input.id, result: null }),
     };
     window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone((methods[method] || (() => ({})))(input)), onChanged: () => () => {} },
@@ -271,5 +279,29 @@ test('the slot, agreement, request and group cards read well in dark and light, 
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('a refusal is in the brief\'s history with its reason, and on the proposal prepared again for that case', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const { page, errors } = await page0(browser);
+    await mountSales(page);
+    const history = page.locator('.brief-section--done .brief-line__head').filter({ hasText: 'refusée' });
+    await history.click();
+    await page.locator('.brief-section--done').getByText('Refusée : Déjà relancé par téléphone. · par Camille', { exact: true }).waitFor();
+    await openLine(page, /Relances d’offres/);
+    await page.getByText(/^Refusée avant, le .+ : Le client a demandé d’attendre janvier\.$/).waitFor();
+    await page.close();
+
+    const maintenance = await page0(browser);
+    await mountMaintenanceDecisions(maintenance.page);
+    await maintenance.page.locator('.brief-section--done .brief-line__head').filter({ hasText: 'refusée' }).click();
+    const done = maintenance.page.locator('.brief-section--done');
+    await done.getByText('Refusée : Le client préfère être appelé. · par Camille', { exact: true }).waitFor();
+    await done.getByText('Semaine du 14 décembre', { exact: true }).waitFor();
+    await done.getByText('Refusée : Semaine de fermeture. · par Camille', { exact: true }).waitFor();
+    if (shots) await done.screenshot({ path: `${shots}/maintenance-declined-history.png` });
+    assert.deepEqual([...errors, ...maintenance.errors], []);
   } finally { await browser.close(); }
 });

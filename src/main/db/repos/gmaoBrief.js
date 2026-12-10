@@ -72,11 +72,13 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   }
   // What a standing instruction did because the owner let that kind go without asking.
   const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, slot: a.slot, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
-    subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy,
+    subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy, declined: a.declined || null,
     // A message its contract sends at once when approved says so on its card, with the client it goes to.
     ...(a.status === "proposed" ? { mails: actions.mailsAtOnce(companyId, a) } : {}) });
   const carried = actions.carriedOut(companyId, { clientId, since });
   for (const kind of actions.ACTION_KINDS) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), { kind }, actionRef));
+  // What the owner refused, each with the reason they gave (review 25): the card says the team reads it, and it does.
+  sections.done.push(...line("actions_declined", actions.declined(companyId, { clientId, since }), {}, (x) => x));
   sections.done.push(...line("closed", orders("status='completed' AND completed_at>=?", since)));
   const outbox = (where, ...args) =>
     db.prepare(`SELECT o.id, o.subject, o.work_order_id FROM gmao_outbox o JOIN gmao_work_orders w ON w.id=o.work_order_id WHERE o.company_id=?${scope.replace("site_id", "w.site_id")} AND ${where} LIMIT 200`).all(companyId, ...(siteIds || []), ...args);

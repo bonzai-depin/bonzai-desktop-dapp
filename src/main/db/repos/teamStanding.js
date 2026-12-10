@@ -77,11 +77,15 @@ export function findings(companyId, { now = Date.now() } = {}) {
 }
 
 // ── Prepared actions ─────────────────────────────────────────────────────────
+// What the owner said when they refused a proposal: on the refused one itself, and carried by the next one prepared
+// for that case (review 25), so the brief shows it and the model call that rewords the item reads it.
+const refusal = (r) => (r.decision === "owner_dismissed" && parse(r.result, null)?.reason ? { reason: parse(r.result, null).reason, by: r.decided_by || null, at: r.decided_at || null } : null);
 const view = (r) => {
   const p = parse(r.payload, {}), spec = TEAM_ACTIONS[r.kind];
   return {
     id: r.id, domain: r.domain, kind: r.kind, recordId: r.record_id, ruleId: r.rule_id, status: r.status, payload: p,
     label: p.label, subject: p.subject || null, nextAt: p.nextAt || null, rule: p.rule || null, setAside: p.setAside || null,
+    declined: refusal(r) || p.declined || null,
     draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
     decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null),
     reversible: !!spec?.reversible, external: spec?.effect !== "internal", createdAt: r.created_at,
@@ -124,7 +128,7 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
     // The latest proposal of each subject, read once. A subject has one key, then `key#n` each time it is asked again.
     // Latest is the last written: the day a proposal carries is the day it was prepared for, which a clock change can put behind.
     const latest = new Map();
-    for (const r of db().prepare("SELECT id, kind, request_key, status, payload, decided_at FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY rowid").all(companyId, name)) {
+    for (const r of db().prepare("SELECT id, kind, request_key, status, payload, decision, decided_by, decided_at, result FROM company_team_actions WHERE company_id=? AND domain=? ORDER BY rowid").all(companyId, name)) {
       const base = subjectOf(r.request_key), entry = latest.get(base) || { n: 0 };
       latest.set(base, { ...r, n: entry.n + 1 });
     }
@@ -146,7 +150,9 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
       const alone = !!standing(companyId, c.kind) && TEAM_ACTIONS[c.kind]?.effect === "internal";
       if (!alone && (open[c.kind] || 0) >= MAX_WAITING) continue;
       const built = c.build();
-      const payload = { ...built.payload, state: c.state, ...(setAside ? { setAside } : {}) };
+      // The owner's reason for refusing the last proposal for this case goes with the next one, through withdrawals.
+      const declined = old ? refusal(old) || (old.status === "withdrawn" ? before?.declined || null : null) : null;
+      const payload = { ...built.payload, state: c.state, ...(setAside ? { setAside } : {}), ...(declined ? { declined } : {}) };
       const key = old ? `${c.key}#${old.n}` : c.key;
       const check = built.text != null ? checkGrounding(`${payload.subject}\n${built.text}`, built.facts) : { grounded: true, issues: [] };
       const id = randomUUID();
@@ -233,6 +239,8 @@ export const fundedJobs = (companyId) => db().prepare("SELECT result FROM compan
 export const waiting = (companyId) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='proposed' ORDER BY created_at").all(companyId).map(view);
 /** What went without asking since a day: the rows shown, at most 200, and how many there are in all. */
 export const carriedOut = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
+/** What the owner refused since a moment, each with the reason they gave: the brief's history shows it. */
+export const declined = (companyId, { since = 0 } = {}) => db().prepare("SELECT * FROM company_team_actions WHERE company_id=? AND decision='owner_dismissed' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? ORDER BY decided_at DESC LIMIT 200").all(companyId, since).map(view);
 export const carriedOutCounts = (companyId, { since = 0 } = {}) => Object.fromEntries(db().prepare("SELECT kind, count(*) n FROM company_team_actions WHERE company_id=? AND status='done' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? GROUP BY kind").all(companyId, since).map((r) => [r.kind, r.n]));
 
 /** Replaces the text of a draft: the owner's own words, or a rewording, checked again against the record. */

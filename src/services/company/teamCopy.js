@@ -51,6 +51,7 @@ export function lineSentence(ui, l) {
       actions_proposed: ui("{count} action(s) préparée(s) par vos consignes", p) + " · " + actionKind(ui, l.params?.kind),
       market_proposed: ui("{count} achat(s) de rendu proposé(s) : cet appareil dépasserait votre limite de temps", p),
       actions_carried_out: ui("{count} action(s) menée(s)", p) + " · " + actionKind(ui, l.params?.kind),
+      actions_declined: ui("{count} proposition(s) refusée(s), avec votre raison", p),
       autonomy_offered: ui("{count} accords de suite sans changement · vous pouvez laisser faire sans demander", p) + " · " + actionKind(ui, l.params?.kind),
       rule_breach: ui("{count} hors consigne", p) + " · " + ruleSentence(ui, { rule: l.params?.rule, params: l.params }),
       tasks_blocked: ui("{count} tâche(s) bloquée(s)", p),

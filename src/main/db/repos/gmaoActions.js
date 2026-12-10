@@ -32,6 +32,8 @@ const db = () => get().db;
 const team = (id) => { if (!db().prepare("SELECT 1 FROM companies WHERE id=?").get(id)) throw new Error("Team not found."); };
 const who = (value) => { const name = String(value || "").trim().slice(0, 120); if (!name) throw new Error("Name who approves this."); return name; };
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
+// What the owner said when they refused an action: none without a reason (older refusals carry none).
+const refusal = (r) => (r.decision === "owner_dismissed" && parse(r.result, null)?.reason ? { reason: parse(r.result, null).reason, by: r.decided_by || null, at: r.decided_at || null } : null);
 const view = (r) => {
   const p = parse(r.payload, {});
   return {
@@ -40,6 +42,7 @@ const view = (r) => {
     scheduledAt: p.scheduledAt || null, slot: p.slot || null, deadline: p.deadline || null, late: !!p.late, load: p.load ?? null, sameSite: p.sameSite ?? null, ...(p.travelMinutes != null ? { travelMinutes: p.travelMinutes } : {}), policy: p.policy || null,
     draft: r.draft, drafter: r.drafter, grounded: !!r.grounded, issues: parse(r.issues, []),
     decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, result: parse(r.result, null), reversible: REVERSIBLE.has(r.kind), createdAt: r.created_at,
+    declined: refusal(r) || p.declined || null,
   };
 };
 const row = (companyId, id) => {
@@ -193,6 +196,13 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
     const between = travelBetween(located), travel = (a, b) => (located.get(a) && located.get(b) ? between(a, b) : null);
     for (const r of known.values()) if (r.status === "proposed" && wanted.has(r.request_key) && parse(r.payload, {}).scheduledAt > now) visits.push({ at: parse(r.payload, {}).scheduledAt, siteId: wanted.get(r.request_key).order.site_id });
     const language = locale ? (String(locale).startsWith("fr") ? "fr" : "en") : parse(db().prepare("SELECT payload FROM gmao_actions WHERE company_id=? AND kind='acknowledge' ORDER BY created_at DESC LIMIT 1").get(companyId)?.payload, {}).locale || "fr";
+    // The owner's latest refusal of this kind of action for a work order, with its reason (review 25): the next one
+    // proposed for that work order carries it, so the brief shows it and the model call that rewords it reads it.
+    const refused = new Map();
+    for (const r of known.values()) {
+      const said = refusal(r), at = `${r.kind}:${r.work_order_id}`;
+      if (said && !(refused.get(at)?.at > said.at)) refused.set(at, said);
+    }
     for (const [key, w] of wanted) {
       const old = known.get(key), o = w.order;
       // Decided once, by the owner or under a standing approval: it is not proposed again.
@@ -200,6 +210,7 @@ export function propose(companyId, { now = Date.now(), locale = null } = {}) {
       const before = old ? parse(old.payload, {}) : null;
       if (old?.status === "proposed" && (!["slot", "visit"].includes(w.kind) || before.scheduledAt > now)) continue;
       const payload = { label: `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160), deadline: w.deadline, late: now > w.deadline, policy: { rule: w.policy.rule, ...w.policy.params, scoped: !!w.policy.clientId } };
+      if (refused.has(`${w.kind}:${o.id}`)) payload.declined = refused.get(`${w.kind}:${o.id}`);
       let draft = null, check = { grounded: true, issues: [] };
       if (["acknowledge", "announce"].includes(w.kind)) {
         if (w.slot) payload.slot = w.slot;
@@ -243,6 +254,19 @@ export function waiting(companyId, { clientId = null } = {}) {
     .map((r) => ({ ...view(r), refused: parse(r.payload, {}).refused || null }));
 }
 // What went without asking here: a decision imported with a restored copy was taken in the original, never here.
+/**
+ * What the owner refused since a moment, with the reason they gave, for the brief's history (review 25): prepared
+ * messages and slots, reports, quotes from findings, the proposed week and the slot offered for a late work order.
+ */
+export function declined(companyId, { clientId = null, since = 0 } = {}) {
+  return db().prepare(`SELECT a.*, w.client_oi_number, w.work_order_number, w.title FROM gmao_actions a LEFT JOIN gmao_work_orders w ON w.id=a.work_order_id
+    WHERE a.company_id=? AND a.decision='owner_dismissed' AND json_extract(a.result,'$.reason') IS NOT NULL AND json_extract(a.payload,'$.imported') IS NULL AND a.decided_at>=? AND (? IS NULL OR a.client_id=?)
+    ORDER BY a.decided_at DESC LIMIT 200`).all(companyId, since, clientId, clientId).map((r) => {
+    const p = parse(r.payload, {}), order = r.work_order_number ? `${r.client_oi_number || r.work_order_number} · ${r.title}`.slice(0, 160) : null;
+    return { type: "declined", id: r.id, kind: r.kind, workOrderId: r.work_order_id, label: p.label || order, week: p.week || null, declined: refusal(r) };
+  });
+}
+
 export function carriedOut(companyId, { clientId = null, since = 0 } = {}) {
   return db().prepare("SELECT * FROM gmao_actions WHERE company_id=? AND status='done' AND decision='auto' AND json_extract(payload,'$.imported') IS NULL AND decided_at>=? AND (? IS NULL OR client_id=?) ORDER BY decided_at DESC LIMIT 200").all(companyId, since, clientId, clientId).map(view);
 }

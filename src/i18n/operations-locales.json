@@ -2679,7 +2679,11 @@
     "cmms_a8d4516eb": "Franja descartada: no se volverá a proponer para esta intervención.",
     "cmms_8a81f72dc": "He leído la lista; las {count} propuestas pueden registrarse.",
     "cmms_568cad994": "Abre estas propuestas en los documentos entrantes, para decidirlas una por una.",
-    "cmms_be0797f06": "Devuelve cada intervención al día y al técnico propuestos."
+    "cmms_be0797f06": "Devuelve cada intervención al día y al técnico propuestos.",
+    "cmms_81ab7b5d8": "{count} [[count|one=propuesta rechazada|other=propuestas rechazadas]], con su motivo",
+    "cmms_177d4c0ef": "Rechazada: {reason} · por {name}",
+    "cmms_dfa182079": "Rechazada antes, el {date}: {reason}",
+    "cmms_ffa69e18f": "Semana del {day}"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5361,7 +5365,11 @@
     "cmms_a8d4516eb": "枠を見送りました。この作業指示には再び提案されません。",
     "cmms_8a81f72dc": "一覧を読みました。{count}件の提案を登録できます。",
     "cmms_568cad994": "受信文書でこれらの提案を開き、1件ずつ判断します。",
-    "cmms_be0797f06": "各作業指示を提案された日と技術者に戻します。"
+    "cmms_be0797f06": "各作業指示を提案された日と技術者に戻します。",
+    "cmms_81ab7b5d8": "却下した提案 {count} 件（理由あり）",
+    "cmms_177d4c0ef": "却下: {reason} · {name}",
+    "cmms_dfa182079": "{date} に却下済み: {reason}",
+    "cmms_ffa69e18f": "{day} の週"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8043,7 +8051,11 @@
     "cmms_a8d4516eb": "슬롯을 제외했습니다: 이 작업 지시에는 다시 제안되지 않습니다.",
     "cmms_8a81f72dc": "목록을 읽었습니다. 제안 {count}건을 기록해도 됩니다.",
     "cmms_568cad994": "들어온 문서에서 이 제안들을 열어 하나씩 결정합니다.",
-    "cmms_be0797f06": "각 작업 지시를 제안된 날짜와 기술자로 되돌립니다."
+    "cmms_be0797f06": "각 작업 지시를 제안된 날짜와 기술자로 되돌립니다.",
+    "cmms_81ab7b5d8": "거절한 제안 {count}건(사유 포함)",
+    "cmms_177d4c0ef": "거절됨: {reason} · {name}",
+    "cmms_dfa182079": "{date}에 거절됨: {reason}",
+    "cmms_ffa69e18f": "{day} 주"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10725,7 +10737,11 @@
     "cmms_a8d4516eb": "Слот отклонён: для этой заявки он больше не будет предлагаться.",
     "cmms_8a81f72dc": "Я прочитал(а) список; {count} [[count|one=предложение можно|few=предложения можно|many=предложений можно|other=предложения можно]] записать.",
     "cmms_568cad994": "Открывает эти предложения во входящих документах, чтобы решать по одному.",
-    "cmms_be0797f06": "Возвращает каждую заявку на предложенный день и предложенному технику."
+    "cmms_be0797f06": "Возвращает каждую заявку на предложенный день и предложенному технику.",
+    "cmms_81ab7b5d8": "Отклонено предложений: {count}, с вашей причиной",
+    "cmms_177d4c0ef": "Отклонено: {reason} · {name}",
+    "cmms_dfa182079": "Ранее отклонено {date}: {reason}",
+    "cmms_ffa69e18f": "Неделя с {day}"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13407,6 +13423,10 @@
     "cmms_a8d4516eb": "已搁置此时段：不会再为此工单提议。",
     "cmms_8a81f72dc": "我已阅读列表；这 {count} 条提议可以记录。",
     "cmms_568cad994": "在收到的文档中打开这些提议，逐条决定。",
-    "cmms_be0797f06": "将每个工单恢复为提议的日期和技术员。"
+    "cmms_be0797f06": "将每个工单恢复为提议的日期和技术员。",
+    "cmms_81ab7b5d8": "已拒绝 {count} 个提案，附您的理由",
+    "cmms_177d4c0ef": "已拒绝：{reason} · {name}",
+    "cmms_dfa182079": "此前于 {date} 拒绝：{reason}",
+    "cmms_ffa69e18f": "{day} 那一周"
   }
 }

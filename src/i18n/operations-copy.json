@@ -6612,7 +6612,15 @@
     "Opens these proposals in the incoming documents, to decide them one by one.": "cmms_568cad994",
     "Ouvre ces propositions dans les documents entrants, pour les décider une par une.": "cmms_568cad994",
     "Puts each work order back on the day and with the technician proposed.": "cmms_be0797f06",
-    "Remet chaque intervention au jour et au technicien proposés.": "cmms_be0797f06"
+    "Remet chaque intervention au jour et au technicien proposés.": "cmms_be0797f06",
+    "{count} proposal(s) declined, with your reason": "cmms_81ab7b5d8",
+    "{count} proposition(s) refusée(s), avec votre raison": "cmms_81ab7b5d8",
+    "Declined: {reason} · by {name}": "cmms_177d4c0ef",
+    "Refusée : {reason} · par {name}": "cmms_177d4c0ef",
+    "Declined before, on {date}: {reason}": "cmms_dfa182079",
+    "Refusée avant, le {date} : {reason}": "cmms_dfa182079",
+    "Week of {day}": "cmms_ffa69e18f",
+    "Semaine du {day}": "cmms_ffa69e18f"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10608,7 +10616,11 @@
     "cmms_a8d4516eb": "Slot set aside: it will not be offered again for this work order.",
     "cmms_8a81f72dc": "I read the list; the {count} proposals can be recorded.",
     "cmms_568cad994": "Opens these proposals in the incoming documents, to decide them one by one.",
-    "cmms_be0797f06": "Puts each work order back on the day and with the technician proposed."
+    "cmms_be0797f06": "Puts each work order back on the day and with the technician proposed.",
+    "cmms_81ab7b5d8": "{count} [[count|one=proposal|other=proposals]] declined, with your reason",
+    "cmms_177d4c0ef": "Declined: {reason} · by {name}",
+    "cmms_dfa182079": "Declined before, on {date}: {reason}",
+    "cmms_ffa69e18f": "Week of {day}"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14604,6 +14616,10 @@
     "cmms_a8d4516eb": "Créneau écarté : il ne sera plus proposé pour cette intervention.",
     "cmms_8a81f72dc": "J’ai lu la liste ; les {count} propositions peuvent être enregistrées.",
     "cmms_568cad994": "Ouvre ces propositions dans les documents entrants, pour les décider une par une.",
-    "cmms_be0797f06": "Remet chaque intervention au jour et au technicien proposés."
+    "cmms_be0797f06": "Remet chaque intervention au jour et au technicien proposés.",
+    "cmms_81ab7b5d8": "{count} [[count|one=proposition refusée|other=propositions refusées]], avec votre raison",
+    "cmms_177d4c0ef": "Refusée : {reason} · par {name}",
+    "cmms_dfa182079": "Refusée avant, le {date} : {reason}",
+    "cmms_ffa69e18f": "Semaine du {day}"
   }
 }

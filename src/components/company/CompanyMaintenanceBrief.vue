@@ -17,7 +17,7 @@ import { checkReading } from "../../shared/sentenceReading.js";
 import { useSentenceReader, isNoModel } from "../../services/company/sentenceReader.js";
 import CompanyReaderState from "./CompanyReaderState.vue";
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
-import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
+import { proposalRewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { routeCommand, commandTask, commandTasks } from "../../shared/maintenanceCommands.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
 import { formatRoleTitle } from "../../services/company/presentation.js";
@@ -157,6 +157,7 @@ function sentence(l) {
       week_proposed: ui("{count} intervention(s) proposée(s) pour la semaine du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
       week_accepted: ui("{count} intervention(s) planifiée(s) par la semaine acceptée du {day}", { count: l.count, day: l.week ? weekDay(l.week.week.days[0]) : "" }),
       actions_carried_out: ui("{count} action(s) menée(s) sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
+      actions_declined: ui("{count} proposition(s) refusée(s), avec votre raison", { count: l.count }),
       action_autonomy_offered: ui("{count} approbations sans modification · peut se faire sans vous consulter · {kind}", { count: l.count, kind: actionKind(l.params.kind) }),
     }[l.code] || `${l.count} · ${l.code}`
   );
@@ -342,7 +343,7 @@ async function reword(r) {
   error.value = "";
   try {
     const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    const { json, where } = await _completeJSON(rewordPrompt(r.draft), { temperature: 0.4, maxTokens: 900, enableThinking: false, team: props.companyId, sends: "draft" });
+    const { json, where } = await _completeJSON(proposalRewordPrompt(r, r.draft), { temperature: 0.4, maxTokens: 900, enableThinking: false, team: props.companyId, sends: "draft" });
     await gmao.actions(props.companyId, "setDraft", { id: r.id, text: rewordedText(json), drafter: "model" });
     delete drafts.value[r.id];
     delete readOk.value[r.id];
@@ -403,7 +404,13 @@ const root = ref(null);
 watch([answer, command], ([a, c]) => { if (a || c) nextTick(() => root.value?.querySelector(".brief-nothing, .brief-command, .brief-answer")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); });
 const roleName = (key) => operationText(formatRoleTitle(key), i18n.state.locale);
 // A waiting agent action reads as what it wants to do, never as its kind in code.
-const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale) : r.label);
+const refLabel = (r) => (r.type === "approval" && r.action ? approvalSentence(r.action, r.role ? roleName(r.role) : "", i18n.state.locale)
+  : r.type === "declined" && !r.label && r.week ? ui("Semaine du {day}", { day: weekDay(r.week) }) : r.label);
+// The reason the owner gave when refusing (review 25): on the refused item in the history, and on the next proposal
+// of that kind for the work order, whose rewording reads it too.
+const declinedNote = (r) => (r.type === "declined"
+  ? ui("Refusée : {reason} · par {name}", { reason: r.declined.reason, name: r.declined.by || "?" })
+  : ui("Refusée avant, le {date} : {reason}", { date: day(r.declined.at), reason: r.declined.reason }));
 // An order to pay, send, publish or delete is never handed to an agent: the verbs are read at once,
 // and a loaded local model reads the sentence too. Either signal refuses, as on every team's brief.
 let commandSerial = 0;
@@ -668,6 +675,7 @@ async function decide(l, decision, reason) {
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
+                <small v-else-if="r.declined">{{ declinedNote(r) }}</small>
                 <small v-else-if="r.error">{{ operationError(r.error, i18n.state.locale) }}</small>
                 <small v-else-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                 <small v-else-if="r.details" class="brief-evidence">{{ r.details }}</small>

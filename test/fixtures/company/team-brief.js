@@ -8,6 +8,7 @@ import * as register from "../../../src/main/db/repos/companyRegister.js";
 import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, markSeen, understand as understandWith, file } from "../../../src/main/db/repos/teamBrief.js";
+import { proposalRewordPrompt } from "../../../src/shared/maintenanceDrafts.js";
 import { standIn } from "./stand-in-reader.js";
 // Every sentence is read as in the app: a reading first (here the stand-in for the local model), then the repository, which holds it to the sentence.
 const understand = (id, o) => understandWith(id, { reading: standIn(o.text), ...o });
@@ -232,6 +233,9 @@ assert.equal(standing.propose("sales", { now: backAt }).applied, 0);
 const backB7 = standing.waiting("sales").find((a) => a.recordId === byHandB7.id);
 assert.equal(backB7.setAside, undoneAt, "the proposal says when it was set aside");
 standing.decide("sales", { id: backB7.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
+// Review 25: the refusal is in the brief's history with the reason the owner gave.
+const refusedB7 = brief("sales", { now: Date.now() }).sections.done.find((l) => l.code === "actions_declined").refs.find((r) => r.id === backB7.id);
+assert.deepEqual([refusedB7.declined.reason, refusedB7.declined.by, refusedB7.decision], ["Pas maintenant.", "Camille", "owner_dismissed"]);
 for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
 // What the owner dismissed is not prepared again for the same state of the case, and any edit of the case yields one proposal, not two.
 assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
@@ -242,12 +246,19 @@ sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id 
 assert.equal(standing.propose("sales", { now: Date.now() + 3 }).prepared, 0, "the scope is not what a date proposal is written from");
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), title: "Demande 150 précisée" });
 assert.equal(standing.propose("sales", { now: Date.now() + 5 }).prepared, 1, "a later change of the case asks again");
+// Review 25: the proposal prepared again for the case carries the owner's reason, for the brief and for the model call
+// that rewords it.
+const reoffered = standing.waiting("sales").find((a) => a.recordId === byHandB7.id);
+assert.deepEqual([reoffered.declined.reason, reoffered.declined.by], ["Pas maintenant.", "Camille"]);
+assert.equal(brief("sales", { now: Date.now() }).sections.decide.flatMap((l) => l.refs).find((r) => r.id === reoffered.id).declined.reason, "Pas maintenant.");
+assert.match(proposalRewordPrompt(reoffered, "Bonjour, nous revenons vers vous.", "a company"), /Owner's reason for the earlier refusal:\n<<<\nPas maintenant\.\n>>>/);
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), scope: "Demande précisée encore" });
 assert.equal(standing.propose("sales", { now: Date.now() + 9 }).prepared, 0, "a second edit while a proposal waits adds none");
 assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
 // A waiting proposal is only as good as the case it was written from: once the amount changes, it is withdrawn and prepared again.
 sales.saveRecord("sales", { ...sales.snapshot("sales").records.find((r) => r.id === byHandB7.id), amountCents: 450000 });
 assert.deepEqual(standing.propose("sales", { now: Date.now() + 11 }), { prepared: 1, applied: 0, withdrawn: 1, refreshed: 0 });
+assert.equal(standing.waiting("sales").find((a) => a.recordId === byHandB7.id).declined.reason, "Pas maintenant.", "the reason goes on through a withdrawal");
 assert.equal(standing.waiting("sales").filter((a) => a.recordId === byHandB7.id).length, 1);
 standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId === byHandB7.id).id, decision: "approve", confirmed: true, decidedBy: "Camille" });
 // A follow-up approved once is prepared again when the offer goes quiet again: the instruction keeps working.

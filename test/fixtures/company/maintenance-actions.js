@@ -11,6 +11,7 @@ import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
 import { actionFor } from "../../../src/shared/maintenancePolicies.js";
 import { proposeSlot } from "../../../src/shared/maintenanceSlots.js";
+import { proposalRewordPrompt } from "../../../src/shared/maintenanceDrafts.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 
 const { db } = get();
@@ -244,6 +245,24 @@ gmao.updateWorkOrder(id, visited.id, { scheduledAt: soon.getTime() + DAY });
 assert.equal(automation.findings(id, { now: soon.getTime() }).some((f) => f.policy.id === announce.id && f.orders.some((o) => o.id === visited.id)), true);
 actions.propose(id, { now: base + 2 });
 assert.equal(pending("announce").find((a) => a.workOrderId === visited.id).slot, soon.getTime() + DAY);
+// Review 25: the card says the team reads the owner's reason, and it does. Refused with a reason, the announcement is
+// in the brief's history with it; when the visit moves again, the next announcement for this work order carries it,
+// on its line in the brief and in the model call that rewords it.
+const refusedAnnounce = pending("announce").find((a) => a.workOrderId === visited.id);
+actions.decide(id, { id: refusedAnnounce.id, decision: "dismiss", confirmed: true, decidedBy: "Owner", reason: "Le client préfère être appelé." });
+const declinedLine = brief(id, { now: base + 3 }).sections.done.find((l) => l.code === "actions_declined");
+assert.deepEqual([declinedLine.refs.find((r) => r.id === refusedAnnounce.id).declined.reason, declinedLine.refs.find((r) => r.id === refusedAnnounce.id).label], ["Le client préfère être appelé.", refusedAnnounce.label]);
+gmao.updateWorkOrder(id, visited.id, { scheduledAt: soon.getTime() + 2 * DAY });
+actions.propose(id, { now: base + 2 });
+const nextAnnounce = pending("announce").find((a) => a.workOrderId === visited.id);
+assert.equal(nextAnnounce.slot, soon.getTime() + 2 * DAY);
+assert.deepEqual([nextAnnounce.declined.reason, nextAnnounce.declined.by], ["Le client préfère être appelé.", "Owner"]);
+const askedAgain = brief(id, { now: base + 3 }).sections.decide.flatMap((l) => l.refs).find((r) => r.id === nextAnnounce.id);
+assert.equal(askedAgain.declined.reason, "Le client préfère être appelé.");
+const rewording = proposalRewordPrompt(askedAgain);
+assert.ok(rewording.includes("<<<\nLe client préfère être appelé.\n>>>") && rewording.includes(askedAgain.draft), rewording);
+assert.ok(rewording.indexOf("Le client préfère") < rewording.indexOf("Message:"), "the reason comes before the message, apart from it");
+assert.equal(proposalRewordPrompt({ draft: askedAgain.draft }).includes("Owner's reason"), false, "nothing is said of a refusal there was not");
 // A visit far ahead is not drafted yet.
 const later = order(north, "Contrôle annuel", base - HOUR);
 gmao.updateWorkOrder(id, later.id, { scheduledAt: base + 40 * DAY });

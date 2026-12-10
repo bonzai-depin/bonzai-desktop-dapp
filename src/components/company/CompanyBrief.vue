@@ -10,7 +10,7 @@ import { lineSentence, ruleSentence, ruleAction, actionKind, questionChips, outc
 import { useWrittenBrief } from "../../services/company/writtenBrief.js";
 import { useSentenceReader, isNoModel } from "../../services/company/sentenceReader.js";
 import CompanyReaderState from "./CompanyReaderState.vue";
-import { rewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
+import { proposalRewordPrompt, rewordedText } from "../../shared/maintenanceDrafts.js";
 import { COMMAND_LABEL, commandTasks } from "../../shared/maintenanceCommands.js";
 import { TEAM_RULES } from "../../shared/teamRules.js";
 import { taskProgress } from "../../services/company/workflowProgress.js";
@@ -275,7 +275,7 @@ async function reword(r) {
   error.value = "";
   try {
     const { _completeJSON } = await import("../../services/company/dispatcher.js");
-    const { json, where } = await _completeJSON(rewordPrompt(drafts.value[r.id] ?? r.draft, "a company"), { temperature: 0.4, maxTokens: 700, enableThinking: false, team: props.companyId, sends: "draft" });
+    const { json, where } = await _completeJSON(proposalRewordPrompt(r, drafts.value[r.id] ?? r.draft, "a company"), { temperature: 0.4, maxTokens: 700, enableThinking: false, team: props.companyId, sends: "draft" });
     // The reworded text is checked against the record before it is shown as ready.
     await team.setDraft(props.companyId, { id: r.id, text: rewordedText(json), drafter: "model" });
     delete drafts.value[r.id];
@@ -287,6 +287,11 @@ async function reword(r) {
   } catch (e) { error.value = isNoModel(e) ? ui("Reformulation impossible : chargez un modèle de texte, puis réessayez. Le texte proposé reste utilisable.") : ui("La reformulation n’a pas abouti. Le texte proposé reste utilisable."); }
   finally { busy.value = false; }
 }
+// The reason the owner gave when refusing (review 25): on the refused proposal in the history, and on the next one
+// prepared for that case, whose rewording reads it too.
+const declinedNote = (r) => (r.decision === "owner_dismissed"
+  ? ui("Refusée : {reason} · par {name}", { reason: r.declined.reason, name: r.declined.by || "?" })
+  : ui("Refusée avant, le {date} : {reason}", { date: day(r.declined.at), reason: r.declined.reason }));
 const copy = async (r) => { try { await navigator.clipboard.writeText(drafts.value[r.id] ?? r.draft); notice.value = ui("Texte copié."); } catch { error.value = ui("La copie a échoué : sélectionnez le texte."); } };
 const enable = (l) => run(() => team.setAutonomy(props.companyId, { kind: l.autonomy.kind, enabled: true, confirmed: true, approvedBy: owner.value }), ui("C’est noté : ces actions se feront sans vous demander. Chacune reste annulable ici."));
 const revoke = (k) => run(() => team.setAutonomy(props.companyId, { kind: k.kind, enabled: false }), ui("Ce type d’action attend de nouveau votre accord."));
@@ -509,7 +514,7 @@ const examples = computed(() => (hasTrade.value
             <ul v-else>
               <li v-for="r in l.refs" :key="r.id" class="brief-item">
                 <template v-if="r.type === 'action'">
-                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small></button>
+                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small><small v-if="r.declined">{{ declinedNote(r) }}</small></button>
                   <!-- A purchase is decided on its own figures, with no follow-up date: the same panel as the studio's. -->
                   <CompanyRenderingPurchases v-if="s.id === 'decide' && r.need" :company-id="companyId" :production-key="r.need.productionKey" />
                   <div v-else-if="s.id === 'decide'" class="brief-action">
