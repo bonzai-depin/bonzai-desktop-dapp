@@ -22,8 +22,10 @@
         @change="handleScenarioImport"
       />
 
-      <!-- The roster read or written on this device failed: the catalog's sentence, and what the store said in its tip. -->
-      <div v-if="rosterLoadError" class="bz-notice bz-notice--danger roleplay-roster-alert" role="alert">
+      <!-- The roster read or written on this device failed: the catalog's sentence, and what the store said in its tip.
+           A generated agent it kept from being saved says so in the creator, the roster's words in its tip: one alert,
+           and Retry completion there reads the roster again. -->
+      <div v-if="rosterLoadError && !(managementOnly && generationError?.key === 'agentScreen.errorUnsaved')" class="bz-notice bz-notice--danger roleplay-roster-alert" role="alert">
         <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span>
         <p class="bz-notice__body" :tabindex="rosterLoadError.detail ? 0 : undefined"
           v-tip="rosterLoadError.detail ? { name: $t('agentScreen.errorDetail'), text: rosterLoadError.detail } : ''">{{ $t('agentScreen.rosterLoadFailed') }}</p>
@@ -7652,7 +7654,7 @@ export default {
     } = agentLaunch;
     const agentCreator = useAgentCreator({
       managementOnly: toRef(props, "managementOnly"), emit, launch: agentLaunch, walletAddress, connectWallet,
-      companions, companionsLoaded, loadCompanions, saveCompanions, rosterSaveError,
+      companions, companionsLoaded, loadCompanions, saveCompanions, rosterSaveError, rosterLoadError,
       selectedCompanion, phase, typingStatus, canGenerateCompanion, drawSpendingChart,
     });
     const {

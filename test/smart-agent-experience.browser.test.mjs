@@ -345,15 +345,20 @@ test('an unread saved roster blocks the save until retry recovers it without los
     assert.equal(await retry.isVisible(), true);
     assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'The generated agent is kept');
     assert.equal(await preview.locator('.agent-preview-state').textContent(), en.previewUnsaved, 'it says it is not saved, not that nothing was made');
-    assert.deepEqual(await unsaved.locator('.bz-notice__body').evaluate(element => element.__bzTip), { name: en.errorDetail, text: en.notReadyToSave }, 'why, in the catalog\'s words');
+    // One alert, the creator's: the roster's, which said the same thing, steps aside, and its reason is this one's tip.
+    assert.equal(await loadError.count(), 0, 'the roster alert gives way to the creator\'s');
+    assert.equal(await management.getByRole('alert').count(), 1, 'one alert says it');
+    assert.deepEqual(await unsaved.locator('.bz-notice__body').evaluate(element => element.__bzTip), { name: en.errorDetail, text: 'Saved agents are temporarily unavailable' }, 'why: what the roster said');
     assert.equal(await page.evaluate(() => window.__companionWrites), 0, 'An unread roster is never replaced with the new agent');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions'))), [original]);
+    // Retry completion reads the roster again before it saves: still unreadable, it says so again, and writes nothing.
+    await retry.click();
+    await unsaved.waitFor();
+    assert.equal(await management.getByRole('alert').count(), 1);
+    assert.equal(await page.evaluate(() => window.__companionWrites), 0, 'still nothing written over an unread roster');
+    assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'Reading the roster again keeps the generated preview');
 
     await page.evaluate(() => { window.__rosterReadable = true; });
-    await loadError.getByRole('button', { name: /Retry/i }).click();
-    await loadError.waitFor({ state: 'detached' });
-    await management.getByRole('combobox', { name: 'Saved smart agents' }).locator('option[value="existing-unread-agent"]').waitFor({ state: 'attached' });
-    assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'Reading the roster again keeps the generated preview');
     await retry.click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('roleplayCompanions')).some(c => c.id === 'new-agent-after-read-error'));
     await preview.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();

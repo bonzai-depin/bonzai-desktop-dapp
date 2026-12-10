@@ -40,7 +40,7 @@ const CREATION_STEPS = {
 
 export function useAgentCreator({
   managementOnly, emit, launch, walletAddress, connectWallet,
-  companions, companionsLoaded, loadCompanions, saveCompanions, rosterSaveError,
+  companions, companionsLoaded, loadCompanions, saveCompanions, rosterSaveError, rosterLoadError,
   selectedCompanion, phase, typingStatus, canGenerateCompanion, drawSpendingChart,
 }) {
   const { canIssueAgentToken, agentNeedsPersonalization, mintReferenceKey, mintVerificationRetry } = launch;
@@ -68,7 +68,13 @@ export function useAgentCreator({
 
   // Save a generated custom companion to the store
   const saveCustomCompanionToStore = async () => {
-    if (!customCompanion.value || isSavingCompanion.value || (managementOnly.value && !companionsLoaded.value)) throw new Error(i18n.t("agentScreen.notReadyToSave"));
+    // Smart Agents saves into the roster it read. One it could not read is read again first; while it still cannot be,
+    // nothing is written over it, and what the roster said is why (the creator's alert shows it in its tip).
+    const rosterUnread = () => managementOnly.value && !companionsLoaded.value;
+    if (customCompanion.value && rosterUnread()) await loadCompanions();
+    if (!customCompanion.value || isSavingCompanion.value || rosterUnread()) {
+      throw new Error((rosterUnread() && rosterLoadError?.value?.detail) || i18n.t("agentScreen.notReadyToSave"));
+    }
     const savedPreview = customCompanion.value;
 
     // Final age validation safeguard
