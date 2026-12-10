@@ -39,14 +39,14 @@ class ModelMirrorTest(unittest.TestCase):
         import tempfile
         tree = ast.parse((ROOT / 'src/server/diffuser.py').read_text())
         env = {'Dict': dict, 'Any': object, 'normalize_model_filename': str.lower,
-               '_expected_size': lambda *args: 0}
+               '_expected_size': lambda *args: 0, 're': __import__('re')}
         for node in tree.body:
             if isinstance(node, ast.Assign):
                 try: value = ast.literal_eval(node.value)
                 except (ValueError, TypeError): continue
                 for target in node.targets:
                     if isinstance(target, ast.Name): env[target.id] = value
-        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_sf', '_plan_for')]
+        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_sf', '_pinned_hub_url', '_plan_for')]
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'plans', 'exec'), env)
         with tempfile.TemporaryDirectory() as folder:
             env['MODEL_DIR'] = Path(folder)

@@ -140,7 +140,7 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
     """H3 is about 27 GB: a generation downloads it only when the request asks, otherwise it refuses and lists what is missing."""
 
     ROUTE = ("minimax_h3_video", "_auto_download", "_h3_image_canvas", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for",
-             "_sf", "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness",
+             "_sf", "_pinned_hub_url", "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness",
              "_repo_completeness", "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_nonzero")
 
     def setUp(self):
@@ -151,7 +151,7 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
         tree = ast.parse(DIFFUSER)
         constants = [node for node in tree.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and (node.targets[0].id.startswith("MINIMAX_H3_") or node.targets[0].id in ("EXPECTED_SIZES", "EXPECTED_SHA256"))]
+                     and (node.targets[0].id.startswith("MINIMAX_H3_") or node.targets[0].id in ("EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS"))]
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in self.ROUTE]
         self.assertEqual(sorted(node.name for node in functions), sorted(self.ROUTE))
         self.app = Flask(__name__)
@@ -160,7 +160,7 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
         self.lookups = mock.Mock(side_effect=OSError("no network in this test"))
         self.connections = []
         scope = dict(
-            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path,
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, re=re,
             math=math, secrets=secrets, time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, REPO_SPECS={},
             DEFAULT_SPEC={"must_files": ["model_index.json"]}, KOKORO_REPO="hexgrad/Kokoro-82M",

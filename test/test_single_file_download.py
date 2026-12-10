@@ -1,7 +1,9 @@
 """Exercise production download helpers without importing the ML server stack."""
 import ast
+import json
 import logging
 import hashlib
+import re
 import sys
 import tempfile
 import threading
@@ -14,7 +16,8 @@ from unittest.mock import Mock
 SOURCE = Path(__file__).parents[1] / 'src/server/diffuser.py'
 sys.path.insert(0, str(SOURCE.parent))
 TREE = ast.parse(SOURCE.read_text())
-NAMES = {'_expected_size', '_download_single_file', '_single_file_status', '_is_valid_gguf'}
+NAMES = {'_expected_size', '_download_single_file', '_single_file_status', '_is_valid_gguf',
+         '_write_verified_marker', '_verified_marker_path', '_verified_marker', '_url_revision'}
 
 
 class SingleFileDownloadTest(unittest.TestCase):
@@ -26,14 +29,14 @@ class SingleFileDownloadTest(unittest.TestCase):
                         PipelineDownload=object, MODEL_DIR=self.root,
                         normalize_model_filename=str.lower,
                         _gguf_lock=lambda _: threading.Lock(), _hf_token=lambda: None,
-                        download_manager=Mock(), requests=Mock(), logger=logging.getLogger(__name__))
+                        download_manager=Mock(), requests=Mock(), logger=logging.getLogger(__name__), json=json, re=re)
         nodes = [node for node in TREE.body if
                  isinstance(node, ast.FunctionDef) and node.name in NAMES or
-                 isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'EXPECTED_SIZES' for t in node.targets)]
+                 isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('EXPECTED_SIZES', 'VERIFIED_DIR') for t in node.targets)]
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), 'exec'), self.env)
         self.name = 'z-image-turbo-q4_k_m.gguf'
         self.path = self.root / self.name
-        self.size = 5_017_613_376  # upstream LFS metadata, 2026-10-04
+        self.size = self.env['EXPECTED_SIZES'][self.name]  # its size at the pinned commit
         self.pipeline = SimpleNamespace(cancelled=False)
 
     def write_model(self, size=None, magic=b'GGUF'):
@@ -113,6 +116,27 @@ class SingleFileDownloadTest(unittest.TestCase):
         status = self.env['_single_file_status']({'name': HAND_LANDMARKER_FILE, 'size': len(model)})
         self.assertTrue(status['ok'])
         self.assertEqual(status['path'], str(self.root / HAND_LANDMARKER_FILE))
+
+    def test_a_verified_download_leaves_a_marker_with_its_digest_and_commit(self):
+        # Readiness reads the marker instead of hashing the file again; the commit says which upload it is.
+        name = 'pinned-fixture.gguf'
+        path = self.root / name
+        model = b'GGUF pinned bytes'
+        digest = hashlib.sha256(model).hexdigest()
+        commit = 'b' * 40
+        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(model))
+        self.env['_download_single_file'](self.pipeline, 'pinned', name, f'https://huggingface.co/o/r/resolve/{commit}/F.gguf',
+                                          size_hint=len(model), sha256=digest)
+        marker = self.env['_verified_marker'](path, self.root)
+        self.assertEqual((marker['sha256'], marker['revision'], marker['size']), (digest, commit, len(model)))
+        # A file that fails its check is removed and leaves no marker.
+        path.unlink()
+        (self.root / '.verified').joinpath(name + '.json').unlink()
+        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(b'GGUF other bytes!'))
+        with self.assertRaisesRegex(ValueError, 'integrity'):
+            self.env['_download_single_file'](self.pipeline, 'pinned', name, 'https://example.test/pinned',
+                                              size_hint=len(model), sha256=digest)
+        self.assertFalse((self.root / '.verified' / (name + '.json')).exists())
 
 
 if __name__ == '__main__':

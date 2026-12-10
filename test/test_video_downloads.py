@@ -6,6 +6,7 @@ The models are read from the folders the downloader fills, never through a repos
 would read the Hugging Face cache instead, or download into it.
 """
 import ast
+import re
 import math
 import secrets
 import socket
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
-GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
+GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_pinned_hub_url", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero")
 # Text-to-video reads no image, so it starts the plan without the image adapter.
@@ -46,14 +47,14 @@ class VideoRefusalTest(unittest.TestCase):
         self.root = Path(folder.name)
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256"))]
+                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS"))]
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
         # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.
         self.lookups = mock.Mock(side_effect=OSError("no network in this test"))
         self.connections = []
         scope = dict(
-            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math, secrets=secrets,
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math, secrets=secrets, re=re,
             time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
             Tuple=Tuple, _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, REPO_SPECS={},
             DEFAULT_SPEC={"must_files": ["model_index.json"]}, KOKORO_REPO="hexgrad/Kokoro-82M", _hf_token=lambda: None,

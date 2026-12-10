@@ -6,13 +6,14 @@ weights than the ones the product was checked with. This runs the production dow
 mocked: nothing is downloaded and no socket is opened.
 """
 import ast
+import json
 import logging
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from unittest import mock
 
 SOURCE = Path(__file__).parents[1] / "src/server/diffuser.py"
@@ -20,7 +21,8 @@ sys.path.insert(0, str(SOURCE.parent))
 TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 REPOS = ("SDXL_BASE_REPO", "SDXL_REFINER_REPO", "Z_REPO", "LTX2_REPO", "WAN_REPO")
 MAPS = ("SDXL_BASE_PINNED_FILES", "SDXL_REFINER_PINNED_FILES", "Z_PINNED_FILES", "LTX2_PINNED_FILES",
-        "WAN_PINNED_FILES", "PINNED_REPO_FILES")
+        "WAN_PINNED_FILES", "PINNED_REPO_FILES", "HUB_REVISIONS", "VERIFIED_DIR")
+HELPERS = ("_download_repo_files", "_hub_revision", "_write_verified_marker", "_verified_marker_path", "_verified_marker")
 
 
 class RepoFileDownloadTest(unittest.TestCase):
@@ -32,16 +34,15 @@ class RepoFileDownloadTest(unittest.TestCase):
         manager = mock.Mock()
         manager.update_progress.side_effect = lambda _pl, _tid, done, total: self.progress.append((done, total))
         self.env: Dict[str, Any] = dict(
-            Path=Path, Dict=Dict, Any=Any, List=List, PipelineDownload=object, time=time,
+            Path=Path, Dict=Dict, Any=Any, List=List, Optional=Optional, PipelineDownload=object, time=time, json=json,
             logger=logging.getLogger(__name__), download_manager=manager, _hf_token=lambda: None,
-            hf_hub_url=lambda repo_id, filename, **_: f"https://example.test/{repo_id}/{filename}",
+            hf_hub_url=lambda repo_id, filename, revision=None, **_: f"https://example.test/{repo_id}/{revision}/{filename}",
             repo_local_dir=lambda repo_id: self.root / repo_id.replace("/", "--"),
             _is_valid_safetensors=lambda _path: True, _is_valid_gguf=lambda _path: True,
         )
         nodes = [node for node in TREE.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
                  and node.targets[0].id in (*REPOS, *MAPS)]
-        nodes.append(next(node for node in TREE.body
-                          if isinstance(node, ast.FunctionDef) and node.name == "_download_repo_files"))
+        nodes.extend(node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in HELPERS)
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), self.env)
         self.pipeline = mock.Mock(cancelled=False)
 
@@ -95,6 +96,40 @@ class RepoFileDownloadTest(unittest.TestCase):
         verify = mock.Mock()
         self.run_download(repo_id, [{"path": "model_index.json", "size": 609}], self.sparse(609), verify)
         verify.assert_not_called()
+
+    def test_every_file_is_fetched_at_the_repository_s_pinned_commit(self):
+        # A moving branch can serve other bytes than were pinned; the commit serves the pinned ones.
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, _sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), mock.Mock())
+        url = self.env["_stream_download"].call_args.args[0]
+        self.assertEqual(url, f"https://example.test/{repo_id}/{self.env['HUB_REVISIONS'][repo_id]}/{path}")
+        self.assertRegex(self.env["HUB_REVISIONS"][repo_id], r"^[0-9a-f]{40}$")
+
+    def test_a_verified_file_leaves_a_marker_its_later_checks_read(self):
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), mock.Mock())
+        root = self.env["repo_local_dir"](repo_id)
+        marker = self.env["_verified_marker"](root / path, root)
+        self.assertEqual(marker["sha256"], sha256)
+        self.assertEqual(marker["revision"], self.env["HUB_REVISIONS"][repo_id])
+        self.assertEqual(marker["size"], size)
+        self.assertTrue(str(self.env["_verified_marker_path"](root / path, root)).startswith(str(root / ".verified")),
+                        "kept in a hidden folder no loader reads")
+        # A file changed since it was verified no longer matches its marker.
+        with open(root / path, "r+b") as stream:
+            stream.truncate(size - 1)
+        self.assertIsNone(self.env["_verified_marker"](root / path, root))
+
+    def test_a_file_that_fails_its_check_leaves_no_marker(self):
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, _sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        with self.assertRaises(ValueError):
+            self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size),
+                              mock.Mock(side_effect=ValueError("failed integrity verification")))
+        root = self.env["repo_local_dir"](repo_id)
+        self.assertFalse((root / ".verified").exists())
 
 
 if __name__ == "__main__":

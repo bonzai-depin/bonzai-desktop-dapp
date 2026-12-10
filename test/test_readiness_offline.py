@@ -10,6 +10,7 @@ import ast
 import builtins
 import hashlib
 import os
+import re
 import math
 import shutil
 import socket
@@ -30,7 +31,8 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness",
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
-             "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_verified_hub_copy")
+             "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_verified_hub_copy",
+             "_pinned_hub_url", "_hub_revision", "_list_required_remote_files")
 
 
 def plan_names() -> List[str]:
@@ -70,7 +72,7 @@ class OfflineScope(unittest.TestCase):
         scope.update(HAND_LANDMARKER_FILE=finger_frame_workflow.HAND_LANDMARKER_FILE,
                      HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
         scope.update(
-            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time,
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time, re=re,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
                 "a download that cannot fit was started")}),
             datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
@@ -152,6 +154,30 @@ class ReadinessOfflineTest(OfflineScope):
         for line, name in started:
             with self.subTest(line=line):
                 self.assertIn(name, names)
+
+    def test_every_download_is_pinned_to_a_commit(self):
+        # A moving branch can serve other bytes than the sizes and digests pinned here, and the download then fails
+        # its check (the Z-Image GGUF was replaced upstream after it was pinned). A commit serves the pinned bytes.
+        revisions = self.scope["HUB_REVISIONS"]
+        for name in plan_names():
+            plan = self.scope["_cached_plan_for"](name)
+            for repo in plan["repos_to_fetch"]:
+                with self.subTest(pipeline=name, repo=repo):
+                    self.assertRegex(revisions.get(repo, ""), r"^[0-9a-f]{40}$")
+            for entry in plan["single_files"]:
+                url = entry.get("url") or ""
+                with self.subTest(pipeline=name, file=entry["name"]):
+                    self.assertNotIn("/resolve/main/", url)
+                    if url.startswith("https://huggingface.co/"):
+                        self.assertRegex(url, r"/resolve/[0-9a-f]{40}/")
+        self.assertOffline()
+
+    def test_a_repository_is_listed_at_its_pinned_commit(self):
+        api = self.hub.return_value
+        api.list_repo_tree.return_value = [mock.Mock(path="transformer/config.json", size=10)]
+        repo = "Lightricks/LTX-2"
+        self.scope["_list_required_remote_files"](repo)
+        self.assertEqual(api.list_repo_tree.call_args.kwargs["revision"], self.scope["HUB_REVISIONS"][repo])
 
     def test_image_quality_asks_only_for_the_transformer_it_reads(self):
         # /image/quality reads the local checkpoint when there is one: the GGUF is not needed then.

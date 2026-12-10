@@ -393,6 +393,33 @@ PINNED_REPO_FILES = {
     LTX2_REPO: LTX2_PINNED_FILES,
     WAN_REPO: WAN_PINNED_FILES,
 }
+# The commit each Hugging Face repository is downloaded at, from one model-info request per repository on 2026-12-10
+# (https://huggingface.co/api/models/<repo>, its "sha"). A moving branch can serve other bytes than the sizes and
+# SHA-256 pinned here, and the download then fails its check; a commit serves what was pinned. Every pinned file was
+# compared with its listing at that commit. ACE-Step's repository now answers as ACE-Music/acestep-v15-xl-turbo-diffusers:
+# the Hub redirects the old name, and installed copies keep their folder.
+HUB_REVISIONS = {
+    "3ndetz/LTX2-Rapid-Merges-GGUF": "b89b847afb95edcc1391e49a5adc92ed5b13ba8d",
+    "ACE-Step/acestep-v15-xl-turbo-diffusers": "200ba991ae448051e14b0183157e35c2d27c9fb0",
+    "google/timesfm-2.0-500m-pytorch": "dc2443792ce5516872b89b37cf1bc058c3bf0c10",
+    "hexgrad/Kokoro-82M": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+    "Lightricks/LTX-2": "64f65d09e0b76c96202b5bc09997673184cf9b5d",
+    "MachineDelusions/LTX-2_Image2Video_Adapter_LoRa": "c861337b6eeebf3a7edd63812186b2c18e44a571",
+    "meetara-lab/meetara-qwen3.5-0.8b-gguf": "78d60a8b1aeee54de73ce1e5cad4b326ad5279f9",
+    "MiniMaxAI/MiniMax-H3": "12253298adb81e36757eabebb81d2ba1c0cc70cc",
+    "Qwen/Qwen-Image-2.1": "d26bb61231c349cf6b7896fa83353113880e1ba3",
+    "Qwen/Qwen-Image-2.1-Turbo": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+    "Qwen/Qwen3.5-0.8B": "2fc06364715b967f1860aea9cf38778875588b17",
+    "Qwen/Qwen3.6-27B": "1cda14dd71a3f47115850eb790f416f165da1cb5",
+    "ResembleAI/chatterbox": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+    "stabilityai/stable-diffusion-xl-base-1.0": "462165984030d82259a11f4367a4eed129e94a7b",
+    "stabilityai/stable-diffusion-xl-refiner-1.0": "5d4cfe854c9a9a87939ff3653551c2b3c99a4356",
+    "Tongyi-MAI/Z-Image-Turbo": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+    "unsloth/Qwen-Image-2.1-GGUF": "2c31ccd392b367a6637841a143813320a02dff55",
+    "unsloth/Qwen-Image-2.1-Turbo-GGUF": "bd53e520a64472adaff780da0b2f2d7eb1605e30",
+    "unsloth/Z-Image-Turbo-GGUF": "b40f712c569ecfff42f2307dcc43399ae1d71318",
+    "Wan-AI/Wan2.2-I2V-A14B-Diffusers": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+}
 # Dasiwa GGUFs — pre-merged Wan 2.2 I2V variant with all LoRAs (Lightning
 # distillation + animation style) baked into the quantized weights.
 # Designed for: 4 steps, CFG 1.0, Sampler/Scheduler Euler/Simple or
@@ -572,8 +599,9 @@ IMAGE_FINETUNE_MODELS = {
 }
 
 EXPECTED_SIZES = {
-    # Exact upstream LFS size, not a rounded download/UI estimate.
-    "z-image-turbo-q4_k_m.gguf": 5_017_613_376,
+    # Exact upstream LFS size, not a rounded download/UI estimate. The Z-Image GGUF was 5_017_613_376 when first pinned;
+    # unsloth replaced it on 2026-10-29, and its pinned commit (HUB_REVISIONS) serves this size.
+    "z-image-turbo-q4_k_m.gguf": 3_850_130_496,
     "umt5-xxl-encoder-q3_k_m.gguf": 5_580_000_000,  # ~5.2GB GGUF text encoder
     "ltx-2-19b-distilled-q3_k_s.gguf": 8_667_234_304, #9_283_503_264,  # 9.28GB Q3_K_S distilled
     "minimax_h3_fl2va_pruned-ud-q2_k_xl.gguf": 8_063_029_344,
@@ -2179,12 +2207,69 @@ def _expected_size(name: str, url: Optional[str] = None) -> int:
     return int(EXPECTED_SIZES.get(normalize_model_filename(name), 0) or 0)
 
 
+VERIFIED_DIR = ".verified"
+
+
+def _verified_marker_path(path: Path, root: Path) -> Path:
+    """Where the marker of a file under root is kept: a hidden folder of root, so no loader reads it."""
+    return root / VERIFIED_DIR / (path.relative_to(root).as_posix() + ".json")
+
+
+def _write_verified_marker(path: Path, root: Path, sha256: str, revision: Optional[str] = None) -> None:
+    """Records that this file, at its size and modification time, matched its pinned SHA-256.
+
+    Readiness reads the marker instead of hashing gigabytes again. A file changed since no longer matches its marker.
+    A marker that cannot be written only costs a later check, so it never fails the download.
+    """
+    try:
+        info = path.stat()
+        marker = _verified_marker_path(path, root)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        staging = marker.with_name(marker.name + ".tmp")
+        staging.write_text(json.dumps({"size": info.st_size, "mtime_ns": info.st_mtime_ns, "sha256": sha256,
+                                       "revision": revision}), encoding="utf-8")
+        staging.replace(marker)
+    except (OSError, ValueError) as error:
+        logger.warning(f"[Download] Could not record that {path.name} was verified: {error}")
+
+
+def _verified_marker(path: Path, root: Path) -> Optional[Dict[str, Any]]:
+    """The marker of a file that has not changed since it was verified, or None."""
+    try:
+        data = json.loads(_verified_marker_path(path, root).read_text(encoding="utf-8"))
+        info = path.stat()
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("size") != info.st_size or data.get("mtime_ns") != info.st_mtime_ns:
+        return None
+    return data
+
+
+def _url_revision(url: str) -> Optional[str]:
+    """The commit a Hub URL is pinned to, if it is."""
+    match = re.search(r"/resolve/([0-9a-f]{40})/", url or "")
+    return match.group(1) if match else None
+
+
+def _hub_revision(repo_id: str) -> str:
+    """The commit a repository is listed and downloaded at; a repository no plan pins follows its main branch."""
+    return HUB_REVISIONS.get(repo_id, "main")
+
+
+def _pinned_hub_url(url: str) -> str:
+    """A Hub file URL at its repository's pinned commit instead of its main branch. Other URLs are unchanged."""
+    match = re.match(r"(https://huggingface\.co/([^/]+/[^/]+)/resolve/)main/(.+)$", url or "")
+    if not match or match.group(2) not in HUB_REVISIONS:
+        return url
+    return f"{match.group(1)}{HUB_REVISIONS[match.group(2)]}/{match.group(3)}"
+
+
 def _sf(name, url, size=0):
     from r2_models import MODEL_FILES, model_file
     normalized_name = normalize_model_filename(name)
     if normalized_name in MODEL_FILES:
         return model_file(normalized_name)
-    entry = {"name": normalized_name, "url": url, "size": int(size or 0) or _expected_size(normalized_name)}
+    entry = {"name": normalized_name, "url": _pinned_hub_url(url), "size": int(size or 0) or _expected_size(normalized_name)}
     if EXPECTED_SHA256.get(normalized_name):
         entry["sha256"] = EXPECTED_SHA256[normalized_name]
     return entry
@@ -2517,7 +2602,7 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
         return True if not allow_patterns else any(fnmatch(p, pat) for pat in allow_patterns)
 
     try:
-        items = api.list_repo_tree(repo_id=repo_id, repo_type="model", revision="main", recursive=True, expand=True)
+        items = api.list_repo_tree(repo_id=repo_id, repo_type="model", revision=_hub_revision(repo_id), recursive=True, expand=True)
         for it in items or []:
             # Hub 1.x returns RepoFile/RepoFolder objects without the legacy
             # `.type` discriminator. Accept both representations so byte-size
@@ -2535,7 +2620,7 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
 
     if not files:
         try:
-            paths = api.list_repo_files(repo_id=repo_id, repo_type="model", revision="main")
+            paths = api.list_repo_files(repo_id=repo_id, repo_type="model", revision=_hub_revision(repo_id))
             for pth in paths or []:
                 if _match(pth):
                     files.append({"path": pth, "size": 0})
@@ -2707,7 +2792,7 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
                 done = files_done
             download_manager.update_progress(pl, tid, done, total)
             continue
-        url = hf_hub_url(repo_id=repo_id, filename=rel, repo_type="model", revision="main")
+        url = hf_hub_url(repo_id=repo_id, filename=rel, repo_type="model", revision=_hub_revision(repo_id))
         if use_bytes:
             current_done = done
             # Use a mutable container to accumulate progress within the callback
@@ -2744,6 +2829,7 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
             except ValueError:
                 dest.unlink(missing_ok=True)
                 raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
+            _write_verified_marker(dest, base, pinned[rel][1], _hub_revision(repo_id))
         download_manager.update_progress(pl, tid, done, total)
         time.sleep(0)
 
@@ -2770,6 +2856,7 @@ def _download_single_file(pl: PipelineDownload, tid: str, name: str, url: str, s
                 from video_enhance import verify_asset
                 try:
                     verify_asset(dest, sha256)
+                    _write_verified_marker(dest, MODEL_DIR, sha256, _url_revision(url))
                 except ValueError:
                     format_ok = False
                     dest.unlink(missing_ok=True)
@@ -2805,6 +2892,7 @@ def _download_single_file(pl: PipelineDownload, tid: str, name: str, url: str, s
             except ValueError:
                 dest.unlink(missing_ok=True)
                 raise
+            _write_verified_marker(dest, MODEL_DIR, sha256, _url_revision(url))
         download_manager.update_progress(pl, tid, expected_size or dest.stat().st_size, expected_size or dest.stat().st_size)
 
 
