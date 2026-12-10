@@ -70,18 +70,26 @@ test('selecting a default never reports a loaded runtime or starts a download', 
   } finally { globalThis.window = previousWindow; }
 });
 
-test('download presentation restores lowercase identifiers without changing source URLs', () => {
+// A row says what a download is for (Image model, Text encoder…), never a repository path. The identifiers behind it
+// stay lowercase, as model files are saved, and a size the static catalog wrote as text is never shown as measured.
+test('a download row names the part it is, keeps identifiers lowercase, and never changes its source', () => {
   const source = { type: 'diffusion', repo: 'Black-Forest-Labs/FLUX.2-Klein', size: '5 GB', description: 'Hidden', url: 'https://example.org/MixedCase' };
-  assert.deepEqual(presentation.downloadItems([source, source, { filename: 'MODEL.GGUF', type: 'llm', size: '7 GB' }]), [
-    { category: 'image', name: 'black-forest-labs/flux.2-klein', size: '5 GB' }, { category: 'language', name: 'model.gguf', size: '7 GB' },
+  const rows = presentation.downloadItems([source, source, { filename: 'MODEL.GGUF', type: 'llm', size: '7 GB' }]);
+  assert.deepEqual(rows.map(({ category, part, names, count, bytes }) => ({ category, part, names, count, bytes })), [
+    { category: 'image', part: 'model', names: ['black-forest-labs/flux.2-klein'], count: 1, bytes: null },
+    { category: 'language', part: 'model', names: ['model.gguf'], count: 1, bytes: null },
   ]);
   assert.equal(source.repo, 'Black-Forest-Labs/FLUX.2-Klein');
-  assert.deepEqual(presentation.downloadItems(['SECRET.GGUF']), [{ category: 'resources', name: 'secret.gguf', size: '' }]);
-  assert.deepEqual(presentation.downloadTasks([{ filename: 'SECRET.GGUF', status: 'failed', progress: 20 }], [{ filename: 'SECRET.GGUF', type: 'llm' }]), [{ category: 'language', name: 'secret.gguf', status: 'failed', progress: 20 }]);
+  assert.equal(source.url, 'https://example.org/MixedCase');
+  assert.deepEqual(presentation.downloadItems(['SECRET.GGUF']).map(row => [row.category, row.names]), [['resources', ['secret.gguf']]]);
+  assert.deepEqual(presentation.downloadTasks([{ filename: 'SECRET.GGUF', status: 'failed', progress: 20 }], [{ filename: 'SECRET.GGUF', type: 'llm' }]),
+    [{ category: 'language', part: 'model', label: '', name: 'secret.gguf', status: 'failed', progress: 20 }]);
 });
 
 const dictionary = { ...rcDownloadMessages.en, common: { download: 'Download', cancel: 'Cancel' }, create: { downloading: 'Downloading', downloadRequired: 'Download Required' } };
-const translate = key => key.split('.').reduce((value, field) => value?.[field], dictionary) || key;
+// Fills {placeholders} as the app's i18n does, so a sentence is checked as a person reads it.
+const translate = (key, params = {}) => String(key.split('.').reduce((value, field) => value?.[field], dictionary) || key)
+  .replace(/\{(\w+)\}/g, (whole, name) => (name in params ? params[name] : whole));
 const { descriptor } = parse(fs.readFileSync(new URL('../src/components/DownloadRequirement.vue', import.meta.url), 'utf8'));
 const compiled = compileScript(descriptor, { id: 'download-requirement-test', inlineTemplate: true }).content
   .replace(/import \{([^}]+)\} from ['"]vue['"];?/g, (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = vue;`)
@@ -98,15 +106,20 @@ const render = async props => {
 test('the shared requirement renders concise missing, disabled, progress and error states', async () => {
   const missing = await render({ items: [{ category: 'image', name: 'FLUX.2 Klein', description: 'Never show this model description' }] });
   assert.match(missing, /Download Required/);
-  assert.match(missing, />flux.2 klein</);
+  assert.match(missing, />Image model</, 'the row says what the download is for');
+  assert.doesNotMatch(missing, /flux/i, 'not the file or the model it is');
+  assert.match(missing, />Size not known</, 'no pinned size, no number');
   assert.match(missing, /inventory_2/);
   assert.doesNotMatch(missing, /Never show/);
   const blocked = await render({ items: [], disabled: true, error: 'Authentication needed' });
-  assert.match(blocked, /disabled/);
+  // Off but still focusable, so the keyboard reaches the reason in its tip.
+  assert.match(blocked, /aria-disabled="true"/);
+  assert.doesNotMatch(blocked, /<button[^>]*\sdisabled/);
   assert.match(blocked, /Download failed/);
   const progress = await render({ active: true, cancellable: true, progress: 135, tasks: [{ filename: 'MODEL.GGUF', status: 'DOWNLOADING', progress: 34.6 }] });
   assert.match(progress, /value="100"/);
-  assert.match(progress, />model\.gguf</);
+  assert.match(progress, />Model files</);
+  assert.doesNotMatch(progress, /model\.gguf/i);
 
   assert.doesNotMatch(progress, />downloading</);
   assert.match(progress, /35%/);
@@ -137,18 +150,22 @@ test('a download shows what it takes before it starts, counting a shared reposit
   }
 });
 
+// The total is what its rows add up to, so a person can check it. One row without a pinned size makes it a lower
+// bound, never a smaller number said as exact. A download that cannot fit says so before it starts.
 test('the card shows the total before a download, and says so instead of starting when it cannot fit', async () => {
-  const items = [{ category: 'video', name: 'lightricks/ltx-2', size: '54 GB' }];
+  const items = [{ repo: 'Lightricks/LTX-2', category: 'video', bytes: 54e9 }, { name: 'ltx-2-19b-distilled-q3_k_s.gguf', category: 'video', bytes: 14e9 }];
   const fits = await render({ items, needBytes: 68e9, freeBytes: 400e9 });
-  assert.match(fits, /68 GB/);
-  assert.doesNotMatch(fits, /hard_drive|disabled/);
-  const lowerBound = await render({ items, needBytes: 22e9, needKnown: false, freeBytes: 400e9 });
-  assert.match(lowerBound, /At least/);
+  assert.match(fits, />Supporting files<[\s\S]*>54 GB<[\s\S]*>Video model<[\s\S]*>14 GB</);
+  assert.match(fits, /bz-download-requirement__total[^>]*>68 GB</);
+  assert.doesNotMatch(fits, /hard_drive|aria-disabled/);
+  const unpinned = [items[0], { name: 'ltx-2-19b-distilled-q3_k_s.gguf', category: 'video' }];
+  const lowerBound = await render({ items: unpinned, needBytes: 22e9, needKnown: false, freeBytes: 400e9 });
+  assert.match(lowerBound, />At least 54 GB</, 'the rows it knows, not a smaller figure');
   const full = await render({ items, needBytes: 68e9, freeBytes: 40e9 });
   assert.match(full, /hard_drive/);
   assert.match(full, /is-blocked/);
-  assert.match(full, /<button[^>]*disabled/);
-  assert.match(full, /role="status"[^>]*>Needs/);
+  assert.match(full, /<button[^>]*aria-disabled="true"/);
+  assert.match(full, /role="status"[^>]*>Needs 68 GB; 40 GB is free/);
   // While a download runs, it has already taken its space: no warning.
   assert.doesNotMatch(await render({ items, needBytes: 68e9, freeBytes: 40e9, active: true, progress: 10 }), /hard_drive|Needs/);
 });
