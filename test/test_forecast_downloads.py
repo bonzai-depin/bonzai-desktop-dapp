@@ -64,8 +64,12 @@ class ForecastDownloadTest(unittest.TestCase):
             DeviceManager=mock.Mock(**{"get_device.return_value": device}),
         )
         exec(compile(ast.Module(body=constants + [found[name] for name in FUNCTIONS], type_ignores=[]), "diffuser", "exec"), self.scope)
-        # An empty Hugging Face cache: an earlier install left nothing there either.
+        # An empty Hugging Face cache: an earlier install left nothing there either. huggingface_hub reads where its
+        # cache is when it is first imported, which an earlier test may have done: its constant is set as well, or
+        # the forecast would find this computer's own cache and load what it holds.
+        import huggingface_hub.constants as hub_constants
         for patcher in (mock.patch.dict("os.environ", {"HF_HUB_CACHE": hub.name, "HF_HOME": hub.name}),
+                        mock.patch.object(hub_constants, "HF_HUB_CACHE", hub.name),
                         mock.patch.object(socket.socket, "connect", self.connect)):
             patcher.start()
             self.addCleanup(patcher.stop)
