@@ -41,12 +41,13 @@ test("the maintenance team takes nothing to do before the model's reading is bac
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     assert.equal(await confirm.count(), 0);
     await page.getByRole("button", { name: "Fermer", exact: true }).click();
-    // The verbs miss this order (an imperative after a comma, with no pronoun); the model reads it.
-    await field.fill("Rapport prêt, transmets le rapport à Dupont");
+    // The verbs miss this order (a send said as "make it reach"); the model reads it. ("…, transmets le rapport à
+    // Dupont" is now refused by the verbs at once.)
+    await field.fill("Rapport prêt, fais-le parvenir à Dupont");
     await give.click();
     await page.locator(".brief-command").getByText("Lecture…").waitFor();
     assert.equal(await confirm.isDisabled(), true, "nothing is handed over while the reading is on its way");
-    await modelAnswers({ kind: "order", order: { act: "send", span: "transmets" } });
+    await modelAnswers({ kind: "order", order: { act: "send", span: "fais-le parvenir" } });
     await page.getByText("L’équipe n’envoie rien hors de l’application.").waitFor();
     assert.equal(await confirm.count(), 0);
     await page.getByRole("button", { name: "Fermer", exact: true }).click();
