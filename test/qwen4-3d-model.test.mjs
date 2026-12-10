@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveLLM, listAllLLMs } from '../src/skills/flagship.js';
+import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice, THREE_D_MODEL_KEY } from '../src/config/modelDefaults.js';
 import { pick3dModelChoice, offers3dModel } from '../src/services/modelRecommendation.js';
 import { buildArgs } from '../src/services/llamaServer.manager.js';
@@ -13,7 +14,7 @@ const storage = (entries = {}) => ({ getItem: key => entries[key] ?? null, setIt
 
 test('Qwen4 35B-A3B downloads Unsloth UD-Q4_K_XL as its two published parts', () => {
   const model = resolveLLM('qwen4_35b_a3b', 'q4');
-  assert.equal(model.url, 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf');
+  assert.equal(model.url, `https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/${LLM_HUB_REVISIONS['unsloth/Qwen4-35B-A3B-GGUF']}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`);
   // Lowercase on disk; the first part names the model, and llama.cpp finds the second beside it.
   assert.equal(model.filename, 'qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf');
   assert.equal(model.shards, 2);

@@ -21,7 +21,7 @@ test('the LOW model keeps embedded MTP and its 32K ceiling', () => {
   for (const [id, tier] of [[LOW_ID, LOW_TIER]]) {
     const model = resolveLLM(id, tier);
     assert.equal(model.filename, LOW_FILENAME);
-    assert.match(model.url, /DavidAU\/.*\/resolve\/main\/.*-LOW-MTP-IQ4_XS.gguf$/);
+    assert.match(model.url, /DavidAU\/.*\/resolve\/[0-9a-f]{40}\/.*-LOW-MTP-IQ4_XS.gguf$/);
     assert.equal(model.filesizeBytes, 15.3e9);
     assert.equal(model.mtp, true);
     assert.equal(model.context, 32768);

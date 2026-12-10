@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveLLM, listAllLLMs, LLM_BASE_MODELS } from '../src/skills/flagship.js';
+import { LLM_HUB_REVISIONS } from '../src/shared/hubRevisions.js';
 import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_LLM_FILENAME, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS, DEFAULT_3D_LLM_FILENAME, preferredModelFilename, selectPreferredModel } from '../src/config/modelDefaults.js';
 import { pick3dLlmTier, recommendFirstRunModel } from '../src/services/modelRecommendation.js';
 import { buildArgs, thinkingKwargs, thinkingRequest, createReasoningJoiner, THINKING_OFF_BUDGET } from '../src/services/llamaServer.manager.js';
@@ -14,7 +15,7 @@ test('each quant downloads the mainline llama.cpp layout and is stored as a load
   for (const [tier, quant, bytes] of [['q2', 'Q2_K_XL', 9.14e9], ['q4', 'Q4_K_XL', 17.63e9], ['q8', 'Q8_K_XL', 22.87e9]]) {
     const model = resolveLLM('inkling_2_mini', tier);
     // The root files of the repository use a layout mainline llama.cpp cannot read.
-    assert.equal(model.url, `https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-${quant}.gguf_file`);
+    assert.equal(model.url, `https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/${LLM_HUB_REVISIONS['unsloth/Inkling-2-Mini-GGUF']}/Mainline_Support/Inkling-2-Mini-UD-${quant}.gguf_file`);
     assert.equal(model.filename, `inkling-2-mini-ud-${quant.toLowerCase()}.gguf`);
     assert.equal(model.filesizeBytes, bytes);
     assert.equal(model.isMoE, true);

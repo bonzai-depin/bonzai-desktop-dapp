@@ -15,6 +15,7 @@ import { robinhoodScreenMessages } from '../src/i18n/screen-robinhood.js';
 import { tcgScreenMessages } from '../src/i18n/screen-tcg.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
 import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
+import { hubFileUrl } from '../src/shared/hubRevisions.js';
 
 // The screens' own catalogs, in English: what a notice or a log line says is part of the outcome.
 const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en, workflowFailureMessages.en);
@@ -38,7 +39,7 @@ function loadSkill(name, { api = {}, fetch = async () => { throw Error('Unexpect
   const timers = [];
   const bindings = {
     ...vue, onMounted: () => {}, onUnmounted: () => {}, onBeforeUnmount: () => {}, watch: () => {},
-    window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [],
+    window: { electronAPI: api }, fetch, getAuthHeaders: () => ({}), listAllLLMs: () => [], hubFileUrl,
     BonzaiPulse: {}, VueMarkdown: {}, BzCloseButton: {}, MintModal: {}, uuid: () => 'scan-id', i18n, vTip: {},
     // The shared rules, as imported; a screen that words its failures with a helper of its own keeps that one.
     ...Object.fromEntries(Object.entries(failureRules).filter(([key]) => !new RegExp(`\\b(?:const|let|function)\\s+${key}\\b`).test(code))),

@@ -13,6 +13,7 @@ import { agentAvatarSource } from "../utils/agentAvatar.js";
 
 import { buildCompanionPortraitPrompt, companionPortraitDimensions } from "./companionPortrait.js";
 import { createSkillDefinition } from "./types.js";
+import { hubFileUrl } from "../shared/hubRevisions.js";
 import { getMarketplaceSkillOwners } from "./companionSkillRoadmap.js";
 import {
   getAuthHeaders,
@@ -1391,7 +1392,8 @@ export const LLM_BASE_MODELS = {
     tiers: {
       q4: {
         repo: "unsloth/MiniMax-M2.5-GGUF",
-        file: "MiniMax-M2.5-UD-Q4_K_XL-00001-of-00004.gguf",
+        // The repository keeps these parts in a folder; the file on disk keeps its own name.
+        file: "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00001-of-00004.gguf",
         size: 131,
         vram: 140,
         shards: 4,
@@ -1669,7 +1671,8 @@ export const LLM_BASE_MODELS = {
     tiers: {
       q4: {
         repo: "unsloth/Kimi-K2.5-GGUF",
-        file: "Kimi-K2.5-UD-Q4_K_XL-00001-of-00013.gguf",
+        // The repository keeps these parts in a folder; the file on disk keeps its own name.
+        file: "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00001-of-00013.gguf",
         size: 622,
         vram: 640,
         shards: 13,
@@ -1741,7 +1744,8 @@ export function resolveLLM(baseKey, tier = "q4") {
   const spec = model.tiers[tier];
   if (!spec) return null;
 
-  const url = `https://huggingface.co/${spec.repo}/resolve/main/${spec.file}`;
+  // Each file at its repository's pinned commit (src/shared/hubRevisions.js), never a moving branch.
+  const url = hubFileUrl(spec.repo, spec.file);
   // `localFile` names the file on disk when the published name is not a loadable `.gguf`.
   const filename = (spec.localFile || spec.file.split("/").pop()).toLowerCase();
   const tierLabel = LLM_TIER_LABELS[tier];
@@ -1753,7 +1757,7 @@ export function resolveLLM(baseKey, tier = "q4") {
   let mmprojUrl = null;
   if (model.mmprojSpec) {
     mmproj = model.mmprojSpec.file.toLowerCase();
-    mmprojUrl = `https://huggingface.co/${model.mmprojSpec.repo}/resolve/main/${model.mmprojSpec.file}`;
+    mmprojUrl = hubFileUrl(model.mmprojSpec.repo, model.mmprojSpec.file);
   }
 
   // Optional speculative-decoding draft model. We expose the draft's main
@@ -1768,7 +1772,7 @@ export function resolveLLM(baseKey, tier = "q4") {
   ) {
     const draftSpec = LLM_BASE_MODELS[model.draftKey].tiers.q4;
     draftModel = draftSpec.file.toLowerCase();
-    draftUrl = `https://huggingface.co/${draftSpec.repo}/resolve/main/${draftSpec.file}`;
+    draftUrl = hubFileUrl(draftSpec.repo, draftSpec.file);
   }
 
   return {
@@ -1933,7 +1937,7 @@ export const MODEL_REQUIREMENTS = {
     additionalFiles: [
       {
         name: "qwen3.5-4b-ud-q4_k_xl.gguf",
-        url: "https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+        url: hubFileUrl("unsloth/Qwen3.5-4B-MTP-GGUF", "Qwen3.5-4B-UD-Q4_K_XL.gguf"),
         filesizeBytes: 2.8e9,
         // Loaded by the language-model server and downloaded on its own, not by the music pipeline.
         llm: true,
@@ -1957,7 +1961,7 @@ export const MODEL_REQUIREMENTS = {
     additionalFiles: [
       {
         name: "qwen3.5-4b-ud-q4_k_xl.gguf",
-        url: "https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+        url: hubFileUrl("unsloth/Qwen3.5-4B-MTP-GGUF", "Qwen3.5-4B-UD-Q4_K_XL.gguf"),
         filesizeBytes: 2.8e9,
         // Loaded by the language-model server and downloaded on its own, not by the music pipeline.
         llm: true,
@@ -4183,7 +4187,7 @@ async function callFlaskEndpoint(endpoint, payload) {
 const DEFAULT_LLM = {
   modelname: "LLaMA 3.1 8B",
   filename: "meta-llama-3.1-8b-instruct-q4_k_m.gguf",
-  url: "https://huggingface.co/lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+  url: hubFileUrl("lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF", "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"),
   parameters: 8000000000,
   context: 131072,
 };
@@ -4197,7 +4201,7 @@ const MEDITATION_LLM = resolveLLM("qwen3_5_9b", "q4");
 const ROLEPLAY_LLM = {
   modelname: "NemoMix Unleashed 12B Heretic",
   filename: "nemomix-unleashed-12b-heretic.q4_k_m.gguf",
-  url: "https://huggingface.co/mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF/resolve/main/NemoMix-Unleashed-12B-Heretic.Q4_K_M.gguf",
+  url: hubFileUrl("mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF", "NemoMix-Unleashed-12B-Heretic.Q4_K_M.gguf"),
   parameters: 12000000000,
   context: 131072,
 };

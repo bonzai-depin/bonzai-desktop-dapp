@@ -164,6 +164,7 @@
 
 <script>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
+import { hubFileUrl } from '../../shared/hubRevisions.js';
 import BonzaiPulse from '../BonzaiPulse.vue';
 import { i18n } from '../../i18n/index.js';
 import { vTip } from '../../services/company/guide/tooltip.js';
@@ -182,7 +183,7 @@ const API_BASE =
 // which overflows on the narrative prompt.
 const NARRATIVE_LLM_SPEC = {
   filename: 'qwen3.5-4b-ud-q4_k_xl.gguf',
-  url: 'https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf',
+  url: hubFileUrl('unsloth/Qwen3.5-4B-MTP-GGUF', 'Qwen3.5-4B-UD-Q4_K_XL.gguf'),
   filesizeBytes: 2.8e9,
   parameters: 4e9,
   context: 32768,

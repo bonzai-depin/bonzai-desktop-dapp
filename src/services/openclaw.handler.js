@@ -13,6 +13,7 @@
  */
 
 import * as roleplayStore from "./roleplayStore.service.js";
+import { hubFileUrl } from "../shared/hubRevisions.js";
 import {
   findCompanion,
   findScenario,
@@ -185,7 +186,7 @@ const ROLEPLAY_LLM = {
   modelKey: 'llm_nemomix_12b_heretic',
   modelname: 'NemoMix Unleashed 12B Heretic',
   filename: 'nemomix-unleashed-12b-heretic.q4_k_m.gguf',
-  url: 'https://huggingface.co/mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF/resolve/main/NemoMix-Unleashed-12B-Heretic.Q4_K_M.gguf',
+  url: hubFileUrl('mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF', 'NemoMix-Unleashed-12B-Heretic.Q4_K_M.gguf'),
   filesizeBytes: 7.48e9,
   parameters: 12000000000,
   context: 131072,

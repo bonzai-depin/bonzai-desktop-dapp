@@ -8,6 +8,7 @@ import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 import { taskCall } from "../src/services/heldRun.js";
 import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
+import { hubFileUrl } from '../src/shared/hubRevisions.js';
 
 const source = readFileSync(new URL("../src/components/skills/ChartForecasterSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -28,7 +29,7 @@ function mount({ fetch, chat = async () => "A description.", props = {} } = {}) 
   const failureRules = sharedFailureRules(i18n);
   const prompts = [];
   const api = { loadModel: async () => true, resetChat: async () => true, chat: async (prompt) => { prompts.push(prompt); return chat(prompt); } };
-  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, taskCall, ...failureRules, console: { warn() {}, error() {}, log() {} } };
+  const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, taskCall, hubFileUrl, ...failureRules, console: { warn() {}, error() {}, log() {} } };
   const entries = Object.entries(bindings).filter(([key]) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== "default");
   const component = new Function(...entries.map(([key]) => key), code)(...entries.map(([, value]) => value));
   const events = [];

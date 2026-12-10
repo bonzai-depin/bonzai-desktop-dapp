@@ -431,6 +431,7 @@ import { loadSmartAgents, smartAgentCatalog } from "../services/smartAgentCatalo
 import { checkSlotPurchases } from "../services/agentSlotMint.js";
 import DownloadRequirement from "./DownloadRequirement.vue";
 import RobinhoodCouncil from "./RobinhoodCouncil.vue";
+import { hubFileUrl } from "../shared/hubRevisions.js";
 import {
   DEFAULT_COMPANIONS,
   getSkillModelRequirements,
@@ -1511,7 +1512,7 @@ export default {
     // Model config
     const modelConfig = {
       modelname: "LLaMA 3.1 8B",
-      url: "https://huggingface.co/lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+      url: hubFileUrl("lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF", "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"),
       filename: "meta-llama-3.1-8b-instruct-q4_k_m.gguf",
       filesizeBytes: 4.92e9,
       parameters: 8000000000,

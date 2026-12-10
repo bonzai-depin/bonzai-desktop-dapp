@@ -99,6 +99,7 @@ import {
 } from "./scripts/dataset-studio.js";
 import { RobinhoodMcpManager } from "./main/robinhood-mcp.js";
 import { applyProfile } from "./main/profile.js";
+import { hubFileUrl } from "./shared/hubRevisions.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Globals / paths
@@ -5317,7 +5318,7 @@ ipcMain.handle("synth-example-delete", async (_event, id) => {
 // Code-specialized 7B dense model, Q5 quantization for higher fidelity output.
 const DATASET_STUDIO_MODEL_CONFIG = {
   filename: "qwen2.5-coder-7b-instruct-q5_k_m.gguf",
-  url: "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q5_k_m.gguf",
+  url: hubFileUrl("Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "qwen2.5-coder-7b-instruct-q5_k_m.gguf"),
   filesizeBytes: 5.48e9,
   parameters: 7000000000,
   context: 131072,
