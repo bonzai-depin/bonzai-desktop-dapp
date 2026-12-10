@@ -68,11 +68,14 @@ export const APP_TOURS = Object.freeze({
       { target: "video-history", key: "history" },
     ],
   },
-  // SmartAgent.vue. The create step shows on Create Agent; My Agents shows its refresh and its agents.
+  // SmartAgent.vue. Create Agent shows its models while any is missing, the creator and the launch step; My Agents
+  // shows its refresh and its agents.
   agent: {
     steps: [
       { target: "agent-modes", key: "modes" },
+      { target: "agent-create-models", key: "models" },
       { target: "agent-create", key: "create" },
+      { target: "agent-create-launch", key: "launch" },
       { target: "agent-mine-refresh", key: "refresh" },
       { target: "agent-mine", key: "mine" },
     ],

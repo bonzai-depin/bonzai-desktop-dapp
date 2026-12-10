@@ -117,6 +117,7 @@
               <template #requirements>
                 <DownloadRequirement
                   v-if="!isCompanionDemo && modelAvailabilityChecked && (hasMissingModels || downloads.active)"
+                  data-tour="agent-create-models"
                   :items="downloadRequirementItems"
                   :active="downloads.active"
                   cancellable
@@ -135,7 +136,7 @@
                 <p v-if="!isCompanionDemo && modelAvailabilityChecked && desktopDownloadRequired" class="bz-meta" role="status">{{ $t('rcWorkflows.desktopModelRequired') }}</p>
               </template>
               <!-- 03 / Launch: the third stage of agent creation, bound to RoleplayChat's creator -->
-              <template #launch="step"><AgentLaunchStep v-bind="step" /></template>
+              <template #launch="step"><AgentLaunchStep v-bind="step" data-tour="agent-create-launch" /></template>
             </RoleplayChat>
           </div>
 
