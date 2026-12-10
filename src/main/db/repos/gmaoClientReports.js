@@ -133,9 +133,11 @@ export function setStanding(companyId, { clientId, enabled, confirmed, enabledBy
     audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "declined", note: client.name, approvedBy: by, reason: why });
     return { standing: !!standingRow(companyId, client.id), declined: true };
   }
+  // Stopped from the client's report (review 30): under the name of whoever stopped it, like its grant.
   if (!enabled) {
+    const by = who(enabledBy);
     db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id=?").run(companyId, REPORT_KIND, client.id);
-    audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "disabled", note: client.name });
+    audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "disabled", note: client.name, approvedBy: by });
     return { standing: false };
   }
   const by = who(enabledBy);

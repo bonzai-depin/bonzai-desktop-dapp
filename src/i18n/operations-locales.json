@@ -2712,7 +2712,8 @@
     "cmms_69d6caf8b": "Esta ficha ya no existe en este equipo.",
     "cmms_0c8aafcfa": "Estos contactos los escribió el agente del equipo. Guardados aquí, pasan a ser suyos.",
     "cmms_cd612e87a": "{currency}, la moneda del libro mayor del equipo",
-    "cmms_d8b21a674": "Preparado"
+    "cmms_d8b21a674": "Preparado",
+    "cmms_4091d5de3": "Publica cada próximo informe mensual de {client} en su página sin consultarle antes. No se envía nada por correo."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5427,7 +5428,8 @@
     "cmms_69d6caf8b": "この記録はこのチームにもう存在しません。",
     "cmms_0c8aafcfa": "これらの連絡先はチームのエージェントが書きました。ここで保存すると、あなたのものになります。",
     "cmms_cd612e87a": "{currency}（チームの元帳の通貨）",
-    "cmms_d8b21a674": "準備済み"
+    "cmms_d8b21a674": "準備済み",
+    "cmms_4091d5de3": "{client} の今後の月次レポートを、事前に確認せずにそのページへ公開します。メールは送信されません。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8142,7 +8144,8 @@
     "cmms_69d6caf8b": "이 기록은 이 팀에 더 이상 없습니다.",
     "cmms_0c8aafcfa": "이 연락처는 팀의 에이전트가 작성했습니다. 여기서 저장하면 귀하의 연락처가 됩니다.",
     "cmms_cd612e87a": "{currency}, 팀 원장의 통화",
-    "cmms_d8b21a674": "준비됨"
+    "cmms_d8b21a674": "준비됨",
+    "cmms_4091d5de3": "{client}의 다음 월간 보고서를 먼저 묻지 않고 해당 페이지에 게시합니다. 이메일은 보내지 않습니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10857,7 +10860,8 @@
     "cmms_69d6caf8b": "Этой записи больше нет в этой команде.",
     "cmms_0c8aafcfa": "Эти контакты записал агент команды. Сохранённые здесь, они становятся вашими.",
     "cmms_cd612e87a": "{currency}, валюта книги учёта команды",
-    "cmms_d8b21a674": "Подготовлено"
+    "cmms_d8b21a674": "Подготовлено",
+    "cmms_4091d5de3": "Публикует каждый следующий ежемесячный отчёт {client} на его странице, не спрашивая вас. Ничего не отправляется по почте."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13572,6 +13576,7 @@
     "cmms_69d6caf8b": "此记录在该团队中已不存在。",
     "cmms_0c8aafcfa": "这些联系人由团队的智能体写入。在此保存后，它们即归您所有。",
     "cmms_cd612e87a": "{currency}，团队账簿的币种",
-    "cmms_d8b21a674": "已准备"
+    "cmms_d8b21a674": "已准备",
+    "cmms_4091d5de3": "此后 {client} 的每份月度报告都将直接发布到其页面，不再先询问您。不会发送任何电子邮件。"
   }
 }

@@ -351,9 +351,11 @@ export function standingReportCard(r = {}, { locale = "en" } = {}) {
   const client = text(r.client);
   return proposal({
     type: "maintenance.clientReportStanding", title: client,
-    effect: t("Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed. You can stop it at any time from this client’s report.", { client: client || "?" }),
+    effect: t("Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.", { client: client || "?" }),
     args: [{ label: t("Client"), value: client }, { label: t("Scope"), value: t("The monthly reports of {client} only: other clients’ reports, and everything else, still wait for you.", { client: client || "?" }) }],
-    leaves: { to: client }, act: "publish", undo: "yes",
+    // A standing approval (review 30): allowed for this client, not once, and stopped from the client's report. Its
+    // card says nothing of a one-time decision or of what cannot be undone.
+    leaves: { to: client }, act: "publish", undo: null, once: false, standing: true,
   });
 }
 

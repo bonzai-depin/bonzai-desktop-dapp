@@ -24,6 +24,8 @@
     <footer class="approval-card__decide">
       <p v-for="line in missingText" :key="line" class="approval-card__missing" role="status">{{ line }}</p>
       <p v-if="!missingText.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ t("companyScreen.approvalOnceNote") }}</p>
+      <!-- A standing approval is allowed for its scope, and says where it is stopped: nothing about once. -->
+      <p v-if="!missingText.length && card.standing" class="approval-card__note">{{ t("companyScreen.approvalStandingNote") }}</p>
       <p v-if="error" class="approval-card__error" role="alert">{{ error }}</p>
       <template v-if="denying">
         <!-- The reason is required: the line under it says why Confirm is off, and is read with the field and the button. -->
@@ -35,8 +37,8 @@
         </div>
       </template>
       <div v-else class="approval-card__buttons">
-        <button v-tip="onceTipText" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="decided('allow', 'once')">
-          <span class="material-symbols-outlined" aria-hidden="true">check</span>{{ t(busy ? "companyScreen.approvalSaving" : "companyScreen.approvalAllowOnce") }}
+        <button v-tip="onceTipText" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="decided('allow', card.standing ? 'standing' : 'once')">
+          <span class="material-symbols-outlined" aria-hidden="true">check</span>{{ t(busy ? "companyScreen.approvalSaving" : card.standing ? "companyScreen.approvalAllowStanding" : "companyScreen.approvalAllowOnce") }}
         </button>
         <button v-if="card.forTask" v-tip="taskTipText" type="button" class="bz-btn bz-btn--ghost" :disabled="!!why" @click="decided('allow', 'task')">{{ t("companyScreen.approvalAllowTask") }}</button>
         <!-- Deny waits for what the decision is recorded under (a name), like Allow; only the reason is asked after it. -->

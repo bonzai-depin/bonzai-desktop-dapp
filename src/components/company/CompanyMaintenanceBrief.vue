@@ -219,7 +219,7 @@ const grantStanding = (r) => mark(`standing:${r.id}`) || run(() => gmao.reports(
 const standingOpen = ref("");
 const declineStanding = (r, reason) => mark(`standing:${r.id}`) || run(async () => { const x = await gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: false, declined: true, reason, enabledBy: owner.value }); standingOpen.value = ""; return x; },
   ui("Les prochains rapports de ce client vous seront proposés."));
-const stopStanding = (r) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: false }), ui("Les prochains rapports de ce client vous seront proposés."));
+const stopStanding = (r) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: false, enabledBy: owner.value }), ui("Les prochains rapports de ce client vous seront proposés."));
 // Declined on its approval card, with the owner's reason: main keeps it, and refuses a refusal without one.
 const declineWeek = (reason) => mark("week") || run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value, reason }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
 const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
@@ -767,7 +767,7 @@ async function decide(l, decision, reason) {
                     <button v-tip="ui('Retire ce rapport de la page du client : son lien ne le montre plus. Un accord permanent pour ce client prend fin.')" class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'withdraw:' + r.id" @click="arm('withdraw:' + r.id)">{{ ui("Retirer de la page du client") }}</button>
                     <!-- A standing approval is granted on its card (review 28), which says what it covers; stopping it is one click. -->
                     <button v-if="!r.standing" v-tip="ui('Montre ce que couvrirait un accord permanent pour ce client : vous le décidez sur sa carte.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="standingOpen === r.id" @click="standingOpen = standingOpen === r.id ? '' : r.id">{{ ui("Publier les prochains sans me consulter") }}</button>
-                    <button v-else v-tip="ui('Les prochains rapports de ce client vous seront de nouveau proposés avant d’être publiés.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="stopStanding(r)">{{ ui("Me redemander pour ce client") }}</button>
+                    <button v-else v-tip="ui('Les prochains rapports de ce client vous seront de nouveau proposés avant d’être publiés.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="stopStanding(r)">{{ ui("Me redemander pour ce client") }}</button>
                   </div>
                   <SecondStep v-if="armed === 'withdraw:' + r.id" :busy="busy" :label="ui('Retirer ce rapport de la page du client')" @confirm="withdrawReport(r)" @cancel="armed = ''" />
                   <ApprovalCard v-if="!r.standing && standingOpen === r.id" :card="standingReportCard(r, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('standing:' + r.id)"

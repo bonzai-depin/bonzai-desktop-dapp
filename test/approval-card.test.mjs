@@ -716,7 +716,7 @@ test("an amount is shown and sent in the currency its body carries, or nothing c
 // Review 28, items 4 and 5: a finding that calls for a quote, and a standing approval of a client's reports, are decided
 // on their cards. The finding's says what Allow does (a draft quote nothing sends, or the finding added to the case
 // the team that sells has open); the standing approval's says its scope in words, and that it can be stopped.
-test("a finding to quote and a standing approval of reports say what allowing them does, and what they cover", () => {
+test("a finding to quote and a standing approval of reports say what allowing them does, and what they cover", async () => {
   const finding = { label: "OI-2026-0042 · Fuite groupe froid", findings: [{ label: "Groupe froid GF-1" }, { label: "Détendeur D-1" }] };
   const quote = quoteFindingCard(finding, { locale: "fr" });
   assert.match(quote.effect, /^Prépare un brouillon de devis sur OI-2026-0042 · Fuite groupe froid.*Rien n’est envoyé/);
@@ -724,9 +724,17 @@ test("a finding to quote and a standing approval of reports say what allowing th
   assert.deepEqual(quote.args.map((a) => a.value), ["OI-2026-0042 · Fuite groupe froid", "Groupe froid GF-1, Détendeur D-1"]);
   assert.match(quoteFindingCard({ ...finding, sales: { state: "open", team: "Ventes Froid" } }, { locale: "fr" }).effect, /^Ajoute ce constat au dossier client que Ventes Froid a ouvert/);
   const standing = standingReportCard({ client: "ACME" }, { locale: "fr" });
-  assert.match(standing.effect, /prochains rapports mensuels de ACME.*sans vous consulter.*arrêter à tout moment/);
+  assert.match(standing.effect, /prochains rapports mensuels de ACME.*sans vous consulter/);
   assert.equal(standing.args.find((a) => a.label === "Périmètre").value, "Les rapports mensuels de ACME seulement : les rapports des autres clients, et tout le reste, vous attendent toujours.");
-  assert.deepEqual([standing.leaves, standing.undo, standing.forTask], [{ to: "ACME" }, "yes", false]);
+  // Review 30, item 6: a standing approval, not a one-time one. Its card neither says once nor what cannot be undone;
+  // the line under it says where it is stopped, in the owner's language.
+  assert.deepEqual([standing.leaves, standing.undo, standing.forTask, standing.once, standing.standing], [{ to: "ACME" }, null, false, false, true]);
+  const vue = (await import("node:fs")).readFileSync(new URL("../src/components/company/ApprovalCard.vue", import.meta.url), "utf8");
+  assert.match(vue, /card\.standing \? "companyScreen\.approvalAllowStanding" : "companyScreen\.approvalAllowOnce"/);
+  assert.match(vue, /v-if="!missingText\.length && card\.standing"[^>]*>\{\{ t\("companyScreen\.approvalStandingNote"\) \}\}/);
+  const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
+  assert.deepEqual([companyScreenMessages.fr.companyScreen.approvalAllowStanding, companyScreenMessages.fr.companyScreen.approvalStandingNote], ["Autoriser pour ce client", "Vous pouvez l’arrêter à tout moment depuis le rapport de ce client."]);
+  for (const locale of LOCALES) assert.doesNotMatch(`${standingReportCard({ client: "ACME" }, { locale }).effect}`, /stop it|l’arrêter|detenerlo|停止|중지|остановить/, `${locale}: the stop line is under the card, not in the effect`);
   for (const locale of LOCALES.slice(1)) {
     assert.notEqual(quoteFindingCard(finding, { locale }).effect, quoteFindingCard(finding, { locale: "en" }).effect, locale);
     assert.notEqual(standingReportCard({ client: "ACME" }, { locale }).effect, standingReportCard({ client: "ACME" }, { locale: "en" }).effect, locale);

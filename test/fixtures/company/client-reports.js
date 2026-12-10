@@ -127,6 +127,12 @@ assert.equal((await call(`/c/${zetaLink.token}/report-2026-12.html`, january)).s
 assert.ok(audit.all(id).some((e) => e.action === "gmao.clientReport" && e.status === "auto"));
 assert.equal(brief(id, { now: january }).sections.done.find((l) => l.code === "reports_published").refs.some((r) => r.auto), true);
 
+// Review 30, item 13: stopping it is recorded under a name, like granting it; then the next report waits again.
+assert.throws(() => reports.setStanding(id, { clientId: acme.id, enabled: false }), /Name who approves this/);
+assert.deepEqual(reports.setStanding(id, { clientId: acme.id, enabled: false, enabledBy: "Camille" }), { standing: false });
+assert.ok(audit.all(id).some((e) => e.action === "gmao.clientReport.standing" && e.status === "disabled" && /Camille/.test(JSON.stringify(e.extra))), "who stopped it is kept");
+reports.setStanding(id, { clientId: acme.id, enabled: true, confirmed: true, enabledBy: "Owner", now: now + 1000 });
+
 // ── Withdrawing takes it off the page at once and ends the standing approval ──
 assert.deepEqual(reports.withdraw(id, { id: december("ACME").id, decidedBy: "Owner", now: january }), { withdrawn: true, standingEnded: true });
 assert.equal((await call(`/c/${link.token}/report-2026-12.html`, january)).status, 404);

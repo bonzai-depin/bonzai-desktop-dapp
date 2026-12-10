@@ -383,7 +383,10 @@ test('a standing approval of a client\'s reports is granted or declined on its c
     assert.equal(await open.getAttribute('aria-expanded'), 'true');
     assert.match(await card.locator('.approval-card__effect').textContent(), /^Publie chacun des prochains rapports mensuels de ACME sur sa page sans vous consulter\./);
     await card.getByText('Les rapports mensuels de ACME seulement : les rapports des autres clients, et tout le reste, vous attendent toujours.').waitFor();
-    assert.equal(await card.getByRole('button', { name: 'Autoriser une fois' }).isDisabled(), true, 'a name first');
+    // Review 30, item 6: a standing approval is allowed for this client, not once, and says where it is stopped.
+    assert.equal(await card.getByRole('button', { name: 'Autoriser pour ce client' }).isDisabled(), true, 'a name first');
+    assert.doesNotMatch(await card.innerText(), /une fois|ne peut pas être annulé|Modifiable ensuite/, 'nothing of a one-time decision');
+    await card.getByText('Vous pouvez l’arrêter à tout moment depuis le rapport de ce client.', { exact: true }).waitFor();
     await item.getByLabel('Votre nom').fill('Camille');
     // Declined with a reason: main keeps it, nothing is granted, and the card closes.
     await card.getByRole('button', { name: 'Refuser', exact: true }).click();
@@ -393,7 +396,7 @@ test('a standing approval of a client\'s reports is granted or declined on its c
     await item.locator('.approval-card').waitFor({ state: 'detached' });
     // Granted on the card.
     await open.click();
-    await card.getByRole('button', { name: 'Autoriser une fois' }).click();
+    await card.getByRole('button', { name: 'Autoriser pour ce client' }).click();
     await page.getByText(/Les prochains rapports de ce client seront publiés sans vous consulter/).waitFor();
     assert.deepEqual(await standingCalls(page), [
       { clientId: 'c1', enabled: false, declined: true, reason: 'Je relis encore chaque mois.', enabledBy: 'Camille' },
@@ -403,8 +406,11 @@ test('a standing approval of a client\'s reports is granted or declined on its c
     // Stopped in one click, from the client's report.
     const stopped = await page0(browser);
     const standingItem = await mountPublishedReport(stopped.page, { standing: true });
+    // Review 30, item 13: under the name of whoever stops it.
+    assert.equal(await standingItem.getByRole('button', { name: 'Me redemander pour ce client' }).isDisabled(), true, 'a name first');
+    await standingItem.getByLabel('Votre nom').fill('Camille');
     await standingItem.getByRole('button', { name: 'Me redemander pour ce client' }).click();
-    assert.deepEqual(await standingCalls(stopped.page), [{ clientId: 'c1', enabled: false }]);
+    assert.deepEqual(await standingCalls(stopped.page), [{ clientId: 'c1', enabled: false, enabledBy: 'Camille' }]);
     await stopped.page.close();
     for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
       const shown = await page0(browser, { theme, width });

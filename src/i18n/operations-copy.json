@@ -6679,7 +6679,9 @@
     "{currency}, la devise du grand livre de l’équipe": "cmms_cd612e87a",
     "Prepared": "cmms_d8b21a674",
     "Préparé": "cmms_d8b21a674",
-    "prepared": "cmms_d8b21a674"
+    "prepared": "cmms_d8b21a674",
+    "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed.": "cmms_4091d5de3",
+    "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail.": "cmms_4091d5de3"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10708,7 +10710,8 @@
     "cmms_69d6caf8b": "This record no longer exists in this team.",
     "cmms_0c8aafcfa": "These contacts were written by the team’s agent. Saved here, they become yours.",
     "cmms_cd612e87a": "{currency}, from the team’s ledger",
-    "cmms_d8b21a674": "Prepared"
+    "cmms_d8b21a674": "Prepared",
+    "cmms_4091d5de3": "Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14737,6 +14740,7 @@
     "cmms_69d6caf8b": "Cette fiche n’existe plus dans cette équipe.",
     "cmms_0c8aafcfa": "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.",
     "cmms_cd612e87a": "{currency}, la devise du grand livre de l’équipe",
-    "cmms_d8b21a674": "Préparé"
+    "cmms_d8b21a674": "Préparé",
+    "cmms_4091d5de3": "Publie chacun des prochains rapports mensuels de {client} sur sa page sans vous consulter. Rien n’est envoyé par e-mail."
   }
 }
