@@ -8,6 +8,8 @@ and fails on any request or connection.
 """
 import ast
 import builtins
+import hashlib
+import os
 import math
 import shutil
 import socket
@@ -28,7 +30,7 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness",
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
-             "_start_prefetch_pipeline")
+             "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_verified_hub_copy")
 
 
 def plan_names() -> List[str]:
@@ -139,10 +141,12 @@ class ReadinessOfflineTest(OfflineScope):
         # A route asked to download what it lacks starts the plan it names: a name no plan answers to
         # raised instead, and the generation failed before anything downloaded.
         names = set(plan_names())
-        started = [(call.lineno, call.args[0].value) for call in ast.walk(TREE) if isinstance(call, ast.Call)
-                   and isinstance(call.func, ast.Name)
-                   and call.func.id in ("_start_prefetch_pipeline", "_ensure_files_present_or_start")
-                   and call.args and isinstance(call.args[0], ast.Constant)]
+        calls = [call for call in ast.walk(TREE) if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                 and call.func.id in ("_start_prefetch_pipeline", "_ensure_files_present_or_start") and call.args]
+        # A route that picks its plan by mode names each one: both are checked.
+        started = [(call.lineno, arg.value) for call in calls
+                   for arg in ((call.args[0].body, call.args[0].orelse) if isinstance(call.args[0], ast.IfExp) else (call.args[0],))
+                   if isinstance(arg, ast.Constant)]
         self.assertGreaterEqual(len(started), 10)
         self.assertIn("sdxl", [name for _, name in started])
         for line, name in started:
@@ -271,6 +275,76 @@ class DownloadNeedTest(OfflineScope):
         with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=free)):
             with self.assertRaises(Started, msg="a resume that fits is not refused for lack of space"):
                 self.scope["_start_prefetch_pipeline"]("video_fast")
+        self.assertOffline()
+
+
+class VideoAdapterTest(OfflineScope):
+    """Image-to-video applies an adapter that text-to-video never reads: only image-to-video needs it."""
+
+    def files(self, plan):
+        return [entry["name"] for entry in self.scope["_cached_plan_for"](plan)["single_files"]]
+
+    def test_only_image_to_video_lists_the_adapter(self):
+        adapter, gguf = self.scope["LTX2_I2V_LORA_NAME"], self.scope["LTX2_GGUF_NAME"]
+        self.assertEqual(self.files("video_fast_t2v"), [gguf])
+        for plan in ("video_fast", "ltx2_video_gguf"):
+            self.assertEqual(self.files(plan), [gguf, adapter], plan)
+        t2v = self.client.post("/pipelines/plan", json={"pipeline": "video_fast_t2v"}).json
+        i2v = self.client.post("/pipelines/plan", json={"pipeline": "video_fast"}).json
+        self.assertEqual(i2v["download_bytes"] - t2v["download_bytes"], self.scope["LTX2_I2V_LORA_SIZE"])
+        self.assertOffline()
+
+    def test_the_video_route_checks_the_plan_of_its_mode(self):
+        picks = [call.args[0] for call in ast.walk(TREE) if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                 and call.func.id == "_ensure_files_present_or_start" and call.args and isinstance(call.args[0], ast.IfExp)
+                 and ast.unparse(call.args[0].test) == "mode == 't2v'"]
+        self.assertEqual([(pick.body.value, pick.orelse.value) for pick in picks], [("video_fast_t2v", "ltx2_video_gguf")])
+
+    def test_image_to_video_refuses_without_the_adapter_and_text_to_video_does_not_need_it(self):
+        name = self.scope["LTX2_GGUF_NAME"]
+        with open(self.models / name, "wb") as handle:
+            handle.write(b"GGUF")
+            handle.truncate(self.scope["EXPECTED_SIZES"][name])
+        ready = lambda rid: {"repo": rid, "ok": True, "missing": []}
+        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=lambda *_: None)}), \
+                mock.patch.dict(self.scope, {"_cached_repo_readiness": ready}), self.app.app_context():
+            self.assertIsNone(self.scope["_ensure_files_present_or_start"]("video_fast_t2v"))
+            response, status = self.scope["_ensure_files_present_or_start"]("ltx2_video_gguf")
+            refusal = response.get_json()
+        self.assertEqual(status, 412)
+        self.assertEqual([entry["name"] for entry in refusal["missing_files"]], [self.scope["LTX2_I2V_LORA_NAME"]],
+                         "listed under Download Required, not skipped")
+        self.assertOffline()
+
+    def cache_copy(self, data):
+        """The adapter where an earlier install's hf_hub_download left it."""
+        folder = Path(os.environ["HF_HUB_CACHE"]) / ("models--" + self.scope["LTX2_I2V_LORA_REPO"].replace("/", "--"))
+        revision = "a" * 40
+        (folder / "refs").mkdir(parents=True)
+        (folder / "refs" / "main").write_text(revision)
+        path = folder / "snapshots" / revision / self.scope["LTX2_I2V_LORA_FILENAME"]
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+        return path
+
+    def test_a_verified_copy_in_the_hub_cache_is_read_in_place(self):
+        data = b"\x01" * 4096
+        path = self.cache_copy(data)
+        pin = {"LTX2_I2V_LORA_SIZE": len(data), "LTX2_I2V_LORA_SHA256": hashlib.sha256(data).hexdigest(),
+               "_is_valid_safetensors": lambda _path: True}
+        status = lambda: self.scope["_single_file_status"](self.scope["_ltx2_i2v_lora_entry"]())
+        with mock.patch.dict(self.scope, pin):
+            found = status()
+            self.assertTrue(found["ok"])
+            self.assertEqual(Path(found["path"]).resolve(), path.resolve())
+            self.assertEqual(self.scope["_ltx2_i2v_lora_path"]().resolve(), path.resolve(), "the loader reads that copy")
+            self.assertEqual(found["remaining_bytes"], 0, "nothing left to download")
+        self.assertFalse((self.models / self.scope["LTX2_I2V_LORA_NAME"]).exists(), "nothing is copied or fetched")
+        # Another file under the same name is not this one: a different digest, or a different size.
+        for other in ({"LTX2_I2V_LORA_SHA256": "f" * 64}, {"LTX2_I2V_LORA_SIZE": len(data) + 1}):
+            with mock.patch.dict(self.scope, {**pin, **other}):
+                self.assertFalse(status()["ok"], other)
+                self.assertIsNone(self.scope["_ltx2_i2v_lora_path"]())
         self.assertOffline()
 
 

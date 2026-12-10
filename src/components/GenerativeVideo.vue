@@ -937,6 +937,9 @@ export default {
       sota: "video_sota",
       quality: "video_quality",
     })[videoModel.value];
+    // What Download Required lists and downloads: text-to-video reads no image, so it needs no image adapter.
+    // Generation still says video_fast, the name remote routing and history know.
+    const planForMode = () => (videoModel.value === "fast" && mode.value === "t2v" ? "video_fast_t2v" : pipelineForMode());
 
     const normalizeFramesForLTX2 = (frames) => {
       // LTX-2 frames must be 8n+1
@@ -1331,7 +1334,7 @@ export default {
       readiness.authRequired = false;
       readiness.authRepos = [];
       setBlocked("video", false);
-      const pipeline = pipelineForMode();
+      const pipeline = planForMode();
       try {
         planReq.controller?.abort();
       } catch {}
@@ -1381,7 +1384,7 @@ export default {
     };
 
     const prefetchForMode = async () => {
-      const pipeline = pipelineForMode();
+      const pipeline = planForMode();
       try {
         const res = await axios.post(
           `${API_BASE}/pipelines/prefetch`,

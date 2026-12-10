@@ -2196,8 +2196,43 @@ def _spacy_wheel_entry():
 
 
 def _ltx2_i2v_lora_entry():
-    """The image-to-video adapter /video applies, checked against its Hub digest when downloaded and before it is read."""
-    return {**_sf(LTX2_I2V_LORA_NAME, LTX2_I2V_LORA_URL, LTX2_I2V_LORA_SIZE), "sha256": LTX2_I2V_LORA_SHA256}
+    """The image-to-video adapter /video applies, checked against its Hub digest when downloaded and before it is read.
+
+    A copy an earlier install left in the Hugging Face cache counts when its size and digest match the pin.
+    """
+    return {**_sf(LTX2_I2V_LORA_NAME, LTX2_I2V_LORA_URL, LTX2_I2V_LORA_SIZE), "sha256": LTX2_I2V_LORA_SHA256,
+            "hub_cache": [LTX2_I2V_LORA_REPO, LTX2_I2V_LORA_FILENAME]}
+
+
+def _ltx2_i2v_lora_path() -> Optional[Path]:
+    """Where the checked adapter is: the model directory's copy, or a verified one in the Hugging Face cache."""
+    status = _single_file_status(_ltx2_i2v_lora_entry())
+    return Path(status["path"]) if status["ok"] else None
+
+
+def _verified_hub_copy(repo_id: str, filename: str, size: int, sha256: str) -> Optional[Path]:
+    """A file an earlier install left in the Hugging Face cache, when its size and SHA-256 match the pin; else None.
+
+    Only the cache folder is read: nothing is requested. Another file under the same name is not this one.
+    """
+    if size <= 0 or not sha256:
+        return None
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        found = try_to_load_from_cache(repo_id, filename=filename)
+    except Exception:
+        return None
+    if not isinstance(found, str):
+        return None
+    path = Path(found)
+    if not path.is_file() or path.stat().st_size != size:
+        return None
+    from video_enhance import verify_asset
+    try:
+        verify_asset(path, sha256)
+    except ValueError:
+        return None
+    return path
 
 
 def _plan_for(pipeline: str) -> Dict[str, Any]:
@@ -2270,6 +2305,9 @@ def _plan_for(pipeline: str) -> Dict[str, Any]:
             "repos_to_fetch": [LTX2_REPO],
             "single_files": [_sf(LTX2_GGUF_NAME, LTX2_GGUF_URL), _ltx2_i2v_lora_entry()],
         }
+    if pipeline == "video_fast_t2v":
+        # Text-to-video reads no image, so it needs no image adapter.
+        return {"repos_to_fetch": [LTX2_REPO], "single_files": [_sf(LTX2_GGUF_NAME, LTX2_GGUF_URL)]}
     if pipeline == "ltx2_video":
         # LTX-2 (19B DiT) with quanto int8 quantization (legacy)
         return {
@@ -2343,8 +2381,14 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
     url = (entry or {}).get("url") or ""
     p = MODEL_DIR / name
     exists = p.exists() and p.stat().st_size > 0
-    size_on_disk = int(p.stat().st_size) if exists else 0
     expected_size = int(entry.get("size") or 0) or _expected_size(name, url)
+    hub_cache = (entry or {}).get("hub_cache")
+    if not exists and hub_cache:
+        # Read in place, never fetched again: only a copy whose size and digest match the pin.
+        found = _verified_hub_copy(hub_cache[0], hub_cache[1], int(expected_size or 0), entry.get("sha256") or "")
+        if found is not None:
+            p, exists = found, True
+    size_on_disk = int(p.stat().st_size) if exists else 0
     # What a resumed download already holds in its .part file (see _stream_download).
     part = p.with_suffix(p.suffix + ".part")
     part_bytes = int(part.stat().st_size) if part.is_file() else 0
@@ -5284,7 +5328,8 @@ def ltx2_gguf_video():
     if mode == "i2v" and not image_b64 and not image_url:
         return jsonify({"error": "Provide 'image_base64' or 'image_url' for image-to-video mode"}), 400
 
-    guard = _ensure_files_present_or_start("ltx2_video_gguf", auto_download=auto_dl)
+    # Image-to-video applies the adapter and refuses without it; text-to-video reads no image and needs none.
+    guard = _ensure_files_present_or_start("video_fast_t2v" if mode == "t2v" else "ltx2_video_gguf", auto_download=auto_dl)
     if guard:
         return guard
 
@@ -5406,13 +5451,16 @@ def ltx2_gguf_video():
                 local_files_only=True,
             )
 
-            # Load I2V Adapter LoRA for better image-to-video quality
+            # Load I2V Adapter LoRA for better image-to-video quality. The guard above refused this mode without it.
+            adapter = _ltx2_i2v_lora_path()
+            if adapter is None:
+                raise FileNotFoundError(f"{LTX2_I2V_LORA_NAME} is missing or does not match its published SHA-256")
             try:
                 logger.info("[LTX-2 GGUF] Loading I2V Adapter LoRA...")
-                # The copy the download plan checked, never the Hub or its cache.
+                # The copy the plan checked: the model directory's, or a verified one in the Hugging Face cache.
                 pipe.load_lora_weights(
-                    str(MODEL_DIR),
-                    weight_name=LTX2_I2V_LORA_NAME,
+                    str(adapter.parent),
+                    weight_name=adapter.name,
                     local_files_only=True,
                 )
                 logger.info("[LTX-2 GGUF] I2V Adapter LoRA loaded successfully")
