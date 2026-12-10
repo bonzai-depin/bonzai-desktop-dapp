@@ -316,9 +316,12 @@ export const ACTION_FACTS = Object.freeze(Object.fromEntries(Object.entries(ROWS
 // An action no executor knows acts nowhere: the dispatcher refuses it. Its card says so.
 const UNKNOWN = Object.freeze({ ...EFFECTS.none, effect: "none", needs: [], to: [], unknown: true });
 
-/** The row of an action type, or the row of an action nothing carries out. */
+/**
+ * The row of an action type, or the row of an action nothing carries out. Only the table's own rows count (review 32):
+ * a type named like a built-in ("constructor", "__proto__", "toString") is an action nothing carries out.
+ */
 export function factsOf(type) {
-  return ACTION_FACTS[type] || UNKNOWN;
+  return typeof type === "string" && Object.hasOwn(ACTION_FACTS, type) ? ACTION_FACTS[type] : UNKNOWN;
 }
 
 /** The value an action carries under a field path, wherever it put it (on the action, params, input, payload, data). */

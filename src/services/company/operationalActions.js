@@ -118,7 +118,7 @@ export function runsOnDevice(type) {
 }
 
 export async function executeOperationalAction(companyId, type, params = {}) {
-  const spec = OPERATIONAL_ACTIONS[type];
+  const spec = Object.hasOwn(OPERATIONAL_ACTIONS, type) ? OPERATIONAL_ACTIONS[type] : null;
   if (!spec) throw new Error("Unknown operational action.");
   const api = globalThis.window?.electronAPI?.db?.[spec.namespace];
   if (typeof api?.[spec.method] !== "function")

@@ -786,6 +786,36 @@ test("a follow-up date is the calendar date the owner picked, kept and said in t
   assert.equal(field, "2026-12-24");
 });
 
+// Review 32: an action's type comes from a model or a connector, so it can be any text. One named like a built-in of
+// every object ("constructor", "__proto__", "toString") is an action nothing carries out: before, each table looked
+// up by type answered with the built-in, the card threw and the owner saw no card at all.
+test("an action named like a built-in is one nothing carries out: its card shows, and nothing covers it for a task", async () => {
+  const { factsOf } = await import("../src/shared/actionFacts.js");
+  const { taskGrantClass, grantClassPlace } = await import("../src/shared/taskGrants.js");
+  const { amountArgument } = await import("../src/shared/actionAmounts.js");
+  const { actionDisplayName } = await import("../src/services/company/actionLabels.js");
+  const { executeOperationalAction } = await import("../src/services/company/operationalActions.js");
+  const { intakeLabel } = await import("../src/shared/companyIntake.js");
+  const { approvalSentence } = await import("../src/services/company/approvalPresentation.js");
+  const unknown = approvalCard({ type: "no.suchAction", amount: "10", currency: "EUR" }, { locale: "en" }).effect;
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "__defineGetter__"]) {
+    const action = { type, amount: "10", currency: "EUR", to: "client@example.invalid", input: { kind: "visit" } };
+    for (const locale of ["en", "fr"]) {
+      const card = approvalCard(action, { locale });
+      assert.equal(card.effect, approvalCard({ ...action, type: "no.suchAction" }, { locale }).effect, `${type} ${locale}: said as an action nothing carries out`);
+      assert.deepEqual([card.forTask, card.once], [false, true], type);
+      assert.doesNotMatch(`${card.title} ${approvalSentence({ action }, locale)}`, /native code|\[object/, type);
+    }
+    assert.equal(approvalCard(action, { locale: "en" }).effect, unknown);
+    assert.equal(actionReach(action), actionReach({ ...action, type: "no.suchAction" }), `${type}: acts where an unknown action acts`);
+    assert.equal(factsOf(type).unknown, true, type);
+    assert.deepEqual([taskGrantClass(action), grantClassPlace(type), allowsForTask(action), amountArgument(type, { amount: 1 })], [null, null, false, null], type);
+    assert.doesNotMatch(actionDisplayName(action), /native code|\[object/, type);
+    assert.equal(intakeLabel(type), type);
+    await assert.rejects(executeOperationalAction("team", type, {}), /Unknown operational action/, type);
+  }
+});
+
 // Review 32, MEDIUM-LOW 3: the zone days are read in is the team's own, written in its charter when it is formed or
 // first opened and shown in its settings. Before, a team that named none was read in UTC without a word, while the
 // settings field showed the device's zone as if it were kept.

@@ -158,5 +158,7 @@ export function actionDisplayName(action, locale = 'en') {
   const type = typeof action === 'string' ? action : action?.type;
   if (!type) return operationText('Review action', locale);
   const readable = String(type).split('.').pop().replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[._:-]+/g,' ').replace(/\s+/g,' ').trim().toLowerCase();
-  return operationText(ACTION_LABELS[type] || readable.charAt(0).toUpperCase()+readable.slice(1), locale);
+  // Only the table's own labels: a type named like a built-in ("toString") is said in its own words (review 32).
+  const label = Object.hasOwn(ACTION_LABELS, type) ? ACTION_LABELS[type] : '';
+  return operationText(label || readable.charAt(0).toUpperCase()+readable.slice(1), locale);
 }

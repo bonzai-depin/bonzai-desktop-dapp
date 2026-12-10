@@ -21,7 +21,7 @@ const written = (value) => value != null && !(typeof value === "string" && !valu
 
 /** The amount an executor sends, as its arguments carry it, or null when it reads none or none is written. */
 export function amountArgument(type, params = {}) {
-  const path = AMOUNT_ARGUMENT[type];
+  const path = Object.hasOwn(AMOUNT_ARGUMENT, type) ? AMOUNT_ARGUMENT[type] : null;
   if (!path || !params || typeof params !== "object") return null;
   const value = at(params, path);
   return written(value) ? value : null;

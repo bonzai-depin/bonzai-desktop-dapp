@@ -191,7 +191,7 @@ export function approvalSummary(
   const limit = /^spend\.(?:under|over)\.(\d+)$/.exec(action.type || "")?.[1];
   return {
     title: approvalRecordTitle(action, locale) || operationText(
-      (action.type === "produce" && titles[`produce.${action.pipeline}`]) || titles[action.type] || actionDisplayName(action, locale),
+      (action.type === "produce" && Object.hasOwn(titles, `produce.${action.pipeline}`) && titles[`produce.${action.pipeline}`]) || (Object.hasOwn(titles, action.type) && titles[action.type]) || actionDisplayName(action, locale),
       locale,
       limit ? { limit: new Intl.NumberFormat(locale, { style: "currency", currency: teamCurrency(action, teams), maximumFractionDigits: 0 }).format(Number(limit)) } : {},
     ),

@@ -46,8 +46,8 @@ const text = (value) => (value == null ? "" : typeof value === "object" ? jsonOf
 
 /** Where the action acts: "here" (this device), a service's name, or "outside" (an act outside the device with no named service). */
 export function actionReach(action = {}) {
-  const operational = OPERATIONAL_ACTIONS[action.type];
-  if (operational) return OPERATIONAL_SERVICES[action.type] || (operational.external ? "outside" : "here");
+  const operational = Object.hasOwn(OPERATIONAL_ACTIONS, action.type) ? OPERATIONAL_ACTIONS[action.type] : null;
+  if (operational) return (Object.hasOwn(OPERATIONAL_SERVICES, action.type) && OPERATIONAL_SERVICES[action.type]) || (operational.external ? "outside" : "here");
   const manifest = manifestOf(action.type);
   if (manifest?.requiredConnectors?.length) return SERVICES[manifest.requiredConnectors[0]] || manifest.requiredConnectors[0];
   if (EXTERNAL_ACTIONS.has(action.type)) return "outside";

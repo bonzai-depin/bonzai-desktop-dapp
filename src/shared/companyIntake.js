@@ -98,7 +98,7 @@ const MODEL_FIELDS = Object.fromEntries(
     ]),
 );
 export const intakeLabel = (type, locale = "en") =>
-  INTAKE_TYPES[type]?.[locale.startsWith("fr") ? 1 : 0] || type;
+  (Object.hasOwn(INTAKE_TYPES, type) ? INTAKE_TYPES[type][locale.startsWith("fr") ? 1 : 0] : "") || type;
 export const normalizeIdentity = (value) =>
   String(value ?? "")
     .normalize("NFKC")

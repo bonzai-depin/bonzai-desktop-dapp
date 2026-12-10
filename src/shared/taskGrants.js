@@ -72,7 +72,7 @@ const WORK = {
   "tenders.startResponse": input(),
 };
 /** Where the engine of a grantable kind of work reads its class: "input" or "top". Null for a read or another type. */
-export const grantClassPlace = (type) => WORK[type]?.at || null;
+export const grantClassPlace = (type) => (Object.hasOwn(WORK, type) ? WORK[type].at || null : null);
 
 /** Every action type "Allow for this task" may cover. */
 export const TASK_GRANTABLE = Object.freeze([...READS, ...Object.keys(WORK)].sort());
@@ -294,7 +294,8 @@ export function taskGrantClass(action = {}) {
   const type = action?.type;
   if (typeof type !== "string") return null;
   if (READS.includes(type)) return type;
-  const work = WORK[type];
+  // Only the table's own kinds of work: a type named like a built-in ("constructor") is none (review 32).
+  const work = Object.hasOwn(WORK, type) ? WORK[type] : null;
   if (!work) return null;
   const entries = entriesOf(action);
   if (!entries || flagged(entries) || carriesPayee(entries)) return null;
