@@ -131,6 +131,22 @@ class RepoFileDownloadTest(unittest.TestCase):
         root = self.env["repo_local_dir"](repo_id)
         self.assertFalse((root / ".verified").exists())
 
+    def test_the_owners_copy_from_another_revision_is_kept_while_the_rest_downloads(self):
+        # Readiness counts it usable: fetching the missing files never downloads over it unasked.
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, _sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        root = self.env["repo_local_dir"](repo_id)
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        with open(root / path, "wb") as stream:
+            stream.truncate(size - 4096)
+        verify = mock.Mock()
+        self.run_download(repo_id, [{"path": path, "size": size}, {"path": "model_index.json", "size": 609}],
+                          self.sparse(609), verify)
+        fetched = [call.args[1] for call in self.env["_stream_download"].call_args_list]
+        self.assertEqual(fetched, [root / "model_index.json"])
+        self.assertEqual((root / path).stat().st_size, size - 4096)
+        verify.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

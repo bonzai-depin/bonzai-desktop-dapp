@@ -9,6 +9,7 @@ and fails on any request or connection.
 import ast
 import builtins
 import hashlib
+import json
 import os
 import re
 import math
@@ -32,7 +33,8 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_verified_hub_copy",
-             "_pinned_hub_url", "_hub_revision", "_list_required_remote_files")
+             "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
+             "_verified_marker_path", "_write_verified_marker", "_optional_updates")
 
 
 def plan_names() -> List[str]:
@@ -72,7 +74,7 @@ class OfflineScope(unittest.TestCase):
         scope.update(HAND_LANDMARKER_FILE=finger_frame_workflow.HAND_LANDMARKER_FILE,
                      HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
         scope.update(
-            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time, re=re,
+            app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time, re=re, json=json,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
                 "a download that cannot fit was started")}),
             datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
@@ -224,19 +226,80 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertNotIn("sha256", hand)
         self.assertOffline()
 
-    def test_a_pinned_file_of_the_right_size_with_other_bytes_is_not_ready(self):
-        name = self.scope["VISION_MMPROJ_NAME"]
+    # The owner's copy. Readiness never hashes gigabytes: a digest is checked when a download completes, and on
+    # Verify, and leaves a marker read here. A file at its final name whose format reads is the owner's. At its pinned
+    # size it is ready; at another size, or verified against another digest, it is another revision's upload, usable
+    # and offered as an optional update. Only a missing file, one cut short, or one that does not read is missing.
+    def write(self, name, size, magic=b"GGUF"):
         path = self.models / name
         with open(path, "wb") as stream:
-            stream.truncate(self.scope["EXPECTED_SIZES"][name])
-        verify = mock.Mock(side_effect=ValueError("failed integrity verification"))
-        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}), \
-                mock.patch.dict(self.scope, {"_is_valid_gguf": lambda _path: True}):
-            status = self.scope["_single_file_status"](self.scope["_sf"](name, ""))
-        verify.assert_called_once_with(path, self.scope["EXPECTED_SHA256"][name])
-        self.assertFalse(status["ok"])
+            stream.write(magic)
+            stream.truncate(size)
+        return path
+
+    def status(self, name):
+        return self.scope["_single_file_status"](self.scope["_sf"](name, ""))
+
+    def test_an_existing_file_of_the_right_size_without_a_marker_is_ready_without_being_hashed(self):
+        name = self.scope["VISION_MMPROJ_NAME"]
+        self.write(name, self.scope["EXPECTED_SIZES"][name])
+        verify = mock.Mock(side_effect=AssertionError("readiness hashed a file"))
+        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}):
+            status = self.status(name)
+        verify.assert_not_called()
+        self.assertEqual((status["ok"], status["other_revision"], status["verified"]), (True, False, False))
         self.assertOffline()
 
+    def test_a_file_of_another_size_is_the_owners_copy_and_an_optional_update(self):
+        names = self.scope["VISION_GGUF_NAME"], self.scope["VISION_MMPROJ_NAME"]
+        self.write(names[0], self.scope["EXPECTED_SIZES"][names[0]])
+        self.write(names[1], self.scope["EXPECTED_SIZES"][names[1]] - 4096)
+        status = self.status(names[1])
+        self.assertTrue(status["ok"], "usable as it is")
+        self.assertTrue(status["other_revision"])
+        self.assertEqual(status["remaining_bytes"], 0)
+        plan = self.client.post("/pipelines/plan", json={"pipeline": "vision"}).json
+        self.assertTrue(plan["ok"], "nothing is missing, so nothing blocks")
+        self.assertEqual(plan["download_bytes"], 0)
+        self.assertEqual(plan["updates"], [{"name": names[1], "bytes": self.scope["EXPECTED_SIZES"][names[1]]}])
+        self.assertOffline()
+
+    def test_a_file_that_does_not_read_is_missing(self):
+        name = self.scope["VISION_MMPROJ_NAME"]
+        self.write(name, self.scope["EXPECTED_SIZES"][name], magic=b"<htm")
+        status = self.status(name)
+        self.assertFalse(status["ok"])
+        self.assertEqual(status["reason"], "invalid_file_format")
+        self.assertEqual(status["remaining_bytes"], self.scope["EXPECTED_SIZES"][name])
+        self.assertOffline()
+
+    def test_a_marker_says_which_upload_a_file_is(self):
+        name = self.scope["VISION_MMPROJ_NAME"]
+        path = self.write(name, self.scope["EXPECTED_SIZES"][name])
+        self.scope["_write_verified_marker"](path, self.models, self.scope["EXPECTED_SHA256"][name])
+        self.assertTrue(self.status(name)["verified"])
+        self.scope["_write_verified_marker"](path, self.models, "0" * 64)
+        status = self.status(name)
+        self.assertEqual((status["ok"], status["verified"], status["other_revision"]), (True, False, True),
+                         "verified against another digest: usable, offered as an update")
+        self.assertOffline()
+
+    def test_a_repository_file_of_another_size_is_an_update_and_a_missing_one_is_missing(self):
+        repo = "test/owner-copy"
+        spec = {"file_sizes": {"a.safetensors": 100, "b.safetensors": 50}}
+        with mock.patch.dict(self.scope["REPO_SPECS"], {repo: spec}):
+            root = self.scope["repo_local_dir"](repo)
+            root.mkdir(parents=True)
+            (root / "a.safetensors").write_bytes(b"x" * 90)
+            report = self.scope["_repo_completeness"](repo)
+            self.assertEqual(report["missing"], ["b.safetensors"])
+            self.assertEqual(report["bytes"], 50, "the update is not required, so it is not counted")
+            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100}])
+            (root / "b.safetensors").write_bytes(b"y" * 50)
+            report = self.scope["_repo_completeness"](repo)
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100}])
+        self.assertOffline()
 
 class DownloadNeedTest(OfflineScope):
     """Before anything downloads, the screen knows how much it takes and whether it fits."""

@@ -399,15 +399,38 @@ class PinnedReadiness:
         self.assertFalse(report["ok"])
         self.assertIn(f"{self.WEIGHTS}/*(weights)", report["missing"])
 
+    def weights(self, path, size):
+        """A sparse safetensors file whose header names one tensor filling it, as a real shard's header does."""
+        length = 120
+        header = json.dumps({"w": {"dtype": "U8", "shape": [size - 8 - length], "data_offsets": [0, size - 8 - length]}})
+        with open(path, "wb") as handle:
+            handle.write(length.to_bytes(8, "little") + header.encode().ljust(length))
+            handle.truncate(size)
+
     def test_a_shard_cut_short_is_not_ready(self):
+        # Its header names more bytes than it holds: the loader would fail, so it is downloaded again.
+        from safetensors import safe_open
         shard = self.root / self.shards[-1]
+        self.weights(shard, self.pinned[self.shards[-1]][0])
         with open(shard, "r+b") as handle:
             handle.truncate(shard.stat().st_size - 1)
+        self.scope["_safetensors_open"] = safe_open
         report = self.readiness()
         self.assertFalse(report["ok"])
         self.assertIn(f"{self.shards[-1]} (incomplete)", report["missing"])
         # The whole shard is downloaded again, so the screen counts all of it.
         self.assertEqual(report["bytes"], self.pinned[self.shards[-1]][0])
+
+    def test_a_whole_shard_of_another_size_is_the_owners_copy(self):
+        # A shard whose header reads, at another size than pinned, is another revision's upload: usable as it is,
+        # and offered as an update, never downloaded over the owner's copy unasked.
+        shard = self.root / self.shards[-1]
+        size = self.pinned[self.shards[-1]][0]
+        self.weights(shard, size - 4096)
+        report = self.readiness()
+        self.assertTrue(report["ok"], report["missing"])
+        self.assertEqual(report["bytes"], 0)
+        self.assertEqual(report["updates"], [{"name": self.shards[-1], "bytes": size}])
 
     def test_every_pinned_file_carries_its_sha256(self):
         for name, (size, sha256) in self.pinned.items():

@@ -2065,7 +2065,7 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
     pinned = spec.get("file_sizes", {})
     # What is still to download, from the pinned sizes: None when this repository pins none.
-    report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": [],
+    report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": [], "updates": [],
               "bytes": sum(pinned.values()) if pinned else None}
     if not root.exists():
         # Some models are downloaded via `huggingface_hub.hf_hub_download` /
@@ -2117,8 +2117,13 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
             part = path.with_suffix(path.suffix + ".part")
             report["bytes"] += max(0, size - (part.stat().st_size if part.is_file() else 0))
         elif path.stat().st_size != size:
-            report["missing"].append(f"{name} (incomplete)")
-            report["bytes"] += size
+            if path.suffix == ".safetensors" and not _is_valid_safetensors(path):
+                # Its header names more bytes than it holds: cut short. The whole file is downloaded again.
+                report["missing"].append(f"{name} (incomplete)")
+                report["bytes"] += size
+            else:
+                # The owner's copy from another revision: usable as it is, offered as an optional update.
+                report["updates"].append({"name": name, "bytes": size})
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):
@@ -2478,29 +2483,34 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
     part = p.with_suffix(p.suffix + ".part")
     part_bytes = int(part.stat().st_size) if part.is_file() else 0
     size_ok = exists and (expected_size <= 0 or size_on_disk == expected_size)
-    integrity_ok = size_ok
-    if size_ok and p.suffix == ".safetensors":
-        integrity_ok = _is_valid_safetensors(p)
-    elif size_ok and p.suffix == ".gguf":
-        integrity_ok = _is_valid_gguf(p)
-    if integrity_ok and entry.get("sha256"):
-        from video_enhance import verify_asset
-        try:
-            verify_asset(p, entry["sha256"])
-        except ValueError:
-            integrity_ok = False
-    ok = bool(size_ok and integrity_ok)
+    format_ok = exists
+    if exists and p.suffix == ".safetensors":
+        format_ok = _is_valid_safetensors(p)
+    elif exists and p.suffix == ".gguf":
+        format_ok = _is_valid_gguf(p)
+    # Readiness never hashes a file: its digest is checked when its download completes, and on Verify, and the marker
+    # that leaves is read here. A file at its final name whose format reads is the owner's copy. At the pinned size it
+    # is ready. At another size, or verified against another digest, it is the upload of another revision: usable as it
+    # is, and offered as an optional update. Only a missing file, one cut short (still a .part, see _stream_download),
+    # or one whose format does not read counts as missing.
+    marker = _verified_marker(p, MODEL_DIR) if exists and entry.get("sha256") else None
+    verified = bool(marker and marker.get("sha256") == entry.get("sha256"))
+    other_revision = bool(exists and format_ok and (not size_ok or (marker is not None and not verified)))
+    ok = bool(exists and format_ok)
     reason = None
-    if exists and not size_ok:
-        reason = f"size_mismatch:{size_on_disk}!={expected_size}"
-    elif exists and not integrity_ok:
+    if exists and not format_ok:
         reason = "invalid_file_format"
+    elif other_revision:
+        reason = f"other_revision:{size_on_disk}!={expected_size}" if not size_ok else "other_revision:digest"
     return {
         "name": name, "url": url, "path": str(p),
-        "exists": bool(exists), "ok": bool(ok),
+        "exists": bool(exists), "ok": bool(ok), "verified": verified,
+        "other_revision": other_revision,
         "size_on_disk": size_on_disk, "expected_size": int(expected_size or 0),
         # Still to download: the pinned size less what a resumed download holds, never below nothing.
         "remaining_bytes": 0 if ok else max(0, int(expected_size or 0) - part_bytes),
+        # What the optional update to the pinned upload would take.
+        "update_bytes": int(expected_size or 0) if other_revision else 0,
         "reason": reason,
     }
 
@@ -2778,6 +2788,12 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
         dest = base / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         cached_file_valid = dest.exists() and (rsz == 0 or dest.stat().st_size == rsz)
+        if not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
+                and (dest.suffix != ".safetensors" or _is_valid_safetensors(dest)):
+            # A pinned file the owner holds at another size, whose weights read, is their copy from another revision.
+            # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update.
+            logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
+            cached_file_valid = True
         if cached_file_valid and dest.suffix == ".safetensors":
             cached_file_valid = _is_valid_safetensors(dest)
             if not cached_file_valid:
@@ -3296,8 +3312,18 @@ def pipelines_plan():
         "repos": repos_status,
         "required_files": required_files,
         "ok": bool(ok_repos and ok_files),
+        "updates": _optional_updates(repos_status, required_files),
         **_download_need(repos_status, required_files),
     })), 200
+
+
+def _optional_updates(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Files the owner has from another revision: usable as they are, offered as an update to the pinned upload."""
+    updates = [{"repo": repo.get("repo"), "name": item["name"], "bytes": item["bytes"]}
+               for repo in repos for item in (repo.get("updates") or [])]
+    updates += [{"name": entry["name"], "bytes": entry.get("update_bytes") or None}
+                for entry in files if entry.get("other_revision")]
+    return updates
 
 
 @app.route("/pipelines/prefetch", methods=["POST"])
