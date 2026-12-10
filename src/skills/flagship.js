@@ -4305,7 +4305,8 @@ async function generateTextWithModel(
       });
     } finally { unsubscribe(); }
   } else {
-    response = await window.electronAPI.chat(fullPrompt, { maxTokens: options.maxTokens || 2048, isolated: true, model: llmConfig, ...heldRun() });
+    // A request sent with `cancelId` can be stopped by its caller (electronAPI.cancelChat), waiting or generating.
+    response = await window.electronAPI.chat(fullPrompt, { maxTokens: options.maxTokens || 2048, isolated: true, model: llmConfig, ...heldRun(), ...(options.cancelId ? { cancelId: options.cancelId } : {}) });
   }
 
   if (!response || (typeof response === "string" && response.trim() === "")) {
@@ -9978,7 +9979,7 @@ JSON output:`;
      * @param {Object} context - Execution context
      */
     async generateCompanionProgressive(
-      { description, style = "openness", gender: explicitGender, onProgress },
+      { description, style = "openness", gender: explicitGender, onProgress, cancelId },
       context,
     ) {
       const descLower = description.toLowerCase();
@@ -10048,7 +10049,7 @@ Rules:
           identityPrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 256 },
+          { maxTokens: 256, cancelId },
         );
         const identity = extractJSON(identityResponse);
         companion.name = identity.name || "Unknown";
@@ -10087,7 +10088,7 @@ Respond with ONLY the description text, no JSON, no quotes.`;
           descPrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 512 },
+          { maxTokens: 512, cancelId },
         );
         companion.description = companion.description
           .replace(/^["']|["']$/g, "")
@@ -10115,7 +10116,7 @@ Respond with ONLY comma-separated traits, nothing else. Example: curious, advent
           personalityPrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 256 },
+          { maxTokens: 256, cancelId },
         );
         companion.personality = companion.personality
           .replace(/^["']|["']$/g, "")
@@ -10145,7 +10146,7 @@ Respond with ONLY the appearance description, no JSON.`;
           appearancePrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 512 },
+          { maxTokens: 512, cancelId },
         );
         companion.appearance = companion.appearance
           .replace(/^["']|["']$/g, "")
@@ -10175,7 +10176,7 @@ Respond with ONLY the backstory text, no JSON.`;
           backgroundPrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 512 },
+          { maxTokens: 512, cancelId },
         );
         companion.background = companion.background
           .replace(/^["']|["']$/g, "")
@@ -10206,7 +10207,7 @@ Respond with ONLY JSON:
           finalPrompt,
           "",
           ROLEPLAY_LLM,
-          { maxTokens: 512 },
+          { maxTokens: 512, cancelId },
         );
         const finalData = extractJSON(finalResponse);
         companion.voiceStyle = finalData.voiceStyle || "warm and engaging";

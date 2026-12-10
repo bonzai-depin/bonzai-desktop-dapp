@@ -455,37 +455,167 @@ test('one connection dialog offers wallet and sign-in modes with keyboard dismis
   } finally { await browser.close(); }
 });
 
-// What the creator offered before and no longer does, with no replacement yet. Kept, not deleted, until the owner
-// decides whether each returns: stopping an agent while it is written, choosing its workflows in the preview before it
-// is saved, and the note that saving or importing an agent mints nothing. This test is expected to fail until then.
-test('the creator can stop an agent while it is written, assign its workflows before saving, and say that saving mints nothing', { skip: !url, timeout: 60000, todo: 'removed with no replacement: stop, workflow assignment in the preview, the no-mint note' }, async () => {
+// The Smart Agents page with a generator that waits, as a local model does: what it is given is kept for the test, and
+// the model's request ends when the test answers it or when it is cancelled under the id it was sent with.
+async function heldCreator(page) {
+  await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed', 'true'));
+  await page.route('http://localhost:*/pipelines/plan', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }, body: JSON.stringify({ ok: true }),
+  }));
+  await page.goto(url);
+  await page.evaluate(async () => {
+    const roleplaySource = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
+    const { roleplayCompanion } = await import(roleplaySource.match(/from ["']([^"']*flagship\.js[^"']*)["']/)[1]);
+    window.cancelled = [];
+    window.electronAPI = {
+      ...(window.electronAPI || {}), checkModel: async () => true,
+      // As the main process does: a request sent under this id stops, waiting or generating.
+      cancelChat: async id => { window.cancelled.push(id); if (id === window.sentUnder) window.abortModel?.(new Error('This operation was aborted')); return true; },
+      inferenceRequest: async () => ({ ok: true, result: { image: '/src/assets/companions/mai.webp' } }),
+    };
+    window.runs = 0;
+    roleplayCompanion.execution.generateCompanionProgressive = async ({ onProgress, cancelId }) => {
+      window.runs++;
+      window.sentUnder = cancelId;
+      onProgress({ phase: 'identity', message: 'Creating your agent...', companion: { name: 'Held agent' } });
+      try {
+        // The model's request: answered by the test, or cancelled.
+        await new Promise((resolve, reject) => { window.answerModel = resolve; window.abortModel = reject; });
+      } catch (error) {
+        onProgress({ phase: 'error', message: error.message });
+        throw error;
+      }
+      // What a model writes after the request: the progress that follows it.
+      onProgress({ phase: 'description', message: 'Writing description...' });
+      return { ...(window.next || { id: `held-agent-${window.runs}`, name: 'Held agent', age: 30, gender: 'female', isCustom: true }) };
+    };
+  });
+  await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
+  return page.locator('.is-agent-management .custom-companion-form');
+}
+const stateOf = page => page.evaluate(() => {
+  let instance = document.querySelector('.is-agent-management').__vueParentComponent;
+  while (instance && !instance.setupState.generateCustomCompanion) instance = instance.parent;
+  const { agentCreation, companions } = instance.setupState;
+  return { status: agentCreation.status, id: agentCreation.id, preview: agentCreation.preview, saved: companions.map(c => c.id) };
+});
+const focused = page => page.evaluate(() => {
+  const element = document.activeElement;
+  return element === document.body ? 'body' : element.matches('#agent-creation-prompt') ? 'prompt'
+    : element.matches('.custom-companion-preview h3') ? 'heading' : (element.textContent || '').trim();
+});
+
+// The owner can stop an agent while it is written: the model's request is cancelled, nothing it began is kept, the
+// record says it stopped, and the prompt is there to change. It holds for a view opened after the one that began it.
+test('the owner can stop an agent while it is written, from the view that began it or one opened since', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    page.setDefaultTimeout(5000);
-    await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed', 'true'));
-    await page.route('http://localhost:*/pipelines/plan', route => route.fulfill({
-      status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }, body: JSON.stringify({ ok: true }),
-    }));
-    await page.goto(url);
-    await page.evaluate(async () => {
-      const roleplaySource = await (await fetch('/src/components/skills/RoleplayChat.vue')).text();
-      const { roleplayCompanion } = await import(roleplaySource.match(/from ["']([^"']*flagship\.js[^"']*)["']/)[1]);
-      window.electronAPI = { ...(window.electronAPI || {}), checkModel: async () => true };
-      roleplayCompanion.execution.generateCompanionProgressive = async ({ onProgress }) => {
-        onProgress({ phase: 'identity', message: 'Creating your agent...', companion: { name: 'Held agent' } });
-        await new Promise(resolve => { window.__finish = resolve; });
-        return { id: 'held-agent', name: 'Held agent', age: 30, gender: 'female', isCustom: true, assignedWorkflowIds: [] };
-      };
-    });
-    await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
-    const creator = page.locator('.is-agent-management .custom-companion-form');
-    await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).fill('An agent that waits.');
+    page.setDefaultTimeout(10000);
+    const errors = [], logged = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error' && /generate companion/i.test(message.text())) logged.push(message.text()); });
+    const creator = await heldCreator(page);
+    const prompt = creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true });
+    await prompt.fill('An agent that waits.');
     await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
     await creator.getByText('Held agent', { exact: true }).first().waitFor();
-    assert.equal(await creator.getByRole('button', { name: 'Stop', exact: true }).count(), 1, 'An agent being written can be stopped');
-    await page.evaluate(() => window.__finish());
-    assert.equal(await creator.locator('.companion-workflow-skills').count(), 1, 'Its workflows can be chosen before it is saved');
-    assert.equal(await creator.getByText(/Saving or importing a local agent does not mint/).count(), 1, 'Saving says it mints nothing');
+    const stop = creator.getByRole('button', { name: 'Stop', exact: true });
+    assert.equal(await stop.evaluate(element => element.__bzTip), 'Stops writing this agent. Nothing it began is kept.');
+    assert.equal(await focused(page), 'Stop', 'after Generate, focus is on what stops it');
+
+    await stop.click();
+    const first = await stateOf(page);
+    assert.equal(first.status, 'cancelled', 'the record says it stopped');
+    assert.deepEqual(await page.evaluate(() => window.cancelled), [first.id], 'the model request sent under the record is cancelled');
+    assert.equal(await page.evaluate(() => window.sentUnder), first.id);
+    assert.equal(await creator.getByText('Held agent', { exact: true }).count(), 0, 'nothing it began is kept');
+    assert.equal(await creator.locator('.agent-preview-state').textContent(), 'Nothing generated yet');
+    assert.equal(await creator.getByRole('alert').count(), 0, 'stopping is not a failure');
+    assert.equal(await focused(page), 'prompt', 'focus returns to the prompt');
+    assert.equal(await prompt.inputValue(), 'An agent that waits.', 'the description is kept to change');
+    assert.equal(await creator.getByRole('button', { name: 'Stop', exact: true }).count(), 0);
+
+    // Begun, left and opened again: Stop in the new view stops the same job, and its late answer keeps nothing.
+    await page.evaluate(() => { window.next = { id: 'late-agent', name: 'Late agent', age: 30, gender: 'female', isCustom: true }; window.cancelled = []; });
+    await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
+    await creator.getByText('Held agent', { exact: true }).first().waitFor();
+    const second = await stateOf(page);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'chat' })));
+    await page.locator('.is-agent-management').waitFor({ state: 'detached' });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'agent' })));
+    await creator.getByText('Held agent', { exact: true }).first().waitFor();
+    // The model's answer comes as it is stopped, as an answer already on its way would.
+    await page.evaluate(() => { window.abortModel = null; });
+    await creator.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.evaluate(() => window.answerModel());
+    await page.waitForFunction(() => !document.querySelector('.is-agent-management .generation-status'));
+    await page.waitForTimeout(300);
+    const after = await stateOf(page);
+    assert.equal(after.id, second.id);
+    assert.equal(after.status, 'cancelled', 'a late answer does not revive it');
+    assert.equal(after.preview, null);
+    assert.ok(!after.saved.includes('late-agent'), 'nor is it saved');
+    assert.equal(await page.evaluate(() => (JSON.parse(localStorage.getItem('roleplayCompanions')) || []).some(agent => agent.id === 'late-agent')), false);
+    assert.deepEqual(await page.evaluate(() => window.cancelled), [second.id]);
+    assert.equal(await creator.getByText('Late agent', { exact: true }).count(), 0);
+    assert.deepEqual(logged, [], 'nothing is logged as a failure');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Focus follows the work (review 31): it never drops to the page's body. Finished, it is on the agent's name, which is
+// announced; reset, on the prompt; failed or dismissed, on what can recover (Retry completion, or the prompt).
+test('focus follows the agent being made: its name when done, the prompt or Retry when not', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10000);
+    const creator = await heldCreator(page);
+    const prompt = creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true });
+    const generate = async () => {
+      await prompt.fill('A creative director for product campaigns.');
+      await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
+      await page.waitForFunction(() => typeof window.answerModel === 'function');
+      await page.evaluate(() => { const answer = window.answerModel; window.answerModel = null; answer(); });
+    };
+
+    await page.evaluate(() => { window.next = { id: 'focus-agent', name: 'Focus Agent', age: 31, gender: 'female', isCustom: true }; });
+    await generate();
+    await creator.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
+    assert.equal(await focused(page), 'heading', 'done: the agent\'s name');
+    assert.equal((await page.evaluate(() => document.activeElement.textContent)).trim(), 'Focus Agent');
+
+    await creator.getByRole('button', { name: 'Reset', exact: true }).click();
+    assert.equal(await focused(page), 'prompt', 'reset: the prompt');
+
+    // An agent that breaks the rules is not kept: the prompt can recover, before and after the error is dismissed.
+    await page.evaluate(() => { window.next = { id: 'robot-agent', name: 'Unit Seven', age: 30, gender: 'female', avatar: 'robot', type: 'robot', isCustom: true }; });
+    await generate();
+    const alert = creator.getByRole('alert');
+    await alert.waitFor();
+    assert.equal(await focused(page), 'prompt', 'failed: the prompt');
+    await alert.getByRole('button').click();
+    await alert.waitFor({ state: 'detached' });
+    assert.equal(await focused(page), 'prompt', 'dismissed: the prompt');
+
+    // Generated but not saved: Retry completion, before and after the error is dismissed; once saved, the name.
+    await page.evaluate(() => {
+      window.next = { id: 'retry-agent', name: 'Retry Agent', age: 33, gender: 'female', isCustom: true };
+      window.electronAPI.db = { companions: { replaceRoster: async () => { throw new Error('disk full'); } } };
+    });
+    await generate();
+    const retry = creator.getByRole('button', { name: 'Retry completion', exact: true });
+    await retry.waitFor();
+    assert.equal(await focused(page), 'Retry completion', 'not saved: Retry completion');
+    await creator.getByRole('alert').getByRole('button').click();
+    assert.equal(await focused(page), 'Retry completion', 'dismissed: Retry completion');
+    await retry.click();
+    await creator.getByRole('alert').waitFor();
+    assert.equal(await focused(page), 'Retry completion', 'still not saved: Retry completion');
+    await page.evaluate(() => { delete window.electronAPI.db; });
+    await retry.click();
+    await creator.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
+    assert.equal(await focused(page), 'heading', 'saved: the agent\'s name');
   } finally { await browser.close(); }
 });

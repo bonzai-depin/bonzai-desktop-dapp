@@ -1,5 +1,5 @@
 <template>
-  <div class="custom-companion-form" :class="managementOnly ? 'agent-creation-layout' : 'agent-creation-form'">
+  <div ref="root" class="custom-companion-form" :class="managementOnly ? 'agent-creation-layout' : 'agent-creation-form'">
     <div class="companion-creation-editor" data-tour="agent-create-describe">
       <header v-if="managementOnly" class="agent-creation-heading">
         <span class="agent-stage-label">01 / {{ $t('agentScreen.createStage') }}</span>
@@ -10,6 +10,7 @@
       <div class="agent-creation-prompt">
         <label v-if="managementOnly" class="agent-creation-label" for="agent-creation-prompt">{{ $t('agentScreen.describeLabel') }}</label>
         <textarea
+          ref="promptField"
           v-model="customCompanionPrompt"
           :id="managementOnly ? 'agent-creation-prompt' : undefined"
           :disabled="isGenerating"
@@ -46,11 +47,19 @@
             <span class="material-symbols-outlined" :class="{ 'agent-spin': isGenerating }" aria-hidden="true">{{ isGenerating ? 'progress_activity' : 'magic_button' }}</span>
             {{ $t(isGenerating ? 'agentScreen.generating' : 'agentScreen.generate') }}
           </button>
+          <!-- While the agent is written it can be stopped; a save under way is a moment, and is not. -->
+          <button
+            v-if="isGenerating && !agentCreation.pendingSave"
+            ref="stopButton"
+            class="bz-btn bz-btn--ghost"
+            v-tip="$t('agentScreen.stopTip')"
+            @click="stop"
+          >{{ $t('agentScreen.stop') }}</button>
           <button
             v-if="!isGenerating && (!managementOnly || customCompanion || customCompanionPrompt)"
             class="bz-btn bz-btn--ghost"
             v-tip="$t(managementOnly ? 'agentScreen.resetTip' : 'agentScreen.cancelTip')"
-            @click="cancelCustomCompanion"
+            @click="reset"
           >
             {{ $t(managementOnly ? 'agentScreen.reset' : 'agentScreen.cancel') }}
           </button>
@@ -63,9 +72,9 @@
           :tabindex="generationErrorDetail ? 0 : undefined"
           v-tip="generationErrorDetail ? { name: $t('agentScreen.errorDetail'), text: generationErrorDetail } : ''"
         >{{ generationErrorText }}</p>
-        <BzCloseButton size="sm" @click="generationError = null" />
+        <BzCloseButton size="sm" @click="dismissError" />
       </div>
-      <button v-if="retryPending" class="bz-btn bz-btn--primary agent-creation-retry" v-tip="$t('agentScreen.retryTip')" @click="retryAgentCompletion">{{ $t('agentScreen.retryCompletion') }}</button>
+      <button v-if="retryPending" ref="retryButton" class="bz-btn bz-btn--primary agent-creation-retry" v-tip="$t('agentScreen.retryTip')" @click="retry">{{ $t('agentScreen.retryCompletion') }}</button>
       <div v-if="managementOnly && managedCompanions.length" class="agent-saved-picker">
         <label class="agent-creation-label" for="saved-smart-agents">{{ $t('agentScreen.savedAgents') }}</label>
         <select
@@ -92,7 +101,7 @@
     >
       <span v-if="managementOnly" class="agent-stage-label">02 / {{ $t('agentScreen.previewStage') }}</span>
       <div v-if="managementOnly" class="agent-preview-heading">
-        <h3 class="companion-name fira-sans-condensed-black-italic" :aria-label="customCompanion?.name ? undefined : $t('agentScreen.namePreview')">
+        <h3 ref="previewHeading" tabindex="-1" class="companion-name fira-sans-condensed-black-italic" :aria-label="customCompanion?.name ? undefined : $t('agentScreen.namePreview')">
           <span v-if="customCompanion?.name" class="agent-preview-name">{{ customCompanion.name }}</span>
           <span v-else class="agent-placeholder-line agent-placeholder-line--name" aria-hidden="true"></span>
         </h3>
@@ -159,7 +168,7 @@
 
           <!-- Once it is generated: Roleplay picks it; both can paint a new portrait. -->
           <div v-if="!isGenerating && customCompanion?.name" class="agent-preview-actions">
-            <button v-if="!managementOnly" class="bz-btn bz-btn--agent-cta" v-tip="$t('agentScreen.pickTip')" @click="useCustomCompanion">
+            <button v-if="!managementOnly" ref="pickButton" class="bz-btn bz-btn--agent-cta" v-tip="$t('agentScreen.pickTip')" @click="useCustomCompanion">
               <span class="material-symbols-outlined" aria-hidden="true">check</span>
               {{ $t('agentScreen.pick') }}
             </button>
@@ -176,7 +185,7 @@
 </template>
 
 <script>
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import BzCloseButton from "./BzCloseButton.vue";
 
 // The five traits a personality leans on, in the order the generator knows them.
@@ -202,7 +211,7 @@ export default {
     getAvatarIcon: { type: Function, required: true },
   },
   setup(props) {
-    const { customCompanion, isGenerating, agentCreation, canGenerateCompanion } = props.creator;
+    const { customCompanion, isGenerating, agentCreation, canGenerateCompanion, generationError } = props.creator;
     // The generated personality, one trait per comma-separated item.
     const traits = computed(() => String(customCompanion.value?.personality || '')
       .split(',').map(trait => trait.trim()).filter(Boolean));
@@ -212,7 +221,37 @@ export default {
     // missing, then Generate, then Retry completion when the save failed; once an agent is made, the launch step leads.
     const generateLeads = computed(() => (!props.managementOnly || canGenerateCompanion.value)
       && !retryPending.value && !(customCompanion.value?.name && !isGenerating.value));
-    return { ...props.creator, traits, retryPending, generateLeads, STYLES };
+
+    // Focus follows the work, so a keyboard is never left on the page's body (review 31). It moves only when the
+    // control that held it is gone or it was in the creator, never taking it from elsewhere.
+    const root = ref(null), promptField = ref(null), stopButton = ref(null), retryButton = ref(null);
+    const previewHeading = ref(null), pickButton = ref(null);
+    const focus = async (target) => {
+      await nextTick();
+      const held = document.activeElement;
+      if (held && held !== document.body && !root.value?.contains(held)) return;
+      target()?.focus();
+    };
+    // What can recover from a failure: Retry completion when the agent waits to be saved, else the prompt.
+    const recovering = () => retryButton.value || promptField.value;
+    // A finished agent: its name, announced (Smart Agents), or Pick (Roleplay's own setup).
+    const finished = () => (props.managementOnly ? previewHeading.value : pickButton.value);
+    watch(isGenerating, (now, before) => {
+      if (now && !before) focus(() => stopButton.value);
+      else if (!now && before) focus(() => (retryPending.value || !customCompanion.value?.name ? recovering() : finished()));
+    });
+    const stop = () => { props.creator.stopCustomCompanion(); focus(() => promptField.value); };
+    const reset = () => { props.creator.cancelCustomCompanion(); focus(() => promptField.value); };
+    const dismissError = () => { generationError.value = null; focus(recovering); };
+    const retry = async () => {
+      focus(() => previewHeading.value);
+      await props.creator.retryAgentCompletion();
+      focus(() => (retryPending.value ? retryButton.value : finished()));
+    };
+    return {
+      ...props.creator, traits, retryPending, generateLeads, STYLES,
+      root, promptField, stopButton, retryButton, previewHeading, pickButton, stop, reset, dismissError, retry,
+    };
   },
 };
 </script>

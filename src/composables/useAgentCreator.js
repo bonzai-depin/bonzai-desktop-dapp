@@ -19,7 +19,7 @@ import {
   generateSpendingProfile,
   isDefaultSpendingProfile,
 } from "../skills/flagship.js";
-import { agentCreation, beginAgentCreation, updateAgentCreation } from "../stores/agentCreation.js";
+import { agentCreation, beginAgentCreation, updateAgentCreation, stopAgentCreation } from "../stores/agentCreation.js";
 import * as roleplayStore from "../services/roleplayStore.service.js";
 import { themeService } from "../services/theme.service.js";
 import { ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
@@ -222,7 +222,10 @@ export function useAgentCreator({
     }
     if (!beginAgentCreation(customCompanionPrompt.value, { gender: customCompanionGender.value, style: customCompanionStyle.value })) return;
     const generationRevision = ++companionGenerationRevision;
-    const isCurrentGeneration = () => generationRevision === companionGenerationRevision && !generationCancelled.value;
+    // The job is the record's: stopped from this view or from one opened since, it is no longer current.
+    const jobId = agentCreation.id;
+    const isCurrentGeneration = () => generationRevision === companionGenerationRevision && !generationCancelled.value
+      && agentCreation.id === jobId && agentCreation.status === "running";
     isGenerating.value = true;
     creationStep.value = "agentScreen.progressStart";
     generationError.value = null;
@@ -237,6 +240,8 @@ export function useAgentCreator({
             description: customCompanionPrompt.value,
             style: customCompanionStyle.value,
             gender: customCompanionGender.value,
+            // Stop cancels the model's request under the record's id.
+            cancelId: jobId,
             onProgress: (update) => {
               if (!isCurrentGeneration()) {
                 // The generator reports errors before releasing its LLM.
@@ -353,13 +358,17 @@ export function useAgentCreator({
       await saveCustomCompanionToStore();
       updateAgentCreation({ status: "completed", pendingSave: false, stage: result.image ? "Agent saved" : "Agent saved · Regenerate portrait to add an image", preview: result });
     } catch (e) {
+      // Stopped: the record already says so, and what failed as it stopped is not a failure.
+      if (agentCreation.id !== jobId || agentCreation.status !== "running") return;
+      // Whether this view still shows the job, read before the record says it failed.
+      const current = isCurrentGeneration();
       console.error("[Roleplay] Failed to generate companion:", e);
       // Generated but not saved: the agent is kept, and Retry completion saves it. Anything less than a whole
       // agent is not kept: what the model began before it failed is never shown as the agent.
       const unsaved = agentCreation.pendingSave;
       const errorKey = unsaved ? "agentScreen.errorUnsaved" : "agentScreen.errorIncomplete";
       updateAgentCreation({ status: "failed", stage: "Needs attention", error: "Your agent could not be completed. Please try again.", errorKey, errorDetail: e?.message || "" });
-      if (isCurrentGeneration()) {
+      if (current) {
         generationError.value = { key: errorKey, detail: e?.message || "" };
         if (!unsaved) { customCompanion.value = null; updateAgentCreation({ preview: null }); }
       }
@@ -369,6 +378,18 @@ export function useAgentCreator({
         typingStatus.value = "";
       }
     }
+  };
+
+  // Stop the agent being written: nothing it began is kept, and the prompt is there to change and generate again.
+  const stopCustomCompanion = () => {
+    if (!stopAgentCreation()) return;
+    companionGenerationRevision++;
+    generationCancelled.value = true;
+    isGenerating.value = false;
+    typingStatus.value = "";
+    creationStep.value = "";
+    customCompanion.value = null;
+    generationError.value = null;
   };
 
   const retryAgentCompletion = async () => {
@@ -518,7 +539,7 @@ export function useAgentCreator({
     showCustomCompanion, customCompanionPrompt, customCompanionStyle, customCompanionGender, customCompanion,
     isGenerating, generationError, generationErrorText, generationErrorDetail, generationCancelled, isSavingCompanion,
     creationStep, creationStepText,
-    generateCustomCompanion, agentCreation, retryAgentCompletion, restoreAgentCreation,
+    generateCustomCompanion, stopCustomCompanion, agentCreation, retryAgentCompletion, restoreAgentCreation,
     openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
     // Saved agents and owned slots
     managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
