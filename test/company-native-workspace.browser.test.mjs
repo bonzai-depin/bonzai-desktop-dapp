@@ -38,8 +38,10 @@ test('one labelled navigation, inline owner answers, and preserved team identity
     });
     const nav=page.getByRole('navigation',{name:'Team workspace'});
     await nav.waitFor();assert.equal(await page.locator('.company-workspace-nav').count(),0);
-    const views=await nav.getByRole('button').allTextContents();assert.equal(views.length,11);
-    assert.equal(new Set(views.map(t=>t.trim())).size,11);
+    // Eleven views and the company register, which every team of the device reads.
+    const views=await nav.getByRole('button').allTextContents();assert.equal(views.length,12);
+    assert.equal(new Set(views.map(t=>t.trim())).size,12);
+    assert.equal(await nav.getByRole('button',{name:'Company register',exact:true}).count(),1);
     assert.equal(await nav.getByRole('combobox').count(),0);
     assert.equal(await page.getByRole('region',{name:'Local execution'}).count(),0,'device details do not clutter the daily cockpit');
     // A line of the brief is a count of records: it must open on its actual task, not an empty completed-results view.
