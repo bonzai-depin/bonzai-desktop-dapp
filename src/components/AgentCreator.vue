@@ -2,7 +2,7 @@
   <div class="custom-companion-form" :class="managementOnly ? 'agent-creation-layout' : 'mt-5 p-5'">
     <div class="companion-creation-editor">
     <header v-if="managementOnly" class="agent-creation-heading">
-      <span class="agent-stage-label">01 / CREATE</span>
+      <span class="agent-stage-label">01 / {{ $t('agentScreen.createStage') }}</span>
       <h2 class="fira-sans-condensed-black-italic">Give it a purpose</h2>
       <p v-if="setupSlot" class="agent-slot-context">Agent #{{ setupSlot.tokenId }} · Generate → Saved automatically → Publish identity → Launch token</p>
       <p>Start with a role. Generate its identity, portrait and personality.</p>
@@ -44,46 +44,16 @@
       </div>
       </div>
       <div class="agent-generate-actions">
-      <!-- Generate button - gated by access level -->
-      <template v-if="hasAccess">
-        <button
-          class="bz-btn bz-btn--agent-cta is-medium mt-2 mr-5"
-          @click="generateCustomCompanion"
-          :disabled="!customCompanionPrompt.trim() || isGenerating || (managementOnly && !canGenerateCompanion)"
-          :title="managementOnly && !canGenerateCompanion ? 'Download the required models to generate your agent' : undefined"
-        >
-          <span
-            v-if="isGenerating"
-            class="material-symbols-outlined rotating mr-1"
-          >
-            progress_activity
-          </span>
-          <span v-else class="material-symbols-outlined mr-1">
-            magic_button
-          </span>
-          {{ isGenerating ? "Generating..." : "Generate" }}
-        </button>
-      </template>
+      <!-- Generation is local and free: no access level gates it. -->
       <button
-        v-else
-        class="bz-btn bz-btn--agent-cta is-medium mt-2 mr-5 fira-sans-condensed-black-italic"
-        @click="openUnlockModal"
+        class="bz-btn bz-btn--agent-cta is-medium mt-2 mr-5"
+        @click="generateCustomCompanion"
+        :disabled="!customCompanionPrompt.trim() || isGenerating || (managementOnly && !canGenerateCompanion)"
+        :title="managementOnly && !canGenerateCompanion ? 'Download the required models to generate your agent' : undefined"
       >
-        <span
-          class="material-symbols-outlined mr-1"
-          style="font-size: 18px"
-        >
-          lock_open
-        </span>
-        UNLOCK LVL4
-        <span
-          v-for="icon in skillContentIcons"
-          :key="icon"
-          class="material-symbols-outlined ml-1"
-          style="font-size: 16px"
-        >
-          {{ icon }}
-        </span>
+        <span v-if="isGenerating" class="material-symbols-outlined rotating mr-1" aria-hidden="true">progress_activity</span>
+        <span v-else class="material-symbols-outlined mr-1" aria-hidden="true">magic_button</span>
+        {{ isGenerating ? "Generating..." : "Generate" }}
       </button>
       <button
         v-if="!isGenerating && (!managementOnly || customCompanion || customCompanionPrompt)"
@@ -98,12 +68,7 @@
     <div v-if="generationError" class="bz-notice bz-notice--danger mt-4 mb-0">
       <BzCloseButton size="sm" aria-label="Close" @click="generationError = null" />
       <p class="is-size-7">
-        <span
-          class="material-symbols-outlined mr-1"
-          style="font-size: 14px; vertical-align: middle"
-        >
-          error
-        </span>
+        <span class="material-symbols-outlined mr-1" style="font-size: 14px; vertical-align: middle" aria-hidden="true">error</span>
         {{ generationError }}
       </p>
     </div>
@@ -124,14 +89,14 @@
       :class="{ 'agent-preview-placeholder': managementOnly && !customCompanion, 'mt-4': !managementOnly }"
       :aria-busy="isGenerating"
     >
-      <span v-if="managementOnly" class="agent-stage-label">02 / PREVIEW</span>
+      <span v-if="managementOnly" class="agent-stage-label">02 / {{ $t('agentScreen.previewStage') }}</span>
       <div v-if="managementOnly" class="agent-preview-heading">
         <h3 class="companion-name fira-sans-condensed-black-italic" :aria-label="customCompanion?.name ? undefined : 'Agent name preview'">
           <span class="material-symbols-outlined" aria-hidden="true">{{ customCompanion?.gender || 'person' }}</span>
           <span v-if="customCompanion?.name" class="has-text-brand">{{ customCompanion.name }}</span>
           <span v-else class="agent-placeholder-line agent-placeholder-line--name" aria-hidden="true"></span>
         </h3>
-        <span class="agent-preview-state">{{ isGenerating ? 'Generating' : isSavingCompanion ? 'Saving…' : managementSavedCompanion ? 'Saved on this device' : 'Preview' }}</span>
+        <span class="agent-preview-state" role="status">{{ $t(isGenerating ? 'agentScreen.previewGenerating' : isSavingCompanion ? 'agentScreen.previewSaving' : managementSavedCompanion ? 'agentScreen.previewSaved' : 'agentScreen.previewEmpty') }}</span>
       </div>
       <!-- Progress Status -->
       <div
@@ -220,85 +185,32 @@
           </div>
 
           <figure v-if="managementOnly" class="agent-preview-spending" :data-profile="previewSpendingHabits ? 'generated' : 'placeholder'">
-            <figcaption>Spending profile</figcaption>
-            <div class="spending-chart-container">
-              <canvas ref="previewSpendingChart" width="320" height="320" role="img" :aria-label="previewSpendingHabits ? 'Agent spending profile' : 'Spending profile preview — generated interests will appear here'"></canvas>
-            </div>
+            <figcaption>{{ $t('agentScreen.spendingProfile') }}</figcaption>
+            <canvas ref="previewSpendingChart" class="agent-preview-spending__chart" width="320" height="320" role="img" :aria-label="$t(previewSpendingHabits ? 'agentScreen.spendingProfileShown' : 'agentScreen.spendingProfileEmpty')"></canvas>
           </figure>
 
-          <!-- Personality Tags -->
-          <div class="tags mt-3">
-            <template v-if="customCompanion?.personality">
-              <span
-                v-for="(trait, idx) in customCompanion.personality
-                  .split(',')
-                  .slice(0, 5)"
-                :key="idx"
-                class="skill-chip skill-chip--warning is-small mr-1"
-                style="text-transform: capitalize"
-              >
-                {{ trait.trim() }}
-              </span>
-              <span
-                v-if="customCompanion.personality.split(',').length > 5"
-                class="skill-chip is-small"
-              >
-                +{{ customCompanion.personality.split(",").length - 5 }}
-                more
-              </span>
-            </template>
-            <template v-else-if="managementOnly">
-              <span v-for="index in 3" :key="index" class="agent-placeholder-line agent-placeholder-line--trait" aria-hidden="true"></span>
-            </template>
-            <template v-else-if="isGenerating">
-              <span
-                class="skeleton-text mr-1"
-                style="width: 60px; height: 20px; border-radius: 4px"
-              ></span>
-              <span
-                class="skeleton-text mr-1"
-                style="width: 70px; height: 20px; border-radius: 4px"
-              ></span>
-              <span
-                class="skeleton-text"
-                style="width: 50px; height: 20px; border-radius: 4px"
-              ></span>
-            </template>
+          <!-- Personality traits: the first five, then how many more, named in a tip -->
+          <ul v-if="traits.length" class="agent-preview-traits" :aria-label="$t('agentScreen.traits')">
+            <li v-for="(trait, index) in traits.slice(0, 5)" :key="index" class="agent-preview-trait">{{ trait }}</li>
+            <li v-if="traits.length > 5" class="agent-preview-trait agent-preview-trait--more" tabindex="0" v-tip="traits.slice(5).join(', ')">{{ $tc('agentScreen.traitsMore', traits.length - 5) }}</li>
+          </ul>
+          <div v-else-if="managementOnly" class="agent-preview-traits" aria-hidden="true">
+            <span v-for="index in 3" :key="index" class="agent-placeholder-line agent-placeholder-line--trait"></span>
+          </div>
+          <div v-else-if="isGenerating" class="agent-preview-traits" aria-hidden="true">
+            <span class="skeleton-text" style="width: 60px; height: 20px; border-radius: 4px"></span>
+            <span class="skeleton-text" style="width: 70px; height: 20px; border-radius: 4px"></span>
+            <span class="skeleton-text" style="width: 50px; height: 20px; border-radius: 4px"></span>
           </div>
 
-          <!-- Appearance (collapsible) -->
-          <details v-if="customCompanion?.appearance" class="mt-3">
-            <summary class="has-text-grey is-size-7 is-clickable">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 14px; vertical-align: middle"
-              >
-                visibility
-              </span>
-              Appearance
-            </summary>
-            <p class="is-size-7 has-text-grey-light mt-1 pl-3">
-              {{ customCompanion.appearance }}
-            </p>
+          <details v-if="customCompanion?.appearance" class="agent-preview-detail">
+            <summary><span class="material-symbols-outlined" aria-hidden="true">visibility</span>{{ $t('agentScreen.appearance') }}</summary>
+            <p>{{ customCompanion.appearance }}</p>
           </details>
-
-          <!-- Background (collapsible) -->
-          <details v-if="customCompanion?.background" class="mt-2">
-            <summary class="has-text-grey is-size-7 is-clickable">
-              <span
-                class="material-symbols-outlined mr-1"
-                style="font-size: 14px; vertical-align: middle"
-              >
-                history_edu
-              </span>
-              Background
-            </summary>
-            <p class="is-size-7 has-text-grey-light mt-1 pl-3">
-              {{ customCompanion.background }}
-            </p>
+          <details v-if="customCompanion?.background" class="agent-preview-detail">
+            <summary><span class="material-symbols-outlined" aria-hidden="true">history_edu</span>{{ $t('agentScreen.background') }}</summary>
+            <p>{{ customCompanion.background }}</p>
           </details>
-
-
 
           <!-- Action Buttons (only when generation complete) -->
           <div
@@ -310,7 +222,7 @@
               v-if="!managementOnly"
               @click="useCustomCompanion"
             >
-              <span class="material-symbols-outlined mr-2">check</span>
+              <span class="material-symbols-outlined mr-2" aria-hidden="true">check</span>
               Pick
             </button>
             <button
@@ -319,18 +231,8 @@
               @click="regenerateCompanionImage(customCompanion)"
               :disabled="isRegeneratingImage"
             >
-              <span
-                v-if="
-                  isRegeneratingImage &&
-                  regeneratingId === customCompanion.id
-                "
-                class="material-symbols-outlined rotating mr-1"
-              >
-                progress_activity
-              </span>
-              <span v-else class="material-symbols-outlined mr-1">
-                image
-              </span>
+              <span v-if="isRegeneratingImage && regeneratingId === customCompanion.id" class="material-symbols-outlined rotating mr-1" aria-hidden="true">progress_activity</span>
+              <span v-else class="material-symbols-outlined mr-1" aria-hidden="true">image</span>
               Regenerate portrait
             </button>
           </div>
@@ -343,26 +245,27 @@
 </template>
 
 <script>
+import { computed } from "vue";
 import BzCloseButton from "./BzCloseButton.vue";
 
 // Agent creation's panels: 01 describes the agent, 02 previews it while it is made; the third stage is slotted in
 // (Smart Agents' launch step). Smart Agents (managementOnly) and Roleplay's own companion setup draw these same
-// panels. Their state and actions are the host's useAgentCreator instance (`creator`); the access gate and the
-// image helpers are the host's as well.
+// panels. Their state and actions are the host's useAgentCreator instance (`creator`); the image helpers are the
+// host's as well. Generation is local and free, so no access level gates it.
 export default {
   name: "AgentCreator",
   components: { BzCloseButton },
   props: {
     creator: { type: Object, required: true },
     managementOnly: { type: Boolean, default: false },
-    hasAccess: { type: Boolean, default: false },
-    skillContentIcons: { type: Array, default: () => [] },
-    openUnlockModal: { type: Function, required: true },
     getImageSrc: { type: Function, required: true },
     getAvatarIcon: { type: Function, required: true },
   },
   setup(props) {
-    return { ...props.creator };
+    // The generated personality, one trait per comma-separated item.
+    const traits = computed(() => String(props.creator.customCompanion.value?.personality || '')
+      .split(',').map(trait => trait.trim()).filter(Boolean));
+    return { ...props.creator, traits };
   },
 };
 </script>
@@ -374,6 +277,20 @@ export default {
 .is-agent-management .custom-companion-form select { background: var(--bz-card); border-color: var(--bz-border-strong); color: var(--bz-fg); }
 .is-agent-management .custom-companion-form .textarea::placeholder { color: var(--bz-fg-muted); opacity: 1; }
 .is-agent-management .custom-companion-form :is(textarea, select):focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+
+/* The preview's portrait and spending chart share one width. */
+.custom-companion-preview { --agent-preview-width: 320px; }
+
+/* Personality traits, and the appearance and background behind a disclosure: readable at meta size in every theme. */
+.agent-preview-traits { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); margin: var(--bz-space-4) 0 0; padding: 0; list-style: none; }
+.agent-preview-trait { display: inline-block; padding: var(--bz-space-1) var(--bz-space-3); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-pill); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg); }
+.agent-preview-trait::first-letter { text-transform: uppercase; }
+.agent-preview-trait--more { color: var(--bz-fg-mid); cursor: help; }
+.agent-preview-trait--more:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+.agent-preview-detail { margin: var(--bz-space-3) 0 0; }
+.agent-preview-detail summary { font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); cursor: pointer; }
+.agent-preview-detail summary .material-symbols-outlined { margin-inline-end: var(--bz-space-1); font-size: var(--bz-size-body); vertical-align: middle; }
+.agent-preview-detail p { max-width: var(--bz-measure); margin: var(--bz-space-2) 0 0; padding-inline-start: var(--bz-space-3); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 
 /* Custom companion preview portrait */
 .custom-preview-portrait {
@@ -432,7 +349,7 @@ export default {
 .is-agent-management .agent-preview-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--bz-space-2); margin-bottom: var(--bz-space-4); }
 .is-agent-management .agent-preview-heading .companion-name { display: flex; align-items: center; gap: var(--bz-space-2); min-width: 0; margin: 0; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
 .is-agent-management .agent-preview-heading .companion-name > .material-symbols-outlined { flex: none; font-size: 20px; color: var(--bz-accent); }
-.is-agent-management .agent-preview-state { font-size: 10px; color: var(--bz-fg-muted); }
+.is-agent-management .agent-preview-state { font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 .is-agent-management .custom-companion-preview .columns { display: flex; flex-direction: column; align-items: stretch; padding: 0 !important; margin: 0; }
 .is-agent-management .custom-companion-preview .column { width: 100%; min-width: 0; padding: 0 !important; }
 .is-agent-management .custom-companion-preview .column + .column { margin-top: var(--bz-space-4); }
@@ -449,10 +366,10 @@ export default {
 .is-agent-management .agent-placeholder-line--trait { width: 62px; height: 20px; }
 .is-agent-management .agent-preview-bio { padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .is-agent-management .agent-preview-bio p { margin: 0; }
-.is-agent-management .agent-preview-spending { margin: var(--bz-space-4) 0 0; padding: var(--bz-space-3) 0 0; border-block: 1px solid var(--bz-border); }
-.is-agent-management .agent-preview-spending figcaption { font-size: 11px; font-weight: 500; color: var(--bz-fg-mid); }
-.is-agent-management .agent-preview-spending .spending-chart-container { margin: 0; padding: 0; }
-.is-agent-management .agent-preview-spending canvas { display: block; max-width: 280px; }
+.is-agent-management .agent-preview-spending { display: grid; gap: var(--bz-space-3); margin: var(--bz-space-5) 0 0; padding-block: var(--bz-space-4); border-block: 1px solid var(--bz-border); }
+.is-agent-management .agent-preview-spending figcaption { font-size: var(--bz-size-meta); font-weight: var(--bz-weight-strong); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
+/* Drawn at the width it is shown (RoleplayChat's drawSpendingChart), so its labels keep the micro type size. */
+.agent-preview-spending__chart { display: block; width: 100%; max-width: var(--agent-preview-width); height: auto; aspect-ratio: 1; margin-inline: auto; }
 .is-agent-management .custom-companion-preview .is-size-6 { font-size: 13px !important; line-height: 1.55; }
 .is-agent-management .custom-companion-preview .buttons { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); margin-bottom: 0; }
 .is-agent-management .custom-companion-preview .buttons .bz-btn { margin: 0 !important; font-size: 12px; }
@@ -483,9 +400,7 @@ export default {
 .is-agent-management .agent-generate-actions .bz-btn--agent-cta { width: 100%; min-width: 0; min-height: 44px; }
 .is-agent-management .agent-preview-heading { min-height: 28px; margin-bottom: 20px; }
 .is-agent-management .agent-preview-heading .companion-name > .material-symbols-outlined { display: none; }
-.is-agent-management .agent-portrait-preview { max-width: 320px; margin-inline: auto; }
-.is-agent-management .agent-preview-spending canvas { max-width: 200px; margin-inline: auto; }
-.is-agent-management .agent-preview-spending .spending-chart-container { display: flex; justify-content: center; }
+.is-agent-management .agent-portrait-preview { max-width: var(--agent-preview-width); margin-inline: auto; }
 @container (max-width: 900px) {
   .is-agent-management .agent-creation-layout { grid-template-columns:1fr !important; min-height:0; }
   .is-agent-management .agent-creation-controls { grid-template-columns: 1fr; }

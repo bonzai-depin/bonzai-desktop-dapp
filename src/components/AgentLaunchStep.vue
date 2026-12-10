@@ -82,7 +82,8 @@ const refresh=()=>perform(async()=>{slots.value=await props.loadSlots();searched
 .agent-next h3{margin:0 0 var(--bz-space-2);font-size:var(--bz-type-item-title);font-weight:var(--bz-weight-strong);line-height:var(--bz-leading-item-title)}
 .agent-next__steps{list-style:none;padding:0;margin:0;display:grid;gap:var(--bz-space-5)}
 .agent-next__steps li{display:grid;grid-template-columns:var(--bz-space-6) minmax(0,1fr);gap:var(--bz-space-3)}
-.agent-next__number{color:var(--bz-accent);font-size:var(--bz-type-metric);line-height:var(--bz-leading-view-title)}
+/* Large text, so 3:1 is the floor; the accent fell below it in the warm theme. */
+.agent-next__number{color:var(--bz-fg-mid);font-size:var(--bz-type-metric);line-height:var(--bz-leading-view-title)}
 .agent-next p,.agent-next small{color:var(--bz-muted);font-size:var(--bz-size-data);line-height:var(--bz-leading-reading);margin:0 0 var(--bz-space-3);overflow-wrap:anywhere}
 .agent-next small{display:block;margin:var(--bz-space-2) 0 0}
 .agent-next__slot{display:flex;flex-wrap:wrap;gap:var(--bz-space-2);margin-bottom:var(--bz-space-3)}

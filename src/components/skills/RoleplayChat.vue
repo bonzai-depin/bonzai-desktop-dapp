@@ -509,7 +509,6 @@
 
         <!-- Custom Companion Generator -->
         <AgentCreator v-if="managementOnly || showCustomCompanion" :creator="agentCreator" :management-only="managementOnly"
-          :has-access="hasAccess" :skill-content-icons="skillContentIcons" :open-unlock-modal="openUnlockModal"
           :get-image-src="getImageSrc" :get-avatar-icon="getAvatarIcon">
           <template v-if="managementOnly" #launch><slot name="launch" v-bind="agentLaunchStep" /></template>
         </AgentCreator>
@@ -5690,12 +5689,37 @@ export default {
       if (!ctx) return;
       const style = getComputedStyle(canvas);
       const color = (token, fallback) => style.getPropertyValue(token).trim() || fallback;
-      ctx.setTransform(canvas.width / 320, 0, 0, canvas.height / 320, 0, 0);
-      const width = 320;
-      const height = 320;
+      // Drawn at the size it is shown, in device pixels, so its labels read at the micro type size whatever the
+      // panel's width; a canvas drawn at one size and shown at another scales its text with it.
+      const size = canvas.clientWidth || 320;
+      const ratio = window.devicePixelRatio || 1;
+      const pixels = Math.round(size * ratio);
+      if (canvas.width !== pixels || canvas.height !== pixels) {
+        canvas.width = pixels;
+        canvas.height = pixels;
+      }
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      canvas.__spendingDrawn = { size, spendingHabits };
+      if (!canvas.__spendingResize && typeof ResizeObserver === "function") {
+        // Shown at another width (a resized window, a panel that wraps): drawn again at that width.
+        canvas.__spendingResize = new ResizeObserver(() => {
+          if (!canvas.isConnected) {
+            canvas.__spendingResize.disconnect();
+            canvas.__spendingResize = null;
+            return;
+          }
+          const drawn = canvas.__spendingDrawn;
+          if (drawn && canvas.clientWidth && Math.abs(canvas.clientWidth - drawn.size) >= 1) drawSpendingChart(canvas, drawn.spendingHabits);
+        });
+        canvas.__spendingResize.observe(canvas);
+      }
+      const width = size;
+      const height = size;
       const centerX = width / 2;
       const centerY = height / 2;
-      const radius = Math.min(width, height) / 2 - 65; // More padding for labels
+      const labelSize = parseFloat(style.getPropertyValue("--bz-size-micro")) || 11;
+      const labelGap = Math.round(labelSize * 0.75);
+      ctx.font = `500 ${labelSize}px ${style.fontFamily}`;
 
       // Categories to display (full labels)
       const categories = [
@@ -5715,6 +5739,19 @@ export default {
 
       const numCategories = categories.length;
       const angleStep = (2 * Math.PI) / numCategories;
+      // The largest radius at which every label, at its measured width, stays inside the canvas.
+      const placement = (angle) => Math.abs(Math.cos(angle)) < 0.1 ? "center" : Math.cos(angle) > 0 ? "left" : "right";
+      let radius = Math.min(width, height) / 2 - labelGap - labelSize;
+      categories.forEach((category, i) => {
+        const angle = i * angleStep - Math.PI / 2;
+        const labelWidth = ctx.measureText(category.label).width;
+        const cos = Math.cos(angle);
+        const sin = Math.abs(Math.sin(angle));
+        if (placement(angle) === "left") radius = Math.min(radius, (width - centerX - labelWidth - 1) / cos - labelGap);
+        if (placement(angle) === "right") radius = Math.min(radius, (centerX - labelWidth - 1) / -cos - labelGap);
+        if (sin > 0.01) radius = Math.min(radius, (centerY - labelSize / 2 - 1) / sin - labelGap);
+      });
+      radius = Math.max(radius, labelSize);
 
       // Clear canvas
       ctx.clearRect(0, 0, width, height);
@@ -5731,7 +5768,6 @@ export default {
       // Draw axis lines and labels
       ctx.strokeStyle = color('--bz-border-strong', '#687080');
       ctx.fillStyle = color('--bz-fg-mid', '#a0a8b8');
-      ctx.font = `500 12px ${style.fontFamily}`;
       ctx.textBaseline = "middle";
 
       for (let i = 0; i < numCategories; i++) {
@@ -5746,18 +5782,10 @@ export default {
         ctx.stroke();
 
         // Label - position based on angle for better alignment
-        const labelRadius = radius + 20;
+        const labelRadius = radius + labelGap;
         const labelX = centerX + labelRadius * Math.cos(angle);
         const labelY = centerY + labelRadius * Math.sin(angle);
-
-        // Adjust text alignment based on position
-        if (Math.abs(Math.cos(angle)) < 0.1) {
-          ctx.textAlign = "center";
-        } else if (Math.cos(angle) > 0) {
-          ctx.textAlign = "left";
-        } else {
-          ctx.textAlign = "right";
-        }
+        ctx.textAlign = placement(angle);
 
         ctx.fillText(categories[i].label, labelX, labelY);
       }
@@ -9513,14 +9541,14 @@ hr {
   margin-top: 0.5rem;
 }
 
+/* A companion's or stage's current keyword: an eyebrow, readable in every theme. */
 .keyword-item {
   display: inline-block;
   text-transform: uppercase;
-  font-size: 0.65rem;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(135deg, rgb(155, 109, 200), rgb(255, 153, 51))
-    text;
-  letter-spacing: 0.5px;
+  font-size: var(--bz-size-micro);
+  line-height: var(--bz-leading-meta);
+  letter-spacing: var(--bz-track-eyebrow);
+  color: var(--bz-fg-mid);
 }
 
 .keyword-fade-enter-active {
@@ -11216,6 +11244,8 @@ button:is(.card-action-btn,
 .role-profile-field :is(input,textarea)::placeholder { color:var(--bz-fg-mid); opacity:1; }
 @media(max-width:720px) { .role-profile-grid { grid-template-columns:1fr; } }
 .roleplay-h3-terms{display:flex;align-items:flex-start;gap:10px;margin:16px 0;font-size:13px;line-height:1.5}.roleplay-h3-terms input{flex-shrink:0;margin-top:4px}
+/* The model's licence and notice: links that read at 4.5:1 and look like links in every theme. */
+.roleplay-h3-terms a{color:var(--bz-fg);text-decoration:underline;text-underline-offset:.15em}
 </style>
 
 <style scoped>
