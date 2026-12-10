@@ -12,7 +12,8 @@ const url = process.env.BONZAI_UI_URL;
 
 // The app's own i18n instance, as it provides it to its components: a fresh import of the module can be another copy.
 const setLocale = (page, locale) => page.evaluate(locale => {
-  const provides = document.querySelector('.is-agent-management').__vueParentComponent.appContext.provides;
+  // Any view of the app shares its context: Create, or Roleplay once Create has opened it.
+  const provides = document.querySelector('[data-v-app]').__vue_app__._context.provides;
   Object.getOwnPropertySymbols(provides).map(key => provides[key]).find(value => typeof value?.setLocale === 'function').setLocale(locale);
 }, locale);
 
@@ -185,6 +186,18 @@ test('the Create view and the Roleplay it opens read at the micro size and 4.5:1
     await page.locator('.roleplay-audience').waitFor();
     assert.ok(await page.locator('.keyword-item').count() > 0, 'Roleplay names its companions by a keyword');
     assert.equal(await page.locator('.roleplay-h3-terms a').count(), 2, 'the licence and its notice are linked');
+    // The media options and the video model's terms are the catalog's in each language, the terms' two links kept.
+    await setLocale(page, 'fr');
+    await page.locator('.media-download-intro', { hasText: 'Les images donnent vie à vos scènes.' }).waitFor();
+    assert.deepEqual(await page.locator('.media-option-content strong').allTextContents(), ['Images', 'Voix', 'Vidéo', 'Vision']);
+    assert.equal(await page.locator('.media-option-description').nth(2).textContent(), 'Des scènes en mouvement, avec le son');
+    assert.equal((await page.locator('.roleplay-h3-terms span').textContent()).trim(), 'Pour la vidéo, j’accepte la licence du modèle et j’ai lu l’avis sur l’œuvre dérivée.');
+    assert.deepEqual(await page.locator('.roleplay-h3-terms a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href')])), [
+      ['licence du modèle', 'https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE'],
+      ['avis sur l’œuvre dérivée', 'https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE'],
+    ]);
+    await setLocale(page, 'en');
+    await page.locator('.roleplay-h3-terms', { hasText: 'For video, I agree to the model license and have read the derivative notice.' }).waitFor();
     const roleplay = [];
     for (const theme of themes) {
       await setTheme(page, theme);

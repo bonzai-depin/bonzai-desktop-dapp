@@ -71,3 +71,31 @@ const mediaDownloads = {
   ru: { audio: 'Скачать голосовую модель', video: 'Скачать видеомодель', vision: 'Скачать модель зрения', tip: 'Скачивается на этот компьютер и работает офлайн. Включите его после загрузки.' },
 };
 for (const [locale, values] of Object.entries(mediaDownloads)) rcDownloadMessages[locale].rcDownloads.mediaDownload = values;
+
+// Roleplay's media options: what each adds, its state, the title of its download card, and the video model's terms,
+// whose two links take the place of {license} and {notice}.
+const option = (name, description, title) => ({ name, description, title });
+const mediaOptions = {
+  en: { intro: 'Images bring your scenes to life. Add voice, video or vision whenever you want.', terms: 'For video, I agree to the {license} and have read the {notice}.', license: 'model license', notice: 'derivative notice',
+    image: option('Images', 'Illustrate the scene', 'Enable scene images'), audio: option('Voice', 'Hear your companion', 'Add voice'), video: option('Video', 'Scenes in motion, with sound', 'Add video'), vision: option('Vision', 'Share images for context', 'Add vision'),
+    recommended: 'Recommended', optional: 'Optional', on: 'On', off: 'Off' },
+  zh: { intro: '图像让场景栩栩如生。语音、视频或视觉随时都可以添加。', terms: '使用视频即表示我同意{license}，并已阅读{notice}。', license: '模型许可', notice: '衍生作品声明',
+    image: option('图像', '为场景配图', '启用场景图像'), audio: option('语音', '听见你的伙伴', '添加语音'), video: option('视频', '动态场景，带声音', '添加视频'), vision: option('视觉', '分享图片作为上下文', '添加视觉'),
+    recommended: '推荐', optional: '可选', on: '开', off: '关' },
+  ko: { intro: '이미지가 장면에 생동감을 더합니다. 음성, 동영상, 시각은 언제든 추가할 수 있습니다.', terms: '동영상을 위해 {license}에 동의하며 {notice}를 읽었습니다.', license: '모델 라이선스', notice: '파생물 고지',
+    image: option('이미지', '장면을 그림으로 보여 줍니다', '장면 이미지 켜기'), audio: option('음성', '컴패니언의 목소리를 듣습니다', '음성 추가'), video: option('동영상', '소리와 함께 움직이는 장면', '동영상 추가'), vision: option('시각', '맥락을 위해 이미지를 공유합니다', '시각 추가'),
+    recommended: '권장', optional: '선택', on: '켜짐', off: '꺼짐' },
+  ja: { intro: '画像がシーンに命を吹き込みます。音声、動画、視覚はいつでも追加できます。', terms: '動画のために、{license}に同意し、{notice}を読みました。', license: 'モデルライセンス', notice: '派生物に関する告知',
+    image: option('画像', 'シーンを描きます', 'シーン画像を有効にする'), audio: option('音声', 'コンパニオンの声を聞く', '音声を追加'), video: option('動画', '音付きで動くシーン', '動画を追加'), vision: option('視覚', '画像を共有して文脈を伝える', '視覚を追加'),
+    recommended: '推奨', optional: '任意', on: 'オン', off: 'オフ' },
+  es: { intro: 'Las imágenes dan vida a tus escenas. Añade voz, vídeo o visión cuando quieras.', terms: 'Para el vídeo, acepto la {license} y he leído el {notice}.', license: 'licencia del modelo', notice: 'aviso de obra derivada',
+    image: option('Imágenes', 'Ilustra la escena', 'Activar las imágenes de escena'), audio: option('Voz', 'Escucha a tu compañero', 'Añadir voz'), video: option('Vídeo', 'Escenas en movimiento, con sonido', 'Añadir vídeo'), vision: option('Visión', 'Comparte imágenes como contexto', 'Añadir visión'),
+    recommended: 'Recomendado', optional: 'Opcional', on: 'Activado', off: 'Desactivado' },
+  fr: { intro: 'Les images donnent vie à vos scènes. Ajoutez la voix, la vidéo ou la vision quand vous le souhaitez.', terms: 'Pour la vidéo, j’accepte la {license} et j’ai lu l’{notice}.', license: 'licence du modèle', notice: 'avis sur l’œuvre dérivée',
+    image: option('Images', 'Illustre la scène', 'Activer les images de scène'), audio: option('Voix', 'Entendez votre compagnon', 'Ajouter la voix'), video: option('Vidéo', 'Des scènes en mouvement, avec le son', 'Ajouter la vidéo'), vision: option('Vision', 'Partagez des images pour le contexte', 'Ajouter la vision'),
+    recommended: 'Recommandé', optional: 'Facultatif', on: 'Activé', off: 'Désactivé' },
+  ru: { intro: 'Изображения оживляют ваши сцены. Голос, видео или зрение можно добавить в любой момент.', terms: 'Для видео я принимаю {license} и прочитал(а) {notice}.', license: 'лицензию модели', notice: 'уведомление о производной работе',
+    image: option('Изображения', 'Иллюстрирует сцену', 'Включить изображения сцен'), audio: option('Голос', 'Слышите компаньона', 'Добавить голос'), video: option('Видео', 'Сцены в движении, со звуком', 'Добавить видео'), vision: option('Зрение', 'Делитесь изображениями для контекста', 'Добавить зрение'),
+    recommended: 'Рекомендуется', optional: 'Необязательно', on: 'Вкл.', off: 'Выкл.' },
+};
+for (const [locale, values] of Object.entries(mediaOptions)) rcDownloadMessages[locale].rcDownloads.mediaOption = values;

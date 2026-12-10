@@ -1121,19 +1121,19 @@
                 Media Support
               </label>
               <hr />
-              <p class="media-download-intro">Images bring your scenes to life. Add voice, video or vision whenever you want.</p>
+              <p class="media-download-intro">{{ $t('rcDownloads.mediaOption.intro') }}</p>
               <label v-if="!remoteVideoEnabled" class="roleplay-h3-terms"><input type="checkbox" :checked="h3TermsAccepted" @change="acceptRoleplayH3Terms" />
-                <span>For video, I agree to the <a href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">model license</a> and have read the <a href="https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE" target="_blank" rel="noopener noreferrer">derivative notice</a>.</span>
+                <span><template v-for="(part, index) in h3Terms" :key="index"><a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer">{{ part.text }}</a><template v-else>{{ part.text }}</template></template></span>
               </label>
               <div class="control media-selector">
                 <div v-for="media in roleplayMedia" :key="media.key" class="roleplay-media-item">
                   <button type="button" class="media-option" :class="{ 'is-selected': settings[media.key] && isModelAvailable(media.model) }" :aria-pressed="settings[media.key] && isModelAvailable(media.model)" :disabled="!isModelAvailable(media.model) || (media.key === 'enableVideo' && !remoteVideoEnabled && !h3TermsAccepted)" @click="toggleMediaOption(media.key, media.model)">
                     <span class="material-symbols-outlined media-icon" aria-hidden="true">{{ media.icon }}</span>
                     <span class="media-option-content"><strong>{{ media.name }}</strong><span class="media-option-description">{{ media.description }}</span></span>
-                    <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
+                    <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? $t('rcDownloads.mediaOption.recommended') : $t('rcDownloads.mediaOption.optional') : settings[media.key] ? $t('rcDownloads.mediaOption.on') : $t('rcDownloads.mediaOption.off') }}</span>
                   </button>
                   <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" v-tip="$t('rcDownloads.mediaDownload.tip')" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>{{ $t(media.category === 'video' ? 'rcDownloads.mediaDownload.video' : media.category === 'vision' ? 'rcDownloads.mediaDownload.vision' : 'rcDownloads.mediaDownload.audio') }}<span v-if="mediaSize(media)" class="media-download-size">{{ mediaSize(media) }}</span></button>
-                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
+                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.title" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
                 </div>
               </div>
             </div>
@@ -2803,6 +2803,18 @@ export default {
     });
     const remoteVideoEnabled = computed(() => remoteMediaEnabled('video'));
     const h3TermsAccepted = ref(localStorage.getItem('bonzai:minimax-h3-terms') === 'accepted');
+    // The video model's terms, in the reader's language: the sentence's {license} and {notice} are its two links.
+    const H3_TERMS = { license: 'https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE', notice: 'https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE' };
+    const h3Terms = computed(() => i18n.t('rcDownloads.mediaOption.terms').split(/\{(license|notice)\}/)
+      .map((text, index) => (index % 2 ? { href: H3_TERMS[text], text: text === 'license' ? i18n.t('rcDownloads.mediaOption.license') : i18n.t('rcDownloads.mediaOption.notice') } : { text }))
+      .filter(part => part.href || part.text));
+    // Each media option, what it adds and its download card's title, in the reader's language.
+    const roleplayMedia = computed(() => [
+      { key: 'enableImage', category: 'image', model: 'image_turbo', icon: 'image', name: i18n.t('rcDownloads.mediaOption.image.name'), description: i18n.t('rcDownloads.mediaOption.image.description'), title: i18n.t('rcDownloads.mediaOption.image.title') },
+      { key: 'enableAudio', category: 'audio', model: 'audio_quality', icon: 'headphones', name: i18n.t('rcDownloads.mediaOption.audio.name'), description: i18n.t('rcDownloads.mediaOption.audio.description'), title: i18n.t('rcDownloads.mediaOption.audio.title') },
+      { key: 'enableVideo', category: 'video', model: 'video_sota', icon: 'movie', name: i18n.t('rcDownloads.mediaOption.video.name'), description: i18n.t('rcDownloads.mediaOption.video.description'), title: i18n.t('rcDownloads.mediaOption.video.title') },
+      { key: 'enableVision', category: 'vision', model: 'vision', icon: 'visibility', name: i18n.t('rcDownloads.mediaOption.vision.name'), description: i18n.t('rcDownloads.mediaOption.vision.description'), title: i18n.t('rcDownloads.mediaOption.vision.title') },
+    ]);
     const acceptRoleplayH3Terms = event => {
       h3TermsAccepted.value = event.target.checked;
       if (event.target.checked) localStorage.setItem('bonzai:minimax-h3-terms', 'accepted');
@@ -7937,12 +7949,8 @@ export default {
       journeyPanel, journeyStartError, selectJourneyTrack, sendStoryAction,
       sessionAudience, selectedCreation, CHAT_MEDIA, assignedChatWorkflows, prepareChatCommand, prepareWorkflowCommand,
       mediaPipelineId, mediaDownloadError, mediaDownloadKey, downloadMedia, cancelMediaDownload,
-      roleplayMedia: [
-        { key: 'enableImage', category: 'image', model: 'image_turbo', icon: 'image', name: 'Images', description: 'Illustrate the scene' },
-        { key: 'enableAudio', category: 'audio', model: 'audio_quality', icon: 'headphones', name: 'Voice', description: 'Hear your companion' },
-        { key: 'enableVideo', category: 'video', model: 'video_sota', icon: 'movie', name: 'Video', description: 'Scenes in motion, with sound' },
-        { key: 'enableVision', category: 'vision', model: 'vision', icon: 'visibility', name: 'Vision', description: 'Share images for context' },
-      ],
+      roleplayMedia,
+      h3Terms,
       scenarioImageError, stageIndex, stageButtons, featuredScenarios, focusStage, moveStage,
       carouselIndex, carouselButtons, featuredCompanion, featuredCompanions, focusCompanion, moveCarousel,
       economyNetwork,
