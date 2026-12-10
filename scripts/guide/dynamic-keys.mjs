@@ -22,6 +22,10 @@ export const DYNAMIC_KEYS = {
     // What became of the last save, open, restore or delete.
     "message": ["genScreen.draftSaved", "genScreen.draftSaveFailed", "genScreen.draftsOpenFailed", "genScreen.draftRestored", "genScreen.draftRestoreFailed", "genScreen.draftDeleteFailed"],
   },
+  "src/components/AgentCreator.vue": {
+    // The five traits a personality can lean on.
+    "style.key": ["agentScreen.styleOpenness", "agentScreen.styleConscientiousness", "agentScreen.styleExtraversion", "agentScreen.styleAgreeableness", "agentScreen.styleNeuroticism"],
+  },
   "src/components/AgentServiceOfferEditor.vue": {
     // How a buyer may use each chosen asset, and what the service delivers.
     "useLabels[use]": ["agentScreen.offerUseKnowledge", "agentScreen.offerUseModel", "agentScreen.offerUseDelivery"],

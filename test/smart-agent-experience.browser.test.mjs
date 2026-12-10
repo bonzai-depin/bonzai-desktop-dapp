@@ -99,8 +99,9 @@ test('Smart Agents opens the existing generator beside its preview and preserves
     assert.equal(await management.locator('.smart-agent-studio, .studio-skills, .companion-grid .companion-card').count(), 0);
     assert.equal(await management.getByRole('button', { name: /^(Create smart agent|Import|Export)( |$)/i }).count(), 0);
     assert.equal(await management.getByText('Default Agent Should Stay Hidden', { exact: true }).count(), 0);
-    assert.equal(await creator.locator('select[aria-label="Agent gender"]').count(), 1);
-    assert.equal(await creator.locator('select[aria-label="Personality style"]').count(), 1);
+    // The two choices are named by the labels shown above them.
+    assert.equal(await creator.getByRole('combobox', { name: 'Gender', exact: true }).count(), 1);
+    assert.equal(await creator.getByRole('combobox', { name: 'Personality', exact: true }).count(), 1);
     const { initialEditor, initialPreview } = await page.evaluate(() => ({
       initialEditor: document.querySelector('.companion-creation-editor').getBoundingClientRect().toJSON(),
       initialPreview: document.querySelector('.custom-companion-preview').getBoundingClientRect().toJSON(),

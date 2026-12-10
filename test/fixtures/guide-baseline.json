@@ -1,14 +1,5 @@
 {
   "files": {
-    "src/components/AgentCreator.vue": {
-      "untipped": 2,
-      "titles": 1,
-      "unnamed": 0,
-      "uncatalogued": 37,
-      "dynamic": 0,
-      "legacy": 0,
-      "bulma": 71
-    },
     "src/components/AgentJobBoard.vue": {
       "untipped": 1,
       "titles": 0,

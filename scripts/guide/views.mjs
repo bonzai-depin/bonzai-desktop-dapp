@@ -30,7 +30,7 @@ export const VIEWS = [
   // The 3D player gets control hints, not a tour (G3); the player itself is drawn by gen3d's runtime.
   { id: "3d", kind: "view", name: "3D: generate, edit and build", files: at("Generative3D.vue", "ThreeViewer.vue", "gen3d/ExampleLibrary.vue", "gen3d/SceneEditor.vue", "gen3d/LevelEditor.vue", "gen3d/GameRulesPanel.vue"), state: "pending", reason: PENDING },
   { id: "mint", kind: "dialog", name: "Mint and tokenize", files: at("MintModal.vue", "Mint3DPreview.vue", "TokenizationProgress.vue"), state: "pending", reason: `${DIALOG}; ${PENDING}` },
-  { id: "roleplay", kind: "view", name: "Companions: setup and chat", files: at("RoleplayView.vue", "skills/RoleplayChat.vue", "AgentCreator.vue", "roleplay/RelationshipJourney.vue", "roleplay/HeartbeatStudio.vue", "roleplay/RoleplayMediaProgress.vue", "skills/RoleplayVideoPlayer.vue", "AgentLaunchStep.vue", "chat/AgentTeamServices.vue", "chat/PublicAgentSession.vue", "chat/ChatWorkflowResult.vue"), state: "pending", reason: PENDING },
+  { id: "roleplay", kind: "view", name: "Companions: setup and chat", files: at("RoleplayView.vue", "skills/RoleplayChat.vue", "roleplay/RelationshipJourney.vue", "roleplay/HeartbeatStudio.vue", "roleplay/RoleplayMediaProgress.vue", "skills/RoleplayVideoPlayer.vue", "chat/AgentTeamServices.vue", "chat/PublicAgentSession.vue", "chat/ChatWorkflowResult.vue"), state: "pending", reason: PENDING },
 
   // C. Ownership and markets
   { id: "ownership", kind: "view", name: "Ownership", files: at("ContributionOwnershipDashboard.vue", "ProtocolGuide.vue"), state: "pending", reason: PENDING },
@@ -38,7 +38,7 @@ export const VIEWS = [
   { id: "rewards", kind: "view", name: "Rewards", files: at("RewardsView.vue", "ProviderRewards.vue", "ProtocolRecovery.vue", "LegacyRewardsModal.vue"), state: "pending", reason: PENDING },
 
   // D. Smart Agents and their workflows
-  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tour: "agent" },
+  { id: "smart-agents", kind: "view", name: "Smart Agents: create, my agents and the workflow runner", files: at("SmartAgent.vue", "AgentCreator.vue", "AgentLaunchStep.vue", "skills/SkillRunner.vue", "skills/SkillDownloader.vue", "MyAgents.vue", "AgentServiceOfferEditor.vue"), state: "swept", tour: "agent" },
   { id: "workflow-robinhood", kind: "view", name: "Workflow: portfolio council", files: at("RobinhoodCouncil.vue"), state: "pending", reason: PENDING },
   { id: "workflow-polymarket", kind: "view", name: "Workflow: prediction market top performers", files: at("skills/PolymarketSkill.vue"), state: "pending", reason: PENDING },
   { id: "workflow-dsla", kind: "view", name: "Workflow: prediction market maker", files: at("skills/DSLASkill.vue"), state: "pending", reason: PENDING },

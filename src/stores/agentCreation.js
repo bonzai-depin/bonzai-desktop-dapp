@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import { reportOperation } from './activityStore.js';
 
 // Application-scoped: a view may subscribe/unsubscribe without owning the job.
-export const agentCreation = reactive({ id: null, status: 'idle', stage: '', prompt: '', preview: null, error: null, pendingSave: false, inputs: {} });
+export const agentCreation = reactive({ id: null, status: 'idle', stage: '', step: '', prompt: '', preview: null, error: null, errorKey: '', errorDetail: '', pendingSave: false, inputs: {} });
 export function updateAgentCreation(patch) {
   Object.assign(agentCreation, patch);
   if (!agentCreation.id) return;
@@ -13,6 +13,6 @@ export function updateAgentCreation(patch) {
 }
 export function beginAgentCreation(prompt, inputs = {}) {
   if (agentCreation.status === 'running') return false;
-  updateAgentCreation({ id: `agent-creation:${crypto.randomUUID()}`, prompt, status: 'running', stage: 'Writing identity', preview: null, error: null, pendingSave: false, inputs });
+  updateAgentCreation({ id: `agent-creation:${crypto.randomUUID()}`, prompt, status: 'running', stage: 'Writing identity', step: 'agentScreen.progressStart', preview: null, error: null, errorKey: '', errorDetail: '', pendingSave: false, inputs });
   return true;
 }

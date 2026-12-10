@@ -25,6 +25,18 @@ import { themeService } from "../services/theme.service.js";
 import { ECONOMY_NETWORK_KEY } from "../config/web3.config.js";
 import { hasMintReference } from "../services/agentMintEligibility.js";
 import { companionTokenService } from "../services/companionToken.service.js";
+import { i18n } from "../i18n/index.js";
+
+// The step the generator is on, in the reader's words: each phase it reports, and the portrait after it. A phase's
+// "_done" names the step that follows it.
+const CREATION_STEPS = {
+  init: "agentScreen.progressStart", identity: "agentScreen.progressIdentity",
+  identity_done: "agentScreen.progressDescription", description: "agentScreen.progressDescription",
+  description_done: "agentScreen.progressPersonality", personality: "agentScreen.progressPersonality",
+  personality_done: "agentScreen.progressAppearance", appearance: "agentScreen.progressAppearance",
+  appearance_done: "agentScreen.progressBackground", background: "agentScreen.progressBackground",
+  background_done: "agentScreen.progressFinalize", finalize: "agentScreen.progressFinalize",
+};
 
 export function useAgentCreator({
   managementOnly, emit, launch, walletAddress, connectWallet,
@@ -40,8 +52,18 @@ export function useAgentCreator({
   const customCompanionGender = ref("female");
   const customCompanion = ref(null);
   const isGenerating = ref(false);
+  // What went wrong, as { key, detail }: the catalog's sentence, and what the check or the record said, shown in a tip.
+  // Roleplay's scenario generation still writes plain text here; that is shown as written.
   const generationError = ref(null);
+  const generationErrorText = computed(() => {
+    const error = generationError.value;
+    return !error ? "" : typeof error === "string" ? error : i18n.t(error.key);
+  });
+  const generationErrorDetail = computed(() => (typeof generationError.value === "object" && generationError.value?.detail) || "");
   const generationCancelled = ref(false);
+  // The generator's current step, a catalog key; the creation record keeps it, so a view that returns shows it too.
+  const creationStep = ref("");
+  const creationStepText = computed(() => i18n.t(creationStep.value || "agentScreen.previewGenerating"));
   let companionGenerationRevision = 0;
 
   // Save a generated custom companion to the store
@@ -52,7 +74,7 @@ export function useAgentCreator({
     // Final age validation safeguard
     const ageValidation = validateCompanionAge(customCompanion.value);
     if (!ageValidation.valid) {
-      alert(`Cannot save companion: ${ageValidation.reason}`);
+      generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
       return;
     }
 
@@ -180,6 +202,7 @@ export function useAgentCreator({
     generationCancelled.value = true;
     isGenerating.value = false;
     typingStatus.value = "";
+    creationStep.value = "";
     customCompanion.value = null;
     showCustomCompanion.value = managementOnly.value;
     if (managementOnly.value) customCompanionPrompt.value = '';
@@ -195,12 +218,13 @@ export function useAgentCreator({
         const owned = await companionTokenService.getOwnedAgentSlots();
         if (!owned.some(item => mintReferenceKey(item) === mintReferenceKey(setupSlot.value))) throw new Error('Refresh My Agents before generating for this slot.');
         selectedSlot = { ...setupSlot.value, network: ECONOMY_NETWORK_KEY, needsSetup: true };
-      } catch { generationError.value = 'This slot is no longer available for personalization. Refresh My Agents.'; return; }
+      } catch { generationError.value = { key: "agentScreen.errorSlotGone" }; return; }
     }
     if (!beginAgentCreation(customCompanionPrompt.value, { gender: customCompanionGender.value, style: customCompanionStyle.value })) return;
     const generationRevision = ++companionGenerationRevision;
     const isCurrentGeneration = () => generationRevision === companionGenerationRevision && !generationCancelled.value;
     isGenerating.value = true;
+    creationStep.value = "agentScreen.progressStart";
     generationError.value = null;
     generationCancelled.value = false;
     customCompanion.value = null; // Clear any previous
@@ -226,7 +250,8 @@ export function useAgentCreator({
                 update.message,
               );
               typingStatus.value = update.message || "";
-              updateAgentCreation({ stage: typingStatus.value, ...(update.companion ? { preview: { ...update.companion } } : {}) });
+              creationStep.value = CREATION_STEPS[update.phase] || creationStep.value;
+              updateAgentCreation({ stage: typingStatus.value, step: creationStep.value, ...(update.companion ? { preview: { ...update.companion } } : {}) });
 
               // Update the preview card in real-time
               if (update.companion) {
@@ -273,8 +298,9 @@ export function useAgentCreator({
       // Age validation - reject underage companions
       const ageValidation = validateCompanionAge(result);
       if (!ageValidation.valid) {
-        updateAgentCreation({ status: "failed", stage: "Needs attention", error: ageValidation.reason });
-        generationError.value = `Cannot create companion: ${ageValidation.reason}`;
+        // Not kept: the record forgets its preview, and keeps why, for the panel and the activity list.
+        updateAgentCreation({ status: "failed", stage: "Needs attention", error: ageValidation.reason, errorKey: "agentScreen.errorRules", errorDetail: ageValidation.reason, preview: null });
+        generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
         customCompanion.value = null;
         isGenerating.value = false;
         typingStatus.value = "";
@@ -291,7 +317,8 @@ export function useAgentCreator({
           await import("../skills/flagship.js");
         if (!isCurrentGeneration()) return;
         typingStatus.value = "Generating portrait...";
-        updateAgentCreation({ stage: "Generating portrait" });
+        creationStep.value = "agentScreen.progressPortrait";
+        updateAgentCreation({ stage: "Generating portrait", step: creationStep.value });
 
         const imageResult = await generateCompanionPicture(result, {
           width: 768,
@@ -321,14 +348,17 @@ export function useAgentCreator({
         result.isBare = true; result.needsSetup = true;
       }
       customCompanion.value = result;
-      updateAgentCreation({ preview: result, stage: "Saving agent", pendingSave: true });
+      creationStep.value = "agentScreen.previewSaving";
+      updateAgentCreation({ preview: result, stage: "Saving agent", step: creationStep.value, pendingSave: true });
       await saveCustomCompanionToStore();
       updateAgentCreation({ status: "completed", pendingSave: false, stage: result.image ? "Agent saved" : "Agent saved · Regenerate portrait to add an image", preview: result });
     } catch (e) {
       console.error("[Roleplay] Failed to generate companion:", e);
-      updateAgentCreation({ status: "failed", stage: "Needs attention", error: "Your agent could not be completed. Please try again." });
+      // Generated but not saved: the agent is kept, and Retry completion saves it.
+      const errorKey = agentCreation.pendingSave ? "agentScreen.errorUnsaved" : "agentScreen.errorIncomplete";
+      updateAgentCreation({ status: "failed", stage: "Needs attention", error: "Your agent could not be completed. Please try again.", errorKey, errorDetail: e?.message || "" });
       if (isCurrentGeneration()) {
-        generationError.value = "Your agent could not be completed. Please try again.";
+        generationError.value = { key: errorKey, detail: e?.message || "" };
         if (!agentCreation.preview?.name) customCompanion.value = null;
       }
     } finally {
@@ -342,12 +372,14 @@ export function useAgentCreator({
   const retryAgentCompletion = async () => {
     if (!agentCreation.pendingSave || agentCreation.status === 'running') return;
     customCompanion.value = agentCreation.preview;
-    updateAgentCreation({ status: 'running', stage: 'Saving agent', error: null });
+    generationError.value = null;
+    updateAgentCreation({ status: 'running', stage: 'Saving agent', error: null, errorKey: '', errorDetail: '' });
     try {
       await saveCustomCompanionToStore();
       updateAgentCreation({ status: 'completed', pendingSave: false, stage: 'Agent saved' });
-    } catch {
-      updateAgentCreation({ status: 'failed', stage: 'Needs attention', error: 'Your agent is ready but could not be saved. Free some storage and retry completion.' });
+    } catch (e) {
+      updateAgentCreation({ status: 'failed', stage: 'Needs attention', error: 'Your agent is ready but could not be saved. Free some storage and retry completion.', errorKey: "agentScreen.errorUnsaved", errorDetail: e?.message || "" });
+      generationError.value = { key: "agentScreen.errorUnsaved", detail: e?.message || "" };
     }
   };
 
@@ -356,7 +388,7 @@ export function useAgentCreator({
       // Final age validation safeguard
       const ageValidation = validateCompanionAge(customCompanion.value);
       if (!ageValidation.valid) {
-        alert(`Cannot use companion: ${ageValidation.reason}`);
+        generationError.value = { key: "agentScreen.errorRules", detail: ageValidation.reason };
         return;
       }
 
@@ -433,11 +465,11 @@ export function useAgentCreator({
 
         console.log(`[Roleplay] Regenerated portrait for ${companion.name}`);
       } else {
-        generationError.value = "The portrait could not be generated. Your previous portrait is unchanged; please try again.";
+        generationError.value = { key: "agentScreen.errorPortrait" };
       }
     } catch (e) {
       console.error("[Roleplay] Failed to regenerate companion image:", e);
-      generationError.value = "The portrait could not be updated. Please try again.";
+      generationError.value = { key: "agentScreen.errorPortrait" };
     } finally {
       isRegeneratingImage.value = false;
       regeneratingId.value = null;
@@ -449,11 +481,17 @@ export function useAgentCreator({
     if (!managementOnly.value || !job.id) return;
     isGenerating.value = job.status === 'running';
     typingStatus.value = job.stage;
+    creationStep.value = job.step || "";
     customCompanionPrompt.value = job.prompt;
     customCompanionGender.value = job.inputs.gender || "female";
     customCompanionStyle.value = job.inputs.style || "openness";
     if (job.preview) customCompanion.value = job.preview;
-    generationError.value = job.error;
+    // The record keeps what failed in its own words, for the activity list, and the catalog's sentence for the panel;
+    // what the check or the save said is the panel's tip.
+    generationError.value = job.error ? {
+      key: job.errorKey || (job.pendingSave ? "agentScreen.errorUnsaved" : "agentScreen.errorIncomplete"),
+      detail: job.errorKey ? job.errorDetail || "" : job.error,
+    } : null;
     if (job.status === 'completed' && companionsLoaded.value) loadCompanions();
   }
   watch(() => ({ ...agentCreation }), restoreAgentCreation);
@@ -474,7 +512,8 @@ export function useAgentCreator({
     typingStatus, canGenerateCompanion,
     // Draft and generation
     showCustomCompanion, customCompanionPrompt, customCompanionStyle, customCompanionGender, customCompanion,
-    isGenerating, generationError, generationCancelled, isSavingCompanion,
+    isGenerating, generationError, generationErrorText, generationErrorDetail, generationCancelled, isSavingCompanion,
+    creationStep, creationStepText,
     generateCustomCompanion, agentCreation, retryAgentCompletion, restoreAgentCreation,
     openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
     // Saved agents and owned slots

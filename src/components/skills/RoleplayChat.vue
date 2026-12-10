@@ -918,7 +918,7 @@
               >
                 error
               </span>
-              {{ generationError }}
+              {{ generationErrorText }}
             </p>
           </div>
 
@@ -7637,7 +7637,7 @@ export default {
     });
     const {
       showCustomCompanion, customCompanionPrompt, customCompanionStyle, customCompanionGender, customCompanion,
-      isGenerating, generationError, generationCancelled, isSavingCompanion,
+      isGenerating, generationError, generationErrorText, generationCancelled, isSavingCompanion,
       generateCustomCompanion, retryAgentCompletion, restoreAgentCreation,
       openCustomCompanion, cancelCustomCompanion, useCustomCompanion, saveCustomCompanionToStore,
       managedCompanions, managementSavedCompanion, selectManagedCompanion, setupSlot, prepareOwnedSlot,
@@ -8173,6 +8173,7 @@ export default {
       cancelCustomCompanion,
       cancelCustomScenario,
       generationError,
+      generationErrorText,
       generationCancelled,
       // Keyword cycling animation
       keywordIndices,

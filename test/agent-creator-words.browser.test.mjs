@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { agentScreenMessages } from '../src/i18n/screen-agents.js';
+
+// The Smart Agents creator is read in the owner's language, every control says what it does, and one button leads.
+// AGENTS.md: concise labels and reusable controls; a raw error is shown only where it is asked for (a tip), never as
+// the panel's sentence; one primary action per context; sections a section's distance apart (DESIGN.md, 32px).
+// Walked in French so that no English left in the panels can pass for the catalog.
+const url = process.env.BONZAI_UI_URL;
+const fr = agentScreenMessages.fr.agentScreen;
+
+// The buttons drawn filled in the creator's two panels: Generate, Pick, Retry completion, whichever leads.
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('.companion-creation-editor .bz-btn, .custom-companion-preview .bz-btn')]
+  .filter((button) => button.matches('.bz-btn--agent-cta, .bz-btn--primary'))
+  .map((button) => [...button.childNodes].filter((node) => !node.classList?.contains('material-symbols-outlined')).map((node) => node.textContent).join('').trim()));
+
+test('the creator speaks the owner\'s language, tips every control, leads with one button and keeps raw errors in a tip', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      localStorage.setItem('bonzai.onboarding.v4.completed', 'true');
+      localStorage.setItem('bonzai.locale', 'fr');
+    });
+    await page.goto(url);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'agent' })));
+    await page.locator('.is-agent-management').waitFor();
+
+    // No model runs here: the identity waits to be released, and the portrait is a bundled picture.
+    await page.evaluate(async () => {
+      const compiled = await fetch('/src/components/skills/RoleplayChat.vue').then((response) => response.text());
+      const { roleplayCompanion } = await import(compiled.match(/from ["']([^"']*\/skills\/flagship\.js[^"']*)["']/)[1]);
+      roleplayCompanion.execution.generateCompanionProgressive = async ({ onProgress }) => {
+        onProgress?.({ phase: 'identity', message: 'Writing identity', companion: { id: window.next.id, name: window.next.name } });
+        await new Promise((resolve) => { window.release = resolve; });
+        return { ...window.next };
+      };
+      window.electronAPI ||= {};
+      window.electronAPI.inferenceRequest = async () => ({ ok: true, result: { image: '/src/assets/companions/mai.webp' } });
+    });
+    await page.waitForFunction(() => {
+      let instance = document.querySelector('.is-agent-management')?.__vueParentComponent;
+      while (instance && !instance.setupState?.generateCustomCompanion) instance = instance.parent;
+      const state = instance?.setupState;
+      if (!state?.companionsLoaded) return false;
+      state.modelAvailability.llm_nemomix_12b_heretic = true;
+      state.modelAvailability.image_quality = true;
+      state.modelAvailabilityChecked = true;
+      return true;
+    });
+
+    const creator = page.locator('.is-agent-management .custom-companion-form');
+    const prompt = creator.getByRole('textbox', { name: fr.describeName, exact: true });
+    const gender = creator.getByRole('combobox', { name: fr.gender, exact: true });
+    const personality = creator.getByRole('combobox', { name: fr.personality, exact: true });
+    const generate = creator.getByRole('button', { name: fr.generate, exact: true });
+
+    // Its words are the catalog's, in French.
+    assert.equal(await creator.locator('.agent-creation-heading h2').textContent(), fr.purposeTitle);
+    assert.equal(await prompt.getAttribute('placeholder'), fr.describePlaceholder);
+    assert.deepEqual(await gender.locator('option').allTextContents(), [fr.genderFemale, fr.genderMale]);
+    assert.deepEqual(await personality.locator('option').allTextContents(),
+      [fr.styleOpenness, fr.styleConscientiousness, fr.styleExtraversion, fr.styleAgreeableness, fr.styleNeuroticism]);
+
+    // Each control says what it does.
+    assert.equal(await prompt.evaluate((element) => element.__bzTip), fr.describeTip);
+    assert.equal(await gender.evaluate((element) => element.__bzTip), fr.genderTip);
+    assert.equal(await personality.evaluate((element) => element.__bzTip), fr.personalityTip);
+    assert.equal(await generate.evaluate((element) => element.__bzTip), fr.generateTip);
+
+    // The three panels stand a section's distance apart, side by side.
+    const gaps = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;margin-left:var(--bz-space-6)';
+      document.body.append(probe);
+      const section = parseFloat(getComputedStyle(probe).marginLeft);
+      probe.remove();
+      const [editor, preview, launch] = ['.companion-creation-editor', '.custom-companion-preview', '.agent-launch-section']
+        .map((selector) => document.querySelector(`.is-agent-management ${selector}`).getBoundingClientRect());
+      return { section, between: [preview.left - editor.right, launch.left - preview.right], tops: [editor.top, preview.top, launch.top] };
+    });
+    assert.deepEqual(gaps.between.map(Math.round), [gaps.section, gaps.section], 'the panels are a section apart');
+    assert.equal(new Set(gaps.tops.map(Math.round)).size, 1, 'the panels start together');
+
+    // Described, Generate is the one button that leads.
+    await prompt.fill('Une directrice de création pour des campagnes de produit');
+    assert.deepEqual(await filled(page), [fr.generate]);
+
+    // While it is written, the step it is on is said in French.
+    await page.evaluate(() => { window.next = { id: 'agent-robot', name: 'Unité Sept', age: 30, gender: 'female', avatar: 'robot', type: 'robot', isCustom: true, personality: 'exacte' }; });
+    await generate.click();
+    await creator.locator('.generation-status', { hasText: fr.progressIdentity }).waitFor();
+
+    // An agent that breaks the rules is not kept: the panel says so in French; what the check said is in a tip.
+    await page.evaluate(() => window.release());
+    const alert = creator.getByRole('alert');
+    await alert.waitFor();
+    assert.equal((await alert.locator('.bz-notice__body').textContent()).trim(), fr.errorRules);
+    assert.doesNotMatch(await alert.textContent(), /must be human/, 'the check\'s own words stay in the tip');
+    assert.deepEqual(await alert.locator('.bz-notice__body').evaluate((element) => element.__bzTip),
+      { name: fr.errorDetail, text: 'BonzAI companions must be human.' });
+
+    // Once an agent is made, Generate steps back: the launch step leads from here.
+    await page.evaluate(() => { window.next = { id: 'agent-words', name: 'Ada Mots', age: 34, gender: 'female', isCustom: true, personality: 'précise, chaleureuse', shortBio: 'Transforme les idées en campagnes.', appearance: 'Une femme aux cheveux gris courts' }; });
+    await generate.click();
+    await creator.locator('.generation-status').waitFor();
+    await page.evaluate(() => window.release());
+    await creator.locator('.agent-preview-state', { hasText: fr.previewSaved }).waitFor();
+    assert.equal(await alert.count(), 0, 'a new agent clears what went wrong before');
+    assert.deepEqual(await filled(page), []);
+    assert.match(await generate.getAttribute('class'), /\bbz-btn--secondary\b/);
+    assert.equal(await creator.getByRole('button', { name: fr.regeneratePortrait, exact: true }).evaluate((element) => element.__bzTip), fr.regenerateTip);
+    assert.equal(await creator.getByRole('button', { name: fr.reset, exact: true }).evaluate((element) => element.__bzTip), fr.resetTip);
+    assert.equal(await creator.locator('.agent-preview-detail summary').first().evaluate((element) => element.__bzTip), fr.appearanceTip);
+
+    assert.deepEqual(errors, [], 'the walk raises no page error');
+  } finally {
+    await browser.close();
+  }
+});

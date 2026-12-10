@@ -18,9 +18,9 @@
       "radius": 1
     },
     "app": {
-      "fontSize": 1005,
-      "spacing": 1648,
-      "radius": 301
+      "fontSize": 986,
+      "spacing": 1639,
+      "radius": 297
     }
   },
   "clean": [
@@ -34,6 +34,7 @@
     "src/components/skills/ChartForecasterSkill.vue",
     "src/components/skills/TCGScannerSkill.vue",
     "src/components/skills/VideoCaptioningSkill.vue",
-    "src/components/skills/MeditationForgeSkill.vue"
+    "src/components/skills/MeditationForgeSkill.vue",
+    "src/components/AgentCreator.vue"
   ]
 }

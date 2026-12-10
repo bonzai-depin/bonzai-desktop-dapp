@@ -706,7 +706,6 @@ body {
   color: var(--bz-fg-low);
 }
 .skill-fullwidth { width: 100%; }
-.skill-float-right { margin-left: auto; }
 
 /* Numeric product metrics share the BonzAI wordmark face. Code, addresses,
    editable fields and explanatory labels retain their own typography. */
