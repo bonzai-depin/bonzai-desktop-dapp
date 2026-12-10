@@ -731,6 +731,7 @@ import {
 } from "vue";
 import ThreeViewer from "./ThreeViewer.vue";
 import { useI18n } from "../i18n/index.js";
+import { operationText } from "../i18n/operations.js";
 import LevelEditor from './gen3d/LevelEditor.vue';
 import SceneEditor from './gen3d/SceneEditor.vue';
 import { PAINT_RESOLUTIONS, PAINT_SIZE } from './gen3d/generatedAssets.js';
@@ -1503,7 +1504,11 @@ export default {
   name: "Generative3D",
   components: { GenerationDrafts, GameRulesPanel, LevelEditor, SceneEditor, ExampleLibrary, DownloadRequirement, ThreeViewer, MintModal, BonzaiPulse, BzCloseButton, GenerativeInput, GenerativeActions, TaskHistoryRows },
   setup() {
-    const {t} = useI18n();
+    const i18n = useI18n();
+    const {t} = i18n;
+    // The history actions' words this view has no catalog keys for yet: looked up as phrases, as the shared
+    // actions used to do for every view. The 3D sweep moves them to keys.
+    const phrase = (text) => operationText(text, i18n.state.locale);
     // ------------ NFT Minting ---------
     const mintTarget = ref(null);
 
@@ -4544,17 +4549,17 @@ Only reference IDs present in CURRENT PROJECT. Preserve unrelated levels and pla
         { id: "publish", icon: "public", label: t('levelEditor.publish'), variant: "default", title: t('levelEditor.publishHint'), disabled: webExport.busy || isLoading.value || !item?.success || !item?.code },
       ] : [];
       return [
-        { id: "inspect", icon: "info", label: "", variant: "default", title: "Inspect generation metadata" },
-        { id: "copy", icon: hasCopy[item._originalIndex] ? "check" : "content_copy", label: hasCopy[item._originalIndex] ? "Copied" : "Reuse", variant: "default", title: "Copy prompt into composer" },
-        { id: "glb", icon: "download", label: "GLB", variant: "default", title: "Export 3D model (.glb)", disabled: glbExportBusy.value || isLoading.value || !item?.success || !item?.code },
+        { id: "inspect", icon: "info", label: "", variant: "default", title: phrase("Inspect generation metadata") },
+        { id: "copy", icon: hasCopy[item._originalIndex] ? "check" : "content_copy", label: phrase(hasCopy[item._originalIndex] ? "Copied" : "Reuse"), variant: "default", title: phrase("Copy prompt into composer") },
+        { id: "glb", icon: "download", label: "GLB", variant: "default", title: phrase("Export 3D model (.glb)"), disabled: glbExportBusy.value || isLoading.value || !item?.success || !item?.code },
         ...web,
-        { id: "mint", icon: minted ? "check_circle" : "token", label: minted ? "Tokenized" : "Tokenize", variant: minted ? "success" : "default", disabled: minted },
-        { id: "load", icon: "visibility", label: "Load", variant: "primary", disabled: !item?.success, title: "Load this scene" },
+        { id: "mint", icon: minted ? "check_circle" : "token", label: phrase(minted ? "Tokenized" : "Tokenize"), variant: minted ? "success" : "default", disabled: minted },
+        { id: "load", icon: "visibility", label: phrase("Load"), variant: "primary", disabled: !item?.success, title: phrase("Load this scene") },
         { id: "rebuild", icon: rebuild.id === item?.id ? "progress_activity" : "refresh", label: rebuild.id === item?.id ? t('levelEditor.rebuildingShort') : t('levelEditor.rebuild'), variant: "default", title: t('levelEditor.rebuildHint'),
           disabled: !!rebuild.id || isLoading.value || webExport.busy || !item?.success || !item?.code },
-        { id: "retry", icon: retrying.value === item?.id ? "progress_activity" : "autorenew", label: "Retry", variant: "default", disabled: isLoading.value || !!rebuild.id,
+        { id: "retry", icon: retrying.value === item?.id ? "progress_activity" : "autorenew", label: phrase("Retry"), variant: "default", disabled: isLoading.value || !!rebuild.id,
           title: minted ? t('levelEditor.retryKeepHint') : t('levelEditor.retryHint') },
-        { id: "delete", icon: "delete", label: "Delete", variant: "destructive", title: "Remove this result" },
+        { id: "delete", icon: "delete", label: phrase("Delete"), variant: "destructive", title: phrase("Remove this result") },
       ];
     };
 

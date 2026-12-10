@@ -152,6 +152,9 @@ const rows = {
   secondsAgo: ['{n}s ago', '{n} 秒前', '{n}초 전', '{n} 秒前', 'hace {n} s', 'il y a {n} s', '{n} с назад'],
   minutesAgo: ['{n}m ago', '{n} 分钟前', '{n}분 전', '{n} 分前', 'hace {n} min', 'il y a {n} min', '{n} мин назад'],
   hoursAgo: ['{n}h ago', '{n} 小时前', '{n}시간 전', '{n} 時間前', 'hace {n} h', 'il y a {n} h', '{n} ч назад'],
+  openModel: ['Open model', '打开模型', '모델 열기', 'モデルを開く', 'Abrir un modelo', 'Choisir un modèle', 'Открыть модель'],
+  podcast: ['Podcast', '播客', '팟캐스트', 'ポッドキャスト', 'Pódcast', 'Podcast', 'Подкаст'],
+  sendToAgent: ['Send to agent', '发送给智能体', '에이전트에게 보내기', 'エージェントに送る', 'Enviar a un agente', 'Envoyer à un agent', 'Отправить агенту'],
   errorDetail: ['Technical detail', '技术细节', '기술 정보', '技術的な詳細', 'Detalle técnico', 'Détail technique', 'Технические подробности'],
 };
 const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];

@@ -196,7 +196,7 @@ test('actual chat and music history expose working production handoffs', { skip:
     await page.getByRole('button',{name:'Podcast',exact:true}).click();
     assert.equal((await page.evaluate(()=>handoffs))[0].inputs.brief,'The finished answer.');
     assert.match(await page.getByRole('button',{name:'Tokenize answer',exact:true}).innerText(),/Tokenize/);
-    assert.equal(await page.getByRole('button',{name:'Send To Agent',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'Send to agent',exact:true}).count(),1);
     await page.evaluate(async()=>{view.value=(await import('/src/components/GenerativeAudio.vue')).default;});
     await page.waitForFunction(()=>currentView?.actionsFor);
     await page.evaluate(()=>{

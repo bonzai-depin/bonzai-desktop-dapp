@@ -52,7 +52,7 @@
                 </span>
               </button>
               <button type="button" class="bz-btn bz-btn--ghost" @click="openModelPicker">
-                <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>{{ $ui("Open model") }}
+                <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>{{ $t('chatScreen.openModel') }}
               </button>
               <span class="bz-text-chat__files" data-tour="chat-files">
                 <button type="button" class="bz-iconbtn" v-tip="{ name: $t('chatScreen.importName'), text: $t('chatScreen.importTip') }" @click="importHistory()">
@@ -78,7 +78,7 @@
               level="LVL1"
               @access-changed="onAccessChanged"
             />
-            <div v-if="pipelineError" class="bz-notice bz-notice--danger bz-pipeline-notice mt-3">
+            <div v-if="pipelineError" class="bz-notice bz-notice--danger bz-pipeline-notice">
               <span class="bz-notice__icon"><span class="material-symbols-outlined">error</span></span>
               <div class="bz-notice__body">
                 <p class="bz-notice__title">Pipeline error</p>
@@ -156,8 +156,8 @@
               >
                 <template #actions>
                   <template v-if="inf.answer.text && !(isLoading && inf.answer.id === streamingInferenceId)">
-                    <button type="button" class="chat-workflow-action" @click="createPodcast(inf)"><span class="material-symbols-outlined" aria-hidden="true">podcasts</span>{{ $ui('Podcast') }}</button>
-                    <button type="button" class="chat-workflow-action" @click="agentHandoff = inf"><span class="material-symbols-outlined" aria-hidden="true">forward_to_inbox</span>{{ $ui('Send To Agent') }}</button>
+                    <button type="button" class="chat-workflow-action" @click="createPodcast(inf)"><span class="material-symbols-outlined" aria-hidden="true">podcasts</span>{{ $t('chatScreen.podcast') }}</button>
+                    <button type="button" class="chat-workflow-action" @click="agentHandoff = inf"><span class="material-symbols-outlined" aria-hidden="true">forward_to_inbox</span>{{ $t('chatScreen.sendToAgent') }}</button>
                   </template>
                 </template>
                 <!-- Only catches clicks from the copy buttons of its code blocks, which are real buttons. -->
@@ -2583,6 +2583,8 @@ export default {
   padding: var(--bz-space-4) var(--bz-space-4) 0;
 }
 
+/* Its own space above, once Bulma's mt-3 is gone. */
+.bz-pipeline-notice { margin-top: var(--bz-space-3); }
 .bz-text-chat__gate .bz-pipeline-notice {
   width: 100%;
   max-width: none;

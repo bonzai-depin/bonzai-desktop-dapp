@@ -28,8 +28,8 @@ test('every generation view exposes a working draft controller', {skip:!url,time
     return {failure,buttons:[...document.querySelectorAll('button')].map(b=>b.textContent.trim())};
    },name);
    assert.equal(result.failure,null,`${name}: ${result.failure}`);
-   assert.ok(result.buttons.some(x=>x.includes('Save Draft')),name);
-   await page.getByRole('button',{name:'Save Draft',exact:true}).first().click();
+   assert.ok(result.buttons.some(x=>x.includes('Save draft')),name);
+   await page.getByRole('button',{name:'Save draft',exact:true}).first().click();
    await page.getByRole('status').filter({hasText:'Draft saved'}).first().waitFor();
    await page.screenshot({path:`/tmp/bonzai-draft-${name}.png`});
    await page.close();

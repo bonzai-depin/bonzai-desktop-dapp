@@ -22,7 +22,7 @@ test('local drafts survive reload, preserve reference media and custom derived i
    });
   }
   await mount();
-  await page.getByRole('button',{name:'Save Draft',exact:true}).click();
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Draft saved'}).waitFor();
   await page.reload();await mount();
   await page.evaluate(()=>{window.fields.form.prompt='Other';window.fields.bpm.value=60;window.fields.image.value='';});

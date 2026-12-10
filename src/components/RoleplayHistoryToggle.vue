@@ -1,10 +1,12 @@
 <template>
-  <button type="button" class="roleplay-history-toggle" role="switch" :aria-checked="modelValue" :aria-label="$ui('Include roleplay')" @click="$emit('update:modelValue', !modelValue)">
+  <button type="button" class="roleplay-history-toggle" role="switch" :aria-checked="modelValue" :aria-label="t('genScreen.includeRoleplay')" @click="$emit('update:modelValue', !modelValue)">
     <span class="material-symbols-outlined" aria-hidden="true">theater_comedy</span>
-    <span>{{ $ui('Include roleplay') }}</span><span class="roleplay-history-toggle__track"><span /></span>
+    <span>{{ t('genScreen.includeRoleplay') }}</span><span class="roleplay-history-toggle__track"><span /></span>
   </button>
 </template>
 <script setup>
+import { useI18n } from '../i18n/index.js';
+const { t } = useI18n();
 defineProps({ modelValue: Boolean });
 defineEmits(['update:modelValue']);
 </script>

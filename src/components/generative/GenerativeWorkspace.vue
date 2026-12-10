@@ -27,7 +27,7 @@
         :class="{ 'bz-mode-chip--on': modelValue === m.value }"
         :disabled="m.disabled || disabled"
         :aria-pressed="modelValue === m.value"
-        v-tip="disabled ? i18n.t('genScreen.modesLocked') : m.disabled && m.why ? m.why : m.title || ''"
+        v-tip="disabled ? i18n.t('genScreen.modesLocked') : m.disabled ? m.why : m.title"
         @click="$emit('update:modelValue', m.value)"
       >
         <span v-if="m.icon" class="material-symbols-outlined" aria-hidden="true">{{ m.icon }}</span>
