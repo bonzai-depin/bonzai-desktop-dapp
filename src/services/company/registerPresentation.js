@@ -18,10 +18,10 @@ export const FACT_KEYS = Object.freeze({
 export const SOURCE_KEYS = Object.freeze({
   client: key("sourceClient"), site: key("sourceSite"), contract: key("sourceContract"), service_contract: key("sourceServiceContract"),
   billing_profile: key("sourceBillingProfile"), supplier: key("sourceSupplier"), purchasing_policy: key("sourcePurchasingPolicy"),
-  supplier_agent: key("sourceSupplierAgent"),
+  supplier_agent: key("sourceSupplierAgent"), client_agent: key("sourceClientAgent"),
 });
 /** The records that open where they live (review 14). A maintenance team's own contract has no page of its own. */
-export const OPENING_SOURCES = new Set(["client", "site", "service_contract", "billing_profile", "supplier", "supplier_agent", "purchasing_policy"]);
+export const OPENING_SOURCES = new Set(["client", "client_agent", "site", "service_contract", "billing_profile", "supplier", "supplier_agent", "purchasing_policy"]);
 export const opensRecord = (s) => !!(s?.id && s.teamId && OPENING_SOURCES.has(s.kind));
 /** Values that are the app's own codes; any other value is the record's own words and is shown as written. */
 export const VALUE_KEYS = Object.freeze({

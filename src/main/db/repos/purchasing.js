@@ -249,6 +249,9 @@ export const saveSupplier = transaction((id, input = {}) => {
   // A person's save, through the form, clears the mark: the contacts are theirs again.
   const byAgent = input.writtenByAgent === true;
   const personContacts = !byAgent ? null : !old ? null : old.writtenBy === "agent" ? old.personContacts || null : old.contacts || null;
+  // The name is the agent's too (review 32): renamed by an agent, the contacts a person entered stay under the name the
+  // person gave, so a disagreement about them stays with that name.
+  const personName = !byAgent || !old ? null : old.writtenBy === "agent" ? old.personName || null : old.name || null;
   return put(
     id,
     "supplier",
@@ -257,6 +260,7 @@ export const saveSupplier = transaction((id, input = {}) => {
       contacts,
       writtenBy: byAgent ? "agent" : "person",
       personContacts,
+      personName,
       brands: cleanList(input.brands),
       families: cleanList(input.families),
       region,

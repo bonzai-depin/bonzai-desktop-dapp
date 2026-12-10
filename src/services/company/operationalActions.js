@@ -106,6 +106,8 @@ export const OPERATIONAL_ACTIONS = Object.fromEntries(
 );
 /** The finance evidence actions the registry answers on this device. */
 export const FINANCE_LOCAL = Object.freeze(["finance.reconcilePayouts", "finance.listEvidence", "finance.readEvidence"]);
+/** The saves of records the company register reads whose agent writes it cites as an agent's (reviews 14, 32). */
+export const AGENT_SOURCED = Object.freeze(new Set(["purchasing.saveSupplier", "billing.saveCustomer"]));
 /**
  * Whether the skills registry runs this action on this device: a record engine that does not act outside, the team
  * conversations, the work order and field engines (gmao.js executeLocalAction) and the finance evidence. Every other
@@ -122,9 +124,9 @@ export async function executeOperationalAction(companyId, type, params = {}) {
   if (typeof api?.[spec.method] !== "function")
     throw new Error("Restart BonzAI to enable the updated operational engine.");
   const input = JSON.parse(JSON.stringify(params.input || {}));
-  // A supplier saved by a team's agent is marked as written by an agent, whatever the agent wrote: the register keeps
-  // the contacts a person entered beside it, so the agent's cannot settle a disagreement with them (review 14).
-  if (type === "purchasing.saveSupplier") input.writtenByAgent = true;
+  // A supplier or a customer saved by a team's agent is marked as written by an agent, whatever the agent wrote: the
+  // register keeps what a person entered beside it, so the agent's cannot settle a disagreement with it (reviews 14, 32).
+  if (AGENT_SOURCED.has(type)) input.writtenByAgent = true;
   const args = withId.has(spec.method)
     ? [params.recordId, input]
     : idOnly.has(spec.method)

@@ -34,6 +34,14 @@ const LISTS = new Set(["contact_for"]);
 /** Facts whose values are words of the app, not data an action could carry: they are said, never searched for in an action. */
 const CODES = new Set(["approves", "deputy_for", "renewal", "cadence", "channel", "contact_for"]);
 
+/** A customer's name as a person gave it: the one kept beside an agent's save (migration 0056), else the record's. */
+const CLIENT_NAME = "CASE WHEN c.written_by='agent' AND json_valid(c.person_values) THEN COALESCE(json_extract(c.person_values, '$.name'), c.name) ELSE c.name END";
+/** The values a person last entered on a customer an agent saved since, as its columns name them; none when the agent made it or the person had deactivated it. */
+const personValues = (json) => {
+  const p = parse(json, null);
+  return p && typeof p === "object" && p.name && p.active !== false ? { name: p.name, contact_name: p.contactName, email: p.email, phone: p.phone, address: p.address } : null;
+};
+
 /** The SIREN a registration number names: its first nine digits, when it is a SIREN or a SIRET. */
 const sirenOf = (registration) => {
   const digits = String(registration ?? "").replace(/\D/g, "");
@@ -122,13 +130,20 @@ function derive(known, only = null) {
     if (!text || !String(subject || "").trim() || !known.has(teamId)) return;
     out.push({ kind, subject: String(subject).trim().slice(0, 200), subjectKey, fact, value: text.slice(0, 500), teamId, scope: known.get(teamId).scope, sourceKind, sourceId, at: Number(at) || 0 });
   };
-  // Customers, as maintenance, sales and billing teams keep them.
-  for (const c of all("SELECT id, company_id, name, contact_name, email, phone, address, updated_at FROM gmao_clients WHERE active=1")) {
-    for (const [fact, value] of [["address", c.address], ["email", c.email], ["phone", c.phone], ["contact", c.contact_name]]) add("customer", c.name, fold(c.name), fact, value, c.company_id, "client", c.id, c.updated_at);
-    if (c.contact_name) add("person", c.contact_name, fold(c.contact_name), "contact_for", c.name, c.company_id, "client", c.id, c.updated_at);
+  // Customers, as maintenance, sales and billing teams keep them. A customer a team's agent saved is cited as written by
+  // an agent, and the values a person entered before stay beside it under the name the person gave, whether the agent
+  // renamed or deactivated it (review 32): an agent's write agrees or disagrees with a person's, but cannot replace it.
+  for (const c of all("SELECT id, company_id, name, contact_name, email, phone, address, active, written_by, person_values, updated_at FROM gmao_clients WHERE (active=1 OR written_by='agent')")) {
+    const written = c.written_by === "agent" ? [["client_agent", c.active ? c : null], ["client", personValues(c.person_values)]] : [["client", c]];
+    for (const [source, v] of written) {
+      if (!v) continue;
+      for (const [fact, value] of [["address", v.address], ["email", v.email], ["phone", v.phone], ["contact", v.contact_name]]) add("customer", v.name, fold(v.name), fact, value, c.company_id, source, c.id, c.updated_at);
+      if (v.contact_name) add("person", v.contact_name, fold(v.contact_name), "contact_for", v.name, c.company_id, source, c.id, c.updated_at);
+    }
   }
-  // Sites, named with their customer: two customers may each have a "Siège".
-  for (const s of all("SELECT s.id, s.company_id, s.name, s.address, s.commune, s.updated_at, c.name AS client FROM gmao_sites s LEFT JOIN gmao_clients c ON c.id=s.client_id WHERE s.active=1", "s.company_id")) {
+  // Sites, named with their customer: two customers may each have a "Siège". The customer's name is the one a person
+  // gave it: a site does not move to another subject because an agent renamed its customer.
+  for (const s of all(`SELECT s.id, s.company_id, s.name, s.address, s.commune, s.updated_at, ${CLIENT_NAME} AS client FROM gmao_sites s LEFT JOIN gmao_clients c ON c.id=s.client_id WHERE s.active=1`, "s.company_id")) {
     const subject = s.client ? `${s.name} (${s.client})` : s.name, key = `${fold(s.client || "")}/${fold(s.name)}`;
     for (const [fact, value] of [["address", s.address], ["commune", s.commune]]) add("site", subject, key, fact, value, s.company_id, "site", s.id, s.updated_at);
   }
@@ -137,29 +152,29 @@ function derive(known, only = null) {
     for (const [fact, value] of [["holder", k.holder_name], ["market_number", k.market_number], ["starts", day(k.starts_at)], ["ends", day(k.ends_at)], ["renewal", k.renewal_type], ["contact", k.client_contact_name], ["email", k.client_email], ["phone", k.client_phone], ["emergency_phone", k.emergency_phone]])
       add("term", k.name, fold(k.name), fact, value, k.company_id, "contract", k.id, k.updated_at);
   }
-  for (const k of all("SELECT k.id, k.company_id, k.name, k.reference, k.starts_at, k.ends_at, k.updated_at, c.name AS client FROM gmao_service_contracts k LEFT JOIN gmao_clients c ON c.id=k.client_id", "k.company_id")) {
+  for (const k of all(`SELECT k.id, k.company_id, k.name, k.reference, k.starts_at, k.ends_at, k.updated_at, ${CLIENT_NAME} AS client FROM gmao_service_contracts k LEFT JOIN gmao_clients c ON c.id=k.client_id`, "k.company_id")) {
     const key = `${fold(k.client || "")}/${fold(k.name)}`, subject = k.client ? `${k.name} (${k.client})` : k.name;
     for (const [fact, value] of [["reference", k.reference], ["starts", day(k.starts_at)], ["ends", day(k.ends_at)]]) add("term", subject, key, fact, value, k.company_id, "service_contract", k.id, k.updated_at);
   }
-  for (const p of all("SELECT p.id, p.company_id, p.name, p.data, p.updated_at, c.name AS client FROM company_billing_profiles p LEFT JOIN gmao_service_contracts k ON k.id=p.service_contract_id LEFT JOIN gmao_clients c ON c.id=k.client_id", "p.company_id")) {
+  for (const p of all(`SELECT p.id, p.company_id, p.name, p.data, p.updated_at, ${CLIENT_NAME} AS client FROM company_billing_profiles p LEFT JOIN gmao_service_contracts k ON k.id=p.service_contract_id LEFT JOIN gmao_clients c ON c.id=k.client_id`, "p.company_id")) {
     const d = parse(p.data, {}) || {}, key = `billing:${fold(p.client || "")}/${fold(p.name)}`, subject = p.client ? `${p.name} (${p.client})` : p.name;
     for (const [fact, value] of [["cadence", d.cadence], ["channel", d.channel], ["market_number", d.marketReference], ["legal_commitment", d.legalCommitment], ["service_code", d.recipient?.serviceCode]])
       add("term", subject, key, fact, value, p.company_id, "billing_profile", p.id, p.updated_at);
   }
   // Suppliers and the people who answer for them, as purchasing teams keep them. Contacts a team's agent wrote are
-  // cited as written by an agent, and the ones a person entered before stay beside them (review 14): an agent's value
-  // agrees or disagrees with a person's, but cannot replace it.
+  // cited as written by an agent, and the ones a person entered before stay beside them under the name the person gave
+  // (reviews 14, 32): an agent's value agrees or disagrees with a person's, but cannot replace it or rename it.
   for (const r of all("SELECT id, company_id, data, updated_at FROM purchasing_records WHERE kind='supplier'")) {
     const s = parse(r.data, {}) || {};
     if (!s.name) continue;
-    const written = s.writtenBy === "agent" ? [["supplier_agent", s.contacts], ["supplier", s.personContacts]] : [["supplier", s.contacts]];
-    for (const [source, contacts] of written) {
+    const written = s.writtenBy === "agent" ? [["supplier_agent", s.contacts, s.name], ["supplier", s.personContacts, s.personName || s.name]] : [["supplier", s.contacts, s.name]];
+    for (const [source, contacts, name] of written) {
       for (const channel of ["email", "phone", "whatsapp"]) {
         const contact = (contacts || []).find((c) => c.channel === channel);
-        if (contact) add("supplier", s.name, fold(s.name), channel, contact.address, r.company_id, source, r.id, r.updated_at);
+        if (contact) add("supplier", name, fold(name), channel, contact.address, r.company_id, source, r.id, r.updated_at);
       }
       for (const c of (contacts || []).filter((c) => c.name)) {
-        add("person", c.name, fold(c.name), "contact_for", s.name, r.company_id, source, r.id, r.updated_at);
+        add("person", c.name, fold(c.name), "contact_for", name, r.company_id, source, r.id, r.updated_at);
         add("person", c.name, fold(c.name), c.channel, c.address, r.company_id, source, r.id, r.updated_at);
       }
     }
@@ -186,6 +201,70 @@ const among = (rows, known) => [...new Set(rows.map(said(known)))].sort().join("
 // holds among the very same values.
 const before = (rows, known) => [...new Set(rows.map((r) => (PHONE_FACTS.has(r.fact) ? fold(r.value).replace(/[^\d+]/g, "") : normBefore(r.fact, r.value, known.get(r.source_team_id)?.country))))].sort().join("\n");
 
+const SEP = "\u0001";
+const homeOf = (h) => [h.scope, h.kind, h.subject_key, h.fact].join(SEP);
+/** Two values are one when they say the same, or when they are addresses one of which holds the other whole. */
+const sameValue = (fact, a, b) => a === b || (fact === "address" && within(a, b));
+const distinct = (rows, known) => {
+  const values = [], says = said(known);
+  for (const r of rows) { const n = says(r); if (!values.some((v) => sameValue(r.fact, v, n))) values.push(n); }
+  return values.length;
+};
+
+/**
+ * The rows of the records a disagreement was found between, wherever their names have taken them since, each with the
+ * name the question was asked under (`home_key`, `home_subject`). A record that states the fact once is followed; one
+ * that states it under several names (a supplier's contacts, each a person) cannot be told apart by its identity and
+ * stays where its names put it.
+ */
+function followed(scope = null) {
+  const rows = db().prepare(`SELECT d.subject_key AS home_key, d.subject AS home_subject, r.* FROM company_register_disputes d
+    JOIN company_register r ON r.source_team_id=d.team_id AND r.source_kind=d.source_kind AND r.source_id=d.source_id AND r.kind=d.kind AND r.fact=d.fact AND r.scope=d.scope
+    ${scope === null ? "" : "WHERE d.scope=?"}`).all(...(scope === null ? [] : [scope]));
+  const record = (r) => [r.home_key, r.scope, r.kind, r.fact, r.source_team_id, r.source_kind, r.source_id].join(SEP);
+  const count = new Map();
+  for (const r of rows) count.set(record(r), (count.get(record(r)) || 0) + 1);
+  return rows.filter((r) => r.subject_key !== r.home_key && count.get(record(r)) === 1);
+}
+/** `followed` by the question each row belongs to. */
+const byHome = (rows) => {
+  const out = new Map();
+  for (const r of rows) {
+    const id = homeOf({ ...r, subject_key: r.home_key });
+    if (!out.has(id)) out.set(id, []);
+    out.get(id).push(r);
+  }
+  return out;
+};
+
+/**
+ * A disagreement belongs to the records that disagree, not to the name they share (review 32). Every fact whose
+ * records disagree keeps those records (migration 0056) under the name it is asked under; a record renamed or saved
+ * again is still read there, so the question stays until the records it was asked between agree, or are gone.
+ */
+function keepDisputes(known, now) {
+  const scopes = [...new Set([...known.values()].map((t) => t.scope))];
+  db().prepare("DELETE FROM company_register_disputes WHERE scope NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify(scopes));
+  const atKey = db().prepare("SELECT * FROM company_register WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
+  const follow = byHome(followed());
+  const rowsOf = (h) => [...atKey.all(h.scope, h.kind, h.subject_key, h.fact), ...(follow.get(homeOf(h)) || [])].filter((r) => known.has(r.source_team_id));
+  const homes = new Map(db().prepare("SELECT scope, kind, subject_key, fact, MIN(subject) AS subject FROM company_register_disputes GROUP BY scope, kind, subject_key, fact").all().map((h) => [homeOf(h), h]));
+  // A fact whose records disagree now: its question keeps them, and any record that joined it since. Facts whose stored
+  // values all say the same are not compared again.
+  const open = db().prepare("INSERT OR IGNORE INTO company_register_disputes (scope, kind, subject_key, subject, fact, team_id, source_kind, source_id, opened_at) VALUES (?,?,?,?,?,?,?,?,?)");
+  const candidates = db().prepare("SELECT scope, kind, subject_key, fact FROM company_register GROUP BY scope, kind, subject_key, fact HAVING COUNT(DISTINCT value) > 1").all();
+  for (const h of [...candidates, ...homes.values()]) {
+    if (LISTS.has(h.fact)) continue;
+    const rows = rowsOf(h);
+    if (distinct(rows, known) < 2) continue;
+    const subject = homes.get(homeOf(h))?.subject || rows.find((r) => r.subject_key === h.subject_key)?.subject || rows[0].subject;
+    for (const r of rows) open.run(h.scope, h.kind, h.subject_key, subject, h.fact, r.source_team_id, r.source_kind, r.source_id, now);
+  }
+  // A question whose records agree again, or whose records are gone, is over.
+  const close = db().prepare("DELETE FROM company_register_disputes WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
+  for (const h of homes.values()) if (distinct(rowsOf(h), known) < 2) close.run(h.scope, h.kind, h.subject_key, h.fact);
+}
+
 /**
  * Brings the stored register in line with the records: new facts in, changed values updated, gone records out,
  * and each row in the register of its team's business. `only` rebuilds those teams' entries (their records
@@ -207,7 +286,10 @@ function sync(known, only, now, moved = []) {
     const stored = new Map(rows.map((r) => [key(r), r]));
     const insert = db().prepare("INSERT INTO company_register (id, kind, subject_key, subject, fact, value, source_team_id, source_kind, source_id, source_at, seen_at, scope) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
     const update = db().prepare("UPDATE company_register SET subject=?, value=?, source_at=?, seen_at=?, scope=? WHERE id=?");
-    const carry = db().prepare("INSERT OR IGNORE INTO company_register_scoped_answers (scope, kind, subject_key, fact, value, among, answered_by, answered_at) SELECT ?, kind, subject_key, fact, value, among, answered_by, answered_at FROM company_register_scoped_answers WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
+    const carryAnswer = db().prepare("INSERT OR IGNORE INTO company_register_scoped_answers (scope, kind, subject_key, fact, value, among, answered_by, answered_at) SELECT ?, kind, subject_key, fact, value, among, answered_by, answered_at FROM company_register_scoped_answers WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
+    // A question goes along with the records it was asked between, as answers do (review 32).
+    const carryDispute = db().prepare("INSERT OR IGNORE INTO company_register_disputes (scope, kind, subject_key, subject, fact, team_id, source_kind, source_id, opened_at) SELECT ?, kind, subject_key, subject, fact, team_id, source_kind, source_id, opened_at FROM company_register_disputes WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
+    const carry = { run: (...args) => { carryAnswer.run(...args); carryDispute.run(...args); } };
     const touched = new Map();
     const touch = (scope, kind, subjectKey, fact) => touched.set([scope, kind, subjectKey, fact].join("\u0001"), { scope, kind, subject_key: subjectKey, fact });
     const kept = new Set();
@@ -233,10 +315,18 @@ function sync(known, only, now, moved = []) {
         move.run(team.scope, row.id);
       }
     }
+    keepDisputes(known, now);
     // An answer is bound to the values it settled: when they change, it is retired, and a new question is asked if
     // the records still disagree.
     const values = db().prepare("SELECT scope, fact, value, source_team_id FROM company_register WHERE kind=? AND subject_key=? AND fact=?");
-    const rowsOf = (a) => values.all(a.kind, a.subject_key, a.fact).filter((r) => known.has(r.source_team_id));
+    // The records of a question are read where their names have taken them (review 32).
+    const follows = new Map();
+    for (const r of followed()) {
+      const k = [r.kind, r.home_key, r.fact].join(SEP);
+      if (!follows.has(k)) follows.set(k, []);
+      follows.get(k).push(r);
+    }
+    const rowsOf = (a) => [...values.all(a.kind, a.subject_key, a.fact), ...(follows.get([a.kind, a.subject_key, a.fact].join(SEP)) || [])].filter((r) => known.has(r.source_team_id));
     const settles = (a, rows) => rows.length > 0 && (among(rows, known) === a.among || before(rows, known) === a.among);
     const retire = db().prepare("DELETE FROM company_register_scoped_answers WHERE scope=? AND kind=? AND subject_key=? AND fact=?");
     const retireLegacy = db().prepare("DELETE FROM company_register_answers WHERE kind=? AND subject_key=? AND fact=?");
@@ -327,21 +417,25 @@ function grouped(state, scope = null) {
   // Answers given before registers were kept per business hold where the very values they chose among meet again.
   const legacy = new Map(db().prepare("SELECT * FROM company_register_answers").all().map((a) => [[a.kind, a.subject_key, a.fact].join("|"), a]));
   const groups = new Map();
-  for (const r of rows) {
-    if (!known.has(r.source_team_id)) continue;
-    const key = [r.kind, r.subject_key, r.fact].join("|"), id = `${r.scope}|${key}`;
-    if (!groups.has(id)) groups.set(id, { key, scope: r.scope, kind: r.kind, subject: r.subject, subjectKey: r.subject_key, fact: r.fact, values: [], rows: [], country: known.get(r.source_team_id).country });
+  // A row is placed under the name its record states, and a record a question was asked about is placed there too,
+  // under the question's name, wherever its own name has taken it since (review 32).
+  const place = (r, subjectKey = r.subject_key, subject = null) => {
+    if (!known.has(r.source_team_id)) return;
+    const key = [r.kind, subjectKey, r.fact].join("|"), id = `${r.scope}|${key}`;
+    if (!groups.has(id)) groups.set(id, { key, scope: r.scope, kind: r.kind, subject: subject ?? r.subject, subjectKey, fact: r.fact, values: [], rows: [], country: known.get(r.source_team_id).country });
     const g = groups.get(id), n = norms(r);
     g.rows.push(r);
     // One subject, one name: the records' own spelling, written in capitals only when every record writes it so.
     const shouting = (t) => t === t.toUpperCase() && t !== t.toLowerCase();
-    if (shouting(g.subject) && !shouting(r.subject)) g.subject = r.subject;
+    if (subject === null && shouting(g.subject) && !shouting(r.subject)) g.subject = r.subject;
     // Two addresses agree when one holds the other whole (review 14): the fuller writing is the one shown.
-    let v = g.values.find((x) => x.norm === n) || (r.fact === "address" ? g.values.find((x) => within(x.norm, n)) : null);
+    let v = g.values.find((x) => sameValue(r.fact, x.norm, n));
     if (!v) g.values.push((v = { value: r.value, norm: n, sources: [] }));
     else if (n.length > v.norm.length) Object.assign(v, { value: r.value, norm: n });
     v.sources.push({ teamId: r.source_team_id, team: known.get(r.source_team_id)?.name || "", kind: r.source_kind, id: r.source_id, at: r.source_at });
-  }
+  };
+  for (const r of rows) place(r);
+  for (const r of followed(scope)) place(r, r.home_key, r.home_subject);
   const byScope = new Map();
   for (const g of groups.values()) {
     const sources = g.values.flatMap((v) => v.sources);
@@ -507,7 +601,7 @@ export function check(companyId, action) {
 
 const KIND = { customer: "Customer", site: "Site", person: "Person", supplier: "Supplier", term: "Terms", decider: "Decides" };
 /** What each kind of source record is called where a value is cited. */
-export const SOURCE = { client: "customer record", site: "site record", contract: "contract", service_contract: "service contract", billing_profile: "billing terms", supplier: "supplier record", purchasing_policy: "purchasing policy" };
+export const SOURCE = { client: "customer record", client_agent: "customer record written by an agent", site: "site record", contract: "contract", service_contract: "service contract", billing_profile: "billing terms", supplier: "supplier record", supplier_agent: "supplier record written by an agent", purchasing_policy: "purchasing policy" };
 
 /**
  * The register as a team's prompt carries it: one line per fact, each value with its team, record and date. A

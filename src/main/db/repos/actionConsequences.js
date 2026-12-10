@@ -5,17 +5,48 @@
  *     team's dossier (companySales.js put → recordLinkedOutcome);
  *   - work that moves a work order whose contract holds a standing approval for status messages sends the client
  *     that status at once (gmao.js transitionWorkOrder → delivery.js sendStatusMails), whatever the action is called.
+ *   - an agent's save of a record that holds a value of a disputed fact of the company register (review 32): it does
+ *     not settle the question, which stays with the record whatever the save renames or rewrites (companyRegister.js).
  * The approval card says so, and "Allow for this task" never covers them: approvals.js refuses such a grant.
  */
 import { get } from "../connection.js";
+import { disputedFor } from "./companyRegister.js";
 import { normalizeStatusPolicy, statusUpdateEvent } from "../../../shared/statusUpdates.js";
 import { CLIENT_MESSAGES } from "../../../shared/clientMessages.js";
 
 
 const json = (text) => { try { return JSON.parse(text || "{}"); } catch { return {}; } };
 
-/** `{ writesTo: { teamId, name } }`, `{ emails: { client, channels, status } }`, or null when the action stays in its team. */
+/**
+ * `{ writesTo: { teamId, name } }`, `{ emails: { client, channels, status } }`, either with `disputes`, `{ disputes }`
+ * alone, or null when the action stays in its team and touches no disputed record.
+ */
 export function consequencesOf(companyId, action = {}) {
+  const reach = reachOf(companyId, action), disputes = disputesOf(companyId, action);
+  return disputes ? { ...(reach || {}), disputes } : reach;
+}
+
+// The records an agent's save writes, as the company register cites them.
+const REGISTER_RECORDS = {
+  "purchasing.saveSupplier": { kinds: ["supplier", "supplier_agent"], id: (a) => a.recordId || a.input?.id },
+  "billing.saveCustomer": { kinds: ["client", "client_agent"], id: (a) => a.input?.id || a.recordId },
+  "billing.saveContractProfile": { kinds: ["billing_profile"], id: (a) => a.input?.id || a.recordId },
+};
+/**
+ * The disputed facts of this team's register a value of which the record this action saves holds, `[{ subject, fact }]`,
+ * or null. A demonstration run reads no register.
+ */
+export function disputesOf(companyId, action = {}) {
+  const spec = Object.hasOwn(REGISTER_RECORDS, action?.type) ? REGISTER_RECORDS[action.type] : null;
+  const id = spec ? String(spec.id(action) || "") : "";
+  if (!id) return null;
+  let facts;
+  try { facts = disputedFor(companyId); } catch (e) { if (e?.message === "Team not found.") return null; throw e; }
+  const held = facts.filter((f) => f.values.some((v) => v.sources.some((s) => s.teamId === companyId && s.id === id && spec.kinds.includes(s.kind))));
+  return held.length ? held.slice(0, 12).map((f) => ({ subject: f.subject, fact: f.fact })) : null;
+}
+
+function reachOf(companyId, action) {
   const { db } = get();
   // The engine reads the sale from the input; a stage of proposal, acceptance or loss is what it reports.
   if (action?.type === "sales.saveRecord" && ["proposal", "accepted", "lost"].includes(action.input?.stage || "enquiry")) {

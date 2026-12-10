@@ -2928,7 +2928,8 @@ function openRegisterSource(kind, id) {
   view.value = "clients";
   const site = kind === "site" ? data.value.sites.find((s) => s.id === id) : null;
   const contract = kind === "service_contract" ? data.value.serviceContracts.find((c) => c.id === id) : null;
-  const client = kind === "client" ? data.value.clients.find((c) => c.id === id) : null;
+  // A customer its agent saved opens on the same form: saved there, its values are the owner's (review 32).
+  const client = kind === "client" || kind === "client_agent" ? data.value.clients.find((c) => c.id === id) : null;
   if (site) edit("site", site);
   else if (contract) edit("contract", contract);
   else if (client) edit("client", client);

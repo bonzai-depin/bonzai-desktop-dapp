@@ -69,7 +69,23 @@ function save(table, companyId, input, fields) {
     .run(row);
   return camel(owned(table, companyId, id));
 }
+/**
+ * Who wrote a customer record (review 32). An agent's save keeps the values a person last entered as
+ * `person_values`, which the company register still reads, so an agent's rewrite cannot make a disagreement with
+ * another team's record go away; it is cited as an agent's. Any other save (the form, intake confirmed by the owner)
+ * is a person's, and the values are theirs again.
+ */
+function personValuesOf(old) {
+  if (!old) return null;
+  if (old.written_by === "agent") return old.person_values ?? null;
+  return JSON.stringify({ name: old.name, contactName: old.contact_name, email: old.email, phone: old.phone, address: old.address, active: old.active !== 0 });
+}
 export function saveClient(id, input = {}) {
+  const byAgent = input.writtenByAgent === true;
+  // Read without refusing: `save` refuses a record of another team in its own words.
+  const old = input.id ? get().db.prepare("SELECT * FROM gmao_clients WHERE id = ? AND company_id = ?").get(input.id, id) : null;
+  // The mark is written when it changes: an agent's save sets it, a person's save clears one an agent left.
+  const mark = byAgent ? { written_by: "agent", person_values: personValuesOf(old) } : old?.written_by ? { written_by: null, person_values: null } : {};
   return save("gmao_clients", id, input, {
     name: input.name?.trim(),
     contact_name: input.contactName || null,
@@ -77,6 +93,7 @@ export function saveClient(id, input = {}) {
     phone: input.phone || null,
     address: input.address || null,
     active: input.active === false ? 0 : 1,
+    ...mark,
   });
 }
 export function saveServiceContract(id, input = {}) {

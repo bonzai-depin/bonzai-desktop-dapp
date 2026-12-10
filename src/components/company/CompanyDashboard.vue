@@ -2247,7 +2247,7 @@ export default {
       if (!source?.id || !source.teamId) return;
       if (source.teamId !== props.charter.id) return emit('open-team', source.teamId, { source });
       taskReview.value = null;
-      if (['client', 'site', 'service_contract'].includes(source.kind)) {
+      if (['client', 'client_agent', 'site', 'service_contract'].includes(source.kind)) {
         await store.refreshActive();
         openChannelByKey('clients');
         await nextTick();

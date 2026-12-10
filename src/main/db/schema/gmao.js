@@ -508,6 +508,9 @@ export const gmaoClients = sqliteTable("gmao_clients", {
   phone: text("phone"),
   address: text("address"),
   active: integer("active", { mode: "boolean" }).notNull(),
+  // Migration 0056: "agent" when a team's agent saved it last, with the values a person last entered (JSON).
+  writtenBy: text("written_by"),
+  personValues: text("person_values"),
   ...timestamps,
 });
 export const gmaoServiceContracts = sqliteTable("gmao_service_contracts", {

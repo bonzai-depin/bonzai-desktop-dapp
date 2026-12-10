@@ -15,6 +15,8 @@
     <ul class="approval-card__facts">
       <li v-if="card.undo"><span class="material-symbols-outlined" aria-hidden="true">{{ card.undo === "yes" ? "edit_note" : "block" }}</span><span>{{ t(card.undo === "yes" ? "companyScreen.approvalCanChange" : "companyScreen.approvalCannotUndo") }}</span></li>
       <li><span class="material-symbols-outlined" aria-hidden="true">{{ card.leaves ? "upload" : "devices" }}</span><span>{{ leavesText }}</span></li>
+      <!-- The record this save writes holds a value the records disagree on (review 32): saving it settles nothing. -->
+      <li v-if="disputedText" class="approval-card__disputed"><span class="material-symbols-outlined" aria-hidden="true">rule</span><span>{{ disputedText }}</span></li>
     </ul>
     <!-- A draft a model prepared cites the records its values come from, or says none does. -->
     <CompanySourced v-if="sent" :numbers="sources" :sent="sent" @open="$emit('open-cited', $event)" />
@@ -60,6 +62,7 @@ import CompanySourced from "./CompanySourced.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
+import { FACT_KEYS } from "../../services/company/registerPresentation.js";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -117,6 +120,11 @@ const missingLine = (m) => m === "amounts"
   ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })
   : t(MISSING[m] || MISSING.figures);
 const missingText = computed(() => (props.card.missing || []).map(missingLine));
+// Each disputed fact as the register names it: its subject, then the fact in the owner's language.
+const disputedText = computed(() => {
+  const facts = (props.card.disputes || []).map((d) => `${d.subject} · ${Object.hasOwn(FACT_KEYS, d.fact) ? t(FACT_KEYS[d.fact]) : d.fact}`);
+  return facts.length ? t("companyScreen.approvalDisputed", { facts: facts.join(", ") }) : "";
+});
 const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")
   : props.card.leaves.to ? t("companyScreen.approvalLeavesTo", { to: props.card.leaves.to }) : t("companyScreen.approvalLeaves"));
 // Why Allow is not available now, as a catalog key; empty when it is.
@@ -182,6 +190,8 @@ const FOCUSABLE = "button:not([disabled]), textarea:not([disabled]), input:not([
 .approval-card__facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--bz-space-3) var(--bz-space-6); color: var(--bz-fg-mid); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); }
 .approval-card__facts li { display: flex; align-items: flex-start; gap: var(--bz-space-2); min-width: 0; }
 .approval-card__facts .material-symbols-outlined { font-size: var(--bz-type-body); line-height: var(--bz-leading-label); }
+/* A disputed record is said on a line of its own, in the text colour: the warning hue is too light on latte to read. */
+.approval-card__disputed { flex-basis: 100%; max-width: 64ch; color: var(--bz-fg); }
 /* The decision closes the card under a hairline, on the page's own ground. */
 .approval-card__decide { display: grid; justify-items: start; gap: var(--bz-space-4); padding-top: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .approval-card__buttons { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }

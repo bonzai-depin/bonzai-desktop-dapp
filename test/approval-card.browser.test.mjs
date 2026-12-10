@@ -22,6 +22,9 @@ const approvals = [
   // Review 30: a refund whose currency the gate took from the team's ledger, and a charge of 0.
   { id: 'kyoto', role: 'Finance', requestedBy: 'Remboursement Kyoto', action: { type: 'stripe.refund', chargeId: 'ch_3Kyoto', amount: 48000, currency: 'JPY', currencyFrom: 'ledger' } },
   { id: 'zero', role: 'Finance', requestedBy: 'Prélèvement vide', action: { type: 'stripe.chargeOnFile', customerId: 'cus_Martin', amount: 0, currency: 'EUR' } },
+  // Review 32: an agent's save of a supplier whose email two teams' records disagree on, as main reports it.
+  { id: 'supplier', issueId: 'task-1', role: 'Buyer', requestedBy: 'Fiche Froid Express', consequences: { disputes: [{ subject: 'Froid Express', fact: 'email' }] },
+    action: { type: 'purchasing.saveSupplier', recordId: 'sup-1', input: { id: 'sup-1', name: 'Froid Express Caraïbes', contacts: [{ channel: 'email', address: 'achats@froidexpress-caraibes.example' }] } } },
   // Arguments the owner reads under their labels, in words: never the agent's keys and raw values.
   { id: 'sale', issueId: 'task-1', role: 'Sales', requestedBy: 'Relance Atelier', action: { type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Contrat annuel', amountCents: 1200000, nextAt: Date.UTC(2026, 11, 31, 9), confirmed: true } } },
 ];
@@ -174,6 +177,17 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       assert.equal(await zero.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'a charge of 0 cannot be allowed');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-zero-${theme}-${width}.png`, fullPage: true });
+      // Review 32: an agent's save of a record the records disagree on names the fact, in the owner's language, and is
+      // allowed once: saving it settles nothing.
+      await open(page, 'Fiche Froid Express');
+      const disputed = page.locator('.approval-card');
+      await disputed.getByText('The records disagree on Froid Express · Email. Saving this record does not settle that: you choose the value in the company register.', { exact: true }).waitFor();
+      assert.equal(await disputed.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a disputed record is saved once at a time');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-disputed-${theme}-${width}.png`, fullPage: true });
+      await page.evaluate(() => window.fixture.i18n.setLocale('fr'));
+      await disputed.getByText('Les fiches ne concordent pas sur Froid Express · E-mail. Enregistrer celle-ci ne le tranche pas : vous choisissez la valeur dans le registre de l’entreprise.', { exact: true }).waitFor();
+      await page.evaluate(() => window.fixture.i18n.setLocale('en'));
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {

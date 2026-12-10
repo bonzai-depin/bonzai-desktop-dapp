@@ -102,6 +102,14 @@ test("the register's migration only adds tables, and the frozen migrations are u
     assert.deepEqual([...added.matchAll(/^\s*ALTER TABLE (\w+) ADD COLUMN (\w+) TEXT;\s*$/gm)].map((m) => `${m[1]}.${m[2]}`), columns, `${f} only adds nullable columns`);
     assert.doesNotMatch(added, /^\s*(UPDATE|DELETE|INSERT|DROP|CREATE)\b|NOT NULL|DEFAULT/im, `${f} changes no existing row`);
   }
+  // A disagreement kept with the records that hold it, and a customer's agent write kept apart (review 32): a new
+  // table, two non-unique indexes and two nullable columns. Final once saved; nothing existing changes.
+  assert.equal(sha("0056_company_register_identity.sql"), "91d0ef8c9ddcefc6e48f492f0858f6775a27f2676464b240f3d35f26f3a2921f");
+  const identity = read("0056_company_register_identity.sql");
+  assert.deepEqual([...identity.matchAll(/^\s*(ALTER TABLE \w+ ADD COLUMN \w+ TEXT;|CREATE (?:UNIQUE )?(?:TABLE|INDEX) \w+)/gm)].map((m) => m[1]),
+    ["CREATE TABLE company_register_disputes", "CREATE INDEX idx_company_register_disputes_record", "CREATE INDEX idx_company_register_record",
+      "ALTER TABLE gmao_clients ADD COLUMN written_by TEXT;", "ALTER TABLE gmao_clients ADD COLUMN person_values TEXT;"]);
+  assert.doesNotMatch(identity, /^\s*(UPDATE|DELETE|INSERT|DROP)\b|CREATE UNIQUE INDEX|ADD COLUMN \w+ [^;]*(NOT NULL|DEFAULT)/im, "0056 changes no existing row");
 });
 
 test("a team waiting on the register tells the owner why in their own language (review 14 R8)", () => {
@@ -214,8 +222,8 @@ test("a task that came from a public request gets no register in its model calls
 test("every record the register cites opens on the screen where it lives, or is named when it has none", () => {
   const { OPENING_SOURCES, opensRecord } = registerPresentation;
   const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-  const written = new Set([...read("src/main/db/repos/companyRegister.js").matchAll(/(?:\.company_id, |\[)"([a-z_]+)", (?:[a-z]\.(?:id|company_id)\b|s\.(?:contacts|personContacts)\b)/g)].map((m) => m[1]));
-  assert.deepEqual([...written].sort(), ["billing_profile", "client", "contract", "purchasing_policy", "service_contract", "site", "supplier", "supplier_agent"]);
+  const written = new Set([...read("src/main/db/repos/companyRegister.js").matchAll(/(?:\.company_id, |\[)"([a-z_]+)", (?:[a-z]\.(?:id|company_id|active)\b|[a-z]\]|personValues\(|s\.(?:contacts|personContacts)\b)/g)].map((m) => m[1]));
+  assert.deepEqual([...written].sort(), ["billing_profile", "client", "client_agent", "contract", "purchasing_policy", "service_contract", "site", "supplier", "supplier_agent"]);
   for (const kind of written) {
     assert.ok(SOURCE_KEYS[kind], `${kind}: said as words`);
     assert.ok(OPENING_SOURCES.has(kind) || kind === "contract", `${kind}: opens, or has no page of its own`);
@@ -251,3 +259,9 @@ test("every record the register cites opens on the screen where it lives, or is 
 // with what a person entered; the owner's own save makes them theirs again.
 test("a supplier contact an agent wrote is cited as such and cannot settle a disagreement with a person's record", () =>
   runFixture("test/fixtures/company/register-agent-suppliers.js", /Agent-written suppliers passed/));
+
+// Review 32: a disagreement belongs to the records that disagree, not to the name they share. An agent renaming or
+// re-saving a record does not settle it and is cited as an agent's; a person's rename keeps the question where it was
+// asked; it ends when the records agree or are gone; the owner's card says which disputed fact an agent's save touches.
+test("a disagreement stays with its records through a rename or a save, and an agent's write never settles it", () =>
+  runFixture("test/fixtures/company/register-identity.js", /Register identity passed/));
