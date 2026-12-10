@@ -1627,16 +1627,17 @@ export default {
     // A failed reload leaves My Agents listing an old roster, and nothing there says so: it is told there, once, as
     // My Agents shows or opens, and forgotten when a reload succeeds. Never on the creator: RoleplayChat reads the same
     // roster and says it could not, in place, with Retry.
-    const rosterReloadFailure = ref(null); // { text, told }
+    const rosterReloadFailure = ref(null); // { error, told }
     const tellRosterReloadFailure = () => {
       const failure = rosterReloadFailure.value;
       if (!failure || failure.told || activeTab.value !== 'my-agents') return;
       failure.told = true;
-      showNotification(failure.text, 'danger');
+      const { error } = failure; // said in the reader's language when it is told
+      showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
     };
     const refreshCompanionRoster = () => loadSmartAgents().then(() => { rosterReloadFailure.value = null; }, error => {
       console.error('[SmartAgent] Could not reload the agents:', error);
-      rosterReloadFailure.value = { text: failureText(error, 'agentScreen.rosterFailed'), told: false };
+      rosterReloadFailure.value = { error, told: false };
       tellRosterReloadFailure();
     });
     watch(activeTab, tellRosterReloadFailure);
