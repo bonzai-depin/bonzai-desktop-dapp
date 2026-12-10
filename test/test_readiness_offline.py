@@ -1026,5 +1026,100 @@ class FailedJobTest(ListedScope):
         self.assertEqual(self.start().status, "cancelled")
 
 
+
+class CancelledJobTest(FailedJobTest):
+    """A cancelled job ends cancelled, whatever it was doing, and never stands in the way of the next download. Before,
+    a cancel during a repository's listing or transfer left the single files after it with tasks made after the
+    cancel, the first marked cancelled and the rest pending: finalize_if_done called the job "downloading", and every
+    later request was answered "Prefetch already in progress" by a job that would never run again. These run the
+    production job, manager and worker, the worker on this thread, with the transfer stubbed: nothing is downloaded."""
+
+    def files(self, count):
+        self.listed({})
+        self.scope["_cached_plan_for"] = lambda name: {"repos_to_fetch": [self.REPO], "single_files": [{"name": f"f{i}.gguf", "size": 10} for i in range(count)]}
+        self.scope["_single_file_status"] = lambda f: {"exists": False, "ok": False, "other_revision": False, "name": f["name"], "url": "https://x.test/" + f["name"], "size_on_disk": 0}
+        self.scope["_download_need"] = lambda a, b: {"download_bytes": 0, "free_bytes": None}
+
+    def cancel_all(self):
+        manager = self.scope["download_manager"]
+        for job in list(manager.pipelines.values()):
+            manager.cancel_pipeline(job.pipeline_id)
+
+    def assertEnded(self, job):
+        self.assertEqual(job.status, "cancelled")
+        self.assertEqual({task.status for task in job.tasks.values()} - {"cancelled", "completed"}, set(), "no task is left to run")
+        self.assertEqual(self.fetched, [], "nothing was fetched after the cancel")
+
+    def test_a_cancel_during_the_transfer_ends_the_job_and_the_next_request_starts_another(self):
+        self.files(2)
+
+        def cancelled(pl, tid, *args, **kwargs):
+            self.cancel_all()  # the owner cancels while the repository downloads
+        self.scope["_download_repo_files"] = cancelled
+        job = self.start()
+        self.assertEnded(job)
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            again = self.scope["_start_prefetch_pipeline"]("p")
+        self.assertEqual((again["http_status"], again["json"]["message"]), (202, "Prefetch started"))
+        self.assertNotEqual(again["json"]["pipeline_id"], job.pipeline_id, "a new job, not the cancelled one")
+        self.assertOffline()
+
+    def test_a_cancel_during_the_listing_ends_the_job_however_many_files_follow(self):
+        for count in (0, 1, 2, 3):
+            for fails in (True, False):
+                with self.subTest(files=count, listing_fails=fails):
+                    self.fetched.clear()
+                    self.files(count)
+
+                    def listing(repo, allow_patterns=None):
+                        self.cancel_all()
+                        if fails:
+                            raise OSError("Hugging Face could not be reached")
+                        return [{"path": "model.bin", "size": 10}]
+                    self.scope["_list_required_remote_files"] = listing
+                    transfers = []
+                    self.scope["_download_repo_files"] = lambda *args, **kwargs: transfers.append(args)
+                    self.assertEnded(self.start())
+                    self.assertEqual(transfers, [], "no transfer starts after the cancel")
+
+    def test_a_cancelled_or_failed_job_never_blocks_a_new_one(self):
+        manager = self.scope["download_manager"]
+        for ended in ("cancelled", "failed"):
+            with self.subTest(ended=ended):
+                job, created = manager.new_or_active("p")
+                self.assertTrue(created)
+                # As a worker still unwinding may leave it: cancelled, its status not yet caught up.
+                manager.set_status(job, "downloading")
+                if ended == "cancelled":
+                    job.cancelled = True
+                else:
+                    job.error_message = "the worker stopped"
+                    manager.finalize_if_done(job)
+                again, created = manager.new_or_active("p")
+                self.assertTrue(created, f"a {ended} job does not answer for a new download")
+                self.assertNotEqual(again.pipeline_id, job.pipeline_id)
+                manager.cancel_pipeline(again.pipeline_id)
+                manager.finalize_if_done(again)
+
+    def test_a_task_made_after_the_cancel_starts_cancelled(self):
+        manager = self.scope["download_manager"]
+        job, _ = manager.new_or_active("p")
+        manager.cancel_pipeline(job.pipeline_id)
+        tasks = [manager.add_repo_task(job, self.REPO, 10), manager.add_file_task(job, "f0.gguf", 10)]
+        self.assertEqual([job.tasks[tid].status for tid in tasks], ["cancelled", "cancelled"])
+        manager.finalize_if_done(job)
+        self.assertEqual(job.status, "cancelled")
+
+    def test_a_failure_with_no_words_still_says_why(self):
+        self.files(1)
+
+        def silent(repo, allow_patterns=None):
+            raise OSError("")
+        self.scope["_list_required_remote_files"] = silent
+        job = self.start()
+        self.assertEqual(job.status, "failed")
+        reasons = [task.error_message for task in job.tasks.values() if task.status == "failed"]
+        self.assertTrue(reasons and all(reason and reason.strip() for reason in reasons), f"each failure says why: {reasons}")
+
 if __name__ == "__main__":
     unittest.main()

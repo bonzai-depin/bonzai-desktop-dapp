@@ -1920,9 +1920,11 @@ class DownloadManager:
 
     def new_or_active(self, name: str) -> tuple[PipelineDownload, bool]:
         with self._lock:
+            # A cancelled job never answers for a new download, even while its worker is still letting go: the new
+            # one waits for the repository it shares (_download_repo_files), it is not turned away.
             matches = [
                 pl for pl in self.pipelines.values()
-                if pl.pipeline_name == name and pl.status in ("pending", "downloading")
+                if pl.pipeline_name == name and pl.status in ("pending", "downloading") and not pl.cancelled
             ]
             if matches:
                 return matches[-1], False
@@ -1957,12 +1959,15 @@ class DownloadManager:
             if total_estimate and total_estimate > t.total_bytes:
                 t.total_bytes = int(total_estimate)
             return tid
-        pl.tasks[tid] = DownloadTask(task_id=tid, kind="repo", name=repo_id, total_bytes=int(total_estimate))
+        # A task made after the cancel starts cancelled: it will never run, so it must never read as waiting.
+        pl.tasks[tid] = DownloadTask(task_id=tid, kind="repo", name=repo_id, total_bytes=int(total_estimate),
+                                     status="cancelled" if pl.cancelled else "pending")
         return tid
 
     def add_file_task(self, pl: PipelineDownload, filename: str, size: int) -> str:
         tid = hashlib.md5(f"{filename}_{time.time()}".encode()).hexdigest()[:16]
-        pl.tasks[tid] = DownloadTask(task_id=tid, kind="file", name=filename, total_bytes=int(size))
+        pl.tasks[tid] = DownloadTask(task_id=tid, kind="file", name=filename, total_bytes=int(size),
+                                     status="cancelled" if pl.cancelled else "pending")
         return tid
 
     def set_status(self, pl: PipelineDownload, status: str):
@@ -1971,7 +1976,7 @@ class DownloadManager:
 
     def mark_downloading(self, pl: PipelineDownload, tid: str):
         t = pl.tasks.get(tid)
-        if not t:
+        if not t or pl.cancelled:
             return
         t.status = "downloading"
         self.emit(pl.pipeline_id)
@@ -2005,7 +2010,8 @@ class DownloadManager:
         if not t:
             return
         t.status = "failed"
-        t.error_message = msg
+        # A failure always says why: an exception with no words still reads as a failed download, in the tip.
+        t.error_message = (msg or "").strip() or "The download failed and gave no reason."
         logger.error("[Download] Pipeline %s task %s failed: %s", pl.pipeline_id, t.name, msg)
         self.emit(pl.pipeline_id)
 
@@ -2024,9 +2030,14 @@ class DownloadManager:
             pl.status = "failed"
             self.emit(pl.pipeline_id)
             return
+        # The worker has ended: in a cancelled job nothing runs any more, whatever a task last said.
+        if pl.cancelled:
+            for t in pl.tasks.values():
+                if t.status in ("pending", "downloading"):
+                    t.status = "cancelled"
         if not pl.tasks:
-            logger.info(f"[Download] Finalizing {pl.pipeline_id}: no tasks, marking completed")
-            pl.status = "completed"
+            pl.status = "cancelled" if pl.cancelled else "completed"
+            logger.info(f"[Download] Finalizing {pl.pipeline_id}: no tasks, marking {pl.status}")
             self.emit(pl.pipeline_id)
             return
         states = {t.status for t in pl.tasks.values()}
@@ -3199,6 +3210,8 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
             total = sum(int(f.get("size") or 0) for f in manifest) or max(len(manifest), 1)
             logger.info(f"[Download] Manifest for {rid}: {len(manifest)} files, {total} bytes total")
             tid = download_manager.add_repo_task(pl, rid, total_estimate=total)
+            if pl.cancelled:
+                return False
             download_manager.mark_downloading(pl, tid)
             try:
                 _download_repo_files(pl, tid, rid, manifest, update=update)
@@ -3259,8 +3272,9 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
                 if pl.cancelled or not fetch_repo(rid):
                     break
 
+            # Once cancelled, no task is made for what would come next.
             files_to_do = []
-            for f in plan.get("single_files", []):
+            for f in ([] if pl.cancelled else plan.get("single_files", [])):
                 name = (f or {}).get("name") or ""
                 size_hint = int(f.get("size") or EXPECTED_SIZES.get(name, 0))
                 tid = download_manager.add_file_task(pl, name, size_hint or 1)
