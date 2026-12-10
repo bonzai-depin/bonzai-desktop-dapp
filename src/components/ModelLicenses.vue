@@ -86,12 +86,14 @@
             <span class="material-symbols-outlined" aria-hidden="true">{{ expandedId === row.id ? 'expand_less' : 'expand_more' }}</span>
           </button>
         </article>
-        <div v-if="checks[row.id]" class="bz-license__check" :class="'is-' + checkTone(checks[row.id])" role="status" :aria-busy="busy(row)">
-          <progress v-if="busy(row)" class="bz-license__progress" :value="checks[row.id].percent" max="100" :aria-label="checkText(checks[row.id])" />
-          <span v-if="checkTone(checks[row.id]) !== 'neutral'" class="material-symbols-outlined bz-license__check-icon" aria-hidden="true">{{ checkTone(checks[row.id]) === 'ok' ? 'check_circle' : 'error' }}</span>
-          <span class="bz-license__check-text">{{ checkText(checks[row.id]) }}</span>
-          <button v-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcLicenses.downloadDamagedTip')" @click="downloadRow(row)">{{ $t('common.download') }}</button>
-          <button v-else-if="(checks[row.id].state === 'done' && checks[row.id].summary.kind === 'otherRevision') || checks[row.id].state === 'running'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
+        <div v-if="checks[row.id]" class="bz-license__check" role="status" :aria-busy="busy(row)">
+          <div v-for="(line, index) in checkLines(checks[row.id])" :key="index" class="bz-license__check-line" :class="'is-' + checkTone(line)">
+            <progress v-if="busy(row)" class="bz-license__progress" :value="line.percent" max="100" :aria-label="checkText(line)" />
+            <span v-if="checkTone(line) !== 'neutral' || line.state === 'running'" class="material-symbols-outlined bz-license__check-icon" aria-hidden="true">{{ { ok: 'check_circle', danger: 'error' }[checkTone(line)] || 'schedule' }}</span>
+            <span class="bz-license__check-text" :tabindex="line.reason ? 0 : null" v-tip="line.reason || ''">{{ checkText(line) }}</span>
+            <button v-if="line.state === 'done' && line.summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcLicenses.downloadDamagedTip')" @click="downloadRow(row)">{{ $t('common.download') }}</button>
+            <button v-else-if="(line.state === 'done' && line.summary.kind === 'otherRevision') || line.state === 'running'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
+          </div>
         </div>
         <section v-if="expandedId === row.id" :id="detailId(row)" class="bz-license__detail" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })">
           <div>
@@ -124,7 +126,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { listAllLLMs, MODEL_REQUIREMENTS } from '../skills/flagship.js';
 import { useI18n } from '../i18n/index.js';
-import { checkSummary, downloadPercent } from '../utils/downloadPresentation.js';
+import { checkSummary, downloadPercent, taskFailureText } from '../utils/downloadPresentation.js';
 
 const { t, number, locale } = useI18n();
 const search = ref('');
@@ -314,6 +316,7 @@ function checkText(check) {
   if (check.state === 'failed') return t('rcLicenses.checkFailed');
   if (check.state === 'noSpace') return t('rcLicenses.downloadNoSpace');
   if (check.state === 'stopped') return t('rcLicenses.downloadStopped');
+  if (check.state === 'notStarted') return t('rcLicenses.downloadNotStarted');
   // Only the models whose download must wait are named, when the row's others went ahead.
   if (check.state === 'running') return check.models?.length
     ? t('rcLicenses.downloadRunningFor', { names: new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(check.models) })
@@ -324,7 +327,7 @@ function checkText(check) {
   return t({ unreadable: 'rcLicenses.checkUnreadable', otherRevision: 'rcLicenses.checkOtherRevision', verified: 'rcLicenses.checkVerified', none: 'rcLicenses.checkNone' }[kind]);
 }
 function checkTone(check) {
-  if (['failed', 'noSpace', 'stopped'].includes(check.state) || (check.state === 'done' && ['damaged', 'unreadable'].includes(check.summary.kind))) return 'danger';
+  if (['failed', 'noSpace', 'stopped', 'notStarted'].includes(check.state) || (check.state === 'done' && ['damaged', 'unreadable'].includes(check.summary.kind))) return 'danger';
   return check.state === 'downloaded' || (check.state === 'done' && check.summary.kind === 'verified') ? 'ok' : 'neutral';
 }
 async function checkFiles(row) {
@@ -348,37 +351,54 @@ async function checkFiles(row) {
     }
   } catch { setCheck(row, { state: 'failed' }); }
 }
+// A check holds one line, or, after a row's download, one line for each thing its pipelines met.
+const checkLines = check => check.lines || [check];
+// Asks one pipeline to download: the downloads it started, or the line it ends in. Files that do not fit (507), a
+// running download of the same files (409: the update waits for it and stays offered), or any other answer, or none:
+// the start was refused, the server's words, if any, kept for the tip.
+async function startDownload(pipeline, options) {
+  try {
+    const response = await fetch(serverBase() + '/pipelines/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }) });
+    if (response.status === 507) return { state: 'noSpace' };
+    if (response.status === 409) return { state: 'running' };
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return { state: 'notStarted', reason: String(data.error || data.message || '').trim() };
+    return { ids: Array.isArray(data.pipelines_started) && data.pipelines_started.length ? data.pipelines_started : [data.pipeline_id].filter(Boolean) };
+  } catch (error) { return { state: 'notStarted', reason: String(error?.message || '').trim() }; }
+}
+const ENDED = ['completed', 'failed', 'cancelled'];
+const joined = reasons => [...new Set(reasons.filter(Boolean))].join(' ');
 async function downloadRow(row, options = {}) {
   if (busy(row)) return;
   const pipelines = rowPipelines(row);
   setCheck(row, { state: 'downloading', percent: 0 });
-  try {
-    // Every pipeline is asked, and every download one starts is followed to its end: a pipeline that must wait, or
-    // whose files do not fit, does not leave the others running unseen.
-    const ids = [], waiting = [];
-    let full = false;
-    for (const pipeline of pipelines) {
-      const response = await fetch(serverBase() + '/pipelines/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }) });
-      if (response.status === 507) { full = true; continue; }
-      // A plain download of these files is running and has fetched all it will: the update waits for it, and stays offered.
-      if (response.status === 409) { waiting.push(pipeline); continue; }
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error('The download could not start');
-      ids.push(...(Array.isArray(data.pipelines_started) && data.pipelines_started.length ? data.pipelines_started : [data.pipeline_id].filter(Boolean)));
-    }
-    while (ids.length) {
-      const states = await Promise.all(ids.map(id => fetchJson(serverBase() + '/downloads/status/' + encodeURIComponent(id))));
-      if (disposed) return;
-      if (states.some(state => ['failed', 'cancelled'].includes(state.status))) return setCheck(row, { state: 'stopped' });
-      if (states.every(state => state.status === 'completed')) break;
-      setCheck(row, { state: 'downloading', percent: states.reduce((sum, state) => sum + (Number(state.total_progress) || 0), 0) / states.length });
-      await pause(1000);
-    }
-    if (full) setCheck(row, { state: 'noSpace' });
-    else if (waiting.length) setCheck(row, { state: 'running', models: waiting.length < pipelines.length ? [...new Set(row.models.filter(model => waiting.includes(model.pipeline)).map(model => model.name))] : [] });
-    else setCheck(row, { state: 'downloaded' });
-    if (ids.length) await checkInstalled();
-  } catch { setCheck(row, { state: 'stopped' }); }
+  // Every pipeline is asked, and every download one starts is followed to its end, whatever the others met: none is
+  // left running unseen. The row then has a line for each thing met.
+  const starts = new Map();
+  for (const pipeline of pipelines) starts.set(pipeline, await startDownload(pipeline, options));
+  const ids = [...starts.values()].flatMap(start => start.ids || []);
+  const last = Object.fromEntries(ids.map(id => [id, { status: 'pending', total_progress: 0 }]));
+  for (let open = ids; open.length; open = ids.filter(id => !ENDED.includes(last[id].status))) {
+    // A status that cannot be read ends that download's follow as stopped: the server is gone.
+    const states = await Promise.all(open.map(id => fetchJson(serverBase() + '/downloads/status/' + encodeURIComponent(id)).catch(() => ({ status: 'failed', tasks: {} }))));
+    if (disposed) return;
+    open.forEach((id, index) => { last[id] = states[index]; });
+    if (ids.every(id => ENDED.includes(last[id].status))) break;
+    setCheck(row, { state: 'downloading', percent: ids.reduce((sum, id) => sum + (last[id].status === 'completed' ? 100 : Number(last[id].total_progress) || 0), 0) / ids.length });
+    await pause(1000);
+  }
+  const met = state => [...starts].filter(([, start]) => start.state === state).map(([pipeline]) => pipeline);
+  const lines = [];
+  const refused = [...starts.values()].filter(start => start.state === 'notStarted');
+  if (refused.length) lines.push({ state: 'notStarted', reason: joined(refused.map(start => start.reason)) });
+  const stopped = ids.map(id => last[id]).filter(state => state.status !== 'completed');
+  if (stopped.length) lines.push({ state: 'stopped', reason: joined(stopped.map(state => taskFailureText(Object.values(state.tasks || {}).find(task => task?.status === 'failed'), t))) });
+  if (met('noSpace').length) lines.push({ state: 'noSpace' });
+  // Only the models whose update must wait are named, when the row's others went ahead.
+  const waiting = met('running');
+  if (waiting.length) lines.push({ state: 'running', models: waiting.length < pipelines.length ? [...new Set(row.models.filter(model => waiting.includes(model.pipeline)).map(model => model.name))] : [] });
+  setCheck(row, lines.length ? { lines } : { state: 'downloaded' });
+  if (ids.length) await checkInstalled();
 }
 onMounted(checkInstalled);
 onUnmounted(() => { disposed = true; for (const controller of controllers) controller.abort(); });
@@ -410,10 +430,13 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 .bz-license__view:hover { color: var(--bz-fg); }
 .bz-license__install { display: grid; justify-items: start; gap: var(--bz-space-1); }
 /* A check's progress and its one-line result, under the row it belongs to. */
-.bz-license__check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); padding: var(--bz-space-2) var(--bz-space-4); border-top: 1px solid var(--bz-border); background: var(--bz-raised); color: var(--bz-fg); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
+.bz-license__check { display: grid; gap: var(--bz-space-2); padding: var(--bz-space-2) var(--bz-space-4); border-top: 1px solid var(--bz-border); background: var(--bz-raised); color: var(--bz-fg); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
 /* The result is read in the text colour; its icon carries the hue, a glyph rather than text. */
 .bz-license__check-icon { font-size: var(--bz-type-16); color: var(--bz-success); }
-.bz-license__check.is-danger .bz-license__check-icon { color: var(--bz-danger); }
+.bz-license__check-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bz-space-3); }
+.bz-license__check-line.is-danger .bz-license__check-icon { color: var(--bz-danger); }
+/* A download that must wait is neither good nor bad news: its clock is drawn in the mid tone. */
+.bz-license__check-line.is-neutral .bz-license__check-icon { color: var(--bz-fg-mid); }
 .bz-license__progress { flex: 0 1 calc(var(--bz-space-8) * 4); height: calc(var(--bz-space-1) * 1.5); border: 0; border-radius: var(--bz-radius-pill); accent-color: var(--bz-accent); }
 .bz-license__view .material-symbols-outlined { font-size: 18px; }
 .bz-license__detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bz-space-5); padding: var(--bz-space-5); border-top: 1px solid var(--bz-border); background: var(--bz-canvas); font-size: var(--bz-size-meta); }

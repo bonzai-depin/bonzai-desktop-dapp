@@ -99,3 +99,15 @@ const mediaOptions = {
     recommended: 'Рекомендуется', optional: 'Необязательно', on: 'Вкл.', off: 'Выкл.' },
 };
 for (const [locale, values] of Object.entries(mediaOptions)) rcDownloadMessages[locale].rcDownloads.mediaOption = values;
+
+// A download that failed without words: the server sends the code "no_reason", never English, and the app says it.
+const failedNoReason = {
+  en: 'The download failed and gave no reason',
+  zh: '下载失败，且未给出原因',
+  ko: '다운로드에 실패했으며 이유가 제공되지 않았습니다',
+  ja: 'ダウンロードに失敗しました。理由は示されていません',
+  es: 'La descarga falló sin indicar el motivo',
+  fr: 'Le téléchargement a échoué sans en donner la raison',
+  ru: 'Скачивание не удалось, причина не указана',
+};
+for (const [locale, text] of Object.entries(failedNoReason)) rcDownloadMessages[locale].rcDownloads.failedNoReason = text;

@@ -764,7 +764,7 @@ import { exportCodeGLB, GLB_MIME } from "./gen3d/glbExport.js";
 import BonzaiPulse from "./BonzaiPulse.vue";
 import { cancelLocalDownloads } from '../services/downloadCancellation.js';
 import DownloadRequirement from "./DownloadRequirement.vue";
-import { downloadNeed } from "../utils/downloadPresentation.js";
+import { downloadNeed, taskFailureText } from "../utils/downloadPresentation.js";
 import BzCloseButton from "./BzCloseButton.vue";
 import { userFacingError } from '../services/userFacingError.js';
 import { remoteInference, refreshRemoteInference, remoteMediaEnabled } from '../stores/remoteInference.js';
@@ -2639,7 +2639,7 @@ export default {
             (task) => task.status === "failed",
           );
           throw new Error(
-            failedTask?.error_message ||
+            (failedTask && taskFailureText(failedTask, t)) ||
               `Vision model download ${data.status}. Retry the model download.`,
           );
         }

@@ -359,6 +359,15 @@ export function checkSummary(files = []) {
 }
 
 /**
+ * What a failed download task says, for a tip: its own words, or the app's sentence when it gave none (the server's
+ * code "no_reason"). `t` is the catalog's translate function.
+ */
+export function taskFailureText(task = {}, t) {
+  if (task?.error_code === 'no_reason') return t('rcDownloads.failedNoReason');
+  return String(task?.error_message || '').trim();
+}
+
+/**
  * What language models still to download take, from each one's published size (`filesizeBytes`). `needKnown` is
  * false when one has none: the total is then a lower bound. Their free space is not known before they start.
  */

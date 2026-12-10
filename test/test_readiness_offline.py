@@ -1135,7 +1135,9 @@ class CancelledJobTest(FailedJobTest):
         manager.finalize_if_done(job)
         self.assertEqual(job.status, "cancelled")
 
-    def test_a_failure_with_no_words_still_says_why(self):
+    def test_a_failure_with_no_words_says_so_by_code_for_the_app_to_word(self):
+        # The server writes no English for the app to show: a failure without words carries the code "no_reason",
+        # which the app reads as its own sentence in the person's language. A failure with words carries them, no code.
         self.files(1)
 
         def silent(repo, allow_patterns=None):
@@ -1143,8 +1145,18 @@ class CancelledJobTest(FailedJobTest):
         self.scope["_list_required_remote_files"] = silent
         job = self.start()
         self.assertEqual(job.status, "failed")
-        reasons = [task.error_message for task in job.tasks.values() if task.status == "failed"]
-        self.assertTrue(reasons and all(reason and reason.strip() for reason in reasons), f"each failure says why: {reasons}")
+        failed = [task.to_dict() for task in job.tasks.values() if task.status == "failed"]
+        self.assertTrue(failed, "a task failed")
+        for task in failed:
+            self.assertEqual(task["error_message"], "", f"no server words: {task}")
+            self.assertEqual(task["error_code"], "no_reason", f"the code says why: {task}")
+
+        def worded(repo, allow_patterns=None):
+            raise OSError("The repository answered 403")
+        self.scope["_list_required_remote_files"] = worded
+        job = self.start()
+        failed = [task.to_dict() for task in job.tasks.values() if task.status == "failed"]
+        self.assertTrue(failed and all(task["error_message"] == "The repository answered 403" and task["error_code"] is None for task in failed), failed)
 
 if __name__ == "__main__":
     unittest.main()

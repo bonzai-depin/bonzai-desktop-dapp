@@ -13,7 +13,7 @@ const runSetup = new Function('vue', 'models', 'requirements', 'translate', 'pre
   .replace(/import \{ computed, onMounted, onUnmounted, ref, watch \} from 'vue';/, 'const { computed, ref, watch } = vue; const onMounted = () => {}; const onUnmounted = () => {};')
   .replace(/import \{ listAllLLMs, MODEL_REQUIREMENTS \} from '[^']+';/, 'const listAllLLMs = () => models; const MODEL_REQUIREMENTS = requirements;')
   .replace(/import \{ useI18n \} from '[^']+';/, 'const useI18n = () => ({ t: translate, number: String });')
-  .replace(/import \{ checkSummary, downloadPercent \} from '[^']+';/, 'const { checkSummary, downloadPercent } = presentation;')
+  .replace(/import \{ ([^}]+) \} from '[^']+downloadPresentation\.js';/, 'const { $1 } = presentation;')
   .replace('export default', 'return'));
 const translate = key => key.split('.').reduce((value, field) => value?.[field], rcLicenseMessages.en) || key;
 const llms = [

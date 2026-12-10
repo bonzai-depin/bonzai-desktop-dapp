@@ -309,3 +309,75 @@ test('an update of the painting model told to wait again says why in the neutral
     await browser.close();
   }
 });
+
+// Every pipeline of a row is told apart: one whose files do not fit and one that must wait each have their line; a
+// start the server refuses has its own, with the server's words only in its tip; a download that fails without words
+// is said in the app's own sentence. What did start is followed to its end whatever the others met.
+test('a row says what each pipeline met, follows every download that started, and words a failure that gave no reason', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const view = await open(browser, async servedDeps => {
+      window.requests = [];
+      window.answers = {};
+      const polls = {};
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      window.fetch = async (input, options = {}) => {
+        const path = new URL(String(input)).pathname;
+        const body = options.body ? JSON.parse(options.body) : null;
+        window.requests.push({ path, body });
+        if (path === '/pipelines/plan') return json({ ok: true, plan: { repos_to_fetch: ['test/repo'], single_files: [] } });
+        if (path === '/pipelines/verify') return json({ pipeline: body.pipeline, status: 'running', files: [], bytes_done: 0, bytes_total: 100 }, 202);
+        if (path.startsWith('/pipelines/verify/')) return json({ status: 'done', files: [{ name: 'a', status: 'other_revision' }], bytes_done: 100, bytes_total: 100 });
+        if (path === '/pipelines/prefetch') {
+          const answer = window.answers[body.pipeline];
+          if (answer === 'full') return json({ ok: false, error: 'insufficient_space', download_bytes: 9e9, free_bytes: 1e9 }, 507);
+          if (answer === 'running') return json({ ok: false, error: 'download_running', message: 'A download is running; update after it finishes.' }, 409);
+          if (answer === 'refused') return json({ error: 'The model hub refused the request' }, 500);
+          return json({ ok: true, pipeline_id: `download-${body.pipeline}` }, 202);
+        }
+        if (path.startsWith('/downloads/status/')) {
+          const id = decodeURIComponent(path.split('/').pop());
+          polls[id] = (polls[id] || 0) + 1;
+          if (window.answers[id] === 'silent') return json({ status: 'failed', total_progress: 0, tasks: { a: { status: 'failed', error_message: '', error_code: 'no_reason' } } });
+          return json(polls[id] < 3 ? { status: 'downloading', total_progress: 50 } : { status: 'completed', total_progress: 100 });
+        }
+        return json({}, 404);
+      };
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: ModelLicenses } = await import('/src/components/ModelLicenses.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      createApp(ModelLicenses).use(createI18nPlugin()).directive('tip', vTip).mount('#mount');
+    });
+    const row = view.locator('.bz-license__row').filter({ hasText: 'Qwen 3.5 0.8B Vision' }).filter({ has: view.getByRole('button', { name: 'Check files', exact: true }) }).first();
+    await row.getByRole('button', { name: 'Check files', exact: true }).click();
+    const strip = view.locator('.bz-license__check').first();
+    const lines = () => strip.locator('.bz-license__check-text').allTextContents();
+    const tipOf = text => strip.locator('.bz-license__check-text', { hasText: text }).evaluate(element =>
+      (element.getAttribute('aria-describedby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim());
+    const followed = async () => (await view.evaluate(() => window.requests)).filter(request => request.path.startsWith('/downloads/status/')).map(request => request.path.split('/').pop());
+    await strip.locator('.bz-license__check-text', { hasText: 'Files usable; an update is available' }).waitFor();
+
+    // One pipeline's files do not fit, one must wait, one starts: both lines, and the one that started is followed.
+    await view.evaluate(() => { window.requests = []; window.answers = { vision: 'full', ocr: 'running' }; });
+    await strip.getByRole('button', { name: 'Update', exact: true }).click();
+    await strip.locator('.bz-license__check-text', { hasText: 'Not enough free space' }).waitFor();
+    assert.deepEqual(await lines(), ['Not enough free space; free up space and try again', 'A download is running for Qwen 3.5 Vision OCR; update after it finishes'], 'both lines');
+    assert.ok((await followed()).filter(id => id === 'download-vision_caption').length >= 3, 'the download that started is followed to its end');
+    assert.equal(await strip.getByRole('button', { name: 'Update', exact: true }).count(), 1, 'the update stays offered for the one that waits');
+
+    // One start is refused, one download fails without words, one completes: the refusal and the failure each say so,
+    // the server's words and the app's sentence in their tips, and the one that completes is followed past the failure.
+    await view.evaluate(() => { window.requests = []; window.answers = { vision_caption: 'refused', 'download-vision': 'silent' }; });
+    await strip.getByRole('button', { name: 'Update', exact: true }).click();
+    await strip.locator('.bz-license__check-text', { hasText: 'could not start' }).waitFor();
+    assert.deepEqual(await lines(), ['The download could not start; try again', 'The download stopped; try again'], 'a refused start and a failed download, each said');
+    assert.equal(await tipOf('could not start'), 'The model hub refused the request', 'the server\'s words are in the tip only');
+    assert.equal(await tipOf('stopped'), 'The download failed and gave no reason', 'a failure without words is said in the app\'s sentence');
+    assert.ok((await followed()).filter(id => id === 'download-ocr').length >= 3, 'a download that started is followed to its end past another\'s failure');
+    assert.equal(await strip.locator('.bz-license__check.is-danger, .bz-license__check-line.is-danger').count() > 0, true);
+  } finally {
+    await browser.close();
+  }
+});

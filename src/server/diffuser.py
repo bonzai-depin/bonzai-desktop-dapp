@@ -1853,13 +1853,15 @@ class DownloadTask:
     total_bytes: int = 0
     done_bytes: int = 0
     error_message: Optional[str] = None
+    # Why a failure has no words, for the app to say in the person's language: "no_reason".
+    error_code: Optional[str] = None
 
     def to_dict(self):
         return {
             "task_id": self.task_id, "kind": self.kind, "filename": self.name,
             "status": self.status, "progress": round(self.progress, 2),
             "total_size": int(self.total_bytes), "downloaded_size": int(self.done_bytes),
-            "error_message": self.error_message
+            "error_message": self.error_message, "error_code": self.error_code
         }
 
 
@@ -2010,8 +2012,10 @@ class DownloadManager:
         if not t:
             return
         t.status = "failed"
-        # A failure always says why: an exception with no words still reads as a failed download, in the tip.
-        t.error_message = (msg or "").strip() or "The download failed and gave no reason."
+        # A failure always says why. An exception with no words writes none here: its code tells the app to say, in
+        # the person's language, that the download gave no reason.
+        t.error_message = (msg or "").strip()
+        t.error_code = None if t.error_message else "no_reason"
         logger.error("[Download] Pipeline %s task %s failed: %s", pl.pipeline_id, t.name, msg)
         self.emit(pl.pipeline_id)
 
