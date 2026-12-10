@@ -308,9 +308,10 @@ test('an unread saved roster blocks the save until retry recovers it without los
     // Smart Agents' own reload failed as well, and the creator already says so in place: one error, not two.
     await page.waitForTimeout(300);
     assert.equal(await page.locator('.agent-status-toast').count(), 0, 'no toast repeats the alert');
-    // On My Agents nothing else says it: the toast does, as an alert, drawn above the activity bar.
-    await page.getByRole('button', { name: /My Agents$/ }).first().click();
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:agents-changed')));
+    // My Agents lists that roster and nothing there says it could not be read: opening it tells the failed reload,
+    // as an alert, drawn above the activity bar.
+    const myAgents = page.getByRole('button', { name: /My Agents$/ }).first(), createAgent = page.getByRole('button', { name: /Create Agent$/ }).first();
+    await myAgents.click();
     const toast = page.locator('.agent-status-toast');
     await toast.waitFor();
     assert.equal(await toast.getAttribute('role'), 'alert');
@@ -323,7 +324,13 @@ test('an unread saved roster blocks the save until retry recovers it without los
     assert.ok(onTop.overlaps, 'the toast sits over the bar');
     assert.ok(onTop.hit, 'and is drawn above it');
     await toast.waitFor({ state: 'detached', timeout: 5000 });
-    await page.getByRole('button', { name: /Create Agent$/ }).first().click();
+    // Told once: opening My Agents again does not repeat it.
+    await createAgent.click();
+    await loadError.waitFor();
+    await myAgents.click();
+    await page.waitForTimeout(500);
+    assert.equal(await toast.count(), 0, 'the failed reload is told once');
+    await createAgent.click();
     await loadError.waitFor();
     assert.equal(await management.locator('.companion-grid .companion-card').count(), 0, 'A read failure cannot seed a replacement roster');
     assert.equal(await management.getByRole('combobox', { name: 'Saved smart agents' }).count(), 0);
@@ -354,6 +361,35 @@ test('an unread saved roster blocks the save until retry recovers it without los
     assert.equal(saved.length, 2);
     assert.deepEqual(saved.find(c => c.id === original.id), original, 'Recovery and save retain the existing issued agent unchanged');
     assert.equal(await unsaved.count(), 0, 'Once saved, nothing is left to retry');
+
+    // A reload that fails later, on the creator, says nothing there; My Agents tells it when it opens.
+    // Each reload is waited for by what it leaves: a failure is logged, a success replaces the catalog's list.
+    let failedReloads = 0;
+    page.on('console', message => { if (message.text().includes('Could not reload the agents')) failedReloads++; });
+    const reload = async readable => {
+      const failedBefore = failedReloads;
+      await page.evaluate(async readable => {
+        const source = await (await fetch('/src/components/SmartAgent.vue')).text();
+        const { smartAgentCatalog } = await import(source.match(/from ["']([^"']*smartAgentCatalog\.js[^"']*)["']/)[1]);
+        Object.assign(window, { catalog: smartAgentCatalog, listBefore: smartAgentCatalog.agents, __rosterReadable: readable });
+        window.dispatchEvent(new CustomEvent('bonzai:agents-changed'));
+      }, readable);
+      if (readable) await page.waitForFunction(() => window.catalog.agents !== window.listBefore);
+      else await (async () => { while (failedReloads === failedBefore) await page.waitForTimeout(50); })();
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve)));
+    };
+    await reload(false);
+    assert.equal(await toast.count(), 0, 'nothing on the creator tab');
+    await myAgents.click();
+    await toast.waitFor();
+    await toast.waitFor({ state: 'detached', timeout: 5000 });
+    // Until a reload succeeds: one that does leaves My Agents nothing to tell.
+    await createAgent.click();
+    await reload(false);
+    await reload(true);
+    await myAgents.click();
+    await page.waitForTimeout(500);
+    assert.equal(await toast.count(), 0, 'a reload that succeeds clears the failure');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

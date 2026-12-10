@@ -1624,12 +1624,22 @@ export default {
       }
     };
 
-    // One error, not two: on the creator, RoleplayChat reads the same roster and says it could not, in place, with
-    // Retry. Elsewhere (My Agents) this toast is the only word of it.
-    const refreshCompanionRoster = () => loadSmartAgents().catch(error => {
+    // A failed reload leaves My Agents listing an old roster, and nothing there says so: it is told there, once, as
+    // My Agents shows or opens, and forgotten when a reload succeeds. Never on the creator: RoleplayChat reads the same
+    // roster and says it could not, in place, with Retry.
+    const rosterReloadFailure = ref(null); // { text, told }
+    const tellRosterReloadFailure = () => {
+      const failure = rosterReloadFailure.value;
+      if (!failure || failure.told || activeTab.value !== 'my-agents') return;
+      failure.told = true;
+      showNotification(failure.text, 'danger');
+    };
+    const refreshCompanionRoster = () => loadSmartAgents().then(() => { rosterReloadFailure.value = null; }, error => {
       console.error('[SmartAgent] Could not reload the agents:', error);
-      if (activeTab.value !== 'browseAgents') showNotification(failureText(error, 'agentScreen.rosterFailed'), 'danger');
+      rosterReloadFailure.value = { text: failureText(error, 'agentScreen.rosterFailed'), told: false };
+      tellRosterReloadFailure();
     });
+    watch(activeTab, tellRosterReloadFailure);
     // My Agents lists the saved agents from the moment Smart Agents opens, not once something else has loaded them.
     onMounted(() => { window.addEventListener('bonzai:agents-changed', refreshCompanionRoster); refreshCompanionRoster(); });
     onBeforeUnmount(() => window.removeEventListener('bonzai:agents-changed', refreshCompanionRoster));
