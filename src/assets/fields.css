@@ -42,3 +42,24 @@ select:not([multiple]):not([size]) {
  :is(input[type=checkbox], [role=switch], .slider, .toggle-slider)::before,
  :is(input[type=checkbox], [role=switch], .slider, .toggle-slider)::after { transition:none !important; }
 }
+
+/* A file picker. The native input covers its label, invisible: the whole row opens the chooser, the keyboard reaches
+   it, and focus shows on the row. The picked file's name, when the view shows one, sits at the end of the row. */
+.bz-file-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-2);
+  min-width: 0;
+  padding: var(--bz-space-2) var(--bz-space-3);
+  border: 1px solid var(--bz-border);
+  border-radius: var(--bz-r-sm);
+  background: var(--bz-panel);
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-size-body);
+  cursor: pointer;
+}
+.bz-file-picker:hover { border-color: var(--bz-border-brand); background: var(--bz-raised); color: var(--bz-fg); }
+.bz-file-picker:focus-within { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }
+.bz-file-picker > input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.bz-file-picker__name { min-width: 0; margin-inline-start: auto; overflow: hidden; color: var(--bz-fg); text-overflow: ellipsis; white-space: nowrap; }

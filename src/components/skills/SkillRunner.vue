@@ -83,7 +83,7 @@
             </label>
 
             <!-- String Input -->
-            <div v-if="field.type === 'string'" class="control">
+            <div v-if="field.type === 'string'" class="skill-control">
               <input
                 v-if="!isLongText(field)"
                 class="skill-input"
@@ -103,7 +103,7 @@
             </div>
 
             <!-- Number Input -->
-            <div v-else-if="field.type === 'number'" class="control">
+            <div v-else-if="field.type === 'number'" class="skill-control">
               <input
                 class="skill-input"
                 type="number"
@@ -116,7 +116,7 @@
             </div>
 
             <!-- Select Input -->
-            <div v-else-if="field.type === 'select'" class="control">
+            <div v-else-if="field.type === 'select'" class="skill-control">
                 <select class="skill-input" v-model="localInputs[key]" :aria-label="field.label || key">
                   <option v-for="opt in field.options" :key="opt" :value="opt">
                     {{ formatOption(opt) }}
@@ -125,7 +125,7 @@
             </div>
 
             <!-- Boolean Input -->
-            <div v-else-if="field.type === 'boolean'" class="control">
+            <div v-else-if="field.type === 'boolean'" class="skill-control">
               <label class="skill-checkbox">
                 <input type="checkbox" v-model="localInputs[key]" />
                 {{ field.description || $t('agentScreen.enable') }}
@@ -133,28 +133,15 @@
             </div>
 
             <!-- Image Input -->
-            <div v-else-if="field.type === 'image'" class="control">
-              <div class="file has-name is-fullwidth">
-                <label class="file-label">
-                  <input
-                    class="file-input"
-                    type="file"
-                    accept="image/*"
-                    @change="handleImageUpload($event, key)"
-                  />
-                  <span class="file-cta">
-                    <span class="file-icon">
-                      <span class="material-symbols-outlined">upload</span>
-                    </span>
-                    <span class="file-label">Choose image…</span>
-                  </span>
-                  <span class="file-name" v-if="localInputs[key]">
-                    Image loaded
-                  </span>
-                </label>
-              </div>
-              <div v-if="localInputs[key]" class="image-preview mt-2">
-                <img :src="getImagePreview(localInputs[key])" alt="Preview" style="max-height: 100px;" />
+            <div v-else-if="field.type === 'image'" class="skill-control">
+              <label class="bz-file-picker">
+                <input type="file" accept="image/*" @change="handleImageUpload($event, key)" />
+                <span class="material-symbols-outlined" aria-hidden="true">upload</span>
+                <span>{{ $t('agentScreen.chooseImage') }}</span>
+                <span v-if="localInputs[key]" class="bz-file-picker__name">{{ $t('agentScreen.imageLoaded') }}</span>
+              </label>
+              <div v-if="localInputs[key]" class="image-preview">
+                <img :src="getImagePreview(localInputs[key])" :alt="$t('agentScreen.imagePreview')" />
               </div>
             </div>
 
@@ -748,13 +735,15 @@ Return ONLY the JSON, no explanation.`;
 }
 
 .image-preview {
-  border-radius: 4px;
-  overflow: hidden;
   display: inline-block;
+  margin-top: var(--bz-space-2);
+  overflow: hidden;
+  border-radius: var(--bz-r-sm);
 }
 
 .image-preview img {
-  border-radius: 4px;
+  display: block;
+  max-height: calc(var(--bz-space-8) * 1.5);
 }
 
 .execution-results {
@@ -798,7 +787,7 @@ Return ONLY the JSON, no explanation.`;
 .skill-runner--production .skill-panel{background:transparent;border:0;padding:0;min-width:0}
 .skill-runner--production .skill-label{font-family:var(--bz-font-body);font-style:normal;font-weight:500;font-size:14px}
 .skill-runner--production .skill-help{color:var(--bz-fg-mid)}
-.skill-runner--production .skill-field,.skill-runner--production .skill-field__inner,.skill-runner--production .control{min-width:0}
+.skill-runner--production .skill-field,.skill-runner--production .skill-field__inner,.skill-runner--production .skill-control{min-width:0}
 .skill-runner--production a{color:var(--bz-accent);font-size:13px}
 .production-download-ready{display:flex;align-items:center;gap:8px;color:var(--bz-fg-mid);font-size:13px;margin:0}
 .production-download-ready .material-symbols-outlined{color:var(--bz-success);font-size:18px}
