@@ -327,8 +327,9 @@ test("a card's rows add up to its total exactly as they read", async () => {
   assert.equal(total(lora), '12.1 GB');
   // A card of megabytes only adds up in megabytes.
   const small = await card([300.6e6, 300.6e6, 2.5e6]);
-  assert.deepEqual(metas(small), ['301 MB', '301 MB', '2 MB']);
-  assert.equal(total(small), '604 MB');
+  // A row under 10 MB keeps the card's decimal, so it is not read as less than it holds.
+  assert.deepEqual(metas(small), ['300.6 MB', '300.6 MB', '2.5 MB']);
+  assert.equal(total(small), '603.7 MB');
   const tiny = await card([4.44e6, 4.44e6]);
   assert.deepEqual(metas(tiny), ['4.5 MB', '4.4 MB']);
   assert.equal(total(tiny), '8.9 MB');
@@ -339,6 +340,24 @@ test("a card's rows add up to its total exactly as they read", async () => {
   assert.deepEqual(presentation.rowSizes([99.97e9], english), { total: '100 GB', rows: ['100 GB'] });
   assert.deepEqual(presentation.rowSizes([1e9, null], english), { total: '1.0 GB', rows: ['1.0 GB', ''] });
   assert.equal(presentation.downloadSize(8e9, english), '8.0 GB');
+  // A rounding that reaches the next threshold is carried before the decimals are chosen.
+  assert.equal(presentation.downloadSize(99.96e9, english), '100 GB');
+  assert.equal(presentation.downloadSize(99.94e9, english), '99.9 GB');
+  assert.equal(presentation.downloadSize(9.96e6, english), '10 MB');
+  assert.equal(presentation.downloadSize(999.96e6, english), '1.0 GB');
+  assert.equal(presentation.downloadSize(9.96e3, english), '10 kB');
+  // While a row in the total's unit holds under 10 of it, the total and its rows keep one decimal, past 100 GB too.
+  assert.deepEqual(presentation.rowSizes([120.4e9, 3.4e9], english), { total: '123.8 GB', rows: ['120.4 GB', '3.4 GB'] });
+  assert.deepEqual(presentation.rowSizes([120.4e6, 3.4e6], english), { total: '123.8 MB', rows: ['120.4 MB', '3.4 MB'] });
+  assert.deepEqual(presentation.rowSizes([120.4e9, 30.4e9], english).total, '151 GB', 'no small row: the rule for 100 GB and over');
+  assert.deepEqual(presentation.rowSizes([120.4e9, 80e6], english), { total: '120 GB', rows: ['120 GB', '80 MB'] },
+    'a row in its own unit is shown whole, so it needs no decimal of the total');
+  assert.deepEqual(presentation.rowSizes([1.04e9, 1.04e9], english), { total: '2.1 GB', rows: ['1.1 GB', '1.0 GB'] });
+  // In French as in English.
+  const french = (value, options) => new Intl.NumberFormat('fr', options).format(value);
+  const spaced = text => text.replace(/\s/g, ' ');
+  assert.deepEqual(presentation.rowSizes([120.4e9, 3.4e9], french).rows.map(spaced), ['120,4 Go', '3,4 Go']);
+  assert.equal(spaced(presentation.downloadSize(99.96e9, french)), '100 Go');
 });
 
 // A disk with nothing free says so in words.
@@ -348,6 +367,9 @@ test('a card on a full disk says no space is free, never "0 kB is free"', async 
   assert.doesNotMatch(full, /0 kB|0\.0 kB/);
   const atLeast = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model' }], needBytes: 2e9, needKnown: false, freeBytes: 0 });
   assert.match(atLeast, /Needs at least 2\.0 GB; no space is free on this computer/);
+  // The figure quoted is the one the check compared: the plan's need when it is larger than the rows' total.
+  const larger = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model', bytes: 2e9 }], needBytes: 3e9, freeBytes: 0 });
+  assert.match(larger, /Needs 3\.0 GB; no space is free on this computer/);
   for (const [locale, messages] of Object.entries(rcDownloadMessages)) {
     for (const key of ['noSpaceNone', 'noSpaceNoneAtLeast']) {
       assert.match(messages.rcDownloads[key], /\{size\}/, `${locale} ${key}`);

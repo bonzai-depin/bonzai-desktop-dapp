@@ -141,19 +141,26 @@ const unitOf = value => units.find(([, scale]) => value >= scale) || units[units
 const placesOf = (unit, amount) => (unit === 'gigabyte' ? amount < 100 : amount < 10) ? 1 : 0;
 const unitText = (amount, unit, places, number) =>
   number(amount, { style: 'unit', unit, unitDisplay: 'short', minimumFractionDigits: places, maximumFractionDigits: places });
+// How a figure is read: its unit, its decimals (at least `least`), and its last decimal in bytes, 0.1 GB for 23.7 GB
+// and 1 GB for 250 GB. Its rounding is carried before the decimals are chosen: 99.96 GB reads "100 GB", never
+// "100.0 GB", 9.96 MB reads "10 MB", and 999.96 MB reads "1.0 GB", never "1,000 MB".
+function readingOf(value, least = 0) {
+  let index = units.findIndex(([, scale]) => value >= scale);
+  if (index < 0) index = units.length - 1;
+  for (;;) {
+    const [unit, scale] = units[index];
+    const rounded = Number((value / scale).toFixed(Math.max(placesOf(unit, value / scale), least)));
+    if (rounded >= 1000 && index > 0) { index -= 1; continue; }
+    const places = Math.max(placesOf(unit, rounded), least);
+    return { unit, scale, places, step: scale / 10 ** places };
+  }
+}
 function byteText(value, extra, number) {
-  const [unit, scale] = unitOf(value);
+  const { unit, scale, places: read } = readingOf(value);
   const amount = value / scale;
-  let places = placesOf(unit, amount) + extra;
+  let places = read + extra;
   while (places < 3 && value > 0 && Number(amount.toFixed(places)) === 0) places += 1;
   return unitText(amount, unit, places, number);
-}
-
-// The last decimal a figure is read to, in bytes: 0.1 GB for 23.7 GB, 1 GB for 250 GB.
-function stepOf(value) {
-  const [unit, scale] = unitOf(value);
-  const places = placesOf(unit, value / scale);
-  return { unit, scale, places, step: scale / 10 ** places };
 }
 
 /** A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". */
@@ -168,17 +175,18 @@ export function downloadSize(bytes, number = formatNumber) {
  * (under 1 GB on a card counted in GB) reads in its own unit, rounded as it is: an 80 MB file is "80 MB", never
  * "0.1 GB". The rows shown in the total's unit are rounded to its last decimal by largest remainder, aiming at the
  * rounded total less the small rows' share, so "1.04 GB" twice reads "1.1 GB + 1.0 GB = 2.1 GB", never
- * "1 GB + 1 GB = 2.1 GB", and 12.0 GB beside 80 MB reads a total of 12.1 GB.
+ * "1 GB + 1 GB = 2.1 GB", and 12.0 GB beside 80 MB reads a total of 12.1 GB. While a row in the total's unit holds
+ * under 10 of it, the total and its rows keep one decimal, past 100 GB too: "120.4 GB + 3.4 GB = 123.8 GB", never
+ * "120 GB + 3 GB = 124 GB", which hides too much of the small row.
  * `sizes` are byte counts, a row without one null; its text is then empty. The total is empty when nothing is sized.
  */
 export function rowSizes(sizes = [], number = formatNumber) {
   const bytes = sizes.map(value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
   const sum = bytes.reduce((total, value) => total + value, 0);
   if (!(sum > 0)) return { total: '', rows: bytes.map(() => '') };
-  // The total's own rounding can carry it into the next unit or decimal (99.97 GB reads 100 GB): read it there.
-  let read = stepOf(sum);
-  const rounded = Math.round(sum / read.step) * read.step;
-  if (stepOf(rounded).step !== read.step) read = stepOf(rounded);
+  // The total's own rounding can carry it into the next unit or decimal (99.97 GB reads 100 GB): readingOf reads it there.
+  let read = readingOf(sum);
+  if (read.places === 0 && bytes.some(value => value >= read.scale && value / read.scale < 10)) read = readingOf(sum, 1);
   const units = Math.round(sum / read.step);
   const inUnit = value => value >= read.scale;
   const small = bytes.reduce((total, value) => total + (inUnit(value) ? 0 : value), 0);

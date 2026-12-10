@@ -117,6 +117,8 @@ test('Check files ends in one line, with the download or the update in place', {
       // test sets, and every download completes.
       window.requests = [];
       window.result = [];
+      // A check stays half done until the test has seen its progress, then ends in `result`.
+      window.held = false;
       const polls = {};
       const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
       window.fetch = async (input, options = {}) => {
@@ -128,7 +130,7 @@ test('Check files ends in one line, with the download or the update in place', {
         if (path.startsWith('/pipelines/verify/')) {
           const pipeline = decodeURIComponent(path.split('/').pop());
           polls[pipeline] += 1;
-          return json(polls[pipeline] === 1 ? { pipeline, status: 'running', files: [], bytes_done: 50, bytes_total: 100 }
+          return json(polls[pipeline] === 1 || window.held ? { pipeline, status: 'running', files: [], bytes_done: 50, bytes_total: 100 }
             : { pipeline, status: 'done', files: window.result, bytes_done: 100, bytes_total: 100 });
         }
         if (path === '/pipelines/prefetch') return json({ ok: true, pipeline_id: 'download-1' }, 202);
@@ -148,10 +150,11 @@ test('Check files ends in one line, with the download or the update in place', {
     assert.equal(await view.locator('.bz-license__row', { hasText: 'Text' }).getByRole('button', { name: 'Check files' }).count(), 0);
     const strip = () => view.locator('.bz-license__check').first();
 
-    await view.evaluate(() => { window.result = [{ name: 'a', status: 'verified' }, { name: 'b', status: 'damaged' }, { name: 'c', status: 'damaged' }]; });
+    await view.evaluate(() => { window.held = true; window.result = [{ name: 'a', status: 'verified' }, { name: 'b', status: 'damaged' }, { name: 'c', status: 'damaged' }]; });
     await row.getByRole('button', { name: 'Check files', exact: true }).click();
     await strip().locator('.bz-license__check-text', { hasText: 'Checking files… 50%' }).waitFor();
     assert.equal(await strip().locator('progress').count(), 1);
+    await view.evaluate(() => { window.held = false; });
     await strip().locator('.bz-license__check-text', { hasText: '2 files damaged — download again' }).waitFor();
     assert.equal(await row.getByRole('button', { name: 'Check files', exact: true }).count(), 1, 'it can be checked again');
     await strip().getByRole('button', { name: 'Download', exact: true }).click();

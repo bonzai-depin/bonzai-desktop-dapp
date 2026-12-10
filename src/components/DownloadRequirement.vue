@@ -113,7 +113,9 @@ const blocked = computed(() => props.disabled || noSpace.value);
 const spaceText = computed(() => {
   const sizes = spaceSizes(spaceBytes.value, props.freeBytes, number);
   if (sizes) return t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', sizes);
-  return t(spaceKnown.value ? 'rcDownloads.noSpaceNone' : 'rcDownloads.noSpaceNoneAtLeast', { size: needSize.value });
+  // The figure the check compared: the total when it is the larger, else what the plan says is needed.
+  const size = spaceBytes.value === totalBytes.value ? needSize.value : downloadSize(spaceBytes.value, number);
+  return t(spaceKnown.value ? 'rcDownloads.noSpaceNone' : 'rcDownloads.noSpaceNoneAtLeast', { size });
 });
 const currentText = computed(() => {
   const row = props.current && downloadItems([props.current], props.category)[0];
