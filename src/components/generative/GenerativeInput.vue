@@ -422,7 +422,8 @@ defineExpose({ focus() { taEl.value?.focus(); } });
   align-items: center;
   gap: var(--bz-space-3);
 }
-.bz-gen-input__shortcut { color: var(--bz-fg-low); }
+/* Secondary, not tertiary: the keys to send are read, at 4.5:1 or more in both themes. */
+.bz-gen-input__shortcut { color: var(--bz-fg-mid); }
 
 /* Submit — reuses bz-btn--primary's brand gradient. */
 .bz-gen-input__submit {
