@@ -5,8 +5,8 @@ import { knownDownloadPart, downloadPart } from '../src/utils/downloadParts.js';
 import { downloadItems, downloadNeed, fileBytes, pinnedBytes, planRows } from '../src/utils/downloadPresentation.js';
 
 // Every file and repository /pipelines/plan can list, read from the server's own plan builder.
-function plannedNames() {
-  const server = Object.fromEntries(readdirSync('src/server').filter((file) => file.endsWith('.py')).map((file) => [file, readFileSync(`src/server/${file}`, 'utf8')]));
+const serverSources = () => Object.fromEntries(readdirSync('src/server').filter((file) => file.endsWith('.py')).map((file) => [file, readFileSync(`src/server/${file}`, 'utf8')]));
+function plannedNames(server = serverSources()) {
   const all = Object.values(server).join('\n');
   const constant = (name) => all.match(new RegExp(`^${name}\\s*=\\s*f?"([^"]+)"`, 'm'))?.[1];
   const diffuser = server['diffuser.py'];
@@ -21,6 +21,13 @@ function plannedNames() {
   };
   for (const [, list] of body.matchAll(/"repos_to_fetch":\s*\[([^\]]*\]?)\]/g)) for (const ident of list.match(/[A-Z][A-Z0-9_]+/g) || []) add(ident);
   for (const text of [body, ...helpers]) for (const [, ident] of text.matchAll(/_sf\(([A-Z][A-Z0-9_]+)/g)) add(ident);
+  // A file named in place, _sf("name.gguf", ...), is planned as surely as one named by a constant.
+  for (const text of [body, ...helpers]) for (const [, name] of text.matchAll(/_sf\(\s*f?"([^"]+)"/g)) names.add(name);
+  // A "model:<name>" pipeline plans any mirrored file on its own (r2_models.MODEL_FILES).
+  if (/startswith\("model:"\)/.test(body)) {
+    const mirrored = server['r2_models.py'].slice(server['r2_models.py'].indexOf('MODEL_FILES = {'));
+    for (const [, name] of mirrored.matchAll(/['"]([^'"]+)['"]:\s*\{\s*['"]sha256['"]/g)) names.add(name);
+  }
   for (const [, file] of server['wan_adapters.py'].matchAll(/^\s*\("([^"]+)"/gm)) names.add(file);
   for (const [, ident] of server['video_enhance.py'].matchAll(/dict\(name=([A-Z][A-Z0-9_]+)/g)) add(ident);
   return [...names];
@@ -35,6 +42,17 @@ test('every file and repository a plan can download is named by its part, never 
   assert.equal(knownDownloadPart('meetara-vl-qwen3.5-0.8b.gguf').part, 'projector', 'the vision projector is not taken for the vision model');
   assert.equal(knownDownloadPart('vision/hand_landmarker.task').part, 'handTracker', 'a file listed under its folder is found by its name');
   assert.equal(downloadPart('my-custom-model.gguf').part, 'model', 'a language model outside the table is still a model of the card kind');
+});
+
+test('the scan reads a file a plan names in place and every file a "model:" download can fetch', () => {
+  // A plan builder the scan has never seen: a file named by a literal, and a mirror list.
+  const names = plannedNames({
+    'diffuser.py': 'def _plan_for(pipeline):\n    if pipeline.startswith("model:"):\n        return {}\n    return {"repos_to_fetch": [], "single_files": [_sf("in-place-model.gguf", "")]}\n    raise ValueError(f"Unknown pipeline")\n',
+    'r2_models.py': "MODEL_FILES = {'mirrored-adapter.safetensors': {'sha256': 'ab', 'size': 1}}\n",
+    'wan_adapters.py': '',
+    'video_enhance.py': '',
+  });
+  assert.deepEqual(names.sort(), ['in-place-model.gguf', 'mirrored-adapter.safetensors']);
 });
 
 test('rows that are the same part add up, and a size the plan did not pin is never shown', () => {

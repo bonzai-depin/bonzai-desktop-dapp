@@ -15,6 +15,10 @@ export const DOWNLOAD_PARTS = {
   'stabilityai/stable-diffusion-xl-base-1.0': 'model',
   'stabilityai/stable-diffusion-xl-refiner-1.0': 'refiner',
   'sdxl-lora.safetensors': 'adapter',
+  // Mirrored adapters a "model:<name>" download fetches on its own (src/server/r2_models.py).
+  'flux-2-klein-9b-lora.safetensors': 'adapter',
+  'flux-2-klein-9b-lora-extra.safetensors': 'adapter',
+  'klein-unchained-v2.safetensors': 'adapter',
   'tongyi-mai/z-image-turbo': 'components',
   'z-image-turbo-q4_k_m.gguf': 'model',
   // A local checkpoint that /image/quality reads in place of the GGUF transformer.
@@ -38,6 +42,13 @@ export const DOWNLOAD_PARTS = {
   'minimax_h3_video_vae_fp16.safetensors': 'decoder',
   'minimax_h3_audio_vae_fp32.safetensors': 'decoder',
   'h3_lora.safetensors': 'adapter',
+  // Mirrored adapters a "model:<name>" download fetches on its own (src/server/r2_models.py).
+  'h3_turbo.safetensors': 'adapter',
+  'h3_extra.safetensors': 'adapter',
+  'h3_more.safetensors': 'adapter',
+  'mysticxxx_mmh3-v4.safetensors': 'adapter',
+  'minimax_h3_fl2v_turbo_8step_v1.0_bf16.safetensors': 'adapter',
+  'minimax_h3_hyperflow_8step_v1.0_comfyui_pruned_bf16_resized_avg_rank_20_bf16.safetensors': 'adapter',
   'seedvr2_ema_3b_fp16.safetensors': 'upscaler',
   'ema_vae_fp16.safetensors': 'upscaler',
   'realesrgan_x4plus.pth': 'upscaler',
