@@ -112,7 +112,7 @@
 
       <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-record="openOperationalRecord" @open-cited="openCited" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
       <CompanyLiveFeed v-else-if="active === 'activity'" :charter="charter" :state="state" :export-message="auditExportMessage" @export-audit="exportAuditTrail" @open-view="openChannelByKey" @open-result="openWorkResult" />
-      <CompanyRegister v-else-if="active === 'register'" :key="charter.id" :company-id="charter.id" :query="registerQuery" />
+      <CompanyRegister v-else-if="active === 'register'" :key="charter.id" :company-id="charter.id" :query="registerQuery" @open-cited="openCited" />
       <CompanyGettingStarted v-else-if="active === 'getting-started'" :key="charter.id" :charter="charter" :views="primaryViews" :state="state" @open-view="openChannelByKey" />
       <CompanySales v-else-if="active === 'sales'" :key="charter.id" :company-id="charter.id" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" />
       <CompanyTenders v-else-if="active === 'tenders'" ref="tendersWorkspace" :key="charter.id" :company-id="charter.id" />
@@ -1294,9 +1294,11 @@ export default {
     state: { type: Object, required: true },
     initialView: { type: String, default: "" },
     initialResultId: { type: String, default: "" },
+    // A record the company register cited in another team, opened once this team is shown: `{ source }`.
+    initialCited: { type: Object, default: null },
   },
-  emits: ["edit", "reload", "new-company", "delete-company"],
-  setup(props) {
+  emits: ["edit", "reload", "new-company", "delete-company", "open-team"],
+  setup(props, { emit }) {
     const workspaceRoot = ref(null);
     const teamDockStyle = ref({});
     // The strip the floating dock stands on: what scrolls there fades out under it, and is never read through it.
@@ -2204,6 +2206,7 @@ export default {
     }
     /** A source an answer, question or draft cites, opened where it lives: its record, or its view on its subject. */
     async function openCited(target) {
+      if (target?.source) return openRegisterSource(target.source);
       if (target?.record) return openOperationalRecord(target.record);
       if (target?.intake) return openCompanyIntake(target.intake);
       if (!target?.view) return;
@@ -2238,6 +2241,31 @@ export default {
       else if (target.kind === 'purchaseRequest') await purchasingWorkspace.value?.openRequest(target.id, target.revision);
       else await purchasingWorkspace.value?.openRfq(target.id, target.revision);
     }
+    // A record the company register cites (review 14), opened on its own form where it lives. A record of another team
+    // opens in that team: the parent switches to it, and it opens there.
+    async function openRegisterSource(source) {
+      if (!source?.id || !source.teamId) return;
+      if (source.teamId !== props.charter.id) return emit('open-team', source.teamId, { source });
+      taskReview.value = null;
+      if (['client', 'site', 'service_contract'].includes(source.kind)) {
+        await store.refreshActive();
+        openChannelByKey('clients');
+        await nextTick();
+        return operationalWorkspace.value?.openRegisterSource(source.kind, source.id);
+      }
+      if (source.kind === 'billing_profile') {
+        openChannelByKey('billing');
+        await nextTick();
+        return billingWorkspace.value?.openProfile(source.id);
+      }
+      if (['supplier', 'supplier_agent', 'purchasing_policy'].includes(source.kind)) {
+        openChannelByKey('purchasing');
+        await nextTick();
+        return purchasingWorkspace.value?.openRegisterSource(source.kind, source.id);
+      }
+    }
+    // After the team's first view is chosen (the watch below runs in the same setup), so the record's view wins.
+    watch(() => props.initialCited, async (cited) => { if (!cited?.source) return; await nextTick(); await openRegisterSource(cited.source); }, { immediate: true });
     async function openOperationalWorkOrder(id) {
       await store.refreshActive();
       gmaoClientId.value = '';

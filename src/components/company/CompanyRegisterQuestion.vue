@@ -11,7 +11,7 @@
         <input v-model="chosen" type="radio" :name="'register-' + fact.id" :value="v.value" />
         <span class="register-choice__body">
           <strong>{{ w.value(fact.fact, v.value) }}</strong>
-          <small v-for="s in v.sources" :key="s.teamId + s.id">{{ w.source(s) }}</small>
+          <CompanyRegisterSources :sources="v.sources" size="label" @open="emit('open-cited', $event)" />
         </span>
       </label>
     </div>
@@ -33,13 +33,14 @@ import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
 import { registerWords } from "../../services/company/registerPresentation.js";
 import { answerRegister } from "../../services/company/companyRegister.js";
+import CompanyRegisterSources from "./CompanyRegisterSources.vue";
 
 const props = defineProps({
   companyId: { type: String, required: true },
   /** `{ id, label | subject, kind, fact, values: [{ value, sources }] }`: a brief's reference or a register fact. */
   fact: { type: Object, required: true },
 });
-const emit = defineEmits(["answered"]);
+const emit = defineEmits(["answered", "open-cited"]);
 // The company screen catalog, read through the app's translate function: it follows the language the owner picks.
 const t = (key, params) => i18n.t(key, params);
 const w = computed(() => registerWords(i18n.t, i18n.state.locale));

@@ -2708,7 +2708,9 @@
     "cmms_36977b8a6": "Una pregunta sobre sus fichas, o una instrucción para el equipo.",
     "cmms_5964e26c2": "Busca la respuesta en sus fichas. No se modifica nada.",
     "cmms_f5e418a97": "Retira esta franja de la planificación; después, este tipo de acción vuelve a esperar su aprobación.",
-    "cmms_fa85d0b30": "Abre las ventas, donde se sigue este expediente."
+    "cmms_fa85d0b30": "Abre las ventas, donde se sigue este expediente.",
+    "cmms_69d6caf8b": "Esta ficha ya no existe en este equipo.",
+    "cmms_0c8aafcfa": "Estos contactos los escribió el agente del equipo. Guardados aquí, pasan a ser suyos."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5419,7 +5421,9 @@
     "cmms_36977b8a6": "記録についての質問、またはチームに任せる指示。",
     "cmms_5964e26c2": "記録の中から答えを探します。何も変更されません。",
     "cmms_f5e418a97": "この枠を計画から外します。以後、この種類の操作は再びあなたの承認を待ちます。",
-    "cmms_fa85d0b30": "この案件を追っている営業を開きます。"
+    "cmms_fa85d0b30": "この案件を追っている営業を開きます。",
+    "cmms_69d6caf8b": "この記録はこのチームにもう存在しません。",
+    "cmms_0c8aafcfa": "これらの連絡先はチームのエージェントが書きました。ここで保存すると、あなたのものになります。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8130,7 +8134,9 @@
     "cmms_36977b8a6": "기록에 대한 질문 또는 팀에 맡길 지시.",
     "cmms_5964e26c2": "기록에서 답을 찾습니다. 아무것도 바뀌지 않습니다.",
     "cmms_f5e418a97": "이 시간대를 일정에서 뺍니다. 이후 이 유형의 작업은 다시 승인을 기다립니다.",
-    "cmms_fa85d0b30": "이 건을 관리하는 영업 화면을 엽니다."
+    "cmms_fa85d0b30": "이 건을 관리하는 영업 화면을 엽니다.",
+    "cmms_69d6caf8b": "이 기록은 이 팀에 더 이상 없습니다.",
+    "cmms_0c8aafcfa": "이 연락처는 팀의 에이전트가 작성했습니다. 여기서 저장하면 귀하의 연락처가 됩니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10841,7 +10847,9 @@
     "cmms_36977b8a6": "Вопрос о ваших записях или указание для команды.",
     "cmms_5964e26c2": "Ищет ответ в ваших записях. Ничего не меняется.",
     "cmms_f5e418a97": "Убирает этот слот из планирования; затем действия этого типа снова ждут вашего согласия.",
-    "cmms_fa85d0b30": "Открывает продажи, где ведётся это дело."
+    "cmms_fa85d0b30": "Открывает продажи, где ведётся это дело.",
+    "cmms_69d6caf8b": "Этой записи больше нет в этой команде.",
+    "cmms_0c8aafcfa": "Эти контакты записал агент команды. Сохранённые здесь, они становятся вашими."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13552,6 +13560,8 @@
     "cmms_36977b8a6": "关于您记录的问题，或要交给团队的指示。",
     "cmms_5964e26c2": "在您的记录中查找答案。不会更改任何内容。",
     "cmms_f5e418a97": "将此时段从计划中移除；此后这类操作将再次等待您的批准。",
-    "cmms_fa85d0b30": "打开跟进此案件的销售页面。"
+    "cmms_fa85d0b30": "打开跟进此案件的销售页面。",
+    "cmms_69d6caf8b": "此记录在该团队中已不存在。",
+    "cmms_0c8aafcfa": "这些联系人由团队的智能体写入。在此保存后，它们即归您所有。"
   }
 }

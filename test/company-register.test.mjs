@@ -7,6 +7,7 @@ import { carried, waitReason, holdOf, UNREAD } from "../src/shared/registerGuard
 import { operationText, operationError } from "../src/i18n/operations.js";
 import { holdText, shownError } from "../src/i18n/registerHold.js";
 import { KIND_KEYS, FACT_KEYS, SOURCE_KEYS, VALUE_KEYS, registerWords } from "../src/services/company/registerPresentation.js";
+import * as registerPresentation from "../src/services/company/registerPresentation.js";
 import { companyScreenRows, companyScreenMessages } from "../src/i18n/screen-company.js";
 import { VIEW_DESCRIPTIONS } from "../src/services/company/guide/viewGuide.js";
 import teamTours from "../src/services/company/guide/tours/team.js";
@@ -206,3 +207,47 @@ test("a task that came from a public request gets no register in its model calls
   const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
   assert.equal(dispatcher.match(/publicRequest: isPublicRequest\(issue\)/g)?.length, 2, "the role call and every turn of the task");
 });
+
+// Review 14: each record a value comes from opens where it lives, in its own team, so the owner can correct it there.
+// Every kind of record the register reads is either opened by the team's screen or is a maintenance team's own
+// contract, which has no page of its own; a new kind of record the register reads fails until it says which.
+test("every record the register cites opens on the screen where it lives, or is named when it has none", () => {
+  const { OPENING_SOURCES, opensRecord } = registerPresentation;
+  const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const written = new Set([...read("src/main/db/repos/companyRegister.js").matchAll(/(?:\.company_id, |\[)"([a-z_]+)", (?:[a-z]\.(?:id|company_id)\b|s\.(?:contacts|personContacts)\b)/g)].map((m) => m[1]));
+  assert.deepEqual([...written].sort(), ["billing_profile", "client", "contract", "purchasing_policy", "service_contract", "site", "supplier", "supplier_agent"]);
+  for (const kind of written) {
+    assert.ok(SOURCE_KEYS[kind], `${kind}: said as words`);
+    assert.ok(OPENING_SOURCES.has(kind) || kind === "contract", `${kind}: opens, or has no page of its own`);
+  }
+  assert.equal(opensRecord({ teamId: "t", kind: "client", id: "c" }), true);
+  assert.equal(opensRecord({ teamId: "t", kind: "contract", id: "k" }), false);
+  assert.equal(opensRecord({ kind: "client", id: "c" }), false, "no team, nothing to open in");
+  // The dashboard opens each kind with the opener its screen exposes, and a record of another team in that team.
+  const dashboard = read("src/components/company/CompanyDashboard.vue");
+  const opener = dashboard.slice(dashboard.indexOf("async function openRegisterSource"), dashboard.indexOf("async function openOperationalWorkOrder"));
+  for (const kind of OPENING_SOURCES) assert.match(opener, new RegExp(`'${kind}'`), `${kind}: the dashboard opens it`);
+  assert.match(opener, /source\.teamId !== props\.charter\.id\) return emit\('open-team', source\.teamId, \{ source \}\)/);
+
+  assert.match(read("src/components/Company.vue"), /@open-team="\(id, cited\) => openTeam\(id, '', '', cited\)"/);
+  for (const [file, name] of [["CompanyGmao.vue", "openRegisterSource"], ["CompanyPurchasing.vue", "openRegisterSource"], ["CompanyBilling.vue", "openProfile"]])
+    assert.match(read(`src/components/company/${file}`), new RegExp(`defineExpose\\(\\{[^}]*\\b${name}\\b`), `${file} exposes ${name}`);
+  // Every place a source is shown goes through the links, the register's question in both briefs too.
+  for (const file of ["CompanyRegister.vue", "CompanyRegisterQuestion.vue"]) {
+    const source = read(`src/components/company/${file}`);
+    assert.doesNotMatch(source, /<small v-for="s in/, `${file}: a source shown as plain text`);
+    assert.match(source, /<CompanyRegisterSources /);
+  }
+  const tags = (source, name) => source.match(new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, "g")) || [];
+  for (const file of ["CompanyRegister.vue", "CompanyBrief.vue", "CompanyMaintenanceBrief.vue"]) {
+    const found = tags(read(`src/components/company/${file}`), "CompanyRegisterQuestion");
+    assert.ok(found.length && found.every((tag) => /@open-cited=/.test(tag)), `${file}: the question's sources open`);
+  }
+  assert.ok(tags(dashboard, "CompanyRegister").some((tag) => /@open-cited="openCited"/.test(tag)), "the register's sources reach the dashboard");
+  for (const locale of LOCALES) assert.match(companyScreenMessages[locale].companyScreen?.sourceOpenTip || companyScreenMessages[locale].sourceOpenTip, /\{team\}/, locale);
+});
+
+// Review 14: a supplier's contacts an agent wrote are cited as written by an agent and cannot settle a disagreement
+// with what a person entered; the owner's own save makes them theirs again.
+test("a supplier contact an agent wrote is cited as such and cannot settle a disagreement with a person's record", () =>
+  runFixture("test/fixtures/company/register-agent-suppliers.js", /Agent-written suppliers passed/));

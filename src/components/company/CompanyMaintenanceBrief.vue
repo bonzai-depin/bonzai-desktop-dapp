@@ -678,7 +678,7 @@ async function decide(l, decision, reason) {
           </div>
           <!-- Two records disagree: each fact is one question, answered here for every team. -->
           <div v-else-if="l.code === 'facts_disputed'" class="brief-questions">
-            <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" />
+            <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" @open-cited="openCited" />
           </div>
           <ul v-if="l.code !== 'facts_disputed'">
             <li v-for="r in l.refs" :key="r.id" class="brief-item">

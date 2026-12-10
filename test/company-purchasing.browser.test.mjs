@@ -64,6 +64,8 @@ test(
           suppliers: [
             {
               id: "supplier",
+              // Saved by the team's agent (review 14): the form says so.
+              writtenBy: "agent",
               name: "Martinique Technical Supplies",
               region: "local",
               brands: ["Daikin", "Midea"],
@@ -382,6 +384,30 @@ test(
         .getByRole("button", { name: "Ajouter un responsable", exact: true })
         .click();
       assert.equal(await page.getByLabel("Nom", { exact: true }).count(), 1);
+      // Review 14: a supplier the company register cites opens on its form, which says when its agent wrote the
+      // contacts; the purchasing policy opens on the settings; a supplier gone from the team says so.
+      const close = () => page.getByRole("dialog").getByRole("button", { name: "Fermer" }).click();
+      await close();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      const opened = (kind, id) => page.evaluate(([kind, id]) => window.purchasingFixture.view.openRegisterSource(kind, id), [kind, id]);
+      assert.equal(await opened("supplier_agent", "supplier"), true);
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("heading", { name: "Fournisseur", exact: true }).waitFor();
+      await dialog.getByText("Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.").waitFor();
+      assert.ok((await dialog.locator("input").evaluateAll((els) => els.map((e) => e.value))).includes("technical.sales@example.invalid"), "the supplier's own contacts");
+      const shots = process.env.BONZAI_SHOTS_DIR;
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
+        await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+        await page.setViewportSize({ width, height: 1000 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: the supplier form fits`);
+        if (shots) await dialog.screenshot({ path: `${shots}/purchasing-supplier-agent-${theme}-${width}.png` });
+      }
+      await close();
+      assert.equal(await opened("purchasing_policy", "fixture"), true);
+      await page.getByRole("heading", { name: "Paramètres achats", exact: true }).waitFor();
+      await close();
+      assert.equal(await opened("supplier", "gone"), false);
+      await page.getByRole("alert").getByText("Cette fiche n’existe plus dans cette équipe.").waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

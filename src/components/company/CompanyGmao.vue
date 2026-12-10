@@ -2922,7 +2922,19 @@ function openReview(kind, id) {
 function openWorkOrder(id) {
   open(data.value.workOrders.find(work => work.id === id));
 }
-defineExpose({ openReview, importIntake, openWorkOrder });
+// A record the company register cites (review 14), opened on its own form in the clients view: the client, its site
+// or its service contract. The client filter is left as it was. Says so when the record is gone from this team.
+function openRegisterSource(kind, id) {
+  view.value = "clients";
+  const site = kind === "site" ? data.value.sites.find((s) => s.id === id) : null;
+  const contract = kind === "service_contract" ? data.value.serviceContracts.find((c) => c.id === id) : null;
+  const client = kind === "client" ? data.value.clients.find((c) => c.id === id) : null;
+  if (site) edit("site", site);
+  else if (contract) edit("contract", contract);
+  else if (client) edit("client", client);
+  else notice.value = ui("Cette fiche n’existe plus dans cette équipe.");
+}
+defineExpose({ openReview, importIntake, openWorkOrder, openRegisterSource });
 async function importIntake(event) {
   const files=[...(event.target.files||[])];event.target.value='';
   const batchId=crypto.randomUUID();

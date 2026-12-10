@@ -42,6 +42,8 @@ const rows = {
   sourceBillingProfile: ["billing terms", "开票条款", "청구 조건", "請求条件", "condiciones de facturación", "conditions de facturation", "условия выставления счетов"],
   sourceSupplier: ["supplier record", "供应商档案", "공급업체 기록", "仕入先記録", "ficha de proveedor", "fiche fournisseur", "карточка поставщика"],
   sourcePurchasingPolicy: ["purchasing policy", "采购规则", "구매 규정", "購買規程", "política de compras", "règles d’achat", "правила закупок"],
+  sourceOpenTip: ["Opens this record in {team}.", "在{team}中打开此记录。", "{team}에서 이 기록을 엽니다.", "{team}でこの記録を開きます。", "Abre esta ficha en {team}.", "Ouvre cette fiche dans {team}.", "Открывает эту запись в команде {team}."],
+  sourceSupplierAgent: ["supplier record written by an agent", "由智能体写入的供应商档案", "에이전트가 작성한 공급업체 기록", "エージェントが書いた仕入先記録", "ficha de proveedor escrita por un agente", "fiche fournisseur écrite par un agent", "карточка поставщика, записанная агентом"],
   sourceTeam: ["A team", "某个团队", "한 팀", "あるチーム", "Un equipo", "Une équipe", "Команда"],
   valuePurchases: ["purchases", "采购", "구매", "購買", "las compras", "les achats", "закупки"],
   valuePurchasesDirection: ["purchases, including above the management threshold", "采购，包括超过管理层审批门槛的采购", "경영진 승인 한도를 넘는 구매를 포함한 구매", "経営承認の基準額を超えるものを含む購買", "las compras, incluso por encima del umbral de dirección", "les achats, y compris au-dessus du seuil de direction", "закупки, в том числе выше порога руководства"],

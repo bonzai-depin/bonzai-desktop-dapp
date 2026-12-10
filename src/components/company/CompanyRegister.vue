@@ -18,7 +18,7 @@
 
     <section v-if="disputed.length" class="register-section register-section--disputed" data-tour="register-disputes">
       <h4><span class="material-symbols-outlined" aria-hidden="true">rule</span>{{ t("companyScreen.disputedTitle") }}</h4>
-      <CompanyRegisterQuestion v-for="f in disputed" :key="f.key + f.values.map((v) => v.value).join('|')" class="register-section__item" :company-id="companyId" :fact="{ ...f, id: f.key }" @answered="load" />
+      <CompanyRegisterQuestion v-for="f in disputed" :key="f.key + f.values.map((v) => v.value).join('|')" class="register-section__item" :company-id="companyId" :fact="{ ...f, id: f.key }" @answered="load" @open-cited="emit('open-cited', $event)" />
     </section>
 
     <section v-if="facts.length" class="register-section" data-tour="register-list">
@@ -42,19 +42,19 @@
                 <p class="register-fact__flag"><span class="material-symbols-outlined" aria-hidden="true">rule</span>{{ t("companyScreen.statusDisputed") }}</p>
                 <div v-for="v in f.values" :key="v.value" class="register-value register-value--disputed">
                   <span>{{ w.value(f.fact, v.value) }}</span>
-                  <small v-for="s in v.sources" :key="s.teamId + s.id">{{ w.source(s) }}</small>
+                  <CompanyRegisterSources :sources="v.sources" @open="emit('open-cited', $event)" />
                 </div>
               </template>
               <template v-else>
                 <div class="register-value">
                   <span>{{ f.status === "listed" ? f.values.map((v) => w.value(f.fact, v.value)).join(", ") : w.value(f.fact, f.value) }}</span>
-                  <small v-for="s in sourcesOf(f)" :key="s.teamId + s.id">{{ w.source(s) }}</small>
+                  <CompanyRegisterSources :sources="sourcesOf(f)" @open="emit('open-cited', $event)" />
                   <small v-if="f.status === 'answered'" class="register-value__chosen">{{ t("companyScreen.chosenBy", { name: f.answer.by || t("companyScreen.you"), date: w.date(f.answer.at) }) }}</small>
                 </div>
                 <!-- The owner's choice edits no record: the one that still says otherwise is named, to be corrected. -->
                 <div v-for="o in othersOf(f)" :key="o.value" class="register-value register-value--other">
                   <span>{{ t("companyScreen.otherValue", { value: w.value(f.fact, o.value) }) }}</span>
-                  <small v-for="s in o.sources" :key="s.teamId + s.id">{{ w.source(s) }}</small>
+                  <CompanyRegisterSources :sources="o.sources" @open="emit('open-cited', $event)" />
                 </div>
               </template>
             </dd>
@@ -103,9 +103,12 @@ import { registerWords } from "../../services/company/registerPresentation.js";
 import { joinRegister, readRegister, separateRegister } from "../../services/company/companyRegister.js";
 import { fold } from "../../shared/registerGuard.js";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
+import CompanyRegisterSources from "./CompanyRegisterSources.vue";
 
 // `query`: the subject a cited source opens the register on.
 const props = defineProps({ companyId: { type: String, required: true }, query: { type: String, default: "" } });
+// A cited record, opened where it lives: `{ source: { teamId, kind, id } }`.
+const emit = defineEmits(["open-cited"]);
 // The company screen catalog, read through the app's translate function: it follows the language the owner picks.
 const t = (key, params) => i18n.t(key, params);
 const w = computed(() => registerWords(i18n.t, i18n.state.locale));

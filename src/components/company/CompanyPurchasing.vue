@@ -1022,6 +1022,7 @@
             /></label></div
         ></template>
         <template v-if="editor.mode === 'supplier'"
+          ><p v-if="form.writtenBy === 'agent'" class="buy-muted">{{ operationText("Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.", i18n.state.locale) }}</p
           ><div class="buy-section-head">
             <h4>{{ ui("Contacts", "Contacts") }}</h4>
             <button
@@ -1221,6 +1222,7 @@ import {
 } from "../../services/company/purchasing.js";
 import GmaoDialog from "./GmaoDialog.vue";
 import { dayOf, localDay } from "../../shared/calendarDay.js";
+import { operationText } from "../../i18n/operations.js";
 const props = defineProps({
   companyId: { type: String, required: true },
   initialView: { type: String, default: "requests" },
@@ -1488,7 +1490,19 @@ async function openSupplierInvoice(id) {
   return true;
 }
 function openSection(section) { if(sections.value.some(item=>item.id===section))view.value=section; }
-defineExpose({ openOrder, openRfq, openRequest, openSupplierInvoice, openSection });
+// A supplier or the purchasing policy the company register cites (review 14), opened on its own form. Says so when the
+// supplier is gone from this team.
+async function openRegisterSource(kind, id) {
+  await load();
+  if (kind === "purchasing_policy") return open("settings"), true;
+  // A supplier its agent wrote opens on the same form: saved there, its contacts are the owner's.
+  view.value = "suppliers";
+  const supplier = data.value.suppliers.find((s) => s.id === id);
+  if (!supplier) return (error.value = operationText("Cette fiche n’existe plus dans cette équipe.", i18n.state.locale)), false;
+  open("supplier", supplier);
+  return true;
+}
+defineExpose({ openOrder, openRfq, openRequest, openSupplierInvoice, openSection, openRegisterSource });
 watch(
   () => props.companyId,
   () => {

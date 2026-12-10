@@ -508,7 +508,7 @@ const examples = computed(() => (hasTrade.value
             </div>
             <!-- Two records disagree: each fact is one question, answered here for every team. -->
             <div v-else-if="l.code === 'facts_disputed'" class="brief-questions">
-              <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" />
+              <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" @open-cited="emit('open-cited', $event)" />
             </div>
             <template v-else-if="l.code === 'rule_breach'">
               <ul><li v-for="r in l.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><small v-if="r.missing">{{ missingText(r) }}</small></button></li></ul>

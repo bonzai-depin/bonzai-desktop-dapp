@@ -146,17 +146,22 @@ function derive(known, only = null) {
     for (const [fact, value] of [["cadence", d.cadence], ["channel", d.channel], ["market_number", d.marketReference], ["legal_commitment", d.legalCommitment], ["service_code", d.recipient?.serviceCode]])
       add("term", subject, key, fact, value, p.company_id, "billing_profile", p.id, p.updated_at);
   }
-  // Suppliers and the people who answer for them, as purchasing teams keep them.
+  // Suppliers and the people who answer for them, as purchasing teams keep them. Contacts a team's agent wrote are
+  // cited as written by an agent, and the ones a person entered before stay beside them (review 14): an agent's value
+  // agrees or disagrees with a person's, but cannot replace it.
   for (const r of all("SELECT id, company_id, data, updated_at FROM purchasing_records WHERE kind='supplier'")) {
     const s = parse(r.data, {}) || {};
     if (!s.name) continue;
-    for (const channel of ["email", "phone", "whatsapp"]) {
-      const contact = (s.contacts || []).find((c) => c.channel === channel);
-      if (contact) add("supplier", s.name, fold(s.name), channel, contact.address, r.company_id, "supplier", r.id, r.updated_at);
-    }
-    for (const c of (s.contacts || []).filter((c) => c.name)) {
-      add("person", c.name, fold(c.name), "contact_for", s.name, r.company_id, "supplier", r.id, r.updated_at);
-      add("person", c.name, fold(c.name), c.channel, c.address, r.company_id, "supplier", r.id, r.updated_at);
+    const written = s.writtenBy === "agent" ? [["supplier_agent", s.contacts], ["supplier", s.personContacts]] : [["supplier", s.contacts]];
+    for (const [source, contacts] of written) {
+      for (const channel of ["email", "phone", "whatsapp"]) {
+        const contact = (contacts || []).find((c) => c.channel === channel);
+        if (contact) add("supplier", s.name, fold(s.name), channel, contact.address, r.company_id, source, r.id, r.updated_at);
+      }
+      for (const c of (contacts || []).filter((c) => c.name)) {
+        add("person", c.name, fold(c.name), "contact_for", s.name, r.company_id, source, r.id, r.updated_at);
+        add("person", c.name, fold(c.name), c.channel, c.address, r.company_id, source, r.id, r.updated_at);
+      }
     }
   }
   // Who decides: each purchasing team's named approvers. A team's policy is its own: two teams may differ without disagreeing.

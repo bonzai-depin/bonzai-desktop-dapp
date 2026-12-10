@@ -6670,7 +6670,11 @@
     "Takes this slot off the planning; this kind of action then waits for your approval again.": "cmms_f5e418a97",
     "Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.": "cmms_f5e418a97",
     "Opens sales, where this case is followed.": "cmms_fa85d0b30",
-    "Ouvre les ventes, où ce dossier est suivi.": "cmms_fa85d0b30"
+    "Ouvre les ventes, où ce dossier est suivi.": "cmms_fa85d0b30",
+    "This record no longer exists in this team.": "cmms_69d6caf8b",
+    "Cette fiche n’existe plus dans cette équipe.": "cmms_69d6caf8b",
+    "These contacts were written by the team’s agent. Saved here, they become yours.": "cmms_0c8aafcfa",
+    "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.": "cmms_0c8aafcfa"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10695,7 +10699,9 @@
     "cmms_36977b8a6": "A question about your records, or an instruction to hand to the team.",
     "cmms_5964e26c2": "Looks for the answer in your records. Nothing is changed.",
     "cmms_f5e418a97": "Takes this slot off the planning; this kind of action then waits for your approval again.",
-    "cmms_fa85d0b30": "Opens sales, where this case is followed."
+    "cmms_fa85d0b30": "Opens sales, where this case is followed.",
+    "cmms_69d6caf8b": "This record no longer exists in this team.",
+    "cmms_0c8aafcfa": "These contacts were written by the team’s agent. Saved here, they become yours."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14720,6 +14726,8 @@
     "cmms_36977b8a6": "Une question sur vos fiches, ou une consigne à confier à l’équipe.",
     "cmms_5964e26c2": "Cherche la réponse dans vos fiches. Rien n’est modifié.",
     "cmms_f5e418a97": "Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.",
-    "cmms_fa85d0b30": "Ouvre les ventes, où ce dossier est suivi."
+    "cmms_fa85d0b30": "Ouvre les ventes, où ce dossier est suivi.",
+    "cmms_69d6caf8b": "Cette fiche n’existe plus dans cette équipe.",
+    "cmms_0c8aafcfa": "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres."
   }
 }

@@ -72,7 +72,10 @@ async function mount(page, { theme = 'dark', locale = 'en', view = 'register' } 
     i18n.setLocale(locale);
     window.fixture.i18n = i18n;
     const { default: View } = await import(view === 'brief' ? '/src/components/company/CompanyBrief.vue' : '/src/components/company/CompanyRegister.vue');
-    const props = view === 'brief' ? { companyId: 'ventes', tasks: [], roles: ['CEO'] } : { companyId: 'ventes' };
+    // A cited record the view asks the team's screen to open (review 14).
+    window.fixture.opened = [];
+    const onOpenCited = (target) => window.fixture.opened.push(JSON.parse(JSON.stringify(target)));
+    const props = view === 'brief' ? { companyId: 'ventes', tasks: [], roles: ['CEO'], onOpenCited } : { companyId: 'ventes', onOpenCited };
     createApp({ render: () => h(View, props) }).use(createI18nPlugin()).mount('#app');
   }, { facts: facts(), locale, view, now: day('2026-12-10') });
 }
@@ -273,5 +276,47 @@ test('a step held by the register says why in the owner’s language', { skip: !
       if (shots) await page.screenshot({ path: `${shots}/register-hold-${theme}-${width}.png` });
     }
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+// Review 14: each record a value comes from opens where it lives, so the owner can correct it there: the customer, the
+// site, the supplier, the purchasing policy, in its own team. A maintenance team's own contract has no page of its own:
+// it is named, not offered as a link that would open nothing.
+test('each record a value comes from opens where it lives, in its own team', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    for (const view of ['register', 'brief']) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+      page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+      await mount(page, { view });
+      if (view === 'brief') await page.locator('.brief-line__head').filter({ hasText: /disagree|value/i }).first().click();
+      const question = page.locator('.register-question').first();
+      const maintenance = question.getByRole('button', { name: 'Maintenance · customer record · December 8, 2026' });
+      await maintenance.hover();
+      await page.getByRole('tooltip').getByText('Opens this record in Maintenance.').waitFor();
+      await maintenance.click();
+      const opened = await page.evaluate(() => window.fixture.opened);
+      assert.deepEqual(opened, [{ source: { teamId: 'maintenance', team: 'Maintenance', kind: 'client', id: 'client-Maintenance', at: day('2026-12-08') } }], `${view}: the customer record of Maintenance`);
+      assert.equal(await question.getByRole('radio', { checked: true }).count(), 0, `${view}: opening a record chooses nothing`);
+      assert.deepEqual(errors, []);
+      if (view === 'register') {
+        await page.getByRole('button', { name: 'Maintenance · site record · November 20, 2026' }).click();
+        await page.getByRole('button', { name: 'Achats · supplier record · December 1, 2026' }).click();
+        assert.deepEqual((await page.evaluate(() => window.fixture.opened)).slice(1).map((o) => [o.source.teamId, o.source.kind, o.source.id]),
+          [['maintenance', 'site', 'site-Maintenance'], ['achats', 'supplier', 'supplier-Achats']]);
+        const contract = page.locator('.register-subject').filter({ hasText: 'Contrat de maintenance 2026' });
+        await contract.getByText('Maintenance · contract · January 5, 2026').waitFor();
+        assert.equal(await contract.getByRole('button', { name: /contract/ }).count(), 0, 'a team contract is named, not a link');
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          for (const theme of ['dark', 'light']) {
+            await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+            await page.getByRole('button', { name: 'Achats · supplier record · December 1, 2026' }).focus();
+            await page.locator('.register-subject').filter({ hasText: 'Clim Pro Antilles' }).screenshot({ path: `${shots}/register-sources-${theme}.png` });
+          }
+        }
+      }
+      await page.close();
+    }
   } finally { await browser.close(); }
 });

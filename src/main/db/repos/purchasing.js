@@ -244,12 +244,19 @@ export const saveSupplier = transaction((id, input = {}) => {
       throw new Error("Use an international phone number.");
     return { name: c.name || "", channel, address };
   });
+  // Who wrote these contacts (review 14). An agent's save keeps the contacts a person last entered as `personContacts`,
+  // which the register still reads, so an agent's rewrite cannot make a disagreement with a person's record go away.
+  // A person's save, through the form, clears the mark: the contacts are theirs again.
+  const byAgent = input.writtenByAgent === true;
+  const personContacts = !byAgent ? null : !old ? null : old.writtenBy === "agent" ? old.personContacts || null : old.contacts || null;
   return put(
     id,
     "supplier",
     {
       name: text(input.name, "Supplier"),
       contacts,
+      writtenBy: byAgent ? "agent" : "person",
+      personContacts,
       brands: cleanList(input.brands),
       families: cleanList(input.families),
       region,

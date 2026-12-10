@@ -119,6 +119,9 @@ export async function executeOperationalAction(companyId, type, params = {}) {
   if (typeof api?.[spec.method] !== "function")
     throw new Error("Restart BonzAI to enable the updated operational engine.");
   const input = JSON.parse(JSON.stringify(params.input || {}));
+  // A supplier saved by a team's agent is marked as written by an agent, whatever the agent wrote: the register keeps
+  // the contacts a person entered beside it, so the agent's cannot settle a disagreement with them (review 14).
+  if (type === "purchasing.saveSupplier") input.writtenByAgent = true;
   const args = withId.has(spec.method)
     ? [params.recordId, input]
     : idOnly.has(spec.method)

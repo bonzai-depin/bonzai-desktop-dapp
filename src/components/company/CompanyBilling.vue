@@ -1438,6 +1438,7 @@ import {
 import { billingText } from "../../services/company/billingText.js";
 import { i18n } from "../../i18n/index.js";
 import { chorusStage } from "../../shared/chorusStatus.js";
+import { operationText } from "../../i18n/operations.js";
 const chorusStageLabel = (code) => i18n.t(`chorusStatus.${chorusStage(code)}`);
 const props = defineProps({
   companyId: { type: String, required: true },
@@ -1670,7 +1671,20 @@ async function openInvoice(id, revision = null) {
     );
   }
 }
-defineExpose({ openInvoice, createFromParts });
+// A billing profile the company register cites (review 14), opened in the profiles list. Says so when it is gone.
+async function openProfile(id) {
+  mode.value = "profiles";
+  search.value = "";
+  filter.value = "";
+  selectedId.value = null;
+  notice.value = "";
+  await load();
+  if (error.value) return false;
+  if (!data.value.profiles.some((row) => row.id === id)) return (error.value = operationText("Cette fiche n’existe plus dans cette équipe.", i18n.state.locale)), false;
+  selectedId.value = id;
+  return true;
+}
+defineExpose({ openInvoice, openProfile, createFromParts });
 const day = (n) => (n ? new Date(n).toISOString().slice(0, 10) : ""),
   time = (d) => (d ? Date.parse(d + "T12:00:00Z") : null);
 const newLine = () => ({

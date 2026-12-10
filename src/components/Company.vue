@@ -142,6 +142,8 @@
           :state="store.state"
           :initial-view="teamTargetView"
           :initial-result-id="teamTargetResultId"
+          :initial-cited="teamTargetCited"
+          @open-team="(id, cited) => openTeam(id, '', '', cited)"
           @edit="onEdit"
           @new-company="openNewTeam"
           @delete-company="requestDeleteCompany(active)"
@@ -245,6 +247,8 @@ export default {
     const allTeamsError = ref("");
     const teamTargetView = ref("");
     const teamTargetResultId = ref("");
+    // A record cited in another team's register, opened there once that team shows (review 14).
+    const teamTargetCited = ref(null);
     const allTeamStatus = ref("open");
 
     const active = computed(() => store.activeCompany.value);
@@ -341,12 +345,14 @@ export default {
       teamView.value = "team";
       teamTargetView.value = opensInStudio(store.activeCompany.value, workflowInputDraft.value) ? "studio" : "";
       teamTargetResultId.value = "";
+      teamTargetCited.value = null;
       // setActive already happened inside formFromTemplate.
     }
     async function onConversationDone(charterId) {
       teamView.value = "team";
       teamTargetView.value = "";
       teamTargetResultId.value = "";
+      teamTargetCited.value = null;
       if (charterId && store.state.activeId !== charterId) await store.setActive(charterId);
     }
     function onWizardCancel() { showWizard.value = false; }
@@ -356,6 +362,7 @@ export default {
     async function selectTeam(id) {
       teamTargetView.value = "";
       teamTargetResultId.value = "";
+      teamTargetCited.value = null;
       teamView.value = "team";
       await store.setActive(id);
     }
@@ -366,10 +373,11 @@ export default {
         void openTeam(target.id, "activity");
       }
     }, { immediate: true });
-    async function openTeam(id, view = "", resultId = "") {
+    async function openTeam(id, view = "", resultId = "", cited = null) {
       workflowHome.value?.showWorkspace();
       teamTargetView.value = view;
       teamTargetResultId.value = resultId;
+      teamTargetCited.value = cited;
       teamView.value = "team";
       await store.setActive(id);
     }
@@ -438,7 +446,7 @@ export default {
       triggerImport, onImportFile, importInput, importError, teamTip, companyName, teamNav, gaveWay, tipFor, shownTeams, otherTeams, stateText, stateHelp, importHelp,
       pendingDeleteCompany, requestDeleteCompany, dismissDeleteCompany, confirmDeleteCompany,
       teamView, selectTeam, openTeam, showAllTeams, loadAllTeams, allTeamBundles, allTeamsLoading, allTeamsError, activeTeamCount,
-      teamTargetView, teamTargetResultId,
+      teamTargetView, teamTargetResultId, teamTargetCited,
       allTeamFilters, allTeamStatus, allTeamRows, allTeamStats, statusChip,
     };
   },
