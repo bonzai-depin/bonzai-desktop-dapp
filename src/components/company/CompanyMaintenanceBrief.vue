@@ -27,6 +27,7 @@ import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import CompanyContextSent from "./CompanyContextSent.vue";
+import CompanySourced from "./CompanySourced.vue";
 import SecondStep from "./SecondStep.vue";
 
 /**
@@ -50,7 +51,9 @@ const props = defineProps({
   teamPaused: { type: Boolean, default: false },
   createTask: { type: Function, default: null },
 });
-const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task", "prepare-quote", "open-report"]);
+const emit = defineEmits(["open-order", "open-source", "go", "add-client", "changed", "open-review", "open-task", "prepare-quote", "open-report", "open-cited"]);
+// A source an answer cites opens where it lives: an intervention here, anything else in its own view.
+const openCited = (target) => (target?.record?.kind === "workOrder" ? emit("open-order", target.record.id) : emit("open-cited", target));
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const brief = ref(null),
   loading = ref(false),
@@ -581,8 +584,8 @@ async function decide(l, decision) {
               <small v-if="st.detail && !(h.asks && st.status === 'waiting')">{{ ui(visibleText(st.detail)) }}</small>
             </li>
           </ol>
-          <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" />
-          <p v-if="h.summary" class="brief-handed__summary">{{ visibleText(h.summary) }}</p>
+          <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" @open-cited="openCited" />
+          <CompanySourced v-if="h.summary" class="brief-handed__summary" :text="h.summary" :sent="h.sent" @open="openCited" />
           <CompanyContextSent v-if="h.sent" :sent="h.sent" />
           <p v-if="h.state !== 'done' && h.state !== 'cancelled' && teamPaused" class="brief-sub">{{ ui("L’équipe est en pause : la tâche attendra sa reprise.") }}</p>
           <div class="brief-actions">

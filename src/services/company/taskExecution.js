@@ -8,7 +8,11 @@ export function createTaskExecution(actions) {
     const id = action.stepId || `step${index + 1}`;
     if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(id) || ids.has(id)) throw new Error('Step IDs must be unique.');
     ids.add(id);
-    return { id, action: JSON.parse(JSON.stringify(action)), status: 'planned' };
+    // The numbers of the context items the action's values come from (TEAM_OUTCOMES standard 6) belong to the
+    // step, not to the tool's input.
+    const { sources, ...input } = JSON.parse(JSON.stringify(action));
+    const cited = Array.isArray(sources) ? [...new Set(sources.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 20) : null;
+    return { id, action: input, status: 'planned', ...(cited ? { sources: cited } : {}) };
   });
   return { version: 1, steps };
 }

@@ -2,18 +2,19 @@
   <form class="company-question company-screen" :class="{'is-inline': inline}" @submit.prevent="send" data-i18n-skip>
     <header><span class="material-symbols-outlined" aria-hidden="true">chat_bubble</span><span>{{ $ui('Your answer is needed') }}</span><small>{{ teamName }}</small></header>
     <strong v-if="!inline">{{ visibleText(issue.title) }}</strong>
-    <label :for="`answer-${issue.id}`">{{ visibleText(issue.execution.agent.wait.question) }}</label>
-    <textarea :id="`answer-${issue.id}`" v-model="answer" :placeholder="$ui('Write your answer…')" rows="2" maxlength="10000" required :disabled="busy" />
+    <CompanySourced :text="issue.execution.agent.wait.question" :sent="issue.execution.agent.wait.sent || null" :text-id="`question-${issue.id}`" @open="emit('open-cited', $event)" />
+    <textarea :id="`answer-${issue.id}`" v-model="answer" :aria-labelledby="`question-${issue.id}`" :placeholder="$ui('Write your answer…')" rows="2" maxlength="10000" required :disabled="busy" />
     <footer><span v-if="error" role="alert">{{ error }}</span><button class="bz-btn bz-btn--primary" :disabled="busy || !answer.trim()">{{ busy ? $ui('Saving…') : $ui('Send answer') }}</button></footer>
   </form>
 </template>
 <script setup>
 import "./company-design.css";
 import { visibleText } from '../../shared/visibleText.js';
+import CompanySourced from './CompanySourced.vue';
 import { ref, getCurrentInstance } from 'vue';
 const ui = getCurrentInstance().appContext.config.globalProperties.$ui;
 const props = defineProps({ issue: { type: Object, required: true }, companyId: { type: String, required: true }, teamName: String, inline: Boolean });
-const emit = defineEmits(['answered']);
+const emit = defineEmits(['answered', 'open-cited']);
 const answer = ref(''), busy = ref(false), error = ref('');
 async function send() {
   busy.value = true; error.value = '';

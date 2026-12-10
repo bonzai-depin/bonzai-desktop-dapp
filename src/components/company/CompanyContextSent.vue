@@ -57,7 +57,7 @@ const groups = computed(() => {
       items: items.map((item) => ({
         // A register fact is said in the owner's words; every other item is named by the record's own label.
         title: kind === "register" && item.subject ? `${item.subject} · ${w.fact(item.fact)}`
-          : kind === "notes" && /^\d{4}-\d{2}-\d{2}$/.test(item.label || "") ? w.date(Date.parse(`${item.label}T12:00:00Z`)) : item.label || t(KINDS[kind]),
+          : kind === "notes" && /^\d{4}-\d{2}-\d{2}$/.test(item.label || "") ? w.date(Date.parse(`${item.label}T12:00:00Z`)) : item.label || t(kind === "team" ? "companyScreen.teamDirectory" : KINDS[kind]),
         detail: kind === "register" && item.fact ? item.detail?.split(" / ").map((v) => w.value(item.fact, v)).join(" / ") : item.detail,
         why: t(WHY[item.why] || WHY.named),
       })),

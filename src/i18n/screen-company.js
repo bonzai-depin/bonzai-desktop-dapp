@@ -90,6 +90,15 @@ const rows = {
   whyShares: ["Shares the task’s words", "与任务用词相同", "작업과 같은 단어", "タスクと同じ語を含む", "Comparte palabras de la tarea", "Reprend des mots de la tâche", "Совпадает со словами задачи"],
   whyRecent: ["Recent", "最近", "최근", "最近", "Reciente", "Récent", "Недавнее"],
   whyAlways: ["Always for this role", "此角色始终需要", "이 역할에 항상", "この役割に常に", "Siempre para este rol", "Toujours pour ce rôle", "Всегда для этой роли"],
+  // Sources on every answer, question and draft (TEAM_OUTCOMES standard 6).
+  sourcesLabel: ["Sources", "来源", "출처", "出典", "Fuentes", "Sources", "Источники"],
+  sourceCited: ["Source {n}", "来源 {n}", "출처 {n}", "出典 {n}", "Fuente {n}", "Source {n}", "Источник {n}"],
+  noSource: ["no source", "无来源", "출처 없음", "出典なし", "sin fuente", "sans source", "без источника"],
+  noSourceTip: ["Nothing the team was given backs this sentence.", "团队收到的内容中没有任何依据支持这句话。", "팀이 받은 내용 중 이 문장을 뒷받침하는 것이 없습니다.", "チームに渡された内容に、この文の裏付けはありません。", "Nada de lo que recibió el equipo respalda esta frase.", "Rien de ce que l’équipe a reçu n’appuie cette phrase.", "Ничто из полученного командой не подтверждает эту фразу."],
+  noSourceValues: ["No record backs these values.", "没有任何记录支持这些值。", "이 값을 뒷받침하는 기록이 없습니다.", "これらの値を裏付ける記録はありません。", "Ningún registro respalda estos valores.", "Aucun dossier n’appuie ces valeurs.", "Ни одна запись не подтверждает эти значения."],
+  openSource: ["Open", "打开", "열기", "開く", "Abrir", "Ouvrir", "Открыть"],
+  teamDirectory: ["Team directory", "团队名录", "팀 명부", "チーム名簿", "Directorio de equipos", "Annuaire des équipes", "Справочник команд"],
+  exceptionDisputed: ["The records disagree: {values}", "记录不一致：{values}", "기록이 서로 다릅니다: {values}", "記録が一致しません：{values}", "Los registros no coinciden: {values}", "Les dossiers se contredisent : {values}", "Записи расходятся: {values}"],
   // The approval card of every waiting action (ApprovalCard.vue)
   approvalCanChange: ["Can be changed afterwards", "之后可以修改", "나중에 바꿀 수 있음", "後から変更できます", "Se puede cambiar después", "Modifiable ensuite", "Можно изменить позже"],
   approvalCannotUndo: ["Cannot be undone", "无法撤销", "되돌릴 수 없음", "取り消しできません", "No se puede deshacer", "Irréversible", "Нельзя отменить"],

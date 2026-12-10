@@ -82,7 +82,8 @@ import { readRegister } from "../../services/company/companyRegister.js";
 import { fold } from "../../shared/registerGuard.js";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 
-const props = defineProps({ companyId: { type: String, required: true } });
+// `query`: the subject a cited source opens the register on.
+const props = defineProps({ companyId: { type: String, required: true }, query: { type: String, default: "" } });
 // The company screen catalog, read through the app's translate function: it follows the language the owner picks.
 const t = (key, params) => i18n.t(key, params);
 const w = computed(() => registerWords(i18n.t, i18n.state.locale));
@@ -115,7 +116,8 @@ onUnmounted(() => { clearTimeout(timer); offs.forEach((off) => off()); });
 const facts = computed(() => register.value?.facts || []);
 const disputed = computed(() => facts.value.filter((f) => f.status === "disputed"));
 const ORDER = ["customer", "site", "person", "supplier", "term", "decider"];
-const kind = ref("all"), query = ref("");
+const kind = ref("all"), query = ref(props.query || "");
+watch(() => props.query, (q) => { if (q) { query.value = q; kind.value = "all"; } });
 const kinds = computed(() => [
   { id: "all", label: t("companyScreen.all"), count: facts.value.length },
   ...ORDER.map((k) => ({ id: k, label: w.value.kind(k), count: facts.value.filter((f) => f.kind === k).length })).filter((k) => k.count),

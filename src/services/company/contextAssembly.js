@@ -32,7 +32,7 @@ async function rulesBlock(companyId) {
   return {
     kind: "rules", header: RULES_HEADER,
     items: rules.map((r) => ({
-      id: r.id, label: r.sentence || r.rule, triggers: RULE_WORDS[r.rule] || [],
+      id: r.id, label: r.sentence || r.rule, triggers: RULE_WORDS[r.rule] || [], at: r.createdAt, open: { view: "overview" },
       text: `- ${r.rule} ${JSON.stringify(r.params || {})}${r.sentence ? `: "${r.sentence}"` : ""}${r.approvedBy ? ` (approved by ${r.approvedBy})` : ""}`,
     })),
   };
@@ -44,7 +44,7 @@ async function notesBlock(charter, roleKey, text) {
   if (!notes.length) return null;
   return {
     kind: "notes", header: NOTES_HEADER, match: "terms", max: 12,
-    items: notes.map((n) => ({ id: n.id, label: n.createdAt ? String(n.createdAt).slice(0, 10) : "", detail: n.text, text: `- [${n.sourceId}; ${n.createdAt || "undated"}] ${n.text}` })),
+    items: notes.map((n) => ({ id: n.id, label: n.createdAt ? String(n.createdAt).slice(0, 10) : "", detail: n.text, at: Date.parse(n.createdAt) || undefined, text: `- [${n.sourceId}; ${n.createdAt || "undated"}] ${n.text}` })),
   };
 }
 

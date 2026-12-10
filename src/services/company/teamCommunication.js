@@ -65,11 +65,11 @@ export async function teamBlock(companyId, { roleKey = null, allowed = [] } = {}
   const [teams, conversations] = await Promise.all([teamDirectory(companyId), listTeamConversations(companyId)]);
   const writes = (allowed || []).some((type) => String(type).startsWith("team."));
   const items = [];
-  if ((teams || []).length) items.push({ id: "directory", label: "Team directory", text: `TEAM DIRECTORY (IDs and staffed roles): ${JSON.stringify(teams)}`, always: writes, subjects: (teams || []).map((t) => t.name).filter(Boolean) });
+  if ((teams || []).length) items.push({ id: "directory", label: "", text: `TEAM DIRECTORY (IDs and staffed roles): ${JSON.stringify(teams)}`, always: writes, subjects: (teams || []).map((t) => t.name).filter(Boolean) });
   for (const t of (conversations || []).slice(0, 60)) {
     const thread = { id: t.id, subject: t.subject, from: t.source_team_name, to: t.target_team_name, role: t.target_role, taskStatus: t.task_status };
     items.push({
-      id: t.id, label: t.subject || t.id, text: `- Conversation ${JSON.stringify(thread)}`, terms: t.subject || "",
+      id: t.id, label: t.subject || t.id, text: `- Conversation ${JSON.stringify(thread)}`, terms: t.subject || "", at: t.updated_at || t.created_at, open: { view: "command" },
       subjects: [t.subject].filter(Boolean),
       always: !!roleKey && t.target_role === roleKey && !CLOSED.has(t.task_status),
       closed: CLOSED.has(t.task_status),

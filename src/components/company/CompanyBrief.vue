@@ -23,6 +23,7 @@ import SecondStep from "./SecondStep.vue";
 import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import CompanyContextSent from "./CompanyContextSent.vue";
+import CompanySourced from "./CompanySourced.vue";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -41,7 +42,7 @@ const props = defineProps({
   // The model keys of the team's roles: one that is not on this device is listed as a download requirement.
   models: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["open-view", "open-record", "open-result", "changed"]);
+const emit = defineEmits(["open-view", "open-record", "open-result", "changed", "open-cited"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
 const root = ref(null);
 const brief = ref(null), loading = ref(false), error = ref(""), notice = ref(""), opened = ref(""), busy = ref(false);
@@ -444,8 +445,8 @@ const examples = computed(() => (hasTrade.value
       <article v-for="h in handed" :key="h.issue.id" class="brief-line open brief-handed" :class="'is-' + h.state">
         <div class="brief-line__body">
           <p class="brief-handed__head"><strong>{{ visibleText(h.issue.title) }}</strong><span class="brief-chip">{{ roleName(h.issue.assigneeRole) }}</span><span class="brief-chip brief-handed__state">{{ stateLabel(h.state) }}</span></p>
-          <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" />
-          <p v-if="h.summary" class="brief-handed__summary">{{ visibleText(h.summary) }}</p>
+          <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" @open-cited="emit('open-cited', $event)" />
+          <CompanySourced v-if="h.summary" class="brief-handed__summary" :text="h.summary" :sent="h.sent" @open="emit('open-cited', $event)" />
           <CompanyContextSent v-if="h.sent" :sent="h.sent" />
           <div class="brief-actions">
             <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-view', 'approvals')">{{ ui("Voir ce qui attend votre accord") }}</button>

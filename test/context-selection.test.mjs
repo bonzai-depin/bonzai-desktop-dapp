@@ -87,7 +87,8 @@ test("the list a call keeps holds the records' own words, never the app's prompt
   const list = sentList(r, { call: "step", instructions: 1200 });
   assert.equal(r.sent.length, 60, "a source gives at most 60 items"); assert.equal(list.items.length, 40); assert.equal(list.more, 20);
   assert.equal(list.chars, r.chars + 1200, "the role's own instructions count in what was sent");
-  assert.deepEqual(Object.keys(list.items[0]).sort(), ["chars", "detail", "fact", "kind", "label", "subject", "why"]);
+  assert.deepEqual(Object.keys(list.items[0]).sort(), ["chars", "detail", "fact", "kind", "label", "n", "subject", "why"]);
+  assert.deepEqual(list.items.map((i) => i.n).slice(0, 3), [1, 2, 3], "numbered as sent");
   assert.ok(!JSON.stringify(list).includes("customer record"), "the prompt's wording is not kept");
 });
 

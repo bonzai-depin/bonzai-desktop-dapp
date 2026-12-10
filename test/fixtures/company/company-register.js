@@ -9,7 +9,7 @@ import * as teamBrief from '../../../src/main/db/repos/teamBrief.js';
 import * as gmaoBrief from '../../../src/main/db/repos/gmaoBrief.js';
 import { makeCharter, VETO_MODES } from '../../../src/services/company/charter.js';
 import * as gov from '../../../src/services/company/governance.solo.js';
-import { registerContext } from '../../../src/services/company/companyRegister.js';
+import { registerContext, registerBlock } from '../../../src/services/company/companyRegister.js';
 
 // A company's teams work from the same facts. A customer's address changed in one team's record reaches every
 // other team's next prompt and screen with its source and date. Two records that disagree are both kept: the
@@ -72,6 +72,10 @@ assert.equal(teamBrief.brief('studio').sections.decide.filter((l) => l.code === 
 prompt = await registerContext('sales', 'Hôtel du Parc');
 assert.match(prompt, /address: DISPUTED, records disagree; use no value until the owner chooses: .*Ventes, customer record, 2026-12-09.* \/ .*Maintenance Sud, customer record, 2026-12-08/);
 
+// Cited, the disputed fact is dated, opens the register on its subject and states that the records disagree.
+let cited = (await registerBlock('sales', 'Hôtel du Parc')).items.find((i) => i.id === address.key);
+assert.deepEqual([cited.at, cited.open, cited.exception.kind, cited.exception.values.length], [at('2026-12-09'), { view: 'register', query: 'Hôtel du Parc' }, 'disputed', 2], 'a source is dated, openable and says the records disagree');
+
 const draft = (text) => ({ type: 'sales.saveDraft', recordId: 'case-1', input: { subject: 'Votre devis', body: text } });
 for (const text of ['Nous passerons au 12 rue des Palmiers, Fort-de-France.', 'Adresse : 4 BOULEVARD GENERAL DE GAULLE, Fort-de-France']) {
   const decision = await gov.gateAction('sales', sales, draft(text), { role: 'CEO' });
@@ -91,6 +95,10 @@ assert.equal((await gov.gateAction('sales', sales, draft('Adresse : 4 boulevard 
 const stale = await gov.gateAction('sales', sales, draft('Nous passerons au 12 rue des Palmiers.'), { role: 'CEO' });
 assert.match(stale.error, /the owner chose "4 boulevard Général de Gaulle, Fort-de-France" for the address of Hôtel du Parc/);
 assert.match(await registerContext('sales', 'Hôtel du Parc'), /"4 boulevard Général de Gaulle, Fort-de-France", chosen by the owner on \d{4}-\d{2}-\d{2}; any other value is wrong/);
+
+// Cited, the answered fact holds the owner's choice and says another record still holds the other value.
+cited = (await registerBlock('sales', 'Hôtel du Parc')).items.find((i) => i.id === address.key);
+assert.deepEqual([cited.detail, cited.exception], ['4 boulevard Général de Gaulle, Fort-de-France', { kind: 'other_value', values: ['12, rue des Palmiers - Fort-de-France'] }], 'an older record under other terms is stated');
 
 // A record that changes again reopens the question: the choice was made among other values.
 gmaoOps.saveClient('sales', { id: salesHotel.id, name: 'HÔTEL DU PARC', address: '6 avenue des Caraïbes, Fort-de-France' });

@@ -381,12 +381,12 @@ export async function companyMaintenanceBlock(companyId, task = {}) {
     const reference = said.match(/\bOT-\d{4}-\d{5}\b/)?.[0];
     const dossier = reference ? await getDossier(companyId, reference) : null;
     const items = result.results.map((w) => ({
-      id: w.id, label: [w.workOrderNumber, w.title].filter(Boolean).join(" · "), closed: OVER.has(w.status),
+      id: w.id, label: [w.workOrderNumber, w.title].filter(Boolean).join(" · "), closed: OVER.has(w.status), at: w.updatedAt || w.reportedAt, open: { record: { kind: "workOrder", id: w.id } },
       subjects: [w.clientName, w.siteName, w.workOrderNumber, w.clientOiNumber].filter(Boolean),
       text: `- Intervention ${JSON.stringify({ id: w.id, reference: w.workOrderNumber, clientReference: w.clientOiNumber, title: w.title, client: w.clientName, site: w.siteName, status: w.status })}`,
     }));
     if (result.hasMore) items.push({ id: "more", label: "More interventions", always: true, text: "(More interventions exist: find them with gmao.searchWorkOrders.)" });
-    if (dossier) items.push({ id: `dossier:${reference}`, label: `${reference} · dossier`, always: true, text: `- Dossier ${JSON.stringify({ workOrder: dossier.workOrder, casework: dossier.casework, procurements: dossier.procurements, handoffs: dossier.handoffs, documents: dossier.documents.map((d) => ({ id: d.id, filename: d.filename })), outbox: dossier.outbox.map((m) => ({ id: m.id, status: m.status, providerId: m.providerId })) })}` });
+    if (dossier) items.push({ id: `dossier:${reference}`, label: `${reference} · dossier`, always: true, at: dossier.workOrder?.updatedAt, open: dossier.workOrder?.id ? { record: { kind: "workOrder", id: dossier.workOrder.id } } : undefined, text: `- Dossier ${JSON.stringify({ workOrder: dossier.workOrder, casework: dossier.casework, procurements: dossier.procurements, handoffs: dossier.handoffs, documents: dossier.documents.map((d) => ({ id: d.id, filename: d.filename })), outbox: dossier.outbox.map((m) => ({ id: m.id, status: m.status, providerId: m.providerId })) })}` });
     return { ...protocol, whenNothingNamed: "keep", items };
   } catch { return { ...protocol, items: [{ id: "unavailable", label: "Maintenance workspace", always: true, text: "Maintenance context unavailable. Resolve the dossier with gmao.searchWorkOrders; do not invent record IDs." }] }; }
 }

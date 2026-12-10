@@ -100,6 +100,7 @@
           :create-task="store.createIssue"
           @open-review="$emit('open-review')"
           @open-task="$emit('open-task', $event)"
+          @open-cited="$emit('open-cited', $event)"
           @open-order="(id) => open(orders.find((w) => w.id === id) || (data.workOrders || []).find((w) => w.id === id))"
           @open-source="view = 'documents'"
           @open-report="(sourceId) => $emit('open-intake', sourceId)"
@@ -1963,7 +1964,7 @@ const props = defineProps({
   reviewQueue: Boolean,
   reviewDialogsOnly: Boolean,
 });
-const emit = defineEmits(["prepare-invoice", "open-invoice", "open-connectors", "open-review", "open-intake", "open-work", "open-task", "view-change", "update:client-filter"]);
+const emit = defineEmits(["prepare-invoice", "open-invoice", "open-connectors", "open-review", "open-intake", "open-work", "open-task", "view-change", "update:client-filter", "open-cited"]);
 const showMessageHistory = ref(false);
 const store = props.store;
 const sharedPurchase = ref(null);

@@ -355,7 +355,7 @@ export async function tickRole(charter, roleKey, run = null) {
     const result = await _completeJSON(`${prompt}
 
 Available workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}.
-Use runWorkflow with workflowId and inputs to run an available workflow. Each action may have a unique stepId. Pass earlier results using {"$ref":"step1.id"} (or another actual output field). Never guess identifiers or output. A pending approval stops the plan. Local artifacts are drafts, not published work.
+Use runWorkflow with workflowId and inputs to run an available workflow. Each action may have a unique stepId, and lists in "sources" the numbers of the context items its values come from ([] when none). Pass earlier results using {"$ref":"step1.id"} (or another actual output field). Never guess identifiers or output. A pending approval stops the plan. Local artifacts are drafts, not published work.
 Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`, {
       team: companyId,
       temperature: 0.6,

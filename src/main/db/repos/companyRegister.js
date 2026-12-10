@@ -248,7 +248,9 @@ export function promptLines(companyId, { text = "", limit = 60, now = Date.now()
     } else line = `${head}: ${values.map(said).join(", ")}`;
     if (lines.length < limit) lines.push(line);
     // The same line as an item, for a call that chooses its context by what the task names (contextSelection.js).
-    items.push({ id: f.key, text: line, kind: f.kind, subject: f.subject, fact: f.fact, status: f.status, values: values.map((v) => v.value) });
+    items.push({ id: f.key, text: line, kind: f.kind, subject: f.subject, fact: f.fact, status: f.status, values: values.map((v) => v.value), at: f.at, chosen: f.status === "answered" ? f.value : undefined,
+      // What another record still says against the owner's choice: the exception a source that cites it states.
+      others: f.status === "answered" ? values.filter((v) => norm(f.fact, v.value) !== norm(f.fact, f.value)).map((v) => v.value) : undefined });
   }
   return { lines, items, withheld, leaves };
 }

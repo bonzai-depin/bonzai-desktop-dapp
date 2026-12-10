@@ -44,13 +44,19 @@ export async function registerBlock(companyId, text = "") {
   return {
     kind: "register", header: REGISTER_HEADER, footer: withheldNote(read.withheld).trim() || undefined,
     items: read.items.map((f) => ({
-      id: f.id, label: `${f.subject} · ${f.fact}`, text: f.text, fact: f.fact, status: f.status, subject: f.subject, detail: (f.values || []).join(" / "),
+      id: f.id, label: `${f.subject} · ${f.fact}`, text: f.text, fact: f.fact, status: f.status, subject: f.subject,
+      // An answered fact holds the value the owner chose; the other value is its exception.
+      detail: f.status === "answered" && f.chosen ? f.chosen : (f.values || []).join(" / "),
+      at: f.at, open: { view: "register", query: f.subject }, exception: exceptionOf(f),
       subjects: f.fact === "contact_for" ? [f.subject, ...(f.values || [])] : [f.subject],
       triggers: DECIDES.has(f.fact) ? PURCHASE_WORDS : undefined,
     })),
   };
 }
 const DECIDES = new Set(["approves", "deputy_for"]);
+/** What another record says against a fact: the records disagree, or one still holds a value the owner did not choose. */
+const exceptionOf = (f) => (f.status === "disputed" ? { kind: "disputed", values: f.values || [] }
+  : f.status === "answered" && f.others?.length ? { kind: "other_value", values: f.others } : undefined);
 const PURCHASE_WORDS = FACT_WORDS.approves.split(" ");
 
 /**

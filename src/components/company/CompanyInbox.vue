@@ -139,6 +139,8 @@
             :key="selected.key"
             :card="selected.card"
             :sent="approvalSent"
+            :sources="approvalStep?.sources || null"
+            @open-cited="$emit('open-cited', $event)"
             :busy="busy"
             :error="error"
             @allow="decide(true, $event)"
@@ -302,7 +304,7 @@ const props = defineProps({
   maintenance: Boolean,
   roleName: { type: Function, default: (role) => role || "" },
 });
-defineEmits(["review", "open-tools", "open-operational-record", "open-view", "open-workflow-result"]);
+defineEmits(["review", "open-tools", "open-operational-record", "open-view", "open-workflow-result", "open-cited"]);
 const workflowMode = computed(() => !!props.charter.workspace?.executionWorkflowId);
 const ui = (text, params) => operationText(text, i18n.state.locale, params);
 const intakeReviewCount=ref(0), intakeError=ref("");
@@ -352,13 +354,19 @@ const selected = computed(
 );
 // What the model was given when it prepared the waiting action: kept on the task step it produced, or on the
 // plan when one call planned every step.
+const approvalStep = computed(() => {
+  if (selected.value?.kind !== "approval") return null;
+  const approval = selected.value.record || {};
+  const execution = (props.state.issues || []).find((issue) => issue.id === approval.issueId)?.execution;
+  const stepId = approval.stepId || approval.action?.stepId;
+  return execution?.steps?.find((step) => step.id === stepId) || null;
+});
 const approvalSent = computed(() => {
   if (selected.value?.kind !== "approval") return null;
   const approval = selected.value.record || {};
   const execution = (props.state.issues || []).find((issue) => issue.id === approval.issueId)?.execution;
   if (!execution) return null;
-  const stepId = approval.stepId || approval.action?.stepId;
-  return execution.steps?.find((step) => step.id === stepId)?.sent || execution.sent || null;
+  return approvalStep.value?.sent || execution.sent || null;
 });
 const approvalTarget = computed(() =>
   selected.value?.kind === "approval"

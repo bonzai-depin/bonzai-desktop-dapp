@@ -82,7 +82,9 @@ const factAsked = Object.fromEntries(Object.entries(FACT_WORDS).map(([fact, list
  * @param {object} input
  * @param {string} input.text  what the task says: its title, its description, the owner's words
  * @param {Array} input.blocks one per source: { kind, header, items, match, whenNothingNamed, max }
- *   - items: { id, label, text, terms?, subjects?: [name], triggers?: [word], fact?, status?, closed?, always? }
+ *   - items: { id, label, text, terms?, subjects?: [name], triggers?: [word], fact?, status?, closed?, always?,
+ *     at?, open?, exception? } (at: the record's date; open: where the owner opens it; exception: what another
+ *     record says against it)
  *   - match "subjects" (the default) keeps an item whose subject the task names; match "terms" also keeps
  *     an item that speaks of an entity the task names, or shares two meaningful words with it (notes and
  *     threads, which name no subject of their own); `terms` is the item's own words, `text` by default
@@ -142,16 +144,22 @@ export function selectContext({ text = "", blocks = [], budget = 16000 } = {}) {
     const size = String(k.item.text).length;
     if (size <= room) { fits.add(k); room -= size; } else drop(k.block.kind);
   }
-  const sent = kept.filter((k) => fits.has(k));
+  // Numbered in the order they are sent: the model cites an item as [n], the owner reads source n
+  // (TEAM_OUTCOMES standard 6).
+  const sent = blocks.flatMap((block) => kept.filter((k) => k.block === block && fits.has(k)));
+  sent.forEach((k, i) => { k.n = i + 1; });
   const parts = [];
   for (const block of blocks) {
     const mine = sent.filter((k) => k.block === block);
-    if (mine.length) parts.push([block.header, ...mine.map((k) => k.item.text), block.footer].filter(Boolean).join("\n"));
+    if (mine.length) parts.push([block.header, ...mine.map((k) => `[${k.n}] ${k.item.text}`), block.footer].filter(Boolean).join("\n"));
   }
   const out = parts.join("\n\n");
   return {
     text: out,
-    sent: sent.map(({ block, item, why }) => ({ kind: block.kind, id: item.id, label: item.label, why, chars: String(item.text).length, text: item.text, detail: item.detail, subject: item.subject, fact: item.fact })),
+    sent: sent.map(({ block, item, why, n }) => ({
+      n, kind: block.kind, id: item.id, label: item.label, why, chars: String(item.text).length, text: item.text, detail: item.detail,
+      subject: item.subject, fact: item.fact, at: item.at, open: item.open, exception: item.exception,
+    })),
     dropped, chars: out.length, offered,
   };
 }
@@ -163,6 +171,12 @@ export function selectContext({ text = "", blocks = [], budget = 16000 } = {}) {
  */
 export function sentList(selection, { call = "step", at = Date.now(), instructions = 0 } = {}) {
   const cut = (v, n) => (v == null || v === "" ? undefined : String(v).slice(0, n));
-  const items = selection.sent.slice(0, 40).map((s) => ({ kind: s.kind, label: cut(s.label, 160) || "", why: s.why, chars: s.chars, detail: cut(s.detail, 240), subject: cut(s.subject, 160), fact: s.fact || undefined }));
-  return { call, at, chars: selection.chars + instructions, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped };
+  // Each item keeps its number, its date and how it opens, so an answer citing [n] shows source n dated and
+  // openable; a register fact that disagrees with another record keeps that exception.
+  const items = selection.sent.slice(0, 40).map((s) => ({
+    n: s.n, kind: s.kind, label: cut(s.label, 160) || "", why: s.why, chars: s.chars, detail: cut(s.detail, 240), subject: cut(s.subject, 160), fact: s.fact || undefined,
+    at: Number(s.at) || undefined, open: s.open || undefined, exception: s.exception || undefined,
+  }));
+  // Stored as JSON on the step: a field an item does not have is left out, not written empty.
+  return JSON.parse(JSON.stringify({ call, at, chars: selection.chars + instructions, instructions, offered: selection.offered, items, more: Math.max(0, selection.sent.length - items.length), dropped: selection.dropped }));
 }

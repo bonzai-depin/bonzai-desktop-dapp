@@ -108,9 +108,9 @@
         <CompanyGoalRoom :charter="charter" :state="state" @open-view="openChannelByKey" @open-maintenance="openChannelByKey" @open-result="openWorkResult" />
       </div>
 
-      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-record="openOperationalRecord" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
+      <CompanyBrief v-else-if="active === 'overview'" :key="charter.id" :company-id="charter.id" :tasks="state.issues" :roles="Object.keys(charter.roles || {}).filter(key => charter.roles[key]?.companion)" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" :team-paused="charter.status !== 'active'" :create-task="store.createIssue" @open-view="openChannelByKey" @open-record="openOperationalRecord" @open-cited="openCited" @open-result="openWorkResult" @changed="store.refreshActive().catch(() => {})" />
       <CompanyLiveFeed v-else-if="active === 'activity'" :charter="charter" :state="state" :export-message="auditExportMessage" @export-audit="exportAuditTrail" @open-view="openChannelByKey" @open-result="openWorkResult" />
-      <CompanyRegister v-else-if="active === 'register'" :key="charter.id" :company-id="charter.id" />
+      <CompanyRegister v-else-if="active === 'register'" :key="charter.id" :company-id="charter.id" :query="registerQuery" />
       <CompanyGettingStarted v-else-if="active === 'getting-started'" :key="charter.id" :charter="charter" :views="primaryViews" :state="state" @open-view="openChannelByKey" />
       <CompanySales v-else-if="active === 'sales'" :key="charter.id" :company-id="charter.id" :models="Object.values(charter.roles || {}).map(role => role?.llm).filter(Boolean)" />
       <CompanyTenders v-else-if="active === 'tenders'" ref="tendersWorkspace" :key="charter.id" :company-id="charter.id" />
@@ -135,6 +135,7 @@
         @open-intake="openCompanyIntake"
         @open-connectors="active = 'connectors'"
         @open-task="openOperationalTask"
+        @open-cited="openCited"
       />
       <div v-else-if="active === 'gmao' && !state.gmaoRefreshError" class="panel empty">{{ $ui("Initialisation du référentiel GMAO…") }}</div>
 
@@ -474,7 +475,7 @@
       <!-- Review queue uses the same approval and operational actions as the existing forms. -->
       <div v-else-if="active === 'approvals'" class="company-inbox">
         <CompanyInbox ref="inboxWorkspace" :key="charter.id" :state="state" :charter="charter" :store="store" :maintenance="hasMaintenance" :role-name="roleDisplayName"
-          @open-operational-record="openOperationalRecord" @open-view="openChannelByKey"
+          @open-operational-record="openOperationalRecord" @open-view="openChannelByKey" @open-cited="openCited"
           @open-workflow-result="reviewReceived"
           @open-tools="active = 'connectors'" @review="item => inboxReview?.openReview(item.kind, item.id)" />
         <p v-if="hasMaintenance && !state.gmao" role="status">{{ $ui('Initialisation du référentiel GMAO…') }}</p>
@@ -1353,6 +1354,8 @@ export default {
     const billingWorkspace = ref(null), purchasingWorkspace = ref(null);
     const gmaoView = ref("today");
     const gmaoClientId = ref("");
+    // What the register shows when a cited source opens it: the subject the source is about.
+    const registerQuery = ref("");
     const manual = reactive({ amount: 0, memo: "" });
     const goalLimit = ref(20);
     const expandedWorkResults = reactive(new Set());
@@ -2179,6 +2182,13 @@ export default {
     async function startPartsInvoice(parts) {
       active.value='billing';await nextTick();await billingWorkspace.value?.createFromParts(parts);
     }
+    /** A source an answer, question or draft cites, opened where it lives: its record, or its view on its subject. */
+    async function openCited(target) {
+      if (target?.record) return openOperationalRecord(target.record);
+      if (!target?.view) return;
+      registerQuery.value = target.view === 'register' ? String(target.query || '') : '';
+      await openChannelByKey(target.view);
+    }
     async function openOperationalRecord(target) {
       if (target?.kind==='recordMessage') {
         try {
@@ -2672,7 +2682,7 @@ export default {
     return {
       workspaceRoot, teamDockStyle, teamBandStyle, teamDock, dockCompact, viewRow, shownGroups, moreViews, moreCount, tabTip, currentTour, tourInvite, runTour, postponeTour, dismissTour,
       inboxReview, inboxWorkspace, openCompanyIntake, reviewReceived, awaitsReview, marketReady, marketLimitText, hiring, operationalWorkspace, billingWorkspace, purchasingWorkspace, taskReview, exportMessage, openOperationalTask, openOperationalWorkOrder, openOperationalRecord, startPartsInvoice,
-      taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, subtabs, primaryViews, activeSection, hasMaintenance,
+      taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, registerQuery, openCited, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,
       charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords,
