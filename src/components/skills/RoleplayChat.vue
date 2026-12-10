@@ -1477,7 +1477,7 @@
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
                   </button>
                   <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span class="media-download-size">{{ getModelInfo(media.model).size }}</span></button>
-                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="[{ category: media.category, size: getModelInfo(media.model).size }]" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" />
+                  <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="[{ category: media.category, size: getModelInfo(media.model).size }]" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" />
                 </div>
               </div>
             </div>
@@ -2842,6 +2842,7 @@ import { companionTokenService } from "../../services/companionToken.service.js"
 import { storageService } from "../../services/storage.service.js";
 import { memoryService } from "../../services/memory.service.js";
 import { voicePipelineFor } from "../../utils/voicePipeline.js";
+import { downloadNeed } from "../../utils/downloadPresentation.js";
 import {
   getEip1193Provider,
   switchNetwork,
@@ -3189,6 +3190,9 @@ export default {
     // MODEL AVAILABILITY CHECKING
     // ═══════════════════════════════════════════════════════════════════════════
     const modelAvailability = reactive({});
+    // Each media model's plan, or the server's answer to a download that did not fit: what its card says it takes.
+    const modelPlans = reactive({});
+    const needFor = (modelKey) => downloadNeed(modelPlans[modelKey]);
     const modelAvailabilityChecked = ref(false);
 
     // Downloads socket for listening to download completion events
@@ -3352,8 +3356,10 @@ export default {
         if (response.ok) {
           const data = await response.json();
           modelAvailability[modelKey] = data.ok === true;
+          modelPlans[modelKey] = data;
         } else {
           modelAvailability[modelKey] = false;
+          modelPlans[modelKey] = null;
         }
       } catch (e) {
         modelAvailability[modelKey] = false;
@@ -3419,6 +3425,12 @@ export default {
           isDownloadingPipeline.value = false;
           downloadingPipelineKey.value = null;
           console.log(`[RoleplayChat] ${modelKey} already downloaded`);
+        } else if (response.status === 507) {
+          // It does not fit: the card says how much it takes and how much is free, and nothing starts.
+          modelPlans[modelKey] = data;
+          pendingMediaOption.value = null;
+          isDownloadingPipeline.value = false;
+          downloadingPipelineKey.value = null;
         } else {
           mediaDownloadError.value = data.error || "Download failed. Please retry.";
           pendingMediaOption.value = null;
@@ -8981,6 +8993,7 @@ export default {
       clearUploadedImage,
       // Model availability
       modelAvailability,
+      needFor,
       modelAvailabilityChecked,
       isModelAvailable,
       toggleMediaOption, remoteVideoEnabled, h3TermsAccepted, acceptRoleplayH3Terms,

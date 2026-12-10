@@ -14,6 +14,9 @@
         :active="downloadingModel === model.key"
         :progress="downloadProgress"
         :disabled="!!downloadingModel"
+        :need-bytes="needFor(model).needBytes"
+        :need-known="needFor(model).needKnown"
+        :free-bytes="needFor(model).freeBytes"
         :cancellable="skill.execution?.managesGeneration"
         @cancel="cancelDownload"
         @download="downloadModel(model)"
@@ -221,6 +224,7 @@
 <script>
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import DownloadRequirement from '../DownloadRequirement.vue';
+import { downloadNeed } from '../../utils/downloadPresentation.js';
 import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import { remoteInference, refreshRemoteInference, remoteRequirementSatisfied } from '../../stores/remoteInference.js';
 import { getSkillModelRequirements, MODEL_REQUIREMENTS } from '../../skills/flagship.js';
@@ -249,6 +253,14 @@ export default {
     const localInputs = reactive({});
     const inputError = ref('');
     const checkedModels = reactive({});
+    // Each media model's plan, or the server's answer to a download that did not fit: what its card says it takes.
+    const checkedPlans = reactive({});
+    // What one card's download takes: the plan's totals, or a language model's published size.
+    const needFor = (model) => {
+      if (model.type !== 'llm') return downloadNeed(checkedPlans[model.key]);
+      const bytes = Number(model.filesizeBytes);
+      return { needBytes: bytes > 0 ? bytes : 0, needKnown: bytes > 0, freeBytes: null };
+    };
     let modelTimer, checking = false, disposed = false, downloadEpoch = 0;
     let activePipelineIds = [], activeFilename = null;
     const autoFillPrompt = ref('');
@@ -395,7 +407,9 @@ export default {
           if (model.type === 'llm') checkedModels[model.key] = await window.electronAPI?.checkModel?.(model.filename) === true;
           else {
             const response = await fetch(`${base()}/pipelines/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline: model.pipeline || model.key }), signal: AbortSignal.timeout(5000) });
-            checkedModels[model.key] = response.ok && (await response.json()).ok === true;
+            const plan = response.ok ? await response.json() : null;
+            checkedModels[model.key] = plan?.ok === true;
+            checkedPlans[model.key] = plan;
           }
         } catch { checkedModels[model.key] = false; }
       }
@@ -416,6 +430,8 @@ export default {
             if (!await window.electronAPI?.downloadModel?.(model.url, model.filename)) throw new Error('The download did not finish. Retry when ready.');
           } else {
             const response = await fetch(`${base()}/pipelines/prefetch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline: model.pipeline || model.key }), signal: AbortSignal.timeout(15000) });
+            // It does not fit: the card says how much it takes and how much is free, and nothing starts.
+            if (response.status === 507) { checkedPlans[model.key] = await response.json().catch(() => ({})); return; }
             if (!response.ok) throw new Error('The download could not start. Check the local server.');
             const data = await response.json();
             activePipelineIds = data.pipelines_started?.length ? data.pipelines_started : data.pipeline_id ? [data.pipeline_id] : [];
@@ -572,6 +588,7 @@ Return ONLY the JSON, no explanation.`;
       getImagePreview,
       downloadModel,
       cancelDownload,
+      needFor,
       autoFillInputs,
       executeSkill,
       setExecutionResult,
