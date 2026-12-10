@@ -10,6 +10,7 @@ import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, understand as understandWith } from "../../../src/main/db/repos/teamBrief.js";
 import { standIn } from "./stand-in-reader.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import { salesProposalCard, maintenanceProposalCard } from "../../../src/services/company/approvalCard.js";
 
 /**
  * A proposal is only as good as the records it was written from, and a decision holds for the state
@@ -120,6 +121,12 @@ assert.ok(standing.waiting("dates")[0].nextAt > Date.now());
 // A day typed by the owner is within a year (U23).
 assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: Date.now() + 40 * 365 * DAY, confirmed: true, decidedBy: "Camille" }), /within a year/);
 assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: Date.now() - DAY, confirmed: true, decidedBy: "Camille" }), /in the future/);
+// Review 25: the approval card applies main's rule from the same function, so a day it lets through is a day main
+// accepts, and a day main refuses keeps Allow off: a past day, and one past a year, for a follow-up or a slot.
+for (const [day, missing] of [[Date.now() - DAY, ["date"]], [Date.now() + 40 * 365 * DAY, ["far"]], [Date.now() + 367 * DAY, ["far"]], [Date.now() + 10 * DAY, []], [null, ["date"]]]) {
+  assert.deepEqual(salesProposalCard(moved, { nextAt: day }).missing, missing, `follow-up ${day}`);
+  assert.deepEqual(maintenanceProposalCard({ kind: "slot", label: "OI · Panne" }, { scheduledAt: day }).missing, missing, `slot ${day}`);
+}
 
 // ── Filing a text does not bring back a date the owner set aside (U15) ───────────────────
 team("both");

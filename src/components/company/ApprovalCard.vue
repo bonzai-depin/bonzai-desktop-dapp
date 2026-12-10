@@ -31,7 +31,7 @@
         <p :id="hintId" class="approval-card__note">{{ denyHint }}</p>
         <div class="approval-card__buttons">
           <button v-tip="denyHint" type="button" class="bz-btn bz-btn--destructive" :aria-describedby="hintId" :disabled="!!denyWhy" @click="decided('deny', reason.trim())">{{ t("companyScreen.approvalConfirmDeny") }}</button>
-          <button type="button" class="bz-btn bz-btn--ghost" @click="cancelDeny">{{ t("companyScreen.approvalCancel") }}</button>
+          <button v-tip="t('companyScreen.approvalCancelTip')" type="button" class="bz-btn bz-btn--ghost" @click="cancelDeny">{{ t("companyScreen.approvalCancel") }}</button>
         </div>
       </template>
       <div v-else class="approval-card__buttons">
@@ -79,6 +79,7 @@ const denying = ref(false), reason = ref("");
 // What a waiting action lacks of what its row in the fact table requires (shared/actionFacts.js), as catalog keys.
 const MISSING = {
   amount: "companyScreen.approvalNoAmount",
+  far: "companyScreen.approvalDayFar",
   currency: "companyScreen.approvalNoCurrency",
   recipient: "companyScreen.approvalNoRecipient",
   recipients: "companyScreen.approvalNoRecipients",

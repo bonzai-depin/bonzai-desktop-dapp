@@ -150,6 +150,9 @@ assert.deepEqual(visit.map((a) => a.workOrderId), [planned.id]);
 assert.equal(new Date(visit[0].scheduledAt).getUTCMonth(), new Date(due).getUTCMonth());
 // Approving is the calendar change a person would have made; nothing is sent.
 const before = db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n;
+// Review 25: a slot past a year is refused like a past one, by the rule the approval card applies too.
+assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: Date.now() + 400 * DAY }), /Choose a slot within a year/);
+assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: Date.now() - HOUR }), /Choose a slot in the future/);
 const moved = actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: slot.scheduledAt + HOUR });
 assert.equal(moved.decision, "owner_edited");
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(zetaJob.id).scheduled_at, slot.scheduledAt + HOUR);

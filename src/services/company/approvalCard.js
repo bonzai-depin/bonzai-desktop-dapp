@@ -22,6 +22,7 @@ import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
 import { factsOf, fieldOf, jsonOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
 import { mayUseProviders } from "../../shared/teamPrivacy.js";
+import { dayProblem } from "../../shared/proposalDay.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -239,7 +240,7 @@ const proposal = (fields) => ({ forTask: false, once: true, act: null, leaves: n
  * the day chosen on the page (null when the field was cleared); `read` that a text stating what the records do not
  * carry was read or rewritten by the owner.
  */
-export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false } = {}) {
+export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false, now = Date.now() } = {}) {
   const t = (source, params) => operationText(source, locale, params);
   const label = text(r.label);
   if (r.draft != null)
@@ -254,7 +255,8 @@ export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false 
     type: `team.${r.kind}`, title: label,
     effect: t("Sets the next follow-up of {case} to {date}.", { case: label || "?", date: dayOf(day, locale) || "?" }),
     args: [{ label: t("Customer case"), value: label }, { label: t("Next follow-up"), value: dayOf(day, locale) }],
-    undo: "yes", missing: Number.isFinite(day) ? [] : ["date"],
+    // A day main would refuse keeps Allow off: the same rule (review 25).
+    undo: "yes", missing: [dayProblem(day, now)].filter(Boolean),
   });
 }
 
@@ -262,7 +264,7 @@ export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false 
  * A maintenance proposal: a message for the client put in the outbox, or a slot booked in the planning. `r.mails`
  * (main, gmaoActions.mailsAtOnce) names the client when the contract's standing approval sends that message at once.
  */
-export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, read = false } = {}) {
+export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, read = false, now = Date.now() } = {}) {
   const t = (source, params) => operationText(source, locale, params);
   const order = { label: t("Work order"), value: text(r.label) };
   if (r.draft != null) {
@@ -284,7 +286,7 @@ export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, re
     type: `maintenance.${r.kind}`, title: text(r.label),
     effect: t("Books this work order for {date} in the planning. Nothing is sent.", { date: shown || "?" }),
     args: [order, { label: t("Proposed slot"), value: shown }],
-    undo: "yes", missing: shown ? [] : ["date"],
+    undo: "yes", missing: [dayProblem(when, now)].filter(Boolean),
   });
 }
 

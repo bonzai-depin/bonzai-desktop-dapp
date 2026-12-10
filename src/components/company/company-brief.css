@@ -1,5 +1,6 @@
 /* The brief of every team: maintenance and all the others share these rules. */
-.brief { display: grid; gap: var(--bz-space-5); min-width: 0; }
+/* Sections stand 32 px apart, more than the lines inside them (review 25). */
+.brief { display: grid; gap: var(--bz-space-6); min-width: 0; }
 .brief-warn-text { color: var(--bz-fg); font-weight: var(--bz-weight-strong); }
 .brief-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--bz-space-2); }
 .brief-findings li { display: grid; gap: var(--bz-space-1); min-width: 0; overflow-wrap: anywhere; }

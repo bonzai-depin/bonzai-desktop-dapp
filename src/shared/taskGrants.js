@@ -109,17 +109,18 @@ const COMMITTING_WORDS = ["批准", "接受", "完成", "付款", "支付", "已
   "失注", "取消", "キャンセル", "納品", "請求", "契約", "解約", "승인", "수락", "완료", "지급", "결제", "서명", "발송", "전송", "발행", "게시", "제출", "확정",
   "취소", "수주", "실주", "납품", "청구", "계약", "환불", "已签约", "已下单", "発注済", "発注", "合意", "합의", "낙찰"];
 // Words that wait or deny leave a committing word uncommitted only when they come right before it, in the same
-// phrase: pending_signature, awaiting payment, not_sent, ready_to_sign, un-signed, not yet paid, en attente de
-// paiement, pas encore signé, pendiente de pago, sin firma, не подписан, ожидает оплаты. A committing word followed by
+// phrase: pending_signature, awaiting payment, not_sent, ready_to_sign, not yet paid, en attente de paiement, pas encore
+// signé, pendiente de pago, sin firma, не подписан, ожидает оплаты. "un" is not one (review 25): it is the French and
+// Spanish article ("un paiement", "un pago"), and "un-signed" written apart is asked, like anything in doubt. A committing word followed by
 // one ("paid_pending", "signed_awaiting_countersignature") is committed, and so is one denied twice ("not not signed"):
 // when in doubt, the owner is asked. Chinese, Japanese and Korean say waiting with a mark before or after the word,
 // as their grammar puts it: 待付款, 未承認, 承認待ち, 미결제, 승인 대기.
-const NOT_YET = ["pending", "awaiting", "waiting", "waiting for", "not", "not yet", "non", "no", "un", "ready to",
+const NOT_YET = ["pending", "awaiting", "waiting", "waiting for", "not", "not yet", "non", "no", "ready to",
   "en attente de", "en attente d", "en attente", "attente de", "attente d", "attente", "pas", "pas encore",
   "pendiente de", "pendiente", "en espera de", "espera de", "sin",
   "не", "ожидает", "ожидают", "ожидается", "ожидание", "ожидании", "ожидания"]
   .map((phrase) => phrase.split(" ")).sort((a, b) => b.length - a.length);
-const NEGATORS = new Set(["not", "non", "no", "un", "pas", "sin", "не"]);
+const NEGATORS = new Set(["not", "non", "no", "pas", "sin", "не"]);
 const NOT_YET_MARKS = { before: ["待", "未", "미", "대기"], after: ["待", "대기"] };
 // Flags that confirm, accept, sign, pay or send whatever the type: an action carrying one is asked every time.
 const COMMITTING_FLAGS = ["accepted", "approved", "authorized", "confirmed", "final", "paid", "publish", "send", "serviceAcceptance", "signed", "validated"];
@@ -169,21 +170,27 @@ function hasIban(text) {
   }
   return false;
 }
-// The words for bank details name them only beside a code: a BIC as such codes are written (8 or 11 capitals and
-// digits), or at least six digits (an account, a sort code, a routing number, a RIB), right after the word or right
+// The words for bank details name them only beside a code: a BIC as such codes are written (8 or 11 letters and
+// digits, the first six letters), or at least six digits (an account, a sort code, a routing number, a RIB), right after the word or right
 // before it; or when the text says they change ("payer sur le nouveau RIB", "bank details have changed"), which is
 // how invoice fraud asks. "Swift", "rib cage" or "BIC pen" alone name nothing.
 const BANK_WORDS = /(?<![\p{L}\p{N}])(?:iban|bic|swift(?: code)?|rib|sort code|routing number|account number|account no|bank details|bank account|coordonn[eé]es bancaires|relev[eé] d['’]identit[eé] bancaire)(?![\p{L}\p{N}])/giu;
 const BIC = "[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?";
 const CODE_AFTER = new RegExp(`^[\\s:=#°.()\\-–—]*(?:(?:n|no|nr|num)[°.:]?\\s*)?(?:${BIC}(?![\\p{L}\\p{N}])|(?:\\d[\\s-]?){5}\\d)`, "u");
 const CODE_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${BIC}|\\d(?:[\\s-]?\\d){5})[\\s:=#()\\-–—]*$`, "u");
+// After a word that only ever labels a code (BIC, IBAN, "swift code"), the BIC is read in any case (review 25:
+// "bic: bnpafrpp"). After "swift" or "RIB" alone, which also read as plain words ("swift delivery"), it is read in
+// capitals only, as banks print it.
+const ANY_CASE_AFTER = /^(?:bic|iban|swift code)$/i;
+const CODE_AFTER_ANY_CASE = new RegExp(CODE_AFTER.source, "iu"), CODE_BEFORE_ANY_CASE = new RegExp(CODE_BEFORE.source, "iu");
 const CHANGE_BEFORE = /(?<![\p{L}\p{N}])(?:new|updated|changed|different|nouveaux?|nouvel(?:le)?s?|autres?|changement d[eu]s?|modification d[eu]s?|nuev[oa]s?|cambio de|otr[oa]s?|нов\p{L}*|смена)\s+(?:(?:the|our|my|your|le|la|les|du|des|de|d['’]|notre|nos|votre|vos|el|los|las|sus?|nuestr[oa]s?)\s*)?$/iu;
 const CHANGE_AFTER = /^\s*(?:(?:have|has|is|are|a|ont|est|sont|han|ha)\s+)?(?:changed|updated|chang[ée]e?s?|modifi[ée]e?s?|cambiad[oa]s?|actualizad[oa]s?|изменен\p{L}*)(?![\p{L}\p{N}])/iu;
 function namesBankDetails(value) {
   const text = plainText(value);
   for (const match of text.matchAll(BANK_WORDS)) {
     const end = match.index + match[0].length, before = text.slice(Math.max(0, match.index - 80), match.index), after = text.slice(end, end + 80);
-    if (CODE_AFTER.test(after) || CODE_BEFORE.test(before) || CHANGE_BEFORE.test(before) || CHANGE_AFTER.test(after)) return true;
+    const [codeAfter, codeBefore] = ANY_CASE_AFTER.test(match[0]) ? [CODE_AFTER_ANY_CASE, CODE_BEFORE_ANY_CASE] : [CODE_AFTER, CODE_BEFORE];
+    if (codeAfter.test(after) || codeBefore.test(before) || CHANGE_BEFORE.test(before) || CHANGE_AFTER.test(after)) return true;
   }
   return false;
 }

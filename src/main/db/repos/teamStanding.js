@@ -9,6 +9,7 @@ import { delayBefore } from "../../../shared/ruleDelays.js";
 import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/earnedRule.js";
 import { checkGrounding } from "../../../shared/grounding.js";
 import { denialReason } from "../../../shared/denialReason.js";
+import { dayProblem } from "../../../shared/proposalDay.js";
 
 /**
  * Standing instructions and what they prepare, for every team that is not maintenance (which keeps
@@ -294,8 +295,9 @@ export function decide(companyId, input = {}) {
       action = row(companyId, r.id); edited = typed = true;
     }
     if (r.draft == null && input.nextAt != null && input.nextAt !== parse(r.payload, {}).nextAt) {
-      if (!Number.isFinite(input.nextAt) || input.nextAt <= now) throw new Error("Choose a day in the future.");
-      if (input.nextAt > now + 366 * DAY) throw new Error("Choose a day within a year.");
+      // The rule the approval card applies too (shared/proposalDay.js).
+      const problem = dayProblem(input.nextAt, now);
+      if (problem) throw new Error(problem === "far" ? "Choose a day within a year." : "Choose a day in the future.");
       db().prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), nextAt: input.nextAt }), r.id);
       action = row(companyId, r.id); edited = true;
     }

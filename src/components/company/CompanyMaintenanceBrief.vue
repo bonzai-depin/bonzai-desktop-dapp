@@ -644,7 +644,7 @@ async function decide(l, decision, reason) {
     <section v-for="s in shown" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
       <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
       <article v-for="(l, i) in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }" :style="{ '--i': i }">
-        <button class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
+        <button v-tip="opened === lineKey(s.id, l) ? ui('Replier cette ligne') : ui('Voir ce que compte cette ligne')" class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
           <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
           <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
           <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
@@ -745,7 +745,7 @@ async function decide(l, decision, reason) {
                 <!-- The report is read first, then decided: on the approval card while it waits (what publishing does, who can
                      read it, Allow once or Deny with a reason), or withdrawn once it is on the client's page. -->
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="Boolean(reportHtml[r.id])" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
+                  <button v-tip="ui('Affiche le rapport tel que le client le lira sur sa page.')" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="Boolean(reportHtml[r.id])" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
                 </div>
                 <iframe v-if="reportHtml[r.id]" class="brief-report" sandbox="" :srcdoc="reportHtml[r.id]" :title="r.label"></iframe>
                 <ApprovalCard v-if="!r.published" :card="clientReportCard(r, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('report:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
@@ -779,8 +779,8 @@ async function decide(l, decision, reason) {
                       <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai relu ce message.") }}</span></label>
                     </template>
                     <div class="brief-actions">
-                      <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
-                      <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="typed(r) ? armed === 'base:' + r.id : undefined" @click="typed(r) ? arm('base:' + r.id) : baseText(r)">{{ ui("Revenir au texte de base") }}</button>
+                      <button v-if="r.draft != null" v-tip="typed(r) ? ui('Votre texte reste tel que vous l’avez écrit : la reformulation ne part que du texte proposé.') : ui('Fait reformuler ce texte par le modèle ; chaque date, montant et nom est de nouveau vérifié contre le dossier.')" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
+                      <button v-if="r.draft != null && r.drafter !== 'template'" v-tip="ui('Remet le texte préparé par la consigne, sans la formulation du modèle.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="typed(r) ? armed === 'base:' + r.id : undefined" @click="typed(r) ? arm('base:' + r.id) : baseText(r)">{{ ui("Revenir au texte de base") }}</button>
                     </div>
                     <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
                     <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />

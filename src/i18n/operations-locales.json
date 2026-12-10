@@ -2683,7 +2683,14 @@
     "cmms_81ab7b5d8": "{count} [[count|one=propuesta rechazada|other=propuestas rechazadas]], con su motivo",
     "cmms_177d4c0ef": "Rechazada: {reason} · por {name}",
     "cmms_dfa182079": "Rechazada antes, el {date}: {reason}",
-    "cmms_ffa69e18f": "Semana del {day}"
+    "cmms_ffa69e18f": "Semana del {day}",
+    "cmms_e8b64147e": "Elija una franja dentro del próximo año.",
+    "cmms_dbaa2f42e": "Hace que el modelo reformule este texto; cada fecha, importe y nombre se vuelve a comprobar con el expediente.",
+    "cmms_1e4a72e5a": "Vuelve al texto preparado por la consigna, sin la redacción del modelo.",
+    "cmms_0f3226a73": "Muestra el informe tal como el cliente lo leerá en su página.",
+    "cmms_043ad924a": "Copia el texto al portapapeles para que lo envíe usted.",
+    "cmms_6f1fe7116": "Ver lo que cuenta esta línea",
+    "cmms_a6edd8425": "Plegar esta línea"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5369,7 +5376,14 @@
     "cmms_81ab7b5d8": "却下した提案 {count} 件（理由あり）",
     "cmms_177d4c0ef": "却下: {reason} · {name}",
     "cmms_dfa182079": "{date} に却下済み: {reason}",
-    "cmms_ffa69e18f": "{day} の週"
+    "cmms_ffa69e18f": "{day} の週",
+    "cmms_e8b64147e": "1年以内の日程を選んでください。",
+    "cmms_dbaa2f42e": "モデルにこの文章を言い換えさせます。日付・金額・名前はすべて記録と再照合されます。",
+    "cmms_1e4a72e5a": "指示が用意した文章に戻し、モデルの言い換えを外します。",
+    "cmms_0f3226a73": "顧客が自分のページで読むとおりに報告書を表示します。",
+    "cmms_043ad924a": "文章をクリップボードにコピーします。送信はご自身で行います。",
+    "cmms_6f1fe7116": "この行の内訳を見る",
+    "cmms_a6edd8425": "この行を閉じる"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8055,7 +8069,14 @@
     "cmms_81ab7b5d8": "거절한 제안 {count}건(사유 포함)",
     "cmms_177d4c0ef": "거절됨: {reason} · {name}",
     "cmms_dfa182079": "{date}에 거절됨: {reason}",
-    "cmms_ffa69e18f": "{day} 주"
+    "cmms_ffa69e18f": "{day} 주",
+    "cmms_e8b64147e": "1년 이내의 일정을 선택하세요.",
+    "cmms_dbaa2f42e": "모델이 이 글을 다시 쓰게 합니다. 날짜, 금액, 이름은 모두 기록과 다시 대조합니다.",
+    "cmms_1e4a72e5a": "지침이 준비한 글로 되돌리고 모델의 표현은 버립니다.",
+    "cmms_0f3226a73": "고객이 자기 페이지에서 읽을 모습 그대로 보고서를 보여 줍니다.",
+    "cmms_043ad924a": "글을 클립보드에 복사합니다. 보내기는 직접 하세요.",
+    "cmms_6f1fe7116": "이 줄의 내용을 봅니다",
+    "cmms_a6edd8425": "이 줄을 접습니다"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10741,7 +10762,14 @@
     "cmms_81ab7b5d8": "Отклонено предложений: {count}, с вашей причиной",
     "cmms_177d4c0ef": "Отклонено: {reason} · {name}",
     "cmms_dfa182079": "Ранее отклонено {date}: {reason}",
-    "cmms_ffa69e18f": "Неделя с {day}"
+    "cmms_ffa69e18f": "Неделя с {day}",
+    "cmms_e8b64147e": "Выберите окно в пределах года.",
+    "cmms_dbaa2f42e": "Модель перефразирует текст; каждая дата, сумма и имя снова сверяются с делом.",
+    "cmms_1e4a72e5a": "Возвращает текст, подготовленный инструкцией, без формулировки модели.",
+    "cmms_0f3226a73": "Показывает отчёт так, как клиент прочтёт его на своей странице.",
+    "cmms_043ad924a": "Копирует текст в буфер обмена, чтобы вы отправили его сами.",
+    "cmms_6f1fe7116": "Показать, что входит в эту строку",
+    "cmms_a6edd8425": "Свернуть эту строку"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13427,6 +13455,13 @@
     "cmms_81ab7b5d8": "已拒绝 {count} 个提案，附您的理由",
     "cmms_177d4c0ef": "已拒绝：{reason} · {name}",
     "cmms_dfa182079": "此前于 {date} 拒绝：{reason}",
-    "cmms_ffa69e18f": "{day} 那一周"
+    "cmms_ffa69e18f": "{day} 那一周",
+    "cmms_e8b64147e": "请选择一年以内的时段。",
+    "cmms_dbaa2f42e": "让模型改写这段文字；每个日期、金额和名称都会再次与记录核对。",
+    "cmms_1e4a72e5a": "恢复为指令准备的文本，不用模型的措辞。",
+    "cmms_0f3226a73": "按客户在其页面上看到的样子显示报告。",
+    "cmms_043ad924a": "将文字复制到剪贴板，由您自己发送。",
+    "cmms_6f1fe7116": "查看此行统计的内容",
+    "cmms_a6edd8425": "收起此行"
   }
 }

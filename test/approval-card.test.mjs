@@ -150,7 +150,7 @@ test("an IBAN is found however it is written and only a real one is; every argum
   assert.equal(visit({ lines: [{ status: "shipped" }] }), null, "a state inside a list");
   // Waiting and denying words before the committing one, in every script the interface reads (review 23: a waiting
   // word after it no longer counts, except where Chinese, Japanese and Korean grammar puts it).
-  for (const status of ["pending_signature", "awaiting payment", "not_sent", "ready_to_sign", "un-signed", "non signé", "не подписан",
+  for (const status of ["pending_signature", "awaiting payment", "not_sent", "ready_to_sign", "non signé", "не подписан",
     "待付款", "待签署", "未承認", "承認待ち", "미결제", "승인 대기"])
     assert.equal(visit({ status }), "maintenance.saveRecord|kind=visit", status);
   // The words review 22 added, after NFKC: full-width and invisible characters do not hide them.
@@ -186,12 +186,19 @@ test("hidden IBANs are found, waiting words count only before the committed word
   for (const status of ["paid_pending", "signed_awaiting_countersignature", "completed_pending", "signature_pending", "paymentAwaiting", "not not signed",
     "not un-signed", "pending: no, paid: yes", "not ready to sign", "paid2", "pa\u200bid", "paid\u200bpending", "not\u200bsigned"])
     assert.equal(visit({ status }), null, status);
+  // Review 25: "un" is the French and Spanish article, not a word that waits: a payment is committed, and "un-signed"
+  // written apart is asked like anything in doubt.
+  for (const status of ["un paiement", "un pago", "un-signed", "un signed"]) assert.equal(visit({ status }), null, status);
   // Not yet committed: the waiting or denying word right before it, in English, French, Spanish and Russian.
   for (const status of ["awaiting_payment", "not_signed", "unpaid", "not yet paid", "en attente de paiement", "en_attente_signature", "pas encore signé",
     "pendiente de pago", "sin firma", "ожидает оплаты", "ещё не подписан"])
     assert.equal(visit({ status }), granted, status);
   // A bank word alone names nothing; beside a BIC or an account, sort code, routing number or RIB, it does.
   for (const note of ["Swift", "Rib cage", "BIC pen", "swift delivery of PO 123", "Passer au RIB du chantier demain"]) assert.equal(visit({ note }), granted, note);
+  // Review 25: after a word that only labels a code, a BIC is read in any case, and still only in a BIC's shape (8 or
+  // 11 letters and digits, six letters first). After "swift" alone, a plain word too, it is read in capitals only.
+  for (const note of ["bic: bnpafrpp", "BIC bnpafrppxxx", "Swift code: Bnpafrpp", "bnpafrpp (bic)", "iban/bic : bnpafrpp"]) assert.equal(visit({ note }), null, note);
+  for (const note of ["bic: bnpafrp", "bic bnpafrppx", "bic 12pafrpp", "swift delivery of PO 123", "Swift shipping today"]) assert.equal(visit({ note }), granted, note);
   for (const note of ["BIC: BNPAFRPP", "Swift BNPAFRPPXXX", "RIB 30004 00001 01234567890 12", "sort code 12-34-56", "routing number 021000021", "BNPAFRPP (BIC)",
     "account no. 12345678", "Payer sur le nouveau RIB", "Our bank details have changed", "Changement de coordonnées bancaires", "nueva IBAN a partir de hoy"])
     assert.equal(visit({ note }), null, note);
@@ -345,4 +352,34 @@ test("the brief views decide team work and client requests only on the approval 
     assert.deepEqual(outside, [], `${file} decides outside the approval card`);
     if (file === "CompanyMaintenanceBrief.vue") for (const name of ["decide", "decideDrift", "decideApproval", "decideRequest", "acceptWeek", "declineWeek", "decideAction", "decideReport"]) assert.ok(deciding.has(name), `${name} is read as a decision`);
   }
+});
+
+// Review 25, item 9: every view gets tooltips. The briefs' buttons that act on a text, a report or a line say what they
+// do on hover, and a disabled "Reformuler" says why; the card's "Annuler" says that nothing is decided. Each tooltip
+// is copy of the catalog, so it reads in the owner's language. Item 10: the brief's sections stand 32 px apart.
+test("the brief's text, report and line buttons explain themselves, and sections stand 32 px apart", async () => {
+  const fs = await import("node:fs");
+  const read = (file) => fs.readFileSync(new URL(`../src/components/company/${file}`, import.meta.url), "utf8");
+  const copy = JSON.parse(fs.readFileSync(new URL("../src/i18n/operations-copy.json", import.meta.url)));
+  const tagOf = (source, marker) => {
+    const at = source.indexOf(marker);
+    assert.ok(at >= 0, `no ${marker}`);
+    return source.slice(source.lastIndexOf("<button", at), source.indexOf(">", source.lastIndexOf("<button", at)) + 1);
+  };
+  const views = { "CompanyBrief.vue": ['ui("Reformuler")', 'ui("Copier")', 'class="brief-line__head"'],
+    "CompanyMaintenanceBrief.vue": ['ui("Reformuler")', 'ui("Revenir au texte de base")', 'ui("Lire le rapport")', 'class="brief-line__head"'] };
+  for (const [file, markers] of Object.entries(views)) {
+    const source = read(file);
+    for (const marker of markers) {
+      const tag = tagOf(source, marker);
+      assert.match(tag, /v-tip="/, `${file}: ${marker} has no tooltip`);
+      for (const [, said] of tag.matchAll(/ui\('([^']+)'\)/g)) assert.ok(copy.keys[said], `${file}: "${said}" is not in the catalog`);
+    }
+    // A disabled "Reformuler" says why: the owner's own words are never reworded.
+    assert.match(tagOf(source, 'ui("Reformuler")'), /typed\(r\) \? ui\('Votre texte reste tel que vous l’avez écrit/);
+  }
+  assert.match(tagOf(read("ApprovalCard.vue"), "companyScreen.approvalCancel\")"), /v-tip="t\('companyScreen\.approvalCancelTip'\)"/);
+  const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
+  for (const [locale, messages] of Object.entries(companyScreenMessages)) assert.ok(messages.companyScreen?.approvalCancelTip || messages.approvalCancelTip, `the card's cancel tooltip in ${locale}`);
+  assert.match(read("company-brief.css"), /^\.brief \{[^}]*gap: var\(--bz-space-6\);/m);
 });

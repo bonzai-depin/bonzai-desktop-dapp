@@ -13,6 +13,7 @@ import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js"
 import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
 import { unchangedStreak } from "../../../shared/earnedRule.js";
 import { denialReason } from "../../../shared/denialReason.js";
+import { dayProblem } from "../../../shared/proposalDay.js";
 import { standingMailOf } from "./actionConsequences.js";
 
 /**
@@ -325,7 +326,9 @@ export function decide(companyId, input = {}) {
       edited = typed = true;
     }
     if (r.draft == null && input.scheduledAt != null && input.scheduledAt !== parse(r.payload, {}).scheduledAt) {
-      if (!Number.isFinite(input.scheduledAt) || input.scheduledAt <= Date.now()) throw new Error("Choose a slot in the future.");
+      // The rule the approval card applies too (shared/proposalDay.js): to come, and within a year.
+      const problem = dayProblem(input.scheduledAt);
+      if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot in the future.");
       db().prepare("UPDATE gmao_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), scheduledAt: input.scheduledAt, late: !!parse(r.payload, {}).deadline && input.scheduledAt > parse(r.payload, {}).deadline }), r.id);
       action = row(companyId, r.id);
       edited = true;

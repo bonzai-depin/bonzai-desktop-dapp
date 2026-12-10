@@ -6620,7 +6620,21 @@
     "Declined before, on {date}: {reason}": "cmms_dfa182079",
     "Refusée avant, le {date} : {reason}": "cmms_dfa182079",
     "Week of {day}": "cmms_ffa69e18f",
-    "Semaine du {day}": "cmms_ffa69e18f"
+    "Semaine du {day}": "cmms_ffa69e18f",
+    "Choose a slot within a year.": "cmms_e8b64147e",
+    "Choisissez un créneau dans l’année qui vient.": "cmms_e8b64147e",
+    "Has the text model word this text again; each date, amount and name is checked against the record again.": "cmms_dbaa2f42e",
+    "Fait reformuler ce texte par le modèle ; chaque date, montant et nom est de nouveau vérifié contre le dossier.": "cmms_dbaa2f42e",
+    "Puts back the text the instruction prepared, without the model’s wording.": "cmms_1e4a72e5a",
+    "Remet le texte préparé par la consigne, sans la formulation du modèle.": "cmms_1e4a72e5a",
+    "Shows the report as the client will read it on their page.": "cmms_0f3226a73",
+    "Affiche le rapport tel que le client le lira sur sa page.": "cmms_0f3226a73",
+    "Copies the text to the clipboard, for you to send yourself.": "cmms_043ad924a",
+    "Copie le texte dans le presse-papiers, pour l’envoyer vous-même.": "cmms_043ad924a",
+    "See what this line counts": "cmms_6f1fe7116",
+    "Voir ce que compte cette ligne": "cmms_6f1fe7116",
+    "Fold this line": "cmms_a6edd8425",
+    "Replier cette ligne": "cmms_a6edd8425"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10620,7 +10634,14 @@
     "cmms_81ab7b5d8": "{count} [[count|one=proposal|other=proposals]] declined, with your reason",
     "cmms_177d4c0ef": "Declined: {reason} · by {name}",
     "cmms_dfa182079": "Declined before, on {date}: {reason}",
-    "cmms_ffa69e18f": "Week of {day}"
+    "cmms_ffa69e18f": "Week of {day}",
+    "cmms_e8b64147e": "Choose a slot within a year.",
+    "cmms_dbaa2f42e": "Has the text model word this text again; each date, amount and name is checked against the record again.",
+    "cmms_1e4a72e5a": "Puts back the text the instruction prepared, without the model’s wording.",
+    "cmms_0f3226a73": "Shows the report as the client will read it on their page.",
+    "cmms_043ad924a": "Copies the text to the clipboard, for you to send yourself.",
+    "cmms_6f1fe7116": "See what this line counts",
+    "cmms_a6edd8425": "Fold this line"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14620,6 +14641,13 @@
     "cmms_81ab7b5d8": "{count} [[count|one=proposition refusée|other=propositions refusées]], avec votre raison",
     "cmms_177d4c0ef": "Refusée : {reason} · par {name}",
     "cmms_dfa182079": "Refusée avant, le {date} : {reason}",
-    "cmms_ffa69e18f": "Semaine du {day}"
+    "cmms_ffa69e18f": "Semaine du {day}",
+    "cmms_e8b64147e": "Choisissez un créneau dans l’année qui vient.",
+    "cmms_dbaa2f42e": "Fait reformuler ce texte par le modèle ; chaque date, montant et nom est de nouveau vérifié contre le dossier.",
+    "cmms_1e4a72e5a": "Remet le texte préparé par la consigne, sans la formulation du modèle.",
+    "cmms_0f3226a73": "Affiche le rapport tel que le client le lira sur sa page.",
+    "cmms_043ad924a": "Copie le texte dans le presse-papiers, pour l’envoyer vous-même.",
+    "cmms_6f1fe7116": "Voir ce que compte cette ligne",
+    "cmms_a6edd8425": "Replier cette ligne"
   }
 }

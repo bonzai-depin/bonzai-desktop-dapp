@@ -96,8 +96,17 @@ watch(owner, (v) => { try { localStorage.setItem("bz.owner.name", v); } catch { 
 // A proposal is decided under a name: while none is kept on this device, the field shows beside the proposals.
 const ownerKnown = ref(!!owner.value.trim());
 
+// The card whose decision is being saved (review 25): a refused decision says why on that card, where the owner acted.
+const cardKey = ref(""), cardError = ref("");
+const errorOf = (key) => (cardKey.value === key ? cardError.value : "");
+// Marks the card a decision comes from; false, so `mark(key) || run(...)` goes on to the decision. Anything else run
+// says its error at the top of the brief.
+let marked = false;
+const mark = (key) => { cardKey.value = key; cardError.value = ""; marked = true; return false; };
 async function run(fn, done) {
   if (busy.value) return;
+  if (!marked) { cardKey.value = ""; cardError.value = ""; }
+  marked = false;
   busy.value = true;
   error.value = "";
   armed.value = "";
@@ -107,7 +116,9 @@ async function run(fn, done) {
     emit("changed");
     return result;
   } catch (e) {
-    error.value = operationError(e, i18n.state.locale);
+    const message = operationError(e, i18n.state.locale);
+    if (cardKey.value) cardError.value = message;
+    else error.value = message;
   } finally {
     busy.value = false;
     await load();
@@ -264,7 +275,7 @@ const arm = (key) => { armed.value = armed.value === key ? "" : key; };
 const chosenDay = (r) => (r.draft != null || dates.value[r.id] == null ? undefined : dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : null);
 // Allow, or Deny with the owner's reason: main keeps it with the decision, and refuses a denial without one.
 const decideAction = (r, decision, reason) =>
-  run(
+  mark(`action:${r.id}`) || run(
     () => team.decide(props.companyId, { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : undefined }),
     (a) => (decision === "dismiss" ? ui("Proposition écartée.") : a.result?.nextAt ? ui("Prochain suivi fixé au {date}.", { date: day(a.result.nextAt) }) : ui("Message rangé dans le dossier. Rien n’a été envoyé : il vous reste à l’envoyer.")),
   );
@@ -484,7 +495,7 @@ const examples = computed(() => (hasTrade.value
       <section v-for="s in shown" :key="s.id" class="brief-section" :class="'brief-section--' + s.id">
         <h4><span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>{{ ui(s.title) }}</h4>
         <article v-for="(l, i) in s.lines" :key="lineKey(s.id, l)" class="brief-line" :class="{ open: opened === lineKey(s.id, l) }" :style="{ '--i': i }">
-          <button class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
+          <button v-tip="opened === lineKey(s.id, l) ? ui('Replier cette ligne') : ui('Voir ce que compte cette ligne')" class="brief-line__head" :class="{ 'brief-line__head--inline': !parts(l).lead }" :aria-expanded="opened === lineKey(s.id, l)" @click="toggle(lineKey(s.id, l))">
             <template v-if="parts(l).lead"><b class="bz-metric">{{ l.count }}</b><span>{{ parts(l).after }}</span></template>
             <span v-else class="brief-line__text">{{ parts(l).before }}<b v-if="parts(l).found" class="bz-metric">{{ l.count }}</b>{{ parts(l).after }}</span>
             <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
@@ -519,7 +530,7 @@ const examples = computed(() => (hasTrade.value
                   <CompanyRenderingPurchases v-if="s.id === 'decide' && r.need" :company-id="companyId" :production-key="r.need.productionKey" />
                   <div v-else-if="s.id === 'decide'" class="brief-action">
                     <!-- A prepared action is decided on the approval card like any other: what it does, what leaves, Allow once or Deny with a reason. -->
-                    <ApprovalCard :card="salesProposalCard(r, { locale: i18n.state.locale, nextAt: chosenDay(r), read: readOk[r.id] === true || typed(r) })" :busy="busy"
+                    <ApprovalCard :card="salesProposalCard(r, { locale: i18n.state.locale, nextAt: chosenDay(r), read: readOk[r.id] === true || typed(r) })" :busy="busy" :error="errorOf('action:' + r.id)"
                       :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'" @allow="decideAction(r, 'approve')" @deny="decideAction(r, 'dismiss', $event)">
                       <template v-if="r.draft != null">
                         <textarea v-model="drafts[r.id]" rows="7" maxlength="4000" :aria-label="ui('Texte préparé')" :placeholder="r.draft" @focus="drafts[r.id] ??= r.draft" />
@@ -530,8 +541,8 @@ const examples = computed(() => (hasTrade.value
                           <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai lu ce texte et je le garde tel quel.") }}</span></label>
                         </template>
                         <div class="brief-actions">
-                          <button v-if="r.draft != null" v-tip="typed(r) ? ui('Votre texte reste tel que vous l’avez écrit : la reformulation ne part que du texte proposé.') : null" class="bz-btn" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
-                          <button v-if="r.draft != null" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
+                          <button v-if="r.draft != null" v-tip="typed(r) ? ui('Votre texte reste tel que vous l’avez écrit : la reformulation ne part que du texte proposé.') : ui('Fait reformuler ce texte par le modèle ; chaque date, montant et nom est de nouveau vérifié contre le dossier.')" class="bz-btn" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
+                          <button v-if="r.draft != null" v-tip="ui('Copie le texte dans le presse-papiers, pour l’envoyer vous-même.')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
                         </div>
                       </template>
                       <label v-else class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /></label>

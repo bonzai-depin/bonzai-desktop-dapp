@@ -74,7 +74,7 @@ async function mountMaintenanceDecisions(page) {
         watch: [{ code: 'deadline_drift', count: 1, params: {}, refs: [drift] }],
         decide: [{ code: 'quote_approvals', count: 1, params: {}, refs: [agreement] }, { code: 'client_requests', count: 1, params: {}, refs: [request] },
           { code: 'proposals_ready', count: names.length, params: { type: 'client' }, refs: group.items.slice(0, 2).map((x) => ({ type: 'proposal', id: x.actionId, label: x.title })), group }] } }),
-      decideDriftSlot: async (...args) => { calls.push(['drift', args[1]]); return args[1].decision === 'accept' ? { workOrder: {} } : { setAside: true }; },
+      decideDriftSlot: async (...args) => { if (window.__refuse) throw new Error(window.__refuse); calls.push(['drift', args[1]]); return args[1].decision === 'accept' ? { workOrder: {} } : { setAside: true }; },
       decideQuoteApproval: async (...args) => { calls.push(['quote', args[1]]); return {}; },
       decideClientRequest: async (...args) => { calls.push(['request', args[1]]); return { request: {}, workOrder: { workOrderNumber: 'OI_000100009' } }; },
       onChanged: () => () => {},
@@ -110,7 +110,9 @@ async function mountSales(page) {
       brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ['team', 'sales'], empty: false,
         outcome: { domain: 'sales', days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 2, cents: 2245000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
         sections: { arrived: [], done: [{ code: 'actions_declined', count: 1, params: {}, refs: [refused] }], unplaced: [], watch: [], decide: [{ code: 'actions_proposed', count: 1, params: { kind: 'followup' }, refs: [text] }, { code: 'actions_proposed', count: 1, params: { kind: 'plan_followup' }, refs: [day] }] } }),
-      rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}), decide: (input) => ({ id: input.id, result: null }),
+      rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
+      // A test sets `window.__refuse` to have main refuse the decision with that message.
+      decide: (input) => { if (window.__refuse) throw new Error(window.__refuse); return { id: input.id, result: null }; },
     };
     window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone((methods[method] || (() => ({})))(input)), onChanged: () => () => {} },
       companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
@@ -292,6 +294,8 @@ test('a refusal is in the brief\'s history with its reason, and on the proposal 
     await page.locator('.brief-section--done').getByText('Refusée : Déjà relancé par téléphone. · par Camille', { exact: true }).waitFor();
     await openLine(page, /Relances d’offres/);
     await page.getByText(/^Refusée avant, le .+ : Le client a demandé d’attendre janvier\.$/).waitFor();
+    // Review 25: the brief's sections stand 32 px apart, more than the lines inside them.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.brief')).rowGap), '32px');
     await page.close();
 
     const maintenance = await page0(browser);
@@ -302,6 +306,31 @@ test('a refusal is in the brief\'s history with its reason, and on the proposal 
     await done.getByText('Semaine du 14 décembre', { exact: true }).waitFor();
     await done.getByText('Refusée : Semaine de fermeture. · par Camille', { exact: true }).waitFor();
     if (shots) await done.screenshot({ path: `${shots}/maintenance-declined-history.png` });
+    assert.deepEqual([...errors, ...maintenance.errors], []);
+  } finally { await browser.close(); }
+});
+
+test('a decision main refuses says why on the card it was made on, in both briefs', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const { page, errors } = await page0(browser);
+    await mountSales(page);
+    const text = await openLine(page, /Relances d’offres/);
+    await text.getByLabel('Votre nom, pour le journal').fill('Camille');
+    await text.getByLabel('J’ai lu ce texte et je le garde tel quel.').check();
+    await page.evaluate(() => { window.__refuse = 'Choose a day within a year.'; });
+    await text.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
+    await text.locator('.approval-card__error').getByText('Choisissez un jour dans l’année qui vient.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.brief > .brief-error, .brief-error').filter({ hasText: 'Choisissez un jour' }).count(), 0, 'said on the card, not at the top');
+    await page.close();
+
+    const maintenance = await page0(browser);
+    await mountMaintenanceDecisions(maintenance.page);
+    const slot = await openAnyLine(maintenance.page, 'proche de leur délai contractuel');
+    await slot.getByLabel('Votre nom').fill('Camille');
+    await maintenance.page.evaluate(() => { window.__refuse = 'Choose a slot within a year.'; });
+    await slot.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
+    await slot.locator('.approval-card__error').getByText('Choisissez un créneau dans l’année qui vient.', { exact: true }).waitFor();
     assert.deepEqual([...errors, ...maintenance.errors], []);
   } finally { await browser.close(); }
 });
