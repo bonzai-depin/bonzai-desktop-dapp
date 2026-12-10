@@ -2,6 +2,8 @@
 // card, in the seven languages. Order of a row: en, zh, ko, ja, es, fr, ru. Spanish addresses the owner as usted.
 const rows = {
   // The company register (CompanyRegister.vue, CompanyRegisterQuestion.vue): what each subject and fact is called
+  // The team status while paused (CompanyTeamStatus.vue), when its last run before the pause needs review
+  pausedRunNeedsReview: ["This team is paused. Its last run before the pause needs review.", "此团队已暂停。暂停前的最后一次运行需要审查。", "이 팀은 일시 중지되었습니다. 일시 중지 전 마지막 실행을 검토해야 합니다.", "このチームは一時停止中です。一時停止前の最後の実行は確認が必要です。", "Este equipo está en pausa. Su última ejecución antes de la pausa requiere revisión.", "Cette équipe est en pause. Sa dernière exécution avant la pause est à vérifier.", "Работа этой команды приостановлена. Последний запуск до паузы требует проверки."],
   kindCustomer: ["Customer", "客户", "고객", "顧客", "Cliente", "Client", "Клиент"],
   kindSite: ["Site", "站点", "현장", "拠点", "Sitio", "Site", "Объект"],
   kindPerson: ["Person", "人员", "사람", "人物", "Persona", "Personne", "Человек"],

@@ -75,7 +75,7 @@ pause('failing');
 await run.finish({ status: 'failed', error: 'This team is paused.' });
 assert.equal(automation.getState('failing').lastError, 'Model not loaded', 'the failure from before the pause stays');
 assert.equal(automation.getState('failing').consecutiveFailures, 1, 'the pause adds no failure');
-assert.deepEqual(status('failing'), { level: 'warning', label: 'Paused', detail: 'This team is paused. Its last run before the pause needs review.' });
+assert.deepEqual(status('failing'), { level: 'warning', label: 'Paused', detail: 'This team is paused. Its last run before the pause needs review.', reviewBeforePause: true });
 
 // A run that loses its lease is a failure of the run, not the owner's doing.
 const lost = team('lost');

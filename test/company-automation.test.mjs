@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { runFixture } from "./helpers/company-fixture.mjs";
+import { companyScreenMessages } from "../src/i18n/screen-company.js";
+import { companyWorkspaceMessages } from "../src/i18n/companyWorkspaceMessages.js";
 import {
   automationHealth,
   allowsAutonomousPlanning,
@@ -151,8 +153,14 @@ test('a team that keeps failing says so before it says it was asked nothing, and
   assert.equal(teamAutomationStatus({ charter: active(), health: healthy, runtimeError: 'IPC closed' }).detail, 'IPC closed');
   assert.equal(teamAutomationStatus({ charter: { status: 'paused' }, health: healthy }).label, 'Paused');
   for (const health of [failing, review]) {
-    assert.deepEqual(teamAutomationStatus({ charter: { status: 'paused' }, health }), { level: 'warning', label: 'Paused', detail: 'This team is paused. Its last run before the pause needs review.' });
+    assert.deepEqual(teamAutomationStatus({ charter: { status: 'paused' }, health }), { level: 'warning', label: 'Paused', detail: 'This team is paused. Its last run before the pause needs review.', reviewBeforePause: true });
   }
+  // The status says so in the owner's language, from the catalog, not the legacy bridge.
+  for (const [locale, words] of Object.entries(companyScreenMessages)) {
+    assert.ok(words.companyScreen.pausedRunNeedsReview, locale);
+    if (locale !== 'en') assert.notEqual(words.companyScreen.pausedRunNeedsReview, companyScreenMessages.en.companyScreen.pausedRunNeedsReview, locale);
+  }
+  assert.equal(Object.values(companyWorkspaceMessages).some((words) => Object.hasOwn(words, 'This team is paused. Its last run before the pause needs review.')), false);
   // An owner's stop recorded by an earlier version as the last error is not a run to review.
   for (const lastError of ['Team paused before this run finished.', 'This team was stopped or reconfigured.', 'Team configuration changed. Review the remaining task steps before continuing.']) {
     assert.equal(automationHealth({ lastError, updatedAt: 2, lastSuccessAt: 1 }).label, 'Ready', lastError);

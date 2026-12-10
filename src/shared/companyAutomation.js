@@ -112,7 +112,7 @@ export function teamAutomationStatus({ charter = {}, goals = [], tasks = [], hea
   if (runtimeError) return { level: "error", label: "Needs attention", detail: runtimeError };
   if (charter.status !== "active") {
     return health && ["error", "warning"].includes(health.level)
-      ? { level: "warning", label: "Paused", detail: "This team is paused. Its last run before the pause needs review." }
+      ? { level: "warning", label: "Paused", detail: "This team is paused. Its last run before the pause needs review.", reviewBeforePause: true }
       : { level: "idle", label: "Paused", detail: "This team is paused." };
   }
   if (health && ["error", "warning"].includes(health.level)) return health;
