@@ -82,6 +82,7 @@ const denying = ref(false), reason = ref("");
 const MISSING = {
   amount: "companyScreen.approvalNoAmount",
   far: "companyScreen.approvalDayFar",
+  slotPast: "companyScreen.approvalSlotPast",
   currency: "companyScreen.approvalNoCurrency",
   recipient: "companyScreen.approvalNoRecipient",
   recipients: "companyScreen.approvalNoRecipients",

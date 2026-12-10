@@ -443,3 +443,84 @@ test(
     }
   },
 );
+
+// Review 30, item 7: "Ignorer" sets one of the owner's own imported rows aside with no card, since it is nobody else's
+// request. The row stays in the source's history, marked as theirs, with "Reprendre" to bring it back; the focus goes on
+// to the next row to review, and comes back to the row once it is back. Each control of a row says what it does.
+const described = (locator) => locator.evaluate((element) => (element.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || "").join(" "));
+const focusedRow = (page, id) => page.waitForFunction((want) => document.activeElement?.closest("[data-intake-action]")?.dataset.intakeAction === want, id);
+test(
+  "Ignorer sets a row aside with no card, hands the focus to the next row, and Reprendre brings it back",
+  { skip: !url, timeout: 120000 },
+  async () => {
+    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    try {
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } }), errors = [];
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(url + "/src/assets/tokens.css");
+        await page.setContent(
+          `<html data-theme="${theme}"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}*{box-sizing:border-box}</style><div id="fixture"></div></html>`,
+        );
+        await page.evaluate(async (servedDeps) => {
+          const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+          const { default: Intake } = await import("/src/components/company/CompanyIntake.vue");
+          const componentSource = await (await fetch("/src/components/company/CompanyIntake.vue")).text();
+          const { i18n } = await import(componentSource.match(/from\s*["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1]);
+          const { vTip } = await import("/src/services/guide/tooltip.js");
+          i18n.setLocale("fr");
+          window.calls = [];
+          const row = (id, name) => ({ id, revision: 1, status: "review", decision: null, reason: null, error: null,
+            data: { type: "client", data: { name, email: `${id}@example.org` }, confidence: 0.9, evidence: name } });
+          const source = { id: "source", name: "Import clients", status: "review", cursor: 1, chunkCount: 1, text: "CFE, Atelier Nord, Garage Sud",
+            actions: [row("a1", "CFE"), row("a2", "Atelier Nord"), row("a3", "Garage Sud")] };
+          const copy = () => JSON.parse(JSON.stringify(source)), at = (id) => source.actions.find((a) => a.id === id);
+          window.electronAPI = { db: { companyIntake: {
+            snapshot: async () => ({ sources: [source], mailboxes: [], counts: [{ status: "review", count: 1 }] }),
+            readSource: async () => copy(),
+            review: async (_company, input) => { window.calls.push(["review", input.actionId, input.decision]); Object.assign(at(input.actionId), { status: "dismissed", decision: "owner_dismissed", revision: at(input.actionId).revision + 1 }); return copy(); },
+            restoreDismissed: async (_company, input) => { window.calls.push(["restore", input.actionId, input.revision]); Object.assign(at(input.actionId), { status: "review", decision: null, revision: at(input.actionId).revision + 1 }); return copy(); },
+            onChanged: () => () => {},
+          } } };
+          createApp({ render: () => h(Intake, { companyId: "team" }) }).directive("tip", vTip).mount("#fixture");
+        }, await servedDepsVersion(url));
+        await page.getByRole("button", { name: /Import clients/ }).click();
+        const rowOf = (name) => page.locator(".intake-action").filter({ hasText: name });
+        const dismiss = (name) => rowOf(name).getByRole("button", { name: "Ignorer", exact: true });
+        await dismiss("CFE").waitFor();
+        assert.equal(await described(dismiss("CFE")), "Met cette ligne de côté : rien n’en est enregistré. Vous pouvez la reprendre depuis cette liste.");
+        assert.equal(await described(rowOf("CFE").getByRole("button", { name: "Vérifier les champs" })), "Ouvre les champs lus sur cette ligne pour les corriger avant d’enregistrer.");
+        await dismiss("CFE").click();
+        await rowOf("CFE").getByText("Ignoré par le propriétaire", { exact: true }).waitFor();
+        assert.equal(await page.locator(".approval-card").count(), 0, "no card stands between the owner and their own row");
+        assert.deepEqual(await page.evaluate(() => window.calls), [["review", "a1", "dismiss"]]);
+        await focusedRow(page, "a2");
+        assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Vérifier les champs");
+        // The last row hands the focus round to the first one still waiting.
+        await dismiss("Garage Sud").click();
+        await focusedRow(page, "a2");
+        const back = rowOf("CFE").getByRole("button", { name: "Reprendre", exact: true });
+        assert.equal(await described(back), "Remet cette ligne parmi celles à vérifier. Rien n’est enregistré avant que vous la confirmiez.");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${theme} ${width} overflows`);
+        if (shots) await page.locator(".intake-detail").screenshot({ path: `${shots}/intake-set-aside-${theme}-${width}.png`, animations: "disabled" });
+        // The tip shows on hover, in the owner's language.
+        await back.hover();
+        const tip = page.locator(".bz-tip");
+        await tip.waitFor({ state: "visible" });
+        assert.equal((await tip.textContent()).trim(), "Remet cette ligne parmi celles à vérifier. Rien n’est enregistré avant que vous la confirmiez.");
+        if (shots) await page.screenshot({ path: `${shots}/intake-tip-${theme}-${width}.png`, animations: "disabled" });
+        await page.mouse.move(0, 0);
+        await back.click();
+        await focusedRow(page, "a1");
+        assert.equal(await rowOf("CFE").getByText("Ignoré par le propriétaire", { exact: true }).count(), 0);
+        assert.deepEqual((await page.evaluate(() => window.calls)).at(-1), ["restore", "a1", 2]);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  },
+);

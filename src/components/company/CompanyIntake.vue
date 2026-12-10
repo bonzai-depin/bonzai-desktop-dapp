@@ -1,7 +1,7 @@
 <script setup>
 import "./company-design.css";
 import MaintenanceArchiveReview from './MaintenanceArchiveReview.vue';
-import { ref, computed, onMounted, onUnmounted, onBeforeUnmount, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, onBeforeUnmount, watch, nextTick } from "vue";
 import { recordingType } from "../../shared/callRecording.js";
 import {useCompanyDraft} from "../../services/company/viewDrafts.js";
 import { i18n } from "../../i18n/index.js";
@@ -360,6 +360,27 @@ async function review(a, decision) {
     delete drafts.value[a.id];
   });
 }
+// Review 30, item 7: a row a source proposes is the owner's own imported row, so setting it aside needs no card. It
+// stays in this source's history, marked as theirs, and is brought back from there; main keeps both in the trail.
+// The focus goes on to the next row to review (or to the row's own way back), never to the page.
+const rowControl = (id, selector) => document.querySelector(`[data-intake-action="${id}"] ${selector}`);
+async function dismiss(a) {
+  const before = source.value.actions.map((x) => x.id), at = before.indexOf(a.id);
+  await review(a, "dismiss");
+  if (error.value) return;
+  await nextTick();
+  const rows = source.value?.actions || [];
+  const next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0))].find((x) => x.status === "review" && x.id !== a.id);
+  (next ? rowControl(next.id, ".intake-buttons button") : rowControl(a.id, "[data-restore]"))?.focus();
+}
+async function restore(a) {
+  await perform(async () => {
+    source.value = await api().restoreDismissed(props.companyId, { actionId: a.id, revision: a.revision });
+  });
+  if (error.value) return;
+  await nextTick();
+  rowControl(a.id, ".intake-buttons button")?.focus();
+}
 async function mailbox(conn) {
   await perform(async () => {
     const old = state.value.mailboxes.find((m) => m.connectorId === conn.id);
@@ -444,13 +465,13 @@ onUnmounted(() => {
         </p>
       </div>
       <div class="intake-buttons" data-tour="approvals-files-import">
-        <label>{{t('Import mode','Mode d’import')}}<select v-model="importMode"><option value="current">{{t('Current operations','Opérations courantes')}}</option><option value="historical">{{t('Historical records · review only','Reprise historique · vérification obligatoire')}}</option></select></label>
-        <button class="bz-btn" :disabled="busy" @click="nativeBatch(true)">{{t('Import folder','Importer un dossier')}}</button>
-        <button class="bz-btn" :disabled="busy" @click="nativeBatch(false)">{{t('Files / ZIP','Fichiers / ZIP')}}</button>
-        <button class="bz-btn bz-btn--ghost" @click="showMail">
+        <label>{{t('Import mode','Mode d’import')}}<select v-model="importMode" v-tip="i18n.t('companyScreen.intakeTipMode')"><option value="current">{{t('Current operations','Opérations courantes')}}</option><option value="historical">{{t('Historical records · review only','Reprise historique · vérification obligatoire')}}</option></select></label>
+        <button v-tip="i18n.t('companyScreen.intakeTipFolder')" class="bz-btn" :disabled="busy" @click="nativeBatch(true)">{{t('Import folder','Importer un dossier')}}</button>
+        <button v-tip="i18n.t('companyScreen.intakeTipFiles')" class="bz-btn" :disabled="busy" @click="nativeBatch(false)">{{t('Files / ZIP','Fichiers / ZIP')}}</button>
+        <button v-tip="i18n.t('companyScreen.intakeTipMailboxes')" class="bz-btn bz-btn--ghost" @click="showMail">
           <span class="material-symbols-outlined" aria-hidden="true">mail</span
           >{{ t("Mailboxes", "Boîtes email") }}</button
-        ><label class="bz-btn bz-btn--primary"
+        ><label v-tip="i18n.t('companyScreen.intakeTipImportFiles')" class="bz-btn bz-btn--primary"
           ><span class="material-symbols-outlined" aria-hidden="true"
             >upload_file</span
           >{{ t("Import files", "Importer des fichiers")
@@ -473,21 +494,21 @@ onUnmounted(() => {
         <strong>{{ book.file.name }}</strong>
         <label v-for="sheet in book.sheets" :key="sheet.name" class="intake-sheet">
           <span>{{ sheet.name }} <small>· {{ sheet.rows }} {{ t("rows", "lignes") }} · {{ detectedLabel(sheet) }}</small></span>
-          <select v-model="sheet.role"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
+          <select v-model="sheet.role" v-tip="i18n.t('companyScreen.intakeTipTabRole')"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
         </label>
       </div>
       <div class="intake-buttons">
-        <button class="bz-btn bz-btn--primary" :disabled="busy" @click="confirmImport">{{ t("Import", "Importer") }}</button>
-        <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="pendingImport = null">{{ t("Cancel", "Annuler") }}</button>
+        <button v-tip="i18n.t('companyScreen.intakeTipImportTabs')" class="bz-btn bz-btn--primary" :disabled="busy" @click="confirmImport">{{ t("Import", "Importer") }}</button>
+        <button v-tip="i18n.t('companyScreen.intakeTipCancelImport')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="pendingImport = null">{{ t("Cancel", "Annuler") }}</button>
       </div>
     </section>
-    <details v-if="state.batches?.length" class="intake-card"><summary>{{t('Import batches','Lots d’import')}}</summary><section v-for="batch in state.batches" :key="batch.id"><strong>{{batch.items.filter(i=>i.status==='saved').length}} {{t('saved','enregistrés')}} · {{batch.items.filter(i=>i.status==='duplicate').length}} {{t('duplicates','doublons')}} · {{batch.items.filter(i=>i.status==='failed').length}} {{t('failed','échecs')}}</strong><p v-if="batch.error">{{batch.error}}</p><ul><li v-for="(item,index) in batch.items" :key="index">{{item.name}} · {{item.error || ({saved:t('Saved','Enregistré'),duplicate:t('Already imported','Déjà importé'),pending:t('Pending','En attente'),skipped:t('Skipped','Ignoré')})[item.status]}}</li></ul></section></details>
+    <details v-if="state.batches?.length" class="intake-card"><summary v-tip="i18n.t('companyScreen.intakeTipBatches')">{{t('Import batches','Lots d’import')}}</summary><section v-for="batch in state.batches" :key="batch.id"><strong>{{batch.items.filter(i=>i.status==='saved').length}} {{t('saved','enregistrés')}} · {{batch.items.filter(i=>i.status==='duplicate').length}} {{t('duplicates','doublons')}} · {{batch.items.filter(i=>i.status==='failed').length}} {{t('failed','échecs')}}</strong><p v-if="batch.error">{{batch.error}}</p><ul><li v-for="(item,index) in batch.items" :key="index">{{item.name}} · {{item.error || ({saved:t('Saved','Enregistré'),duplicate:t('Already imported','Déjà importé'),pending:t('Pending','En attente'),skipped:t('Skipped','Ignoré')})[item.status]}}</li></ul></section></details>
     <section v-if="mail" class="intake-card">
       <header class="intake-head">
         <h4>{{ t("Email intake", "Import des emails") }}</h4>
         <div class="company-actions">
-          <button v-if="!available.some(c=>c.kind==='gmail' && c.status==='active')" class="bz-btn" :disabled="busy" @click="connectMailbox('gmail')"><span class="material-symbols-outlined" aria-hidden="true">mail</span>{{ t('Connect Gmail', 'Connecter Gmail') }}</button>
-          <button v-if="!available.some(c=>c.kind==='outlook_mail' && c.status==='active')" class="bz-btn" :disabled="busy" @click="connectMailbox('outlook_mail')"><span class="material-symbols-outlined" aria-hidden="true">mail</span>{{ t('Connect Outlook', 'Connecter Outlook') }}</button>
+          <button v-if="!available.some(c=>c.kind==='gmail' && c.status==='active')" v-tip="i18n.t('companyScreen.intakeTipConnectMail', { provider: 'Gmail' })" class="bz-btn" :disabled="busy" @click="connectMailbox('gmail')"><span class="material-symbols-outlined" aria-hidden="true">mail</span>{{ t('Connect Gmail', 'Connecter Gmail') }}</button>
+          <button v-if="!available.some(c=>c.kind==='outlook_mail' && c.status==='active')" v-tip="i18n.t('companyScreen.intakeTipConnectMail', { provider: 'Outlook' })" class="bz-btn" :disabled="busy" @click="connectMailbox('outlook_mail')"><span class="material-symbols-outlined" aria-hidden="true">mail</span>{{ t('Connect Outlook', 'Connecter Outlook') }}</button>
         </div>
       </header>
       <p>
@@ -509,13 +530,14 @@ onUnmounted(() => {
           >
             {{ state.mailboxes.find((m) => m.connectorId === conn.id).error }}
           </p>
-          <details v-if="conn.status === 'active'" class="intake-mail-filter"><summary>{{ t('Filter incoming mail (optional)', 'Filtrer les emails entrants (facultatif)') }}</summary><label
+          <details v-if="conn.status === 'active'" class="intake-mail-filter"><summary v-tip="i18n.t('companyScreen.intakeTipMailFilter')">{{ t('Filter incoming mail (optional)', 'Filtrer les emails entrants (facultatif)') }}</summary><label
             >{{
               conn.kind === "gmail"
                 ? t("Gmail search (optional)", "Recherche Gmail (facultative)")
                 : t("Sender email (optional)", "Email expéditeur (facultatif)")
             }}<input
               v-model="conn.intakeFilter"
+              v-tip="i18n.t('companyScreen.intakeTipMailFilter')"
               :placeholder="
                 state.mailboxes.find((m) => m.connectorId === conn.id)
                   ?.filter || ''
@@ -526,6 +548,7 @@ onUnmounted(() => {
           /></label></details>
         </div>
         <button
+          v-tip="i18n.t('companyScreen.intakeTipMailSwitch')"
           class="bz-btn intake-switch"
           role="switch"
           :aria-checked="
@@ -544,7 +567,7 @@ onUnmounted(() => {
     </section>
     <CompanyProviderConnect v-if="connectingMailbox" :key="connectingMailbox.id" :company-id="companyId" :connector="connectingMailbox" @close="connectingMailbox=null" @connected="mailboxConnected" />
     <details class="intake-paste">
-      <summary>
+      <summary v-tip="i18n.t('companyScreen.intakeTipPaste')">
         {{
           t(
             "Or paste a message or client description",
@@ -558,6 +581,7 @@ onUnmounted(() => {
         :aria-label="t('Text to import', 'Texte à importer')"
       ></textarea
       ><button
+        v-tip="i18n.t('companyScreen.intakeTipSendText')"
         class="bz-btn"
         :disabled="busy || !pasted.trim()"
         @click="importText"
@@ -569,6 +593,7 @@ onUnmounted(() => {
       <aside data-tour="approvals-files-list">
         <input
           v-model="query"
+          v-tip="i18n.t('companyScreen.intakeTipFind')"
           :placeholder="t('Find an import', 'Rechercher un import')"
           :aria-label="t('Find an import', 'Rechercher un import')"
         />
@@ -583,6 +608,7 @@ onUnmounted(() => {
         <button
           v-for="s in visible"
           :key="s.id"
+          v-tip="i18n.t('companyScreen.intakeTipOpenSource')"
           class="intake-source"
           :aria-current="source?.id === s.id ? 'true' : undefined"
           @click="select(s)"
@@ -601,6 +627,7 @@ onUnmounted(() => {
         </button>
         <div v-if="state.total > 50" class="intake-pages">
           <button
+            v-tip="i18n.t('companyScreen.intakeTipPrevious')"
             class="bz-btn"
             :disabled="busy || offset === 0"
             @click="
@@ -613,6 +640,7 @@ onUnmounted(() => {
             >{{ offset + 1 }}–{{ Math.min(offset + 50, state.total) }} /
             {{ state.total }}</span
           ><button
+            v-tip="i18n.t('companyScreen.intakeTipNext')"
             class="bz-btn"
             :disabled="busy || offset + 50 >= state.total"
             @click="
@@ -632,6 +660,7 @@ onUnmounted(() => {
           </div>
           <button
             v-if="source.blobId"
+            v-tip="i18n.t('companyScreen.intakeTipOriginal')"
             class="bz-btn bz-btn--ghost"
             :disabled="busy"
             @click="download"
@@ -640,6 +669,7 @@ onUnmounted(() => {
           </button>
           <button
             v-if="source.metadata?.parentId"
+            v-tip="i18n.t('companyScreen.intakeTipRelatedEmail')"
             class="bz-btn bz-btn--ghost"
             :disabled="busy"
             @click="select({ id: source.metadata.parentId })"
@@ -667,13 +697,13 @@ onUnmounted(() => {
           <template v-if="recording.state === 'to_hear'">
             <p>{{ t("Nothing on this computer turns speech into text. Listen to the recording, then write down what it says: your text is analysed like a message, and the recording stays as the original.", "Rien sur cet ordinateur ne transforme la parole en texte. Écoutez l’enregistrement, puis écrivez ce qu’il dit : votre texte est analysé comme un message, et l’enregistrement reste l’original.") }}</p>
             <audio v-if="recordingUrl && !unplayable" controls preload="metadata" :src="recordingUrl" @error="unplayable = true"></audio>
-            <div v-else-if="!unplayable" class="intake-buttons"><button type="button" class="bz-btn" :disabled="busy" @click="listen"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span>{{ t("Listen", "Écouter") }}</button></div>
+            <div v-else-if="!unplayable" class="intake-buttons"><button v-tip="i18n.t('companyScreen.intakeTipListen')" type="button" class="bz-btn" :disabled="busy" @click="listen"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span>{{ t("Listen", "Écouter") }}</button></div>
             <p v-if="unplayable" class="intake-error" role="alert">{{ t("This sound format cannot be played here. Open the original file in another player.", "Ce format sonore ne peut pas être lu ici. Ouvrez le fichier original dans un autre lecteur.") }}</p>
             <label class="intake-field">{{ t("Who listened", "Qui a écouté") }}<input v-model.trim="heard.by" type="text" maxlength="120" /></label>
             <label class="intake-field">{{ t("What the recording says", "Ce que dit l’enregistrement") }}<textarea v-model="heard.text" rows="5" maxlength="20000"></textarea></label>
             <div class="intake-buttons">
-              <button type="button" class="bz-btn bz-btn--primary" :disabled="busy || !heard.by || heard.text.trim().length < 10" @click="hear(false)">{{ t("Analyse this text", "Analyser ce texte") }}</button>
-              <button type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !heard.by" @click="hear(true)">{{ t("Nothing to do with it", "Rien à en faire") }}</button>
+              <button v-tip="i18n.t('companyScreen.intakeTipAnalyseHeard')" type="button" class="bz-btn bz-btn--primary" :disabled="busy || !heard.by || heard.text.trim().length < 10" @click="hear(false)">{{ t("Analyse this text", "Analyser ce texte") }}</button>
+              <button v-tip="i18n.t('companyScreen.intakeTipNothingHeard')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy || !heard.by" @click="hear(true)">{{ t("Nothing to do with it", "Rien à en faire") }}</button>
             </div>
           </template>
           <p v-else>{{ recording.state === "nothing"
@@ -684,16 +714,16 @@ onUnmounted(() => {
           <h4>{{ t("Tabs", "Onglets") }}</h4>
           <label v-for="sheet in source.sheets" :key="sheet.name" class="intake-sheet">
             <span>{{ sheet.name }} <small>· {{ sheet.rows }} {{ t("rows", "lignes") }} · {{ sheet.role === 'auto' ? detectedLabel(sheet) : sheetRoleLabel(sheet.role) }}</small></span>
-            <select v-if="canReread" :value="sheetDraft[sheet.name] ?? sheet.role" @change="sheetDraft[sheet.name] = $event.target.value"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
+            <select v-if="canReread" v-tip="i18n.t('companyScreen.intakeTipTabRole')" :value="sheetDraft[sheet.name] ?? sheet.role" @change="sheetDraft[sheet.name] = $event.target.value"><option v-for="role in SHEET_CHOICES" :key="role" :value="role">{{ sheetRoleLabel(role) }}</option></select>
           </label>
-          <button v-if="canReread" class="bz-btn" :disabled="busy || !Object.keys(sheetDraft).length" @click="reread">{{ t("Read again with these tabs", "Relire avec ces onglets") }}</button>
+          <button v-if="canReread" v-tip="i18n.t('companyScreen.intakeTipReread')" class="bz-btn" :disabled="busy || !Object.keys(sheetDraft).length" @click="reread">{{ t("Read again with these tabs", "Relire avec ces onglets") }}</button>
           <p v-else><small>{{ t("This import created records. To read it differently, delete it with its records and import the file again.", "Cet import a créé des dossiers. Pour le lire autrement, supprimez-le avec ses dossiers puis réimportez le fichier.") }}</small></p>
         </section>
         <section v-if="source.unmapped?.length && !source.actions?.some((x) => x.status === 'applied')" class="intake-sheets">
           <CompanyRegisterLayout v-for="sheet in source.unmapped" :key="sheet.name" :company-id="companyId" :sheet="sheet" @saved="layoutSaved" />
         </section>
         <section class="intake-sheets">
-          <button v-if="!removal" class="bz-btn bz-btn--ghost" :disabled="busy || source.status === 'processing'" @click="askRemoval">
+          <button v-if="!removal" v-tip="i18n.t('companyScreen.intakeTipAskRemoval')" class="bz-btn bz-btn--ghost" :disabled="busy || source.status === 'processing'" @click="askRemoval">
             <span class="material-symbols-outlined" aria-hidden="true">delete</span>{{ t("Delete this import", "Supprimer cet import") }}
           </button>
           <template v-else>
@@ -707,13 +737,14 @@ onUnmounted(() => {
               `Always kept: ${removal.preview.shared} record(s) another import also confirmed, ${removal.preview.financial} invoice or purchasing record(s).`,
               `Toujours conservés : ${removal.preview.shared} dossier(s) confirmé(s) par un autre import, ${removal.preview.financial} facture(s) ou pièce(s) d’achat.`) }}</small></p>
             <div class="intake-buttons">
-              <button class="bz-btn bz-btn--destructive" :disabled="busy" @click="removeImport">{{ t("Delete permanently", "Supprimer définitivement") }}</button>
-              <button class="bz-btn bz-btn--ghost" :disabled="busy" @click="removal = null">{{ t("Cancel", "Annuler") }}</button>
+              <button v-tip="i18n.t('companyScreen.intakeTipRemove')" class="bz-btn bz-btn--destructive" :disabled="busy" @click="removeImport">{{ t("Delete permanently", "Supprimer définitivement") }}</button>
+              <button v-tip="i18n.t('companyScreen.intakeTipKeepImport')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="removal = null">{{ t("Cancel", "Annuler") }}</button>
             </div>
           </template>
         </section>
         <button
           v-if="source.status === 'review' && source.cursor < source.chunkCount && !recording"
+          v-tip="i18n.t('companyScreen.intakeTipRetryAnalysis')"
           class="bz-btn"
           :disabled="busy"
           @click="perform(() => api().retry(companyId, { id: source.id }))"
@@ -733,7 +764,7 @@ onUnmounted(() => {
                 )
           }}
         </p>
-        <button v-if="source.blobId && source.status !== 'processing' && !source.actions?.some(a=>a.data.type==='maintenance_document' && a.status!=='dismissed')" class="bz-btn" :disabled="busy" @click="perform(async()=>{source=await api().prepareArchive(companyId,{id:source.id});})">{{t('Enter archive from the original','Saisir l’archive depuis l’original')}}</button>
+        <button v-if="source.blobId && source.status !== 'processing' && !source.actions?.some(a=>a.data.type==='maintenance_document' && a.status!=='dismissed')" v-tip="i18n.t('companyScreen.intakeTipArchive')" class="bz-btn" :disabled="busy" @click="perform(async()=>{source=await api().prepareArchive(companyId,{id:source.id});})">{{t('Enter archive from the original','Saisir l’archive depuis l’original')}}</button>
         <div v-if="pendingClean.length > 1 || retryable.length" class="intake-batch">
           <p v-if="pendingClean.length > 1">
             {{
@@ -749,16 +780,16 @@ onUnmounted(() => {
             }}
           </p>
           <div class="intake-buttons">
-            <button v-if="pendingClean.length > 1" class="bz-btn" :class="{ 'bz-btn--primary': batchArmed }" :disabled="busy" @click="confirmBatch">
+            <button v-if="pendingClean.length > 1" v-tip="i18n.t('companyScreen.intakeTipBatchReview')" class="bz-btn" :class="{ 'bz-btn--primary': batchArmed }" :disabled="busy" @click="confirmBatch">
               {{ batchArmed ? t("Confirm all", "Tout valider") : t("Review together", "Valider ensemble") }}
             </button>
-            <button v-if="batchArmed" class="bz-btn" :disabled="busy" @click="batchArmed = false">{{ t("Cancel", "Annuler") }}</button>
-            <button v-if="retryable.length" class="bz-btn" :disabled="busy" @click="retryHeld">
+            <button v-if="batchArmed" v-tip="i18n.t('companyScreen.intakeTipBatchCancel')" class="bz-btn" :disabled="busy" @click="batchArmed = false">{{ t("Cancel", "Annuler") }}</button>
+            <button v-if="retryable.length" v-tip="i18n.t('companyScreen.intakeTipRetryHeld')" class="bz-btn" :disabled="busy" @click="retryHeld">
               {{ t(`Retry ${retryable.length} rows after adding sites`, `Réessayer ${retryable.length} lignes après ajout des sites`) }}
             </button>
           </div>
         </div>
-        <section v-for="a in source.actions" :key="a.id" class="intake-action">
+        <section v-for="a in source.actions" :key="a.id" class="intake-action" :data-intake-action="a.id">
           <header class="intake-head">
             <h4>
               {{ intakeLabel(a.data.type, i18n.state.locale) }} ·
@@ -784,7 +815,7 @@ onUnmounted(() => {
             <small>{{ t("Sent with this report", "Envoyé avec ce compte rendu") }}</small>
             <ul>
               <li v-for="(p, i) in fieldPhotos.photos" :key="i" :class="{ 'is-large': fieldPhotos.large === i }">
-                <button v-if="p.url" type="button" :aria-pressed="fieldPhotos.large === i" :aria-label="p.role === 'signature' ? t('Signature of the site representative', 'Signature du représentant du site') : t('Enlarge or reduce this photo', 'Agrandir ou réduire cette photo')" @click="fieldPhotos.large = fieldPhotos.large === i ? -1 : i">
+                <button v-if="p.url" v-tip="i18n.t('companyScreen.intakeTipPhoto')" type="button" :aria-pressed="fieldPhotos.large === i" :aria-label="p.role === 'signature' ? t('Signature of the site representative', 'Signature du représentant du site') : t('Enlarge or reduce this photo', 'Agrandir ou réduire cette photo')" @click="fieldPhotos.large = fieldPhotos.large === i ? -1 : i">
                   <img :src="p.url" alt="" />
                 </button>
                 <span v-else class="intake-error">{{ t("This image is no longer on this device.", "Cette image n’est plus sur cet appareil.") }}</span>
@@ -844,24 +875,28 @@ onUnmounted(() => {
                   ><input v-else v-model="drafts[a.id][key]" /></label
               ></template>
             </div>
-            <button class="bz-btn bz-btn--primary" :disabled="busy">
+            <button v-tip="i18n.t('companyScreen.intakeTipSaveRow')" class="bz-btn bz-btn--primary" :disabled="busy">
               {{ t("Confirm and save", "Vérifier et enregistrer") }}
             </button>
           </form>
           <div v-else class="intake-buttons">
             <template v-if="a.status === 'review'"
-              ><button class="bz-btn" :disabled="busy" @click="edit(a)">
+              ><button v-tip="i18n.t('companyScreen.intakeTipReviewFields')" class="bz-btn" :disabled="busy" @click="edit(a)">
                 {{ t("Review fields", "Vérifier les champs") }}</button
               ><button
+                v-tip="i18n.t('companyScreen.intakeTipDismiss')"
                 class="bz-btn bz-btn--ghost"
                 :disabled="busy"
-                @click="review(a, 'dismiss')"
+                @click="dismiss(a)"
               >
                 {{ t("Dismiss", "Ignorer") }}
               </button></template
+            ><button v-if="a.status === 'dismissed' && a.decision === 'owner_dismissed'" v-tip="i18n.t('companyScreen.intakeTipReviewAgain')"
+              data-restore type="button" class="bz-btn bz-btn--ghost" :disabled="busy" @click="restore(a)">{{ i18n.t("companyScreen.intakeReviewAgain") }}</button
             ><button
               v-for="r in (a.result || []).filter((r) => r.type !== 'part')"
               :key="r.id"
+              v-tip="i18n.t('companyScreen.intakeTipOpenFiled')"
               class="bz-btn bz-btn--ghost"
               @click="inspect(a, r)"
             >
@@ -899,12 +934,12 @@ onUnmounted(() => {
               </div></template
             >
           </dl>
-          <button class="bz-btn bz-btn--ghost" @click="savedRecord = null">
+          <button v-tip="i18n.t('companyScreen.intakeTipCloseRecord')" class="bz-btn bz-btn--ghost" @click="savedRecord = null">
             {{ t("Close", "Fermer") }}
           </button>
         </section>
         <details>
-          <summary>{{ t("Source text", "Texte source") }}</summary>
+          <summary v-tip="i18n.t('companyScreen.intakeTipSourceText')">{{ t("Source text", "Texte source") }}</summary>
           <div v-for="page in source.pages||[]" :key="page.page"><strong>{{t('Page','Page')}} {{page.page}} · {{page.method==='ocr'?'OCR':t('Text','Texte')}}</strong><pre>{{page.text}}</pre></div><pre v-if="!source.pages?.length">{{ source.text }}</pre>
         </details>
       </article>

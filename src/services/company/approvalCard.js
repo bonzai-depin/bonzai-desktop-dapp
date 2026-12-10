@@ -23,7 +23,7 @@ import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
 import { factsOf, fieldOf, jsonOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
 import { mayUseProviders } from "../../shared/teamPrivacy.js";
-import { dayProblem } from "../../shared/proposalDay.js";
+import { dayProblem, slotProblem } from "../../shared/proposalDay.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -274,8 +274,8 @@ export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false,
     type: `team.${r.kind}`, title: label,
     effect: t("Sets the next follow-up of {case} to {date}.", { case: label || "?", date: dayOf(day, locale) || "?" }),
     args: [{ label: t("Customer case"), value: label }, { label: t("Next follow-up"), value: dayOf(day, locale) }],
-    // A day main would refuse keeps Allow off: the same rule (review 25).
-    undo: "yes", missing: [dayProblem(day, now)].filter(Boolean),
+    // A day main would refuse keeps Allow off: the same rule (review 25), in the zone main sent with it (review 30).
+    undo: "yes", missing: [dayProblem(day, now, r.timeZone)].filter(Boolean),
   });
 }
 
@@ -305,7 +305,8 @@ export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, re
     type: `maintenance.${r.kind}`, title: text(r.label),
     effect: t("Books this work order for {date} in the planning. Nothing is sent.", { date: shown || "?" }),
     args: [order, { label: t("Proposed slot"), value: shown }],
-    undo: "yes", missing: [dayProblem(when, now)].filter(Boolean),
+    // Still to come by the clock and within a year, in the zone main judges it in (review 30): the same rule as main's.
+    undo: "yes", missing: [slotProblem(when, now, r.timeZone)].filter(Boolean),
   });
 }
 

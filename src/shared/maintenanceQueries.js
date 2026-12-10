@@ -1,3 +1,5 @@
+import { fenced } from "./maintenanceDrafts.js";
+
 /**
  * Questions about maintenance records, answered by a described query and never by a stated number.
  * A question becomes a description over a fixed schema: one kind of record, a state, a few filters,
@@ -224,7 +226,8 @@ export function queryPrompt(question, now = Date.now()) {
     "",
     "Question:",
     "<<<",
-    String(question || "").slice(0, 500),
+    // The same fence as every other prompt (review 30): a question that writes ">>>" cannot close its block.
+    fenced(question || "", 500),
     ">>>",
   ].join("\n");
 }

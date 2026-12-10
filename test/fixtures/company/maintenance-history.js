@@ -79,9 +79,9 @@ assert.throws(() => fix({ decision: "dismiss" }), /Give the reason/);
 assert.throws(() => fix({ decision: "accept", decidedBy: "" }), /Name who decides/);
 // Review 28, item 7: only the slot offered is fixed, by the day rule every proposal follows.
 assert.throws(() => fix({ decision: "accept", slot: tomorrowNine + HOUR }), /no longer offered/, "a slot changed off the brief");
-assert.throws(() => fix({ decision: "accept", slot: now - 2 * DAY }), /today or later/);
+assert.throws(() => fix({ decision: "accept", slot: now - 2 * DAY }), /Choose a slot in the future/);
 assert.throws(() => fix({ decision: "accept", slot: now + 400 * DAY }), /within a year/);
-assert.throws(() => fix({ decision: "accept" }, drift, tomorrowNine + 2 * DAY), /today or later/, "a slot offered once is past two days on");
+assert.throws(() => fix({ decision: "accept" }, drift, tomorrowNine + 2 * DAY), /Choose a slot in the future/, "a slot offered once is past two days on");
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, null);
 assert.deepEqual(fix({ decision: "dismiss", reason: "Le client ferme jeudi." }), { setAside: true });
 assert.equal(found().deadline_drift.refs.find((r) => r.id === drift.id).slot, null, "a slot set aside is not offered again");
@@ -95,4 +95,19 @@ assert.ok(Number.isFinite(offered));
 fix({ decision: "accept", slot: offered }, drift2);
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift2.id).scheduled_at, offered);
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0, "the client is told nothing");
+// ── Review 30, item 14: a slot is still to come by the clock, in the zone its offer carries ──────────────
+// A visit earlier today is no remedy now: main refuses it before anything else, though the day is today.
+assert.throws(() => fix({ decision: "accept", slot: now - HOUR }), /Choose a slot in the future/);
+assert.throws(() => fix({ decision: "accept" }, drift, tomorrowNine + HOUR), /Choose a slot in the future/, "the slot's hour has passed, the same day");
+// The zone the offer carries, which the card applies as main does: the contract's when it names one, else the
+// company's charter's, else UTC. Never the device's.
+const drift3 = make(south, "Groupe froid en défaut", { received_at: now - HOUR, reported_at: now - HOUR, intervention_due_at: now + 30 * HOUR });
+const zone = () => found().deadline_drift.refs.find((r) => r.id === drift3.id).timeZone;
+assert.equal(zone(), "UTC", "no zone named anywhere");
+const charter = JSON.parse(db.prepare("SELECT charter FROM companies WHERE id=?").get(id).charter);
+db.prepare("UPDATE companies SET charter=? WHERE id=?").run(JSON.stringify({ ...charter, experience: { ...charter.experience, timezone: "Europe/Paris" } }), id);
+assert.equal(zone(), "Europe/Paris", "the company's zone, its contract naming none");
+db.prepare("UPDATE gmao_contracts SET timezone='America/Martinique' WHERE company_id=?").run(id);
+assert.equal(zone(), "America/Martinique", "the contract's zone first");
+assert.equal(brief(id, { now }).sections.watch.find((l) => l.code === "deadline_drift").refs.find((r) => r.id === drift3.id).timeZone, "America/Martinique", "the brief carries it to the card");
 console.log("Maintenance history passed");

@@ -125,7 +125,8 @@ assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve"
 // accepts, and a day main refuses keeps Allow off: a past day, and one past a year, for a follow-up or a slot.
 for (const [day, missing] of [[Date.now() - DAY, ["date"]], [Date.now() + 40 * 365 * DAY, ["far"]], [Date.now() + 367 * DAY, ["far"]], [Date.now() + 10 * DAY, []], [null, ["date"]]]) {
   assert.deepEqual(salesProposalCard(moved, { nextAt: day }).missing, missing, `follow-up ${day}`);
-  assert.deepEqual(maintenanceProposalCard({ kind: "slot", label: "OI · Panne" }, { scheduledAt: day }).missing, missing, `slot ${day}`);
+  // Review 30: a slot that has passed says so, by the clock.
+  assert.deepEqual(maintenanceProposalCard({ kind: "slot", label: "OI · Panne" }, { scheduledAt: day }).missing, missing[0] === "date" && day != null ? ["slotPast"] : missing, `slot ${day}`);
 }
 
 // ── Filing a text does not bring back a date the owner set aside (U15) ───────────────────

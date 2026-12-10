@@ -5,6 +5,7 @@ import * as trades from "./teamTrades.js";
 import * as register from "./companyRegister.js";
 import { TEAM_ACTIONS } from "../../../shared/teamRules.js";
 import { takeSentence } from "../../../shared/teamSentence.js";
+import { companyZone } from "./companyZone.js";
 
 const DAY = 86400000;
 const parse = (v, fallback) => { try { return JSON.parse(v) ?? fallback; } catch { return fallback; } };
@@ -51,7 +52,9 @@ export function brief(companyId, { now = Date.now(), since = null } = {}) {
   sections.done.push(...line("results_saved", results, (r) => ({ type: "result", id: r.id, label: String(parse(r.meta, {}).title || parse(r.meta, {}).name || r.pipeline || "").slice(0, 160) })));
   const filed = read("a.id, a.source_id, a.data", "company_intake_actions a WHERE a.company_id=? AND a.status='applied' AND COALESCE(a.decided_at, a.created_at)>=?", "ORDER BY COALESCE(a.decided_at, a.created_at) DESC LIMIT 50", companyId, since);
   sections.done.push(...line("records_filed", filed, (a) => ({ type: "proposal", id: a.id, sourceId: a.source_id, label: String(parse(a.data, {}).data?.title || parse(a.data, {}).data?.name || parse(a.data, {}).type || "").slice(0, 160) })));
-  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, setAside: a.setAside, declined: a.declined, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy, ...(a.payload?.need ? { need: a.payload.need, result: a.result } : {}) });
+  // A day is judged in the company's zone, by main and by its card alike (review 30).
+  const timeZone = companyZone(companyId);
+  const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, recordId: a.recordId, label: a.label, subject: a.subject, nextAt: a.nextAt, timeZone, setAside: a.setAside, declined: a.declined, rule: a.rule, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, reversible: a.reversible, external: a.external, decision: a.decision, decidedBy: a.decidedBy, ...(a.payload?.need ? { need: a.payload.need, result: a.result } : {}) });
   // The rows shown are the latest 200; each kind's count is all of them.
   const carried = standing.carriedOut(companyId, { since }), carriedCount = standing.carriedOutCounts(companyId, { since });
   for (const kind of Object.keys(TEAM_ACTIONS)) {

@@ -11,6 +11,7 @@ import * as quoteDrafts from "./gmaoQuoteDrafts.js";
 import * as quoteApprovals from "./gmaoQuoteApprovals.js";
 import { received } from "./companySales.js";
 import * as register from "./companyRegister.js";
+import { workOrderZone } from "./companyZone.js";
 
 const DAY = 86400000;
 const OPEN = "status NOT IN ('completed','cancelled')";
@@ -73,6 +74,8 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   // What a standing instruction did because the owner let that kind go without asking.
   const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, slot: a.slot, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
     subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy, declined: a.declined || null,
+    // A slot is judged in its contract's zone, by main and by its card alike (review 30).
+    ...(a.draft == null && a.workOrderId ? { timeZone: workOrderZone(companyId, a.workOrderId) } : {}),
     // A message its contract sends at once when approved says so on its card, with the client it goes to.
     ...(a.status === "proposed" ? { mails: actions.mailsAtOnce(companyId, a) } : {}) });
   const carried = actions.carriedOut(companyId, { clientId, since });

@@ -60,7 +60,7 @@ async function mountMaintenanceDecisions(page) {
     i18n.setLocale('fr');
     const now = Date.now(), calls = (window.__calls = []);
     const slot = new Date(now + 86400000); slot.setHours(9, 0, 0, 0);
-    const drift = { type: 'drift', id: 'wo-2', workOrderId: 'wo-2', label: 'OI_000100007 · Groupe froid à l’arrêt', deadline: now + 30 * 3600000, hoursLeft: 30, planned: null, slot: slot.getTime() };
+    const drift = { type: 'drift', id: 'wo-2', workOrderId: 'wo-2', label: 'OI_000100007 · Groupe froid à l’arrêt', deadline: now + 30 * 3600000, hoursLeft: 30, planned: null, slot: window.__driftSlot ?? slot.getTime() };
     const agreement = { type: 'quote_approval', id: 'qa1', workOrderId: 'wo-3', clientId: 'c1', label: 'DV_000100002 · Remplacement compresseur', signer: 'C. Petit', givenAt: now - 3600000, totalCents: 1250000, changed: false, untrusted: true };
     const request = { type: 'client_request', id: 'cr1', clientId: 'c1', label: 'Bruit en toiture', details: 'Un bruit régulier vient du groupe en toiture depuis lundi.', untrusted: true };
     const names = ['ALPHA SERVICES', 'BRAVO LOGISTIQUE', 'CHARLIE AUTOMOBILES', 'DELTA HÔTELLERIE', 'ECHO NETTOYAGE', 'FOXTROT IMMOBILIER'];
@@ -278,6 +278,30 @@ test('the slot, agreement, request and group cards read well in dark and light, 
         assert.deepEqual(await overflow(page), [], `${theme} ${width} ${file}: nothing past the right edge`);
         if (shots) await page.locator('.brief-line').filter({ has: card }).screenshot({ path: `${shots}/maintenance-${file}-${theme}-${width}.png` });
       }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+// Review 30, item 14: a slot is still to come by the clock, not only by the day. A slot this morning, offered when the
+// card is read at noon, has passed: the card says so in the owner's language and cannot be allowed, as main would refuse.
+test('a slot that has passed by the clock cannot be allowed, and the card says why', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const { page, errors } = await page0(browser, { theme, width });
+      await page.evaluate(() => { window.__driftSlot = Date.now() - 3600000; });
+      await mountMaintenanceDecisions(page);
+      const card = await openAnyLine(page, 'proche de leur délai contractuel');
+      await card.getByLabel('Votre nom').fill('Camille');
+      await card.getByText('Ce créneau est passé : choisissez un créneau à venir.').waitFor();
+      assert.equal(await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).isDisabled(), true);
+      await settled(page);
+      assert.deepEqual(await overflow(page), [], `${theme} ${width}: nothing past the right edge`);
+      if (shots) await page.locator('.brief-line').filter({ has: card }).screenshot({ path: `${shots}/maintenance-slot-past-${theme}-${width}.png` });
+      assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c[0] === 'drift')), []);
       assert.deepEqual(errors, []);
       await page.close();
     }

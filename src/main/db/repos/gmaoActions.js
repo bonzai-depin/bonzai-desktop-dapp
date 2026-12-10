@@ -13,7 +13,8 @@ import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js"
 import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
 import { unchangedStreak } from "../../../shared/earnedRule.js";
 import { denialReason } from "../../../shared/denialReason.js";
-import { dayProblem } from "../../../shared/proposalDay.js";
+import { slotProblem } from "../../../shared/proposalDay.js";
+import { workOrderZone } from "./companyZone.js";
 import { standingMailOf } from "./actionConsequences.js";
 
 /**
@@ -325,11 +326,12 @@ export function decide(companyId, input = {}) {
       action = row(companyId, r.id);
       edited = typed = true;
     }
-    // The rule the approval card applies too (shared/proposalDay.js): today or later, and within a year, for the slot
-    // that would be booked, whether or not the owner changed it (review 28).
+    // The rule the approval card applies too (shared/proposalDay.js): still to come, and within a year, for the slot
+    // that would be booked, whether or not the owner changed it (review 28), read in the work order's contract's zone
+    // (review 30), as the card is.
     if (r.draft == null) {
-      const problem = dayProblem(input.scheduledAt ?? parse(r.payload, {}).scheduledAt);
-      if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot today or later.");
+      const problem = slotProblem(input.scheduledAt ?? parse(r.payload, {}).scheduledAt, Date.now(), workOrderZone(companyId, r.work_order_id));
+      if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot in the future.");
     }
     if (r.draft == null && input.scheduledAt != null && input.scheduledAt !== parse(r.payload, {}).scheduledAt) {
       db().prepare("UPDATE gmao_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), scheduledAt: input.scheduledAt, late: !!parse(r.payload, {}).deadline && input.scheduledAt > parse(r.payload, {}).deadline }), r.id);

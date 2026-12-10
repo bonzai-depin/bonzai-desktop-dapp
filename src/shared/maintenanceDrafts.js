@@ -7,12 +7,30 @@
 // Review 28, item 9: a fence the text itself writes cannot close its block early. A run of three or more "<" or ">"
 // inside the reason or the message becomes the same run of single angle quotation marks (U+2039, U+203A), which reads
 // alike and is no delimiter.
-export const unfenced = (value) => String(value).replace(/<{3,}/g, (m) => "‹".repeat(m.length)).replace(/>{3,}/g, (m) => "›".repeat(m.length));
+// Review 30, item 12: a mark that reads as "<" or ">" once folded by NFKC (fullwidth ＜ ＞, small ﹤ ﹥) counts in a run
+// like the plain one, so "＞＞＞" is no way around it. Only those marks are folded: every other character the model is
+// told to keep exactly (m², ™, a fullwidth reference) is shown as written. The text is cut on code points, and a lone
+// surrogate, written or left by a cut, becomes U+FFFD: never half a character.
+const QUOTE = { "<": "‹", ">": "›" };
+const angleOf = (char) => { const folded = char.normalize("NFKC"); return folded === "<" || folded === ">" ? folded : ""; };
+export function fenced(value, max = Infinity) {
+  const chars = Array.from(String(value ?? "").toWellFormed()).slice(0, max);
+  let out = "";
+  for (let i = 0; i < chars.length;) {
+    const angle = angleOf(chars[i]);
+    let end = i + 1;
+    if (angle) while (end < chars.length && angleOf(chars[end]) === angle) end++;
+    out += angle && end - i >= 3 ? QUOTE[angle].repeat(end - i) : chars.slice(i, end).join("");
+    i = end;
+  }
+  return out;
+}
+export const unfenced = (value) => fenced(value);
 
 export function rewordPrompt(text, sender = "a maintenance company", { declined = "" } = {}) {
   // The owner's reason for refusing an earlier proposal for this item (review 25): it guides the wording only, and
   // the same checks hold, so it cannot bring in a fact the records do not carry.
-  const why = unfenced(String(declined || "").trim().slice(0, 1000));
+  const why = fenced(String(declined || "").trim(), 1000);
   return [
     `You reword a short message ${sender} sends to one of its clients.`,
     "Write in the language of the message. Keep every reference, date, time, amount, name and place exactly as written.",
@@ -24,7 +42,7 @@ export function rewordPrompt(text, sender = "a maintenance company", { declined 
     ...(why ? ["Owner's reason for the earlier refusal:", "<<<", why, ">>>", ""] : []),
     "Message:",
     "<<<",
-    unfenced(String(text || "").slice(0, 4000)),
+    fenced(text || "", 4000),
     ">>>",
   ].join("\n");
 }

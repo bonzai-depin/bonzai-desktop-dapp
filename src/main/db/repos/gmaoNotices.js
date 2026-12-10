@@ -11,7 +11,8 @@ import { parseQuestion, answers, periodField } from "../../../shared/maintenance
 import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
 import { repeatFailures, deadlineDrift, lateAcknowledgements, HISTORY_RULES } from "../../../shared/maintenanceHistory.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
-import { dayProblem } from "../../../shared/proposalDay.js";
+import { slotProblem } from "../../../shared/proposalDay.js";
+import { workOrderZone } from "./companyZone.js";
 import * as automation from "./gmaoAutomation.js";
 
 const DAY = 86400000;
@@ -77,7 +78,8 @@ export function notices(companyId, { now = Date.now(), clientId = null, full = f
     const o = byId.get(d.orderId), slot = proposeSlot({ now, deadline: d.deadline, visits, siteId: o.site_id, prefer: "earliest" });
     // A slot is offered only when a working day is left before the deadline: a late slot is no remedy.
     const offered = slot && !slot.late && !setAside.has(driftKey(o.id, slot.at)) ? slot.at : null;
-    return { ...ref(o), type: "drift", workOrderId: o.id, deadline: d.deadline, hoursLeft: d.hoursLeft, planned: d.planned, slot: offered };
+    // The zone its slot is judged in, by main and by its card alike (review 30).
+    return { ...ref(o), type: "drift", workOrderId: o.id, deadline: d.deadline, hoursLeft: d.hoursLeft, planned: d.planned, slot: offered, timeZone: workOrderZone(companyId, o.id) };
   }));
   const instructions = automation.policies(companyId).filter((p) => p.enabled !== false && p.rule === "acknowledge_within");
   const instructionFor = (client) => instructions.find((p) => p.clientId === client) || instructions.find((p) => !p.clientId) || null;
@@ -107,10 +109,11 @@ export function decideDriftSlot(companyId, { workOrderId, slot, decision, decide
   if (confirmed !== true || !by) throw new Error("Name who decides, and confirm.");
   if (!Number.isFinite(slot)) throw new Error("This slot is no longer offered. Look at the brief again.");
   if (decision === "accept") {
-    // Review 28, item 7: the slot fixed is the one the history offers now, by the day rule every proposal follows
-    // (shared/proposalDay.js); a slot from another page, or one no longer offered, is refused.
-    const problem = dayProblem(slot, now);
-    if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot today or later.");
+    // Review 28, item 7: the slot fixed is the one the history offers now, by the rule every proposal follows
+    // (shared/proposalDay.js); a slot from another page, or one no longer offered, is refused. Review 30: still to come
+    // by the clock, not only by the day, in the work order's contract's zone.
+    const problem = slotProblem(slot, now, workOrderZone(companyId, order.id));
+    if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot in the future.");
     if (offeredDriftSlot(companyId, order.id, now) !== slot) throw new Error("This slot is no longer offered. Look at the brief again.");
     const done = updateWorkOrder(companyId, order.id, { scheduledAt: slot, note: "Créneau fixé depuis le point du jour" });
     audit.append(companyId, { kind: "gmao", action: "gmao.driftSlotFixed", status: "done", note: new Date(slot).toISOString(), actor: by });

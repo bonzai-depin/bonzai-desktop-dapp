@@ -69,6 +69,19 @@ intake.review("intake", {
   const trail = db.prepare("SELECT extra FROM audit_entries WHERE company_id='intake' AND action='intake.process' AND status='dismissed' ORDER BY seq DESC LIMIT 1").get();
   assert.match(trail.extra, /Dismissed by the owner/);
 }
+// Review 30, item 7: a row set aside is brought back from the source's history, as it was, and the trail says so. Only
+// a row the owner set aside, and only as they saw it.
+{
+  const dismissed = intake.readSource("intake", { id: s.id }).actions[0];
+  assert.throws(() => intake.restoreDismissed("intake", { actionId: dismissed.id, revision: dismissed.revision - 1 }), /changed/);
+  const back = intake.restoreDismissed("intake", { actionId: dismissed.id, revision: dismissed.revision });
+  assert.deepEqual([back.status, back.actions[0].status, back.actions[0].decision, back.actions[0].reason, back.actions[0].data.data.address], ["review", "review", null, null, "Other street"]);
+  assert.match(db.prepare("SELECT extra FROM audit_entries WHERE company_id='intake' AND action='intake.process' AND status='restored' ORDER BY seq DESC LIMIT 1").get().extra, /Brought back by the owner/);
+  assert.throws(() => intake.restoreDismissed("intake", { actionId: dismissed.id, revision: back.actions[0].revision }), /Only a row you set aside/);
+  // Set aside again: nothing was filed meanwhile.
+  assert.equal(db.prepare("SELECT address FROM gmao_clients WHERE id=?").get(clientId).address, "12 rue Bleue");
+  intake.review("intake", { actionId: dismissed.id, revision: back.actions[0].revision, decision: "dismiss" });
+}
 s = process("Site HQ at CFE, 12 rue Bleue", [
   {
     type: "site",

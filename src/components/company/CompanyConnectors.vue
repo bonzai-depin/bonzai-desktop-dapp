@@ -13,6 +13,7 @@
         <button
           v-for="kind in pendingNeeds"
           :key="kind"
+          v-tip="$t('companyScreen.connTipAddSuggested', { tool: labelFor(kind) })"
           class="conn-pending__chip"
           :disabled="!!adding"
           @click="quickAdd(kind)"
@@ -29,7 +30,7 @@
         <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Connections') }}</h3>
 
       </div>
-      <div v-if="healthFilter" class="company-filter-notice"><span>{{ $ui(healthMetrics.find(m=>m.id===healthFilter)?.label) }}</span><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="healthFilter=''">{{ $ui('Clear filters') }}</button></div>
+      <div v-if="healthFilter" class="company-filter-notice"><span>{{ $ui(healthMetrics.find(m=>m.id===healthFilter)?.label) }}</span><button v-tip="$t('companyScreen.connTipClearFilter')" class="bz-btn bz-btn--ghost bz-btn--sm" @click="healthFilter=''">{{ $ui('Clear filters') }}</button></div>
       <p v-if="!visibleConnections.length" class="company-muted">{{ $ui('No matching records.') }}</p>
       <div class="conn-list">
         <div v-for="c in visibleConnections" :key="c.id" class="conn-row">
@@ -50,13 +51,14 @@
               v-if="c.status === 'needs_auth' || c.status === 'expired' || c.status === 'broken'"
               class="bz-btn bz-btn--sm bz-btn--primary fira-sans-condensed-black-italic"
               @click="openAuth(c)"
-              :title="$ui('Connect')"
+              v-tip="$t('companyScreen.connTipConnect')"
             >
               <span class="material-symbols-outlined">vpn_key</span>
               {{ $ui('Connect') }}
             </button>
             <button
               v-if="c.status === 'active'"
+              v-tip="$t('companyScreen.connTipRevoke')"
               class="bz-btn bz-btn--sm bz-btn--ghost fira-sans-condensed-black-italic"
               @click="revoke(c)"
             >
@@ -64,6 +66,7 @@
               {{ $ui('Revoke') }}
             </button>
             <button
+              v-tip="$t('companyScreen.connTipDelete')"
               class="bz-iconbtn bz-iconbtn--sm bz-iconbtn--danger"
               @click="remove(c)"
               :aria-label="$ui('Delete connector')"
@@ -83,16 +86,17 @@
     <!-- Catalog — the full set users can add ad-hoc -->
     <div class="conn-section-head conn-catalog-head">
       <h3 class="conn-section-title fira-sans-condensed-black-italic">{{ $ui('Available tools') }}</h3>
-      <label class="tools-search" data-tour="connectors-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="toolQuery" :placeholder="$ui('Search tools')" :aria-label="$ui('Search tools')" /></label>
+      <label class="tools-search" data-tour="connectors-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input v-model="toolQuery" v-tip="$t('companyScreen.connTipSearch')" :placeholder="$ui('Search tools')" :aria-label="$ui('Search tools')" /></label>
     </div>
     <div class="tools-categories" data-tour="connectors-categories" :aria-label="$ui('Tool categories')">
-      <button v-for="group in toolGroups" :key="group.id" type="button" :aria-pressed="toolCategory === group.id" @click="toolCategory = group.id">{{ $ui(group.label) }}</button>
+      <button v-for="group in toolGroups" :key="group.id" v-tip="$t('companyScreen.connTipCategory')" type="button" :aria-pressed="toolCategory === group.id" @click="toolCategory = group.id">{{ $ui(group.label) }}</button>
     </div>
     <p v-if="!filteredCatalog.length" class="empty">{{ $ui('No tools match your search.') }}</p>
     <div class="conn-catalog" data-tour="connectors-catalog">
       <button
         v-for="opt in filteredCatalog"
         :key="opt.kind"
+        v-tip="$t('companyScreen.connTipAddTool', { tool: opt.name })"
         class="conn-catalog__tile"
         @click="quickAdd(opt.kind)"
         :disabled="!!adding || (!['qonto', 'stripe'].includes(opt.kind) && alreadyHas(opt.kind))"
@@ -128,7 +132,7 @@
         </template>
         <template v-if="authFor.kind === 'chorus'">
           <label class="conn-auth__label" :for="`chorus-environment-${charter.id}`">{{ $ui('Environment') }}</label>
-          <select :id="`chorus-environment-${charter.id}`" v-model="authDraft.accountIdentifier" class="conn-input"><option value="sandbox">{{ $ui('Sandbox · test invoices') }}</option><option value="production">{{ $ui('Production · real invoices') }}</option></select>
+          <select :id="`chorus-environment-${charter.id}`" v-model="authDraft.accountIdentifier" v-tip="$t('companyScreen.connTipEnvironment')" class="conn-input"><option value="sandbox">{{ $ui('Sandbox · test invoices') }}</option><option value="production">{{ $ui('Production · real invoices') }}</option></select>
           <template v-for="field in chorusFields" :key="field.key">
             <label class="conn-auth__label" :for="`chorus-${field.key}-${charter.id}`">{{ $ui(field.label) }}</label>
             <input :id="`chorus-${field.key}-${charter.id}`" v-model="authDraft[field.key]" class="conn-input" :type="field.secret ? 'password' : 'text'" autocomplete="off" />
@@ -147,10 +151,11 @@
         </template>
         <p v-if="authError" class="conn-auth__error" role="alert">{{ authError }}</p>
         <div class="conn-auth__actions">
-          <button class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic" @click="closeAuth">
+          <button v-tip="$t('companyScreen.connTipCancelAuth')" class="bz-btn bz-btn--ghost fira-sans-condensed-black-italic" @click="closeAuth">
             {{ $ui('Cancel') }}
           </button>
           <button
+            v-tip="$t('companyScreen.connTipSaveAuth')"
             class="bz-btn bz-btn--primary fira-sans-condensed-black-italic"
             :class="{ 'bz-btn--running': busy }"
             :disabled="busy || !authReady"

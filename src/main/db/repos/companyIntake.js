@@ -728,6 +728,7 @@ const waitsForReview = (data) => NEEDS_REVIEW.includes(data.type) && !fromReader
 // Review 28, item 10: the rows a source proposes are the owner's own imported rows, so setting one aside needs no
 // reason; one given is kept with it. The trail says who set it aside either way.
 export const OWNER_DISMISSED = "Dismissed by the owner";
+export const OWNER_RESTORED = "Brought back by the owner";
 const optionalReason = (value) => String(value ?? "").trim().slice(0, 1000) || null;
 export const reviewBatch = transaction((id, input = {}) => {
   company(id);
@@ -998,6 +999,22 @@ export const review = transaction((id, input) => {
     s.name,
     { intakeActionId: a.id, ...(input.decision === "dismiss" ? { reason: optionalReason(input.reason) || OWNER_DISMISSED } : {}) },
   );
+  return readSource(id, { id: s.id });
+});
+/**
+ * Review 30, item 7: a row the owner set aside (one by one or with its batch) is brought back to their review from the
+ * source's history, as it was, and the trail says so. Only a row they set aside: one a check refused, or filed, is not.
+ */
+export const restoreDismissed = transaction((id, input = {}) => {
+  company(id);
+  const row = db().prepare("SELECT * FROM company_intake_actions WHERE company_id=? AND id=?").get(id, input.actionId);
+  if (!row) throw new Error("Intake action not found.");
+  const a = actionRow(row), s = read(id, a.source_id);
+  if (a.status !== "dismissed" || a.decision !== "owner_dismissed") throw new Error("Only a row you set aside can be brought back.");
+  if (input.revision !== a.revision) throw new Error("This record changed. Refresh before reviewing.");
+  db().prepare("UPDATE company_intake_actions SET status='review',revision=revision+1,decision=NULL,reason=NULL,decided_at=NULL WHERE id=?").run(a.id);
+  summarize(id, s);
+  event(id, s.id, "restored", s.name, { intakeActionId: a.id, reason: OWNER_RESTORED });
   return readSource(id, { id: s.id });
 });
 export const saveMailbox = transaction((id, input) => {

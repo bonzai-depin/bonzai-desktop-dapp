@@ -10,6 +10,7 @@ import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/e
 import { checkGrounding } from "../../../shared/grounding.js";
 import { denialReason } from "../../../shared/denialReason.js";
 import { dayProblem } from "../../../shared/proposalDay.js";
+import { companyZone } from "./companyZone.js";
 
 /**
  * Standing instructions and what they prepare, for every team that is not maintenance (which keeps
@@ -297,7 +298,7 @@ export function decide(companyId, input = {}) {
     // The rule the approval card applies too (shared/proposalDay.js), to the day that would be set, whether or not the
     // owner changed it (review 28): a day proposed last month may be past by now. A purchase sets no day.
     if (r.draft == null && !handler.need) {
-      const problem = dayProblem(input.nextAt ?? parse(r.payload, {}).nextAt, now);
+      const problem = dayProblem(input.nextAt ?? parse(r.payload, {}).nextAt, now, companyZone(companyId));
       if (problem) throw new Error(problem === "far" ? "Choose a day within a year." : "Choose today or a later day.");
     }
     if (r.draft == null && input.nextAt != null && input.nextAt !== parse(r.payload, {}).nextAt) {

@@ -819,7 +819,7 @@ async function decide(l, decision, reason) {
               </div>
               <div v-else-if="r.type === 'drift'" class="brief-action">
                 <!-- The slot the history offers is decided on the approval card (review 25): fixed, or set aside with a reason. -->
-                <ApprovalCard v-if="r.slot" :card="maintenanceProposalCard({ kind: 'slot', label: refLabel(r), scheduledAt: r.slot }, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('drift:' + r.workOrderId)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                <ApprovalCard v-if="r.slot" :card="maintenanceProposalCard({ kind: 'slot', label: refLabel(r), scheduledAt: r.slot, timeZone: r.timeZone }, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('drift:' + r.workOrderId)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
                   @allow="decideDrift(r, 'accept')" @deny="decideDrift(r, 'dismiss', $event)">
                   <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 </ApprovalCard>

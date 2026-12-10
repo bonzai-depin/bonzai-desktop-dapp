@@ -365,20 +365,33 @@ test("the card headlines only the figure the executor sends, and any amount anyw
 // (the slot the history offers was fixed that way, off the card), or one that calls such a
 // function, may be called from the template only inside an <ApprovalCard> tag. The week's own view emits its decision
 // only from its card, so the brief may listen to it on that view's tag.
-test("the brief views decide team work and client requests only on the approval card", async () => {
+//
+// Review 30, item 7: every company view, not only the briefs, and a decision passed to main as a value ({ decision })
+// or named in a template handler (review(a, "dismiss")) counts too. A view that may decide off a card is listed below,
+// by name, with each function allowed and why; the list fails when it no longer matches the view.
+const OFF_CARD = {
+  // The rows a source proposes are the owner's own imported rows, nobody else's request (review 28, item 10): filing
+  // one, or setting it aside, needs no card. Main records "Dismissed by the owner", and a row set aside is brought back
+  // from the same list (restoreDismissed).
+  "CompanyIntake.vue": ["confirmBatch", "review", "dismiss"],
+};
+test("company views decide team work and client requests only on the approval card", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const dir = new URL("../src/components/company/", import.meta.url);
-  const views = readdirSync(dir).filter((f) => /Brief\.vue$|^CompanyMaintenanceWeek\.vue$/.test(f));
-  assert.ok(views.includes("CompanyBrief.vue") && views.includes("CompanyMaintenanceBrief.vue") && views.includes("CompanyMaintenanceWeek.vue"));
+  const views = readdirSync(dir).filter((f) => f.endsWith(".vue"));
+  assert.ok(views.length > 40 && ["CompanyBrief.vue", "CompanyMaintenanceBrief.vue", "CompanyMaintenanceWeek.vue", "CompanyIntake.vue", "CompanyInbox.vue"].every((v) => views.includes(v)));
   // Review 28, item 4: a refusal is a decision too, whatever its verb (dismiss, refuse, reject, skip, decline), and so is
   // a publication.
   const VERBS = "decide|accept|decline|dismiss|refuse|reject|skip|publish";
-  const DECIDES = new RegExp(`\\b(?:gmao\\.decide\\w*|gmao\\.updateWorkOrder|companyIntake\\.decide\\w*|team\\.decide\\w*|\\w+\\.(?:approve|dismiss|refuse|reject|skip|decline|publish)\\w*)\\s*\\(|\\(\\s*props\\.companyId\\s*,\\s*["'](?:${VERBS})["']|\\bemit\\(\\s*["'](?:accept|decline|dismiss|refuse|reject|skip|publish)["']`);
+  const CALLS = new RegExp(`\\b(?:gmao\\.decide\\w*|gmao\\.updateWorkOrder|companyIntake\\.decide\\w*|team\\.decide\\w*|\\w+\\.(?:approve|dismiss|refuse|reject|skip|decline|publish)\\w*)\\s*\\(|\\(\\s*props\\.companyId\\s*,\\s*["'](?:${VERBS})["']|\\bemit\\(\\s*["'](?:accept|decline|dismiss|refuse|reject|skip|publish)["']`);
+  const DECIDES = new RegExp(`${CALLS.source}|\\(\\s*props\\.companyId\\s*,\\s*\\{[^)]*\\bdecision\\b|\\(\\s*[\\w.]+\\s*,\\s*["'](?:apply|approve|${VERBS})["']`);
+  const offCard = new Set();
   const TAG = (name) => new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, "g");
   const CARD_VIEWS = { CompanyMaintenanceWeek: ["accept", "decline"] };
   for (const file of views) {
     const source = readFileSync(new URL(file, dir), "utf8");
-    const script = source.slice(source.indexOf("<script setup>"), source.indexOf("</script>"));
+    if (!source.includes("<template>") || !source.includes("<script")) continue;
+    const script = source.slice(source.indexOf("<script"), source.indexOf("</script>"));
     const template = source.slice(source.indexOf("<template>"), source.lastIndexOf("</template>"));
     // The view's own top-level functions, each with its body, and which of them decide, directly or through another.
     const defs = [...script.matchAll(/^(?:async\s+)?function\s+(\w+)|^const\s+(\w+)\s*=/gm)].map((m, i, all) => ({ name: m[1] || m[2], body: script.slice(m.index, all[i + 1]?.index ?? script.length) }));
@@ -392,7 +405,10 @@ test("the brief views decide team work and client requests only on the approval 
     let rest = template.replace(TAG("ApprovalCard"), "");
     for (const [view, events] of Object.entries(CARD_VIEWS))
       rest = rest.replace(TAG(view), (tag) => tag.replace(new RegExp(`@(?:${events.join("|")})="[^"]*"`, "g"), ""));
-    const outside = [...rest.matchAll(/@[\w.:-]+="([^"]*)"/g)].map((m) => m[1]).filter((handler) => DECIDES.test(handler) || [...deciding].some((n) => new RegExp(`(?:^|[^\\w.])${n}\\b`).test(handler)));
+    const calls = (handler) => [...deciding].filter((n) => new RegExp(`(?:^|[^\\w.])${n}\\b`).test(handler));
+    const allowed = OFF_CARD[file] || [];
+    const outside = [...rest.matchAll(/@[\w.:-]+="([^"]*)"/g)].map((m) => m[1]).filter((handler) => DECIDES.test(handler) || calls(handler).length)
+      .filter((handler) => { const names = calls(handler); names.forEach((n) => allowed.includes(n) && offCard.add(`${file}:${n}`)); return !names.length || names.some((n) => !allowed.includes(n)); });
     assert.deepEqual(outside, [], `${file} decides outside the approval card`);
     if (file === "CompanyMaintenanceBrief.vue") {
       for (const name of ["decide", "decideDrift", "decideApproval", "decideRequest", "acceptWeek", "declineWeek", "decideAction", "decideReport", "dismissQuote"]) assert.ok(deciding.has(name), `${name} is read as a decision`);
@@ -404,6 +420,8 @@ test("the brief views decide team work and client requests only on the approval 
       assert.match(template, /<ApprovalCard v-if="!r\.standing && standingOpen === r\.id" :card="standingReportCard\(/);
     }
   }
+  // Each function allowed off the card still decides, and is still called off it: the list says what the views do.
+  assert.deepEqual([...offCard].sort(), Object.entries(OFF_CARD).flatMap(([file, names]) => names.map((n) => `${file}:${n}`)).sort());
 });
 
 // Review 25, item 9: every view gets tooltips. The briefs' buttons that act on a text, a report or a line say what they
@@ -739,4 +757,42 @@ test("a finding to quote and a standing approval of reports say what allowing th
     assert.notEqual(quoteFindingCard(finding, { locale }).effect, quoteFindingCard(finding, { locale: "en" }).effect, locale);
     assert.notEqual(standingReportCard({ client: "ACME" }, { locale }).effect, standingReportCard({ client: "ACME" }, { locale: "en" }).effect, locale);
   }
+});
+
+// Review 30, item 14: a slot is a visit at a time, so it is still to come by the clock or it cannot be allowed, and
+// days and slots are read in the zone main sends with the proposal (the contract's, else the company's, else UTC),
+// never the device's: main and the card could each read a different one.
+test("a slot is still to come by the clock, and a day is read in the zone main sends, never the device's", async () => {
+  const { dayProblem, slotProblem, zoneOf } = await import("../src/shared/proposalDay.js");
+  const now = Date.UTC(2026, 11, 10, 14); // 15:00 in Paris, 10:00 in Martinique
+  const nineParis = Date.UTC(2026, 11, 10, 8);
+  assert.equal(dayProblem(nineParis, now, "Europe/Paris"), null, "the day is today");
+  assert.equal(slotProblem(nineParis, now, "Europe/Paris"), "slotPast", "but 9:00 has passed at 15:00");
+  assert.equal(slotProblem(now, now, "Europe/Paris"), "slotPast", "now is not to come");
+  assert.equal(slotProblem(now + 60000, now, "Europe/Paris"), null);
+  const slot = (scheduledAt, timeZone) => maintenanceProposalCard({ kind: "slot", label: "OI · Panne", timeZone }, { scheduledAt, now, locale: "fr" }).missing;
+  assert.deepEqual(slot(nineParis, "Europe/Paris"), ["slotPast"]);
+  assert.deepEqual(slot(null, "Europe/Paris"), ["date"]);
+  // A year ahead is counted in the zone sent: 23:30 in Martinique on the last allowed day is the next day in Paris.
+  const lastMartinique = Date.UTC(2027, 11, 12, 3, 30);
+  assert.deepEqual([slot(lastMartinique, "America/Martinique"), slot(lastMartinique, "Europe/Paris")], [[], ["far"]]);
+  // A follow-up day early on 10 December in Paris is still 9 December in Martinique, so already past there.
+  const early = Date.UTC(2026, 11, 10, 3);
+  const followUp = (timeZone) => salesProposalCard({ kind: "plan_followup", label: "Offre", nextAt: early, timeZone }, { now }).missing;
+  assert.deepEqual([followUp("Europe/Paris"), followUp("America/Martinique"), followUp(undefined)], [[], ["date"], []]);
+  // The contract's zone first, then the company's; an unknown name is none; nothing named is UTC.
+  assert.deepEqual([zoneOf("America/Martinique", "Europe/Paris"), zoneOf("", "Europe/Paris"), zoneOf("Nowhere/Land", ""), zoneOf()], ["America/Martinique", "Europe/Paris", "UTC", "UTC"]);
+  // Run on devices at both ends of the clock, the same rule gives the same answers: the device's zone is not read.
+  const { execFileSync } = await import("node:child_process");
+  const code = `import { dayProblem, slotProblem, calendarDay } from ${JSON.stringify(new URL("../src/shared/proposalDay.js", import.meta.url).href)};
+    const now = ${now}; console.log(JSON.stringify([calendarDay(now - 13 * 3600000), dayProblem(now - 13 * 3600000, now), dayProblem(now + 10 * 3600000, now), slotProblem(now + 1, now), slotProblem(${early}, now, "America/Martinique")]));`;
+  const answers = ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Europe/Paris"].map((TZ) => execFileSync(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, TZ }, encoding: "utf8" }).trim());
+  assert.equal(new Set(answers).size, 1, answers.join(" | "));
+  // The card's line says the slot has passed and asks for one to come: nothing of "today or later".
+  const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
+  assert.equal(companyScreenMessages.fr.companyScreen.approvalSlotPast, "Ce créneau est passé : choisissez un créneau à venir.");
+  const { operationError } = await import("../src/i18n/operations.js");
+  assert.equal(operationError("Choose a slot in the future.", "fr"), "Choisissez un créneau à venir.");
+  const { readFileSync } = await import("node:fs");
+  for (const file of ["gmaoActions.js", "gmaoNotices.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/main/db/repos/${file}`, import.meta.url), "utf8"), /today or later/, file);
 });
