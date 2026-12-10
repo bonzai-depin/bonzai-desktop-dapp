@@ -47,10 +47,10 @@ class RepoFileDownloadTest(unittest.TestCase):
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), self.env)
         self.pipeline = mock.Mock(cancelled=False)
 
-    def run_download(self, repo_id, manifest, transfer, verify):
+    def run_download(self, repo_id, manifest, transfer, verify, **options):
         self.env["_stream_download"] = mock.Mock(side_effect=transfer)
         with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}):
-            self.env["_download_repo_files"](self.pipeline, "task", repo_id, manifest)
+            self.env["_download_repo_files"](self.pipeline, "task", repo_id, manifest, **options)
 
     @staticmethod
     def sparse(size):
@@ -150,6 +150,21 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.assertEqual(fetched, [root / "model_index.json"])
         self.assertEqual((root / path).stat().st_size, size - 4096)
         verify.assert_not_called()
+
+    def test_an_update_replaces_the_owners_copy_from_another_revision(self):
+        # Asked for, the optional update fetches the pinned upload over the owner's copy and checks it.
+        repo_id = self.env["SDXL_REFINER_REPO"]
+        (path, (size, sha256)), = self.env["SDXL_REFINER_PINNED_FILES"].items()
+        root = self.env["repo_local_dir"](repo_id)
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        with open(root / path, "wb") as stream:
+            stream.truncate(size - 4096)
+        verify = mock.Mock()
+        self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify, update=True)
+        fetched = [call.args[1] for call in self.env["_stream_download"].call_args_list]
+        self.assertEqual(fetched, [root / path])
+        verify.assert_called_once_with(root / path, sha256)
+        self.assertEqual((root / path).stat().st_size, size)
 
     def test_a_damaged_file_at_its_pinned_size_is_downloaded_again(self):
         # Verify found other bytes at the pinned size: damage, never another revision. The download replaces it

@@ -270,6 +270,24 @@ class ReadinessOfflineTest(OfflineScope):
                                             "reason": "other_revision"}])
         self.assertOffline()
 
+    def test_an_update_is_asked_for_and_must_fit_beside_the_owners_copy(self):
+        # A plain download never replaces the owner's copy, so it needs nothing here. The update writes the pinned
+        # upload beside that copy before replacing it: all of it must fit, or it is refused before it starts.
+        names = self.scope["VISION_GGUF_NAME"], self.scope["VISION_MMPROJ_NAME"]
+        self.write(names[0], self.scope["EXPECTED_SIZES"][names[0]])
+        self.write(names[1], self.scope["EXPECTED_SIZES"][names[1]] + 4096)
+
+        class Started(Exception):
+            pass
+        self.scope["download_manager"].new_or_active.side_effect = Started
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=1)):
+            with self.assertRaises(Started, msg="nothing is missing, so a plain download fits"):
+                self.scope["_start_prefetch_pipeline"]("vision")
+            started = self.scope["_start_prefetch_pipeline"]("vision", update=True)
+        self.assertEqual(started["http_status"], 507)
+        self.assertEqual(started["json"]["download_bytes"], self.scope["EXPECTED_SIZES"][names[1]])
+        self.assertOffline()
+
     def test_a_file_at_a_size_it_had_at_an_earlier_pin_is_that_revisions_upload(self):
         # Installs hold the 5.0 GB Z-Image GGUF that unsloth replaced with a 3.85 GB one.
         name = self.scope["Z_GGUF_NAME"]
@@ -325,6 +343,7 @@ class ReadinessOfflineTest(OfflineScope):
             (root / "b.safetensors").write_bytes(b"y" * 50)
             report = self.scope["_repo_completeness"](repo)
             self.assertTrue(report["ok"])
+            self.assertFalse(report["damaged"])
             self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100, "reason": "other_revision"}])
         self.assertOffline()
 
@@ -340,6 +359,7 @@ class ReadinessOfflineTest(OfflineScope):
             (root / "b.gguf").write_bytes(b"GGUF" + b"y" * 76)
             report = self.scope["_repo_completeness"](repo)
             self.assertEqual(report["missing"], ["a.gguf (damaged)"])
+            self.assertTrue(report["damaged"], "the card says why it downloads the file again")
             self.assertEqual(report["bytes"], 100)
             self.assertEqual(report["updates"], [{"name": "b.gguf", "bytes": 60, "reason": "other_revision"}],
                              "a header that reads at another size is another revision")

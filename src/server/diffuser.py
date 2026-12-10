@@ -2450,6 +2450,8 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         # Missing, yet nothing counted: what it lacks has no listed size, so the size is not known.
         report["bytes"] = None
     report["ok"] = len(report["missing"]) == 0
+    # The owner's files are there and unusable for their bytes: the card says so, and downloads them again.
+    report["damaged"] = any(name.endswith("(damaged)") for name in report["missing"])
     return report
 
 
@@ -3017,14 +3019,22 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
     return files
 
 
-def _start_prefetch_pipeline(pipeline: str) -> Dict[str, Any]:
+def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, Any]:
+    """Downloads what a pipeline lacks. With `update`, it also replaces the owner's files from another revision with
+    the pinned upload: the optional update the plan offers, which a plain download never does unasked."""
     plan = _cached_plan_for(pipeline)
     # A download that cannot fit is refused before it starts, not when the disk fills half way. One
     # already running has taken its space as it went, so it is joined, not measured again.
     running = any(pl.pipeline_name == pipeline and pl.status in ("pending", "downloading")
                   for pl in list(download_manager.pipelines.values()))
-    need = {} if running else _download_need([_repo_readiness(rid) for rid in plan.get("repos_to_fetch", [])],
-                                             [_single_file_status(f) for f in plan.get("single_files", [])])
+    need = {}
+    if not running:
+        repo_status = [_repo_readiness(rid) for rid in plan.get("repos_to_fetch", [])]
+        file_status = [_single_file_status(f) for f in plan.get("single_files", [])]
+        need = _download_need(repo_status, file_status)
+        if update:
+            # The new upload is written beside the owner's copy before it replaces it, so all of it must fit.
+            need["download_bytes"] += sum(int(item.get("bytes") or 0) for item in _optional_updates(repo_status, file_status))
     if need.get("free_bytes") is not None and need["download_bytes"] > need["free_bytes"]:
         return {
             "json": {"ok": False, "error": "insufficient_space",
@@ -3065,7 +3075,7 @@ def _start_prefetch_pipeline(pipeline: str) -> Dict[str, Any]:
                 tid = download_manager.add_repo_task(pl, rid, total_estimate=total)
                 download_manager.mark_downloading(pl, tid)
                 try:
-                    _download_repo_files(pl, tid, rid, manifest)
+                    _download_repo_files(pl, tid, rid, manifest, update=update)
                     if not pl.cancelled:
                         _readiness_cache.pop(rid, None)
                         readiness = _repo_readiness(rid)
@@ -3095,7 +3105,7 @@ def _start_prefetch_pipeline(pipeline: str) -> Dict[str, Any]:
                     download_manager.mark_cancelled(pl, tid)
                     break
                 st = _single_file_status(f)
-                if st["exists"] and st["ok"]:
+                if st["exists"] and st["ok"] and not (update and st["other_revision"]):
                     download_manager.update_progress(pl, tid, st["size_on_disk"], st["size_on_disk"] or 1)
                     download_manager.mark_completed(pl, tid)
                     continue
@@ -3126,7 +3136,8 @@ def _start_prefetch_pipeline(pipeline: str) -> Dict[str, Any]:
     }
 
 
-def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest: List[Dict[str, Any]]):
+def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest: List[Dict[str, Any]],
+                         update: bool = False):
     headers = {"Authorization": f"Bearer {_hf_token()}"} if _hf_token() else {}
     base = repo_local_dir(repo_id)
 
@@ -3161,10 +3172,11 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
         dest = base / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         cached_file_valid = dest.exists() and (rsz == 0 or dest.stat().st_size == rsz)
-        if not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
+        if not update and not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
                 and (_is_valid_safetensors(dest) if dest.suffix == ".safetensors" else dest.stat().st_size > rsz):
             # A pinned file the owner holds at another size, whose weights read, is their copy from another revision.
-            # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update.
+            # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update,
+            # asked with `update`, which writes the pinned upload beside it and then replaces it.
             logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
             cached_file_valid = True
         if cached_file_valid and dest.suffix in (".safetensors", ".gguf"):
@@ -3703,8 +3715,7 @@ def _optional_updates(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) 
     """Files the owner has from another revision: usable as they are, offered as an update to the pinned upload."""
     updates = [{"repo": repo.get("repo"), "name": item["name"], "bytes": item["bytes"], "reason": item.get("reason")}
                for repo in repos for item in (repo.get("updates") or [])]
-    updates += [{"name": entry["name"], "bytes": entry.get("update_bytes") or None,
-                 "reason": "digest_mismatch" if entry.get("reason") == "digest_mismatch" else "other_revision"}
+    updates += [{"name": entry["name"], "bytes": entry.get("update_bytes") or None, "reason": "other_revision"}
                 for entry in files if entry.get("other_revision")]
     return updates
 
@@ -3833,7 +3844,7 @@ def pipelines_prefetch():
     if not pipeline:
         return jsonify(_json_sanitize({"error": "Provide 'pipeline'."})), 400
     try:
-        started = _start_prefetch_pipeline(pipeline)
+        started = _start_prefetch_pipeline(pipeline, update=data.get("update") is True)
         return jsonify(_json_sanitize(started["json"])), started["http_status"]
     except ValueError as e:
         return jsonify(_json_sanitize({"error": str(e)})), 400
