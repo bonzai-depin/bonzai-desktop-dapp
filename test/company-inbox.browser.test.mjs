@@ -79,10 +79,10 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
     await page.evaluate(locale => window.fixture.i18n.setLocale(locale), locale);
     await page.setViewportSize({ width, height: 1000 });
     for (const group of ['.company-view-nav__operations','.company-view-nav__team']) {
-      // Measured once the page has laid out the new language and width: a row caught between two frames is not the row the owner sees.
-      const measure = () => page.locator(group + ' button').evaluateAll(buttons => buttons.map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }));
-      let bounds = await measure();
-      for (let tries = 0; tries < 20 && new Set(bounds.map(rect => Math.round(rect.top))).size > 1; tries++) { await page.waitForTimeout(100); bounds = await measure(); }
+      // Read in one call inside the page, at whatever instant it comes: the tabs on the page share one row at every
+      // moment, even while the row is being fitted. Two calls (find, then measure) counted tabs the fit had just moved
+      // into "More" as 0×0 at the top of the page: that was the flake of review 13 and 14, not the layout.
+      const bounds = await page.evaluate(selector => [...document.querySelectorAll(selector + ' button')].map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }), group);
       const tops = bounds.map(rect => Math.round(rect.top));
       assert.equal(new Set(tops).size, 1, `${locale}/${width}: each navigation group occupies one stable row: ${JSON.stringify(bounds)}`);
     }
