@@ -167,6 +167,18 @@ function readingOf(value, least = 0, precision = null) {
     return { unit, scale, places, step: scale / 10 ** places };
   }
 }
+// A figure as the reader sees it, in bytes, with `extra` decimals: what the reader compares.
+function shownBytes(value, extra, precision = null) {
+  const { scale, places } = readingOf(value, 0, precision);
+  return rounded(value / scale, places + extra) * scale;
+}
+// The fewest extra decimals at which a need that does not fit reads above the free space, never the same or below it:
+// "Needs 99.96 GB; 99.95 GB is free", never "Needs 100 GB; 100 GB is free". Three at most.
+function apartPlaces(need, free, precision = null) {
+  let extra = 0;
+  while (extra < 3 && need > free && shownBytes(need, extra, precision) <= shownBytes(free, extra, precision)) extra += 1;
+  return extra;
+}
 function byteText(value, extra, number, precision = null) {
   const { unit, scale, places: read } = readingOf(value, 0, precision);
   const amount = value / scale;
@@ -204,12 +216,14 @@ export function downloadSize(bytes, number = formatNumber, precision = null) {
  * under 10 of it, the total and its rows keep one decimal, past 100 GB too: "120.4 GB + 3.4 GB = 123.8 GB", never
  * "120 GB + 3 GB = 124 GB", which hides too much of the small row.
  * `sizes` are byte counts, a row without one null; its text is then empty. The total is empty when nothing is sized.
+ * `extra` decimals are the ones a card takes to tell its total from the free space (downloadCard).
  */
-export function rowSizes(sizes = [], number = formatNumber) {
+export function rowSizes(sizes = [], number = formatNumber, extra = 0) {
   const bytes = byteCounts(sizes);
   const sum = bytes.reduce((total, value) => total + value, 0);
   if (!(sum > 0)) return { total: '', rows: bytes.map(() => '') };
-  const read = totalReading(bytes);
+  const base = totalReading(bytes);
+  const read = extra > 0 ? { ...base, places: base.places + extra, step: base.scale / 10 ** (base.places + extra) } : base;
   const units = rounded(sum / read.step, 0);
   const inUnit = value => value >= read.scale;
   const small = bytes.reduce((total, value) => total + (inUnit(value) ? 0 : value), 0);
@@ -240,19 +254,32 @@ export function rowSizes(sizes = [], number = formatNumber) {
  * it (a button that says what the download takes): one reading, so the card never says 123.8 GB where its button or
  * its space line says 124 GB. `items` are the plan's rows; a row without a pinned size makes the total a lower bound,
  * and a card without rows (a refusal carries only totals) shows the plan's need.
+ *
+ * With `freeBytes`, a need that does not fit is told apart from the free space by the fewest decimals that read it
+ * above it, and every figure on the card takes them: its rows, its total, and `space`, the two figures of "Needs N;
+ * M is free". The space line then quotes the total's own figure: "99.96 GB" in both, never "100 GB" over "Needs
+ * 99.96 GB". `space` is null when the need fits, and when nothing is free (under 1 kB), which is said in words.
  */
-export function downloadCard(items = [], { category = 'resources', needBytes = 0, needKnown = true, number = formatNumber } = {}) {
+export function downloadCard(items = [], { category = 'resources', needBytes = 0, needKnown = true, number = formatNumber, freeBytes = null } = {}) {
   const need = Number(needBytes) > 0 ? Number(needBytes) : 0;
   const entries = sizedRows(downloadItems(items, category), need, needKnown);
-  const figures = rowSizes(entries.map(row => row.bytes), number);
+  const sizes = entries.map(row => row.bytes);
   const rowBytes = entries.reduce((sum, row) => sum + (row.bytes || 0), 0);
-  const read = rowBytes > 0 ? totalReading(byteCounts(entries.map(row => row.bytes))) : null;
+  const read = rowBytes > 0 ? totalReading(byteCounts(sizes)) : null;
   // The card's unit and decimals: every figure on it in that unit keeps at least those decimals.
   const precision = read && { unit: read.unit, places: read.places };
   const rowsKnown = entries.every(row => row.bytes);
   const totalBytes = entries.length ? (rowsKnown ? rowBytes : Math.max(rowBytes, need)) : need;
-  const total = totalBytes <= 0 ? '' : totalBytes === rowBytes && entries.length ? figures.total : downloadSize(totalBytes, number, precision);
-  return { entries, rows: figures.rows, precision, rowBytes, totalBytes, totalKnown: entries.length ? rowsKnown : needKnown, total };
+  // What the free space is held against: the total, or what the plan says is needed when that is more.
+  const spaceBytes = Math.max(totalBytes, need);
+  const free = freeBytes == null ? NaN : Number(freeBytes);
+  const short = spaceBytes > 0 && Number.isFinite(free) && free >= 1e3 && spaceBytes > free;
+  const extra = short ? apartPlaces(spaceBytes, free, precision) : 0;
+  const figures = rowSizes(sizes, number, extra);
+  const total = totalBytes <= 0 ? '' : totalBytes === rowBytes && entries.length ? figures.total : byteText(totalBytes, extra, number, precision);
+  const space = short ? { size: spaceBytes === totalBytes ? total : byteText(spaceBytes, extra, number, precision), free: byteText(free, extra, number, precision) } : null;
+  return { entries, rows: figures.rows, precision: precision && { ...precision, places: precision.places + extra }, rowBytes, totalBytes,
+    totalKnown: entries.length ? rowsKnown : needKnown, total, spaceBytes, space };
 }
 
 /**
@@ -265,8 +292,7 @@ export function spaceSizes(needBytes, freeBytes, number = formatNumber, precisio
   const need = needBytes == null ? NaN : Number(needBytes);
   const free = freeBytes == null ? NaN : Number(freeBytes);
   if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 1e3) return null;
-  let extra = 0;
-  while (extra < 2 && byteText(need, extra, number, precision) === byteText(free, extra, number, precision)) extra += 1;
+  const extra = apartPlaces(need, free, precision);
   return { size: byteText(need, extra, number, precision), free: byteText(free, extra, number, precision) };
 }
 

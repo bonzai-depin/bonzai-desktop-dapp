@@ -2857,7 +2857,7 @@ export default {
     // differ by a rounding. Nothing until the plan answers.
     const mediaSize = (media) => {
       const need = needFor(media.model);
-      const card = downloadCard(mediaRows(media), { category: media.category, needBytes: need.needBytes, needKnown: need.needKnown, number: i18n.number });
+      const card = downloadCard(mediaRows(media), { category: media.category, needBytes: need.needBytes, needKnown: need.needKnown, number: i18n.number, freeBytes: need.freeBytes });
       if (!card.total) return "";
       return card.totalKnown ? card.total : i18n.t("rcDownloads.totalAtLeast", { size: card.total });
     };

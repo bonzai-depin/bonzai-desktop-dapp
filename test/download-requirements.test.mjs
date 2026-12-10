@@ -151,6 +151,49 @@ test('a size is never shown as 0 MB, and the space sentence tells its two figure
   assert.deepEqual(presentation.spaceSizes(2e9, 1e3, english), { size: '2.0 GB', free: '1.0 kB' });
 });
 
+// The space line is the card's: it quotes the total's own figure, and when the need and the free space would read the
+// same, the fewest decimals that read the need above the free space are taken by every figure on the card, so the
+// total, its rows and "Needs N" stay one figure.
+test('the space line quotes the card\'s total, and the decimals that tell need from free reach the total and its rows', async () => {
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  const card = (items, needBytes, freeBytes, needKnown = true) => {
+    const read = presentation.downloadCard(items, { category: 'image', needBytes, needKnown, number: english, freeBytes });
+    return { total: read.total, rows: read.rows, space: read.space };
+  };
+  let files = 0;
+  const row = (bytes, label) => ({ name: `part-${files += 1}.gguf`, label, category: 'image', bytes });
+  // The need is the total: the space line quotes it as it is.
+  assert.deepEqual(card([row(120.4e9, 'Model'), row(3.4e9, 'Encoder')], 123.8e9, 100e9),
+    { total: '123.8 GB', rows: ['120.4 GB', '3.4 GB'], space: { size: '123.8 GB', free: '100.0 GB' } });
+  // 99.96 GB beside 99.95 GB free would read "100 GB" twice: two decimals, on the total and its row too.
+  assert.deepEqual(card([row(99.96e9)], 99.96e9, 99.95e9), { total: '99.96 GB', rows: ['99.96 GB'], space: { size: '99.96 GB', free: '99.95 GB' } });
+  // 120.4 GB and 9.95 MB, needing 120.41 GB beside 120.4 GB free: the total and the space line read 120.41 GB.
+  assert.deepEqual(card([row(120.4e9), row(9.95e6)], 120.41e9, 120.4e9), { total: '120.41 GB', rows: ['120.41 GB'], space: { size: '120.41 GB', free: '120.40 GB' } });
+  const labelled = card([row(120.4e9, 'Model'), row(9.95e6, 'Encoder')], 120.40995e9, 120.4e9);
+  assert.deepEqual(labelled, { total: '120.41 GB', rows: ['120.40 GB', '10 MB'], space: { size: '120.41 GB', free: '120.40 GB' } });
+  // 1.04 GB twice reads 1.1 GB + 1.0 GB = 2.1 GB by design, until the free space reads the same: then 1.04 + 1.04.
+  assert.deepEqual(card([row(1.04e9, 'Model'), row(1.04e9, 'Encoder')], 2.08e9, 1e9).rows, ['1.1 GB', '1.0 GB']);
+  assert.deepEqual(card([row(1.04e9, 'Model'), row(1.04e9, 'Encoder')], 2.08e9, 2.06e9),
+    { total: '2.08 GB', rows: ['1.04 GB', '1.04 GB'], space: { size: '2.08 GB', free: '2.06 GB' } });
+  // A need that fits, or nothing free, leaves the card at its own reading, and the words say the rest.
+  assert.deepEqual(card([row(99.96e9)], 99.96e9, 200e9), { total: '100 GB', rows: ['100 GB'], space: null });
+  assert.deepEqual(card([row(99.96e9)], 99.96e9, 0), { total: '100 GB', rows: ['100 GB'], space: null });
+  // Never the same, never inverted: what is shown as needed is always more than what is shown as free.
+  for (const [need, free] of [[99.96e9, 99.95e9], [120.41e9, 120.4e9], [2.08e9, 2.07e9], [10.04e9, 9.996e9], [1.0004e9, 999.9e6]]) {
+    const { space } = card([row(need)], need, free);
+    const bytes = text => Number(text.replace(/[^\d.]/g, '')) * (/GB/.test(text) ? 1e9 : /MB/.test(text) ? 1e6 : 1e3);
+    assert.ok(bytes(space.size) > bytes(space.free), `${space.size} over ${space.free}`);
+  }
+  // The rendered card says it the same way: its total above, and "Needs 99.96 GB; 99.95 GB is free" below.
+  const shown = await render({ category: 'image', items: [row(99.96e9)], needBytes: 99.96e9, freeBytes: 99.95e9 });
+  assert.match(shown, /99\.96 GB/);
+  assert.match(shown, /Needs 99\.96 GB; 99\.95 GB is free/);
+  assert.doesNotMatch(shown, /\b100 GB/);
+  // Roleplay's download button quotes the card with the same free space, so it reads what the card reads.
+  const roleplay = fs.readFileSync(new URL('../src/components/skills/RoleplayChat.vue', import.meta.url), 'utf8');
+  assert.match(roleplay.slice(roleplay.indexOf('const mediaSize'), roleplay.indexOf('const mediaRows')), /freeBytes: need\.freeBytes/);
+});
+
 // A figure is rounded once, as it is shown: the decimal is chosen from the rounding the reader sees. 9.95 MB shows
 // as 10 MB, never "10.0 MB" because a decimal was chosen for the 9.9 that toFixed makes of it.
 test('a size at a rounding midpoint reads as the next whole figure, the same wherever it is shown', () => {

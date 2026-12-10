@@ -86,7 +86,8 @@ const updateOnly = computed(() => !props.active && props.updateCount > 0 && !pro
 const heading = computed(() => props.title || t(props.active ? 'create.downloading' : updateOnly.value ? 'rcDownloads.updateAvailable' : 'create.downloadRequired'));
 // A row its caller left unsized takes what the published total says is left of it.
 // Every figure on the card is read once, here, at one precision: the total's (see downloadCard).
-const card = computed(() => downloadCard(props.items, { category: props.category, needBytes: props.needBytes, needKnown: props.needKnown, number }));
+// The free space too: a need that does not fit takes the decimals that tell them apart, on every figure of the card.
+const card = computed(() => downloadCard(props.items, { category: props.category, needBytes: props.needBytes, needKnown: props.needKnown, number, freeBytes: props.active ? null : props.freeBytes }));
 const entries = computed(() => card.value.entries);
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
 const taskStatusLabels = computed(() => ({ downloading: t('rcDownloads.downloading'), completed: t('rcDownloads.completed'), failed: t('rcDownloads.failed') }));
@@ -114,7 +115,8 @@ const blocked = computed(() => props.disabled || noSpace.value);
 // total above it does: "At least 30 GB" and "Needs at least 30 GB".
 // Nothing free is said in words, never as "0 kB is free".
 const spaceText = computed(() => {
-  const sizes = spaceSizes(spaceBytes.value, props.freeBytes, number, card.value.precision);
+  // The card's own figures, its total quoted when it is what the space is held against; an update alone is read here.
+  const sizes = updateOnly.value ? spaceSizes(spaceBytes.value, props.freeBytes, number) : card.value.space;
   if (sizes) return t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', sizes);
   // The figure the check compared: the total when it is the larger, else what the plan says is needed.
   const size = spaceBytes.value === totalBytes.value ? needSize.value : downloadSize(spaceBytes.value, number, card.value.precision);
