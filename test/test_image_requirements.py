@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 SOURCE = Path(__file__).parents[1] / 'src/server/diffuser.py'
 TREE = ast.parse(SOURCE.read_text())
@@ -15,10 +15,11 @@ class ImageRequirementsTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.env = dict(Path=Path, Dict=Dict, Any=Any, json=json,
+        self.env = dict(Path=Path, Dict=Dict, Any=Any, Optional=Optional, json=json,
                         _safetensors_open=None, repo_local_dir=lambda _: self.root)
         names = {'_nonzero', '_is_valid_safetensors', '_is_valid_gguf',
-                 '_tokenizer_ok', '_has_any_weights', '_repo_completeness'}
+                 '_tokenizer_ok', '_has_any_weights', '_repo_completeness', '_verified_marker',
+                 '_verified_marker_path'}
         nodes = [n for n in TREE.body if
                  isinstance(n, ast.FunctionDef) and n.name in names or
                  isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in {'REPO_SPECS', 'DEFAULT_SPEC'} for t in n.targets)]

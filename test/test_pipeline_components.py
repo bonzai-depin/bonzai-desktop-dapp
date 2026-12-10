@@ -555,7 +555,7 @@ class PinnedReadiness:
         self.models = Path(folder.name)
         self.scope = module_scope()
         names = ("repo_local_dir", "_repo_completeness", "_has_any_weights", "_tokenizer_ok", "_nonzero",
-                 "_is_valid_safetensors", "_is_valid_gguf")
+                 "_is_valid_safetensors", "_is_valid_gguf", "_verified_marker", "_verified_marker_path")
         body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
         self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
                           DEFAULT_SPEC={"must_files": ["model_index.json"]})
@@ -640,7 +640,7 @@ class PinnedReadiness:
         report = self.readiness()
         self.assertTrue(report["ok"], report["missing"])
         self.assertEqual(report["bytes"], 0)
-        self.assertEqual(report["updates"], [{"name": self.shards[-1], "bytes": size}])
+        self.assertEqual(report["updates"], [{"name": self.shards[-1], "bytes": size, "reason": "other_revision"}])
 
     def test_every_pinned_file_carries_its_sha256(self):
         for name, (size, sha256) in self.pinned.items():

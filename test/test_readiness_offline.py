@@ -32,9 +32,10 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness",
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
-             "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_verified_hub_copy",
+             "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
              "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
-             "_verified_marker_path", "_write_verified_marker", "_optional_updates")
+             "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision",
+             "pipelines_verify")
 
 
 def plan_names() -> List[str]:
@@ -75,6 +76,7 @@ class OfflineScope(unittest.TestCase):
                      HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
         scope.update(
             app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time, re=re, json=json,
+            hashlib=hashlib,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
                 "a download that cannot fit was started")}),
             datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
@@ -262,7 +264,8 @@ class ReadinessOfflineTest(OfflineScope):
         plan = self.client.post("/pipelines/plan", json={"pipeline": "vision"}).json
         self.assertTrue(plan["ok"], "nothing is missing, so nothing blocks")
         self.assertEqual(plan["download_bytes"], 0)
-        self.assertEqual(plan["updates"], [{"name": names[1], "bytes": self.scope["EXPECTED_SIZES"][names[1]]}])
+        self.assertEqual(plan["updates"], [{"name": names[1], "bytes": self.scope["EXPECTED_SIZES"][names[1]],
+                                            "reason": "other_revision"}])
         self.assertOffline()
 
     def test_a_file_at_a_size_it_had_at_an_earlier_pin_is_that_revisions_upload(self):
@@ -314,11 +317,11 @@ class ReadinessOfflineTest(OfflineScope):
             report = self.scope["_repo_completeness"](repo)
             self.assertEqual(report["missing"], ["b.safetensors"])
             self.assertEqual(report["bytes"], 50, "the update is not required, so it is not counted")
-            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100}])
+            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100, "reason": "other_revision"}])
             (root / "b.safetensors").write_bytes(b"y" * 50)
             report = self.scope["_repo_completeness"](repo)
             self.assertTrue(report["ok"])
-            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100}])
+            self.assertEqual(report["updates"], [{"name": "a.safetensors", "bytes": 100, "reason": "other_revision"}])
         self.assertOffline()
 
 class DownloadNeedTest(OfflineScope):
@@ -436,25 +439,122 @@ class VideoAdapterTest(OfflineScope):
         path.write_bytes(data)
         return path
 
-    def test_a_verified_copy_in_the_hub_cache_is_read_in_place(self):
+    def test_a_copy_in_the_hub_cache_is_the_owners_and_read_in_place(self):
+        # The copy load_lora_weights left in the Hugging Face cache is the owner's, like one in the model directory:
+        # readiness never hashes it, and Verify's result is kept in the model directory, the cache being the Hub's.
         data = b"\x01" * 4096
         path = self.cache_copy(data)
-        pin = {"LTX2_I2V_LORA_SIZE": len(data), "LTX2_I2V_LORA_SHA256": hashlib.sha256(data).hexdigest(),
+        digest = hashlib.sha256(data).hexdigest()
+        # A pinned digest it does not have: readiness cannot tell without hashing, and does not hash.
+        pin = {"LTX2_I2V_LORA_SIZE": len(data), "LTX2_I2V_LORA_SHA256": "f" * 64,
                "_is_valid_safetensors": lambda _path: True}
         status = lambda: self.scope["_single_file_status"](self.scope["_ltx2_i2v_lora_entry"]())
         with mock.patch.dict(self.scope, pin):
             found = status()
-            self.assertTrue(found["ok"])
+            self.assertEqual((found["ok"], found["verified"], found["other_revision"]), (True, False, False))
             self.assertEqual(Path(found["path"]).resolve(), path.resolve())
             self.assertEqual(self.scope["_ltx2_i2v_lora_path"]().resolve(), path.resolve(), "the loader reads that copy")
             self.assertEqual(found["remaining_bytes"], 0, "nothing left to download")
+            # Verify found other bytes: usable, offered as an update, and not read again until the file changes.
+            self.scope["_write_verified_marker"](path, self.models, digest, None, Path(found["marker"]))
+            found = status()
+            self.assertEqual((found["ok"], found["other_revision"], found["reason"]), (True, True, "digest_mismatch"))
+            self.assertTrue(Path(found["marker"]).is_relative_to(self.models), "kept in the model directory")
+        with mock.patch.dict(self.scope, {**pin, "LTX2_I2V_LORA_SHA256": digest}):
+            found = status()
+            self.assertEqual((found["ok"], found["verified"], found["other_revision"]), (True, True, False))
+        # At another size: another revision of the adapter, still the owner's and read in place.
+        with mock.patch.dict(self.scope, {**pin, "LTX2_I2V_LORA_SIZE": len(data) + 1}):
+            found = status()
+            self.assertEqual((found["ok"], found["other_revision"]), (True, True))
         self.assertFalse((self.models / self.scope["LTX2_I2V_LORA_NAME"]).exists(), "nothing is copied or fetched")
-        # Another file under the same name is not this one: a different digest, or a different size.
-        for other in ({"LTX2_I2V_LORA_SHA256": "f" * 64}, {"LTX2_I2V_LORA_SIZE": len(data) + 1}):
-            with mock.patch.dict(self.scope, {**pin, **other}):
-                self.assertFalse(status()["ok"], other)
-                self.assertIsNone(self.scope["_ltx2_i2v_lora_path"]())
         self.assertOffline()
+
+class VerifyTest(OfflineScope):
+    """Gigabytes are hashed when a download completes, and when the owner asks to verify: never by readiness."""
+
+    def setUp(self):
+        super().setUp()
+        self.single = b"pinned single file"
+        self.repo_file = b"another upload of the same size!"
+        self.entry = {"name": "model.gguf", "url": "https://example.test/model.gguf", "size": len(self.single),
+                      "sha256": hashlib.sha256(self.single).hexdigest()}
+        plan = {"repos_to_fetch": ["test/verify"], "single_files": [self.entry]}
+        self.hashed = []
+        digest = hashlib.file_digest
+
+        def counted(stream, name):
+            self.hashed.append(Path(stream.name).name)
+            return digest(stream, name)
+        for patcher in (
+                mock.patch.dict(self.scope, {"_cached_plan_for": lambda name: plan if name == "p" else (_ for _ in ()).throw(ValueError(name)),
+                                             "PINNED_REPO_FILES": {"test/verify": {"a.bin": (len(self.repo_file), "0" * 64)}},
+                                             "_is_valid_gguf": lambda _path: True,
+                                             "hashlib": mock.Mock(file_digest=counted)}),
+                mock.patch.dict(self.scope["REPO_SPECS"], {"test/verify": {"file_sizes": {"a.bin": len(self.repo_file)}}})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        (self.models / "model.gguf").write_bytes(self.single)
+        self.root = self.scope["repo_local_dir"]("test/verify")
+        self.root.mkdir(parents=True)
+        (self.root / "a.bin").write_bytes(self.repo_file)
+
+    def verify(self):
+        response = self.client.post("/pipelines/verify", json={"pipeline": "p"})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def test_readiness_never_hashes_and_verify_records_what_each_file_holds(self):
+        self.assertTrue(self.scope["_single_file_status"](self.entry)["ok"])
+        self.assertTrue(self.scope["_repo_completeness"]("test/verify")["ok"])
+        self.assertEqual(self.hashed, [], "readiness hashed a file")
+        result = self.verify()
+        self.assertEqual(result["files"], [{"name": "model.gguf", "status": "verified"},
+                                           {"name": "test/verify/a.bin", "status": "digest_mismatch"}])
+        self.assertFalse(result["ok"])
+        self.assertEqual(sorted(self.hashed), ["a.bin", "model.gguf"])
+        # Kept beside each file: readiness reads it, and a second Verify reads nothing again.
+        self.assertTrue(self.scope["_single_file_status"](self.entry)["verified"])
+        report = self.scope["_repo_completeness"]("test/verify")
+        self.assertTrue(report["ok"], "other bytes at the pinned size are still the owner's, and usable")
+        self.assertEqual(report["updates"], [{"name": "a.bin", "bytes": len(self.repo_file), "reason": "digest_mismatch"}])
+        self.assertEqual(self.verify()["files"], result["files"])
+        self.assertEqual(len(self.hashed), 2, "a file unchanged since was hashed again")
+        # Changed since: read again.
+        (self.models / "model.gguf").write_bytes(self.single)
+        os.utime(self.models / "model.gguf", ns=(1, 1))
+        self.verify()
+        self.assertEqual(self.hashed[2:], ["model.gguf"])
+        self.assertOffline()
+
+    def test_a_missing_file_is_left_to_download_required(self):
+        (self.models / "model.gguf").unlink()
+        self.assertEqual([item["name"] for item in self.verify()["files"]], ["test/verify/a.bin"])
+        self.assertEqual(self.client.post("/pipelines/verify", json={}).status_code, 400)
+        self.assertEqual(self.client.post("/pipelines/verify", json={"pipeline": "unknown"}).status_code, 400)
+        self.assertOffline()
+
+    def test_a_strict_file_holding_other_bytes_is_missing_and_downloaded_again(self):
+        # The upscaler runs its pinned code and weights only: another upload is refused there, so it is no update.
+        strict = dict(self.entry, strict=True)
+        self.assertTrue(self.scope["_single_file_status"](strict)["ok"], "not hashed in readiness")
+        self.scope["_write_verified_marker"](self.models / "model.gguf", self.models, "0" * 64)
+        status = self.scope["_single_file_status"](strict)
+        self.assertEqual((status["ok"], status["other_revision"], status["reason"]), (False, False, "digest_mismatch"))
+        self.assertEqual(status["remaining_bytes"], len(self.single))
+        self.assertEqual(self.scope["_single_file_status"](self.entry)["other_revision"], True, "a model file is the owner's")
+        plan = self.scope["_plan_for"]("video_enhance")
+        self.assertTrue(plan["single_files"])
+        self.assertTrue(all(entry.get("strict") for entry in plan["single_files"]))
+        self.assertTrue(self.scope["_spacy_wheel_entry"]()["strict"])
+        self.assertOffline()
+
+    def test_the_gguf_digests_are_pinned_for_the_video_and_image_models(self):
+        for name in (self.scope["Z_GGUF_NAME"], self.scope["LTX2_GGUF_NAME"]):
+            with self.subTest(name=name):
+                self.assertRegex(self.scope["EXPECTED_SHA256"].get(name, ""), r"^[0-9a-f]{64}$")
+                self.assertEqual(self.scope["_sf"](name, "https://huggingface.co/x/y/resolve/main/f.gguf")["sha256"],
+                                 self.scope["EXPECTED_SHA256"][name])
 
 
 if __name__ == "__main__":

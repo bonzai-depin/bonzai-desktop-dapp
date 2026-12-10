@@ -6,6 +6,7 @@ import ast
 import base64
 from dataclasses import replace
 import hashlib
+import json
 import logging
 import os
 from pathlib import Path
@@ -176,6 +177,28 @@ class VideoEnhanceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "integrity"):
             enhance.prepare_seedvr2(self.root)
         self.assertFalse((self.root / "runtimes").exists())
+
+    def test_a_checked_file_is_not_read_again_after_a_restart(self):
+        # The DiT is 6.8 GB: its digest is kept in the marker readiness reads, not only in this process.
+        path = self.root / "weights.bin"
+        path.write_bytes(b"pinned weights")
+        marker = self.root / ".verified" / "weights.bin.json"
+        digest = hashlib.sha256(b"pinned weights").hexdigest()
+        enhance.verify_asset(path, digest, marker=marker)
+        self.assertEqual(json.loads(marker.read_text())["sha256"], digest)
+        enhance._verified.clear()  # a restart
+        with patch.object(enhance.hashlib, "file_digest", side_effect=AssertionError("hashed again")):
+            enhance.verify_asset(path, digest, marker=marker)
+        # Other bytes stay refused, from the marker, until the file changes.
+        enhance._verified.clear()
+        with self.assertRaisesRegex(ValueError, "integrity"), \
+                patch.object(enhance.hashlib, "file_digest", side_effect=AssertionError("hashed again")):
+            enhance.verify_asset(path, "0" * 64, marker=marker)
+        path.write_bytes(b"other  weights")
+        os.utime(path, ns=(1, 1))
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            enhance.verify_asset(path, digest, marker=marker)
+        self.assertNotEqual(json.loads(marker.read_text())["sha256"], digest, "the new bytes' digest is kept")
 
     @unittest.skipUnless(os.environ.get("BONZAI_SEEDVR2_TEST_MODELS"), "real SeedVR2 test is opt-in")
     def test_real_seedvr2_endpoint_with_two_batches_audio_and_spatial_upscale(self):

@@ -91,14 +91,47 @@ class EnhanceOptions:
 _verified = {}
 
 
-def verify_asset(path, expected_hash):
+def _recorded_digest(marker, info):
+    """The digest a marker recorded for a file unchanged since, or None."""
+    try:
+        data = json.loads(Path(marker).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("size") != info.st_size or data.get("mtime_ns") != info.st_mtime_ns:
+        return None
+    return data.get("sha256")
+
+
+def _record_digest(marker, info, digest):
+    """Keeps a file's digest at its size and modification time; failing to costs only a later check."""
+    try:
+        marker = Path(marker)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        staging = marker.with_name(marker.name + ".tmp")
+        staging.write_text(json.dumps({"size": info.st_size, "mtime_ns": info.st_mtime_ns, "sha256": digest,
+                                       "revision": None}), encoding="utf-8")
+        staging.replace(marker)
+    except OSError:
+        pass
+
+
+def verify_asset(path, expected_hash, marker=None):
+    """Refuses a file whose SHA-256 is not the pinned one.
+
+    With `marker` (diffuser.py's .verified layout), the digest is kept there: a file unchanged since is not read again
+    after a restart, readiness reads the same marker, and other bytes stay refused until the file changes.
+    """
     path = Path(path)
     info = path.stat()
     key = (str(path.resolve()), info.st_size, info.st_mtime_ns, expected_hash)
     if key in _verified:
         return
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    digest = _recorded_digest(marker, info) if marker else None
+    if digest is None:
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if marker:
+            _record_digest(marker, info, digest)
     if digest != expected_hash:
         raise ValueError(f"{path.name} failed integrity verification. Remove it and download it again.")
     _verified[key] = True
@@ -108,7 +141,8 @@ def prepare_seedvr2(model_dir):
     """Verify code and weights, then atomically unpack the versioned runtime."""
     model_dir = Path(model_dir)
     for item in SEEDVR2_FILES:
-        verify_asset(model_dir / item["name"], item["sha256"])
+        # Checked once, then read from the marker readiness also reads (diffuser.py: .verified/<name>.json).
+        verify_asset(model_dir / item["name"], item["sha256"], marker=model_dir / ".verified" / f"{item['name']}.json")
     root = model_dir / "runtimes"
     root.mkdir(exist_ok=True)
     target = root / f"seedvr2-{SEEDVR2_REVISION}"
