@@ -133,6 +133,8 @@ test('Check files ends in one line, with the download or the update in place', {
           return json(polls[pipeline] === 1 || window.held ? { pipeline, status: 'running', files: [], bytes_done: 50, bytes_total: 100 }
             : { pipeline, status: 'done', files: window.result, bytes_done: 100, bytes_total: 100 });
         }
+        // `window.running`: a plain download of these files is running and has fetched all it will.
+        if (path === '/pipelines/prefetch' && window.running && body.update) return json({ ok: false, error: 'download_running', pipeline_id: 'download-0', message: 'A download is running; update after it finishes.' }, 409);
         if (path === '/pipelines/prefetch') return json({ ok: true, pipeline_id: 'download-1' }, 202);
         if (path.startsWith('/downloads/status/')) return json({ status: 'completed', total_progress: 100 });
         return json({}, 404);
@@ -170,6 +172,17 @@ test('Check files ends in one line, with the download or the update in place', {
     await strip().locator('.bz-license__check-text', { hasText: 'Downloaded and verified' }).waitFor();
     const updates = await view.evaluate(() => window.requests.filter(request => request.path === '/pipelines/prefetch').map(request => request.body));
     assert.ok(updates.length > 0 && updates.every(body => body.update === true));
+
+    // An update asked while a plain download runs is not reported done: it says to wait, and stays offered.
+    await row.getByRole('button', { name: 'Check files', exact: true }).click();
+    await strip().locator('.bz-license__check-text', { hasText: 'Files usable; an update is available' }).waitFor();
+    await view.evaluate(() => { window.running = true; });
+    await strip().getByRole('button', { name: 'Update', exact: true }).click();
+    await strip().locator('.bz-license__check-text', { hasText: 'A download is running; update after it finishes' }).waitFor();
+    assert.equal(await strip().locator('.bz-license__check-text', { hasText: 'Downloaded and verified' }).count(), 0);
+    await view.evaluate(() => { window.running = false; });
+    await strip().getByRole('button', { name: 'Update', exact: true }).click();
+    await strip().locator('.bz-license__check-text', { hasText: 'Downloaded and verified' }).waitFor();
 
     await view.evaluate(() => { window.result = [{ name: 'a', status: 'verified' }, { name: 'b', status: 'verified' }]; });
     await row.getByRole('button', { name: 'Check files', exact: true }).click();

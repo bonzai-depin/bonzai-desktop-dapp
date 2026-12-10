@@ -118,6 +118,22 @@ test('a download the user stops is cancelled at the service, and one that fails 
   await assert.rejects(fetchPaintingModel({ serverUrl, http: service({ 'POST /pipelines/prefetch': { status: 202, data: {} } }), wait: async () => {} }), /started no download/);
 });
 
+test('an update asked while a plain download of the model runs follows it, then replaces the other revision', async () => {
+  // The service tells an update to wait when the running download has already fetched all it will: it is not lost.
+  let asked = 0;
+  const http = service({
+    'POST /pipelines/prefetch': () => (++asked === 1
+      ? { status: 409, data: { ok: false, error: 'download_running', pipeline_id: 'plain', message: 'A download is running; update after it finishes.' } }
+      : { status: 202, data: { pipeline_id: 'update' } }),
+    'GET /downloads/status/plain': { status: 200, data: { status: 'completed', total_progress: 100, tasks: {} } },
+    'GET /downloads/status/update': { status: 200, data: { status: 'completed', total_progress: 100, tasks: {} } },
+  });
+  assert.deepEqual(await fetchPaintingModel({ serverUrl, http, update: true, wait: async () => {} }), { ok: true, cancelled: false });
+  const order = http.asked.map(call => `${call.method} ${call.path}`);
+  assert.deepEqual(order, ['POST /pipelines/prefetch', 'GET /downloads/status/plain', 'POST /pipelines/prefetch', 'GET /downloads/status/update']);
+  assert.deepEqual(http.asked[2].body, { pipeline: 'image_turbo', deep_validate: true, update: true }, 'the second ask is still the update');
+});
+
 test('skipping a painting drops the request and frees the image model on this device', async () => {
   // Without this the model paints on for minutes for nobody, and answers "busy" to whatever is asked next.
   globalThis.window ??= {};

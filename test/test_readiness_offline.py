@@ -508,6 +508,92 @@ class DownloadNeedTest(OfflineScope):
         self.assertOffline()
 
 
+class UpdateJoinTest(OfflineScope):
+    """An update asked while a plain download of the same pipeline runs: the job takes it, or says to wait.
+
+    Before, the request was answered "already in progress" and dropped: the screen then said "Downloaded and verified"
+    while the owner's copy from another revision stayed. This runs the production job, manager and worker, the worker
+    on this thread, with the transfer stubbed: nothing is downloaded."""
+
+    def setUp(self):
+        super().setUp()
+        from dataclasses import dataclass, field
+        classes = [n for n in TREE.body if isinstance(n, ast.ClassDef) and n.name in ("DownloadTask", "PipelineDownload", "DownloadManager")]
+        scope = self.scope
+        scope.update(dataclass=dataclass, field=field, socketio=mock.Mock(), hashlib=hashlib)
+        exec(compile(ast.Module(body=classes, type_ignores=[]), "diffuser", "exec"), scope)
+        scope["download_manager"] = scope["DownloadManager"]()
+
+        class Inline:
+            """The worker runs when it is started, on this thread."""
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+        scope["threading"] = mock.Mock(Thread=Inline, Lock=threading.Lock)
+        self.fetched = []
+        scope["_download_single_file"] = lambda _pl, _tid, name, _url, **_: self.fetched.append(name)
+        self.names = scope["VISION_GGUF_NAME"], scope["VISION_MMPROJ_NAME"]
+        for name, extra in zip(self.names, (0, 4096)):
+            path = self.models / name
+            with open(path, "wb") as stream:
+                stream.write(b"GGUF")
+                stream.truncate(scope["EXPECTED_SIZES"][name] + extra)
+
+    def test_an_update_that_joins_a_plain_download_replaces_what_it_kept(self):
+        scope, status = self.scope, self.scope["_single_file_status"]
+        joined = []
+
+        def watched(entry):
+            seen = status(entry)
+            # The plain download has just found the owner's copy from another revision, and keeps it: now the
+            # owner asks for the update.
+            running = any(job.status == "downloading" for job in scope["download_manager"].pipelines.values())
+            if entry.get("name") == self.names[1] and running and not joined:
+                joined.append(None)
+                joined[0] = scope["_start_prefetch_pipeline"]("vision", update=True)
+            return seen
+        scope["_single_file_status"] = watched
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            started = scope["_start_prefetch_pipeline"]("vision")
+        self.assertEqual(started["http_status"], 202)
+        self.assertEqual(joined[0]["http_status"], 202, "the update joined the running download")
+        self.assertEqual(joined[0]["json"]["pipeline_id"], started["json"]["pipeline_id"])
+        self.assertEqual(self.fetched, [self.names[1]], "the copy it kept was fetched again, replaced")
+        job = scope["download_manager"].pipelines[started["json"]["pipeline_id"]]
+        self.assertEqual(job.status, "completed")
+        self.assertOffline()
+
+    def test_a_plain_download_alone_keeps_the_owners_copy(self):
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            started = self.scope["_start_prefetch_pipeline"]("vision")
+        self.assertEqual(started["http_status"], 202)
+        self.assertEqual(self.fetched, [], "an update is never made unasked")
+
+    def test_an_update_after_the_job_has_fetched_all_it_will_is_told_to_wait(self):
+        manager = self.scope["download_manager"]
+        job, created = manager.new_or_active("vision")
+        self.assertTrue(created)
+        manager.set_status(job, "downloading")
+        self.assertEqual(manager.take_kept(job, []), [], "nothing kept: the job ends its updates")
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            answer = self.scope["_start_prefetch_pipeline"]("vision", update=True)
+        self.assertEqual(answer["http_status"], 409)
+        self.assertEqual(answer["json"]["error"], "download_running")
+        self.assertEqual(answer["json"]["message"], "A download is running; update after it finishes.")
+        self.assertFalse(job.update, "the running job was not changed")
+
+    def test_an_update_that_does_not_fit_beside_the_owners_copy_is_refused(self):
+        manager = self.scope["download_manager"]
+        job, _ = manager.new_or_active("vision")
+        manager.set_status(job, "downloading")
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=1)):
+            answer = self.scope["_start_prefetch_pipeline"]("vision", update=True)
+        self.assertEqual(answer["http_status"], 507)
+        self.assertFalse(job.update)
+
+
 class VideoAdapterTest(OfflineScope):
     """Image-to-video applies an adapter that text-to-video never reads: only image-to-video needs it."""
 

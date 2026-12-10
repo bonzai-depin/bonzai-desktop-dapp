@@ -78,10 +78,31 @@ export async function paintingModelStatus({ serverUrl, http = axios }) {
  * service has finished: { ok, cancelled }. `cancelled()` stops it. A download
  * that does not fit in the free space is refused before it starts: then
  * `noSpace` is the service's answer, with what it takes and what is free. With `update`, the files the owner holds
- * from another revision are replaced by the published ones: the optional update its plan offers.
+ * from another revision are replaced by the published ones: the optional update its plan offers. When a plain download
+ * of the model is running and has fetched all it will, the service asks the update to wait: it follows that download,
+ * then asks again.
  */
 export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, cancelled = () => false, update = false, http = axios, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  const started = await http.post(`${serverUrl}/pipelines/prefetch`, { pipeline: PAINT_PIPELINE, deep_validate: true, ...(update ? { update: true } : {}) }, { validateStatus: () => true });
+  const ask = () => http.post(`${serverUrl}/pipelines/prefetch`, { pipeline: PAINT_PIPELINE, deep_validate: true, ...(update ? { update: true } : {}) }, { validateStatus: () => true });
+  async function follow(ids) {
+    for (;;) {
+      if (cancelled()) {
+        await Promise.all(ids.map(id => http.post(`${serverUrl}/downloads/cancel/${id}`, {}, { validateStatus: () => true }).catch(() => null)));
+        return { ok: false, cancelled: true };
+      }
+      const states = await Promise.all(ids.map(id => http.get(`${serverUrl}/downloads/status/${id}`, { validateStatus: () => true }).then(response => (response.status === 200 ? response.data : null)).catch(() => null)));
+      const tasks = states.flatMap(state => Object.values(state?.tasks ?? {})).map(task => ({ ...task, category: 'image' }));
+      onProgress({ tasks, progress: states.reduce((sum, state) => sum + (Number(state?.total_progress) || 0), 0) / states.length });
+      if (states.every(state => !state || ['completed', 'failed', 'cancelled'].includes(state.status))) return { ok: states.every(state => state?.status === 'completed'), cancelled: false };
+      await wait(1000);
+    }
+  }
+  let started = await ask();
+  if (update && started.status === 409 && started.data?.pipeline_id) {
+    const before = await follow([started.data.pipeline_id]);
+    if (before.cancelled) return before;
+    started = await ask();
+  }
   if (started.status !== 202) {
     if (started.status >= 200 && started.status < 300) return { ok: true, cancelled: false };
     if (started.status === 507) return { ok: false, cancelled: false, noSpace: started.data ?? {} };
@@ -89,17 +110,7 @@ export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, can
   }
   const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : [], ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean);
   if (!ids.length) throw coded('The media service started no download', 'failed');
-  for (;;) {
-    if (cancelled()) {
-      await Promise.all(ids.map(id => http.post(`${serverUrl}/downloads/cancel/${id}`, {}, { validateStatus: () => true }).catch(() => null)));
-      return { ok: false, cancelled: true };
-    }
-    const states = await Promise.all(ids.map(id => http.get(`${serverUrl}/downloads/status/${id}`, { validateStatus: () => true }).then(response => (response.status === 200 ? response.data : null)).catch(() => null)));
-    const tasks = states.flatMap(state => Object.values(state?.tasks ?? {})).map(task => ({ ...task, category: 'image' }));
-    onProgress({ tasks, progress: states.reduce((sum, state) => sum + (Number(state?.total_progress) || 0), 0) / states.length });
-    if (states.every(state => !state || ['completed', 'failed', 'cancelled'].includes(state.status))) return { ok: states.every(state => state?.status === 'completed'), cancelled: false };
-    await wait(1000);
-  }
+  return follow(ids);
 }
 
 // How long this device took over its paintings, kept from one session to the next: it is what a resolution is said to cost here.

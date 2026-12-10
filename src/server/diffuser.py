@@ -1871,6 +1871,10 @@ class PipelineDownload:
     status: str = "pending"
     attempts: int = 0
     cancelled: bool = False
+    # Whether the job replaces the owner's files from another revision, which a request to update can raise while
+    # it runs; once the job has fetched again what it kept before that, it takes no more updates.
+    update: bool = False
+    update_closed: bool = False
 
     @property
     def total_progress(self) -> float:
@@ -1923,6 +1927,25 @@ class DownloadManager:
             pl = PipelineDownload(pipeline_id=pid, pipeline_name=name)
             self.pipelines[pid] = pl
             return pl, True
+
+    def join_update(self, pl: PipelineDownload) -> bool:
+        """A request to update joins a running download: from now on the job replaces the owner's files from another
+        revision, and before it ends it fetches again what it kept until now. False once it has ended that pass."""
+        with self._lock:
+            if pl.update_closed:
+                return False
+            pl.update = True
+            return True
+
+    def take_kept(self, pl: PipelineDownload, kept: list) -> list:
+        """What the job kept from another revision before an update joined it, to fetch again. When there is nothing
+        left to fetch, the job takes no more updates: one that arrives later is told to wait for it to finish."""
+        with self._lock:
+            again = list(kept) if pl.update and not pl.cancelled else []
+            kept.clear()
+            if not again:
+                pl.update_closed = True
+            return again
 
     def add_repo_task(self, pl: PipelineDownload, repo_id: str, total_estimate: int = 0) -> str:
         tid = _tid_repo(repo_id)
@@ -3052,6 +3075,21 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
         logger.info(
             f"[Download] Reusing active pipeline {pl.pipeline_id} for {pipeline}"
         )
+        if update and not pl.update:
+            # A plain download is running: the update joins it, or is told to wait when the job has already fetched
+            # all it will. Either way it is not lost while the screen reports the download done.
+            updates = _optional_updates([_repo_readiness(rid) for rid in plan.get("repos_to_fetch", [])],
+                                        [_single_file_status(f) for f in plan.get("single_files", [])])
+            free = _free_bytes()
+            wanted = sum(int(item.get("bytes") or 0) for item in updates)
+            if free is not None and wanted > free:
+                return {"json": {"ok": False, "error": "insufficient_space",
+                                 "message": "This download does not fit in the free space on this computer.",
+                                 "download_bytes": wanted, "free_bytes": free}, "http_status": 507}
+            if not download_manager.join_update(pl):
+                return {"json": {"ok": False, "error": "download_running", "pipeline_id": pl.pipeline_id,
+                                 "message": "A download is running; update after it finishes."}, "http_status": 409}
+            logger.info(f"[Download] Update joined pipeline {pl.pipeline_id} for {pipeline}")
         return {
             "json": {
                 "ok": True,
@@ -3061,42 +3099,82 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
             },
             "http_status": 202,
         }
+    pl.update = update
     download_manager.set_status(pl, "downloading")
     logger.info(f"[Download] Starting pipeline {pipeline}, id={pl.pipeline_id}")
 
     def _worker():
+        # What the job kept from another revision while it was not updating: an update that joins later fetches
+        # these again before the job ends, so it is not lost behind "Downloaded".
+        kept = []
+
+        def fetch_repo(rid) -> bool:
+            update = pl.update
+            allow = allow_patterns_for_repo(rid)
+            logger.info(f"[Download] Fetching manifest for {rid} with patterns: {allow}")
+            manifest = _list_required_remote_files(rid, allow_patterns=allow)
+            total = sum(int(f.get("size") or 0) for f in manifest) or max(len(manifest), 1)
+            logger.info(f"[Download] Manifest for {rid}: {len(manifest)} files, {total} bytes total")
+            tid = download_manager.add_repo_task(pl, rid, total_estimate=total)
+            download_manager.mark_downloading(pl, tid)
+            try:
+                _download_repo_files(pl, tid, rid, manifest, update=update)
+                if not pl.cancelled:
+                    _readiness_cache.pop(rid, None)
+                    readiness = _repo_readiness(rid)
+                    _readiness_cache[rid] = (readiness, time.time())
+                    if not readiness.get("ok", False):
+                        missing = ", ".join(readiness.get("missing", []))
+                        raise ValueError(
+                            f"Downloaded repository {rid} failed validation: {missing}"
+                        )
+                    download_manager.mark_completed(pl, tid)
+                    if not update and readiness.get("updates"):
+                        kept.append(("repo", rid))
+            except Exception as e:
+                if pl.cancelled:
+                    download_manager.mark_cancelled(pl, tid)
+                    return False
+                download_manager.mark_failed(pl, tid, str(e))
+            return True
+
+        def fetch_file(f, tid) -> bool:
+            if pl.cancelled:
+                download_manager.mark_cancelled(pl, tid)
+                return False
+            update = pl.update
+            st = _single_file_status(f)
+            if st["exists"] and st["ok"] and not (update and st["other_revision"]):
+                download_manager.update_progress(pl, tid, st["size_on_disk"], st["size_on_disk"] or 1)
+                download_manager.mark_completed(pl, tid)
+                if st["other_revision"]:
+                    kept.append(("file", (f, tid)))
+                return True
+            download_manager.mark_downloading(pl, tid)
+            name, url = st["name"], st["url"]
+            size_hint = int(f.get("size") or EXPECTED_SIZES.get(name, 0))
+            download_manager.update_progress(pl, tid, 0, size_hint or 1)
+            try:
+                if not url:
+                    raise ValueError(f"Local checkpoint {name} is missing or invalid. Restore the file in the model directory.")
+                _download_single_file(pl, tid, name, url, size_hint=size_hint, sha256=f.get("sha256", ""))
+                if not pl.cancelled:
+                    download_manager.mark_completed(pl, tid)
+            except Exception as e:
+                if pl.cancelled:
+                    download_manager.mark_cancelled(pl, tid)
+                    return False
+                download_manager.mark_failed(pl, tid, str(e))
+            return True
+
         try:
             repos = plan.get("repos_to_fetch", [])
             single_files = plan.get("single_files", [])
             logger.info(f"[Download] Pipeline {pipeline}: {len(repos)} repos, {len(single_files)} single files")
 
             for rid in repos:
-                if pl.cancelled:
+                if pl.cancelled or not fetch_repo(rid):
                     break
-                allow = allow_patterns_for_repo(rid)
-                logger.info(f"[Download] Fetching manifest for {rid} with patterns: {allow}")
-                manifest = _list_required_remote_files(rid, allow_patterns=allow)
-                total = sum(int(f.get("size") or 0) for f in manifest) or max(len(manifest), 1)
-                logger.info(f"[Download] Manifest for {rid}: {len(manifest)} files, {total} bytes total")
-                tid = download_manager.add_repo_task(pl, rid, total_estimate=total)
-                download_manager.mark_downloading(pl, tid)
-                try:
-                    _download_repo_files(pl, tid, rid, manifest, update=update)
-                    if not pl.cancelled:
-                        _readiness_cache.pop(rid, None)
-                        readiness = _repo_readiness(rid)
-                        _readiness_cache[rid] = (readiness, time.time())
-                        if not readiness.get("ok", False):
-                            missing = ", ".join(readiness.get("missing", []))
-                            raise ValueError(
-                                f"Downloaded repository {rid} failed validation: {missing}"
-                            )
-                        download_manager.mark_completed(pl, tid)
-                except Exception as e:
-                    if pl.cancelled:
-                        download_manager.mark_cancelled(pl, tid)
-                        break
-                    download_manager.mark_failed(pl, tid, str(e))
 
             files_to_do = []
             for f in plan.get("single_files", []):
@@ -3107,32 +3185,22 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
             download_manager.emit(pl.pipeline_id)
 
             for f, tid in files_to_do:
-                if pl.cancelled:
-                    download_manager.mark_cancelled(pl, tid)
+                if not fetch_file(f, tid):
                     break
-                st = _single_file_status(f)
-                if st["exists"] and st["ok"] and not (update and st["other_revision"]):
-                    download_manager.update_progress(pl, tid, st["size_on_disk"], st["size_on_disk"] or 1)
-                    download_manager.mark_completed(pl, tid)
-                    continue
-                download_manager.mark_downloading(pl, tid)
-                name, url = st["name"], st["url"]
-                size_hint = int(f.get("size") or EXPECTED_SIZES.get(name, 0))
-                download_manager.update_progress(pl, tid, 0, size_hint or 1)
-                try:
-                    if not url:
-                        raise ValueError(f"Local checkpoint {name} is missing or invalid. Restore the file in the model directory.")
-                    _download_single_file(pl, tid, name, url, size_hint=size_hint, sha256=f.get("sha256", ""))
-                    if not pl.cancelled:
-                        download_manager.mark_completed(pl, tid)
-                except Exception as e:
-                    if pl.cancelled:
-                        download_manager.mark_cancelled(pl, tid)
+
+            # An update that joined while this ran: what was kept before it is fetched again, now replaced.
+            while not pl.cancelled:
+                again = download_manager.take_kept(pl, kept)
+                if not again:
+                    break
+                logger.info(f"[Download] Pipeline {pl.pipeline_id}: updating {len(again)} kept from another revision")
+                for kind, item in again:
+                    if not (fetch_repo(item) if kind == "repo" else fetch_file(*item)):
                         break
-                    download_manager.mark_failed(pl, tid, str(e))
         except Exception:
             logger.exception("Prefetch worker failed")
         finally:
+            pl.update_closed = True
             download_manager.finalize_if_done(pl)
 
     threading.Thread(target=_worker, daemon=True).start()

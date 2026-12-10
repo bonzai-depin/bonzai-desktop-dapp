@@ -91,7 +91,7 @@
           <span v-if="checkTone(checks[row.id]) !== 'neutral'" class="material-symbols-outlined bz-license__check-icon" aria-hidden="true">{{ checkTone(checks[row.id]) === 'ok' ? 'check_circle' : 'error' }}</span>
           <span class="bz-license__check-text">{{ checkText(checks[row.id]) }}</span>
           <button v-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="downloadRow(row)">{{ $t('common.download') }}</button>
-          <button v-else-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'otherRevision'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
+          <button v-else-if="(checks[row.id].state === 'done' && checks[row.id].summary.kind === 'otherRevision') || checks[row.id].state === 'running'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
         </div>
         <section v-if="expandedId === row.id" :id="detailId(row)" class="bz-license__detail" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })">
           <div>
@@ -314,6 +314,7 @@ function checkText(check) {
   if (check.state === 'failed') return t('rcLicenses.checkFailed');
   if (check.state === 'noSpace') return t('rcLicenses.downloadNoSpace');
   if (check.state === 'stopped') return t('rcLicenses.downloadStopped');
+  if (check.state === 'running') return t('rcLicenses.downloadRunning');
   if (check.state === 'downloaded') return t('rcLicenses.downloadVerified');
   const { kind, count } = check.summary;
   if (kind === 'damaged') return count === 1 ? t('rcLicenses.checkDamagedOne') : t('rcLicenses.checkDamaged', { count: number(count) });
@@ -353,6 +354,8 @@ async function downloadRow(row, options = {}) {
     for (const pipeline of pipelines) {
       const response = await fetch(serverBase() + '/pipelines/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }) });
       if (response.status === 507) return setCheck(row, { state: 'noSpace' });
+      // A plain download of these files is running and has fetched all it will: the update waits for it, and stays offered.
+      if (response.status === 409) return setCheck(row, { state: 'running' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error('The download could not start');
       ids.push(...(Array.isArray(data.pipelines_started) && data.pipelines_started.length ? data.pipelines_started : [data.pipeline_id].filter(Boolean)));
