@@ -202,14 +202,16 @@ export default {
     getAvatarIcon: { type: Function, required: true },
   },
   setup(props) {
-    const { customCompanion, isGenerating, agentCreation } = props.creator;
+    const { customCompanion, isGenerating, agentCreation, canGenerateCompanion } = props.creator;
     // The generated personality, one trait per comma-separated item.
     const traits = computed(() => String(customCompanion.value?.personality || '')
       .split(',').map(trait => trait.trim()).filter(Boolean));
     // A generated agent that could not be saved: retrying the save is the one thing to do.
     const retryPending = computed(() => agentCreation.pendingSave && agentCreation.status === 'failed');
-    // One filled button per state: Generate leads until there is an agent to pick, launch or save again.
-    const generateLeads = computed(() => !retryPending.value && !(customCompanion.value?.name && !isGenerating.value));
+    // One filled button per state, the next usable action: the requirement card's Download while the models are
+    // missing, then Generate, then Retry completion when the save failed; once an agent is made, the launch step leads.
+    const generateLeads = computed(() => (!props.managementOnly || canGenerateCompanion.value)
+      && !retryPending.value && !(customCompanion.value?.name && !isGenerating.value));
     return { ...props.creator, traits, retryPending, generateLeads, STYLES };
   },
 };

@@ -10,8 +10,11 @@ import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 const url = process.env.BONZAI_UI_URL;
 const fr = agentScreenMessages.fr.agentScreen;
 
-// The buttons drawn filled in the creator's two panels: Generate, Pick, Retry completion, whichever leads.
-const filled = (page) => page.evaluate(() => [...document.querySelectorAll('.companion-creation-editor .bz-btn, .custom-companion-preview .bz-btn')]
+// The buttons drawn filled where an agent is made: the models' requirement card, the creator's two panels and the
+// launch step. One per state, the next usable action (review 31): Download while the models are missing, then
+// Generate, then Retry completion when the save failed, then Start roleplay once the agent is saved. The launch step's
+// wallet states are counted where it is mounted with a wallet's props (agent-launch-step).
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('.is-agent-management :is(.agent-creation-requirements, .custom-companion-form) .bz-btn')]
   .filter((button) => button.matches('.bz-btn--agent-cta, .bz-btn--primary'))
   .map((button) => [...button.childNodes].filter((node) => !node.classList?.contains('material-symbols-outlined')).map((node) => node.textContent).join('').trim()));
 
@@ -21,9 +24,22 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    // The models are missing until the test says they are there: no language model file, no portrait pipeline.
+    let modelsReady = false;
+    await page.route('**/pipelines/plan', (route) => route.fulfill({ json: modelsReady ? { ok: true, repos: [], required_files: [] } : {
+      ok: false, repos: [{ repo: 'Tongyi-MAI/Z-Image-Turbo', missing: 1, ok: false }], required_files: [{ name: 'z-image-turbo-Q4_K_M.gguf', ok: false, exists: false }],
+    } }));
+    await page.route('**/downloads/list', (route) => route.fulfill({ json: { pipelines: [] } }));
     await page.addInitScript(() => {
       localStorage.setItem('bonzai.onboarding.v4.completed', 'true');
       localStorage.setItem('bonzai.locale', 'fr');
+      window.modelsReady = false;
+      const stored = new Map();
+      window.electronAPI = {
+        checkModel: async () => window.modelsReady, getActiveDownloads: async () => [], onDownloadProgress: () => () => {},
+        downloadModel: async () => true,
+        store: { get: async (key, fallback) => (stored.has(key) ? stored.get(key) : fallback), set: async (key, value) => { stored.set(key, value); return true; } },
+      };
     });
     await page.goto(url);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'agent' })));
@@ -38,9 +54,23 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
         await new Promise((resolve) => { window.release = resolve; });
         return { ...window.next };
       };
-      window.electronAPI ||= {};
       window.electronAPI.inferenceRequest = async () => ({ ok: true, result: { image: '/src/assets/companions/mai.webp' } });
     });
+
+    // The models missing, their Download is the one button that leads: Generate cannot run yet.
+    const card = page.locator('.is-agent-management .agent-creation-requirements .bz-download-requirement');
+    await card.waitFor();
+    const download = await page.evaluate(() => document.querySelector('[data-v-app]').__vue_app__.config.globalProperties.$t('common.download'));
+    assert.deepEqual(await filled(page), [download]);
+    assert.match(await page.locator('.is-agent-management .agent-generate').getAttribute('class'), /\bbz-btn--secondary\b/);
+
+    // Downloaded, the owner comes back to the creator.
+    modelsReady = true;
+    await page.evaluate(() => { window.modelsReady = true; });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'chat' })));
+    await page.locator('.is-agent-management').waitFor({ state: 'detached' });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'agent' })));
+    await page.locator('.is-agent-management').waitFor();
     await page.waitForFunction(() => {
       let instance = document.querySelector('.is-agent-management')?.__vueParentComponent;
       while (instance && !instance.setupState?.generateCustomCompanion) instance = instance.parent;
@@ -85,7 +115,12 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     assert.deepEqual(gaps.between.map(Math.round), [gaps.section, gaps.section], 'the panels are a section apart');
     assert.equal(new Set(gaps.tops.map(Math.round)).size, 1, 'the panels start together');
 
-    // Described, Generate is the one button that leads.
+    // The models there, Generate leads: the form's action, waiting for a description.
+    await card.waitFor({ state: 'detached' });
+    assert.deepEqual(await filled(page), [fr.generate]);
+    assert.ok(await generate.isDisabled());
+
+    // Described, it is the one button that leads, and it can be pressed.
     await prompt.fill('Une directrice de création pour des campagnes de produit');
     assert.deepEqual(await filled(page), [fr.generate]);
 
@@ -93,6 +128,7 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     await page.evaluate(() => { window.next = { id: 'agent-robot', name: 'Unité Sept', age: 30, gender: 'female', avatar: 'robot', type: 'robot', isCustom: true, personality: 'exacte' }; });
     await generate.click();
     await creator.locator('.generation-status', { hasText: fr.progressIdentity }).waitFor();
+    assert.deepEqual(await filled(page), [fr.generating]);
 
     // An agent that breaks the rules is not kept: the panel says so in French; what the check said is in a tip.
     await page.evaluate(() => window.release());
@@ -102,6 +138,7 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     assert.doesNotMatch(await alert.textContent(), /must be human/, 'the check\'s own words stay in the tip');
     assert.deepEqual(await alert.locator('.bz-notice__body').evaluate((element) => element.__bzTip),
       { name: fr.errorDetail, text: 'BonzAI companions must be human.' });
+    assert.deepEqual(await filled(page), [fr.generate], 'nothing was kept: generating again leads');
 
     // Once an agent is made, Generate steps back: the launch step leads from here.
     await page.evaluate(() => { window.next = { id: 'agent-words', name: 'Ada Mots', age: 34, gender: 'female', isCustom: true, personality: 'précise, chaleureuse', shortBio: 'Transforme les idées en campagnes.', appearance: 'Une femme aux cheveux gris courts' }; });
@@ -110,11 +147,28 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     await page.evaluate(() => window.release());
     await creator.locator('.agent-preview-state', { hasText: fr.previewSaved }).waitFor();
     assert.equal(await alert.count(), 0, 'a new agent clears what went wrong before');
-    assert.deepEqual(await filled(page), []);
+    assert.deepEqual(await filled(page), [fr.launchRoleplay], 'saved, the agent can be talked to: that leads, not Launch');
     assert.match(await generate.getAttribute('class'), /\bbz-btn--secondary\b/);
     assert.equal(await creator.getByRole('button', { name: fr.regeneratePortrait, exact: true }).evaluate((element) => element.__bzTip), fr.regenerateTip);
     assert.equal(await creator.getByRole('button', { name: fr.reset, exact: true }).evaluate((element) => element.__bzTip), fr.resetTip);
     assert.equal(await creator.locator('.agent-preview-detail summary').first().evaluate((element) => element.__bzTip), fr.appearanceTip);
+
+    // A generated agent that could not be saved: Retry completion is the one button that leads.
+    await page.evaluate(() => {
+      window.next = { id: 'agent-unsaved', name: 'Ada Disque', age: 34, gender: 'female', isCustom: true, personality: 'précise' };
+      window.electronAPI.db = { companions: { replaceRoster: async () => { throw new Error('disk full'); } } };
+    });
+    await prompt.fill('Une directrice de création pour des campagnes de produit');
+    await generate.click();
+    await creator.locator('.generation-status').waitFor();
+    await page.evaluate(() => window.release());
+    const retry = creator.getByRole('button', { name: fr.retryCompletion, exact: true });
+    await retry.waitFor();
+    assert.deepEqual(await filled(page), [fr.retryCompletion]);
+    await page.evaluate(() => { delete window.electronAPI.db; });
+    await retry.click();
+    await creator.locator('.agent-preview-state', { hasText: fr.previewSaved }).waitFor();
+    assert.deepEqual(await filled(page), [fr.launchRoleplay]);
 
     assert.deepEqual(errors, [], 'the walk raises no page error');
   } finally {

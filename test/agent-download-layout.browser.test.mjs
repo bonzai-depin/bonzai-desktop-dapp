@@ -164,11 +164,14 @@ test('finishing the missing LLM download enables agent generation without leavin
     await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).fill('An art director for product campaigns.');
     const download = creator.getByRole('button', { name: 'Download', exact: true });
     await download.waitFor();
-    const generate = creator.locator('.agent-generate-actions > .bz-btn--agent-cta');
+    // While the model is missing, its Download leads and Generate waits, drawn as secondary (one filled button per state).
+    const generate = creator.locator('.agent-generate-actions > .agent-generate');
     assert.equal(await generate.isDisabled(), true);
+    assert.match(await generate.getAttribute('class'), /\bbz-btn--secondary\b/);
     const checksBefore = await page.evaluate(() => window.fixtureModelChecks);
     await download.click();
-    await page.waitForFunction(() => !document.querySelector('.is-agent-management .agent-generate-actions > .bz-btn--agent-cta').disabled);
+    await page.waitForFunction(() => !document.querySelector('.is-agent-management .agent-generate-actions > .agent-generate').disabled);
+    assert.match(await generate.getAttribute('class'), /\bbz-btn--agent-cta\b/, 'downloaded, Generate leads');
     assert.ok(await page.evaluate(count => window.fixtureModelChecks > count, checksBefore), 'The creator rechecks model availability after the native LLM download');
     assert.match(await page.evaluate(() => window.fixtureDownloadedFilename), /nemomix/);
     assert.equal(await creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true }).inputValue(), 'An art director for product campaigns.');

@@ -32,6 +32,11 @@ async function mount(page, initial = {}, actions = {}) {
 // What assistive technology reads as a control's description: the text of the nodes its aria-describedby names.
 const described = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
 const button = (page, name) => page.getByRole('button', { name, exact: true });
+// The step's filled buttons. One per state, its next usable action (review 31): Launch once the slot is attached and
+// the identity published; else the slot being bought or attached; else Start roleplay once the agent is saved; none
+// while the creator leads (no agent yet, or one being generated or saved).
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('.bz-btn')].filter((b) => b.matches('.bz-btn--primary, .bz-btn--agent-cta'))
+  .map((b) => [...b.childNodes].filter((n) => !n.classList?.contains('material-symbols-outlined')).map((n) => n.textContent).join('').trim()));
 
 test('step 3 separates slot attachment, identity, atomic issuance and wallet-free roleplay, and says why each step waits', { skip: !url, timeout: 60000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -39,6 +44,8 @@ test('step 3 separates slot attachment, identity, atomic issuance and wallet-fre
     const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await mount(page);
+    // Saved, the agent can be talked to: that leads; Launch is far off and drawn as such.
+    assert.deepEqual(await filled(page), ['Start roleplay']);
     // Before a slot is attached, the onchain steps are off and name the step that comes first.
     assert.equal(await described(button(page, 'Launch token + pool')), 'Attach a slot first.');
     assert.equal(await described(button(page, 'Update onchain identity')), 'Attach a slot first.');
@@ -50,13 +57,26 @@ test('step 3 separates slot attachment, identity, atomic issuance and wallet-fre
     assert.ok(await slot.isDisabled());
     assert.equal(await described(slot), 'Find your slots first.');
     await button(page, 'Find my slots').click();
+    assert.deepEqual(await filled(page), ['Start roleplay']);
+    // A slot under review: confirming the purchase leads, and Cancel puts it back.
+    await page.evaluate(() => { document.querySelector('.agent-launch-section').__vueParentComponent.setupState.sale = { priceDisplay: '0.1', reserveDisplay: '1', reason: '' }; });
+    await button(page, 'Confirm purchase').waitFor();
+    assert.deepEqual(await filled(page), ['Confirm purchase']);
+    await button(page, 'Cancel').click();
+    assert.deepEqual(await filled(page), ['Start roleplay']);
+    // A slot chosen: attaching it leads.
     await slot.selectOption('7');
+    assert.deepEqual(await filled(page), ['Attach slot']);
     await button(page, 'Attach slot').click();
     assert.ok(await button(page, 'Launch token + pool').isDisabled());
     assert.equal(await described(button(page, 'Launch token + pool')), 'Publish the identity first.');
+    assert.deepEqual(await filled(page), ['Start roleplay'], 'attached but not published: Launch cannot run, so it does not lead');
     await button(page, 'Update onchain identity').click();
+    // Attached and published: Launch is usable and the next step, so it leads instead of roleplay.
+    assert.deepEqual(await filled(page), ['Launch token + pool']);
     await button(page, 'Launch token + pool').click();
     await page.getByText('Token and pool launched', { exact: true }).waitFor();
+    assert.deepEqual(await filled(page), ['Start roleplay'], 'launched: talking to the agent leads again');
     assert.deepEqual(await page.evaluate(() => window.events), ['roleplay', 'attach', 'identity', 'launch']);
     assert.ok(await button(page, 'Update onchain identity').isDisabled());
     assert.equal(await described(button(page, 'Update onchain identity')), 'Identity is locked after token issuance.');
@@ -80,9 +100,15 @@ test('roleplay waits for a generated, saved agent and says so', { skip: !url, ti
     await mount(page, { agent: null });
     assert.ok(await button(page, 'Start roleplay').isDisabled());
     assert.equal(await described(button(page, 'Start roleplay')), 'Generate an agent first.');
+    assert.deepEqual(await filled(page), [], 'the creator leads until there is an agent');
     await page.evaluate(() => { window.state.agent = { id: 'local', name: 'Rose' }; window.state.generating = true; });
     await page.waitForFunction(() => document.querySelector('footer button')?.getAttribute('aria-describedby'));
     assert.equal(await described(button(page, 'Start roleplay')), 'Wait until the agent is generated and saved.');
+    assert.deepEqual(await filled(page), []);
+    // An issuance being confirmed: checking it is secondary, and the agent can still be talked to.
+    await page.evaluate(() => { Object.assign(window.state, { generating: false, attached: true, owned: true, ready: true, pending: true }); });
+    await button(page, 'Check issuance').waitFor();
+    assert.deepEqual(await filled(page), ['Start roleplay']);
   } finally { await browser.close(); }
 });
 
