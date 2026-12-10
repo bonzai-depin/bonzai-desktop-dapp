@@ -1,5 +1,5 @@
 import { computeMemoryRequirements } from './modelFit.service.js';
-import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS } from '../config/modelDefaults.js';
+import { DEFAULT_LLM_ID, DEFAULT_LLM_TIER, DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER, DEFAULT_3D_LLM_TIERS, threeDModelOption } from '../config/modelDefaults.js';
 
 /** Memory this device can give one model. `vram` is reported in MiB. */
 function deviceBudget(hardware) {
@@ -26,6 +26,14 @@ export function pick3dLlmTier(models, hardware) {
     if (model && requiredMemory(model) <= budget) return tier;
   }
   return DEFAULT_3D_LLM_TIER;
+}
+
+/** The 3D model option to start on: the owner's saved choice when it is one
+ * of the options, otherwise Inkling Q4 where it fits and Inkling Q2 elsewhere.
+ * Qwen4 is used only when chosen. Choosing never starts a download. */
+export function pick3dModelChoice(models, hardware, saved = '') {
+  if (threeDModelOption(saved)) return saved;
+  return pick3dLlmTier(models, hardware) === DEFAULT_3D_LLM_TIER ? 'inkling_q2' : 'inkling_q4';
 }
 
 /** Quality-oriented first-run shortlist. Not a benchmark ranking: the chat

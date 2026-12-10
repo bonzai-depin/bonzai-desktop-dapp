@@ -42,7 +42,7 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "postinstall": "electron-rebuild -f -w better-sqlite3",
-    "test:chat": "node --test test/chat-capabilities.test.mjs test/public-sessions.test.mjs test/model-context.test.mjs",
+    "test:chat": "node --test test/chat-capabilities.test.mjs test/public-sessions.test.mjs test/model-context.test.mjs test/qwen4-3d-model.test.mjs",
     "test:roleplay": "node --test test/roleplay-journey.test.mjs test/roleplay-journey.browser.test.mjs test/roleplay-scenarios.test.mjs test/roleplay-profile.test.mjs test/roleplay-media-policy.test.mjs test/roleplay-video.test.mjs",
     "test:workflows": "node scripts/test-workflows.mjs",
     "test:workflows:ui": "node scripts/test-workflows.mjs --browser"

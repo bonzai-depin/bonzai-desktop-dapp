@@ -7,6 +7,33 @@ export const DEFAULT_3D_LLM_ID = 'inkling_2_mini';
 export const DEFAULT_3D_LLM_TIERS = Object.freeze(['q8', 'q4', 'q2']);
 export const DEFAULT_3D_LLM_TIER = 'q2';
 export const DEFAULT_3D_LLM_FILENAME = 'inkling-2-mini-ud-q2_k_xl.gguf';
+// The models 3D generation offers. One option drives both the planner and the
+// code writer. The owner's choice is kept; without one, the best Inkling quant
+// this device fits is used (pick3dModelChoice).
+export const THREE_D_MODEL_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'inkling_q2', baseKey: 'inkling_2_mini', tier: 'q2', label: 'Inkling Q2' }),
+  Object.freeze({ id: 'inkling_q4', baseKey: 'inkling_2_mini', tier: 'q4', label: 'Inkling Q4' }),
+  Object.freeze({ id: 'qwen4', baseKey: 'qwen4_35b_a3b', tier: 'q4', label: 'Qwen4' }),
+]);
+export const THREE_D_MODEL_KEY = 'bonzai.3dModel';
+
+/** The option with this id, or null. */
+export function threeDModelOption(id) {
+  return THREE_D_MODEL_OPTIONS.find(option => option.id === id) || null;
+}
+
+/** The 3D model the owner chose here before, or '' when none (or an unknown one) is saved. */
+export function saved3dModelChoice(storage) {
+  try {
+    const saved = storage?.getItem(THREE_D_MODEL_KEY);
+    return threeDModelOption(saved) ? saved : '';
+  } catch { return ''; /* Storage can be unavailable in restricted browser contexts. */ }
+}
+
+export function save3dModelChoice(storage, id) {
+  if (!threeDModelOption(id)) return;
+  try { storage?.setItem(THREE_D_MODEL_KEY, id); } catch { /* The choice still holds for this session. */ }
+}
 const QWEN38_LOW_FILENAME = 'qwen3.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-low-mtp-iq4_xs.gguf';
 export const MODEL_PREFERENCE_KEY = 'bonzai.preferredLlm';
 // Saved with every choice since Inkling 2 Mini became the default. Onboarding

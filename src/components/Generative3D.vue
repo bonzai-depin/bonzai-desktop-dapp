@@ -201,6 +201,12 @@
 
                 <!-- PRODUCTION: what a generation goes on to make, and at what resolution it paints -->
                 <div class="bz-3d-production">
+                  <div class="bz-3d-control-group bz-3d-control-group--model" data-model-choice>
+                    <div class="bz-3d-control-head"><span>{{ $t('levelEditor.model') }}</span></div>
+                    <div class="bz-3d-selector" role="group" :aria-label="$t('levelEditor.model')">
+                      <button v-for="option in modelOptions" :key="option.id" type="button" class="bz-3d-option" :class="{ 'is-selected': modelChoice === option.id }" :aria-pressed="modelChoice === option.id" :disabled="isLoading" v-tip="modelHint(option)" @click="chooseModel(option.id)">{{ option.label }}</button>
+                    </div>
+                  </div>
                   <div class="bz-3d-control-group bz-3d-control-group--production">
                     <div class="bz-3d-control-head"><span>{{ $t('levelEditor.production') }}</span></div>
                     <div class="bz-3d-switches" role="group" :aria-label="$t('levelEditor.production')">
@@ -764,8 +770,8 @@ import { requestOpenNetworkModal } from "../services/level.service.js";
 import { fetchNFT3DCode } from "../services/contentNFT.service.js";
 import { inspector as generationInspector } from "../services/generationInspector.service.js";
 import { resolveLLM, listAllLLMs } from "../skills/flagship.js";
-import { DEFAULT_3D_LLM_ID, DEFAULT_3D_LLM_TIER } from "../config/modelDefaults.js";
-import { pick3dLlmTier } from "../services/modelRecommendation.js";
+import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice } from "../config/modelDefaults.js";
+import { pick3dModelChoice } from "../services/modelRecommendation.js";
 import { validateGeneratedGameCode } from "./gen3d/gameRuntime.js";
 import {
   applyGameplayPatch,
@@ -2534,24 +2540,30 @@ export default {
     // 3D model split:
     // - Planner rewrites the prompt into a geometric blueprint.
     // - Codegen writes the actual Three.js object.
-    // Both run the default 3D model at the best quant this device fits.
-    // Until hardware is known the smallest quant is assumed.
-    const llmTier = ref(DEFAULT_3D_LLM_TIER);
-    Promise.resolve(window.electronAPI?.systemInformation?.())
+    // Both run the model chosen in the Model selector. Without a saved choice,
+    // the best Inkling quant this device fits; until hardware is known, the smallest.
+    const savedModelChoice = saved3dModelChoice(window.localStorage);
+    const modelChoice = ref(savedModelChoice || "inkling_q2");
+    if (!savedModelChoice) Promise.resolve(window.electronAPI?.systemInformation?.())
       .then((hardware) => {
-        const tier = pick3dLlmTier(listAllLLMs(), hardware);
-        if (tier === llmTier.value) return;
-        llmTier.value = tier;
-        // Availability was checked for the assumed quant; check the chosen one.
+        const choice = pick3dModelChoice(listAllLLMs(), hardware, saved3dModelChoice(window.localStorage));
+        if (choice === modelChoice.value) return;
+        modelChoice.value = choice;
+        // Availability was checked for the assumed model; check the chosen one.
         return refreshRequiredModelAvailability();
       })
       .catch(() => {});
-    const plannerModel = computed(() =>
-      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, llmTier.value), "Planner"),
-    );
-    const codeModel = computed(() =>
-      modelFromResolved(resolveLLM(DEFAULT_3D_LLM_ID, llmTier.value), "Codegen"),
-    );
+    const modelOptions = THREE_D_MODEL_OPTIONS.map((option) => ({ ...option, resolved: resolveLLM(option.baseKey, option.tier) }));
+    const selectedModel = computed(() => modelOptions.find((option) => option.id === modelChoice.value) || modelOptions[0]);
+    const chooseModel = (id) => {
+      if (!threeDModelOption(id) || id === modelChoice.value) return;
+      modelChoice.value = id;
+      save3dModelChoice(window.localStorage, id);
+      refreshRequiredModelAvailability().catch(() => {});
+    };
+    const modelHint = (option) => t(`levelEditor.modelHint_${option.id}`, { size: option.resolved?.size || "" });
+    const plannerModel = computed(() => modelFromResolved(selectedModel.value.resolved, "Planner"));
+    const codeModel = computed(() => modelFromResolved(selectedModel.value.resolved, "Codegen"));
     const requiredModels = computed(() => [plannerModel.value, codeModel.value]);
     const requiredModelFiles = computed(() => {
       const byFilename = new Map();
@@ -6122,6 +6134,10 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       setWeather,
       performancePresets,
       currentPerformance,
+      modelOptions,
+      modelChoice,
+      chooseModel,
+      modelHint,
       setPerformance,
       setLightIntensity,
       copyPrompt,
@@ -6225,6 +6241,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 .bz-3d-control-group { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .bz-3d-control-group--production { flex:0 1 auto; }
 .bz-3d-control-group--paint-size { flex:0 0 auto; }
+.bz-3d-control-group--model { flex:0 0 auto; }
 .bz-3d-instant { flex:1 1 300px; }
 .bz-3d-instant__body > .bz-btn, .bz-3d-instant__rules { min-height:38px; }
 .bz-3d-control-head { color:var(--bz-fg-low); font:600 11px/1 var(--bz-font-ui); letter-spacing:0; text-transform:uppercase; }
@@ -6244,7 +6261,8 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
 .bz-3d-option .material-symbols-outlined { flex:0 0 auto; font-size:20px; color:currentColor; }
 .bz-3d-option span:last-child { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .bz-3d-selector--tiles .bz-3d-option { flex-direction:column; min-height:58px; padding:8px 2px 7px; gap:6px; font-size:11.5px; }
-.bz-3d-control-group--paint-size .bz-3d-option { padding:0 12px; }
+.bz-3d-control-group--paint-size .bz-3d-option,
+.bz-3d-control-group--model .bz-3d-option { padding:0 12px; }
 .bz-3d-display-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:16px 14px; }
 .three-controls-layout .refine-section .field { display:flex; gap:8px; margin:0; }
 .three-controls-layout .refine-section .control.is-expanded { flex:1; min-width:0; }
