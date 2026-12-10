@@ -18,6 +18,8 @@ const approvals = [
   { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'] } },
     action: { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'acknowledged' } },
   { id: 'subscribe', role: 'Finance', requestedBy: 'Abonnement cabinet', action: { type: 'stripe.createSubscription', customerId: 'cus_Martin', priceId: 'price_1Q2w3E', amount: 49, currency: 'EUR' } },
+  // Arguments the owner reads under their labels, in words: never the agent's keys and raw values.
+  { id: 'sale', issueId: 'task-1', role: 'Sales', requestedBy: 'Relance Atelier', action: { type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Contrat annuel', amountCents: 1200000, nextAt: Date.UTC(2026, 11, 31, 9), confirmed: true } } },
 ];
 
 async function mount(page, { theme = 'dark', locale = 'en', settle = false } = {}) {
@@ -144,6 +146,14 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       assert.doesNotMatch(await subscription.innerText(), /49/, 'no figure the agent wrote');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-subscription-${theme}-${width}.png`, fullPage: true });
+      await open(page, 'Relance Atelier');
+      const sale = page.locator('.approval-card');
+      await sale.getByText('Owner confirmation', { exact: true }).waitFor();
+      for (const words of ['Opportunity', 'Proposal', 'Yes', '€12,000.00']) await sale.getByText(words, { exact: true }).waitFor();
+      assert.equal(await sale.locator('.approval-card__key').count(), 0, 'no argument shown under the agent key');
+      assert.doesNotMatch(await sale.locator('.approval-card__args').innerText(), /amountCents|opportunity|1200000|\btrue\b/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-arguments-${theme}-${width}.png`, fullPage: true });
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {

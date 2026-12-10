@@ -12,7 +12,8 @@
  *   - `missing`, what it lacks of what its row requires (an amount with its currency for anything that spends, a
  *     recipient, a text, the record it acts on): while one is missing, it cannot be allowed.
  */
-import { approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
+import { amountCurrency, approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
+import { argumentLabel, argumentValue } from "./approvalArguments.js";
 import { actOfAction, EXTERNAL_ACTIONS } from "./governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
@@ -83,15 +84,21 @@ export function allowsForTask(action = {}) {
 function argsOf(action, locale, teams, gmao) {
   const summary = approvalSummary(action, gmao, locale, teams);
   const args = summary.fields.map((f) => ({ label: f.label, value: f.value }));
-  // Every other argument, exactly as the agent wrote it, under its own key: nothing the action carries is left off,
-  // and nothing the summary already shows is said twice.
-  const shown = new Set(args.map((a) => a.value));
+  // Every other argument under its label, its value in words (approvalArguments.js): nothing the action carries is
+  // left off, and nothing the summary already shows is said twice. A key with no label shows as the key itself.
+  const said = new Set(args.map((a) => a.value));
+  const seen = new Set();
+  const currency = amountCurrency(action, teams);
   const own = Object.entries(action).filter(([k]) => !ROUTING.has(k) && !(FORMATTED.has(k) && (action.amountCents != null || action.amount != null)) && !(k === "currency" && (action.amountCents != null || action.amount != null)));
   const extra = [...own, ...Object.entries(action.input && typeof action.input === "object" ? action.input : {}), ...Object.entries(action.params && typeof action.params === "object" ? action.params : {})];
   for (const [key, value] of extra) {
-    if (value == null || value === "" || shown.has(text(value))) continue;
-    shown.add(text(value));
-    args.push({ label: key, value: text(value), key: true });
+    if (value == null || value === "") continue;
+    const shown = argumentValue(key, value, { locale, currency, teams });
+    // The same key with the same value, at the top and in the input, is one argument; two keys are two.
+    if (said.has(shown) || said.has(text(value)) || seen.has(`${key}\u0000${text(value)}`)) continue;
+    seen.add(`${key}\u0000${text(value)}`);
+    const label = argumentLabel(key, locale);
+    args.push(label ? { label, value: shown } : { label: key, value: shown, key: true });
   }
   return { title: summary.title, args };
 }

@@ -1,4 +1,5 @@
 import { actionDisplayName } from "./actionLabels.js";
+import { argumentValue, formatAmount } from "./approvalArguments.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
 import { factsOf } from "../../shared/actionFacts.js";
@@ -157,7 +158,7 @@ export function approvalSummary(
   add("Bon de réception", action.receiptReference);
   add("Étape", operationText(({purchase_order_signed:"Valider le BC signé", purchase_order_returned:"Valider le retour du BC", service_acceptance_requested:"Demander le service fait", billing_requested:"Transmettre à la facturation", close:"Clôturer après accord client"})[action.step] || action.step || "", locale));
   add("Reçu d’envoi", action.outboxId);
-  add("État demandé", action.status);
+  add("État demandé", argumentValue("status", action.status, { locale }));
   add("Signataire", action.customerSignatory || action.signer);
   add("Workflow", action.workflowId);
   add("Description", action.description || action.notes);
@@ -195,13 +196,6 @@ export function amountCurrency(action = {}, teams = []) {
   return teamCurrency(action, teams);
 }
 
-const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
-function formatAmount(locale, value, currency) {
-  if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(Number(value));
-  // A token is not a currency Intl knows: its exact figure, never rounded to cents, and its symbol.
-  if (!CURRENCY_CODES.has(String(currency).toUpperCase())) return `${String(value)} ${currency}`;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() }).format(Number(value));
-}
 
 /**
  * What an agent's waiting action asks the owner, as a sentence in the app's language: who asks, and
