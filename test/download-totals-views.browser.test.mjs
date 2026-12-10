@@ -152,6 +152,24 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
         const sizes = await page.locator('.media-install-action .media-download-size').allInnerTexts();
         assert.ok(sizes.length > 0, 'the optional media offer their download');
         assert.deepEqual([...new Set(sizes)], ['8.0 GB']);
+        // Each says what it adds in the reader's words, with a tip, and no model is named anywhere in the form.
+        const buttons = await page.locator('.media-install-action').evaluateAll(list => list.map(el => [
+          [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim(), el.__bzTip]));
+        const tip = 'Downloads it to this computer, where it runs offline. Turn it on once it is here.';
+        assert.deepEqual(buttons, [['Download the voice model', tip], ['Download the video model', tip], ['Download the vision model', tip]]);
+        assert.doesNotMatch(await page.locator('.roleplay-settings').innerText(), /MiniMax|\bH3\b/);
+        // Media Support and Your role are two sections: a section's space between them.
+        const gap = await page.evaluate(() => {
+          const grid = document.querySelector('.roleplay-settings__grid').getBoundingClientRect();
+          const profile = document.querySelector('.roleplay-settings .user-profile-section').getBoundingClientRect();
+          const probe = document.createElement('div');
+          probe.style.height = 'var(--bz-space-6)';
+          document.body.append(probe);
+          const space = probe.getBoundingClientRect().height;
+          probe.remove();
+          return [Math.round(profile.top - grid.bottom), space];
+        });
+        assert.equal(gap[0], gap[1], 'Media Support and Your role are --bz-space-6 apart');
       }
       if (name === 'skills/SkillRunner') {
         assert.equal(await card.count(), 1, 'the workflow asks for everything it needs on one card');

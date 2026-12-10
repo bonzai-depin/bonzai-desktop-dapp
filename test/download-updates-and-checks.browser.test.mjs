@@ -159,6 +159,8 @@ test('Check files ends in one line, with the download or the update in place', {
     await view.evaluate(() => { window.held = false; });
     await strip().locator('.bz-license__check-text', { hasText: '2 files damaged — download again' }).waitFor();
     assert.equal(await row.getByRole('button', { name: 'Check files', exact: true }).count(), 1, 'it can be checked again');
+    assert.equal(await strip().getByRole('button', { name: 'Download', exact: true }).evaluate(el => el.__bzTip),
+      'Downloads the damaged files again, as they were published');
     await strip().getByRole('button', { name: 'Download', exact: true }).click();
     await strip().locator('.bz-license__check-text', { hasText: 'Downloaded and verified' }).waitFor();
     const downloads = await view.evaluate(() => window.requests.filter(request => request.path === '/pipelines/prefetch').map(request => request.body));

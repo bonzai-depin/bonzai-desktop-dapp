@@ -59,3 +59,15 @@ for (const [locale, values] of Object.entries(models)) {
     parts: parts[locale],
   });
 }
+
+// A media option's own download button: what it adds, never the model it is.
+const mediaDownloads = {
+  en: { audio: 'Download the voice model', video: 'Download the video model', vision: 'Download the vision model', tip: 'Downloads it to this computer, where it runs offline. Turn it on once it is here.' },
+  zh: { audio: '下载语音模型', video: '下载视频模型', vision: '下载视觉模型', tip: '下载到这台电脑，在本地离线运行。下载完成后即可开启。' },
+  ko: { audio: '음성 모델 내려받기', video: '동영상 모델 내려받기', vision: '시각 모델 내려받기', tip: '이 컴퓨터에 내려받아 오프라인으로 실행합니다. 내려받은 뒤 켤 수 있습니다.' },
+  ja: { audio: '音声モデルをダウンロード', video: '動画モデルをダウンロード', vision: '視覚モデルをダウンロード', tip: 'このコンピューターにダウンロードし、オフラインで動作します。ダウンロード後にオンにできます。' },
+  es: { audio: 'Descargar el modelo de voz', video: 'Descargar el modelo de vídeo', vision: 'Descargar el modelo de visión', tip: 'Se descarga en este equipo y funciona sin conexión. Actívalo cuando esté aquí.' },
+  fr: { audio: 'Télécharger le modèle vocal', video: 'Télécharger le modèle vidéo', vision: 'Télécharger le modèle de vision', tip: 'Le télécharge sur cet ordinateur, où il fonctionne hors ligne. Activez-le une fois téléchargé.' },
+  ru: { audio: 'Скачать голосовую модель', video: 'Скачать видеомодель', vision: 'Скачать модель зрения', tip: 'Скачивается на этот компьютер и работает офлайн. Включите его после загрузки.' },
+};
+for (const [locale, values] of Object.entries(mediaDownloads)) rcDownloadMessages[locale].rcDownloads.mediaDownload = values;

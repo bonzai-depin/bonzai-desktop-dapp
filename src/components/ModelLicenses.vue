@@ -90,7 +90,7 @@
           <progress v-if="busy(row)" class="bz-license__progress" :value="checks[row.id].percent" max="100" :aria-label="checkText(checks[row.id])" />
           <span v-if="checkTone(checks[row.id]) !== 'neutral'" class="material-symbols-outlined bz-license__check-icon" aria-hidden="true">{{ checkTone(checks[row.id]) === 'ok' ? 'check_circle' : 'error' }}</span>
           <span class="bz-license__check-text">{{ checkText(checks[row.id]) }}</span>
-          <button v-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="downloadRow(row)">{{ $t('common.download') }}</button>
+          <button v-if="checks[row.id].state === 'done' && checks[row.id].summary.kind === 'damaged'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcLicenses.downloadDamagedTip')" @click="downloadRow(row)">{{ $t('common.download') }}</button>
           <button v-else-if="(checks[row.id].state === 'done' && checks[row.id].summary.kind === 'otherRevision') || checks[row.id].state === 'running'" type="button" class="bz-btn bz-btn--primary bz-btn--sm" v-tip="$t('rcDownloads.updateTip')" @click="downloadRow(row, { update: true })">{{ $t('rcDownloads.update') }}</button>
         </div>
         <section v-if="expandedId === row.id" :id="detailId(row)" class="bz-license__detail" :aria-label="$t('rcLicenses.detailsFor', { name: row.name })">

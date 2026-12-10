@@ -1123,7 +1123,7 @@
               <hr />
               <p class="media-download-intro">Images bring your scenes to life. Add voice, video or vision whenever you want.</p>
               <label v-if="!remoteVideoEnabled" class="roleplay-h3-terms"><input type="checkbox" :checked="h3TermsAccepted" @change="acceptRoleplayH3Terms" />
-                <span>For MiniMax H3 video, I agree to the <a href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">model license</a> and have read the <a href="https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE" target="_blank" rel="noopener noreferrer">derivative notice</a>.</span>
+                <span>For video, I agree to the <a href="https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">model license</a> and have read the <a href="https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/NOTICE" target="_blank" rel="noopener noreferrer">derivative notice</a>.</span>
               </label>
               <div class="control media-selector">
                 <div v-for="media in roleplayMedia" :key="media.key" class="roleplay-media-item">
@@ -1132,7 +1132,7 @@
                     <span class="media-option-content"><strong>{{ media.name }}</strong><span class="media-option-description">{{ media.description }}</span></span>
                     <span class="media-option-state">{{ !isModelAvailable(media.model) ? media.key === 'enableImage' ? 'Recommended' : 'Optional' : settings[media.key] ? 'On' : 'Off' }}</span>
                   </button>
-                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>download {{ media.category }}<span v-if="mediaSize(media)" class="media-download-size">{{ mediaSize(media) }}</span></button>
+                  <button v-if="!isModelAvailable(media.model) && media.key !== 'enableImage' && mediaDownloadKey !== media.model" type="button" class="bz-btn bz-btn--ghost bz-btn--sm media-install-action" :disabled="isDownloadingPipeline" v-tip="$t('rcDownloads.mediaDownload.tip')" @click="downloadMedia(media)"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>{{ $t(media.category === 'video' ? 'rcDownloads.mediaDownload.video' : media.category === 'vision' ? 'rcDownloads.mediaDownload.vision' : 'rcDownloads.mediaDownload.audio') }}<span v-if="mediaSize(media)" class="media-download-size">{{ mediaSize(media) }}</span></button>
                   <DownloadRequirement v-if="!isModelAvailable(media.model) && (media.key === 'enableImage' || mediaDownloadKey === media.model)" :category="media.category" :items="mediaRows(media)" :title="media.key === 'enableImage' ? 'Enable scene images' : 'Add ' + media.name.toLowerCase()" :need-bytes="needFor(media.model).needBytes" :need-known="needFor(media.model).needKnown" :free-bytes="needFor(media.model).freeBytes" :active="isDownloadingPipeline && downloadingPipelineKey === media.model" :progress="downloadProgress" :cancellable="!!mediaPipelineId" :disabled="isDownloadingPipeline" :error="mediaDownloadKey === media.model ? mediaDownloadError : ''" @download="downloadMedia(media)" @cancel="cancelMediaDownload" :update-count="needFor(media.model).updateCount" :update-bytes="needFor(media.model).updateBytes" @update="downloadMedia(media, { update: true })" />
                 </div>
               </div>
@@ -7940,7 +7940,7 @@ export default {
       roleplayMedia: [
         { key: 'enableImage', category: 'image', model: 'image_turbo', icon: 'image', name: 'Images', description: 'Illustrate the scene' },
         { key: 'enableAudio', category: 'audio', model: 'audio_quality', icon: 'headphones', name: 'Voice', description: 'Hear your companion' },
-        { key: 'enableVideo', category: 'video', model: 'video_sota', icon: 'movie', name: 'Video', description: 'MiniMax H3 · video with native audio' },
+        { key: 'enableVideo', category: 'video', model: 'video_sota', icon: 'movie', name: 'Video', description: 'Scenes in motion, with sound' },
         { key: 'enableVision', category: 'vision', model: 'vision', icon: 'visibility', name: 'Vision', description: 'Share images for context' },
       ],
       scenarioImageError, stageIndex, stageButtons, featuredScenarios, focusStage, moveStage,
@@ -11228,14 +11228,14 @@ button:is(.card-action-btn,
 .media-option-description { display:block; font-size:13px; color:var(--bz-fg-mid); margin-top:4px; }
 .media-option-state { margin-left:auto; font-size:12px; color:var(--bz-fg); }
 .roleplay-settings .is-selected { border-color:var(--bz-accent); background:var(--bz-accent-soft); box-shadow:none; }
-.roleplay-settings .user-profile-section { margin-top:var(--bz-space-5)!important; }
+.roleplay-settings .user-profile-section { margin-top:var(--bz-space-6)!important; }
 .roleplay-settings .textarea { min-height:120px; padding:16px; }
 .stage-tile:focus-visible,.roleplay-settings button:focus-visible { outline:2px solid var(--bz-fg); outline-offset:2px; }
 .companion-selector__featured .spending-chart-container { justify-content:center; }
 @media(max-width:720px) { .stage-selector__featured .scenario-card { grid-template-columns:1fr; } .stage-selector__featured .scenario-image,.stage-selector__featured .scenario-no-image { min-height:220px; } }
 
-.media-install-action { margin-top:8px; }
-.media-download-size { color:inherit; font-size:12px; }
+.media-install-action { margin-top:var(--bz-space-2); }
+.media-download-size { color:inherit; font-size:var(--bz-type-12); }
 .media-download-intro { color:var(--bz-fg-mid); font-size:14px; margin:0 0 16px; }
 .roleplay-media-item .bz-download-requirement { margin-top:8px; }
 .roleplay-settings .media-option:disabled { opacity:1; cursor:default; background:var(--bz-panel); }
