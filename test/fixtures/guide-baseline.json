@@ -4,733 +4,1288 @@
       "untipped": 1,
       "titles": 0,
       "unnamed": 2,
-      "uncatalogued": 4
+      "uncatalogued": 4,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/AgentLaunchStep.vue": {
       "untipped": 10,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 11
+      "uncatalogued": 61,
+      "dynamic": 0,
+      "legacy": 26,
+      "bulma": 0
     },
     "src/components/AgentWorkersPanel.vue": {
       "untipped": 11,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 108,
+      "dynamic": 0,
+      "legacy": 57,
+      "bulma": 0
     },
     "src/components/BonzaiBottomBar.vue": {
       "untipped": 8,
       "titles": 12,
       "unnamed": 3,
-      "uncatalogued": 22
+      "uncatalogued": 22,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 14
     },
     "src/components/BonzaiDataTable.vue": {
       "untipped": 2,
       "titles": 1,
       "unnamed": 3,
-      "uncatalogued": 1
+      "uncatalogued": 1,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 2
     },
     "src/components/BzDatePicker.vue": {
       "untipped": 6,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 20,
+      "dynamic": 3,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/Company.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 2,
-      "uncatalogued": 0
+      "uncatalogued": 46,
+      "dynamic": 0,
+      "legacy": 26,
+      "bulma": 0
     },
     "src/components/ConnectionModal.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/ContextBanner.vue": {
       "untipped": 1,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 1,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/ContributionOwnershipDashboard.vue": {
       "untipped": 5,
       "titles": 3,
       "unnamed": 0,
-      "uncatalogued": 62
+      "uncatalogued": 62,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/FAQ.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 1
+      "uncatalogued": 1,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/FirstRunWelcome.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 16,
+      "dynamic": 2,
+      "legacy": 8,
+      "bulma": 0
     },
     "src/components/GenerationCelebration.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 1
+      "uncatalogued": 1,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/GenerationInspector.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 20
+      "uncatalogued": 20,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/Generative3D.vue": {
       "untipped": 21,
       "titles": 18,
       "unnamed": 8,
-      "uncatalogued": 52
+      "uncatalogued": 58,
+      "dynamic": 5,
+      "legacy": 0,
+      "bulma": 30
     },
     "src/components/GenerativeTraining.vue": {
       "untipped": 25,
       "titles": 7,
       "unnamed": 5,
-      "uncatalogued": 99
+      "uncatalogued": 103,
+      "dynamic": 0,
+      "legacy": 1,
+      "bulma": 0
     },
     "src/components/HarnessView.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 1
     },
     "src/components/HubPublish.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 16
+      "uncatalogued": 16,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/LegacyRewardsModal.vue": {
       "untipped": 6,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 33
+      "uncatalogued": 37,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 1
     },
     "src/components/LlmModelPickerModal.vue": {
       "untipped": 2,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 25
+      "uncatalogued": 25,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/Markets.vue": {
       "untipped": 8,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 86
+      "uncatalogued": 86,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/MemoryGraph.vue": {
       "untipped": 4,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 7
+      "uncatalogued": 7,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/MintModal.vue": {
       "untipped": 9,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 77
+      "uncatalogued": 79,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 7
     },
     "src/components/ModelLicenses.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/NetworkSettings.vue": {
       "untipped": 10,
       "titles": 2,
       "unnamed": 8,
-      "uncatalogued": 43
+      "uncatalogued": 43,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 78
     },
     "src/components/OpenRouterSettings.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 32
+      "uncatalogued": 32,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/PerformanceBenchmark.vue": {
       "untipped": 10,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 125
+      "uncatalogued": 125,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/PipelineStatus.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 1
     },
     "src/components/ProtocolGuide.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 7
+      "uncatalogued": 47,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/ProtocolRecovery.vue": {
       "untipped": 18,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 58
+      "uncatalogued": 58,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/ProviderRewards.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 19
+      "uncatalogued": 19,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/RewardsView.vue": {
       "untipped": 13,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 73
+      "uncatalogued": 77,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 1
+    },
+    "src/components/RobinhoodCouncil.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 0,
+      "dynamic": 2,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/RoleplayView.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 1,
+      "bulma": 0
     },
     "src/components/ServerStatusOverlay.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 6
+      "uncatalogued": 6,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/SmartAgentHireModal.vue": {
       "untipped": 3,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 35
+      "uncatalogued": 49,
+      "dynamic": 0,
+      "legacy": 7,
+      "bulma": 0
     },
     "src/components/SmartAgentJobsPanel.vue": {
       "untipped": 16,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 28
+      "uncatalogued": 56,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/ThemeGallery.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 26,
+      "dynamic": 0,
+      "legacy": 13,
+      "bulma": 0
     },
     "src/components/ThreeViewer.vue": {
       "untipped": 1,
       "titles": 2,
       "unnamed": 1,
-      "uncatalogued": 2
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/TokenizationProgress.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/chat/AgentTeamServices.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 28,
+      "dynamic": 0,
+      "legacy": 13,
+      "bulma": 0
     },
     "src/components/chat/ChatWorkflowResult.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 4
+      "uncatalogued": 4,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/chat/CodeBlock.vue": {
       "untipped": 1,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/chat/PublicAgentSession.vue": {
       "untipped": 8,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 46
+      "uncatalogued": 46,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 5
     },
     "src/components/company/CompanyAccountingExport.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 55,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyAllTeamsRoom.vue": {
       "untipped": 4,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 59,
+      "dynamic": 0,
+      "legacy": 31,
+      "bulma": 0
+    },
+    "src/components/company/CompanyArtifactPreview.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 10,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/CompanyBackgroundSettings.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 4,
+      "dynamic": 0,
+      "legacy": 4,
+      "bulma": 0
     },
     "src/components/company/CompanyBilling.vue": {
       "untipped": 13,
       "titles": 2,
       "unnamed": 2,
-      "uncatalogued": 10
+      "uncatalogued": 414,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyBrief.vue": {
-      "untipped": 23,
+      "untipped": 25,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 238,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyBrowserPanel.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 54,
+      "dynamic": 0,
+      "legacy": 30,
+      "bulma": 0
     },
     "src/components/company/CompanyBusinessDemo.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 24,
+      "dynamic": 0,
+      "legacy": 17,
+      "bulma": 0
     },
     "src/components/company/CompanyCasework.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 56,
+      "dynamic": 26,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyConnectors.vue": {
       "untipped": 4,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 44,
+      "dynamic": 0,
+      "legacy": 30,
+      "bulma": 0
+    },
+    "src/components/company/CompanyContractPricing.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 26,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/CompanyConversationOnboarding.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 32,
+      "dynamic": 0,
+      "legacy": 21,
+      "bulma": 0
     },
     "src/components/company/CompanyDashboard.vue": {
       "untipped": 11,
       "titles": 5,
       "unnamed": 12,
-      "uncatalogued": 77
+      "uncatalogued": 245,
+      "dynamic": 0,
+      "legacy": 103,
+      "bulma": 37
     },
     "src/components/company/CompanyDeliverableLibrary.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 32,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyEquipmentManuals.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 86,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyExecutionBar.vue": {
       "untipped": 0,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 8,
+      "dynamic": 0,
+      "legacy": 6,
+      "bulma": 0
     },
     "src/components/company/CompanyExportMapping.vue": {
       "untipped": 6,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 44,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyFieldCapture.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 48,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyFinanceRecords.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 26,
+      "dynamic": 0,
+      "legacy": 16,
+      "bulma": 0
     },
     "src/components/company/CompanyFluidForms.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 42,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyForm.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 9
+      "uncatalogued": 25,
+      "dynamic": 0,
+      "legacy": 9,
+      "bulma": 45
+    },
+    "src/components/company/CompanyGettingStarted.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 74,
+      "dynamic": 0,
+      "legacy": 34,
+      "bulma": 1
     },
     "src/components/company/CompanyGmao.vue": {
       "untipped": 36,
       "titles": 5,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 849,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyGmaoSettings.vue": {
       "untipped": 7,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 94,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 1
     },
     "src/components/company/CompanyGoalRoom.vue": {
       "untipped": 4,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 21
+      "uncatalogued": 47,
+      "dynamic": 0,
+      "legacy": 16,
+      "bulma": 0
     },
     "src/components/company/CompanyGrants.vue": {
       "untipped": 11,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 147,
+      "dynamic": 0,
+      "legacy": 91,
+      "bulma": 0
+    },
+    "src/components/company/CompanyHiredSpecialists.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 4,
+      "dynamic": 0,
+      "legacy": 2,
+      "bulma": 0
     },
     "src/components/company/CompanyInbox.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 81,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyIntake.vue": {
       "untipped": 27,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 173,
+      "dynamic": 69,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyIntakeWizard.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 98,
+      "dynamic": 0,
+      "legacy": 72,
+      "bulma": 5
     },
     "src/components/company/CompanyLiveFeed.vue": {
       "untipped": 1,
       "titles": 1,
       "unnamed": 1,
-      "uncatalogued": 4
+      "uncatalogued": 74,
+      "dynamic": 0,
+      "legacy": 40,
+      "bulma": 0
     },
     "src/components/company/CompanyLogistics.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 77,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMaintenanceAutomation.vue": {
       "untipped": 15,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 142,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMaintenanceBrief.vue": {
       "untipped": 37,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 306,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMaintenanceControls.vue": {
       "untipped": 4,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 66,
+      "dynamic": 33,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMaintenanceFirstRun.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 12,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMaintenanceWeek.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 42,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMarkdown.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyMission.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 22,
+      "dynamic": 0,
+      "legacy": 11,
+      "bulma": 0
+    },
+    "src/components/company/CompanyModelFit.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 8,
+      "dynamic": 0,
+      "legacy": 6,
+      "bulma": 0
     },
     "src/components/company/CompanyOperationalFiles.vue": {
       "untipped": 3,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 33,
+      "dynamic": 0,
+      "legacy": 18,
+      "bulma": 0
     },
     "src/components/company/CompanyPdfPreview.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 14,
+      "dynamic": 0,
+      "legacy": 7,
+      "bulma": 0
     },
     "src/components/company/CompanyPdfSignature.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 14,
+      "dynamic": 0,
+      "legacy": 8,
+      "bulma": 0
     },
     "src/components/company/CompanyPlanning.vue": {
       "untipped": 6,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyPricingVersions.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 63,
+      "dynamic": 21,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyProposal.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 12,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyProviderConnect.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 29,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyPurchasing.vue": {
       "untipped": 10,
       "titles": 2,
       "unnamed": 0,
-      "uncatalogued": 4
+      "uncatalogued": 250,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyQuestion.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 6,
+      "dynamic": 0,
+      "legacy": 4,
+      "bulma": 1
     },
     "src/components/company/CompanyReaderState.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 16,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyRecordFlow.vue": {
       "untipped": 8,
       "titles": 0,
       "unnamed": 1,
-      "uncatalogued": 3
+      "uncatalogued": 111,
+      "dynamic": 45,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyRegisterLayout.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 18,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/CompanyRenderingPurchases.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 40,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyRoutePlanner.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 29,
+      "dynamic": 11,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanySales.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 74,
+      "dynamic": 21,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanySiteAliases.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 10,
+      "dynamic": 3,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyTaskReview.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 14
+      "uncatalogued": 54,
+      "dynamic": 0,
+      "legacy": 22,
+      "bulma": 0
     },
     "src/components/company/CompanyTeamDossiers.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 18,
+      "dynamic": 12,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyTeamExchanges.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 3,
+      "bulma": 0
     },
     "src/components/company/CompanyTeamRouting.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 16,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/CompanyTeamStatus.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 12,
+      "dynamic": 0,
+      "legacy": 9,
+      "bulma": 0
     },
     "src/components/company/CompanyTechnicianAvailability.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 42,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyTechnicianLinks.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 56,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyTenders.vue": {
       "untipped": 14,
       "titles": 1,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 1,
+      "legacy": 3,
+      "bulma": 0
     },
     "src/components/company/CompanyWorkerModel.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 56,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/CompanyWorkflowContext.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 22,
+      "dynamic": 0,
+      "legacy": 14,
+      "bulma": 0
+    },
+    "src/components/company/CompanyWorkflowProgress.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 4,
+      "dynamic": 0,
+      "legacy": 7,
+      "bulma": 0
     },
     "src/components/company/CompanyWorkflowStudio.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 48,
+      "dynamic": 0,
+      "legacy": 34,
+      "bulma": 0
     },
     "src/components/company/CompanyWorkflowTask.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 22,
+      "dynamic": 0,
+      "legacy": 17,
+      "bulma": 1
+    },
+    "src/components/company/CompanyWorkspaceAccess.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 52,
+      "dynamic": 0,
+      "legacy": 15,
+      "bulma": 0
     },
     "src/components/company/GmaoDialog.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/MaintenanceArchiveReview.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 50,
+      "dynamic": 21,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/MaintenanceFactFields.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 24,
+      "dynamic": 8,
+      "legacy": 0,
+      "bulma": 1
     },
     "src/components/company/MaintenanceSourceViewer.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 12,
+      "dynamic": 5,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/company/MediaProductionProgress.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/SecondStep.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/company/SendToAgentModal.vue": {
       "untipped": 2,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 26,
+      "dynamic": 0,
+      "legacy": 13,
+      "bulma": 0
     },
     "src/components/company/WorkflowDemo.vue": {
       "untipped": 1,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 20,
+      "dynamic": 0,
+      "legacy": 15,
+      "bulma": 0
     },
     "src/components/gen3d/ExampleLibrary.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 25
+      "uncatalogued": 25,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/gen3d/GameRulesPanel.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 3
+      "uncatalogued": 3,
+      "dynamic": 1,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/gen3d/LevelEditor.vue": {
       "untipped": 12,
       "titles": 3,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 3,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/gen3d/SceneEditor.vue": {
       "untipped": 6,
       "titles": 4,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 1,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/markets/LiquidityFees.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 19
+      "uncatalogued": 19,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/markets/MarketPriceChart.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 1
+      "uncatalogued": 1,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/roleplay/HeartbeatStudio.vue": {
       "untipped": 5,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 35
+      "uncatalogued": 35,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/roleplay/RelationshipJourney.vue": {
       "untipped": 7,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 27
+      "uncatalogued": 27,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/roleplay/RoleplayMediaProgress.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 5
+      "uncatalogued": 5,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/skills/BrowseAgents.vue": {
       "untipped": 9,
       "titles": 5,
       "unnamed": 27,
-      "uncatalogued": 65
+      "uncatalogued": 67,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/skills/DSLASkill.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 14,
-      "uncatalogued": 14
+      "uncatalogued": 14,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 183
+    },
+    "src/components/skills/FingerFrameSkill.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 0,
+      "dynamic": 2,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/skills/LiveStreamerSkill.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 0
+      "uncatalogued": 0,
+      "dynamic": 5,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/skills/MassChatSkill.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 2,
+      "dynamic": 4,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/skills/MeditationForgeSkill.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 0,
+      "dynamic": 10,
+      "legacy": 0,
+      "bulma": 0
+    },
+    "src/components/skills/PolymarketSkill.vue": {
+      "untipped": 0,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 0,
+      "dynamic": 2,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/skills/RoleplayChat.vue": {
       "untipped": 62,
       "titles": 40,
       "unnamed": 16,
-      "uncatalogued": 148
+      "uncatalogued": 160,
+      "dynamic": 0,
+      "legacy": 6,
+      "bulma": 404
+    },
+    "src/components/skills/VideoCaptioningSkill.vue": {
+      "untipped": 2,
+      "titles": 0,
+      "unnamed": 0,
+      "uncatalogued": 0,
+      "dynamic": 1,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/smartagent/DormantFinanceModals.vue": {
       "untipped": 3,
       "titles": 0,
       "unnamed": 8,
-      "uncatalogued": 15
+      "uncatalogued": 15,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 26
     },
     "src/components/training/TrainingArtifactCard.vue": {
       "untipped": 0,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 2
+      "uncatalogued": 2,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     },
     "src/components/training/TrainingDatasetStudio.vue": {
       "untipped": 4,
       "titles": 0,
       "unnamed": 0,
-      "uncatalogued": 30
+      "uncatalogued": 30,
+      "dynamic": 0,
+      "legacy": 0,
+      "bulma": 0
     }
   },
   "bridge": 2583

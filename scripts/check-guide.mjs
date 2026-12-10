@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // What each Vue file still owes the guide: controls without the tooltip they need, native titles,
-// controls and fields without a name, and words shown with no catalog entry. A swept view owes
+// controls and fields without a name, words shown with no catalog entry, catalog keys built at run time
+// that scripts/guide/dynamic-keys.mjs does not declare, calls to the legacy bridge ($ui) and Bulma
+// classes, whose look replaces the design tokens' and changes when Bulma cannot load. A swept view owes
 // nothing; every other file may only owe less over time (test/guide.test.mjs). The legacy bridge
 // may only shrink: no new phrase goes into it.
 //
@@ -14,17 +16,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, vueFiles, inspect, findings, bridgePhrases } from "./guide/inspect.mjs";
 import { VIEWS, entryOf } from "./guide/views.mjs";
+import { DYNAMIC_KEYS } from "./guide/dynamic-keys.mjs";
 
 export const BASELINE = join(ROOT, "test/fixtures/guide-baseline.json");
-export const KINDS = ["untipped", "titles", "unnamed", "uncatalogued"];
+export const KINDS = ["untipped", "titles", "unnamed", "uncatalogued", "dynamic", "legacy", "bulma"];
 
 /** Today's counts per file, and the size of the legacy bridge. */
 export async function survey() {
   const phrases = await bridgePhrases();
   const files = {};
   for (const path of vueFiles()) {
-    const owed = findings(inspect(path, phrases));
-    files[path] = { untipped: owed.untipped.length, titles: owed.titles.length, unnamed: owed.unnamed.length, uncatalogued: owed.uncatalogued };
+    const owed = findings(inspect(path, phrases), DYNAMIC_KEYS);
+    files[path] = Object.fromEntries(KINDS.map((kind) => [kind, Array.isArray(owed[kind]) ? owed[kind].length : owed[kind]]));
   }
   return { files, bridge: phrases.size };
 }
@@ -60,7 +63,7 @@ async function main() {
   const byView = new Map();
   for (const [path, counts] of Object.entries(now.files)) {
     const view = entryOf(path)[0]?.id || "(no entry)";
-    const row = byView.get(view) || { untipped: 0, titles: 0, unnamed: 0, uncatalogued: 0 };
+    const row = byView.get(view) || Object.fromEntries(KINDS.map((kind) => [kind, 0]));
     for (const k of KINDS) row[k] += counts[k];
     byView.set(view, row);
   }

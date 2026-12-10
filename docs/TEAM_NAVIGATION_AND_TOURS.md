@@ -17,7 +17,7 @@ what the place is for, and every view can be walked through, element by element.
 | What was seen | `src/services/guide/tourMemory.js` (the profile's settings, key `guide.tours`) |
 | Tours of the views outside the teams | `src/services/guide/tours.js` (`APP_TOURS`), words in `src/i18n/guide.js` |
 | Styles | `src/assets/guide.css` (tooltip and tour card), `src/components/company/company-guide.css` (team bars) |
-| Guard for the whole app | `scripts/guide/` (`views.mjs`, `inspect.mjs`), `scripts/check-guide.mjs` |
+| Guard for the whole app | `scripts/guide/` (`views.mjs`, `inspect.mjs`, `dynamic-keys.mjs`), `scripts/check-guide.mjs` |
 
 The engine and the tooltip are plain DOM modules with no framework and no network; the Vue
 directive only wraps the tooltip. The modules under `src/services/company/guide/` with the same
@@ -92,6 +92,19 @@ every control and field, and no words without a catalog entry. Every other entry
 not swept yet, and what it still owes may only go down: `node scripts/check-guide.mjs` reports it
 per view, and `--write` lowers `test/fixtures/guide-baseline.json` (it never raises a count). The
 legacy bridge takes no new phrase.
+
+Only the catalog calls (`$t`, `$tc`, `$te`, `t`, `tc`, `te`, `i18n.t`, `i18n.tc`) translate. A swept
+view also owes:
+
+- no words given to `$ui`, `ui`, `operationText` or any other helper, which shows the English it
+  is given wherever its phrase is missing;
+- no words in either branch of an expression, or in a prop, static or bound;
+- no Bulma class: Bulma loads from a CDN, so its look replaces the tokens' online and disappears
+  offline.
+
+A key held in data (`$t(row.label)`) or put together (`` `agentScreen.${missing}` ``) is declared
+in `scripts/guide/dynamic-keys.mjs` with every key it can be. Each declared key must be written in
+the file and exist in the seven languages.
 
 The "Guided tour" control in the activity bar starts the tour of the view on screen
 (`VIEW_TOURS`), or the app's own (`shell`) where the view has none yet. The one invitation of an

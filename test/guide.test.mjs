@@ -9,6 +9,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { ROOT, vueFiles, inspect, findings, bridgePhrases } from "../scripts/guide/inspect.mjs";
 import { VIEWS, entryOf } from "../scripts/guide/views.mjs";
+import { DYNAMIC_KEYS } from "../scripts/guide/dynamic-keys.mjs";
 import { survey, readBaseline, rises, KINDS } from "../scripts/check-guide.mjs";
 import { APP_TOURS, tourKeys, appTour, tourLabels, invitationFor, tourForView, memoryId } from "../src/services/guide/tours.js";
 import { guideMessages, guideRows } from "../src/i18n/guide.js";
@@ -38,6 +39,25 @@ test("the guard reads a template the way the owner meets it", () => {
   assert.equal(owed.uncatalogued, 3);
   assert.deepEqual(sample.anchors.map((a) => a.target), ["sample-purpose", "sample-result"]);
   assert.deepEqual(sample.tipKeys.map((k) => k.key), ["guide.close", "guide.next"]);
+});
+
+test("the guard reads the words that reached the page past its first version", () => {
+  const path = "test/fixtures/guide/GuideLoopholes.vue", sample = inspect(path, new Set(["Go"]));
+  // Words in one branch of an expression, a phrase given to the legacy bridge, and words in a prop, static or bound.
+  assert.deepEqual(sample.literals.filter((l) => !l.catalogued).map((l) => [l.line, l.text]),
+    [[4, "Words in the other branch"], [5, "Words the bridge looks up"], [6, "Words in a prop"], [6, "Words in a bound prop"]]);
+  const owed = findings(sample, { [path]: { "row.label": ["guide.close"] } });
+  // A tooltip that is empty exactly while the control is disabled leaves it without a reason.
+  assert.deepEqual(owed.untipped, [7]);
+  assert.deepEqual(owed.legacy, [5]);
+  // Bulma's layout and elements, and its helpers; its modifiers (is-primary) do nothing alone.
+  assert.deepEqual(sample.bulma.map((b) => b.name), ["columns", "button", "mt-2"]);
+  // Keys either side of a choice are read; one held in data or put together must be declared, and its
+  // text is a key, not words on the page.
+  assert.deepEqual(sample.keys.filter((k) => k.line >= 9).map((k) => k.key), ["guide.close", "guide.next", "guide.close", "guide.next"]);
+  assert.deepEqual(sample.dynamicKeys.map((d) => [d.line, d.argument]), [[8, "row.label"], [10, "`guide.${missing}`"]]);
+  assert.deepEqual(owed.dynamic, [10]);
+  assert.deepEqual(findings(sample).dynamic, [8, 10]);
 });
 
 test("every Vue file belongs to one entry of the guide, and every exclusion says why", () => {
@@ -90,13 +110,31 @@ test("every swept view has a tour of three to six steps, anchored in its own fil
 
 test("a swept view owes nothing: tips, names, no title, every word from a catalog", () => {
   for (const view of VIEWS.filter((v) => v.state === "swept")) for (const path of view.files) {
-    const owed = findings(inspect(path, phrases));
+    const file = inspect(path, phrases), owed = findings(file, DYNAMIC_KEYS);
     assert.deepEqual(owed.untipped, [], `${path}: icon-only or disable-able controls without a tooltip, lines`);
     assert.deepEqual(owed.titles, [], `${path}: native titles, lines`);
     assert.deepEqual(owed.unnamed, [], `${path}: controls or fields without a name, lines`);
     assert.equal(owed.uncatalogued, 0, `${path}: words shown with no catalog entry`);
-    for (const { line, key } of inspect(path).tipKeys) for (const locale of LOCALES) {
-      assert.equal(typeof get(messages[locale], key), "string", `${path}:${line} tooltip ${key} has no ${locale}`);
+    assert.deepEqual(owed.dynamic, [], `${path}: keys built at run time and not declared in scripts/guide/dynamic-keys.mjs, lines`);
+    assert.deepEqual(owed.legacy, [], `${path}: words looked up through the legacy bridge ($ui), lines`);
+    assert.deepEqual(owed.bulma, [], `${path}: Bulma classes, whose look changes when it cannot load, lines`);
+    // Every key the view reads, written or declared, says something in each language.
+    const keys = [...file.keys, ...Object.values(DYNAMIC_KEYS[path] || {}).flat().map((key) => ({ line: "declared", key }))];
+    for (const { line, key } of keys) for (const locale of LOCALES) {
+      assert.equal(typeof get(messages[locale], key), "string", `${path}:${line} ${key} has no ${locale}`);
+    }
+  }
+});
+
+test("a key declared as built at run time is one the view still builds, from words written in it", () => {
+  for (const [path, declared] of Object.entries(DYNAMIC_KEYS)) {
+    assert.ok(VIEWS.some((v) => v.state === "swept" && v.files.includes(path)), `${path} is declared but is not in a swept view`);
+    const built = new Set(inspect(path).dynamicKeys.map((d) => d.argument)), source = read(path);
+    for (const [argument, keys] of Object.entries(declared)) {
+      assert.ok(built.has(argument), `${path}: the template no longer builds ${argument}`);
+      assert.ok(keys.length, `${path}: ${argument} declares no key`);
+      // The key, or the part the template puts after its fixed start, is written in the file.
+      for (const key of keys) assert.ok([key, key.split(".").pop()].some((k) => source.includes(`'${k}'`) || source.includes(`"${k}"`)), `${path}: ${key} is not written in the file`);
     }
   }
 });
@@ -141,7 +179,7 @@ test("what pending views owe only goes down, and the legacy bridge takes no new 
   for (const path of Object.keys(baseline.files)) assert.ok(files.includes(path), `${path} is gone: node scripts/check-guide.mjs --write`);
   for (const counts of Object.values(baseline.files)) for (const kind of KINDS) assert.ok(Number.isInteger(counts[kind]), kind);
   // A new file starts owing nothing, and a count that went up is reported with where it was.
-  const owes = (untipped) => ({ untipped, titles: 0, unnamed: 0, uncatalogued: 0 });
+  const owes = (untipped) => ({ ...Object.fromEntries(KINDS.map((kind) => [kind, 0])), untipped });
   assert.deepEqual(rises({ files: { "src/components/New.vue": owes(1), "src/components/Old.vue": owes(2) }, bridge: 9 }, { files: { "src/components/Old.vue": owes(3) }, bridge: 8 }).map((r) => `${r.path} ${r.kind} ${r.before}->${r.now}`),
     ["src/components/New.vue untipped 0->1", "src/i18n (legacy bridge) phrases 8->9"]);
 });
