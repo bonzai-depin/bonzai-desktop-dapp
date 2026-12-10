@@ -143,8 +143,16 @@ test('team model requirements stay separated from the real production view and s
     const download = panel.getByRole('button', { name: /^Download(?: all)?$/, exact: true });
     assert.equal(await page.locator('.company-model-alert').count(), 0, 'Production uses the shared requirement instead of the legacy alert');
     assert.equal(await page.locator('.bz-download-requirement').count(), 1, 'The team requirement is shown once');
+    // Each row names the part it is in the reader's words, as every Download Required card does ("Language model"),
+    // never the model it is.
     const categories = await panel.locator('.bz-download-requirement__name').allTextContents();
-    assert.ok(categories.length > 0 && categories.every(category => category === category.toLowerCase() && /language/.test(category)), 'The requirement presents lowercase download categories');
+    const parts = await page.evaluate(async () => {
+      const { rcDownloadMessages } = await import('/src/i18n/rc-downloads.js');
+      const { models, parts } = rcDownloadMessages.en.rcDownloads;
+      return [...Object.values(models), ...Object.values(parts)];
+    });
+    assert.ok(categories.length > 0 && categories.every(row => parts.some(part => row === part || row.startsWith(`${part} · `))), `The requirement names each part: ${categories}`);
+    assert.ok(categories.some(row => row.startsWith('Language model')), 'A team needs its language model');
     const names = await page.evaluate(() => window.teamDownloadFixture.models.flatMap(model => [model.name, model.filename]).filter(Boolean));
     const panelText = (await panel.innerText()).toLowerCase();
     assert.ok(names.every(name => !panelText.includes(name.toLowerCase())), 'Internal model names and filenames do not appear in the requirement');
