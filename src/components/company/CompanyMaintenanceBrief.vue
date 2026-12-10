@@ -219,7 +219,8 @@ const caseState = (r) => {
 };
 // Why a finding once proposed to the sales team is in front of the owner again, or what is new on it.
 const salesNote = (r) => ({ lost: ui("Le dossier ouvert chez {team} est perdu : ce constat attend de nouveau votre décision.", r.sales), gone: ui("{team} ne suit plus ce dossier : ce constat attend de nouveau votre décision.", r.sales),
-  open: ui("Classé depuis la proposition à {team} : à ajouter à son dossier client, qui garde son prix.", r.sales) })[r.sales?.state] || "";
+  open: ui("Classé depuis la proposition à {team} : à ajouter à son dossier client, qui garde son prix.", r.sales),
+  settled: ui("Classé après que {team} a conclu son dossier, qui garde son prix : ce constat se chiffre à part, ici ou dans un nouveau dossier client.", r.sales) })[r.sales?.state] || "";
 const findingState = (f) => [f.finding === "fault" && ui("défaut constaté"), f.outcome === "out_of_service" ? ui("laissé hors service") : f.outcome === "degraded" ? ui("laissé en fonctionnement dégradé") : ""].filter(Boolean).join(" · ");
 const dismissQuote = (r) => run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
 // When the owner also has a team that keeps customer cases, the finding can go there as a case instead: selling is that team's work.

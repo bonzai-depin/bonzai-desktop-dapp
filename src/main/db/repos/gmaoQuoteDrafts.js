@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
-import * as casework from "./gmaoCasework.js";
 import * as sales from "./companySales.js";
 import * as teamSales from "./teamSales.js";
 import * as teams from "./teamCommunication.js";
-import { normalizeEstimate, estimateText } from "../../../shared/fieldReport.js";
-import { QUOTE_KIND, byOrder } from "./findingCases.js";
+import { estimateText } from "../../../shared/fieldReport.js";
+import { QUOTE_KIND, answers, byOrder, findingsOn } from "./findingCases.js";
 
 /**
  * From a technician's finding to a quote, the same day. A finding on file that calls for work (a
@@ -19,26 +18,18 @@ import { QUOTE_KIND, byOrder } from "./findingCases.js";
  *
  * One dossier is one sales case. A finding proposed to the sales team is answered by that case for
  * as long as someone follows it there; a finding filed later on the same dossier is added to the
- * same case, and a case lost or gone puts the finding back in front of the owner here.
+ * same case, and a case lost or gone puts the finding back in front of the owner here. A case handed
+ * over or closed answers the findings it saw: one filed since is offered for a new case or a quote here.
  */
 export { QUOTE_KIND };
 const db = () => get().db;
-const calls = (e) => !!String(e?.nextAction || "").trim() && (e.finding === "fault" || ["degraded", "out_of_service"].includes(e.outcome));
 
 /** The findings on file that call for a quote, one entry per dossier, newest finding first. */
 export function waiting(companyId, { clientId = null } = {}) {
   const orders = db().prepare(`SELECT o.id, o.title, o.work_order_number, o.client_oi_number, o.request_key, s.name AS site, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id
     WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND o.quote_status='not_required' AND NOT EXISTS (SELECT 1 FROM gmao_quotes q WHERE q.work_order_id=o.id) AND (? IS NULL OR s.client_id=?) LIMIT 2000`).all(companyId, clientId, clientId);
   if (!orders.length) return [];
-  const byId = new Map(orders.map((o) => [o.id, o])), found = new Map();
-  const add = (orderId, f) => { if (byId.has(orderId)) found.set(orderId, [...(found.get(orderId) || []), f]); };
-  for (const r of casework.snapshot(companyId).records) {
-    if (r.kind === "equipment" && calls(r)) add(r.workOrderId, { recordId: r.id, label: r.label, outcome: r.outcome, finding: r.finding, nextAction: r.nextAction, measurements: r.measurements || "", estimate: normalizeEstimate(r.estimate), on: r.occurredOn || null, at: r.createdAt || 0 });
-    if (r.kind === "archive")
-      for (const doc of r.documents || [])
-        for (const e of doc.equipment || [])
-          if (calls(e)) add(r.workOrderId, { recordId: r.id, label: e.label, outcome: e.outcome, finding: e.finding, nextAction: e.nextAction, measurements: e.measurements || "", estimate: normalizeEstimate(e.estimate), on: doc.occurredOn || null, by: doc.visits?.[0]?.technician || "", at: r.createdAt || 0 });
-  }
+  const byId = new Map(orders.map((o) => [o.id, o])), found = new Map([...findingsOn(companyId)].filter(([orderId]) => byId.has(orderId)));
   // A finding set aside is not put in front of the owner again. One proposed to the sales team is answered by its case
   // while that case is followed; "newer" is what was filed last, whatever the day of the visit it reports.
   const dismissed = new Set(db().prepare("SELECT request_key FROM gmao_actions WHERE company_id=? AND kind=? AND status='dismissed'").all(companyId, QUOTE_KIND).map((r) => r.request_key));
@@ -50,15 +41,15 @@ export function waiting(companyId, { clientId = null } = {}) {
     const key = at && at.state !== "open" ? `${base}:after:${at.caseId}` : base;
     const sales = at ? { teamId: at.teamId, team: at.team, caseId: at.caseId, state: at.state } : null;
     return { workOrderId: orderId, key, clientId: o.client_id, label: `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160), site: o.site, ...(sales ? { sales } : {}),
-      // Added to a case already open: only what that case does not hold yet.
-      findings: (at?.state === "open" ? list.filter((f) => !at.seen.has(f.recordId)) : list).slice(0, 5).map(({ at: filed, ...f }) => f) };
+      // Added to a case already open, or priced apart from a concluded one: only what no case answers.
+      findings: list.filter((f) => !answers(at).has(f.recordId)).slice(0, 5).map(({ at: filed, ...f }) => f) };
   }).filter((x) => x && x.findings.length && !dismissed.has(x.key)).sort((a, b) => a.label.localeCompare(b.label));
 }
 /** Where the findings proposed to a sales team stand there now, for the dossiers still open here: read from the case each time. */
 export function atSales(companyId, { clientId = null } = {}) {
   const orders = new Map(db().prepare(`SELECT o.id, o.title, o.work_order_number, o.client_oi_number, s.client_id FROM gmao_work_orders o JOIN gmao_sites s ON s.id=o.site_id
     WHERE o.company_id=? AND o.status NOT IN ('completed','cancelled') AND (? IS NULL OR s.client_id=?) LIMIT 2000`).all(companyId, clientId, clientId).map((o) => [o.id, o]));
-  return [...byOrder(companyId).values()].filter((c) => c.state === "open" && orders.has(c.workOrderId)).map((c) => {
+  return [...byOrder(companyId).values()].filter((c) => ["open", "settled"].includes(c.state) && orders.has(c.workOrderId)).map((c) => {
     const o = orders.get(c.workOrderId);
     return { workOrderId: c.workOrderId, label: `${o.client_oi_number || o.work_order_number} · ${o.title}`.slice(0, 160), teamId: c.teamId, team: c.team, caseId: c.caseId, stage: c.stage, amountCents: c.amountCents, handed: c.handed, takenOn: c.takenOn, takenAt: c.takenAt };
   }).sort((a, b) => a.label.localeCompare(b.label));

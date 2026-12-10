@@ -168,6 +168,19 @@ assert.deepEqual(sales.received(id), []);
 assert.equal(atSales(), undefined);
 assert.deepEqual(brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "findings_sold").refs.map((r) => [r.workOrderId, r.amountCents]), [[third.id, 480000]]);
 assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/, "one fault, one price");
+assert.deepEqual(quotes.waiting(id), [], "the sold work is answered");
+// Review 5, 3. A finding filed once the sold work came back is not that sale's: the case was handed over and takes nothing
+// more. It is offered again, alone, for a new case; the sold case keeps its scope and its price.
+confirm(file(third, [{ ...fault, label: "Détendeur D-1", nextAction: "Détendeur à remplacer" }], "2026-12-03"));
+const [after] = quotes.waiting(id);
+assert.deepEqual([after.workOrderId, after.sales.state, after.sales.caseId, after.findings.map((f) => f.label)], [third.id, "settled", handed.caseId, ["Détendeur D-1"]]);
+const fresh = quotes.proposeToSales(id, ask);
+assert.deepEqual([fresh.added, fresh.caseId !== handed.caseId, sales.snapshot("ventes").records.length], [undefined, true, 2], "a new case, never added to the one handed over");
+assert.doesNotMatch(sales.snapshot("ventes").records.find((r) => r.id === handed.caseId).scope, /Détendeur/);
+assert.match(sales.snapshot("ventes").records.find((r) => r.id === fresh.caseId).scope, /Détendeur D-1 : Détendeur à remplacer/);
+assert.doesNotMatch(sales.snapshot("ventes").records.find((r) => r.id === fresh.caseId).scope, /Vanne V3V-1/, "only what the sold case did not hold");
+assert.deepEqual(quotes.waiting(id), []);
+assert.throws(() => gmao.createQuote(id, third.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/, "the new case prices it");
 
 // A case lost puts the finding back in front of the owner, who may propose it again or set it aside.
 const fourth = gmao.createWorkOrder(id, { siteId: north.id, title: "Condenseur encrassé" });
@@ -185,5 +198,18 @@ assert.equal(quotes.waiting(id).length, 0);
 db.prepare("DELETE FROM company_sales_records WHERE id=?").run(second.caseId);
 assert.deepEqual(quotes.waiting(id).map((x) => x.sales.state), ["gone"]);
 gmao.createQuote(id, fourth.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 });
+assert.deepEqual(quotes.waiting(id), []);
+// A case closed there answers what it saw, and a finding filed since is priced here, by a maintenance quote.
+const fifth = gmao.createWorkOrder(id, { siteId: north.id, title: "Pompe de relevage" });
+db.prepare("UPDATE gmao_work_orders SET assignee_human='A. Martin' WHERE id=?").run(fifth.id);
+confirm(file(fifth, [{ ...fault, label: "Pompe P-1", nextAction: "Garniture à changer" }], "2026-12-01"));
+const closing = quotes.proposeToSales(id, { ...ask, workOrderId: fifth.id });
+stage("ventes", closing.caseId, { stage: "closed", evidenceReference: "Le client fait faire les travaux par son prestataire" });
+assert.deepEqual(quotes.waiting(id), []);
+assert.throws(() => gmao.createQuote(id, fifth.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 }), /Ventes Froid/, "nothing new: the closed case answered it");
+confirm(file(fifth, [{ ...fault, label: "Clapet C-4", nextAction: "Clapet anti-retour à remplacer" }], "2026-12-04"));
+assert.deepEqual(quotes.waiting(id).map((x) => [x.workOrderId, x.sales.state, x.findings.map((f) => f.label)]), [[fifth.id, "settled", ["Clapet C-4"]]]);
+assert.throws(() => sales.addFinding("ventes", closing.caseId, "Clapet"), /no longer followed/);
+gmao.createQuote(id, fifth.id, { partsCents: 1000, laborCents: 0, travelCents: 0, accessCents: 0 });
 assert.deepEqual(quotes.waiting(id), []);
 console.log("Quote findings passed");

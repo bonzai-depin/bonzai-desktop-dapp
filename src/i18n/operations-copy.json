@@ -5816,7 +5816,8 @@
     "The works invoice cannot be dated after the filing day.": "cmms_e8530251f",
     "Name the document the invoice day was read on.": "cmms_1e71cd6b4",
     "Name who records the invoice day.": "cmms_afe28ae4c",
-    "Choisissez la pièce": "cmms_97d4dea56"
+    "Choisissez la pièce": "cmms_97d4dea56",
+    "Classé après que {team} a conclu son dossier, qui garde son prix : ce constat se chiffre à part, ici ou dans un nouveau dossier client.": "cmms_bd1f52931"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9426,7 +9427,8 @@
     "cmms_e8530251f": "The works invoice cannot be dated after the filing day.",
     "cmms_1e71cd6b4": "Name the document the invoice day was read on.",
     "cmms_afe28ae4c": "Name who records the invoice day.",
-    "cmms_97d4dea56": "Choose the document"
+    "cmms_97d4dea56": "Choose the document",
+    "cmms_bd1f52931": "Filed after {team} concluded its case, which keeps its price: this finding is priced apart, here or in a new customer case."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13036,6 +13038,7 @@
     "cmms_e8530251f": "La facture des travaux ne peut pas être datée après le jour du dépôt.",
     "cmms_1e71cd6b4": "Indiquez la pièce où le jour de la facture a été lu.",
     "cmms_afe28ae4c": "Indiquez qui saisit le jour de la facture.",
-    "cmms_97d4dea56": "Choisissez la pièce"
+    "cmms_97d4dea56": "Choisissez la pièce",
+    "cmms_bd1f52931": "Classé après que {team} a conclu son dossier, qui garde son prix : ce constat se chiffre à part, ici ou dans un nouveau dossier client."
   }
 }

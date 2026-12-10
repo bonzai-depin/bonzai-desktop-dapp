@@ -118,3 +118,56 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// Review 5, 3. A finding filed once the sold work came back is not that sale's: the case handed over takes nothing more.
+// The brief says why the finding is here again and offers it for a maintenance quote or a new case, never "add to the case".
+test("a finding filed after the sold work came back is priced apart, here or in a new case", { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent('<html data-theme="default"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-text);font-family:"Fira Sans",sans-serif}</style></head><body><div id="app"></div></body></html>');
+    await page.evaluate(async () => {
+      const { createApp, h } = await import("/node_modules/.vite/deps/vue.js");
+      const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
+      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      i18n.setLocale("fr");
+      const now = Date.now(), calls = (window.__calls = []);
+      const later = { type: "quote_needed", id: "wo1", workOrderId: "wo1", label: "OI-2026-0042 · Bruit anormal en toiture", site: "SITE NORD", sales: { teamId: "ventes", team: "Ventes Froid", caseId: "c1", state: "settled" },
+        findings: [{ label: "Détendeur D-1", outcome: "degraded", finding: "fault", nextAction: "Détendeur à remplacer", measurements: "", estimate: null, on: "2026-12-03", by: "A. Martin" }] };
+      const state = { decide: [{ code: "quotes_to_prepare", count: 1, params: {}, refs: [later] }] };
+      const api = new Proxy({
+        brief: async () => structuredClone({ generatedAt: now, since: now - 86400000, seenAt: null, sections: { arrived: [], done: [], decide: state.decide, unplaced: [], watch: [] }, empty: !state.decide.length }),
+        briefSeen: async () => ({}),
+        quoteFindingTeams: async () => [{ id: "ventes", name: "Ventes Froid" }],
+        proposeFindingToSales: async (companyId, input) => { calls.push(input); state.decide = []; return { caseId: "c2", teamId: "ventes", team: "Ventes Froid" }; },
+        onChanged: () => () => {},
+      }, { get: (target, key) => target[key] ?? (async () => ({})) });
+      window.electronAPI = { db: { gmao: api } };
+      window.__app = createApp({ render: () => h(Brief, { companyId: "maintenance" }) });
+      window.__app.use(createI18nPlugin());
+      window.__app.mount("#app");
+    });
+    await page.locator(".brief-line__head").filter({ hasText: /constat de technicien à chiffrer/ }).first().click();
+    const item = page.locator(".brief-item").filter({ hasText: "OI-2026-0042" });
+    await item.getByText("Classé après que Ventes Froid a conclu son dossier, qui garde son prix").waitFor();
+    assert.equal(await item.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).count(), 0, "the case handed over takes nothing more");
+    assert.equal(await item.getByRole("button", { name: "Préparer le devis" }).count(), 1, "a maintenance quote");
+    await item.getByLabel("Votre nom").fill("C. Morel");
+    if (process.env.BONZAI_SHOTS)
+      for (const theme of ["default", "light"]) for (const width of [1440, 720]) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme} ${width}: no sideways scroll`);
+        await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-after-sale-${theme}-${width}.png`, fullPage: true });
+      }
+    await item.getByRole("button", { name: "Proposer à Ventes Froid" }).click();
+    await page.getByText(/Constat proposé à Ventes Froid : un dossier client y est ouvert/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__calls), [{ workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "C. Morel", confirmed: true }], "a new case, in the team that sells");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

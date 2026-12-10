@@ -2202,7 +2202,8 @@
     "cmms_e8530251f": "La factura de las obras no puede tener fecha posterior al día de presentación.",
     "cmms_1e71cd6b4": "Indique el documento en el que se leyó el día de la factura.",
     "cmms_afe28ae4c": "Indique quién registra el día de la factura.",
-    "cmms_97d4dea56": "Elija el documento"
+    "cmms_97d4dea56": "Elija el documento",
+    "cmms_bd1f52931": "Registrado después de que {team} concluyera su expediente, que conserva su precio: este hallazgo se presupuesta aparte, aquí o en un nuevo expediente de cliente."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -4407,7 +4408,8 @@
     "cmms_e8530251f": "工事の請求書の日付を提出日より後にすることはできません。",
     "cmms_1e71cd6b4": "請求書の日付を確認した書類を指定してください。",
     "cmms_afe28ae4c": "請求書の日付を記録する人の名前を入力してください。",
-    "cmms_97d4dea56": "書類を選択"
+    "cmms_97d4dea56": "書類を選択",
+    "cmms_bd1f52931": "{team} が案件を締めくくった後に記録されました（その案件の価格は変わりません）。この所見は別に見積もります。ここで、または新しい顧客案件で。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -6612,7 +6614,8 @@
     "cmms_e8530251f": "공사 송장 날짜는 제출일 이후일 수 없습니다.",
     "cmms_1e71cd6b4": "송장 날짜를 확인한 문서를 지정하세요.",
     "cmms_afe28ae4c": "송장 날짜를 입력하는 사람의 이름을 적으세요.",
-    "cmms_97d4dea56": "문서 선택"
+    "cmms_97d4dea56": "문서 선택",
+    "cmms_bd1f52931": "{team}이(가) 고객 건을 마무리한 뒤에 기록되었습니다(그 건의 가격은 그대로입니다). 이 소견은 여기서 또는 새 고객 건에서 따로 견적합니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -8817,7 +8820,8 @@
     "cmms_e8530251f": "Счёт за работы не может быть датирован позже дня подачи.",
     "cmms_1e71cd6b4": "Укажите документ, в котором указан день счёта.",
     "cmms_afe28ae4c": "Укажите, кто вносит день счёта.",
-    "cmms_97d4dea56": "Выберите документ"
+    "cmms_97d4dea56": "Выберите документ",
+    "cmms_bd1f52931": "Внесено после того, как {team} завершила своё дело, цена которого не меняется: эта находка оценивается отдельно — здесь или в новом деле клиента."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -11022,6 +11026,7 @@
     "cmms_e8530251f": "工程发票的日期不能晚于提交日。",
     "cmms_1e71cd6b4": "请注明读取发票日期的文件。",
     "cmms_afe28ae4c": "请注明录入发票日期的人。",
-    "cmms_97d4dea56": "选择文件"
+    "cmms_97d4dea56": "选择文件",
+    "cmms_bd1f52931": "在 {team} 结案后录入（该案保持原价）：此发现需另行报价，可在此处或新的客户案件中处理。"
   }
 }
