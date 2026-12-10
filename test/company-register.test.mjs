@@ -85,6 +85,15 @@ test("the register's migration only adds tables, and the frozen migrations are u
   for (const name of replaced) assert.match(fix, new RegExp(`DROP TRIGGER IF EXISTS ${name};`), `0053 drops ${name}`);
   for (const [, body] of fix.matchAll(/BEGIN (.*?) END;/g)) assert.doesNotMatch(body, /INSERT OR|REPLACE/, `a trigger whose conflict clause the firing statement overrides: ${body}`);
   assert.equal([...fix.matchAll(/CREATE TRIGGER/g)].length, 23);
+  // A refusal keeps its reason (review 25): a nullable column on client requests and client agreements (0054), and on
+  // intake proposals, whose `result` lists what a row created (0055). Final once saved; nothing existing changes.
+  assert.equal(sha("0054_client_refusal_reasons.sql"), "2a2d7f4cff41325dea89cc1d7bcb31085f9747fabd1d483f6faa6551d856a1c4");
+  assert.equal(sha("0055_intake_dismissal_reason.sql"), "4b4e1cf9feb200381d4c661acedc9e77db51ee5080e2d57b6f2477c90c4332df");
+  for (const [f, columns] of [["0054_client_refusal_reasons.sql", ["gmao_client_requests.reason", "gmao_client_quote_approvals.reason"]], ["0055_intake_dismissal_reason.sql", ["company_intake_actions.reason"]]]) {
+    const added = read(f);
+    assert.deepEqual([...added.matchAll(/^\s*ALTER TABLE (\w+) ADD COLUMN (\w+) TEXT;\s*$/gm)].map((m) => `${m[1]}.${m[2]}`), columns, `${f} only adds nullable columns`);
+    assert.doesNotMatch(added, /^\s*(UPDATE|DELETE|INSERT|DROP|CREATE)\b|NOT NULL|DEFAULT/im, `${f} changes no existing row`);
+  }
 });
 
 test("a team waiting on the register tells the owner why in their own language (review 14 R8)", () => {

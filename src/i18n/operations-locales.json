@@ -2667,7 +2667,19 @@
     "cmms_07faaf004": "{value} · fecha no válida",
     "cmms_7bac91307": "{value} · importe ilegible",
     "cmms_220ab1103": "Los equipos de este negocio",
-    "cmms_a8874d085": "Los equipos que facturan con el mismo SIREN leen un solo registro. Una aquí otro equipo o sepárelo: dos negocios nunca se comparan."
+    "cmms_a8874d085": "Los equipos que facturan con el mismo SIREN leen un solo registro. Una aquí otro equipo o sepárelo: dos negocios nunca se comparan.",
+    "cmms_92a319610": "Fija {count} [[count|one=intervención|other=intervenciones]] en la planificación de la semana del {day}, como se muestra arriba. No se envía nada a los clientes; podrá anular la semana después.",
+    "cmms_a499a9e61": "Registra en los expedientes de este equipo las {count} [[count|one=propuesta leída|other=propuestas leídas]] en sus documentos, listadas abajo. Nada sale de este dispositivo.",
+    "cmms_469413ea9": "Marca este presupuesto como aceptado, con el acuerdo que {name} dio en la página del cliente como prueba. No es una orden de compra y no se envía nada.",
+    "cmms_e021375c7": "Crea una intervención correctiva en {site} a partir de la solicitud que este cliente escribió en su página. No se envía nada desde aquí.",
+    "cmms_4fb09de5a": "Importe con impuestos",
+    "cmms_1c108844b": "Acuerdo dado por (nombre escrito por el cliente)",
+    "cmms_5d2c64283": "Dado el",
+    "week_33703": "Semana",
+    "cmms_a8d4516eb": "Franja descartada: no se volverá a proponer para esta intervención.",
+    "cmms_8a81f72dc": "He leído la lista; las {count} propuestas pueden registrarse.",
+    "cmms_568cad994": "Abre estas propuestas en los documentos entrantes, para decidirlas una por una.",
+    "cmms_be0797f06": "Devuelve cada intervención al día y al técnico propuestos."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5337,7 +5349,19 @@
     "cmms_07faaf004": "{value} · 無効な日付",
     "cmms_7bac91307": "{value} · 読み取れない金額",
     "cmms_220ab1103": "この事業のチーム",
-    "cmms_a8874d085": "同じ SIREN で請求するチームは1つの台帳を読みます。ここで別のチームを統合したり分けたりできます。2つの事業が比較されることはありません。"
+    "cmms_a8874d085": "同じ SIREN で請求するチームは1つの台帳を読みます。ここで別のチームを統合したり分けたりできます。2つの事業が比較されることはありません。",
+    "cmms_92a319610": "{day}の週の計画に、上記のとおり{count}件の作業指示を入れます。顧客には何も送信されません。あとから週を取り消せます。",
+    "cmms_a499a9e61": "文書から読み取った、下記の{count}件の提案をこのチームの記録に登録します。この端末の外には何も出ません。",
+    "cmms_469413ea9": "顧客ページで{name}が示した同意を根拠に、この見積を承諾済みにします。発注書ではなく、何も送信されません。",
+    "cmms_e021375c7": "この顧客がページに入力した依頼から、{site}の是正作業指示を作成します。ここからは何も送信されません。",
+    "cmms_4fb09de5a": "税込金額",
+    "cmms_1c108844b": "同意者（顧客が入力した名前）",
+    "cmms_5d2c64283": "同意日時",
+    "week_33703": "週",
+    "cmms_a8d4516eb": "枠を見送りました。この作業指示には再び提案されません。",
+    "cmms_8a81f72dc": "一覧を読みました。{count}件の提案を登録できます。",
+    "cmms_568cad994": "受信文書でこれらの提案を開き、1件ずつ判断します。",
+    "cmms_be0797f06": "各作業指示を提案された日と技術者に戻します。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8007,7 +8031,19 @@
     "cmms_07faaf004": "{value} · 유효하지 않은 날짜",
     "cmms_7bac91307": "{value} · 읽을 수 없는 금액",
     "cmms_220ab1103": "이 사업의 팀",
-    "cmms_a8874d085": "같은 SIREN으로 청구하는 팀은 하나의 등록부를 읽습니다. 여기서 다른 팀을 합치거나 분리할 수 있습니다. 서로 다른 두 사업은 절대 비교되지 않습니다."
+    "cmms_a8874d085": "같은 SIREN으로 청구하는 팀은 하나의 등록부를 읽습니다. 여기서 다른 팀을 합치거나 분리할 수 있습니다. 서로 다른 두 사업은 절대 비교되지 않습니다.",
+    "cmms_92a319610": "{day} 주의 일정에 위와 같이 작업 지시 {count}건을 넣습니다. 고객에게는 아무것도 보내지 않으며, 나중에 주를 취소할 수 있습니다.",
+    "cmms_a499a9e61": "문서에서 읽은 아래 제안 {count}건을 이 팀의 기록에 등록합니다. 이 기기 밖으로 나가는 것은 없습니다.",
+    "cmms_469413ea9": "고객 페이지에서 {name}이(가) 준 동의를 근거로 이 견적을 수락됨으로 표시합니다. 구매 주문서가 아니며, 아무것도 보내지 않습니다.",
+    "cmms_e021375c7": "이 고객이 페이지에 입력한 요청으로 {site}에 시정 작업 지시를 만듭니다. 여기서는 아무것도 보내지 않습니다.",
+    "cmms_4fb09de5a": "세금 포함 금액",
+    "cmms_1c108844b": "동의한 사람 (고객이 입력한 이름)",
+    "cmms_5d2c64283": "동의 일시",
+    "week_33703": "주",
+    "cmms_a8d4516eb": "슬롯을 제외했습니다: 이 작업 지시에는 다시 제안되지 않습니다.",
+    "cmms_8a81f72dc": "목록을 읽었습니다. 제안 {count}건을 기록해도 됩니다.",
+    "cmms_568cad994": "들어온 문서에서 이 제안들을 열어 하나씩 결정합니다.",
+    "cmms_be0797f06": "각 작업 지시를 제안된 날짜와 기술자로 되돌립니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10677,7 +10713,19 @@
     "cmms_07faaf004": "{value} · недопустимая дата",
     "cmms_7bac91307": "{value} · нечитаемая сумма",
     "cmms_220ab1103": "Команды этого бизнеса",
-    "cmms_a8874d085": "Команды, выставляющие счета по одному SIREN, читают один реестр. Здесь можно объединить другую команду или отделить её: два разных бизнеса никогда не сравниваются."
+    "cmms_a8874d085": "Команды, выставляющие счета по одному SIREN, читают один реестр. Здесь можно объединить другую команду или отделить её: два разных бизнеса никогда не сравниваются.",
+    "cmms_92a319610": "Ставит в план недели с {day} {count} [[count|one=заявку|few=заявки|many=заявок|other=заявки]], как показано выше. Клиентам ничего не отправляется; неделю можно потом отменить.",
+    "cmms_a499a9e61": "Записывает в записи этой команды {count} [[count|one=предложение|few=предложения|many=предложений|other=предложения]], прочитанных в ваших документах и перечисленных ниже. Ничего не покидает это устройство.",
+    "cmms_469413ea9": "Отмечает эту смету как принятую, с согласием, которое {name} дал(а) на странице клиента, в качестве подтверждения. Это не заказ на покупку, и ничего не отправляется.",
+    "cmms_e021375c7": "Создаёт корректирующую заявку на объекте {site} по запросу, который клиент ввёл на своей странице. Отсюда ничего не отправляется.",
+    "cmms_4fb09de5a": "Сумма с налогами",
+    "cmms_1c108844b": "Согласие дал(а) (имя введено клиентом)",
+    "cmms_5d2c64283": "Дано",
+    "week_33703": "Неделя",
+    "cmms_a8d4516eb": "Слот отклонён: для этой заявки он больше не будет предлагаться.",
+    "cmms_8a81f72dc": "Я прочитал(а) список; {count} [[count|one=предложение можно|few=предложения можно|many=предложений можно|other=предложения можно]] записать.",
+    "cmms_568cad994": "Открывает эти предложения во входящих документах, чтобы решать по одному.",
+    "cmms_be0797f06": "Возвращает каждую заявку на предложенный день и предложенному технику."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13347,6 +13395,18 @@
     "cmms_07faaf004": "{value} · 无效日期",
     "cmms_7bac91307": "{value} · 无法读取的金额",
     "cmms_220ab1103": "本业务的团队",
-    "cmms_a8874d085": "以同一 SIREN 开票的团队读取同一登记册。可在此合并或分开其他团队：两个不同的业务绝不会相互比对。"
+    "cmms_a8874d085": "以同一 SIREN 开票的团队读取同一登记册。可在此合并或分开其他团队：两个不同的业务绝不会相互比对。",
+    "cmms_92a319610": "按上方所示，将 {count} 个工单排入 {day} 那一周的计划。不会向客户发送任何内容；之后可以撤销这一周。",
+    "cmms_a499a9e61": "将从您的文档中读取的、下列 {count} 条提议记入此团队的记录。不会有任何内容离开此设备。",
+    "cmms_469413ea9": "以 {name} 在客户页面上给出的同意为依据，将此报价标记为已接受。这不是采购订单，也不会发送任何内容。",
+    "cmms_e021375c7": "根据此客户在其页面上输入的请求，在 {site} 创建一个纠正性工单。不会从这里发送任何内容。",
+    "cmms_4fb09de5a": "含税金额",
+    "cmms_1c108844b": "同意人（客户输入的姓名）",
+    "cmms_5d2c64283": "给出时间",
+    "week_33703": "周",
+    "cmms_a8d4516eb": "已搁置此时段：不会再为此工单提议。",
+    "cmms_8a81f72dc": "我已阅读列表；这 {count} 条提议可以记录。",
+    "cmms_568cad994": "在收到的文档中打开这些提议，逐条决定。",
+    "cmms_be0797f06": "将每个工单恢复为提议的日期和技术员。"
   }
 }

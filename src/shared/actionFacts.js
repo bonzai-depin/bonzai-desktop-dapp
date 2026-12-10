@@ -35,6 +35,7 @@
  * spending gate reads it (skillsRegistry checkOutflow). Any other money row counts only in the currency it names:
  * an ad platform, a card charge or an agent's token has its own.
  */
+import { AMOUNT_ARGUMENT, amountArgument, disagreeingAmounts } from "./actionAmounts.js";
 
 export const EFFECTS = Object.freeze({
   read: { leaves: false, undo: null, money: false },
@@ -324,15 +325,27 @@ export function fieldOf(action = {}, path) {
   for (const root of roots) {
     let value = root;
     for (const key of path.split(".")) value = inner(value) ? value[key] : undefined;
-    if (value != null && value !== "" && !(Array.isArray(value) && !value.length)) return value;
+    // Blank text is no value: a recipient, a text or a reference of spaces is missing.
+    if (value != null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && !value.length)) return value;
   }
   return null;
 }
 
-/** The requirements an action lacks, by label (amount, currency, recipient, recipients, text, charge, customer, invoice, record, job, price, transaction, wallet). */
+/**
+ * The requirements an action lacks, by label (amount, currency, recipient, recipients, text, charge, customer, invoice,
+ * record, job, price, transaction, wallet), and "amounts" when two of its arguments say the same amount with different
+ * figures (shared/actionAmounts.js). An executor that reads its amount from one argument has it only there: a refund
+ * that writes amountCents, where Stripe's executor reads amount, has no amount.
+ */
 export function missingFacts(action = {}, extra = {}) {
   const row = factsOf(action.type);
-  return [...new Set(row.needs.filter(([label, ...paths]) => extra[label] == null && !paths.some((path) => fieldOf(action, path) != null)).map(([label]) => label))];
+  const nested = action.params && typeof action.params === "object" ? action.params : null;
+  const has = (label, paths) => extra[label] != null || (label === "amount" && AMOUNT_ARGUMENT[action.type]
+    ? amountArgument(action.type, action) != null || amountArgument(action.type, nested) != null
+    : paths.some((path) => fieldOf(action, path) != null));
+  const missing = row.needs.filter(([label, ...paths]) => !has(label, paths)).map(([label]) => label);
+  if (disagreeingAmounts(action).length) missing.push("amounts");
+  return [...new Set(missing)];
 }
 
 /**

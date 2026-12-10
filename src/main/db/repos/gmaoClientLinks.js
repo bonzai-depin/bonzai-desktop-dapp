@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as audit from "./audit.js";
+import { denialReason } from "../../../shared/denialReason.js";
 
 /**
  * Revocable links that let one client read its own planning and work orders
@@ -131,13 +132,15 @@ export function decideRequest(companyId, input = {}, createWorkOrder, now = Date
   const row = owned("gmao_client_requests", companyId, input.id), by = String(input.decidedBy || "").trim().slice(0, 120);
   if (row.status !== "received") throw new Error("Cette demande a déjà été traitée.");
   if (!["accept", "reject"].includes(input.decision) || input.confirmed !== true || !by) throw new Error("Indiquez qui décide, et confirmez.");
+  // A client's request is rejected with a reason (review 25): there is no rejection without one.
+  const reason = input.decision === "reject" ? denialReason(input.reason) : null;
   let order = null;
   if (input.decision === "accept") {
     const site = owned("gmao_sites", companyId, input.siteId), data = JSON.parse(row.data);
     if (site.client_id !== row.client_id) throw new Error("Ce site n’appartient pas à ce client.");
     order = createWorkOrder(companyId, { siteId: site.id, title: data.subject, description: [data.details, data.site && `Lieu indiqué par le client : ${data.site}`].filter(Boolean).join("\n\n"), type: "corrective", requestKey: `client-request:${row.id}` });
   }
-  db().prepare("UPDATE gmao_client_requests SET status=?, work_order_id=?, decided_at=?, decided_by=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "rejected", order?.id || null, now, by, row.id);
-  trail(companyId, "gmao.clientRequest.decided", `Demande client ${input.decision === "accept" ? `acceptée (${order.workOrderNumber})` : "rejetée"} par ${by}.`);
+  db().prepare("UPDATE gmao_client_requests SET status=?, work_order_id=?, decided_at=?, decided_by=?, reason=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "rejected", order?.id || null, now, by, reason, row.id);
+  trail(companyId, "gmao.clientRequest.decided", `Demande client ${input.decision === "accept" ? `acceptée (${order.workOrderNumber})` : `rejetée : ${reason}`} par ${by}.`);
   return { request: requestView(db().prepare("SELECT * FROM gmao_client_requests WHERE id=?").get(row.id)), workOrder: order };
 }

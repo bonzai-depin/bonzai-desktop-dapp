@@ -12,7 +12,7 @@ const shots = process.env.BONZAI_SHOTS_DIR;
 const approvals = [
   { id: 'save', issueId: 'task-1', role: 'Paralegal', action: { type: 'casework.saveRecord', recordId: 'case-7', input: { title: 'Dossier Martin', note: 'Pièces reçues le 9 décembre.' } } },
   { id: 'mail', issueId: 'task-1', role: 'Paralegal', action: { type: 'email.send', to: 'client@example.com', subject: 'Votre devis', body: 'Bonjour,\nVoici le devis demandé.\nCordialement' } },
-  { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
+  { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amount: 1250, currency: 'EUR' } },
   { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
   // A move whose contract emails the client at once, as main reports it, and a subscription billed at its price.
   { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'], status: 'acknowledged' } },
@@ -216,6 +216,20 @@ test('a decision never drops the focus to the page, and Deny waits for the name 
     await page.evaluate(() => { window.fixture.named.blocked = ''; });
     await named.getByRole('button', { name: 'Deny', exact: true }).click();
     await named.getByLabel('Your reason, read by the team').waitFor();
+
+    // Review 25: a refund that writes two amounts says both, and cannot be allowed until the action is corrected.
+    await page.evaluate(async () => {
+      const source = await fetch('/src/components/company/CompanyInbox.vue').then((r) => r.text());
+      const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+      const { default: ApprovalCard } = await import('/src/components/company/ApprovalCard.vue');
+      const { approvalCard } = await import('/src/services/company/approvalCard.js');
+      const host = document.createElement('div'); host.id = 'twice'; document.body.append(host);
+      const card = approvalCard({ type: 'stripe.refund', chargeId: 'ch_1', amountCents: 1000, amount: 5000, currency: 'EUR' }, { locale: 'en' });
+      createApp({ render: () => h(ApprovalCard, { card }) }).mount(host);
+    });
+    const twice = page.locator('#twice .approval-card');
+    await twice.getByText('Two amounts disagree: €5,000.00 and €10.00. Correct the action before it can be allowed.').waitFor();
+    assert.equal(await twice.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'two amounts, no refund');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

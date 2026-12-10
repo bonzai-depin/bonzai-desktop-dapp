@@ -130,22 +130,29 @@ assert.equal(waiting('sales', (await gate('sales', { ...action, input: { ...acti
 // What an action cannot run without (shared/actionFacts.js) is read in main: the waiting row names it, approving it is
 // refused once and for a task, and a grant never runs it. A refund naming no charge would refund nothing the owner saw.
 const refund = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', amountCents: 1200, currency: 'EUR' }, role: 'CEO' });
-assert.deepEqual(waiting('sales', refund.id).missing, ['charge']);
+// Review 25: Stripe's executor sends `amount` (in units, as the manifest asks): a refund written in amountCents has no
+// amount it would send, and is incomplete too.
+assert.deepEqual(waiting('sales', refund.id).missing, ['charge', 'amount']);
 assert.throws(() => approvals.approve('sales', refund.id), /lacks what it cannot run without/);
 assert.equal(waiting('sales', refund.id).status, 'pending', 'it still waits');
 for (const [action, missing] of [
   [{ type: 'email.send', to: 'client@example.test', subject: 'Devis' }, ['text']],
   [{ type: 'slack.postMessage', text: 'Bonjour' }, ['recipient']],
-  [{ type: 'stripe.chargeOnFile', amountCents: 900, currency: 'EUR' }, ['customer']],
+  [{ type: 'stripe.chargeOnFile', amount: 9, currency: 'EUR' }, ['customer']],
+  [{ type: 'stripe.chargeOnFile', customerId: 'cus_1', amountCents: 900, currency: 'EUR' }, ['amount']],
 ]) assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: action.type, action, role: 'CEO' }).id).missing, missing, action.type);
 // A ledger payment that names no currency counts in its team's, as the card reads it; with no team currency it is missing.
-const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, amountCents: 5000 }, role: 'CEO' });
+const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, amount: 50 }, role: 'CEO' });
 assert.deepEqual(waiting('sales', bill('nowhere').id).missing, ['currency']);
 db.prepare('UPDATE companies SET charter=? WHERE id=?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT charter FROM companies WHERE id=?').get('sales').charter), rules: { currency: 'EUR' } }), 'sales');
 assert.equal(waiting('sales', bill('sales').id).missing, undefined, 'its team counts in euros');
 // The same refund naming its charge is allowed once.
-const named = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', chargeId: 'ch_1', amountCents: 1200, currency: 'EUR' }, role: 'CEO' });
+const named = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', chargeId: 'ch_1', amount: 12, currency: 'EUR' }, role: 'CEO' });
 assert.equal(approvals.approve('sales', named.id).chargeId, 'ch_1');
+// Review 25: two amounts that disagree are refused in main too, whichever one the card showed.
+const twice = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', chargeId: 'ch_2', amount: 5000, amountCents: 1000, currency: 'EUR' }, role: 'CEO' });
+assert.deepEqual(waiting('sales', twice.id).missing, ['amounts']);
+assert.throws(() => approvals.approve('sales', twice.id), /lacks what it cannot run without/);
 // A grant covers the kind of work, never an action that names no work order to act on.
 assert.equal(useGrant('maintenance', { ...plan(quiet2), workOrderId: undefined }), null, 'an action naming no work order never runs on a grant');
 assert.ok(useGrant('maintenance', plan(quiet2)), 'the same work naming its order still runs on the grant');

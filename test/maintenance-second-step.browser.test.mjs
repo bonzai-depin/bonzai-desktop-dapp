@@ -1,13 +1,13 @@
-// Taking something away in the maintenance brief takes two steps: the first button opens a second one that
-// names the act and hears nothing for its first 400 ms. Refusing the proposed week, and replacing words the
-// owner typed with the base text, are such acts: one click must never carry them out.
+// Taking something away in the maintenance brief never happens on one click. Refusing the proposed week is decided on
+// its approval card (review 25): Deny asks the owner's reason, which main keeps. Replacing words the owner typed with
+// the base text takes a second step that names the act and hears nothing for its first 400 ms.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
 const url = process.env.BONZAI_UI_URL;
 
-test("refusing the week and replacing the owner's own text take a second step that names the act", { skip: !url, timeout: 90000 }, async () => {
+test("refusing the week takes the owner's reason on its card, and replacing the owner's own text takes a second step", { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
@@ -19,7 +19,9 @@ test("refusing the week and replacing the owner's own text take a second step th
     await page.evaluate(async (servedDeps) => {
       const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
       const { default: Brief } = await import("/src/components/company/CompanyMaintenanceBrief.vue");
-      const { i18n, createI18nPlugin } = await import("/src/i18n/index.js");
+      // The app's i18n as the brief imports it: one copy, whatever the server re-served after another file changed.
+      const served = await fetch("/src/components/company/CompanyMaintenanceBrief.vue").then((r) => r.text());
+      const { i18n, createI18nPlugin } = await import(served.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
       i18n.setLocale("fr");
       const now = Date.now(), calls = (window.__calls = []);
       const monday = new Date(now + 7 * 86400000), key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
@@ -38,21 +40,21 @@ test("refusing the week and replacing the owner's own text take a second step th
       window.__app.mount("#app");
     }, await servedDepsVersion(url));
     const calls = () => page.evaluate(() => window.__calls.map((c) => c.slice(0, 2)));
-    // The proposed week: its refusal button only opens the step that names it.
+    // The proposed week: decided on its card, under the owner's name; Deny only opens the field for the reason.
     await page.getByRole("button", { name: /intervention proposée pour la semaine du/ }).click();
-    const refuse = page.getByRole("button", { name: "Refuser la semaine", exact: true });
+    const week = page.locator(".week .approval-card");
+    const refuse = week.getByRole("button", { name: "Refuser", exact: true });
+    assert.equal(await refuse.isDisabled(), true, "no name, no decision");
+    await week.getByLabel("Votre nom").fill("Camille");
     await refuse.click();
     assert.deepEqual(await calls(), [], "one click refuses nothing");
-    assert.equal(await refuse.getAttribute("aria-expanded"), "true");
-    const second = page.getByRole("group", { name: "Refuser cette semaine" });
-    await second.getByText("Elle ne sera plus proposée. Chaque demande reste traitée par vos consignes.").waitFor();
-    await second.getByRole("button", { name: "Garder", exact: true }).click();
-    assert.equal(await second.count(), 0);
-    await refuse.click();
-    await page.waitForTimeout(450);
-    await second.getByRole("button", { name: "Refuser cette semaine", exact: true }).click();
+    await week.getByLabel("Votre raison, lue par l’équipe").waitFor();
+    assert.equal(await week.getByRole("button", { name: "Confirmer le refus", exact: true }).isDisabled(), true, "no reason, no refusal");
+    await week.getByLabel("Votre raison, lue par l’équipe").fill("Semaine de fermeture.");
+    await week.getByRole("button", { name: "Confirmer le refus", exact: true }).click();
     await page.waitForFunction(() => window.__calls.length === 1);
     assert.deepEqual(await calls(), [["week", "decline"]]);
+    assert.deepEqual(await page.evaluate(() => [window.__calls[0][2].reason, window.__calls[0][2].decidedBy]), ["Semaine de fermeture.", "Camille"]);
 
     // A message the model reworded: back to the base text at once while the owner typed nothing…
     await page.locator(".brief-line__head").last().click();

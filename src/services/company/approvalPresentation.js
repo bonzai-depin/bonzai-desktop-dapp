@@ -3,6 +3,7 @@ import { amountValue, argumentValue } from "./approvalArguments.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
 import { factsOf, jsonOf } from "../../shared/actionFacts.js";
+import { AMOUNT_ARGUMENT, amountArgument } from "../../shared/actionAmounts.js";
 const titles = {
   "team.requestWork": "Transmettre une demande à une équipe",
   "team.reply": "Répondre à une équipe",
@@ -156,13 +157,20 @@ export function approvalSummary(
   // An amount is shown with the currency it counts in (amountCurrency): a currency code formatted in the owner's
   // language, a token's symbol after its exact figure, and a plain figure when no currency is known.
   // An amount that is not plain digits is shown as written, marked unreadable (approvalArguments.amountValue).
-  const amountKey = first("amountCents", "amount");
+  // An action whose executor reads its amount from one argument shows that argument's figure, the one sent
+  // (shared/actionAmounts.js); any other amount it carries is shown under its own label by the card.
+  const reads = AMOUNT_ARGUMENT[action.type];
+  const nested = action.params && typeof action.params === "object" ? action.params : null;
+  const sent = reads ? amountArgument(action.type, action) ?? amountArgument(action.type, nested) : null;
+  const amountKey = reads || first("amountCents", "amount");
+  const amount = reads ? sent : action[amountKey];
   add(
     "Montant",
-    action[amountKey] != null && action[amountKey] !== ""
-      ? amountValue(amountKey, action[amountKey], { locale, currency: amountCurrency(action, teams) })
+    amount != null && amount !== ""
+      ? amountValue(amountKey, amount, { locale, currency: amountCurrency(action, teams) })
       : null,
     amountKey,
+    amount,
   );
   add(
     "Référence",

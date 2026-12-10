@@ -27,7 +27,8 @@ async function mountMaintenance(page) {
     const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
     const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
-    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    // The app's i18n as the brief imports it: one copy, whatever the server re-served after another file changed.
+    const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
     i18n.setLocale('fr');
     const now = Date.now(), calls = (window.__calls = []);
     const message = { type: 'action', id: 'm1', kind: 'announce', workOrderId: 'wo-1', label: 'OI_000100004 · Panne clim', slot: now + 3 * 86400000, deadline: now + 2 * 86400000,
@@ -47,13 +48,49 @@ async function mountMaintenance(page) {
   await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
 }
 
+// Review 25: the maintenance brief's other decisions, each on its approval card. A slot the history offers for a work
+// order near its deadline, a client's agreement to a quote, a request a client typed on its page, and a group of
+// proposals read from documents, which the card lists in full.
+async function mountMaintenanceDecisions(page) {
+  await page.evaluate(async () => {
+    const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
+    const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+    const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
+    const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
+    i18n.setLocale('fr');
+    const now = Date.now(), calls = (window.__calls = []);
+    const slot = new Date(now + 86400000); slot.setHours(9, 0, 0, 0);
+    const drift = { type: 'drift', id: 'wo-2', workOrderId: 'wo-2', label: 'OI_000100007 · Groupe froid à l’arrêt', deadline: now + 30 * 3600000, hoursLeft: 30, planned: null, slot: slot.getTime() };
+    const agreement = { type: 'quote_approval', id: 'qa1', workOrderId: 'wo-3', clientId: 'c1', label: 'DV_000100002 · Remplacement compresseur', signer: 'C. Petit', givenAt: now - 3600000, totalCents: 1250000, changed: false, untrusted: true };
+    const request = { type: 'client_request', id: 'cr1', clientId: 'c1', label: 'Bruit en toiture', details: 'Un bruit régulier vient du groupe en toiture depuis lundi.', untrusted: true };
+    const names = ['ALPHA SERVICES', 'BRAVO LOGISTIQUE', 'CHARLIE AUTOMOBILES', 'DELTA HÔTELLERIE', 'ECHO NETTOYAGE', 'FOXTROT IMMOBILIER'];
+    const group = { key: 'g1', expected: names.length, sources: [{ name: 'clients-2026.xlsx' }], items: names.map((title, i) => ({ actionId: `ia${i}`, title })) };
+    const api = new Proxy({
+      brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], done: [], unplaced: [],
+        watch: [{ code: 'deadline_drift', count: 1, params: {}, refs: [drift] }],
+        decide: [{ code: 'quote_approvals', count: 1, params: {}, refs: [agreement] }, { code: 'client_requests', count: 1, params: {}, refs: [request] },
+          { code: 'proposals_ready', count: names.length, params: { type: 'client' }, refs: group.items.slice(0, 2).map((x) => ({ type: 'proposal', id: x.actionId, label: x.title })), group }] } }),
+      decideDriftSlot: async (...args) => { calls.push(['drift', args[1]]); return args[1].decision === 'accept' ? { workOrder: {} } : { setAside: true }; },
+      decideQuoteApproval: async (...args) => { calls.push(['quote', args[1]]); return {}; },
+      decideClientRequest: async (...args) => { calls.push(['request', args[1]]); return { request: {}, workOrder: { workOrderNumber: 'OI_000100009' } }; },
+      onChanged: () => () => {},
+    }, { get: (target, name) => target[name] ?? (async () => ({})) });
+    const intake = { decideGroup: async (...args) => { calls.push(['group', args[1]]); return { applied: 6, left: 0, dismissed: 6 }; } };
+    window.electronAPI = { db: { gmao: api, companyIntake: new Proxy(intake, { get: (target, name) => target[name] ?? (async () => ({})) }) } };
+    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'], sites: [{ id: 's1', name: 'SITE NORD', clientId: 'c1' }, { id: 's2', name: 'SITE TOITURE', clientId: 'c1' }] }) })
+      .use(createI18nPlugin()).mount('#app');
+  });
+  await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
+}
+
 // The sales brief: a follow-up text that states what the records do not carry, and a follow-up day.
 async function mountSales(page) {
   await page.evaluate(async () => {
     const source = await fetch('/src/components/company/CompanyBrief.vue').then((r) => r.text());
     const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
     const { default: Brief } = await import('/src/components/company/CompanyBrief.vue');
-    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    // The app's i18n as the brief imports it: one copy, whatever the server re-served after another file changed.
+    const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
     i18n.setLocale('fr');
     const now = Date.now();
     const text = { type: 'action', id: 't1', kind: 'followup', recordId: 'r1', label: 'Garage Martin · Trois climatiseurs', subject: 'Votre devis du 2 décembre',
@@ -80,6 +117,14 @@ async function openLine(page, name) {
   if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
   await page.locator('.approval-card').waitFor();
   return page.locator('.approval-card');
+}
+// The same, in any section: the slot the history offers is among the points to watch.
+async function openAnyLine(page, name) {
+  const head = page.locator('.brief-line__head').filter({ hasText: name });
+  if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
+  const card = page.locator('.approval-card');
+  await card.first().waitFor();
+  return card;
 }
 // What sticks out past the page's right edge once the fonts are in: nothing may, at any width. (Before the icon font
 // loads, an icon's ligature word is wider than its button for a moment.)
@@ -159,6 +204,72 @@ test('a follow-up text waits until it is read, and the cards read well in dark a
       if (shots) await settled(maintenance.page), await maintenance.page.screenshot({ path: `${shots}/brief-cards-report-${theme}-${width}.png`, fullPage: true });
       assert.deepEqual(maintenance.errors, []);
       await maintenance.page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('the slot, a client agreement, a client request and a group are decided on their cards, each refusal with its reason', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const { page, errors } = await page0(browser);
+    await mountMaintenanceDecisions(page);
+    const decided = (kind) => page.evaluate((kind) => window.__calls.filter((c) => c[0] === kind).map((c) => c[1]), kind);
+    const deny = async (card, reason) => {
+      await card.getByRole('button', { name: 'Refuser', exact: true }).click();
+      assert.equal(await card.getByRole('button', { name: 'Confirmer le refus', exact: true }).isDisabled(), true, 'no reason, no refusal');
+      await card.getByLabel('Votre raison, lue par l’équipe').fill(reason);
+      await card.getByRole('button', { name: 'Confirmer le refus', exact: true }).click();
+    };
+    // The client's agreement: what accepting marks, and that the signer's name was typed by the client.
+    let card = await openAnyLine(page, 'accord de client sur devis');
+    await card.getByText(/^Marque ce devis comme accepté, avec pour preuve l’accord donné par C\. Petit sur la page du client\./).waitFor();
+    assert.equal(await card.getByRole('button', { name: 'Refuser', exact: true }).isDisabled(), true, 'no name, no decision');
+    await card.getByLabel('Votre nom').fill('Camille');
+    await deny(card, 'Le client a demandé une autre date.');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'quote'));
+    assert.deepEqual((await decided('quote')).map((x) => [x.id, x.decision, x.reason, x.decidedBy]), [['qa1', 'decline', 'Le client a demandé une autre date.', 'Camille']]);
+    // The client's request: the card names the site the work order goes to, and follows the one the owner picks.
+    card = await openAnyLine(page, 'demande client reçue par lien');
+    await card.getByText(/sur SITE NORD/).waitFor();
+    await card.getByLabel('Site').selectOption('s2');
+    await card.getByText(/sur SITE TOITURE/).waitFor();
+    await deny(card, 'Hors du contrat de maintenance.');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'request'));
+    assert.deepEqual((await decided('request')).map((x) => [x.id, x.decision, x.reason]), [['cr1', 'reject', 'Hors du contrat de maintenance.']]);
+    // The group: the card lists every item, not the sample, and Allow waits until the owner says they read the list.
+    card = await openAnyLine(page, 'propositions prêtes à confirmer');
+    assert.equal(await card.locator('.brief-group-items li').count(), 6);
+    await card.getByText('Lisez la liste, puis cochez la case pour toutes les enregistrer.').waitFor();
+    assert.equal(await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).isDisabled(), true);
+    await deny(card, 'Ces clients sont déjà dans un autre fichier.');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'group'));
+    assert.deepEqual((await decided('group')).map((x) => [x.key, x.decision, x.reason, x.expected]), [['g1', 'dismiss', 'Ces clients sont déjà dans un autre fichier.', 6]]);
+    // The slot the history offers: fixed on Allow, never on a click outside the card.
+    card = await openAnyLine(page, 'proche de leur délai contractuel');
+    await card.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'drift'));
+    assert.deepEqual((await decided('drift')).map((x) => [x.workOrderId, x.decision, x.decidedBy, typeof x.slot]), [['wo-2', 'accept', 'Camille', 'number']]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('the slot, agreement, request and group cards read well in dark and light, wide and narrow', { skip: !url, timeout: 240000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const { page, errors } = await page0(browser, { theme, width });
+      await mountMaintenanceDecisions(page);
+      for (const [name, file] of [['accord de client sur devis', 'agreement'], ['demande client reçue par lien', 'request'], ['propositions prêtes à confirmer', 'group'], ['proche de leur délai contractuel', 'slot']]) {
+        const card = await openAnyLine(page, name);
+        await card.getByLabel('Votre nom').fill('Camille');
+        if (file === 'request') await card.getByRole('button', { name: 'Refuser', exact: true }).click();
+        await settled(page);
+        assert.deepEqual(await overflow(page), [], `${theme} ${width} ${file}: nothing past the right edge`);
+        if (shots) await page.locator('.brief-line').filter({ has: card }).screenshot({ path: `${shots}/maintenance-${file}-${theme}-${width}.png` });
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
     }
   } finally { await browser.close(); }
 });

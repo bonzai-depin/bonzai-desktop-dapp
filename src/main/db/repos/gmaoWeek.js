@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
+import { denialReason } from "../../../shared/denialReason.js";
 import * as availabilityRepo from "./gmaoAvailability.js";
 import { comingWeek, proposeWeek, layOutWeek, CARRIED_OUT_SQL } from "../../../shared/maintenanceWeek.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
@@ -84,11 +85,12 @@ export function accept(companyId, { picks, confirmed, decidedBy, now = Date.now(
 }
 
 /** Declines the week: it is not proposed again. Single requests keep being handled by the standing instructions. */
-export function decline(companyId, { decidedBy, now = Date.now() } = {}) {
+export function decline(companyId, { decidedBy, reason: said, now = Date.now() } = {}) {
   const c = context(companyId, now), old = decisionOf(companyId, c.week), actor = String(decidedBy || "").trim().slice(0, 120) || null;
   if (old?.status === "done") throw new Error("This week was already accepted.");
-  if (!old) db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,created_at,updated_at) VALUES(?,?,'week',?,?,'dismissed','owner_dismissed',?,?,?,?)").run(randomUUID(), companyId, `week:${c.week.key}`, JSON.stringify({ week: c.week.key }), actor, now, now, now);
-  audit.append(companyId, { kind: "gmao", action: "gmao.weekDeclined", status: "dismissed", note: c.week.key, actor });
+  const reason = denialReason(said);
+  if (!old) db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,payload,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,'week',?,?,'dismissed','owner_dismissed',?,?,?,?,?)").run(randomUUID(), companyId, `week:${c.week.key}`, JSON.stringify({ week: c.week.key }), actor, now, JSON.stringify({ reason }), now, now);
+  audit.append(companyId, { kind: "gmao", action: "gmao.weekDeclined", status: "dismissed", note: `${c.week.key} · ${reason}`, actor });
   return { declined: true };
 }
 

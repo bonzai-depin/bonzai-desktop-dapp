@@ -2,22 +2,23 @@
 import { ref, computed, watch } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
-import SecondStep from "./SecondStep.vue";
+import ApprovalCard from "./ApprovalCard.vue";
+import { weekCard } from "../../services/company/approvalCard.js";
 
 /**
  * The coming week as the main process laid it out by fixed rules. The owner keeps it, moves a visit
  * to another day or technician, takes one out, or declines the week. Times are set by the same
- * rules when the week is accepted: a visit moved here shows no time until then.
+ * rules when the week is accepted: a visit moved here shows no time until then. Accepting or declining is done on the
+ * approval card: `blocked` says why it waits (the owner's name), `error` what a refused decision said.
  */
-const props = defineProps({ proposal: { type: Object, required: true }, busy: { type: Boolean, default: false }, problems: { type: Array, default: () => [] } });
+const props = defineProps({ proposal: { type: Object, required: true }, busy: { type: Boolean, default: false }, problems: { type: Array, default: () => [] },
+  blocked: { type: String, default: "" }, error: { type: String, default: "" } });
 const emit = defineEmits(["accept", "decline", "open-order"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
-// Refusing the week takes two steps, as every act that takes something away (`SecondStep.vue`).
-const declining = ref(false);
 const picks = ref({});
 const reset = () => { picks.value = Object.fromEntries(props.proposal.placed.map((p) => [p.orderId, { day: p.day, technician: p.technician, kept: true }])); };
 // A new week closes the refusal step: a confirm only ever refuses the week the owner was shown when they opened it.
-watch(() => props.proposal, () => { reset(); declining.value = false; }, { immediate: true });
+watch(() => props.proposal, () => { reset(); }, { immediate: true });
 const dayName = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" }); };
 const time = (ms) => new Date(ms).toLocaleTimeString(i18n.state.locale, { hour: "2-digit", minute: "2-digit" });
 const moved = (p) => picks.value[p.orderId]?.day !== p.day || picks.value[p.orderId]?.technician !== p.technician;
@@ -86,14 +87,16 @@ const accept = () => emit("accept", kept.value.map((p) => ({ orderId: p.orderId,
         </li>
       </ul>
     </section>
-    <p class="week-sub">{{ ui("Accepter fixe les créneaux dans votre planning. Rien n’est envoyé : prévenir un client reste soumis à vos consignes et à votre accord.") }}</p>
-    <div class="week-actions">
-      <!-- One filled button at a time: while the refusal step is open, its confirm is the one. -->
-      <button class="bz-btn" :class="declining ? 'bz-btn--ghost' : 'bz-btn--primary'" :disabled="busy || !kept.length" @click="accept">{{ changed ? ui("Accepter avec mes changements ({count})", { count: kept.length }) : ui("Accepter la semaine ({count})", { count: kept.length }) }}</button>
-      <button v-if="changed" class="bz-btn bz-btn--ghost" :disabled="busy" @click="reset">{{ ui("Revenir à la proposition") }}</button>
-      <button class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="declining" @click="declining = !declining">{{ ui("Refuser la semaine") }}</button>
+    <div v-if="changed" class="week-actions">
+      <button v-tip="ui('Remet chaque intervention au jour et au technicien proposés.')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="reset">{{ ui("Revenir à la proposition") }}</button>
     </div>
-    <SecondStep v-if="declining" :busy="busy" :label="ui('Refuser cette semaine')" :note="ui('Elle ne sera plus proposée. Chaque demande reste traitée par vos consignes.')" @confirm="declining = false; emit('decline')" @cancel="declining = false" />
+    <!-- The week is decided on the approval card (review 25): what accepting books and that nothing is sent, Allow once,
+         or Deny with the owner's reason, which main keeps. The view puts the owner's name in its slot. -->
+    <!-- Keyed by the week: a reason typed for one week can never refuse the next one the main process lays out. -->
+    <ApprovalCard :key="proposal.week.key || proposal.week.days.join()" :card="weekCard({ day: dayName(proposal.week.days[0]), count: kept.length }, { locale: i18n.state.locale })" :busy="busy" :blocked="blocked" :error="error"
+      @allow="accept" @deny="(reason) => emit('decline', reason)">
+      <slot />
+    </ApprovalCard>
   </div>
 </template>
 

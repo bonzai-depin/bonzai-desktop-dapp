@@ -31,7 +31,7 @@ import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
 import SecondStep from "./SecondStep.vue";
 import ApprovalCard from "./ApprovalCard.vue";
-import { clientReportCard, maintenanceProposalCard } from "../../services/company/approvalCard.js";
+import { clientReportCard, clientRequestCard, maintenanceProposalCard, proposalGroupCard, quoteAgreementCard } from "../../services/company/approvalCard.js";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -184,16 +184,18 @@ const weekDay = (dayKey) => { const [y, m, d] = dayKey.split("-").map(Number); r
 const weekProblems = ref([]);
 async function acceptWeek(picks) {
   if (busy.value) return;
+  mark("week");
+  marked = false;
   busy.value = true;
   error.value = "";
   weekProblems.value = [];
   try {
     const r = await gmao.week(props.companyId, "accept", { picks, confirmed: true, decidedBy: owner.value });
-    if (!r.accepted) { weekProblems.value = r.problems; error.value = ui("La semaine n’a pas été enregistrée : {count} intervention(s) ne tiennent pas là où vous les avez placées.", { count: r.problems.length }); return; }
+    if (!r.accepted) { weekProblems.value = r.problems; cardError.value = ui("La semaine n’a pas été enregistrée : {count} intervention(s) ne tiennent pas là où vous les avez placées.", { count: r.problems.length }); return; }
     notice.value = ui("{count} intervention(s) planifiée(s). Rien n’a été envoyé aux clients.", { count: r.count });
     emit("changed");
     await load();
-  } catch (e) { error.value = operationError(e, i18n.state.locale); }
+  } catch (e) { failed(e); }
   finally { busy.value = false; }
 }
 // A monthly client report: read it, then publish it on that client's page, or not. Nothing is e-mailed.
@@ -205,12 +207,13 @@ async function toggleReport(r) {
   catch (e) { error.value = operationError(e, i18n.state.locale); }
 }
 // Publish, or decline with the owner's reason: main keeps it, and refuses a refusal without one.
-const decideReport = (r, decision, reason) => run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
+const decideReport = (r, decision, reason) => mark(`report:${r.id}`) || run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
   decision === "approve" ? ui("Rapport publié sur la page du client. Il n’a pas été envoyé par e-mail.") : ui("Rapport écarté. Il ne sera pas publié."));
 const withdrawReport = (r) => run(() => gmao.reports(props.companyId, "withdraw", { id: r.id, decidedBy: owner.value }), (x) => (x.standingEnded ? ui("Rapport retiré de la page du client. Les prochains vous seront de nouveau proposés.") : ui("Rapport retiré de la page du client.")));
 const standingReport = (r, enabled) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled, confirmed: true, enabledBy: owner.value }),
   enabled ? ui("Les prochains rapports de ce client seront publiés sans vous consulter. Vous pouvez arrêter à tout moment.") : ui("Les prochains rapports de ce client vous seront proposés."));
-const declineWeek = () => run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
+// Declined on its approval card, with the owner's reason: main keeps it, and refuses a refusal without one.
+const declineWeek = (reason) => mark("week") || run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value, reason }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
 const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
 // A finding that calls for a quote: start the ordinary quote on that dossier, or set it aside by name.
 // Where a finding proposed to the sales team stands, read from its case there.
@@ -240,8 +243,18 @@ const takeOn = (r, createSite = false) => run(async () => {
   emit("open-order", done.workOrderId);
   return done;
 }, (done) => (done?.sameOrder ? ui("Travaux repris sur l’intervention {number}. L’équipe qui les a vendus les voit pris en charge.", { number: done.workOrderNumber || "" }) : done?.workOrderNumber ? ui("Intervention {number} créée. L’équipe qui a vendu ces travaux les voit pris en charge.", { number: done.workOrderNumber }) : ui("Intervention créée. L’équipe qui a vendu ces travaux les voit pris en charge.")));
+// The card whose decision is being saved (review 25): a refused decision says why on that card, where the owner acted.
+const cardKey = ref(""), cardError = ref("");
+const errorOf = (key) => (cardKey.value === key ? cardError.value : "");
+// Marks the card a decision comes from; false, so `mark(key) || run(...)` goes on to the decision. Anything else run
+// says its error at the top of the brief.
+let marked = false;
+const mark = (key) => { cardKey.value = key; cardError.value = ""; marked = true; return false; };
+const failed = (e) => { const message = operationError(e, i18n.state.locale); if (cardKey.value) cardError.value = message; else error.value = message; };
 async function run(fn, done) {
   if (busy.value) return;
+  if (!marked) { cardKey.value = ""; cardError.value = ""; }
+  marked = false;
   busy.value = true;
   error.value = "";
   armed.value = "";
@@ -251,7 +264,7 @@ async function run(fn, done) {
     pending.value = "";
     emit("changed");
   } catch (e) {
-    error.value = operationError(e, i18n.state.locale);
+    failed(e);
   } finally {
     busy.value = false;
     await load();
@@ -272,14 +285,17 @@ function analyse(r) {
   prepareCommand();
   window.scrollTo?.({ top: 0, behavior: "smooth" });
 }
-const fixSlot = (r) => run(() => gmao.updateWorkOrder(props.companyId, r.workOrderId, { scheduledAt: r.slot, note: "Créneau fixé depuis le point du jour" }), ui("Créneau fixé : {date}. Le client n’est pas informé.", { date: when(r.slot) }));
+// The slot the history offers a drifting work order, decided on its approval card: fixed, or set aside with a reason.
+const decideDrift = (r, decision, reason) => mark(`drift:${r.workOrderId}`) || run(() => gmao.decideDriftSlot(props.companyId, { workOrderId: r.workOrderId, slot: r.slot, decision, reason, decidedBy: owner.value, confirmed: true }),
+  decision === "accept" ? ui("Créneau fixé : {date}. Le client n’est pas informé.", { date: when(r.slot) }) : ui("Créneau écarté : il ne sera plus proposé pour cette intervention."));
 const actOnPolicy = (r) => run(() => gmao.automation(props.companyId, "savePolicy", { id: r.policy.id, rule: r.policy.rule, params: { ...r.policy.params, act: true }, clientId: r.policy.clientId, approvedBy: owner.value, confirmed: true }), ui("La consigne prépare désormais les accusés de réception des nouvelles demandes ; chacun attend votre accord."));
 const followup = (r) => run(() => gmao.prepareFollowup(props.companyId, { recordId: r.id, confirmed: true, locale: i18n.state.locale }), (w) => ui("Suite préparée : {number}. Le client n’est pas informé.", { number: w.workOrderNumber }));
 const sitesOf = (clientId) => props.sites.filter((s) => s.clientId === clientId);
 // A client's agreement to a quote, given on its page: accepting it is the owner's act.
 const givenWhen = (ms) => new Intl.DateTimeFormat(i18n.state.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
-const decideApproval = (r, decision) => run(() => gmao.decideQuoteApproval(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value }), decision === "accept" ? ui("Devis accepté sur accord du client.") : ui("Accord non retenu : le devis reste en attente."));
-const decideRequest = (r, decision) => run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
+const decideApproval = (r, decision, reason) => mark(`quote:${r.id}`) || run(() => gmao.decideQuoteApproval(props.companyId, { id: r.id, decision, reason, confirmed: true, decidedBy: owner.value }), decision === "accept" ? ui("Devis accepté sur accord du client.") : ui("Accord non retenu : le devis reste en attente."));
+const requestSiteName = (r) => { const id = requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id; return sitesOf(r.clientId).find((s) => s.id === id)?.name || ""; };
+const decideRequest = (r, decision, reason) => mark(`request:${r.id}`) || run(() => gmao.decideClientRequest(props.companyId, { id: r.id, decision, reason, confirmed: true, decidedBy: owner.value, siteId: requestSite.value[r.id] || sitesOf(r.clientId)[0]?.id }), decision === "accept" ? (d) => ui("Demande acceptée : {number}.", { number: d.workOrder.workOrderNumber }) : ui("Demande rejetée."));
 // What standing instructions prepared: the evidence is shown, the text or the slot can be changed, one decision settles it.
 const actionKind = (kind) => ({ acknowledge: ui("Accusés de réception"), slot: ui("Créneaux des demandes correctives"), visit: ui("Dates des visites préventives"), announce: ui("Annonces de visite"), followup_offer: ui("Propositions de suite au client") })[kind] || kind;
 const when = (ms) => new Date(ms).toLocaleString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -301,7 +317,7 @@ function actionEvidence(r) {
 // The slot the owner chose, null once the field is cleared, undefined while untouched.
 const chosenSlot = (r) => (r.draft != null || slots.value[r.id] == null ? undefined : slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : null);
 const decideAction = (r, decision, reason) =>
-  run(
+  mark(`action:${r.id}`) || run(
     () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : undefined }),
     (a) =>
       decision === "dismiss"
@@ -463,13 +479,15 @@ function openRef(r) {
   else if (r.type === "source") emit("open-source", r.id);
   else if (r.sourceId) emit("open-source", r.sourceId);
 }
-async function decide(l, decision) {
+async function decide(l, decision, reason) {
   if (busy.value) return;
+  mark(`group:${l.group.key}`);
+  marked = false;
   busy.value = true;
   error.value = "";
   armed.value = "";
   try {
-    const done = await window.electronAPI.db.companyIntake.decideGroup(props.companyId, { key: l.group.key, decision, confirmed: true, expected: l.group.expected });
+    const done = await window.electronAPI.db.companyIntake.decideGroup(props.companyId, { key: l.group.key, decision, reason, decidedBy: owner.value, confirmed: true, expected: l.group.expected });
     notice.value =
       decision === "apply"
         ? ui("{applied} enregistrement(s) confirmé(s) ; {left} à revoir un par un.", done)
@@ -479,10 +497,11 @@ async function decide(l, decision) {
     emit("changed");
     await load();
   } catch (e) {
-    error.value = operationError(e, i18n.state.locale);
+    failed(e);
     await load();
   } finally {
     busy.value = false;
+    marked = false;
   }
 }
 </script>
@@ -628,7 +647,9 @@ async function decide(l, decision) {
             {{ l.code === "proposals_ready" ? ui("Échantillon de {shown} sur {count}. Vérifiez-le, puis décidez pour l’ensemble.", { shown: l.refs.length, count: l.count }) : ui("Ces lignes se corrigent une par une dans les documents entrants.") }}
             <template v-if="l.group.sources.length"> · {{ l.group.sources.map((x) => x.name).join(", ") }}</template>
           </p>
-          <CompanyMaintenanceWeek v-if="l.code === 'week_proposed' && l.week" :proposal="l.week" :busy="busy" :problems="weekProblems" @accept="acceptWeek" @decline="declineWeek" @open-order="(id) => emit('open-order', id)" />
+          <CompanyMaintenanceWeek v-if="l.code === 'week_proposed' && l.week" :proposal="l.week" :busy="busy" :problems="weekProblems" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'" :error="errorOf('week')" @accept="acceptWeek" @decline="declineWeek" @open-order="(id) => emit('open-order', id)">
+            <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+          </CompanyMaintenanceWeek>
           <div v-else-if="l.code === 'week_accepted'" class="brief-decision">
             <p class="brief-sub">{{ ui("Les créneaux sont dans votre planning. Annuler retire ceux qui n’ont pas été modifiés depuis.") }}</p>
             <div class="brief-actions">
@@ -719,7 +740,7 @@ async function decide(l, decision) {
                   <button class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="Boolean(reportHtml[r.id])" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
                 </div>
                 <iframe v-if="reportHtml[r.id]" class="brief-report" sandbox="" :srcdoc="reportHtml[r.id]" :title="r.label"></iframe>
-                <ApprovalCard v-if="!r.published" :card="clientReportCard(r, { locale: i18n.state.locale })" :busy="busy" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                <ApprovalCard v-if="!r.published" :card="clientReportCard(r, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('report:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
                   @allow="decideReport(r, 'approve')" @deny="decideReport(r, 'dismiss', $event)">
                   <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                 </ApprovalCard>
@@ -737,7 +758,7 @@ async function decide(l, decision) {
                 <small>{{ actionEvidence(r) }}</small>
                 <small v-if="r.refused" class="brief-warn">{{ operationError(r.refused, i18n.state.locale) }}</small>
                 <!-- A prepared message or slot is decided on the approval card like any other: whether it leaves at once, Allow once or Deny with a reason. -->
-                <ApprovalCard :card="maintenanceProposalCard(r, { locale: i18n.state.locale, scheduledAt: chosenSlot(r), read: readOk[r.id] === true || typed(r) })" :busy="busy"
+                <ApprovalCard :card="maintenanceProposalCard(r, { locale: i18n.state.locale, scheduledAt: chosenSlot(r), read: readOk[r.id] === true || typed(r) })" :busy="busy" :error="errorOf('action:' + r.id)"
                   @allow="decideAction(r, 'approve')" @deny="decideAction(r, 'dismiss', $event)">
                   <template v-if="r.draft != null">
                     <small v-if="!r.recipient">{{ ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
@@ -776,9 +797,13 @@ async function decide(l, decision) {
                 <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>
                 <div class="brief-actions"><button v-if="roles.length" class="bz-btn bz-btn--sm" :disabled="busy" @click="analyse(r)">{{ ui("Confier l’analyse à l’équipe") }}</button></div>
               </div>
-              <div v-else-if="r.type === 'drift'" class="brief-actions">
-                <button v-if="r.slot" class="bz-btn bz-btn--sm" :disabled="busy" @click="fixSlot(r)">{{ ui("Fixer le créneau proposé : {date}", { date: when(r.slot) }) }}</button>
-                <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-order', r.workOrderId)">{{ ui("Ouvrir le dossier") }}</button>
+              <div v-else-if="r.type === 'drift'" class="brief-action">
+                <!-- The slot the history offers is decided on the approval card (review 25): fixed, or set aside with a reason. -->
+                <ApprovalCard v-if="r.slot" :card="maintenanceProposalCard({ kind: 'slot', label: refLabel(r), scheduledAt: r.slot }, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('drift:' + r.workOrderId)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                  @allow="decideDrift(r, 'accept')" @deny="decideDrift(r, 'dismiss', $event)">
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </ApprovalCard>
+                <div class="brief-actions"><button class="bz-btn bz-btn--ghost bz-btn--sm" @click="emit('open-order', r.workOrderId)">{{ ui("Ouvrir le dossier") }}</button></div>
               </div>
               <div v-else-if="r.type === 'late_ack'" class="brief-action">
                 <ul class="brief-cited"><li v-for="o in r.orders" :key="o.id"><button class="brief-link" @click="emit('open-order', o.id)">{{ o.label }}</button></li></ul>
@@ -793,37 +818,35 @@ async function decide(l, decision) {
               </div>
               <div v-else-if="r.type === 'quote_approval'" class="brief-request">
                 <small>{{ ui("Accord donné sur la page du client par {name} le {date}, pour {amount} TTC. Nom saisi par le client, non vérifié.", { name: r.signer, date: givenWhen(r.givenAt), amount: money(r.totalCents) }) }}</small>
-                <small v-if="r.changed" class="brief-warn-text">{{ ui("Ce devis a changé depuis cet accord : il ne peut plus être accepté sur cette base.") }}</small>
-                <small>{{ ui("Accepter marque le devis comme accepté, avec cet accord pour preuve. Ce n’est pas un bon de commande.") }}</small>
-                <label>{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
-                <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim() || r.changed" @click="decideApproval(r, 'accept')">{{ ui("Accepter le devis") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'decline:' + r.id" @click="arm('decline:' + r.id)">{{ ui("Ne pas retenir cet accord") }}</button>
-                </div>
-                <SecondStep v-if="armed === 'decline:' + r.id" :busy="busy" :label="ui('Écarter l’accord de {name}', { name: r.signer })" :note="ui('Le devis reste en attente.')" @confirm="decideApproval(r, 'decline')" @cancel="armed = ''" />
+                <!-- A client's agreement is accepted, or not retained with a reason, on the approval card (review 25). -->
+                <ApprovalCard :card="quoteAgreementCard(r, { locale: i18n.state.locale, amount: money(r.totalCents), given: givenWhen(r.givenAt) })" :busy="busy" :error="errorOf('quote:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                  @allow="decideApproval(r, 'accept')" @deny="decideApproval(r, 'decline', $event)">
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </ApprovalCard>
               </div>
               <div v-else-if="r.type === 'client_request'" class="brief-request">
                 <small>{{ ui("Texte saisi par le client, non vérifié.") }}</small>
-                <label>{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
-                <label>{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
-                <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim() || !sitesOf(r.clientId).length" @click="decideRequest(r, 'accept')">{{ ui("Accepter : créer l’intervention") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'reject:' + r.id" @click="arm('reject:' + r.id)">{{ ui("Rejeter") }}</button>
-                </div>
-                <SecondStep v-if="armed === 'reject:' + r.id" :busy="busy" :label="ui('Rejeter la demande de ce client')" @confirm="decideRequest(r, 'reject')" @cancel="armed = ''" />
+                <!-- A client's request is accepted on a site, or rejected with a reason, on the approval card (review 25). -->
+                <ApprovalCard :card="clientRequestCard(r, { locale: i18n.state.locale, site: requestSiteName(r) })" :busy="busy" :error="errorOf('request:' + r.id)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                  @allow="decideRequest(r, 'accept')" @deny="decideRequest(r, 'reject', $event)">
+                  <label>{{ ui("Site") }}<select :value="requestSite[r.id] || sitesOf(r.clientId)[0]?.id" @change="requestSite[r.id] = $event.target.value"><option v-for="site in sitesOf(r.clientId)" :key="site.id" :value="site.id">{{ site.name }}</option></select></label>
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </ApprovalCard>
               </div>
             </li>
           </ul>
           <p v-if="!l.group && l.refs.length && l.count > l.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: l.refs.length, count: l.count }) }}</p>
+          <!-- A whole group is decided on one approval card that lists every item (review 25): one Allow, or one Deny whose
+               reason is kept with each of them. -->
           <div v-if="l.code === 'proposals_ready'" class="brief-decision">
-            <label><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
-              <span>{{ ui("J’ai vérifié l’échantillon ; les {count} propositions peuvent être enregistrées.", { count: l.count }) }}</span></label>
-            <div class="brief-actions">
-              <button class="bz-btn bz-btn--primary" :disabled="busy || checked !== lineKey(s.id, l)" @click="decide(l, 'apply')">{{ ui("Confirmer les {count}", { count: l.count }) }}</button>
-              <button class="bz-btn bz-btn--ghost" @click="emit('go', 'documents')">{{ ui("Revoir une par une") }}</button>
-              <button class="bz-btn bz-btn--ghost" :disabled="busy || checked !== lineKey(s.id, l)" :aria-expanded="armed === 'group:' + lineKey(s.id, l)" @click="arm('group:' + lineKey(s.id, l))">{{ ui("Écarter les {count}", { count: l.count }) }}</button>
-            </div>
-            <SecondStep v-if="armed === 'group:' + lineKey(s.id, l)" :busy="busy" :label="ui('Écarter les {count} proposition(s)', { count: l.count })" @confirm="decide(l, 'dismiss')" @cancel="armed = ''" />
+            <div class="brief-actions"><button v-tip="ui('Ouvre ces propositions dans les documents entrants, pour les décider une par une.')" class="bz-btn bz-btn--ghost" @click="emit('go', 'documents')">{{ ui("Revoir une par une") }}</button></div>
+            <ApprovalCard :card="proposalGroupCard({ count: l.count, kind: kind(l), sources: l.group.sources.map((x) => x.name) }, { locale: i18n.state.locale, checked: checked === lineKey(s.id, l) })" :busy="busy" :error="errorOf('group:' + l.group.key)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+              @allow="decide(l, 'apply')" @deny="decide(l, 'dismiss', $event)">
+              <ol class="brief-group-items"><li v-for="x in l.group.items" :key="x.actionId">{{ x.title }}</li></ol>
+              <label class="brief-check"><input type="checkbox" :checked="checked === lineKey(s.id, l)" @change="checked = $event.target.checked ? lineKey(s.id, l) : ''" />
+                <span>{{ ui("J’ai lu la liste ; les {count} propositions peuvent être enregistrées.", { count: l.count }) }}</span></label>
+              <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+            </ApprovalCard>
           </div>
           <div v-else-if="l.code === 'autonomy_offered'" class="brief-decision">
             <p class="brief-sub">{{ ui("Vous avez confirmé cette catégorie {count} fois de suite sans rien corriger. Activé, le classement se fait sans vous ; chaque enregistrement reste annulable, et une annulation désactive le classement automatique.", { count: l.count }) }}</p>

@@ -83,7 +83,11 @@ assert.throws(() => week.undo(id, { confirmed: true, now }), /no accepted week/)
 // ── Declined: not proposed again, and nothing was planned ────────────────────
 p = week.propose(id, { now });
 assert.equal(p.placed.length, 2);
-assert.deepEqual(week.decline(id, { decidedBy: "Owner", now }), { declined: true });
+// Review 25: the week is refused on its card with the owner's reason, kept with the decision; none without one.
+assert.throws(() => week.decline(id, { decidedBy: "Owner", now }), /Give the reason/);
+assert.equal(week.propose(id, { now }).declined, false, "a refusal without a reason refuses nothing");
+assert.deepEqual(week.decline(id, { decidedBy: "Owner", reason: "Semaine de congés de l’équipe.", now }), { declined: true });
+assert.deepEqual(JSON.parse(db.prepare("SELECT result FROM gmao_actions WHERE company_id=? AND kind='week'").get(id).result), { reason: "Semaine de congés de l’équipe." });
 assert.equal(week.propose(id, { now }).declined, true);
 assert.equal(line(brief(id, { now }), "week_proposed"), undefined);
 assert.deepEqual([row(leak).scheduled_at, row(visit).scheduled_at], [null, null]);

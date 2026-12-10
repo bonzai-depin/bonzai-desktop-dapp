@@ -96,7 +96,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   if (!clientId)
     for (const g of intake.reviewGroups(companyId, { withoutFieldReports: true })) {
       const entry = { code: g.held ? "proposals_held" : "proposals_ready", count: g.count, params: { type: g.type, nature: g.nature, reader: g.reader, reason: g.reason, lowestConfidence: g.lowestConfidence },
-        refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })), group: { key: g.key, expected: g.count, sources: g.sources } };
+        refs: g.samples.map((x) => ({ type: "proposal", id: x.actionId, sourceId: x.sourceId, label: x.title, evidence: x.evidence, error: x.error })), group: { key: g.key, expected: g.count, sources: g.sources, items: g.items } };
       (g.held ? sections.unplaced : sections.decide).push(entry);
     }
   // What standing instructions prepared: each proposal carries its evidence and waits for one decision.

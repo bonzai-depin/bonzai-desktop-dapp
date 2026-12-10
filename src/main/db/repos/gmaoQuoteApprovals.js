@@ -3,6 +3,7 @@ import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as audit from "./audit.js";
 import * as companyRegister from "./companyRegister.js";
+import { denialReason } from "../../../shared/denialReason.js";
 
 /**
  * A client agreeing to a quote on its own page. This is a write from a client, so it is off for
@@ -77,6 +78,8 @@ export function decide(companyId, input = {}, updateQuote, now = Date.now()) {
   const row = owned("gmao_client_quote_approvals", companyId, input.id), by = String(input.decidedBy || "").trim().slice(0, 120);
   if (row.status !== "received") throw new Error("This proposal was already decided.");
   if (!["accept", "decline"].includes(input.decision) || input.confirmed !== true || !by) throw new Error("Name who decides, and confirm.");
+  // Not retaining what a client agreed to on its page is said with a reason (review 25): there is none without one.
+  const reason = input.decision === "decline" ? denialReason(input.reason) : null;
   return db().transaction(() => {
     let quote = null;
     if (input.decision === "accept") {
@@ -86,8 +89,8 @@ export function decide(companyId, input = {}, updateQuote, now = Date.now()) {
       companyRegister.check(companyId, { quote: db().prepare("SELECT * FROM gmao_quotes WHERE id=? AND company_id=?").get(row.quote_id, companyId), signer: row.signer });
       quote = updateQuote(companyId, row.quote_id, { status: "accepted", evidenceReference: `Accord donné sur la page client par ${row.signer} le ${isoDay(row.created_at)}, accepté par ${by}`.slice(0, 400), note: "Devis accepté sur accord du client donné par lien" });
     }
-    db().prepare("UPDATE gmao_client_quote_approvals SET status=?, decided_at=?, decided_by=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "declined", now, by, row.id);
-    trail(companyId, "gmao.quoteApproval.decided", `Accord client ${input.decision === "accept" ? "accepté" : "non retenu"} par ${by}.`, { quoteId: row.quote_id });
+    db().prepare("UPDATE gmao_client_quote_approvals SET status=?, decided_at=?, decided_by=?, reason=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "declined", now, by, reason, row.id);
+    trail(companyId, "gmao.quoteApproval.decided", `Accord client ${input.decision === "accept" ? "accepté" : `non retenu : ${reason}`} par ${by}.`, { quoteId: row.quote_id });
     return { accepted: input.decision === "accept", quote };
   })();
 }

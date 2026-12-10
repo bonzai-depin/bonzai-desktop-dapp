@@ -70,4 +70,18 @@ assert.deepEqual([watch.repeat_failures, watch.deadline_drift, watch.late_acknow
 // Once the instruction prepares the acknowledgements, the finding says so instead of offering it again.
 automation.savePolicy(id, { id: policy.id, rule: "acknowledge_within", params: { hours: 4, act: true }, clientId: acme.id, approvedBy: "Owner", confirmed: true });
 assert.equal(found().late_acknowledgements.refs[0].acting, true);
+
+// ── Review 25: the slot offered is decided on the approval card, in main ─────
+// Set aside with the owner's reason (none without one): it is not offered again for that work order, and nothing is
+// planned. Fixed: the work order takes that slot, and the client is told nothing.
+const fix = (input) => noticed.decideDriftSlot(id, { workOrderId: drift.id, slot: tomorrowNine, confirmed: true, decidedBy: "Owner", ...input }, gmao.updateWorkOrder);
+assert.throws(() => fix({ decision: "dismiss" }), /Give the reason/);
+assert.throws(() => fix({ decision: "accept", decidedBy: "" }), /Name who decides/);
+assert.deepEqual(fix({ decision: "dismiss", reason: "Le client ferme jeudi." }), { setAside: true });
+assert.equal(found().deadline_drift.refs.find((r) => r.id === drift.id).slot, null, "a slot set aside is not offered again");
+assert.deepEqual(JSON.parse(db.prepare("SELECT result FROM gmao_actions WHERE company_id=? AND kind='drift_slot'").get(id).result), { reason: "Le client ferme jeudi." });
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, null);
+fix({ decision: "accept" });
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, tomorrowNine);
+assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0, "the client is told nothing");
 console.log("Maintenance history passed");

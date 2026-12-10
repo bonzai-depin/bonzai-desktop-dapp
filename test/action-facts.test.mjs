@@ -127,6 +127,18 @@ test("required fields are read wherever the action carries them, and an incomple
     assert.deepEqual(missingFacts(action), lacks, action.type);
     assert.deepEqual(approvalCard(action).missing, lacks, action.type);
   }
+  // Review 25: blank text is no value. A recipient, a text or a reference of spaces is missing, so the card keeps Allow
+  // off, as main does, instead of sending an empty message or one to nobody.
+  for (const [action, lacks] of [
+    [{ type: "email.send", to: "  ", subject: "Devis", body: "Bonjour" }, ["recipient"]],
+    [{ type: "slack.postMessage", params: { channel: "#ventes", text: " \n\t " } }, ["text"]],
+    [{ type: "whatsapp.sendMessage", params: { to: "+33600000000", text: "   " } }, ["text"]],
+    [{ type: "stripe.refund", chargeId: "   ", amount: 10, currency: "EUR" }, ["charge"]],
+    [{ type: "twilio.broadcastSMS", params: { body: "x", recipients: [] } }, ["recipients"]],
+  ]) {
+    assert.deepEqual(missingFacts(action), lacks, JSON.stringify(action));
+    assert.deepEqual(approvalCard(action).missing, lacks, JSON.stringify(action));
+  }
   // A withdrawal shows the balance the owner was shown, in its token, and the wallet it is paid to.
   const wallet = `0x${"7".repeat(40)}`;
   const withdrawal = approvalCard({ type: "smartAgent.withdrawEarnings", jobId: "7", amount: "12.5", currency: "BNZ", amountUnits: "12500000000000000000", wallet });

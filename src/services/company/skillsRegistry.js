@@ -14,6 +14,7 @@ import * as treasury from "./treasury.solo.js";
 import * as connectors from "./connectors.js";
 import { append, filter as auditFilter } from "./auditLog.js";
 import { OUTFLOW_ACTIONS, outflowExposure, checkOutflow } from "./spendControls.js";
+import { amountArgument } from "../../shared/actionAmounts.js";
 import { SKILL_MANIFESTS, getManifest } from "./skillManifests.js";
 import { executeConnectorAction } from "./connectorExecutors.js";
 import { executeLocalAction } from "./gmao.js";
@@ -77,7 +78,8 @@ export async function execute(companyId, actionType, params, ctx = {}) {
 
   const outflow = OUTFLOW_ACTIONS.includes(actionType);
   if (outflow && !ctx.charter?.demoMode) {
-    const amount = Number(params.amount);
+    // The figure the executor sends (shared/actionAmounts.js); a bill payment's must also be the amount approved.
+    const amount = Number(amountArgument(actionType, params));
     const state = await treasury.getState(companyId);
     const windowStart = Date.now() - (ctx.charter?.heartbeat?.roleMin ?? 30) * 60_000;
     const exposure = outflowExposure(await auditFilter(companyId, { kind: 'action' }), await treasury.listEntries(companyId), { role: ctx.role, windowStart });
@@ -114,7 +116,7 @@ export async function execute(companyId, actionType, params, ctx = {}) {
     // A payout's amount and provider reference stay on the trail so later
     // payouts are measured against what has already left the company.
     txOrLink: outflow ? String(result.id || result.externalId || '') || null : result.shareLink || null,
-    ...(outflow && !simulated ? { amount: Number(params.amount), currency: String(params.currency || ctx.charter?.rules?.currency || '').toUpperCase(), direction: 'out' } : {}),
+    ...(outflow && !simulated ? { amount: Number(amountArgument(actionType, params)), currency: String(params.currency || ctx.charter?.rules?.currency || '').toUpperCase(), direction: 'out' } : {}),
   });
 
   return { ok: true, ...outcome, ...(simulated ? { simulated: true, status: 'simulated' } : {}) };

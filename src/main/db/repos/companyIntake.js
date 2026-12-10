@@ -3,6 +3,7 @@ import { unchangedStreak } from "../../../shared/earnedRule.js";
 import { randomUUID, createHash } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
+import { denialReason } from "../../../shared/denialReason.js";
 import {
   sanitizeIntakeAction,
   modelIntakeAction,
@@ -785,8 +786,10 @@ export function reviewGroups(id, { withoutFieldReports = false } = {}) {
   const groups = new Map(), apart = withoutFieldReports ? new Set(fieldReportsWaiting(id).map((f) => f.actionId)) : null;
   for (const a of pendingRows(id)) {
     if (apart?.has(a.id)) continue;
-    const g = groupOf(a), seen = groups.get(g.key) || { ...g, count: 0, lowestConfidence: 1, sources: [], samples: [] };
+    const g = groupOf(a), seen = groups.get(g.key) || { ...g, count: 0, lowestConfidence: 1, sources: [], samples: [], items: [] };
     seen.count++;
+    // Every row of the group by its name: a decision for the whole group is shown with each thing it decides.
+    seen.items.push({ actionId: a.id, title: String(a.data.data?.title || a.data.data?.name || a.data.data?.reference || a.sourceName).slice(0, 200) });
     seen.lowestConfidence = Math.min(seen.lowestConfidence, Number(a.data.confidence) || 0);
     if (!seen.sources.some((x) => x.id === a.source_id) && seen.sources.length < 20) seen.sources.push({ id: a.source_id, name: a.sourceName });
     // A sample is the evidence the owner checks before deciding for the whole group.
@@ -806,6 +809,8 @@ export const decideGroup = transaction((id, input = {}) => {
   if (!rows.length) throw new Error('Nothing is waiting in this group any more.');
   if (rows.length !== Number(input.expected)) throw new Error('This group changed since it was shown. Look at it again.');
   if (input.decision === 'apply' && rows.some((a) => a.error)) throw new Error('Held rows are confirmed one by one.');
+  // Dismissing a whole group takes one reason, kept with each of its rows (review 25): there is none without one.
+  const reason = input.decision === 'dismiss' ? denialReason(input.reason) : null;
   const sources = new Map();
   let applied = 0, dismissed = 0, left = 0;
   const last = (a) => Number(a.data.type === 'plan_import');
@@ -813,7 +818,7 @@ export const decideGroup = transaction((id, input = {}) => {
     const s = sources.get(a.source_id) || read(id, a.source_id);
     sources.set(a.source_id, s);
     if (input.decision === 'dismiss') {
-      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(a.id);
+      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',reason=?,decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(reason, a.id);
       dismissed++;
     } else if (s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) left++;
     else {
@@ -822,7 +827,7 @@ export const decideGroup = transaction((id, input = {}) => {
     }
   }
   for (const s of sources.values()) summarize(id, s);
-  audit.append(id, { kind: 'intake', action: 'intake.group', status: input.decision === 'apply' ? 'reviewed' : 'dismissed', note: rows[0].data.type, group: input.key, applied, dismissed, left, sources: [...sources.keys()] });
+  audit.append(id, { kind: 'intake', action: 'intake.group', status: input.decision === 'apply' ? 'reviewed' : 'dismissed', note: reason ? `${rows[0].data.type} · ${reason}` : rows[0].data.type, group: input.key, applied, dismissed, left, sources: [...sources.keys()] });
   return { applied, dismissed, left, groups: reviewGroups(id) };
 });
 /**

@@ -249,7 +249,7 @@ const accepted = links.decideRequest(id, { id: waiting.id, decision: "accept", s
 assert.deepEqual([accepted.request.status, accepted.workOrder.title, orders()], ["accepted", "Climatisation en panne <script>", before + 1]);
 assert.throws(() => links.decideRequest(id, { id: waiting.id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder), /déjà été traitée/);
 const other = links.clientRequests(id)[0];
-assert.equal(links.decideRequest(id, { id: other.id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder).request.status, "rejected");
+assert.equal(links.decideRequest(id, { id: other.id, decision: "reject", reason: "Demande en double.", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder).request.status, "rejected");
 assert.equal(orders(), before + 1);
 // The page escapes what a client typed; turning the capability off closes the door again.
 links.setLinkRequests(id, readOnly.link.id, { enabled: false });

@@ -1,5 +1,6 @@
 import { providerName } from "../../../shared/providerName.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { denialReason } from "../../../shared/denialReason.js";
 import * as blobs from "../blobs.js";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
@@ -68,10 +69,13 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
     return { type: "repeat", id: g.assetId ? `a:${g.assetId}` : `s:${g.siteId}`, label: name.slice(0, 160), name: (a?.asset_code || name).slice(0, 80), onSite: !a, count: g.count, days: HISTORY_RULES.repeatDays, orders: cited(g.orderIds) };
   }));
   const visits = orders.filter((o) => open(o) && o.scheduled_at).map((o) => ({ at: o.scheduled_at, siteId: o.site_id }));
+  // A slot the owner set aside for a work order is not offered for it again (decideDriftSlot).
+  const setAside = new Set(db().prepare("SELECT request_key FROM gmao_actions WHERE company_id=? AND kind='drift_slot'").all(companyId).map((r) => r.request_key));
   add("deadline_drift", deadlineDrift(shaped, now).map((d) => {
     const o = byId.get(d.orderId), slot = proposeSlot({ now, deadline: d.deadline, visits, siteId: o.site_id, prefer: "earliest" });
     // A slot is offered only when a working day is left before the deadline: a late slot is no remedy.
-    return { ...ref(o), type: "drift", workOrderId: o.id, deadline: d.deadline, hoursLeft: d.hoursLeft, planned: d.planned, slot: slot && !slot.late ? slot.at : null };
+    const offered = slot && !slot.late && !setAside.has(driftKey(o.id, slot.at)) ? slot.at : null;
+    return { ...ref(o), type: "drift", workOrderId: o.id, deadline: d.deadline, hoursLeft: d.hoursLeft, planned: d.planned, slot: offered };
   }));
   const instructions = automation.policies(companyId).filter((p) => p.enabled !== false && p.rule === "acknowledge_within");
   const instructionFor = (client) => instructions.find((p) => p.clientId === client) || instructions.find((p) => !p.clientId) || null;
@@ -82,6 +86,30 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
   }));
   if (!clientId) add("site_without_client", db().prepare("SELECT id, name FROM gmao_sites WHERE company_id=? AND client_id IS NULL").all(companyId).map((s) => ({ type: "site", id: s.id, label: s.name })));
   return out;
+}
+
+const driftKey = (workOrderId, slot) => `drift:${workOrderId}:${slot}`;
+
+/**
+ * The owner's decision on the slot the history offers a work order drifting past its contractual deadline, made on
+ * the approval card (review 25): fixed in the planning (the client is not told), or set aside with the owner's
+ * reason, and then not offered again for that work order. `updateWorkOrder` is the repository's own.
+ */
+export function decideDriftSlot(companyId, { workOrderId, slot, decision, decidedBy, reason, confirmed } = {}, updateWorkOrder) {
+  const order = owned("gmao_work_orders", companyId, workOrderId), by = String(decidedBy || "").trim().slice(0, 120);
+  if (confirmed !== true || !by) throw new Error("Name who decides, and confirm.");
+  if (!Number.isFinite(slot)) throw new Error("This slot is no longer offered. Look at the brief again.");
+  if (decision === "accept") {
+    const done = updateWorkOrder(companyId, order.id, { scheduledAt: slot, note: "Créneau fixé depuis le point du jour" });
+    audit.append(companyId, { kind: "gmao", action: "gmao.driftSlotFixed", status: "done", note: new Date(slot).toISOString(), actor: by });
+    return done;
+  }
+  if (decision !== "dismiss") throw new Error("Fix the slot or set it aside.");
+  const why = denialReason(reason), now = Date.now();
+  db().prepare("INSERT OR IGNORE INTO gmao_actions(id,company_id,kind,request_key,work_order_id,payload,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,'drift_slot',?,?,?,'dismissed','owner_dismissed',?,?,?,?,?)")
+    .run(randomUUID(), companyId, driftKey(order.id, slot), order.id, JSON.stringify({ slot }), by, now, JSON.stringify({ reason: why }), now, now);
+  audit.append(companyId, { kind: "gmao", action: "gmao.driftSlotSetAside", status: "dismissed", note: why, actor: by });
+  return { setAside: true };
 }
 
 /**

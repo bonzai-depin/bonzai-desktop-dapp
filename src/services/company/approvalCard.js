@@ -13,7 +13,8 @@
  *     recipient, a text, the record it acts on): while one is missing, it cannot be allowed.
  */
 import { amountCurrency, approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
-import { argumentLabel, argumentValue } from "./approvalArguments.js";
+import { amountValue, argumentLabel, argumentValue } from "./approvalArguments.js";
+import { disagreeingAmounts } from "../../shared/actionAmounts.js";
 import { actOfAction, EXTERNAL_ACTIONS } from "./governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
@@ -32,9 +33,9 @@ const SERVICES = {
 const OPERATIONAL_SERVICES = { "billing.chorusAction": "Chorus Pro" };
 // Records the law or a customer holds the team to once written: an issued invoice, a customer's acceptance.
 const FINAL = new Set(["billing.transitionInvoice", "billing.chorusAction", "billing.reconcileChorusAction", "gmao.recordServiceAcceptance", "field.completeJob", "invoice.send"]);
-// Keys that only route the action, and amounts the summary shows formatted with their currency.
+// Keys that only route the action. An amount is never left off: the one the summary shows is skipped as that same
+// argument, and any other shows under its own label (two that disagree keep the card from being allowed).
 const ROUTING = new Set(["type", "revision", "companyId", "teamId", "issueId", "stepId", "role", "requestedBy", "id", "pipeline", "input", "params", "targetTeamId", "workOrderId"]);
-const FORMATTED = new Set(["amountCents", "amount"]);
 
 const manifestOf = (type) => Object.values(SKILL_MANIFESTS).find((m) => (m.actions || []).some((a) => a.type === type)) || null;
 const words = (type) => String(type || "").split(".").pop().split(/(?=[A-Z])|[_\-\s]+/).map((w) => w.toLowerCase()).filter(Boolean);
@@ -91,7 +92,7 @@ function argsOf(action, locale, teams, gmao) {
   const said = new Set((summary.read || []).map(([key, value]) => `${key}\u0000${text(value)}`));
   const seen = new Set();
   const currency = amountCurrency(action, teams);
-  const own = Object.entries(action).filter(([k]) => !ROUTING.has(k) && !(FORMATTED.has(k) && (action.amountCents != null || action.amount != null)) && !(k === "currency" && (action.amountCents != null || action.amount != null)));
+  const own = Object.entries(action).filter(([k]) => !ROUTING.has(k) && !(k === "currency" && (action.amountCents != null || action.amount != null)));
   const extra = [...own, ...Object.entries(action.input && typeof action.input === "object" ? action.input : {}), ...Object.entries(action.params && typeof action.params === "object" ? action.params : {})];
   for (const [key, value] of extra) {
     if (value == null || value === "") continue;
@@ -196,6 +197,9 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
     // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it, unless its
     // executor sends the currency to the provider: then the action must name it.
     missing: missingFacts(action, row.ledger && !row.ownCurrency && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
+    // Two arguments that say the same amount with different figures, each as the owner reads it: while they disagree
+    // it cannot be allowed (`missing` holds "amounts"), here and in main.
+    amounts: disagreeingAmounts(action).map(([key, value]) => amountValue(key === "amountCents" ? key : "amount", value, { locale, currency: amountCurrency(action, teams) })),
   };
 }
 
@@ -293,5 +297,63 @@ export function clientReportCard(r = {}, { locale = "en" } = {}) {
     effect: t("Publishes this monthly report on {client}’s page, where anyone holding that client’s link can read it. Nothing is emailed; you can take it off the page later.", { client: client || "?" }),
     args: [{ label: t("Client"), value: client }, { label: t("Period"), value: text(r.period?.key) }],
     leaves: { to: client }, act: "publish",
+  });
+}
+
+/**
+ * The week the planning proposes, as the owner left it on the page (review 25): `count` work orders it books from
+ * `day`. Allow books them; Deny refuses the week, with the owner's reason, and it is not proposed again.
+ */
+export function weekCard({ day = "", count = 0 } = {}, { locale = "en" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  return proposal({
+    type: "maintenance.week", title: t("Week"),
+    effect: t("Books {count} [[count|one=work order|other=work orders]] in the planning for the week of {day}, as shown above. Nothing is sent to clients; you can take the week back afterwards.", { count, day: day || "?" }),
+    args: [{ label: t("Week"), value: text(day) }, { label: t("Work orders"), value: count ? String(count) : "" }],
+    undo: "yes", missing: count ? [] : ["week"],
+  });
+}
+
+/**
+ * Proposals read from documents, decided as one group (review 25): Allow records them all, Deny dismisses them all
+ * with one reason, kept with each. The view lists every one of them under the card.
+ */
+export function proposalGroupCard({ count = 0, kind = "", sources = [] } = {}, { locale = "en", checked = true } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  return proposal({
+    type: "intake.group", title: text(kind),
+    effect: t("Records the {count} [[count|one=proposal|other=proposals]] read from your documents, listed below, in this team’s records. Nothing leaves this device.", { count }),
+    args: [{ label: t("Document type"), value: text(kind) }, { label: t("Documents"), value: sources.map(text).join(", ") }],
+    // Recorded only once the owner says the list was read.
+    undo: "yes", missing: checked ? [] : ["checked"],
+  });
+}
+
+/**
+ * A client's agreement to a quote, given on the client's page (review 25): Allow marks the quote accepted with that
+ * agreement as its evidence; Deny does not retain it, with the owner's reason. A quote changed since cannot be accepted.
+ */
+export function quoteAgreementCard(r = {}, { locale = "en", amount = "", given = "" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  return proposal({
+    type: "maintenance.quoteAgreement", title: text(r.label),
+    effect: t("Marks this quote as accepted, with the agreement {name} gave on the client’s page as its evidence. It is not a purchase order, and nothing is sent.", { name: text(r.signer) || "?" }),
+    args: [{ label: t("Quote"), value: text(r.label) }, { label: t("Agreement given by (name typed by the client)"), value: text(r.signer) },
+      { label: t("Amount incl. tax"), value: text(amount) }, { label: t("Given on"), value: text(given) }],
+    missing: r.changed ? ["changed"] : [],
+  });
+}
+
+/**
+ * A request a client typed on its page (review 25): Allow creates a corrective work order on the site chosen; Deny
+ * rejects the request, with the owner's reason.
+ */
+export function clientRequestCard(r = {}, { locale = "en", site = "" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  return proposal({
+    type: "maintenance.clientRequest", title: text(r.label),
+    effect: t("Creates a corrective work order on {site} from the request this client typed on its page. Nothing is sent from here.", { site: text(site) || "?" }),
+    args: [{ label: t("Request"), value: text(r.label) }, { label: t("Site"), value: text(site) }],
+    missing: site ? [] : ["site"],
   });
 }

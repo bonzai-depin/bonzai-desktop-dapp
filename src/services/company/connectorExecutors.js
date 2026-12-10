@@ -1,4 +1,6 @@
 import { stripeMinorUnits } from "./finance/money.js";
+// The amount each executor sends is read through the function the approval card reads it with.
+import { amountArgument } from "../../shared/actionAmounts.js";
 import { FINANCE_ACTIONS } from "./finance/actions.js";
 import { executeFinanceAction } from "./finance/executor.js";
 import * as connectors from "./connectors.js";
@@ -116,7 +118,7 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
       return { id: data.id, sessionId: data.id, shareLink: data.url, summary: `Checkout ${data.id} created` };
     }
     case "stripe.refund": {
-      const amount = stripeMinorUnits(params.amount, params.currency);
+      const amount = stripeMinorUnits(amountArgument(actionType, params), params.currency);
       if (!/^ch_[a-zA-Z0-9]+$/.test(params.chargeId || "")) throw new Error("A Stripe charge ID is required");
       const charge = await call({ url: `https://api.stripe.com/v1/charges/${params.chargeId}`, method: "GET" });
       if (charge.currency !== String(params.currency).toLowerCase() || amount > charge.amount - charge.amount_refunded) throw new Error("Refund amount or currency does not match the charge’s remaining refundable balance");
@@ -134,7 +136,7 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
       return { id: data.id, summary: `Subscription ${data.id} cancelled` };
     }
     case "stripe.chargeOnFile": {
-      const body = encodeForm({ amount: stripeMinorUnits(params.amount, params.currency), currency: String(params.currency).toLowerCase(), customer: params.customerId, confirm: true, off_session: true, description: params.memo }).toString();
+      const body = encodeForm({ amount: stripeMinorUnits(amountArgument(actionType, params), params.currency), currency: String(params.currency).toLowerCase(), customer: params.customerId, confirm: true, off_session: true, description: params.memo }).toString();
       const data = await call({ url: "https://api.stripe.com/v1/payment_intents", method: "POST", authMode: "basic", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
       return { id: data.id, status: data.status === 'succeeded' ? 'completed' : 'pending', providerStatus: data.status, receipt: data, summary: `Payment ${data.id} is ${data.status}` };
     }
@@ -143,7 +145,7 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
       return { id: data.results?.[0]?.id, summary: `Contact ${params.email} synchronized` };
     }
     case "hubspot.createDeal": {
-      const data = await call({ url: "https://api.hubapi.com/crm/v3/objects/deals", method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ properties: { amount: String(params.amount || 0), dealstage: params.stage, dealname: params.name || `Opportunity ${Date.now()}` }, associations: params.contactId ? [{ to: { id: params.contactId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 3 }] }] : [] }) });
+      const data = await call({ url: "https://api.hubapi.com/crm/v3/objects/deals", method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ properties: { amount: String(amountArgument(actionType, params) || 0), dealstage: params.stage, dealname: params.name || `Opportunity ${Date.now()}` }, associations: params.contactId ? [{ to: { id: params.contactId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 3 }] }] : [] }) });
       return { id: data.id, summary: `Deal ${data.id} created` };
     }
     case "hubspot.advanceDeal": {
@@ -161,7 +163,7 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
       let payload = params.payload;
       if (!payload && actionType === "qbo.createInvoice") payload = quickBooksInvoice(params);
       if (!payload && actionType === "qbo.recordPayment") {
-        const amount = Number(params.amount);
+        const amount = Number(amountArgument(actionType, params));
         if (!params.invoiceId || !(amount > 0)) throw new Error("Recording a payment needs invoiceId and a positive amount");
         // The payment must name the invoice's customer; read it instead of asking the model to guess.
         const invoice = (await call({ url: `https://quickbooks.api.intuit.com/v3/company/${realm}/invoice/${encodeURIComponent(params.invoiceId)}?minorversion=75`, method: "GET" })).Invoice;
@@ -320,7 +322,7 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
       if (!params.transactionId) throw new Error("The original Shopify transaction ID is required");
       // The currency the owner approved is sent: the shop refuses a refund in another currency than the order's.
       if (!/^[A-Za-z]{3}$/.test(String(params.currency || ""))) throw new Error("The refund's currency is required");
-      const data = await call({ url: `https://${host}/admin/api/2026-07/orders/${encodeURIComponent(params.orderId)}/refunds.json`, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refund: { note: params.reason || "BonzAI approved refund", notify: true, currency: String(params.currency).toUpperCase(), transactions: [{ parent_id: params.transactionId, amount: String(params.amount), kind: "refund", gateway: params.gateway || undefined }] } }) });
+      const data = await call({ url: `https://${host}/admin/api/2026-07/orders/${encodeURIComponent(params.orderId)}/refunds.json`, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refund: { note: params.reason || "BonzAI approved refund", notify: true, currency: String(params.currency).toUpperCase(), transactions: [{ parent_id: params.transactionId, amount: String(amountArgument(actionType, params)), kind: "refund", gateway: params.gateway || undefined }] } }) });
       return { id: data.refund?.id, summary: `Order ${params.orderId} refunded` };
     }
     case "notion.createPage": {

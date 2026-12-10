@@ -152,7 +152,10 @@ const asciiDigits = (text) => text.replace(/\p{Nd}/gu, (digit) => {
   while (isDigit(start - 1)) start--;
   return String((cp - start) % 10);
 });
-const plainText = (text) => asciiDigits(String(text).normalize("NFKC").replace(HIDDEN_OR_MARK, ""));
+// Decomposed first, so a mark that a letter and it would compose into one character ("R" and U+0301 are "Ŕ") is
+// taken out like any other, then composed again for the compatibility forms (full-width letters and digits). An
+// accent goes too: the bank words below are matched without theirs.
+const plainText = (text) => asciiDigits(String(text).normalize("NFKD").replace(HIDDEN_OR_MARK, "").normalize("NFKC"));
 function hasIban(text) {
   const chars = plainText(text).replace(SEPARATORS, "").toUpperCase();
   for (let i = 0; i + 15 <= chars.length; i++) {
@@ -170,7 +173,7 @@ function hasIban(text) {
 // digits), or at least six digits (an account, a sort code, a routing number, a RIB), right after the word or right
 // before it; or when the text says they change ("payer sur le nouveau RIB", "bank details have changed"), which is
 // how invoice fraud asks. "Swift", "rib cage" or "BIC pen" alone name nothing.
-const BANK_WORDS = /(?<![\p{L}\p{N}])(?:iban|bic|swift(?: code)?|rib|sort code|routing number|account number|account no|bank details|bank account|coordonnées bancaires|relevé d['’]identité bancaire)(?![\p{L}\p{N}])/giu;
+const BANK_WORDS = /(?<![\p{L}\p{N}])(?:iban|bic|swift(?: code)?|rib|sort code|routing number|account number|account no|bank details|bank account|coordonn[eé]es bancaires|relev[eé] d['’]identit[eé] bancaire)(?![\p{L}\p{N}])/giu;
 const BIC = "[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?";
 const CODE_AFTER = new RegExp(`^[\\s:=#°.()\\-–—]*(?:(?:n|no|nr|num)[°.:]?\\s*)?(?:${BIC}(?![\\p{L}\\p{N}])|(?:\\d[\\s-]?){5}\\d)`, "u");
 const CODE_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${BIC}|\\d(?:[\\s-]?\\d){5})[\\s:=#()\\-–—]*$`, "u");

@@ -95,15 +95,26 @@ const MISSING = {
   // What the owner sets on the page of a prepared action (the briefs): a day to come, a flagged text read.
   date: "companyScreen.approvalNoDate",
   read: "companyScreen.approvalReadFirst",
+  // A week with no work order left in it; a quote changed since the client agreed to it; a request with no site.
+  week: "companyScreen.approvalWeekEmpty",
+  changed: "companyScreen.approvalQuoteChanged",
+  site: "companyScreen.approvalNoSite",
+  checked: "companyScreen.approvalCheckListFirst",
+  // Two arguments that say the same amount with different figures (card.amounts, as the owner reads them).
+  amounts: "companyScreen.approvalAmountsDisagree",
 };
-const missingText = computed(() => (props.card.missing || []).map((m) => t(MISSING[m] || MISSING.figures)));
+const missingLine = (m) => m === "amounts"
+  ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })
+  : t(MISSING[m] || MISSING.figures);
+const missingText = computed(() => (props.card.missing || []).map(missingLine));
 const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")
   : props.card.leaves.to ? t("companyScreen.approvalLeavesTo", { to: props.card.leaves.to }) : t("companyScreen.approvalLeaves"));
 // Why Allow is not available now, as a catalog key; empty when it is.
 const why = computed(() => props.card.missing?.length ? MISSING[props.card.missing[0]] || MISSING.figures
   : props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : ""));
-const onceTipText = computed(() => t(why.value || props.onceTip || "companyScreen.approvalOnceTip"));
-const taskTipText = computed(() => t(why.value || "companyScreen.approvalTaskTip"));
+const missingFirst = computed(() => (props.card.missing?.length ? missingLine(props.card.missing[0]) : ""));
+const onceTipText = computed(() => missingFirst.value || t(why.value || props.onceTip || "companyScreen.approvalOnceTip"));
+const taskTipText = computed(() => missingFirst.value || t(why.value || "companyScreen.approvalTaskTip"));
 // Why Confirm denial is off, as a catalog key; empty when it is on.
 const denyWhy = computed(() => props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : !reason.value.trim() ? "companyScreen.approvalReasonFirst" : ""));
 const denyHint = computed(() => t(denyWhy.value || "companyScreen.approvalDenyTip"));

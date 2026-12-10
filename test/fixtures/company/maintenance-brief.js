@@ -71,6 +71,9 @@ const told = brief(id, { now: Date.now() });
 assert.deepEqual(codes(told, "decide"), { proposals_ready: 4, week_proposed: 4 });
 assert.equal(codes(told, "arrived").documents_received, 2);
 assert.deepEqual(told.sections.decide[0].group.expected, 4);
+// Review 25: the group's card lists every item it decides, not only the sample.
+assert.deepEqual(told.sections.decide[0].group.items.map((x) => x.actionId).sort(), groups[0].items.map((x) => x.actionId).sort());
+assert.equal(told.sections.decide[0].group.items.length, 4);
 // One decision for the group — explicit, and only for what the owner was shown.
 const key = groups[0].key;
 assert.throws(() => intake.decideGroup(id, { key, decision: "apply", expected: 4 }), /Confirm/);
@@ -89,7 +92,10 @@ const held = intake.reviewGroups(id);
 assert.deepEqual(held.map((g) => [g.held, g.count]), [[true, 1]]);
 assert.equal(brief(id, { now: Date.now() }).sections.unplaced[0].code, "proposals_held");
 assert.throws(() => intake.decideGroup(id, { key: held[0].key, decision: "apply", confirmed: true, expected: 1 }), /one by one/);
-assert.equal(intake.decideGroup(id, { key: held[0].key, decision: "dismiss", confirmed: true, expected: 1 }).dismissed, 1);
+// Review 25: a group is dismissed with one reason, kept with each of its rows; there is no dismissal without one.
+assert.throws(() => intake.decideGroup(id, { key: held[0].key, decision: "dismiss", reason: "  ", confirmed: true, expected: 1 }), /Give the reason/);
+assert.equal(intake.decideGroup(id, { key: held[0].key, decision: "dismiss", reason: "Homonyme déjà connu.", confirmed: true, expected: 1 }).dismissed, 1);
+assert.deepEqual(db.prepare("SELECT result, reason FROM company_intake_actions WHERE id=?").get(held[0].samples[0].actionId), { result: null, reason: "Homonyme déjà connu." });
 
 // ── Automatic filing is earned, chosen by the owner, and can be undone ───────
 const kindOf = (kind) => intake.autonomy(id).find((k) => k.kind === kind);
@@ -116,7 +122,7 @@ assert.equal(kindOf("client").enabled, true);
 const golf = propose("Client suivant", [{ type: "client", data: { name: "GOLF", email: "info@golf.example", address: "4 rue Exemple" } }]);
 assert.deepEqual([golf.actions[0].status, golf.actions[0].decision], ["applied", "auto"]);
 assert.equal(propose("Sans coordonnées", [{ type: "client", confidence: 0.99, data: { name: "HOTEL" } }]).actions[0].status, "review");
-intake.decideGroup(id, { key: intake.reviewGroups(id)[0].key, decision: "dismiss", confirmed: true, expected: 1 });
+intake.decideGroup(id, { key: intake.reviewGroups(id)[0].key, decision: "dismiss", reason: "Pas un client.", confirmed: true, expected: 1 });
 // A site of an autonomous kind is not concerned: only the kind that was turned on.
 const filedLine = brief(id, { now: Date.now() }).sections.done.find((l) => l.code === "auto_filed");
 assert.deepEqual([filedLine.count, filedLine.refs[0].label], [1, "GOLF"]);
@@ -165,7 +171,7 @@ assert.ok(copiedOrders.length >= 20 && copiedOrders.every((o) => db.prepare("SEL
 assert.ok(copiedFilings.every((r) => r.created_at >= Date.now() - DAY), "within the brief's window");
 assert.deepEqual(filedCodes(restored.id), []);
 intake.setAutonomy(id, { kind: "work_order", enabled: true, confirmed: true, approvedBy: "Owner" });
-const dismissWaiting = () => { const g = intake.reviewGroups(id).find((x) => x.type === "work_order"); intake.decideGroup(id, { key: g.key, decision: "dismiss", confirmed: true, expected: g.count }); };
+const dismissWaiting = () => { const g = intake.reviewGroups(id).find((x) => x.type === "work_order"); intake.decideGroup(id, { key: g.key, decision: "dismiss", reason: "Déjà traité.", confirmed: true, expected: g.count }); };
 // Not through a route of the owner's, read with less assurance, or already past "reported" (which
 // would prepare a notice to the client): each still waits.
 const baseOrders = ordersNow();

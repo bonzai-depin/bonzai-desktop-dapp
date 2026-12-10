@@ -124,7 +124,12 @@ assert.equal((await call(base)).body.includes(quote.quoteNumber), false);
 // Declining keeps the quote as it was; the client may agree again, and switching the link off ends it.
 const second = send(gmao.createWorkOrder(id, { siteId: north.id, title: "Second devis" }), 30000);
 assert.equal((await agree({ quote: second.quoteNumber })).status, 303);
-approvals.decide(id, { id: approvals.waiting(id)[0].id, decision: "decline", confirmed: true, decidedBy: "Owner" }, gmao.updateQuote);
+// Review 25: what a client agreed to is not retained without the owner's reason, which is kept with the decision.
+const agreement = approvals.waiting(id)[0].id;
+for (const reason of [undefined, "   "]) assert.throws(() => approvals.decide(id, { id: agreement, decision: "decline", reason, confirmed: true, decidedBy: "Owner" }, gmao.updateQuote), /Give the reason/);
+assert.equal(approvals.waiting(id).length, 1, "a refusal without a reason leaves the agreement waiting");
+approvals.decide(id, { id: agreement, decision: "decline", reason: "  Le client a demandé une autre date.  ", confirmed: true, decidedBy: "Owner" }, gmao.updateQuote);
+assert.deepEqual(db.prepare("SELECT status, reason FROM gmao_client_quote_approvals WHERE id=?").get(agreement), { status: "declined", reason: "Le client a demandé une autre date." });
 assert.equal(row(second).status, "sent");
 approvals.setLinkApprovals(id, link.link.id, { enabled: false });
 assert.equal((await agree({ quote: second.quoteNumber })).status, 404);

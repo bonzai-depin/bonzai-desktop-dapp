@@ -132,7 +132,10 @@ let mine = clientView(id, acme.id, later).requests;
 assert.deepEqual(mine.map((r) => [r.subject, r.status, r.reference, r.state]).sort(), [["Bruit en toiture", "received", "", ""], ["Climatisation en panne", "received", "", ""], ["Demande hors contrat", "received", "", ""]]);
 const waiting = links.clientRequests(id), byText = (t) => waiting.find((r) => r.subject === t);
 const accepted = links.decideRequest(id, { id: byText("Climatisation en panne").id, decision: "accept", siteId: north.id, confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder, later);
-links.decideRequest(id, { id: byText("Demande hors contrat").id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder, later);
+// Review 25: a client's request is rejected only with the owner's reason, kept with the decision.
+assert.throws(() => links.decideRequest(id, { id: byText("Demande hors contrat").id, decision: "reject", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder, later), /Give the reason/);
+links.decideRequest(id, { id: byText("Demande hors contrat").id, decision: "reject", reason: "Hors du contrat de maintenance.", confirmed: true, decidedBy: "Owner" }, gmao.createWorkOrder, later);
+assert.equal(db.prepare("SELECT reason FROM gmao_client_requests WHERE id=?").get(byText("Demande hors contrat").id).reason, "Hors du contrat de maintenance.");
 mine = clientView(id, acme.id, later).requests;
 assert.deepEqual(mine.map((r) => [r.subject, r.status, r.reference, r.state]).sort(), [["Bruit en toiture", "received", "", ""], ["Climatisation en panne", "accepted", accepted.workOrder.workOrderNumber, "received"]]);
 assert.deepEqual(Object.keys(mine[0]).sort(), ["receivedOn", "reference", "state", "status", "subject"]);
