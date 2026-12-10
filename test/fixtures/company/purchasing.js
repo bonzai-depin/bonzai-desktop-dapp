@@ -284,6 +284,23 @@ assert.equal(p.read("buyer", "invoice", invoice.id).status, "paid");
   assert.deepEqual(lines.decide, []);
   assert.equal(p.read("buyer", "receipt", snap.receipts.find((r) => r.orderId === order.id).id).receivedDay, dayAfter(Date.now(), 0), "a receipt is dated by its delivery note, today when none is typed");
 }
+// A supplier who bills 30 € above the quote, through the repository as a buyer meets it: the invoice is disputed, never
+// matched, and the team's "price billed against the quote" says it is above (review 5, 4). Only an invoice the
+// repository refused to match could carry such a price, so a measure on matched invoices alone could never show one.
+{
+  const dear = p.saveRequest("buyer", { title: "Valve at a higher price", type: "internal_equipment", technicalConfirmed: true, items: [{ label: "Valve", quantity: 1 }] });
+  p.confirmTechnical("buyer", dear.id, { confirmed: true, reviewer: "Technician", evidenceReference: "Plate" });
+  const dearQuote = p.addQuote("buyer", { requestId: dear.id, supplierId: supplier.id, reference: "Q-dear", evidenceReference: "quote-dear.pdf", items: [{ requestLineId: dear.items[0].id, quantity: 1, unitPriceCents: 20000 }], leadDays: 3, shippingCents: 0, vatRate: 20, compatible: true, compatibilityEvidence: "Reference checked", transportConfirmed: true, transportEvidence: "Local delivery" });
+  p.selectQuote("buyer", dear.id, { quoteId: dearQuote.id, confirmed: true });
+  for (const approverId of ["manager", "director"]) p.approveRequest("buyer", dear.id, { revision: p.read("buyer", "request", dear.id).revision, quoteRevision: dearQuote.revision, approverId, decision: "approved", recordedBy: "Owner", evidenceReference: `approval-${approverId}`, confirmed: true });
+  const dearOrder = p.issueOrder("buyer", dear.id, { confirmed: true, deliveryAddress: "Warehouse", terms: "Net 30" });
+  p.recordReceipt("buyer", dearOrder.id, { reference: "BL-dear", confirmed: true, receivedBy: "Tech", evidenceReference: "delivery-dear.pdf", items: [{ requestLineId: dear.items[0].id, quantity: 1 }] });
+  const over = p.saveSupplierInvoice("buyer", { orderId: dearOrder.id, reference: "INV-dear", totalCents: dearOrder.totalCents + 3000, evidenceReference: "invoice-dear.pdf", dueAt: Date.now() + 86400000 });
+  assert.equal(over.status, "disputed", "the repository never matches an invoice beyond the rounding");
+  const snap = p.snapshot("buyer"), mine = { ...snap, requests: snap.requests.filter((r) => r.id === dear.id) };
+  const price = purchasingStanding(mine).outcome.measures.find((m) => m.code === "price_paid");
+  assert.deepEqual([price.count, price.billedCents, price.quotedCents, price.above, price.unchecked], [1, dearOrder.totalCents + 3000, dearQuote.totalCents, 1, 0]);
+}
 assert.equal(
   p.read("buyer", "payment_dossier", prepared.id).status,
   "settlement_recorded",

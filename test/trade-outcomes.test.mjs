@@ -232,8 +232,10 @@ const ids = (m) => m.refs.map((r) => r.id);
 
 test("a purchasing team measures the price paid against the quote, invoices right the first time, and the margin against its target", () => {
   // One order paid at its quote; one invoiced 30 € above (beyond rounding) after a first invoice that was mistyped; one job with no selling price.
-  const right = purchase({ id: "r1" }), dear = purchase({ id: "r2" }), unsold = purchase({ id: "r3" });
-  Object.assign(dear.invoices[0], { totalCents: 51000, differenceCents: 3000, createdAt: now - DAY });
+  // The repository disputes an invoice beyond the one-euro rounding and pays none it disputes (review 5, 4): the dear
+  // order's 510 € invoice is disputed and unpaid, as the repository leaves it.
+  const right = purchase({ id: "r1" }), dear = purchase({ id: "r2", paid: false }), unsold = purchase({ id: "r3" });
+  Object.assign(dear.invoices[0], { totalCents: 51000, differenceCents: 3000, status: "disputed", createdAt: now - DAY });
   dear.invoices.unshift({ id: "i-r2-typo", orderId: "o-r2", totalCents: 4800, differenceCents: -43200, status: "disputed", createdAt: now - 2 * DAY });
   Object.assign(right.invoices[0], { differenceCents: 0, createdAt: now - DAY });
   // Selling prices on the logistics plans: the first job keeps its 30 % margin, the second loses it to the higher invoice.
@@ -245,7 +247,7 @@ test("a purchasing team measures the price paid against the quote, invoices righ
   const all = { ...merge(right, dear, unsold), logistics: [...right.logistics, ...dear.logistics] };
   const { outcome } = purchasingStanding(all, now);
   const price = measured(outcome, "price_paid");
-  assert.deepEqual([price.count, price.paidCents, price.quotedCents, price.above, price.unchecked], [3, 48000 + 51000 + 48000, 3 * 48000, 1, 0]);
+  assert.deepEqual([price.count, price.billedCents, price.quotedCents, price.above, price.unchecked], [3, 48000 + 51000 + 48000, 3 * 48000, 1, 0]);
   assert.equal(ids(price)[0], "r2", "the order paid above its quote is listed first");
   const first = measured(outcome, "invoices_first");
   assert.deepEqual([first.matched, first.count, ids(first)], [2, 3, ["r2"]], "a supplier's first invoice that did not match counts, even once a right one followed");
@@ -257,6 +259,12 @@ test("a purchasing team measures the price paid against the quote, invoices righ
   // 60 000 sold: 33 % on the quote (40 000 before VAT), 29 % on what was invoiced (42 500 before VAT).
   assert.deepEqual([margin.met, margin.count, margin.unchecked], [1, 2, 1], "a job with no selling price is not checked, never counted as missed or met");
   assert.deepEqual(ids(margin), ["r2", "r3"]);
+  // A cost still estimated or missing leaves the margin unchecked: seven missing costs are never a margin met (review 5, 5).
+  const unsure = structuredClone(right);
+  unsure.logistics[0].costs[0] = { category: "freight", status: "estimated", amountCents: 0 };
+  unsure.logistics[0].costs.splice(1, 1);
+  const unsureMargin = measured(purchasingStanding(unsure, now).outcome, "margin");
+  assert.deepEqual([unsureMargin.count, unsureMargin.met, unsureMargin.unchecked], [0, 0, 1]);
   // Nothing received: nothing to measure, and nothing said as zero.
   const none = purchasingStanding(purchase({ received: null, invoice: null }), now).outcome.measures;
   assert.ok(none.every((m) => m.count === 0 && !m.unchecked && !m.refs.length));

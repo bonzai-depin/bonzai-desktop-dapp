@@ -93,15 +93,21 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
     // Each proof the outcome asks of a closed request, by name.
     const missing = !full ? [] : [!quote || !said(quote.evidenceReference) ? "quote_evidence" : null, !approved ? "approval" : null, !said(order.number) ? "order_number" : null, !matched ? "invoice" : null, !paid ? "payment" : null].filter(Boolean);
     const settledBill = paid || matched || null, quoted = quote?.totalCents ?? order?.totalCents ?? null;
-    // The margin the job made, by the same reckoning as at ordering, with the price actually invoiced in place of the quote's.
+    // The price the supplier billed: its latest invoice for the order, whatever its status. An invoice beyond the one-euro
+    // rounding is disputed, never matched, so an overcharge is a disputed invoice and counts as billed above the quote.
+    const billed = [...bills].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).pop() || null;
+    // The margin the job made, by the same reckoning as at ordering (the adverse margin), with the price billed in place
+    // of the quote's. A plan with a cost still missing or only estimated has no margin to check: it is never met at 0.
     const plan = plans.get(request.id), margin = (() => {
-      if (!full || !plan || !(plan.salePriceCents > 0) || !quote || !settledBill) return null;
-      const extra = Math.round((settledBill.totalCents - (order.totalCents ?? settledBill.totalCents)) / (1 + Number(order.vatRate || 0) / 100));
-      const pct = assessLogistics(plan, { ...quote, validUntil: null, subtotalCents: quote.subtotalCents + extra }, now).marginPct;
+      if (!full || !plan || !(plan.salePriceCents > 0) || !quote || !billed) return null;
+      const extra = Math.round((billed.totalCents - (order.totalCents ?? billed.totalCents)) / (1 + Number(order.vatRate || 0) / 100));
+      const reckoned = assessLogistics(plan, { ...quote, validUntil: null, subtotalCents: quote.subtotalCents + extra }, now);
+      if (reckoned.warnings.some((w) => /^(?:missing|estimated):/.test(w))) return null;
+      const pct = reckoned.adverseMarginPct;
       return pct == null ? null : { pct, target: plan.targetMarginPct ?? 30 };
     })();
     return {
-      request, order, full, receivedDay, plan, margin, firstBill, quoted, settledBill, receivedAt: full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null, promisedDay: promised.day, promisedSource: promised.source, paid: !!paid, matched: !!matched, missing,
+      request, order, full, receivedDay, plan, margin, firstBill, quoted, settledBill, billed, receivedAt: full ? Math.max(...got.map((x) => x.receivedAt || 0)) : null, promisedDay: promised.day, promisedSource: promised.source, paid: !!paid, matched: !!matched, missing,
       approval: !order && request.status === "awaiting_approval" ? approvalState(request, quote, snap.approvals || [], snap.settings || {}, now) : null,
       // A disputed invoice stops blocking once another invoice of the same order is matched or paid.
       differs: matched ? [] : bills.filter((i) => i.status !== "paid" && Math.abs(i.totalCents - order.totalCents) > INVOICE_TOLERANCE_CENTS),
@@ -126,16 +132,17 @@ export function purchasingStanding(snap, now = Date.now(), since = now - DAY) {
   push("arrived", "requests_opened", all.filter((x) => (x.request.createdAt || 0) >= since));
   push("done", "orders_received", all.filter((x) => x.full && x.receivedAt >= since));
   const dated = closed.filter((x) => x.onTime != null), lead = closed.filter((x) => x.request.createdAt).map((x) => Math.max(0, daysBetween(localDay(x.request.createdAt), x.receivedDay)));
-  // Price paid against the quote: on the orders whose invoice was matched; above means beyond the one-euro rounding.
-  const priced = closed.filter((x) => x.settledBill && x.quoted != null), above = priced.filter((x) => x.settledBill.totalCents - x.quoted > INVOICE_TOLERANCE_CENTS);
+  // Price billed against the quote, on every invoiced order; above means beyond the one-euro rounding.
+  const priced = closed.filter((x) => x.billed && x.quoted != null), above = priced.filter((x) => x.billed.totalCents - x.quoted > INVOICE_TOLERANCE_CENTS);
   // Matched at first reading: the first invoice recorded agrees with the order within the rounding.
   const billed = closed.filter((x) => x.firstBill), firstWrong = billed.filter((x) => Math.abs(x.firstBill.differenceCents ?? x.firstBill.totalCents - x.order.totalCents) > INVOICE_TOLERANCE_CENTS);
   const margined = closed.filter((x) => x.margin), under = margined.filter((x) => x.margin.pct < x.margin.target);
   const measures = [
-    measure("price_paid", { count: priced.length, paidCents: priced.reduce((n, x) => n + x.settledBill.totalCents, 0), quotedCents: priced.reduce((n, x) => n + x.quoted, 0), above: above.length, unchecked: closed.length - priced.length }, [...above, ...closed.filter((x) => !priced.includes(x))].map(ref)),
+    measure("price_paid", { count: priced.length, billedCents: priced.reduce((n, x) => n + x.billed.totalCents, 0), quotedCents: priced.reduce((n, x) => n + x.quoted, 0), above: above.length, unchecked: closed.length - priced.length }, [...above, ...closed.filter((x) => !priced.includes(x))].map(ref)),
     // "N sans facture" opens those orders first: what is not checked is listed before what was found wrong.
     measure("invoices_first", { count: billed.length, matched: billed.length - firstWrong.length, unchecked: closed.length - billed.length }, [...closed.filter((x) => !x.firstBill), ...firstWrong].map(ref)),
-    // A job with no selling price on its logistics plan has no margin to compare: it is counted as not checked.
+    // A job with no selling price on its logistics plan, or with a cost missing or estimated, has no margin to compare:
+    // it is counted as not checked.
     measure("margin", { count: margined.length, met: margined.length - under.length, unchecked: closed.length - margined.length }, [...under, ...closed.filter((x) => !x.margin)].map(ref)),
   ];
   return {

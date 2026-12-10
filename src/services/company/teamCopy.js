@@ -334,9 +334,9 @@ export function outcomeMeasures(ui, o, money) {
   const add = (m, ...parts) => { const text = parts.filter(Boolean).join(" · "); if (text) out.push({ code: m.code, text, refs: m.refs || [] }); };
   for (const m of list) {
     const left = m.unchecked || 0;
-    if (m.code === "price_paid") add(m, m.count ? ui("Payé {paid} pour {quoted} au devis, sur {count} commande(s)", { paid: money(m.paidCents), quoted: money(m.quotedCents), count: m.count }) : "", m.above ? ui("{count} au-dessus du devis", { count: m.above }) : "", left ? ui("{count} sans facture rapprochée : prix non vérifié", { count: left }) : "");
+    if (m.code === "price_paid") add(m, m.count ? ui("Facturé {billed} pour {quoted} au devis, sur {count} commande(s)", { billed: money(m.billedCents), quoted: money(m.quotedCents), count: m.count }) : "", m.above ? ui("{count} au-dessus du devis", { count: m.above }) : "", left ? ui("{count} sans facture : prix non vérifié", { count: left }) : "");
     else if (m.code === "invoices_first") add(m, m.count ? ui("{matched} sur {count} facture(s) rapprochée(s) à la première lecture", { matched: m.matched, count: m.count }) : "", left ? ui("{count} sans facture : rapprochement non vérifié", { count: left }) : "");
-    else if (m.code === "margin") add(m, m.count ? ui("{met} sur {count} à la marge cible ou au-dessus", { met: m.met, count: m.count }) : "", left ? ui("{count} sans prix de vente : marge non vérifiée", { count: left }) : "");
+    else if (m.code === "margin") add(m, m.count ? ui("{met} sur {count} à la marge cible ou au-dessus", { met: m.met, count: m.count }) : "", left ? ui("{count} sans prix de vente ou aux coûts incomplets : marge non vérifiée", { count: left }) : "");
     else if (m.code === "filed_in_window") add(m, m.count ? ui("{inside} sur {count} déposé(s) dans les {months} mois suivant la facture des travaux", { inside: m.inside, count: m.count, months: 12 }) : "", left ? ui("{count} sans jour de facture : délai non vérifié", { count: left }) : "");
     else if (m.code === "corrections") add(m, m.count ? ui("{corrections} correction(s) demandée(s) pour {count} dossier(s) déposé(s)", { corrections: m.corrections, count: m.count }) : "");
     else if (m.code === "invoice_to_filing") add(m, m.count && m.days != null ? ui("{count} jour(s) en moyenne de la facture au dépôt", { count: m.days }) : "");
