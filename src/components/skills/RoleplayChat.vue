@@ -2841,6 +2841,7 @@ import { hasMintReference } from "../../services/agentMintEligibility.js";
 import { companionTokenService } from "../../services/companionToken.service.js";
 import { storageService } from "../../services/storage.service.js";
 import { memoryService } from "../../services/memory.service.js";
+import { voicePipelineFor } from "../../utils/voicePipeline.js";
 import {
   getEip1193Provider,
   switchNetwork,
@@ -3227,6 +3228,9 @@ export default {
       video_sota: "video_sota",
       vision: "vision",
     };
+    // The plan a model key needs now. The voice depends on the companion: one with a stored sample is restored
+    // through the cloning model alone, so it must not wait for the voice-design models it will never use.
+    const pipelineFor = (modelKey) => (modelKey === "audio_quality" ? voicePipelineFor(selectedCompanion.value) : PIPELINE_MAP[modelKey]);
 
     // Required LLM for roleplay
     const REQUIRED_LLM = "llm_nemomix_12b_heretic";
@@ -3309,7 +3313,6 @@ export default {
     // Check all model availability
     const checkModelAvailability = async () => {
       console.log("[RoleplayChat] Checking model availability...");
-      const port = window.BONZAI_SERVER_PORT || 65000;
 
       // Check LLM model via electron API
       if (window.electronAPI?.checkModel) {
@@ -3329,36 +3332,38 @@ export default {
         }
       }
 
-      // Check Flask pipelines (using shared PIPELINE_MAP constant)
-      const checks = Object.entries(PIPELINE_MAP).map(
-        async ([modelKey, pipeline]) => {
-          try {
-            const response = await fetch(
-              `http://localhost:${port}/pipelines/plan`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pipeline }),
-              },
-            );
-            if (response.ok) {
-              const data = await response.json();
-              modelAvailability[modelKey] = data.ok === true;
-            } else {
-              modelAvailability[modelKey] = false;
-            }
-          } catch (e) {
-            modelAvailability[modelKey] = false;
-          }
-          console.log(
-            `[RoleplayChat] ${modelKey}: ${modelAvailability[modelKey] ? "available" : "not found"}`,
-          );
-        },
-      );
-
-      await Promise.all(checks);
+      await Promise.all(Object.keys(PIPELINE_MAP).map(checkPipeline));
       modelAvailabilityChecked.value = true;
     };
+
+    // Ask the server whether one model key's plan is on this device. It reads the disk only.
+    const checkPipeline = async (modelKey) => {
+      const port = window.BONZAI_SERVER_PORT || 65000;
+      const pipeline = pipelineFor(modelKey);
+      try {
+        const response = await fetch(
+          `http://localhost:${port}/pipelines/plan`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pipeline }),
+          },
+        );
+        if (response.ok) {
+          const data = await response.json();
+          modelAvailability[modelKey] = data.ok === true;
+        } else {
+          modelAvailability[modelKey] = false;
+        }
+      } catch (e) {
+        modelAvailability[modelKey] = false;
+      }
+      console.log(
+        `[RoleplayChat] ${modelKey}: ${modelAvailability[modelKey] ? "available" : "not found"}`,
+      );
+    };
+    // Choosing a companion with a stored voice, or one without, changes what its voice needs.
+    watch(() => pipelineFor("audio_quality"), (now, before) => { if (now !== before) checkPipeline("audio_quality"); });
 
     /**
      * Download a pipeline model via /pipelines/prefetch
@@ -3368,7 +3373,7 @@ export default {
       if (isDownloadingPipeline.value) return;
       mediaDownloadError.value = '';
       mediaDownloadKey.value = modelKey;
-      const pipeline = PIPELINE_MAP[modelKey];
+      const pipeline = pipelineFor(modelKey);
       if (!pipeline) {
         console.error(
           `[RoleplayChat] Unknown pipeline for model key: ${modelKey}`,
