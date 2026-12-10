@@ -195,6 +195,9 @@ test('every figure on a card for 120.4 GB and 3.4 GB reads 123.8 GB, and so does
 // The 3D view's card for the image model it paints with: its rows come from missingFromPlan. A part the plan does not
 // size says so in words, and the owner's damaged copy is said on its row, as on every other card.
 test('the painting model\'s rows say "Size not known" for a part the plan does not size, and "Damaged" for a damaged copy', async () => {
+  // The service speaks the owner's language: the catalog reads the saved one on load, and node may define
+  // localStorage with no storage behind it.
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem() {} }, configurable: true, writable: true });
   const { missingFromPlan } = await import('../src/services/sceneAssets.service.js');
   const items = missingFromPlan({ ok: false, repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', ok: false, missing: 2 }],
     required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', ok: false, expected_size: 3e9, damaged: true }] });

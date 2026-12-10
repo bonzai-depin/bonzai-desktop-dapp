@@ -12,6 +12,7 @@ import axios from 'axios';
 import { paintAll, looksLikeScene, paintingAt, paintingSeconds, notePace, chosenResolution, PAINT_RESOLUTIONS } from '../components/gen3d/generatedAssets.js';
 import { routeFlaskRequest } from './inferenceRouter.service.js';
 import { planRows } from '../utils/downloadPresentation.js';
+import { i18n } from '../i18n/index.js';
 
 const DATABASE = 'bonzai-3d-generated', STORE = 'assets';
 let opening = null;
@@ -108,6 +109,9 @@ export async function fetchPaintingModel({ serverUrl, onProgress = () => {}, can
   if (started.status !== 202) {
     if (started.status >= 200 && started.status < 300) return { ok: true, cancelled: false };
     if (started.status === 507) return { ok: false, cancelled: false, noSpace: started.data ?? {} };
+    // Another plain download still runs after the one followed (the service answers 409 to an update alone): the
+    // update waits for it, said in the owner's language, never as the service's code.
+    if (started.status === 409) throw coded(i18n.t('rcLicenses.downloadRunning'), 'running');
     throw coded(String(started.data?.error ?? `The media service answered ${started.status}`), started.status === 403 ? 'auth' : 'failed');
   }
   const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : [], ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean);

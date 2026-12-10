@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAINT_PIPELINE, PAINT_WAIT, awaitingPaint, fetchPaintingModel, missingFromPlan, paintResolution, paintScene, paintingAsk, paintingModelStatus, paintingWait, requestPainting } from '../src/services/sceneAssets.service.js';
 import { notePace } from '../src/components/gen3d/generatedAssets.js';
 import { planRows } from '../src/utils/downloadPresentation.js';
+
+// The service speaks the owner's language: the catalog reads the saved one on load, and node may define localStorage
+// with no storage behind it.
+Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem() {} }, configurable: true, writable: true });
+const { PAINT_PIPELINE, PAINT_WAIT, awaitingPaint, fetchPaintingModel, missingFromPlan, paintResolution, paintScene, paintingAsk, paintingModelStatus, paintingWait, requestPainting } = await import('../src/services/sceneAssets.service.js');
 
 // What this device kept before a resolution could be chosen: a quarter of an hour for one painting, and the 512 px
 // painting that took it 280 s. The workspace reads its settings from here, as it does in the app.
@@ -141,6 +145,17 @@ test('an update asked while a plain download of the model runs follows it, then 
   const order = http.asked.map(call => `${call.method} ${call.path}`);
   assert.deepEqual(order, ['POST /pipelines/prefetch', 'GET /downloads/status/plain', 'POST /pipelines/prefetch', 'GET /downloads/status/update']);
   assert.deepEqual(http.asked[2].body, { pipeline: 'image_turbo', deep_validate: true, update: true }, 'the second ask is still the update');
+});
+
+test('an update that must wait again says so in the owner\'s words, never as the service\'s code', async () => {
+  // Another plain download began while the first was followed: the second answer is a 409 too.
+  const running = { status: 409, data: { ok: false, error: 'download_running', pipeline_id: 'plain', message: 'A download is running; update after it finishes.' } };
+  const http = service({
+    'POST /pipelines/prefetch': running,
+    'GET /downloads/status/plain': { status: 200, data: { status: 'completed', total_progress: 100, tasks: {} } },
+  });
+  await assert.rejects(fetchPaintingModel({ serverUrl, http, update: true, wait: async () => {} }),
+    error => error.code === 'running' && error.message === 'A download is running; update after it finishes' && !/download_running/.test(error.message));
 });
 
 test('skipping a painting drops the request and frees the image model on this device', async () => {
