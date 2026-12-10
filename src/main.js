@@ -6081,9 +6081,12 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
   const partFilenames = generateMultiPartFilenames(baseName, totalParts);
   const downloadedPaths = [];
 
-  // Final merged filename (without part numbers)
+  // A joined file left by an earlier version, used when it is there.
   const mergedFilename = normalizeModelFilename(`${baseName}.gguf`);
   const mergedPath = path.join(MODEL_DIR, mergedFilename);
+  // Progress, the active download and its cancel are keyed on the name the catalog asked for, the first part's:
+  // every screen matches them by the model's filename, and the joined name is no model's filename.
+  const key = normalizeModelFilename(filename);
 
   // Check if already merged
   const partPaths = multiPartPaths(multiPart);
@@ -6096,9 +6099,10 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
     return { savedPath: mergedPath, isMultiPart: true, merged: true };
   }
 
+  if (activeDownloads.has(key)) return { error: "This model is already downloading" };
   console.log(`[Multi-Part Download] Starting download of ${totalParts} parts for ${baseName}`);
-  activeDownloads.set(mergedFilename, { url: baseUrl, percent: 0, status: "downloading" });
-  activeDownloadItems.delete(mergedFilename);
+  activeDownloads.set(key, { url: baseUrl, percent: 0, status: "downloading" });
+  activeDownloadItems.delete(key);
 
   try {
     // Phase 1: Download all parts (80% of progress)
@@ -6113,7 +6117,7 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         console.log(`[Multi-Part Download] Part ${partNum}/${totalParts} already exists, skipping`);
         downloadedPaths.push(partPath);
         win.webContents.send("download-progress", {
-          filename: mergedFilename,
+          filename: key,
           percent: partNum / totalParts,
           part: partNum,
           totalParts,
@@ -6130,21 +6134,21 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         directory: MODEL_DIR,
         showBadge: false,
         onStarted: (item) => {
-          activeDownloadItems.set(mergedFilename, item);
+          activeDownloadItems.set(key, item);
         },
         onProgress: (p) => {
           // Download phase is 0-80% of total progress
           const overallPct = (i + p.percent) / totalParts;
           win.setProgressBar(overallPct);
           win.webContents.send("download-progress", {
-            filename: mergedFilename,
+            filename: key,
             percent: overallPct,
             part: partNum,
             totalParts,
             partPercent: p.percent,
             phase: "downloading",
           });
-          activeDownloads.set(mergedFilename, {
+          activeDownloads.set(key, {
             url: baseUrl,
             percent: overallPct,
             status: "downloading",
@@ -6154,7 +6158,7 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
         },
         onCancel: () => {
           win.webContents.send("download-progress", {
-            filename: mergedFilename,
+            filename: key,
             percent: 0,
             part: partNum,
             totalParts,
@@ -6172,10 +6176,10 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
     // The parts are kept as published: llama.cpp loads them from the first one.
     console.log(`[Multi-Part Download] All ${totalParts} parts downloaded`);
     win.setProgressBar(-1);
-    activeDownloads.delete(mergedFilename);
-    activeDownloadItems.delete(mergedFilename);
-    console.log(`[Multi-Part Download] Complete: ${mergedFilename}`);
-    win.webContents.send("download-progress", { filename: mergedFilename, percent: 1, status: "completed" });
+    activeDownloads.delete(key);
+    activeDownloadItems.delete(key);
+    console.log(`[Multi-Part Download] Complete: ${baseName}`);
+    win.webContents.send("download-progress", { filename: key, percent: 1, status: "completed" });
 
     return {
       savedPath: downloadedPaths[0],
@@ -6186,12 +6190,12 @@ async function downloadMultiPartModel(win, baseUrl, filename, multiPart) {
   } catch (error) {
     console.error("[Multi-Part Download] Failed:", error);
     win?.setProgressBar(-1);
-    activeDownloads.delete(mergedFilename);
-    activeDownloadItems.delete(mergedFilename);
+    activeDownloads.delete(key);
+    activeDownloadItems.delete(key);
     if (error instanceof CancelError) {
       return { canceled: true, isMultiPart: true };
     }
-    win.webContents.send("download-progress", { filename: mergedFilename, status: "failed", error: error.message || "Multi-part download failed" });
+    win.webContents.send("download-progress", { filename: key, status: "failed", error: error.message || "Multi-part download failed" });
     return { error: error.message || "Multi-part download failed" };
   }
 }
