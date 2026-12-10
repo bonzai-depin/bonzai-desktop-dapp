@@ -26,7 +26,7 @@ DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_pinned_hub_url", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
-         "_json_sanitize", "_nonzero")
+         "_json_sanitize", "_nonzero", "_listed_bytes")
 # Text-to-video reads no image, so it starts the plan without the image adapter.
 ROUTES = {"/video": ("ltx2_gguf_video", "video_fast_t2v", {"prompt": "A harbour at dawn", "mode": "t2v"}),
           "/video/quality": ("wan_i2v_video", "video_quality", {"prompt": "A harbour at dawn", "image_base64": "aGk="})}
@@ -47,7 +47,7 @@ class VideoRefusalTest(unittest.TestCase):
         self.root = Path(folder.name)
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS", "PREVIOUS_SIZES"))]
+                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS", "PREVIOUS_SIZES", "LISTED_REPO_FILES"))]
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
         # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.

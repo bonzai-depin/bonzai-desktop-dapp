@@ -34,7 +34,7 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
              "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
-             "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision",
+             "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision", "_listed_bytes",
              "pipelines_verify")
 
 
@@ -342,10 +342,19 @@ class DownloadNeedTest(OfflineScope):
         self.assertEqual(data["free_bytes"], shutil.disk_usage(self.models).free)
         self.assertOffline()
 
-    def test_a_file_without_a_pinned_size_makes_the_total_a_lower_bound(self):
-        data = self.plan("image_standard")
-        self.assertFalse(data["download_bytes_known"])
+    def test_every_repository_a_plan_fetches_is_sized_before_it_downloads(self):
+        # An unsized repository once counted as nothing: with 1 byte free, music's 11.1 GB was not refused.
+        for name in plan_names():
+            with self.subTest(pipeline=name):
+                data = self.plan(name)
+                self.assertTrue(data["download_bytes_known"], f"{name} has a repository or file of unknown size")
+        music = self.plan("music")
+        self.assertGreater(music["download_bytes"], 11_000_000_000)
         self.assertOffline()
+
+    def test_something_of_unknown_size_makes_the_total_a_lower_bound(self):
+        need = self.scope["_download_need"]([{"ok": False, "bytes": None}, {"ok": False, "bytes": 5}], [])
+        self.assertEqual((need["download_bytes"], need["download_bytes_known"]), (5, False))
 
     def test_a_download_that_cannot_fit_is_refused_before_it_starts(self):
         with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10_000_000_000)):

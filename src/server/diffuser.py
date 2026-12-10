@@ -391,6 +391,174 @@ WAN_PINNED_FILES = {
     "tokenizer/tokenizer.json": (16_837_459, "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"),
     "vae/diffusion_pytorch_model.safetensors": (507_591_892, "d6e524b3fffede1787a74e81b30976dce5400c4439ba64222168e607ed19e793"),
 }
+# The files of the other repositories a plan fetches: those their download patterns select (the whole repository for a
+# fine-tune), from each repository's listing at its pinned commit in HUB_REVISIONS, 2026-12-10. Path: (size, SHA-256 of a
+# large file, or None). A download is sized from them before it starts, and its large files are checked against them
+# when it completes. Readiness still decides what a folder needs by REPO_SPECS.
+LISTED_REPO_FILES = {
+    "ACE-Step/acestep-v15-xl-turbo-diffusers": {
+        "condition_encoder/config.json": (502, None),
+        "condition_encoder/diffusion_pytorch_model.safetensors": (1_218_676_312, "ca111ca95858c8d3c3678c986dda03df20778c0de009f57109c1052866d522b2"),
+        "model_index.json": (491, None),
+        "scheduler/scheduler_config.json": (484, None),
+        "silence_latent.pt": (3_841_215, "a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b"),
+        "text_encoder/config.json": (1_354, None),
+        "text_encoder/model.safetensors": (1_191_586_416, "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"),
+        "tokenizer/added_tokens.json": (707, None),
+        "tokenizer/chat_template.jinja": (4_116, None),
+        "tokenizer/merges.txt": (1_671_853, None),
+        "tokenizer/special_tokens_map.json": (613, None),
+        "tokenizer/tokenizer.json": (11_423_705, "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"),
+        "tokenizer/tokenizer_config.json": (5_404, None),
+        "tokenizer/vocab.json": (2_776_833, None),
+        "transformer/config.json": (1_303, None),
+        "transformer/diffusion_pytorch_model-00001-of-00002.safetensors": (4_986_971_904, "814723a63ba0b11dc4a7e8a5d43b8107c947fcdb5ab1e30c65469252272b35d7"),
+        "transformer/diffusion_pytorch_model-00002-of-00002.safetensors": (3_350_889_672, "38ab6a8443be10b3c4bb0b784a5b78d471358d1b4982c139cb7893c455670b67"),
+        "transformer/diffusion_pytorch_model.safetensors.index.json": (58_395, None),
+        "vae/config.json": (438, None),
+        "vae/diffusion_pytorch_model.safetensors": (337_431_388, "da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0"),
+    },
+    "google/timesfm-2.0-500m-pytorch": {
+        "torch_model.ckpt": (1_995_545_448, "a3a1362cdc26f0dde45c9790c438951ff02af96b2d1d6445fdb58f28c77e18de"),
+    },
+    "hexgrad/Kokoro-82M": {
+        "config.json": (2_351, None),
+        "kokoro-v1_0.pth": (327_212_226, "496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4"),
+        "voices/af_alloy.pt": (523_425, "6d877149dd8b348fbad12e5845b7e43d975390e9f3b68a811d1d86168bef5aa3"),
+        "voices/af_aoede.pt": (523_425, "c03bd1a4c3716c2d8eaa3d50022f62d5c31cfbd6e15933a00b17fefe13841cc4"),
+        "voices/af_bella.pt": (523_425, "8cb64e02fcc8de0327a8e13817e49c76c945ecf0052ceac97d3081480e8e48d6"),
+        "voices/af_heart.pt": (523_425, "0ab5709b8ffab19bfd849cd11d98f75b60af7733253ad0d67b12382a102cb4ff"),
+        "voices/af_jessica.pt": (523_435, "cdfdccb8cc975aa34ee6b89642963b0064237675de0e41a30ae64cc958dd4e87"),
+        "voices/af_kore.pt": (523_420, "8bfbc512321c3db49dff984ac675fa5ac7eaed5a96cc31104d3a9080e179d69d"),
+        "voices/af_nicole.pt": (523_430, "c5561808bcf5250fe8c5f5de32caf2d94f27e57e95befdb098c5c85991d4c5da"),
+        "voices/af_nova.pt": (523_420, "e0233676ddc21908c37a1f102f6b88a59e4e5c1bd764983616eb9eda629dbcd2"),
+        "voices/af_river.pt": (523_425, "e149459bd9c084416b74756b9bd3418256a8b839088abb07d463730c369dab8f"),
+        "voices/af_sarah.pt": (523_425, "49bd364ea3be9eb3e9685e8f9a15448c4883112a7c0ff7ab139fa4088b08cef9"),
+        "voices/af_sky.pt": (523_351, "c799548aed06e0cb0d655a85a01b48e7f10484d71663f9a3045a5b9362e8512c"),
+        "voices/am_adam.pt": (523_420, "ced7e284aba12472891be1da3ab34db84cc05cc02b5889535796dbf2d8b0cb34"),
+        "voices/am_echo.pt": (523_420, "8bcfdc852bc985fb45c396c561e571ffb9183930071f962f1b50df5c97b161e8"),
+        "voices/am_eric.pt": (523_420, "ada66f0eefff34ec921b1d7474d7ac8bec00cd863c170f1c534916e9b8212aae"),
+        "voices/am_fenrir.pt": (523_430, "98e507eca1db08230ae3b6232d59c10aec9630022d19accac4f5d12fcec3c37a"),
+        "voices/am_liam.pt": (523_420, "c82550757ddb31308b97f30040dda8c2d609a9e2de6135848d0a948368138518"),
+        "voices/am_michael.pt": (523_435, "9a443b79a4b22489a5b0ab7c651a0bcd1a30bef675c28333f06971abbd47bd37"),
+        "voices/am_onyx.pt": (523_420, "e8452be16cd0f6da7b4579eaf7b1e4506e92524882053d86d72b96b9a7fed584"),
+        "voices/am_puck.pt": (523_420, "dd1d8973f4ce4b7d8ae407c77a435f485dabc052081b80ea75c4f30b84f36223"),
+        "voices/bf_emma.pt": (523_420, "d0a423deabf4a52b4f49318c51742c54e21bb89bbbe9a12141e7758ddb5da701"),
+        "voices/bf_isabella.pt": (523_440, "cdd4c37003805104d1d08fb1e05855c8fb2c68de24ca6e71f264a30aaa59eefd"),
+        "voices/bm_george.pt": (523_430, "f1bc812213dc59774769e5c80004b13eeb79bd78130b11b2d7f934542dab811b"),
+        "voices/bm_lewis.pt": (523_425, "b5204750dcba01029d2ac9cec17aec3b20a6d64073c579d694a23cb40effbd0e"),
+    },
+    "MiniMaxAI/MiniMax-H3": {
+        "audio_scheduler/scheduler_config.json": (96, None),
+        "audio_vae/config.json": (2_271, None),
+        "modular_model_index.json": (2_935, None),
+        "processor/chat_template.json": (5_499, None),
+        "processor/merges.txt": (1_671_839, None),
+        "processor/preprocessor_config.json": (390, None),
+        "processor/tokenizer.json": (7_032_403, None),
+        "processor/tokenizer_config.json": (11_003, None),
+        "processor/video_preprocessor_config.json": (385, None),
+        "processor/vocab.json": (2_776_833, None),
+        "scheduler/scheduler_config.json": (97, None),
+        "text_encoder/config.json": (1_474, None),
+        "tokenizer/merges.txt": (1_671_839, None),
+        "tokenizer/tokenizer.json": (7_032_403, None),
+        "tokenizer/tokenizer_config.json": (11_003, None),
+        "tokenizer/vocab.json": (2_776_833, None),
+        "vae/config.json": (2_011, None),
+    },
+    "Qwen/Qwen-Image-2.1": {
+        "model_index.json": (447, None),
+        "processor/added_tokens.json": (707, None),
+        "processor/chat_template.jinja": (5_292, None),
+        "processor/merges.txt": (1_671_853, None),
+        "processor/preprocessor_config.json": (782, None),
+        "processor/special_tokens_map.json": (613, None),
+        "processor/tokenizer.json": (11_422_654, "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
+        "processor/tokenizer_config.json": (5_445, None),
+        "processor/video_preprocessor_config.json": (817, None),
+        "processor/vocab.json": (2_776_833, None),
+        "scheduler/scheduler_config.json": (485, None),
+        "text_encoder/config.json": (1_517, None),
+        "text_encoder/generation_config.json": (213, None),
+        "text_encoder/model-00001-of-00004.safetensors": (4_998_056_552, "dde00291b5f7fb92013895310a3da0ddba78674df9f10d505d375243dc01fc6f"),
+        "text_encoder/model-00002-of-00004.safetensors": (4_915_962_464, "9047faccc0a6d98496a52d55f27be1c94a9c259d1e283fbea0128d054a948d42"),
+        "text_encoder/model-00003-of-00004.safetensors": (4_915_962_496, "8c54187654c0176b73ae73785bf791dc9a14c9df7fb4310083a09d42048cb57e"),
+        "text_encoder/model-00004-of-00004.safetensors": (2_704_357_976, "5311532aaaeae3259eb6a7b2c600636be1159adf7ded35f53579f7d0e7d43cdd"),
+        "text_encoder/model.safetensors.index.json": (67_795, None),
+        "transformer/config.json": (370, None),
+        "vae/config.json": (2_079, None),
+        "vae/diffusion_pytorch_model.safetensors": (1_350_989_512, "a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417"),
+    },
+    "Qwen/Qwen-Image-2.1-Turbo": {
+        "model_index.json": (578, None),
+        "processor/chat_template.jinja": (5_292, None),
+        "processor/processor_config.json": (1_300, None),
+        "processor/tokenizer.json": (11_422_650, "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"),
+        "processor/tokenizer_config.json": (705, None),
+        "scheduler/scheduler_config.json": (486, None),
+        "text_encoder/config.json": (1_542, None),
+        "text_encoder/generation_config.json": (241, None),
+        "text_encoder/model.safetensors": (17_534_340_584, "a1eee8233f3063466dd3b06e857b0a2cf13a77c543908374771d51a546beb2e0"),
+        "transformer/config.json": (370, None),
+        "vae/config.json": (2_172, None),
+        "vae/diffusion_pytorch_model.safetensors": (675_508_656, "71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c"),
+    },
+    "Qwen/Qwen3.5-0.8B": {
+        ".gitattributes": (1_570, None),
+        "LICENSE": (11_544, None),
+        "README.md": (61_705, None),
+        "chat_template.jinja": (7_755, None),
+        "config.json": (2_907, None),
+        "merges.txt": (3_353_259, None),
+        "model.safetensors-00001-of-00001.safetensors": (1_746_942_600, "04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696"),
+        "model.safetensors.index.json": (50_900, None),
+        "preprocessor_config.json": (390, None),
+        "tokenizer.json": (12_807_982, "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"),
+        "tokenizer_config.json": (16_709, None),
+        "video_preprocessor_config.json": (385, None),
+        "vocab.json": (6_722_759, None),
+    },
+    "Qwen/Qwen3.6-27B": {
+        ".gitattributes": (1_570, None),
+        "LICENSE": (11_343, None),
+        "README.md": (62_623, None),
+        "chat_template.jinja": (7_816, None),
+        "config.json": (4_308, None),
+        "configuration.json": (51, None),
+        "generation_config.json": (202, None),
+        "merges.txt": (3_353_259, None),
+        "model-00001-of-00015.safetensors": (3_968_861_352, "5f21d4e349aef6c74bedef7b3835dc8c11a16dd5ce72f4437e2284f1e83736e9"),
+        "model-00002-of-00015.safetensors": (3_921_677_136, "03de44dc7e933025498d72f8d7ea32d5cde16eb7a85b35ff1fa49a737f4b2242"),
+        "model-00003-of-00015.safetensors": (3_921_677_128, "5c3a68304dabeaa5a0eb70a5e383d2b8134997ef6d5c1e8afdcd236091c847f2"),
+        "model-00004-of-00015.safetensors": (3_921_677_128, "ba8b0849cb4c4c97e674709bfe56a9c008d7563a68ac57120ceb2855a73a9944"),
+        "model-00005-of-00015.safetensors": (3_921_677_112, "a5abc1d5e9583409193e2cd58a671a4ed98467a6eaf883cd4377e3cc02021c22"),
+        "model-00006-of-00015.safetensors": (3_900_710_888, "160d914e2e4704a401a3eab9e9eec3380e5723a35981c9169bedfb82ea32e6d6"),
+        "model-00007-of-00015.safetensors": (3_994_391_976, "0bcd0ce28c7d2cc6f5ab2c21902cd032fec0cc5f29e0897e3bb0967add388e47"),
+        "model-00008-of-00015.safetensors": (3_879_219_776, "584a0ed8018d3b19ce8e533d08a460454650027901be6323b50b591da143dca6"),
+        "model-00009-of-00015.safetensors": (3_921_677_136, "e7e3e1a17a2673340eb6bba95c3c6f07b12e7746ee738dde56551cbde27656f5"),
+        "model-00010-of-00015.safetensors": (3_921_677_128, "e8934789f4742c11da88f937da84bdbb8764c8a7f7ebe9e7b056bcbd41b14285"),
+        "model-00011-of-00015.safetensors": (3_921_677_136, "44e8fe06d2d609bf20b16b1d2f42348ca2dc99179721f76035ff50db678f9a8a"),
+        "model-00012-of-00015.safetensors": (3_921_677_136, "33c5d7d18e1b3f661334dff736fc7d00561f1f1bb9d2970c669b40d2e582974e"),
+        "model-00013-of-00015.safetensors": (3_995_081_848, "68db2ebb03231238c2a114f3642df967a970a1d96b029adc427838cb5cf7f27a"),
+        "model-00014-of-00015.safetensors": (3_942_652_952, "26c114fb6d5d4131ab227552d489d7a97c8c958a9ed94f6d3d1584f6cfe4b9fb"),
+        "model-00015-of-00015.safetensors": (508_670_568, "b84b5b1315e865c9a19a444045d422a73e3e2e31ce3766797cffd3507c68c9c9"),
+        "model.safetensors.index.json": (112_216, None),
+        "preprocessor_config.json": (390, None),
+        "tokenizer.json": (12_807_982, "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"),
+        "tokenizer_config.json": (9_983, None),
+        "video_preprocessor_config.json": (385, None),
+        "vocab.json": (6_722_759, None),
+    },
+    "ResembleAI/chatterbox": {
+        "Cangjie5_TC.json": (1_920_163, None),
+        "conds.pt": (107_374, "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e"),
+        "grapheme_mtl_merged_expanded_v1.json": (69_989, None),
+        "s3gen.pt": (1_057_165_844, "9b9ff07e60b20c136e2b1b3d7563a24604e8d2c4c267888d1ee929dd0151d2a3"),
+        "t3_mtl23ls_v3.safetensors": (2_143_989_928, "5abca8321ede76f8e61f1cc0d19aea6c946b28871017ce8726f8a69203f05953"),
+        "ve.pt": (5_698_626, "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1"),
+    },
+}
 # The pinned files of each repository. A download checks each one against its size and SHA-256 when it finishes, so a
 # file cut short, or changed upstream since it was pinned, is refused instead of loaded.
 PINNED_REPO_FILES = {
@@ -399,6 +567,8 @@ PINNED_REPO_FILES = {
     Z_REPO: Z_PINNED_FILES,
     LTX2_REPO: LTX2_PINNED_FILES,
     WAN_REPO: WAN_PINNED_FILES,
+    **{repo: {name: pin for name, pin in files.items() if pin[1]} for repo, files in LISTED_REPO_FILES.items()
+       if any(pin[1] for pin in files.values())},
 }
 # The commit each Hugging Face repository is downloaded at, from one model-info request per repository on 2026-12-10
 # (https://huggingface.co/api/models/<repo>, its "sha"). A moving branch can serve other bytes than the sizes and
@@ -2071,18 +2241,33 @@ def _has_any_weights(path: Path) -> bool:
     return False
 
 
+def _listed_bytes(root: Path, listed: Dict[str, Any]) -> int:
+    """What a download of these listed files still fetches into root: each one it does not hold, less its .part."""
+    total = 0
+    for name, (size, _sha256) in listed.items():
+        path = root / name
+        if path.is_file():
+            continue
+        part = path.with_suffix(path.suffix + ".part")
+        total += max(0, int(size) - (part.stat().st_size if part.is_file() else 0))
+    return total
+
+
 def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     root = repo_local_dir(repo_id)
+    listed = LISTED_REPO_FILES.get(repo_id, {})
     if repo_id == KOKORO_REPO:
         # Downloaded here, or left in the Hugging Face cache by an earlier install: either is read in place.
         missing = kokoro_missing_files(root, KOKORO_VOICES)
+        sized = all(name in listed for name in missing)
         return {"repo": repo_id, "root": str(root), "exists": root.exists() or not missing, "ok": not missing,
-                "missing": missing, "bytes": None if missing else 0}
+                "missing": missing, "bytes": sum(listed[name][0] for name in missing) if sized else None}
     spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
     pinned = spec.get("file_sizes", {})
-    # What is still to download, from the pinned sizes: None when this repository pins none.
+    # What is still to download: from the pinned sizes, or else from the listing, each file the folder does not hold
+    # less what a resumed download holds of it. None when this repository has neither.
     report = {"repo": repo_id, "root": str(root), "exists": root.exists(), "ok": False, "missing": [], "updates": [],
-              "bytes": sum(pinned.values()) if pinned else None}
+              "bytes": sum(pinned.values()) if pinned else _listed_bytes(root, listed) if listed else None}
     if not root.exists():
         # Some models are downloaded via `huggingface_hub.hf_hub_download` /
         # `snapshot_download` which default to `~/.cache/huggingface/hub`.
@@ -9173,10 +9358,13 @@ def training_info():
             "fp16": device.type in ("cuda", "mps"),
             "bf16": device.type == "cuda",
         },
-        # Whether each base model is on this device, and the pipeline that downloads it when it is not.
+        # Whether each base model is on this device, the pipeline that downloads it when it is not, and what that
+        # download takes, from the repository's listing at its pinned commit, with the free space it must fit in.
         "supported_llm_models": [{"key": k, "repo": v, "pipeline": f"llm_training_{k}",
-                                  "ready": bool(_cached_repo_readiness(v).get("ok"))}
-                                 for k, v in LLM_FINETUNE_MODELS.items()],
+                                  "ready": bool(readiness.get("ok")), "bytes": readiness.get("bytes")}
+                                 for k, v in LLM_FINETUNE_MODELS.items()
+                                 for readiness in [_cached_repo_readiness(v)]],
+        "free_bytes": _free_bytes(),
         "supported_image_models": [
             {"key": "sdxl-base-1.0", "repo": SDXL_BASE_REPO},
         ],

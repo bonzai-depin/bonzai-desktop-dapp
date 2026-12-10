@@ -555,7 +555,8 @@ class PinnedReadiness:
         self.models = Path(folder.name)
         self.scope = module_scope()
         names = ("repo_local_dir", "_repo_completeness", "_has_any_weights", "_tokenizer_ok", "_nonzero",
-                 "_is_valid_safetensors", "_is_valid_gguf", "_verified_marker", "_verified_marker_path")
+                 "_is_valid_safetensors", "_is_valid_gguf", "_verified_marker", "_verified_marker_path",
+                 "_listed_bytes")
         body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
         self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
                           DEFAULT_SPEC={"must_files": ["model_index.json"]})

@@ -21,7 +21,7 @@ sys.path.insert(0, str(SOURCE.parent))
 TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
 REPOS = ("SDXL_BASE_REPO", "SDXL_REFINER_REPO", "Z_REPO", "LTX2_REPO", "WAN_REPO")
 MAPS = ("SDXL_BASE_PINNED_FILES", "SDXL_REFINER_PINNED_FILES", "Z_PINNED_FILES", "LTX2_PINNED_FILES",
-        "WAN_PINNED_FILES", "PINNED_REPO_FILES", "HUB_REVISIONS", "VERIFIED_DIR")
+        "WAN_PINNED_FILES", "LISTED_REPO_FILES", "PINNED_REPO_FILES", "HUB_REVISIONS", "VERIFIED_DIR")
 HELPERS = ("_download_repo_files", "_hub_revision", "_write_verified_marker", "_verified_marker_path", "_verified_marker")
 
 
@@ -60,7 +60,10 @@ class RepoFileDownloadTest(unittest.TestCase):
 
     def test_every_repository_with_pinned_files_is_checked(self):
         pinned = self.env["PINNED_REPO_FILES"]
-        self.assertEqual(sorted(pinned), sorted(self.env[name] for name in REPOS))
+        # The five whose loads are held to exact files, and every listed repository with a large file to check.
+        listed = {repo for repo, files in self.env["LISTED_REPO_FILES"].items() if any(sha for _, sha in files.values())}
+        self.assertEqual(sorted(pinned), sorted({*(self.env[name] for name in REPOS), *listed}))
+        self.assertIn("Qwen/Qwen3.6-27B", pinned, "a fine-tune's shards are checked when they arrive")
         for repo_id, files in pinned.items():
             for path, (size, sha256) in files.items():
                 self.assertGreater(size, 0, f"{repo_id}/{path}")

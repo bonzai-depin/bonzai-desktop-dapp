@@ -31,7 +31,7 @@ DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
-         "_json_sanitize", "_nonzero", "_chatterbox_language_code")
+         "_json_sanitize", "_nonzero", "_chatterbox_language_code", "_listed_bytes")
 ROUTES = {
     "/audio/quality/design": ("audio_quality_design", {"text": "Hello there", "instruct": "Female, warm and calm"}),
     "/audio/quality/persona": ("audio_quality_persona",
@@ -58,7 +58,7 @@ class VoiceDesignRefusalTest(unittest.TestCase):
         self.root.mkdir()
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id in ("CHATTERBOX_REPO", "KOKORO_VOICES", "EXPECTED_SIZES")]
+                     and node.targets[0].id in ("CHATTERBOX_REPO", "KOKORO_VOICES", "EXPECTED_SIZES", "LISTED_REPO_FILES")]
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
         # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.

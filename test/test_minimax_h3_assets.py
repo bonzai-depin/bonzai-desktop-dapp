@@ -141,7 +141,8 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
 
     ROUTE = ("minimax_h3_video", "_auto_download", "_h3_image_canvas", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for",
              "_sf", "_pinned_hub_url", "_expected_size", "_single_file_status", "_cached_repo_readiness", "_repo_readiness",
-             "_repo_completeness", "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_nonzero")
+             "_repo_completeness", "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_nonzero",
+             "_listed_bytes")
 
     def setUp(self):
         from flask import Flask, jsonify, request

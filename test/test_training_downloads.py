@@ -26,7 +26,7 @@ DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
 GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
-         "_json_sanitize", "_nonzero", "_has_any_weights", "_tokenizer_ok", "_training_record_path")
+         "_json_sanitize", "_nonzero", "_has_any_weights", "_tokenizer_ok", "_training_record_path", "_listed_bytes")
 LOADERS = {"from_pretrained", "from_single_file", "load_config"}
 
 
@@ -66,7 +66,7 @@ class TrainingRefusalTest(unittest.TestCase):
             _start_prefetch_pipeline=self.prefetch, requests=mock.Mock(head=self.lookups),
             threading=mock.Mock(Thread=self.threads), logger=mock.Mock(),
         )
-        body = constants("LLM_FINETUNE_MODELS", "EXPECTED_SIZES") + functions(TREE, *GUARD, "start_llm_finetuning")
+        body = constants("LLM_FINETUNE_MODELS", "EXPECTED_SIZES", "LISTED_REPO_FILES") + functions(TREE, *GUARD, "start_llm_finetuning")
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
         # The training repositories' completeness rules, as the service writes them in REPO_SPECS.
         specs, = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
@@ -109,9 +109,22 @@ class TrainingRefusalTest(unittest.TestCase):
         info, = functions(TREE, "training_info")
         source = ast.unparse(info)
         self.assertIn("'pipeline': f'llm_training_{k}'", source)
-        self.assertIn("'ready': bool(_cached_repo_readiness(v).get('ok'))", source)
+        self.assertIn("for readiness in [_cached_repo_readiness(v)]", source)
+        self.assertIn("'ready': bool(readiness.get('ok')), 'bytes': readiness.get('bytes')", source)
+        self.assertIn("'free_bytes': _free_bytes()", source)
         for key, repo in self.scope["LLM_FINETUNE_MODELS"].items():
             self.assertEqual(self.scope["_plan_for"](f"llm_training_{key}"), {"repos_to_fetch": [repo], "single_files": []})
+
+    def test_a_base_model_is_sized_from_its_pinned_listing(self):
+        # The training card once said nothing of a 55.6 GB download, and the space check counted nothing.
+        for repo in self.scope["LLM_FINETUNE_MODELS"].values():
+            with self.subTest(repo=repo):
+                listed = self.scope["LISTED_REPO_FILES"][repo]
+                report = self.scope["_repo_completeness"](repo)
+                self.assertFalse(report["ok"])
+                self.assertEqual(report["bytes"], sum(size for size, _ in listed.values()))
+                self.assertTrue(any(sha for _, sha in listed.values()), "its weights have digests to check")
+        self.assertGreater(self.scope["_repo_completeness"]("Qwen/Qwen3.6-27B")["bytes"], 55_000_000_000)
 
 
 class TrainingReadsLocalFilesTest(unittest.TestCase):

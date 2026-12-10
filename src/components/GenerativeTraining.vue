@@ -61,7 +61,9 @@
         <p v-if="!llmModels.length && !trainingInfoLoading" class="bz-train__helper">Supported models will appear here when the local training service is available.</p>
         <!-- The base model is read from this device: a missing one is downloaded here, at the person's request. -->
         <DownloadRequirement v-if="baseModelMissing" category="text"
-          :items="[{ name: selectedLlm.repo, category: 'text' }]" :tasks="baseDownload.tasks"
+          :items="[{ name: selectedLlm.repo, category: 'text', bytes: baseNeed.needKnown ? baseNeed.needBytes : undefined }]"
+          :need-bytes="baseNeed.needBytes" :need-known="baseNeed.needKnown" :free-bytes="baseNeed.freeBytes"
+          :tasks="baseDownload.tasks"
           :active="baseDownload.active" :progress="baseDownload.progress" :error="baseDownload.error"
           :cancellable="baseDownload.ids.length > 0" :cancelling="baseDownload.cancelling"
           :disabled="training.active" @download="downloadBaseModel" @cancel="cancelBaseDownload" />
@@ -671,6 +673,7 @@ import TokenizationProgress from './TokenizationProgress.vue'
 import HubPublish from './HubPublish.vue'
 import TrainingDatasetStudio from './training/TrainingDatasetStudio.vue'
 import DownloadRequirement from './DownloadRequirement.vue'
+import { downloadNeed } from '../utils/downloadPresentation.js'
 import { cancelLocalDownloads } from '../services/downloadCancellation.js'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { trainingErrorMessage, trainingProgressMessage } from '../services/trainingMessages.js'
@@ -761,12 +764,23 @@ function selectTarget(target) { if (!training.active && targetAvailable(target))
 const selectedLlm = computed(() => llmModels.value.find(model => model.key === tuneConfig.base_model) || null)
 const baseModelMissing = computed(() => selectedTarget.value === 'text' && selectedLlm.value?.ready === false)
 const baseDownload = reactive({ active: false, progress: 0, tasks: [], error: '', ids: [], cancelling: false })
+// What the base model's download takes, from its pinned listing, and the free space it must fit in. A refusal for space
+// carries the server's own figures.
+const baseRefusal = ref(null)
+const baseNeed = computed(() => baseRefusal.value || {
+  needBytes: Number.isFinite(selectedLlm.value?.bytes) ? selectedLlm.value.bytes : 0,
+  needKnown: Number.isFinite(selectedLlm.value?.bytes),
+  freeBytes: Number.isFinite(trainingInfo.value?.free_bytes) ? trainingInfo.value.free_bytes : null,
+})
+watch(() => selectedLlm.value?.pipeline, () => { baseRefusal.value = null })
 async function downloadBaseModel() {
   const model = selectedLlm.value
   if (!model?.pipeline || baseDownload.active) return
   Object.assign(baseDownload, { active: true, progress: 0, tasks: [], error: '', ids: [], cancelling: false })
   try {
     const started = await axios.post(`${API_BASE}/pipelines/prefetch`, { pipeline: model.pipeline, deep_validate: true }, { validateStatus: () => true })
+    // It does not fit: the card says how much it needs and how much is free, and nothing started.
+    if (started.status === 507) { baseRefusal.value = downloadNeed(started.data); return }
     if (started.status >= 400) throw new Error(started.data?.error || `HTTP ${started.status}`)
     const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : []
     const ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean)
