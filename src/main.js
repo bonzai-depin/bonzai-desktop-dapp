@@ -1,7 +1,7 @@
 import { mediaCategory } from './main/openrouterMedia.js';
 import { createOpenRouter } from './main/openrouter.js';
 import { createChatRoute, createCreationRoute } from './main/chatRoute.js';
-import { tooLargeHere } from './main/heldModel.js';
+import { heldRefusal, launchedHere, tooLargeHere } from './main/heldModel.js';
 import { createMediaProduction } from './main/mediaProduction.js';
 import { localInference, startInferenceBroker } from './services/localInferenceCoordinator.js';
 import { createScenarioRunner } from './main/performance/scenarioRunner.js';
@@ -6534,7 +6534,8 @@ async function ensureModel(_event, modelOrKey, options = {}) {
       llamaServer.isRunning() &&
       currentLoadedModel?.filename?.toLowerCase() === requestedFilename
     ) {
-      if (held && currentLoadedModel.pooled) return { ok: false, code: "model_too_large", error: tooLargeHere(requestedFilename).message };
+      const refused = held && heldRefusal({ ...runningHere(), filename: requestedFilename });
+      if (refused) return { ok: false, code: refused.code, error: refused.message };
       return {
         ok: true,
         filename: requestedFilename,
@@ -6646,8 +6647,9 @@ async function loadModel(_event, currentModel, options = {}) {
     (currentModel.specDraftNMax == null || currentModel.specDraftNMax === (currentLoadedModel.specDraftNMax ?? 2)) &&
     !currentModel.forceReload
   ) {
-    // A request its team keeps here never runs on memory borrowed from a linked device.
-    if (options?.pool === false && currentLoadedModel.pooled) throw tooLargeHere(requestedFilename);
+    // A request its team keeps here never runs on memory or compute borrowed from a linked device.
+    const refused = options?.pool === false && heldRefusal({ ...runningHere(), filename: requestedFilename });
+    if (refused) throw refused;
     console.log(`[LLM] Model already loaded: ${requestedFilename}, skipping reload`);
     return true;
   }
@@ -6802,7 +6804,8 @@ async function loadModel(_event, currentModel, options = {}) {
       meshPool = null;
     }
   }
-  if (!meshPool) ({ port } = await llamaServer.startModel(launchSpec, { resourcesPath }));
+  // A held start names its empty peer list: it never falls back to a list picked for other work.
+  if (!meshPool) ({ port } = await llamaServer.startModel(options?.pool === false ? launchedHere(launchSpec) : launchSpec, { resourcesPath }));
 
   currentLoadedModel = {
     ...currentModel,
@@ -7088,9 +7091,14 @@ function cancelChat(event, id) {
 
 // A request held on this device carries `held` to the model it runs on: no memory borrowed from a linked device.
 const holding = (input, held) => (held ? { ...(typeof input === "string" ? { message: input } : input), held: true } : input);
-/** A held request never answers from a model that runs on memory borrowed from a linked device. */
+/** What runs here now, as a held request is judged by it: pooled memory, or a server started with linked devices' compute. */
+function runningHere() {
+  return { filename: currentLoadedModel?.filename || "", pooled: !!currentLoadedModel?.pooled, running: llamaServer.isRunning(), rpcPeers: llamaServer.getRpcPeers() };
+}
+/** A held request never answers from a model that runs on memory or compute borrowed from a linked device. */
 function assertHere(input) {
-  if (input?.held && currentLoadedModel?.pooled) throw tooLargeHere(currentLoadedModel.filename);
+  const refused = input?.held && heldRefusal(runningHere());
+  if (refused) throw refused;
 }
 
 async function chat(_event, input) {

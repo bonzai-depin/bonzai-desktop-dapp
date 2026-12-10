@@ -2191,7 +2191,8 @@
     "type_3deb7": "Tipo",
     "cmms_59dafff6d": "Buscando un proveedor para los planos restantes…",
     "cmms_b55862344": "No superó las comprobaciones",
-    "cmms_1ce56edf3": "Los subtítulos del habla no se compran en el mercado: ningún proveedor transcribe el habla y una solicitud solo lleva unos treinta segundos de sonido (2 MiB)."
+    "cmms_1ce56edf3": "Los subtítulos del habla no se compran en el mercado: ningún proveedor transcribe el habla y una solicitud solo lleva unos treinta segundos de sonido (2 MiB).",
+    "cmms_07079a089": "El modelo de este dispositivo está trabajando ahora con dispositivos vinculados, y los registros de este equipo nunca salen de este dispositivo. Vuelva a intentarlo cuando ese trabajo haya terminado."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -4385,7 +4386,8 @@
     "type_3deb7": "種類",
     "cmms_59dafff6d": "残りのショットを引き受けるプロバイダーを探しています…",
     "cmms_b55862344": "チェック不合格",
-    "cmms_1ce56edf3": "音声の字幕はマーケットで購入できません。音声を文字起こしする提供者がおらず、依頼に含められる音声は約30秒（2 MiB）までです。"
+    "cmms_1ce56edf3": "音声の字幕はマーケットで購入できません。音声を文字起こしする提供者がおらず、依頼に含められる音声は約30秒（2 MiB）までです。",
+    "cmms_07079a089": "このデバイスのモデルは現在、リンクされたデバイスと連携して動作しています。このチームの記録がこのデバイスの外に出ることはありません。その作業が終わってから、もう一度お試しください。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -6579,7 +6581,8 @@
     "type_3deb7": "유형",
     "cmms_59dafff6d": "남은 샷을 맡을 공급자를 찾는 중…",
     "cmms_b55862344": "검사 실패",
-    "cmms_1ce56edf3": "음성 자막은 마켓에서 구매할 수 없습니다. 음성을 받아쓰는 제공자가 없고, 요청에는 약 30초 분량의 소리(2 MiB)만 담을 수 있습니다."
+    "cmms_1ce56edf3": "음성 자막은 마켓에서 구매할 수 없습니다. 음성을 받아쓰는 제공자가 없고, 요청에는 약 30초 분량의 소리(2 MiB)만 담을 수 있습니다.",
+    "cmms_07079a089": "이 기기의 모델이 지금 연결된 기기와 함께 작동하고 있으며, 이 팀의 기록은 이 기기를 벗어나지 않습니다. 그 작업이 끝난 뒤 다시 시도하세요."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -8773,7 +8776,8 @@
     "type_3deb7": "Тип",
     "cmms_59dafff6d": "Поиск поставщика для оставшихся кадров…",
     "cmms_b55862344": "Не прошёл проверки",
-    "cmms_1ce56edf3": "Субтитры речи нельзя купить на рынке: ни один поставщик не расшифровывает речь, а запрос вмещает лишь около тридцати секунд звука (2 МиБ)."
+    "cmms_1ce56edf3": "Субтитры речи нельзя купить на рынке: ни один поставщик не расшифровывает речь, а запрос вмещает лишь около тридцати секунд звука (2 МиБ).",
+    "cmms_07079a089": "Модель этого устройства сейчас работает вместе со связанными устройствами, а записи этой команды никогда не покидают это устройство. Повторите попытку, когда эта работа завершится."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -10967,6 +10971,7 @@
     "type_3deb7": "类型",
     "cmms_59dafff6d": "正在为剩余镜头寻找提供者…",
     "cmms_b55862344": "未通过检查",
-    "cmms_1ce56edf3": "语音字幕无法在市场上购买：没有提供方转写语音，而且一次请求只能携带约三十秒的声音（2 MiB）。"
+    "cmms_1ce56edf3": "语音字幕无法在市场上购买：没有提供方转写语音，而且一次请求只能携带约三十秒的声音（2 MiB）。",
+    "cmms_07079a089": "此设备的模型正在与已关联的设备协同运行，而该团队的记录从不离开此设备。请在该工作结束后重试。"
   }
 }

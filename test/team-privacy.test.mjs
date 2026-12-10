@@ -257,6 +257,39 @@ test("a held request never borrows a linked device's memory: it is refused with 
   }
 });
 
+test("a held request never runs on a linked device's compute: a server started with a peer list refuses it, and a held start names none", async () => {
+  const { heldRefusal, launchedHere, WITH_LINKED_DEVICES } = await import("../src/main/heldModel.js");
+  const { buildArgs } = await import("../src/services/llamaServer.manager.js");
+  const { operationError } = await import("../src/i18n/operations.js");
+  // A consumer pipeline session (or a peer list chosen for other work) runs this device's model with `--rpc`: the
+  // model is not too large, the work is lent out. A held request is refused while it runs, and the owner is told why.
+  const pipeline = heldRefusal({ filename: "qwen3.5-9b-q4_k_m.gguf", pooled: false, running: true, rpcPeers: ["127.0.0.1:50052"] });
+  assert.equal(pipeline?.code, "model_with_linked_devices");
+  assert.equal(pipeline.message, WITH_LINKED_DEVICES);
+  assert.match(operationError(pipeline, "fr"), /^Le modèle de cet appareil travaille en ce moment avec des appareils liés/, "the owner reads it in the app's language");
+  // Borrowed memory keeps its refusal, with the version that fits.
+  assert.equal(heldRefusal({ filename: "qwen3.5-122b-a10b-ud-q8_k_xl.gguf", pooled: true, running: true, rpcPeers: ["127.0.0.1:50052"] }).code, "model_too_large");
+  // This device alone, or nothing running yet (the start itself stays here): nothing to refuse.
+  assert.equal(heldRefusal({ filename: "m.gguf", running: true, rpcPeers: [] }), null);
+  assert.equal(heldRefusal({ filename: "m.gguf", running: false, rpcPeers: ["127.0.0.1:50052"] }), null);
+  // A held start passes an explicit empty list: the server never falls back to a pending peer list, so no `--rpc`.
+  const args = buildArgs(launchedHere({ modelPath: "/models/m.gguf", ctxSize: 4096, rpcPeers: ["127.0.0.1:50052"], tensorSplit: "1,1" }));
+  assert.equal(args.includes("--rpc"), false);
+  assert.equal(args.includes("--tensor-split"), false);
+  assert.deepEqual(launchedHere({ modelPath: "/models/m.gguf" }).rpcPeers, []);
+  // Main judges every held path by what runs now: a cached model, a loaded one, and each answer.
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const ensure = main.slice(main.indexOf("async function ensureModel("), main.indexOf("async function loadModel("));
+  assert.match(ensure, /held && heldRefusal\(\{ \.\.\.runningHere\(\), filename: requestedFilename \}\)/);
+  const load = main.slice(main.indexOf("async function loadModel(_event, currentModel, options = {})"), main.indexOf("currentLoadedModel = {\n    ...currentModel,\n    pooled"));
+  assert.match(load, /options\?\.pool === false && heldRefusal\(\{ \.\.\.runningHere\(\), filename: requestedFilename \}\)/);
+  assert.match(load, /llamaServer\.startModel\(options\?\.pool === false \? launchedHere\(launchSpec\) : launchSpec/);
+  const here = main.slice(main.indexOf("function runningHere()"), main.indexOf("async function chat(_event, input)"));
+  assert.match(here, /rpcPeers: llamaServer\.getRpcPeers\(\)/);
+  assert.match(here, /running: llamaServer\.isRunning\(\)/);
+  assert.match(here, /input\?\.held && heldRefusal\(runningHere\(\)\)/);
+});
+
 test("the evaluation script refuses a source that is not on this device", () => {
   for (const args of [["--server", "https://openrouter.ai/api"], ["--app", "http://192.168.1.20:9333"]]) {
     const run = spawnSync(process.execPath, ["scripts/evaluate-sentence-reading.mjs", ...args], { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 20000 });

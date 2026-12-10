@@ -5805,7 +5805,8 @@
     "Looking for a provider for the shots left…": "cmms_59dafff6d",
     "Failed its checks": "cmms_b55862344",
     "Speech captions cannot be bought on the market: no provider transcribes speech, and a request carries only about thirty seconds of sound (2 MiB).": "cmms_1ce56edf3",
-    "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio).": "cmms_1ce56edf3"
+    "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio).": "cmms_1ce56edf3",
+    "This device's model is running with linked devices right now, and this team's records never leave this device. Try again once that work has ended.": "cmms_07079a089"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9404,7 +9405,8 @@
     "cmms_2af6b0cf1": "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice",
     "cmms_59dafff6d": "Looking for a provider for the shots left…",
     "cmms_b55862344": "Failed its checks",
-    "cmms_1ce56edf3": "Speech captions cannot be bought on the market: no provider transcribes speech, and a request carries only about thirty seconds of sound (2 MiB)."
+    "cmms_1ce56edf3": "Speech captions cannot be bought on the market: no provider transcribes speech, and a request carries only about thirty seconds of sound (2 MiB).",
+    "cmms_07079a089": "This device's model is running with linked devices right now, and this team's records never leave this device. Try again once that work has ended."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13003,6 +13005,7 @@
     "cmms_2af6b0cf1": "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix",
     "cmms_59dafff6d": "Recherche d’un fournisseur pour les plans restants…",
     "cmms_b55862344": "Échec des vérifications",
-    "cmms_1ce56edf3": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio)."
+    "cmms_1ce56edf3": "Les sous-titres de la parole ne s’achètent pas sur le marché : aucun fournisseur ne transcrit la parole, et une demande ne transporte qu’environ trente secondes de son (2 Mio).",
+    "cmms_07079a089": "Le modèle de cet appareil travaille en ce moment avec des appareils liés, et les dossiers de cette équipe ne quittent jamais cet appareil. Réessayez une fois ce travail terminé."
   }
 }
