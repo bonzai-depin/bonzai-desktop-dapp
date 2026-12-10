@@ -5860,8 +5860,6 @@
     "le fournisseur choisi dans Réseau": "cmms_8716ddfe0",
     "Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.": "cmms_cb88190f8",
     "Enregistré dans les dossiers de cette équipe, et son étape et son montant sont inscrits dans le dossier de {team} sur cet appareil. Cela ne peut pas être repris ; rien ne sort de cet appareil.": "cmms_cb88190f8",
-    "Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.": "cmms_1cfb7ae71",
-    "Passe l’intervention à l’état indiqué ci-dessous, et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.": "cmms_1cfb7ae71",
     "Starts a recurring charge set by price {price}, repeated each period until cancelled.": "cmms_802ccdf20",
     "Démarre un prélèvement récurrent fixé par le prix {price}, répété à chaque période jusqu’à résiliation.": "cmms_802ccdf20",
     "Access cost": "cmms_a71193d0a",
@@ -6535,7 +6533,21 @@
     "Transport evidence": "cmms_017f2d034",
     "Preuve de transport": "cmms_017f2d034",
     "Validé par": "ops_643f84c973ba",
-    "Référence de l’intervention": "grants_5c4d97857c"
+    "Référence de l’intervention": "grants_5c4d97857c",
+    "Moves the work order to “{status}”, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.": "cmms_e5bbeeaf3",
+    "Passe l’intervention à l’état « {status} », et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.": "cmms_e5bbeeaf3",
+    "Creates the event shown below in {service}, which emails an invitation to each attendee at once. Emails sent cannot be taken back.": "cmms_f5ed4291b",
+    "Crée l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt une invitation par e-mail à chaque participant. Un e-mail envoyé ne peut pas être repris.": "cmms_f5ed4291b",
+    "Moves the event shown below in {service}, which emails the new time to each of its attendees at once. Emails sent cannot be taken back.": "cmms_4d34240c9",
+    "Déplace l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt le nouvel horaire par e-mail à chacun de ses participants. Un e-mail envoyé ne peut pas être repris.": "cmms_4d34240c9",
+    "Cancels the event shown below in {service}, which emails the cancellation to each of its attendees at once. Emails sent cannot be taken back.": "cmms_9c2541d62",
+    "Annule l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt l’annulation par e-mail à chacun de ses participants. Un e-mail envoyé ne peut pas être repris.": "cmms_9c2541d62",
+    "Marks the order shown below as fulfilled in {service}, which emails the shipment to the order’s customer at once. An email sent cannot be taken back.": "cmms_2ce5db48f",
+    "Marque la commande indiquée ci-dessous comme expédiée dans {service}, qui envoie aussitôt l’expédition par e-mail au client de la commande. Un e-mail envoyé ne peut pas être repris.": "cmms_2ce5db48f",
+    "the event’s attendees": "cmms_d032d5634",
+    "les participants de l’événement": "cmms_d032d5634",
+    "the order’s customer": "cmms_68aa863ca",
+    "le client de la commande": "cmms_68aa863ca"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10168,7 +10180,6 @@
     "cmms_da9cd2550": "BonzAI has no way to carry this out: allowing it records your decision and does nothing else.",
     "cmms_8716ddfe0": "the provider selected in Network",
     "cmms_cb88190f8": "Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.",
-    "cmms_1cfb7ae71": "Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.",
     "cmms_802ccdf20": "Starts a recurring charge set by price {price}, repeated each period until cancelled.",
     "cmms_a71193d0a": "Access cost",
     "cmms_830dd52a1": "Admission reference",
@@ -10486,7 +10497,14 @@
     "cmms_7652f5fb9": "Subcontractor",
     "cmms_c3b599b89": "Target margin (%)",
     "cmms_b25928c69": "Total",
-    "cmms_017f2d034": "Transport evidence"
+    "cmms_017f2d034": "Transport evidence",
+    "cmms_e5bbeeaf3": "Moves the work order to “{status}”, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.",
+    "cmms_f5ed4291b": "Creates the event shown below in {service}, which emails an invitation to each attendee at once. Emails sent cannot be taken back.",
+    "cmms_4d34240c9": "Moves the event shown below in {service}, which emails the new time to each of its attendees at once. Emails sent cannot be taken back.",
+    "cmms_9c2541d62": "Cancels the event shown below in {service}, which emails the cancellation to each of its attendees at once. Emails sent cannot be taken back.",
+    "cmms_2ce5db48f": "Marks the order shown below as fulfilled in {service}, which emails the shipment to the order’s customer at once. An email sent cannot be taken back.",
+    "cmms_d032d5634": "the event’s attendees",
+    "cmms_68aa863ca": "the order’s customer"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14119,7 +14137,6 @@
     "cmms_da9cd2550": "BonzAI ne sait pas exécuter cette action : l’autoriser enregistre votre décision et ne fait rien d’autre.",
     "cmms_8716ddfe0": "le fournisseur choisi dans Réseau",
     "cmms_cb88190f8": "Enregistré dans les dossiers de cette équipe, et son étape et son montant sont inscrits dans le dossier de {team} sur cet appareil. Cela ne peut pas être repris ; rien ne sort de cet appareil.",
-    "cmms_1cfb7ae71": "Passe l’intervention à l’état indiqué ci-dessous, et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.",
     "cmms_802ccdf20": "Démarre un prélèvement récurrent fixé par le prix {price}, répété à chaque période jusqu’à résiliation.",
     "cmms_a71193d0a": "Coût d’accès",
     "cmms_830dd52a1": "Référence d’admission",
@@ -14437,6 +14454,13 @@
     "cmms_7652f5fb9": "Sous-traitant",
     "cmms_c3b599b89": "Marge cible (%)",
     "cmms_b25928c69": "Total",
-    "cmms_017f2d034": "Preuve de transport"
+    "cmms_017f2d034": "Preuve de transport",
+    "cmms_e5bbeeaf3": "Passe l’intervention à l’état « {status} », et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.",
+    "cmms_f5ed4291b": "Crée l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt une invitation par e-mail à chaque participant. Un e-mail envoyé ne peut pas être repris.",
+    "cmms_4d34240c9": "Déplace l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt le nouvel horaire par e-mail à chacun de ses participants. Un e-mail envoyé ne peut pas être repris.",
+    "cmms_9c2541d62": "Annule l’événement indiqué ci-dessous dans {service}, qui envoie aussitôt l’annulation par e-mail à chacun de ses participants. Un e-mail envoyé ne peut pas être repris.",
+    "cmms_2ce5db48f": "Marque la commande indiquée ci-dessous comme expédiée dans {service}, qui envoie aussitôt l’expédition par e-mail au client de la commande. Un e-mail envoyé ne peut pas être repris.",
+    "cmms_d032d5634": "les participants de l’événement",
+    "cmms_68aa863ca": "le client de la commande"
   }
 }

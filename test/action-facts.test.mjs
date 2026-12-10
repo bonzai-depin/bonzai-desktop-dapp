@@ -151,3 +151,40 @@ test("the effect, what leaves and the undo line come from one row, in every lang
     for (const locale of LOCALES) assert.ok(approvalCard(action, { locale }).effect, `${type} ${locale}`);
   }
 });
+
+// Review 22: requests whose service emails someone at once say so and name who. The calendar requests carry
+// sendUpdates=all, the Shopify fulfilment notify_customer: true; read in the executors, not assumed.
+test("a calendar or fulfilment request that emails someone says so, names who, and is allowed once", async () => {
+  const { readFileSync } = await import("node:fs");
+  const executors = readFileSync(new URL("../src/services/company/connectorExecutors.js", import.meta.url), "utf8");
+  const body = (type) => executors.slice(executors.indexOf(`case "${type}"`), executors.indexOf("case ", executors.indexOf(`case "${type}"`) + 6));
+  for (const type of ["gcal.createEvent", "gcal.reschedule", "gcal.cancelEvent"]) assert.match(body(type), /sendUpdates=all/, `${type} emails its attendees`);
+  assert.match(body("shopify.fulfillOrder"), /notify_customer:\s*true/);
+  const cases = [
+    [{ type: "gcal.createEvent", title: "Visite", attendees: ["a@x.test", "b@x.test"], start: "2026-12-14T09:00:00Z", end: "2026-12-14T10:00:00Z" }, /emails an invitation to each attendee/, "a@x.test, b@x.test"],
+    [{ type: "gcal.reschedule", eventId: "ev1", start: "2026-12-15T09:00:00Z", end: "2026-12-15T10:00:00Z" }, /emails the new time to each of its attendees/, "the event’s attendees"],
+    [{ type: "gcal.cancelEvent", eventId: "ev1" }, /emails the cancellation to each of its attendees/, "the event’s attendees"],
+    [{ type: "shopify.fulfillOrder", orderId: "1001", trackingNumber: "1Z999", carrier: "UPS" }, /emails the shipment to the order’s customer/, "the order’s customer"],
+  ];
+  for (const [action, sentence, to] of cases) {
+    const card = approvalCard(action, { locale: "en" });
+    assert.match(card.effect, sentence, action.type);
+    assert.deepEqual([card.leaves?.to, card.act, card.undo, card.once, card.forTask], [to, "send", "no", true, false], action.type);
+    for (const locale of LOCALES.slice(1)) {
+      const other = approvalCard(action, { locale });
+      assert.notEqual(other.effect, card.effect, `${locale} ${action.type}`);
+      if (action.type !== "gcal.createEvent") assert.notEqual(other.leaves.to, to, `${locale} ${action.type}: who receives it, in the owner's language`);
+    }
+  }
+});
+
+test("a market withdrawal shows its job as a job, never as a work order", () => {
+  for (const locale of LOCALES) {
+    const card = approvalCard({ type: "smartAgent.withdrawEarnings", agentId: "a", jobId: "0x01" }, { locale });
+    const job = card.args.find((arg) => arg.value === "0x01");
+    assert.ok(job, locale);
+    assert.equal(job.label, { en: "Job", fr: "Mission", es: "Trabajo", ja: "ジョブ", ko: "작업", ru: "Работа", zh: "工作" }[locale], `${locale}: ${job.label}`);
+  }
+  // The field engine still reads jobId as its work order.
+  assert.ok(approvalCard({ type: "field.followUp", jobId: "wo-7" }, { locale: "en" }).args.some((arg) => arg.label === "Work order" && arg.value === "wo-7"));
+});

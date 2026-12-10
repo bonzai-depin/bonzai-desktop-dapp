@@ -123,8 +123,55 @@ test("only kinds of work named on the task-grant list can be allowed for a task,
   assert.equal(taskGrantClass({ type: "casework.saveRecord", input: { kind: "visit", data: { x: [{ y: { confirmed: true } }] } } }), null);
 });
 
+// Review 22. Bank details are found however an agent writes them, and only real IBANs are: a reference that happens to
+// pass mod-97 is not one. Every argument is read whole, or the grant is refused. A word that waits or denies beside a
+// committing one ("pending_signature", "未承認") commits nothing; the review's committing words do.
+test("an IBAN is found however it is written and only a real one is; every argument is read whole; waiting words commit nothing", () => {
+  const visit = (input) => taskGrantClass({ type: "maintenance.saveRecord", input: { kind: "visit", ...input } });
+  const iban = "FR7630006000011234567890189", german = "DE89370400440532013000";
+  for (const note of [iban, german, iban.toLowerCase(), "FR76\u00a03000\u200b6000.0112-3456\u202f7890 189", "ＦＲ７６３０００６００００１１２３４５６７８９０１８９",
+    `ibanFR7630006000011234567890189merci`, `ref_${german}_ok`, "DE89 3704 0044 0532 0130 00", "de89-3704-0044-0532-0130-00"])
+    assert.equal(visit({ note }), null, `an IBAN in ${JSON.stringify(note)}`);
+  for (const note of ["Compresseur RT11 pour test site nord", "OI_000100004 · DE12 hall B, FR12 rue des Lilas", "Commande PO-2026-0042 du 12/11", "SIRET 552 100 554 00025",
+    "FR7630006000011234567890188", "XX7630006000011234567890189"])
+    assert.equal(visit({ note }), "maintenance.saveRecord|kind=visit", `not an IBAN: ${note}`);
+  // At any depth, each object once; too large or too deep to read whole, the grant is refused rather than given.
+  const nested = (levels, leaf) => { const root = {}; let at = root; for (let i = 0; i < levels; i++) at = at.next = {}; Object.assign(at, leaf); return root; };
+  assert.equal(visit({ data: nested(30, { status: "paid" }) }), null, "a state 30 levels down");
+  assert.equal(visit({ data: nested(30, { confirmed: true }) }), null, "a flag 30 levels down");
+  assert.equal(visit({ data: nested(30, { bankDetails: { iban } }) }), null, "bank details 30 levels down");
+  assert.equal(visit({ data: nested(200, {}) }), null, "too deep to read whole");
+  assert.equal(visit({ rows: Array.from({ length: 6000 }, (_, i) => ({ line: i })) }), null, "too large to read whole");
+  const cycle = { note: "boucle" }; cycle.self = cycle;
+  assert.equal(visit({ data: cycle }), "maintenance.saveRecord|kind=visit", "a cycle is read once");
+  assert.equal(visit({ lines: [{ status: "shipped" }] }), null, "a state inside a list");
+  // Waiting and denying words, as prefixes or suffixes, in every script the interface reads.
+  for (const status of ["pending_signature", "awaiting payment", "not_sent", "ready_to_sign", "un-signed", "signature_pending", "paymentAwaiting", "non signé", "не подписан",
+    "待付款", "待签署", "未承認", "承認待ち", "미결제", "승인 대기"])
+    assert.equal(visit({ status }), "maintenance.saveRecord|kind=visit", status);
+  // The words review 22 added, after NFKC: full-width and invisible characters do not hide them.
+  for (const status of ["shipped", "dispatched", "agreed", "booked", "ratified", "countersigned", "conclu", "accordé", "vendido", "pedido", "согласовано", "заключен",
+    "已签约", "已下单", "発注済み", "合意", "합의", "낙찰", "ｓｈｉｐｐｅｄ", "si\u200bgned", "pending then paid"])
+    assert.equal(visit({ status }), null, status);
+  // A whole word only: a longer word that contains one commits nothing.
+  for (const status of ["unsignedness", "presented_for_review", "paidia"]) assert.equal(visit({ status }), "maintenance.saveRecord|kind=visit", status);
+  // A link whose engine requires confirmed:true can never run on a grant: it is not on the list.
+  assert.ok(!TASK_GRANTABLE.includes("grants.linkDocument"));
+});
+
 test("a task grant never covers money, signatures, orders or a final state, main refuses it too, and a restored copy earns it again", { timeout: 120000 }, () =>
   runFixture("test/fixtures/company/task-grant-allowlist.js", /Task grant allowlist passed/));
 
 test("a sale that writes on another team's dossier, or a move that emails the client, says so and is asked every time", { timeout: 120000 }, () =>
   runFixture("test/fixtures/company/grant-consequences.js", /Grant consequences passed/));
+
+// Review 22 D5: a task-scope approval of an action with consequences is refused before the task's attempt starts, not
+// after issues.resumeApproval has opened one that the refusal then leaves behind.
+test("an action with consequences is refused for its task before an attempt starts", async () => {
+  const { readFileSync } = await import("node:fs");
+  const service = readFileSync(new URL("../src/services/company.service.js", import.meta.url), "utf8");
+  const approve = service.slice(service.indexOf("export async function approveAction"));
+  const check = approve.search(/if \(scope === 'task'\) \{[\s\S]*?pending\.consequences[\s\S]*?only be allowed once/);
+  assert.ok(check > 0, "the task-scope check reads the consequences main attached");
+  assert.ok(check < approve.indexOf("resumeApprovedTask(charter, pending, scope)"), "and refuses before the attempt starts");
+});

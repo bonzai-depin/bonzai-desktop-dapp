@@ -15,7 +15,7 @@ const approvals = [
   { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
   { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
   // A move whose contract emails the client at once, as main reports it, and a subscription billed at its price.
-  { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'] } },
+  { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'], status: 'acknowledged' } },
     action: { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'acknowledged' } },
   { id: 'subscribe', role: 'Finance', requestedBy: 'Abonnement cabinet', action: { type: 'stripe.createSubscription', customerId: 'cus_Martin', priceId: 'price_1Q2w3E', amount: 49, currency: 'EUR' } },
   // Arguments the owner reads under their labels, in words: never the agent's keys and raw values.

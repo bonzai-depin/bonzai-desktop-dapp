@@ -572,10 +572,23 @@ async function resumeApprovedTaskClaimed(charter, pending, run, scope = 'once') 
 // Action dispatch — routes typed actions to BonzAI services
 // ─────────────────────────────────────────────────────────────────────────
 
-/** A withdrawal with the balance it would move, as read now; what the agent wrote in those fields is dropped. */
+// The figures of a withdrawal: only code reads them, from the job market.
+const WITHDRAWAL_FIGURES = new Set(['amount', 'currency', 'amountUnits', 'wallet']);
+function withoutWithdrawalFigures(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => withoutWithdrawalFigures(item, seen));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !WITHDRAWAL_FIGURES.has(key)).map(([key, inner]) => [key, withoutWithdrawalFigures(inner, seen)]));
+}
+
+/**
+ * A withdrawal with the balance it would move and the wallet it goes to, as read now. What the agent wrote in those
+ * fields is dropped wherever it wrote them (input.data, params.payload...); when the market cannot be read, none is
+ * left, so the card shows the balance and the wallet missing and the withdrawal cannot be allowed.
+ */
 export async function withWithdrawalFigures(action, read = async (jobId) => (await import('../smartAgentJobs.service.js')).agentWithdrawalFigures(jobId)) {
-  const { amount, currency, amountUnits, wallet, ...rest } = action;
-  for (const key of ['params', 'input', 'payload']) if (rest[key] && typeof rest[key] === 'object') { const { amount: a, currency: c, amountUnits: u, wallet: w, ...kept } = rest[key]; rest[key] = kept; }
+  const rest = withoutWithdrawalFigures(action);
   try { return { ...rest, ...(await read(action.jobId)) }; } catch { return rest; }
 }
 

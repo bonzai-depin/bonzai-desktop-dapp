@@ -448,7 +448,9 @@ export async function approveAction(id, pendingId, scope = 'once') {
   // anything that leaves the device or cannot be undone is allowed once.
   if (scope === 'task') {
     const { allowsForTask } = await import('./company/approvalCard.js');
-    if (!pending.issueId || !allowsForTask(pending.action) || gov.actOfAction(pending.action)) throw new Error('This action can only be allowed once.');
+    // What main read on the records it touches (a client message, another team's dossier) is asked every time too,
+    // before the task's attempt starts.
+    if (!pending.issueId || pending.consequences || !allowsForTask(pending.action) || gov.actOfAction(pending.action)) throw new Error('This action can only be allowed once.');
   }
   if (pending.issueId) {
     const { resumeApprovedTask } = await import('./company/dispatcher.js');

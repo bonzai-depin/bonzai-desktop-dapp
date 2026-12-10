@@ -104,11 +104,14 @@ export function approvalSummary(
   const workOrder = (gmao?.workOrders || []).find(
     (w) => w.id === (action.workOrderId || action.jobId),
   );
+  // A market job is a job; elsewhere jobId names a work order (the field engine reads either).
+  const marketJob = /^smartAgent\./.test(action.type || "");
+  if (marketJob) add("Job", action.jobId);
   add(
     "Intervention",
     workOrder
       ? `${workOrder.clientOiNumber || workOrder.workOrderNumber} · ${workOrder.title}`
-      : action.workOrderId || action.jobId,
+      : action.workOrderId || (marketJob ? null : action.jobId),
   );
   if (action.targetTeamId)
     add(

@@ -137,4 +137,13 @@ test('a role-proposed withdrawal carries the balance code read, never the one th
   const unread = await withWithdrawalFigures(proposed, async () => { throw new Error('market unreachable'); });
   assert.equal(unread.amount ?? unread.amountUnits ?? unread.wallet ?? unread.params.amount ?? unread.params.wallet, undefined);
   assert.deepEqual(approvalCard(unread).missing, ['amount', 'currency', 'wallet']);
+  // Written deeper, where the card also reads, the agent's figures are dropped too: the balance and the wallet stay
+  // missing and the withdrawal cannot be allowed.
+  const buried = { ...proposed, input: { data: { amount: '9', currency: 'BNZ', wallet: agentWallet } }, params: { payload: { amount: '9', currency: 'BNZ', wallet: agentWallet, amountUnits: '9' } }, payload: { lines: [{ wallet: agentWallet }] } };
+  const unreadBuried = await withWithdrawalFigures(buried, async () => { throw new Error('market unreachable'); });
+  assert.doesNotMatch(JSON.stringify(unreadBuried), /"(?:amount|currency|amountUnits|wallet)"/, JSON.stringify(unreadBuried));
+  assert.deepEqual(approvalCard(unreadBuried).missing, ['amount', 'currency', 'wallet']);
+  const readBuried = await withWithdrawalFigures(buried, async () => ({ amountUnits: '150000000000000000000', amount: '150.0', currency: 'BNZ', wallet: worker }));
+  assert.equal(approvalCard(readBuried).leaves.to, worker);
+  assert.deepEqual([readBuried.input.data, readBuried.params.payload], [{}, {}]);
 });

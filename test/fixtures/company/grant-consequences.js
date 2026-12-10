@@ -64,7 +64,7 @@ const emailing = await gate('maintenance', ack(mailed));
 assert.ok(emailing.queued, 'the move that emails the client asks, whatever the grant');
 assert.equal(useGrant('maintenance', ack(mailed)), null, 'main runs no client message on a grant');
 const row = waiting('maintenance', emailing.queued);
-assert.deepEqual(row.consequences, { emails: { client: 'ACME', channels: ['email'] } });
+assert.deepEqual(row.consequences, { emails: { client: 'ACME', channels: ['email'], status: 'acknowledged' } });
 const card = approvalCard(row.action, { locale: 'fr', consequences: row.consequences, inTask: true });
 assert.match(card.effect, /ACME/, 'the card names who receives the status');
 assert.deepEqual([card.forTask, card.once, card.undo, card.leaves?.to, card.act], [false, true, 'no', 'ACME', 'send']);
@@ -75,6 +75,27 @@ assert.equal(approvals.pending('maintenance').find((r) => r.action.status === 'e
 const unannounced = await gate('maintenance', { type: 'gmao.transitionWorkOrder', workOrderId: mailed.id, status: 'en_route' });
 assert.equal(waiting('maintenance', unannounced.queued).consequences, undefined, 'a moment the contract does not announce sends nothing');
 assert.equal((await gate('maintenance', ack(mailed, { notifyCustomer: false }))).pass, true, 'held back, it runs on the grant');
+// Planning a visit moves the order to "assigned" through the same engine, which never holds the message back: on the
+// contract's order it is the scheduled-visit mail, whatever the action is called.
+const plan = (order) => ({ type: 'field.prepareWorkOrder', workOrderId: order.id, humanId: 'tech-1', scheduledAt: Date.UTC(2026, 11, 14, 8), brief: 'Contrôle clim' });
+const quietPlan = await gate('maintenance', plan(quiet));
+assert.equal(waiting('maintenance', quietPlan.queued).consequences, undefined, 'a quiet order is only planned');
+assert.ok(await gov.approve('maintenance', quietPlan.queued, 'task'));
+assert.equal((await gate('maintenance', plan(quiet2))).pass, true, 'a quiet order is planned on the grant');
+const mailedPlan = await gate('maintenance', plan(mailed));
+assert.ok(mailedPlan.queued, 'planning the contract\'s order asks, whatever the grant');
+assert.equal(useGrant('maintenance', plan(mailed)), null, 'main plans no client message on a grant');
+assert.deepEqual(waiting('maintenance', mailedPlan.queued).consequences, { emails: { client: 'ACME', channels: ['email'], status: 'assigned' } });
+const planCard = approvalCard(plan(mailed), { locale: 'en', consequences: waiting('maintenance', mailedPlan.queued).consequences, inTask: true });
+assert.match(planCard.effect, /“Scheduled”.*sends ACME this status at once/, planCard.effect);
+await assert.rejects(gov.approve('maintenance', mailedPlan.queued, 'task'), /only be allowed once/);
+assert.throws(() => approvals.approve('maintenance', mailedPlan.queued, 'task'), /only be allowed once/);
+// What the engine queues is what the card said: the scheduled-visit message for ACME, waiting for the standing approval.
+const before = db.prepare("SELECT COUNT(*) AS n FROM gmao_customer_notifications WHERE work_order_id = ?").get(mailed.id).n;
+gmao.transitionWorkOrder('maintenance', mailed.id, 'assigned', { assigneeHuman: 'tech-1', actorRole: 'Dispatcher' });
+const queuedMail = db.prepare("SELECT notification_type FROM gmao_customer_notifications WHERE work_order_id = ? ORDER BY created_at DESC").all(mailed.id);
+assert.equal(queuedMail.length, before + 1);
+assert.match(queuedMail[0].notification_type, /^assigned-/, 'the engine of field.prepareWorkOrder queues the scheduled-visit message');
 
 // ── A sale opened from the maintenance team's request ──
 const request = dossiers.requestDossier('maintenance', { workOrderId: mailed.id, purpose: 'quote', targetTeamId: 'sales' });

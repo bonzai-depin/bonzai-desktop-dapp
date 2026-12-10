@@ -2225,7 +2225,6 @@
     "cmms_da9cd2550": "BonzAI no puede llevar a cabo esta acción: permitirla registra su decisión y no hace nada más.",
     "cmms_8716ddfe0": "el proveedor elegido en Red",
     "cmms_cb88190f8": "Se guarda en los registros de este equipo, y su etapa y su importe se escriben en el expediente de {team} en este dispositivo. No se puede deshacer; nada sale de este dispositivo.",
-    "cmms_1cfb7ae71": "Pasa la intervención al estado indicado abajo, y la aprobación permanente del contrato envía este estado a {client} de inmediato. Un mensaje enviado no se puede recuperar.",
     "cmms_802ccdf20": "Inicia un cobro recurrente fijado por el precio {price}, repetido en cada periodo hasta su cancelación.",
     "cmms_a71193d0a": "Coste de acceso",
     "address_522e1": "Dirección",
@@ -2633,7 +2632,14 @@
     "cmms_b25928c69": "Total",
     "cmms_017f2d034": "Prueba de transporte",
     "ops_643f84c973ba": "Validado por",
-    "grants_5c4d97857c": "Referencia de la orden de trabajo"
+    "grants_5c4d97857c": "Referencia de la orden de trabajo",
+    "cmms_e5bbeeaf3": "Pasa la intervención al estado «{status}», y la aprobación permanente del contrato envía este estado a {client} de inmediato. Un mensaje enviado no se puede recuperar.",
+    "cmms_f5ed4291b": "Crea el evento indicado abajo en {service}, que envía de inmediato una invitación por correo a cada asistente. Un correo enviado no se puede recuperar.",
+    "cmms_4d34240c9": "Mueve el evento indicado abajo en {service}, que envía de inmediato el nuevo horario por correo a cada uno de sus asistentes. Un correo enviado no se puede recuperar.",
+    "cmms_9c2541d62": "Cancela el evento indicado abajo en {service}, que envía de inmediato la cancelación por correo a cada uno de sus asistentes. Un correo enviado no se puede recuperar.",
+    "cmms_2ce5db48f": "Marca el pedido indicado abajo como preparado en {service}, que envía de inmediato el envío por correo al cliente del pedido. Un correo enviado no se puede recuperar.",
+    "cmms_d032d5634": "los asistentes del evento",
+    "cmms_68aa863ca": "el cliente del pedido"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -4861,7 +4867,6 @@
     "cmms_da9cd2550": "BonzAIはこの操作を実行できません。許可するとあなたの判断が記録されるだけで、それ以外は何も行われません。",
     "cmms_8716ddfe0": "「ネットワーク」で選んだプロバイダー",
     "cmms_cb88190f8": "このチームの記録に保存され、その段階と金額がこのデバイス上の{team}の案件にも書き込まれます。取り消すことはできません。このデバイスの外には何も出ません。",
-    "cmms_1cfb7ae71": "作業指示を以下の状態に移し、契約の常時承認により、その状態がすぐに{client}へ送られます。送信したメッセージは取り消せません。",
     "cmms_802ccdf20": "価格 {price} で定められた定期課金を開始し、解約されるまで期間ごとに繰り返されます。",
     "cmms_a71193d0a": "アクセス費用",
     "address_522e1": "住所",
@@ -5269,7 +5274,14 @@
     "cmms_b25928c69": "合計",
     "cmms_017f2d034": "輸送の証拠",
     "ops_643f84c973ba": "検証者",
-    "grants_5c4d97857c": "作業指示番号"
+    "grants_5c4d97857c": "作業指示番号",
+    "cmms_e5bbeeaf3": "作業指示を「{status}」に移し、契約の常時承認により、その状態がすぐに{client}へ送られます。送信したメッセージは取り消せません。",
+    "cmms_f5ed4291b": "以下の予定を{service}に作成し、{service}が各参加者に招待メールをすぐに送信します。送信したメールは取り消せません。",
+    "cmms_4d34240c9": "以下の予定を{service}で移動し、{service}が新しい日時を各参加者にすぐにメールで送信します。送信したメールは取り消せません。",
+    "cmms_9c2541d62": "以下の予定を{service}で取り消し、{service}が取り消しを各参加者にすぐにメールで送信します。送信したメールは取り消せません。",
+    "cmms_2ce5db48f": "以下の注文を{service}で発送済みにし、{service}が発送のお知らせを注文の顧客にすぐにメールで送信します。送信したメールは取り消せません。",
+    "cmms_d032d5634": "予定の参加者",
+    "cmms_68aa863ca": "注文の顧客"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -7497,7 +7509,6 @@
     "cmms_da9cd2550": "BonzAI는 이 작업을 수행할 수 없습니다. 허용하면 결정만 기록되고 그 밖에는 아무것도 하지 않습니다.",
     "cmms_8716ddfe0": "네트워크에서 선택한 제공업체",
     "cmms_cb88190f8": "이 팀의 기록에 저장되고, 그 단계와 금액이 이 기기에 있는 {team}의 사건 기록에 기록됩니다. 되돌릴 수 없으며, 이 기기 밖으로는 아무것도 나가지 않습니다.",
-    "cmms_1cfb7ae71": "작업 지시를 아래 상태로 옮기고, 계약의 상시 승인에 따라 이 상태가 즉시 {client}에게 전송됩니다. 보낸 메시지는 되돌릴 수 없습니다.",
     "cmms_802ccdf20": "가격 {price}(으)로 정해진 정기 결제를 시작하며, 해지할 때까지 기간마다 반복됩니다.",
     "cmms_a71193d0a": "접근 비용",
     "address_522e1": "주소",
@@ -7905,7 +7916,14 @@
     "cmms_b25928c69": "합계",
     "cmms_017f2d034": "운송 증빙",
     "ops_643f84c973ba": "검증자",
-    "grants_5c4d97857c": "작업 지시 번호"
+    "grants_5c4d97857c": "작업 지시 번호",
+    "cmms_e5bbeeaf3": "작업 지시를 “{status}” 상태로 옮기고, 계약의 상시 승인에 따라 이 상태가 즉시 {client}에게 전송됩니다. 보낸 메시지는 되돌릴 수 없습니다.",
+    "cmms_f5ed4291b": "아래 일정을 {service}에 만들고, {service}가 각 참석자에게 초대 이메일을 즉시 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
+    "cmms_4d34240c9": "아래 일정을 {service}에서 옮기고, {service}가 새 시간을 각 참석자에게 즉시 이메일로 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
+    "cmms_9c2541d62": "아래 일정을 {service}에서 취소하고, {service}가 취소 소식을 각 참석자에게 즉시 이메일로 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
+    "cmms_2ce5db48f": "아래 주문을 {service}에서 처리 완료로 표시하고, {service}가 배송 소식을 주문 고객에게 즉시 이메일로 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
+    "cmms_d032d5634": "일정 참석자",
+    "cmms_68aa863ca": "주문 고객"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10133,7 +10151,6 @@
     "cmms_da9cd2550": "BonzAI не умеет выполнять это действие: разрешение лишь записывает ваше решение и больше ничего не делает.",
     "cmms_8716ddfe0": "провайдер, выбранный в разделе «Сеть»",
     "cmms_cb88190f8": "Сохраняется в записях этой команды, а её этап и сумма записываются в дело команды «{team}» на этом устройстве. Отменить это нельзя; с устройства ничего не уходит.",
-    "cmms_1cfb7ae71": "Переводит заявку в указанный ниже статус, и постоянное согласие по договору сразу сообщает этот статус клиенту «{client}». Отправленное сообщение нельзя вернуть.",
     "cmms_802ccdf20": "Запускает регулярное списание по цене {price}, которое повторяется каждый период до отмены.",
     "cmms_a71193d0a": "Стоимость доступа",
     "address_522e1": "Адрес",
@@ -10541,7 +10558,14 @@
     "cmms_b25928c69": "Итого",
     "cmms_017f2d034": "Подтверждение перевозки",
     "ops_643f84c973ba": "Утвердил",
-    "grants_5c4d97857c": "Номер заявки"
+    "grants_5c4d97857c": "Номер заявки",
+    "cmms_e5bbeeaf3": "Переводит заявку в статус «{status}», и постоянное согласие по договору сразу сообщает этот статус клиенту «{client}». Отправленное сообщение нельзя вернуть.",
+    "cmms_f5ed4291b": "Создаёт указанное ниже событие в {service}, и {service} сразу отправляет приглашение по почте каждому участнику. Отправленное письмо нельзя вернуть.",
+    "cmms_4d34240c9": "Переносит указанное ниже событие в {service}, и {service} сразу сообщает новое время по почте каждому его участнику. Отправленное письмо нельзя вернуть.",
+    "cmms_9c2541d62": "Отменяет указанное ниже событие в {service}, и {service} сразу сообщает об отмене по почте каждому его участнику. Отправленное письмо нельзя вернуть.",
+    "cmms_2ce5db48f": "Отмечает указанный ниже заказ как выполненный в {service}, и {service} сразу сообщает об отправке по почте клиенту заказа. Отправленное письмо нельзя вернуть.",
+    "cmms_d032d5634": "участники события",
+    "cmms_68aa863ca": "клиент заказа"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -12769,7 +12793,6 @@
     "cmms_da9cd2550": "BonzAI 无法执行此操作：允许它只会记录您的决定，不会做其他任何事。",
     "cmms_8716ddfe0": "“网络”中选择的服务商",
     "cmms_cb88190f8": "保存在该团队的记录中，其阶段和金额也会写入本设备上{team}的案卷。无法撤回；没有任何内容离开本设备。",
-    "cmms_1cfb7ae71": "将工单移至下方所示状态，合同的常设批准会立即把该状态发送给{client}。已发送的消息无法撤回。",
     "cmms_802ccdf20": "开始一项按价格 {price} 设定的定期扣款，每个周期重复，直至取消。",
     "cmms_a71193d0a": "通行费用",
     "address_522e1": "地址",
@@ -13177,6 +13200,13 @@
     "cmms_b25928c69": "合计",
     "cmms_017f2d034": "运输证明",
     "ops_643f84c973ba": "验证人",
-    "grants_5c4d97857c": "工单编号"
+    "grants_5c4d97857c": "工单编号",
+    "cmms_e5bbeeaf3": "将工单移至“{status}”状态，合同的常设批准会立即把该状态发送给{client}。已发送的消息无法撤回。",
+    "cmms_f5ed4291b": "在{service}中创建下方所示的日程，{service}会立即向每位参会者发送邀请邮件。已发送的邮件无法撤回。",
+    "cmms_4d34240c9": "在{service}中移动下方所示的日程，{service}会立即把新时间通过邮件发送给每位参会者。已发送的邮件无法撤回。",
+    "cmms_9c2541d62": "在{service}中取消下方所示的日程，{service}会立即把取消通知通过邮件发送给每位参会者。已发送的邮件无法撤回。",
+    "cmms_2ce5db48f": "在{service}中将下方所示的订单标记为已发货，{service}会立即通过邮件把发货信息发送给该订单的客户。已发送的邮件无法撤回。",
+    "cmms_d032d5634": "日程的参会者",
+    "cmms_68aa863ca": "订单的客户"
   }
 }

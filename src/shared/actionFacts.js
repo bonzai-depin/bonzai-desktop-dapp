@@ -55,6 +55,8 @@ export const EFFECTS = Object.freeze({
   subscribe: { leaves: true, undo: "no", money: true },
   spend: { leaves: true, undo: "no", money: true },
   change: { leaves: true, undo: "no", money: false },
+  // A change at a service that emails someone at once: the attendees of an event, the customer of an order.
+  notify: { leaves: true, undo: "no", money: false },
   cancel: { leaves: true, undo: "no", money: false },
   portal: { leaves: true, undo: "no", money: false },
   portalRead: { leaves: false, undo: null, money: false },
@@ -230,10 +232,11 @@ const ROWS = {
   // Connectors (services/company/connectorExecutors.js and finance/actions.js): each request leaves this device.
   "email.send": { effect: "send", to: ["to"], needs: [["recipient", "to"], ["text", "html", "text", "body"]] },
   "email.sendTemplate": { effect: "send", to: ["to"], needs: [["recipient", "to"], ["text", "templateId"]] },
-  "gcal.cancelEvent": { effect: "cancel", needs: [["record", "eventId"]] },
-  "gcal.createEvent": { effect: "change" },
+  // The calendar requests carry sendUpdates=all: Google emails every attendee at once.
+  "gcal.cancelEvent": { effect: "notify", needs: [["record", "eventId"]], audience: "the event’s attendees" },
+  "gcal.createEvent": { effect: "notify", to: ["attendees"], audience: "the event’s attendees" },
   "gcal.findSlots": { effect: "look" },
-  "gcal.reschedule": { effect: "change", needs: [["record", "eventId"]] },
+  "gcal.reschedule": { effect: "notify", needs: [["record", "eventId"]], audience: "the event’s attendees" },
   "hubspot.advanceDeal": { effect: "change" },
   "hubspot.createDeal": { effect: "change" },
   "hubspot.upsertContact": { effect: "change" },
@@ -253,7 +256,8 @@ const ROWS = {
   "sage.createInvoice": { effect: "change" },
   "sage.recordPayment": { effect: "change" },
   "shopify.createProduct": { effect: "publish" },
-  "shopify.fulfillOrder": { effect: "change", needs: [["record", "orderId"]] },
+  // The fulfilment carries notify_customer: true: Shopify emails the order's customer at once.
+  "shopify.fulfillOrder": { effect: "notify", needs: [["record", "orderId"]], audience: "the order’s customer" },
   "shopify.listOrders": { effect: "look" },
   // Shopify refunds the transaction it is given, in the currency the executor sends: both are the action's own, never
   // the team's ledger currency filled in, so the card shows the figure the shop is asked for.

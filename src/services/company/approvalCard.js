@@ -136,6 +136,11 @@ function effectOf(type, row, { service, recipient, team, providers, price }, loc
     case "change": return service ? t("Changes {service}: what is shown below leaves this device, and the change cannot be taken back from here.", { service })
       : t("Acts outside this device: what is shown below leaves it, and the act cannot be taken back from here.");
     case "cancel": return t("Cancels what is shown below in {service}. It cannot be restored from here.", { service: service || "?" });
+    case "notify": return t(({
+      "gcal.createEvent": "Creates the event shown below in {service}, which emails an invitation to each attendee at once. Emails sent cannot be taken back.",
+      "gcal.reschedule": "Moves the event shown below in {service}, which emails the new time to each of its attendees at once. Emails sent cannot be taken back.",
+      "gcal.cancelEvent": "Cancels the event shown below in {service}, which emails the cancellation to each of its attendees at once. Emails sent cannot be taken back.",
+    })[type] || "Marks the order shown below as fulfilled in {service}, which emails the shipment to the order’s customer at once. An email sent cannot be taken back.", { service: service || "?" });
     case "portal": return t("Acts on the portal page open on this device: what is shown below is sent to the site, and the act cannot be taken back from here.");
     case "portalRead": return t("Reads the portal page open on this device. Nothing is changed and nothing is sent.");
     case "portalClose": return t("Closes the portal page open on this device. Nothing is sent.");
@@ -145,7 +150,7 @@ function effectOf(type, row, { service, recipient, team, providers, price }, loc
 }
 
 // The act an effect performs, for the "allowed once each time" note.
-const ACTS = { pay: "pay", subscribe: "pay", spend: "pay", send: "send", call: "send", broadcast: "send", submit: "send", publish: "publish", cancel: "delete" };
+const ACTS = { pay: "pay", subscribe: "pay", spend: "pay", send: "send", call: "send", broadcast: "send", submit: "send", notify: "send", publish: "publish", cancel: "delete" };
 
 /**
  * The card of a waiting action, from its row in the fact table (shared/actionFacts.js): the effect sentence, what
@@ -176,12 +181,12 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
     type: action.type,
     title,
     effect: writesTo ? t("Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.", { team: writesTo.name || "?" })
-      : emails ? t("Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.", { client: emails.client || "?" })
+      : emails ? t("Moves the work order to “{status}”, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.", { client: emails.client || "?", status: argumentValue("status", emails.status, { locale }) || "?" })
         : effectOf(action.type, row, { service, recipient, team: teamName, providers, price: fieldOf(action, "priceId") }, locale),
     args,
     // A draft made through a provider stays changeable here, but the request that left cannot be called back.
     undo: writesTo || emails || (leaves && row.undo === "yes") ? "no" : row.undo,
-    leaves: emails ? { to: emails.client || "" } : leaves ? { to: recipient || teamName || service || (providers ? t("the provider selected in Network") : "") } : null,
+    leaves: emails ? { to: emails.client || "" } : leaves ? { to: recipient || (row.audience ? t(row.audience) : "") || teamName || service || (providers ? t("the provider selected in Network") : "") } : null,
     act: emails ? "send" : ACTS[row.effect] || null,
     money: row.money,
     once: !forTask,
