@@ -111,3 +111,15 @@ const failedNoReason = {
   ru: 'Скачивание не удалось, причина не указана',
 };
 for (const [locale, text] of Object.entries(failedNoReason)) rcDownloadMessages[locale].rcDownloads.failedNoReason = text;
+
+// A need a few bytes over the free space, which no decimals tell apart from it: said without figures.
+const noSpaceJustUnder = {
+  en: 'The free space on this computer is just under what this needs. Free up space to download.',
+  zh: '此电脑的可用空间略少于所需空间。请先释放空间再下载。',
+  ko: '이 컴퓨터의 여유 공간이 필요한 공간보다 조금 부족합니다. 공간을 확보한 뒤 내려받으세요.',
+  ja: 'このコンピューターの空き容量は、必要な容量をわずかに下回っています。空きを増やしてからダウンロードしてください。',
+  es: 'El espacio libre de este equipo está justo por debajo de lo necesario. Libera espacio para descargar.',
+  fr: 'L’espace libre de cet ordinateur est juste en dessous de ce qu’il faut. Libérez de l’espace pour télécharger.',
+  ru: 'Свободного места на этом компьютере чуть меньше, чем нужно. Освободите место, чтобы скачать.',
+};
+for (const [locale, text] of Object.entries(noSpaceJustUnder)) rcDownloadMessages[locale].rcDownloads.noSpaceJustUnder = text;

@@ -48,6 +48,8 @@ test("a download refused for lack of space says it does not fit, never Download 
   assert.equal(refused.message, i18n.t(NO_SPACE_SIZED_KEY, spaceSizes(68e9, 12e9, i18n.number)));
   assert.match(refused.message, /68,0\sGo.*12,0\sGo/);
   assert.equal(refused.detail, body.message);
+  // Figures no decimals can tell apart are left out: the sentence says it does not fit, without them.
+  assert.equal(responseFailure("tcgScreen.errorReading", { status: 507 }, { ...body, download_bytes: 99.950000001e9, free_bytes: 99.95e9 }).message, i18n.t(NO_SPACE_KEY));
   assert.equal(failureText(Object.assign(new Error("Insufficient Storage"), { status: 507 }), "tcgScreen.errorReading"), fr.noSpace);
   assert.equal(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space" }).message, fr.noSpace);
   assert.equal(isNoSpace(507), true);

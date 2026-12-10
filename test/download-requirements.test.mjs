@@ -184,6 +184,10 @@ test('the space line quotes the card\'s total, and the decimals that tell need f
     const bytes = text => Number(text.replace(/[^\d.]/g, '')) * (/GB/.test(text) ? 1e9 : /MB/.test(text) ? 1e6 : 1e3);
     assert.ok(bytes(space.size) > bytes(space.free), `${space.size} over ${space.free}`);
   }
+  // Three more decimals still read a need a few bytes over the free space as the same figure: the line says the free
+  // space is just under what is needed, without figures, and the card keeps its own decimals.
+  assert.deepEqual(card([row(99.950000001e9)], 99.950000001e9, 99.95e9), { total: '100 GB', rows: ['100 GB'], space: { justUnder: true } });
+  assert.equal(presentation.spaceSizes(99.950000001e9, 99.95e9, english), null);
   // The rendered card says it the same way: its total above, and "Needs 99.96 GB; 99.95 GB is free" below.
   const shown = await render({ category: 'image', items: [row(99.96e9)], needBytes: 99.96e9, freeBytes: 99.95e9 });
   assert.match(shown, /99\.96 GB/);

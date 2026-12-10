@@ -172,13 +172,18 @@ function shownBytes(value, extra, precision = null) {
   const { scale, places } = readingOf(value, 0, precision);
   return rounded(value / scale, places + extra) * scale;
 }
+// Whether a need reads above the free space at `extra` more decimals.
+const readApart = (need, free, extra, precision) => shownBytes(need, extra, precision) > shownBytes(free, extra, precision);
 // The fewest extra decimals at which a need that does not fit reads above the free space, never the same or below it:
-// "Needs 99.96 GB; 99.95 GB is free", never "Needs 100 GB; 100 GB is free". Three at most.
+// "Needs 99.96 GB; 99.95 GB is free", never "Needs 100 GB; 100 GB is free". Three at most; a need a few bytes over the
+// free space can still read the same at three, which tiedSpace tells.
 function apartPlaces(need, free, precision = null) {
   let extra = 0;
-  while (extra < 3 && need > free && shownBytes(need, extra, precision) <= shownBytes(free, extra, precision)) extra += 1;
+  while (extra < 3 && need > free && !readApart(need, free, extra, precision)) extra += 1;
   return extra;
 }
+// A need that does not fit, which no decimals read above the free space: it is said in words, never as two equal figures.
+const tiedSpace = (need, free, extra, precision) => need > free && !readApart(need, free, extra, precision);
 function byteText(value, extra, number, precision = null) {
   const { unit, scale, places: read } = readingOf(value, 0, precision);
   const amount = value / scale;
@@ -258,7 +263,8 @@ export function rowSizes(sizes = [], number = formatNumber, extra = 0) {
  * With `freeBytes`, a need that does not fit is told apart from the free space by the fewest decimals that read it
  * above it, and every figure on the card takes them: its rows, its total, and `space`, the two figures of "Needs N;
  * M is free". The space line then quotes the total's own figure: "99.96 GB" in both, never "100 GB" over "Needs
- * 99.96 GB". `space` is null when the need fits, and when nothing is free (under 1 kB), which is said in words.
+ * 99.96 GB". `space` is null when the need fits, and when nothing is free (under 1 kB), which is said in words; it is
+ * `{ justUnder: true }` when no decimals read the need above the free space, also said in words.
  */
 export function downloadCard(items = [], { category = 'resources', needBytes = 0, needKnown = true, number = formatNumber, freeBytes = null } = {}) {
   const need = Number(needBytes) > 0 ? Number(needBytes) : 0;
@@ -274,10 +280,15 @@ export function downloadCard(items = [], { category = 'resources', needBytes = 0
   const spaceBytes = Math.max(totalBytes, need);
   const free = freeBytes == null ? NaN : Number(freeBytes);
   const short = spaceBytes > 0 && Number.isFinite(free) && free >= 1e3 && spaceBytes > free;
-  const extra = short ? apartPlaces(spaceBytes, free, precision) : 0;
+  let extra = short ? apartPlaces(spaceBytes, free, precision) : 0;
+  // Still the same figure at three more decimals: the space line says the free space is just under what is needed,
+  // and the card keeps its own reading, as decimals that tell nothing apart would only crowd it.
+  const justUnder = short && tiedSpace(spaceBytes, free, extra, precision);
+  if (justUnder) extra = 0;
   const figures = rowSizes(sizes, number, extra);
   const total = totalBytes <= 0 ? '' : totalBytes === rowBytes && entries.length ? figures.total : byteText(totalBytes, extra, number, precision);
-  const space = short ? { size: spaceBytes === totalBytes ? total : byteText(spaceBytes, extra, number, precision), free: byteText(free, extra, number, precision) } : null;
+  const space = justUnder ? { justUnder: true }
+    : short ? { size: spaceBytes === totalBytes ? total : byteText(spaceBytes, extra, number, precision), free: byteText(free, extra, number, precision) } : null;
   return { entries, rows: figures.rows, precision: precision && { ...precision, places: precision.places + extra }, rowBytes, totalBytes,
     totalKnown: entries.length ? rowsKnown : needKnown, total, spaceBytes, space };
 }
@@ -293,6 +304,8 @@ export function spaceSizes(needBytes, freeBytes, number = formatNumber, precisio
   const free = freeBytes == null ? NaN : Number(freeBytes);
   if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 1e3) return null;
   const extra = apartPlaces(need, free, precision);
+  // No decimals tell them apart: null, and the sentence says it does not fit without figures.
+  if (tiedSpace(need, free, extra, precision)) return null;
   return { size: byteText(need, extra, number, precision), free: byteText(free, extra, number, precision) };
 }
 

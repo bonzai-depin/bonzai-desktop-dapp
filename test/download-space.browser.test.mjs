@@ -99,3 +99,40 @@ test('download requirements show the total and refuse a download that cannot fit
     await browser.close();
   }
 });
+
+// An update alone is read as any card is: its heading and its space line quote one figure. 99.96 GB beside
+// 99.95 GB free once read "100 GB" above "Needs 99.96 GB".
+test('an update that cannot fit quotes one figure in its heading and its space line', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage();
+    await page.goto(new URL('/src/assets/tokens.css', url).href);
+    await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body><div id="download-test"></div></body></html>');
+    await page.evaluate(async servedDeps => {
+      const { createApp, h, reactive } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: DownloadRequirement } = await import('/src/components/DownloadRequirement.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      window.downloadState = reactive({ category: 'video', items: [], needBytes: 0, needKnown: true, updateCount: 1, updateBytes: 99_960_000_000, freeBytes: 99_950_000_000 });
+      createApp({ render: () => h(DownloadRequirement, window.downloadState) }).use(createI18nPlugin()).directive('tip', vTip).mount('#download-test');
+    }, await servedDepsVersion(url));
+    const panel = page.locator('.bz-download-requirement');
+    await panel.waitFor();
+    const total = (await panel.locator('.bz-download-requirement__total').textContent()).trim();
+    const space = (await panel.locator('.bz-download-requirement__space').textContent()).trim();
+    assert.match(total, /99\.96 GB/, `the heading's figure: ${total}`);
+    assert.match(space, /^Needs 99\.96 GB; 99\.95 GB is free/, `the space line quotes it: ${space}`);
+    // A byte short: no decimals tell them apart, so the line says it in words, and the heading keeps its reading.
+    await page.evaluate(() => { window.downloadState.freeBytes = 99_959_999_999; });
+    await panel.locator('.bz-download-requirement__space', { hasText: 'just under' }).waitFor();
+    assert.equal((await panel.locator('.bz-download-requirement__space').textContent()).trim(), 'The free space on this computer is just under what this needs. Free up space to download.');
+    assert.match((await panel.locator('.bz-download-requirement__total').textContent()).trim(), /^100 GB$/);
+    // Room for it: the heading reads it at the card's own precision, without decimals it does not need.
+    await page.evaluate(() => { window.downloadState.freeBytes = 400e9; });
+    await panel.locator('.bz-download-requirement__space').waitFor({ state: 'detached' });
+    assert.match((await panel.locator('.bz-download-requirement__total').textContent()).trim(), /^100 GB$/);
+  } finally {
+    await browser.close();
+  }
+});

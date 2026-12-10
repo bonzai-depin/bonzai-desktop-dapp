@@ -49,7 +49,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
-import { downloadCard, downloadItems, downloadTasks, downloadPercent, downloadSize, spaceSizes } from '../utils/downloadPresentation.js';
+import { downloadCard, downloadItems, downloadTasks, downloadPercent, downloadSize } from '../utils/downloadPresentation.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -87,7 +87,9 @@ const heading = computed(() => props.title || t(props.active ? 'create.downloadi
 // A row its caller left unsized takes what the published total says is left of it.
 // Every figure on the card is read once, here, at one precision: the total's (see downloadCard).
 // The free space too: a need that does not fit takes the decimals that tell them apart, on every figure of the card.
-const card = computed(() => downloadCard(props.items, { category: props.category, needBytes: props.needBytes, needKnown: props.needKnown, number, freeBytes: props.active ? null : props.freeBytes }));
+// An update alone is such a card, without rows: its heading and its space line quote one figure.
+const card = computed(() => downloadCard(updateOnly.value ? [] : props.items, { category: props.category, needBytes: updateOnly.value ? props.updateBytes : props.needBytes,
+  needKnown: updateOnly.value || props.needKnown, number, freeBytes: props.active ? null : props.freeBytes }));
 const entries = computed(() => card.value.entries);
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
 const taskStatusLabels = computed(() => ({ downloading: t('rcDownloads.downloading'), completed: t('rcDownloads.completed'), failed: t('rcDownloads.failed') }));
@@ -99,15 +101,15 @@ const displayError = computed(() => props.error === t('rcDownloads.authRequired'
 const percent = computed(() => downloadPercent(props.progress));
 // The total is the sum of the rows, in the same format, so the card never disagrees with itself. A row without a
 // pinned size makes it a lower bound; a card without rows (a refusal carries only totals) shows the plan's.
-const totalBytes = computed(() => updateOnly.value ? props.updateBytes : card.value.totalBytes);
-const totalKnown = computed(() => updateOnly.value || card.value.totalKnown);
+const totalBytes = computed(() => card.value.totalBytes);
+const totalKnown = computed(() => card.value.totalKnown);
 // The rows are read to the total's last decimal and add up to it exactly; a total above the rows' sum (a lower bound
 // whose missing row the plan could not size) is read on its own, at the card's precision.
 const figures = computed(() => card.value);
-const needSize = computed(() => updateOnly.value ? downloadSize(totalBytes.value, number) : card.value.total);
+const needSize = computed(() => card.value.total);
 const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
 // The figure the free space is held against, and whether it is a lower bound: the total's own when it is the larger.
-const spaceBytes = computed(() => updateOnly.value ? totalBytes.value : Math.max(totalBytes.value, props.needBytes));
+const spaceBytes = computed(() => card.value.spaceBytes);
 const spaceKnown = computed(() => spaceBytes.value === totalBytes.value ? totalKnown.value : props.needKnown);
 const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && spaceBytes.value > props.freeBytes);
 const blocked = computed(() => props.disabled || noSpace.value);
@@ -115,8 +117,9 @@ const blocked = computed(() => props.disabled || noSpace.value);
 // total above it does: "At least 30 GB" and "Needs at least 30 GB".
 // Nothing free is said in words, never as "0 kB is free".
 const spaceText = computed(() => {
-  // The card's own figures, its total quoted when it is what the space is held against; an update alone is read here.
-  const sizes = updateOnly.value ? spaceSizes(spaceBytes.value, props.freeBytes, number) : card.value.space;
+  // The card's own figures, its total quoted when it is what the space is held against.
+  const sizes = card.value.space;
+  if (sizes?.justUnder) return t('rcDownloads.noSpaceJustUnder');
   if (sizes) return t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', sizes);
   // The figure the check compared: the total when it is the larger, else what the plan says is needed.
   const size = spaceBytes.value === totalBytes.value ? needSize.value : downloadSize(spaceBytes.value, number, card.value.precision);
