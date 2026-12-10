@@ -487,7 +487,9 @@ export function useAgentCreator({
     customCompanionPrompt.value = job.prompt;
     customCompanionGender.value = job.inputs.gender || "female";
     customCompanionStyle.value = job.inputs.style || "openness";
-    if (job.preview) customCompanion.value = job.preview;
+    // The view mirrors the record whole: a preview the record dropped (a generation that failed, maybe after the view
+    // that started it was left) is dropped here too, never kept as the agent.
+    customCompanion.value = job.preview || null;
     // The record keeps what failed in its own words, for the activity list, and the catalog's sentence for the panel;
     // what the check or the save said is the panel's tip.
     generationError.value = job.error ? {

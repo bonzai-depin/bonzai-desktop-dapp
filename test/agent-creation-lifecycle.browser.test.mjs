@@ -83,6 +83,62 @@ test('agent creation survives navigation, restores progress and automatically sa
 });
 
 
+// The view shown on return mirrors the creation record whole. A generation that fails after its owner left and came
+// back drops what it began: no half-made name over "Nothing generated yet", no "$HALFMADE" in the launch step, and
+// Generate leads again.
+test('a failure that lands after leaving and returning clears the half-made agent', {skip: !url, timeout: 60000}, async () => {
+ const browser = await chromium.launch({channel:'chrome',headless:true});
+ try {
+  const page = await browser.newPage({viewport:{width:1440,height:1000}});
+  await page.addInitScript(() => localStorage.setItem('bonzai.onboarding.v4.completed','true'));
+  await page.goto(url);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'agent'})));
+  await page.locator('.is-agent-management').waitFor();
+  const creatorState = () => page.evaluate(() => {
+   let instance = document.querySelector('.is-agent-management').__vueParentComponent;
+   while (instance && !instance.setupState.generateCustomCompanion) instance = instance.parent;
+   window.creator = instance;
+   const state = instance.setupState;
+   state.modelAvailability.llm_nemomix_12b_heretic=true; state.modelAvailability.image_quality=true; state.modelAvailabilityChecked=true;
+  });
+  await creatorState();
+  await page.evaluate(async () => {
+   const compiled = await fetch('/src/components/skills/RoleplayChat.vue').then(r=>r.text());
+   const path = compiled.match(/from ["']([^"']*\/skills\/flagship\.js[^"']*)["']/)[1];
+   const {roleplayCompanion} = await import(path);
+   // The identity is half written when the model fails.
+   roleplayCompanion.execution.generateCompanionProgressive = async ({onProgress}) => {
+    onProgress({phase:'identity',message:'Writing identity',companion:{id:'half-made',name:'Halfmade Agent',age:30}});
+    await new Promise((_resolve, reject) => { window.failIdentity = reject; });
+   };
+  });
+  await page.waitForFunction(()=>window.creator.setupState.companionsLoaded);
+  await page.evaluate(()=>{
+   window.creator.setupState.customCompanionPrompt='A thoughtful creative director';
+   window.creation = window.creator.setupState.generateCustomCompanion();
+  });
+  await page.waitForFunction(()=>typeof window.failIdentity==='function');
+  // The owner leaves while it is written, and comes back to it.
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'chat'})));
+  await page.locator('.is-agent-management').waitFor({state:'detached'});
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('bonzai:set-mode',{detail:'agent'})));
+  const view = page.locator('.is-agent-management');
+  await view.waitFor();
+  await creatorState();
+  await view.getByText('Halfmade Agent').first().waitFor();
+  // Then the model fails.
+  await page.evaluate(async()=>{ window.failIdentity(new Error('The local model stopped')); await window.creation; });
+  await view.getByText('Your agent could not be completed. Try again.').waitFor();
+  assert.equal(await view.getByText('Halfmade Agent').count(), 0, 'no half-made name is shown');
+  assert.equal(await view.getByText('$HALFMADE').count(), 0, 'nor its symbol in the launch step');
+  assert.equal(await view.locator('.agent-preview-state').textContent(), 'Nothing generated yet');
+  assert.equal(await page.evaluate(()=>window.creator.setupState.customCompanion), null, 'the view mirrors the record');
+  const generate = view.locator('.agent-generate');
+  assert.ok(await generate.isEnabled(), 'Generate can be pressed again');
+  assert.match(await generate.getAttribute('class'), /bz-btn--agent-cta/, 'and leads again');
+ } finally { await browser.close(); }
+});
+
 test('roleplay selects the first agent and stage and presents optional augmentations', {skip: !url, timeout: 45000}, async () => {
  const browser = await chromium.launch({channel:'chrome',headless:true});
  try {
