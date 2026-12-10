@@ -38,15 +38,44 @@ export function e164(value, country = "FR") {
   return `+${code}${digits.replace(/^0/, "")}`;
 }
 
+// The words a street is written short with, as La Poste and the English-speaking post write them (review 14):
+// "12 bd des Palmiers" is "12 boulevard des Palmiers". "st" is left as written: saint in French, street in English.
+const ABBREVIATIONS = Object.freeze({
+  bd: "boulevard", bld: "boulevard", blvd: "boulevard", boul: "boulevard", bvd: "boulevard", av: "avenue", ave: "avenue",
+  r: "rue", ch: "chemin", chem: "chemin", pl: "place", imp: "impasse", rte: "route", sq: "square", fg: "faubourg",
+  fbg: "faubourg", crs: "cours", rd: "road", ln: "lane",
+});
+const words = (value) => fold(value).replace(/[.,;:'’"«»()/-]/g, " ").replace(/\s+/g, " ").trim();
+const street = (value) => words(value).split(" ").map((w) => ABBREVIATIONS[w] || w).join(" ");
+
 /**
- * What a value says, for comparing: an email in any case, a phone as its E.164 line in the country of the team whose
- * record holds it, an address without its commas.
+ * What a value says, for comparing: an email in any case but with its accents (josé@ is not jose@: review 14), a
+ * phone as its E.164 line in the country of the team whose record holds it, an address without its commas and with
+ * its street words written out.
  */
 export function norm(fact, value, country = "FR") {
-  const v = fold(value);
-  if (fact === "email") return v;
-  if (PHONE_FACTS.has(fact)) return e164(value, country) || v.replace(/[^\d+]/g, "");
-  return v.replace(/[.,;:'’"«»()/-]/g, " ").replace(/\s+/g, " ").trim();
+  if (fact === "email") return String(value ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, "");
+  if (PHONE_FACTS.has(fact)) return e164(value, country) || fold(value).replace(/[^\d+]/g, "");
+  return fact === "address" ? street(value) : words(value);
+}
+
+/**
+ * What a value said for comparing before review 14's LOWs: an email without its accents, an address with its street
+ * words as written. An answer the owner gave then still holds among the very same values.
+ */
+export function normBefore(fact, value, country = "FR") {
+  if (fact === "email") return fold(value);
+  return fact === "address" ? words(value) : norm(fact, value, country);
+}
+
+/**
+ * Two addresses that agree although written apart: one holds the other whole, as "12 rue des Palmiers" and "12 rue des
+ * Palmiers, 97200 Fort-de-France" (with or without its postcode and town). The shorter must still name a street, a
+ * number and a word, so a town alone agrees with no address. Both as `norm` gives them.
+ */
+export function within(a, b) {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short === long || (/\d/.test(short) && /\p{L}{3,}/u.test(short) && ` ${long} `.includes(` ${short} `));
 }
 // The last nine digits name a line whatever its prefix: "+596 696 12 34 56" is "0696 12 34 56".
 const line = (digits) => digits.replace(/\D/g, "").slice(-9);
@@ -83,12 +112,15 @@ export function carried(action, guarded = []) {
   const texts = strings(action);
   const emails = texts.map((t) => fold(t)).join("\n");
   const phones = texts.flatMap((t) => String(t).match(/\+?\d[\d\s.()-]{5,}\d/g) || []).map(line).filter((d) => d.length >= 6);
-  const words = texts.map((t) => ` ${norm("text", t)} `);
+  // An address is looked for with its street words written out on both sides: "12 bd des Palmiers" carries "12
+  // boulevard des Palmiers". An email is looked for without accents on both sides: holding more is the safe side.
+  const plain = texts.map((t) => ` ${words(t)} `), streets = texts.map((t) => ` ${street(t)} `);
   for (const g of guarded) {
     const fact = g.fact;
     if (fact === "email") { const v = fold(g.value); if (v.length >= 5 && emails.includes(v)) return g; continue; }
     if (PHONE_FACTS.has(fact)) { const v = line(g.value); if (v.length >= 6 && phones.includes(v)) return g; continue; }
-    if (needles(fact, g.value).some((v) => words.some((w) => w.includes(` ${v} `)))) return g;
+    const haystack = fact === "address" ? streets : plain;
+    if (needles(fact, g.value).some((v) => haystack.some((w) => w.includes(` ${v} `)))) return g;
   }
   return null;
 }

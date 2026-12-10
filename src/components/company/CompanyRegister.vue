@@ -24,9 +24,9 @@
     <section v-if="facts.length" class="register-section" data-tour="register-list">
       <div class="register-tools" data-tour="register-filter">
         <div class="register-kinds" role="group" :aria-label="t('companyScreen.show')">
-          <button v-for="k in kinds" :key="k.id" type="button" class="register-kind" :class="{ active: kind === k.id }" :aria-pressed="kind === k.id" @click="kind = k.id">{{ k.label }} <span>{{ k.count }}</span></button>
+          <button v-for="k in kinds" :key="k.id" v-tip="k.id === 'all' ? t('companyScreen.showAllTip') : t('companyScreen.showKindTip')" type="button" class="register-kind" :class="{ active: kind === k.id }" :aria-pressed="kind === k.id" @click="kind = k.id">{{ k.label }} <span>{{ k.count }}</span></button>
         </div>
-        <label class="register-search">
+        <label v-tip="t('companyScreen.searchTip')" class="register-search">
           <span class="material-symbols-outlined" aria-hidden="true">search</span>
           <input v-model="query" type="search" :placeholder="t('companyScreen.search')" :aria-label="t('companyScreen.search')" />
         </label>

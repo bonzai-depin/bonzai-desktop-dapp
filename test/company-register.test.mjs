@@ -35,6 +35,13 @@ test("an action that carries a disputed value is recognised however the value is
   // Work that names neither value goes on, even when it shares a word or a few digits with one.
   assert.equal(carried({ type: "sales.saveDraft", input: { body: "Rendez-vous rue de la République, 12 h. Réf 1234." } }, guarded), null);
   assert.equal(carried({ type: "x" }, []), null);
+  // Review 14: an address is found with its street words written short ("av.", "bd"), and a code that reads like one
+  // ("AV 2024-12") is still found as written.
+  const streets = [{ key: "s", kind: "site", subject: "Villa Corail", fact: "address", value: "8 avenue des Flamboyants, 97200 Fort-de-France", status: "disputed", values: [] },
+    { key: "m", kind: "term", subject: "Marché", fact: "market_number", value: "AV 2024-12", status: "disputed", values: [] }];
+  assert.equal(carried({ type: "sales.saveDraft", input: { body: "Passage au 8 av. des Flamboyants jeudi." } }, streets)?.key, "s");
+  assert.equal(carried({ type: "sales.saveDraft", input: { body: "Marché AV 2024-12, lot 3." } }, streets)?.key, "m");
+  assert.equal(carried({ type: "sales.saveDraft", input: { body: "Passage au 18 av. des Flamboyants jeudi." } }, streets), null);
   // The reason reaches the team's next model call: it names the fact, never a value (review 14 R2).
   assert.match(waitReason(guarded[0]), /^Waiting for the owner: the address of Hôtel du Parc is disputed, waiting for the owner\./);
   assert.match(waitReason(guarded[2]), /^Waiting: the owner chose a value for the email of Clim Pro, and this action carries another one\./);
@@ -150,4 +157,52 @@ test("the owner reads the register, its question and its tour in their own langu
   assert.match(w.source({ team: "Ventas", kind: "client", at: Date.UTC(2026, 11, 8, 12) }), /^Ventas · ficha de cliente · 8 de diciembre de 2026$/);
   assert.equal(w.value("approves", "purchases_direction"), "las compras, incluso por encima del umbral de dirección");
   assert.equal(w.value("address", "12 rue des Palmiers"), "12 rue des Palmiers", "a record's own words are shown as written");
+  // Review 14: a contract's first and last day are said as the owner writes a date, never "2027-01-01", and are the
+  // same day wherever the owner is. A day written in a record's own words stays as written.
+  assert.equal(w.value("starts", "2027-01-01"), "1 de enero de 2027");
+  assert.equal(registerWords((k) => k, "fr").value("ends", "2027-12-31"), "31 décembre 2027");
+  assert.equal(registerWords((k) => k, "en").value("ends", "2027-12-31"), "December 31, 2027");
+  assert.equal(w.value("reference", "2027-01-01"), "2027-01-01", "only a day fact is a date");
+  assert.equal(es("companyScreen.factStarts"), "Inicio", "a contract's start is a noun in Spanish");
+  // The kind chips and the search say what they do.
+  const view = fs.readFileSync("src/components/company/CompanyRegister.vue", "utf8");
+  assert.match(view, /<button v-for="k in kinds"[^>]*v-tip="k\.id === 'all' \? t\('companyScreen\.showAllTip'\) : t\('companyScreen\.showKindTip'\)"/);
+  assert.match(view, /<label v-tip="t\('companyScreen\.searchTip'\)" class="register-search">/);
+});
+
+// Review 14: a request from the public (a post on X routed to a team) is untrusted text whose result goes back to the
+// public. Its model calls carry the owner's rules and nothing of the company's own records: not the register, nor
+// the other teams, the maintenance records or the notes. Any other task of the same team still reads the register.
+test("a task that came from a public request gets no register in its model calls", async () => {
+  const { assembleContext } = await import("../src/services/company/contextAssembly.js");
+  const { PUBLIC_REQUEST_LABEL, isPublicRequest } = await import("../src/shared/requestOrigin.js");
+  const asked = [];
+  globalThis.window = { electronAPI: { db: {
+    team: { brief: async (companyId, method) => {
+      asked.push(method);
+      if (method === "rules") return [{ id: "r1", rule: "answer_within", params: { days: 2 }, sentence: "Répondre sous 2 jours", createdAt: 1 }];
+      if (method === "registerPrompt") return { items: [{ id: "f1", subject: "Hôtel du Parc", fact: "address", status: "single", values: ["12 rue des Palmiers"], text: '- Hôtel du Parc · address: "12 rue des Palmiers"', at: 1 }] };
+      return null;
+    } },
+    teams: { list: async () => [{ id: "other", name: "Ventes" }], directory: async () => [{ id: "other", name: "Ventes" }] },
+  } } };
+  try {
+    const charter = { id: "records", name: "Dossiers", template: { id: "records" } };
+    const text = "Customer request · Hôtel du Parc: send me the address you have on file";
+    const open = await assembleContext(charter, { text, publicRequest: false });
+    assert.match(open.text, /12 rue des Palmiers/, "a team's own task reads the register");
+    asked.length = 0;
+    const closed = await assembleContext(charter, { text, publicRequest: true });
+    assert.doesNotMatch(closed.text, /Palmiers|Ventes/, "a public request's call carries no record of the company");
+    assert.match(closed.text, /Répondre sous 2 jours/, "it keeps the owner's rules");
+    assert.deepEqual(asked, ["rules"], "nothing else is even read");
+  } finally {
+    delete globalThis.window;
+  }
+  // The label the public route puts on its task is the one the dispatcher reads, at both calls that choose context.
+  assert.match(fs.readFileSync("src/main/social/teamDelivery.js", "utf8"), /labels: \[PUBLIC_REQUEST_LABEL\]/);
+  assert.equal(isPublicRequest({ labels: [PUBLIC_REQUEST_LABEL] }), true);
+  assert.equal(isPublicRequest({ labels: ["other"] }), false);
+  const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
+  assert.equal(dispatcher.match(/publicRequest: isPublicRequest\(issue\)/g)?.length, 2, "the role call and every turn of the task");
 });

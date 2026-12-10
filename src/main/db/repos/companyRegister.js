@@ -22,7 +22,7 @@ import { randomUUID as uuid } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
 import { mayUseProviders } from "../../../shared/teamPrivacy.js";
-import { fold, norm, PHONE_FACTS, carried, waitReason } from "../../../shared/registerGuard.js";
+import { fold, norm, normBefore, within, PHONE_FACTS, carried, waitReason } from "../../../shared/registerGuard.js";
 
 export { fold, norm };
 
@@ -176,9 +176,10 @@ function derive(known, only = null) {
 /** What a value says, for comparing, in the country of the team whose record holds it. */
 const said = (known) => (r) => norm(r.fact, r.value, known.get(r.source_team_id)?.country);
 const among = (rows, known) => [...new Set(rows.map(said(known)))].sort().join("\n");
-// The values an answer chose among as answers recorded them before phones were compared in E.164: the digits alone.
-// An owner's answer given then still holds among the very same values.
-const before = (rows, known) => [...new Set(rows.map((r) => (PHONE_FACTS.has(r.fact) ? fold(r.value).replace(/[^\d+]/g, "") : said(known)(r))))].sort().join("\n");
+// The values an answer chose among as answers recorded them before phones were compared in E.164 (the digits alone),
+// emails with their accents and addresses with their street words written out. An owner's answer given then still
+// holds among the very same values.
+const before = (rows, known) => [...new Set(rows.map((r) => (PHONE_FACTS.has(r.fact) ? fold(r.value).replace(/[^\d+]/g, "") : normBefore(r.fact, r.value, known.get(r.source_team_id)?.country))))].sort().join("\n");
 
 /**
  * Brings the stored register in line with the records: new facts in, changed values updated, gone records out,
@@ -330,8 +331,10 @@ function grouped(state, scope = null) {
     // One subject, one name: the records' own spelling, written in capitals only when every record writes it so.
     const shouting = (t) => t === t.toUpperCase() && t !== t.toLowerCase();
     if (shouting(g.subject) && !shouting(r.subject)) g.subject = r.subject;
-    let v = g.values.find((x) => x.norm === n);
+    // Two addresses agree when one holds the other whole (review 14): the fuller writing is the one shown.
+    let v = g.values.find((x) => x.norm === n) || (r.fact === "address" ? g.values.find((x) => within(x.norm, n)) : null);
     if (!v) g.values.push((v = { value: r.value, norm: n, sources: [] }));
+    else if (n.length > v.norm.length) Object.assign(v, { value: r.value, norm: n });
     v.sources.push({ teamId: r.source_team_id, team: known.get(r.source_team_id)?.name || "", kind: r.source_kind, id: r.source_id, at: r.source_at });
   }
   const byScope = new Map();

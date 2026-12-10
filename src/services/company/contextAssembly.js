@@ -51,18 +51,21 @@ async function notesBlock(charter, roleKey, text) {
 /**
  * The context one call sends. `text` is what the task says (its title and description, or the mission and
  * goals for planning); `allowed` the role's action types, so a role that cannot write to another team is
- * not given the team directory.
+ * not given the team directory. `publicRequest`: the task came from the public (src/shared/requestOrigin.js); its
+ * calls get the owner's rules only, never the register, the maintenance records, the other teams or the notes,
+ * since its text is untrusted and its result goes back to the public (review 14).
  */
-export async function assembleContext(charter, { text = "", roleKey = null, allowed = [], call = "step" } = {}) {
+export async function assembleContext(charter, { text = "", roleKey = null, allowed = [], call = "step", publicRequest = false } = {}) {
   const companyId = charter.id;
   const quiet = (read) => Promise.resolve().then(read).catch(() => null);
   const said = String(text || "").slice(0, 4000);
+  const own = (read) => (publicRequest ? null : quiet(read));
   const blocks = await Promise.all([
     quiet(() => rulesBlock(companyId)),
-    quiet(() => registerBlock(companyId, said)),
-    charter.template?.id === "hvac_residential" ? quiet(() => companyMaintenanceBlock(companyId, { directive: said })) : null,
-    quiet(() => teamBlock(companyId, { roleKey, allowed })),
-    quiet(() => notesBlock(charter, roleKey, said)),
+    own(() => registerBlock(companyId, said)),
+    charter.template?.id === "hvac_residential" ? own(() => companyMaintenanceBlock(companyId, { directive: said })) : null,
+    own(() => teamBlock(companyId, { roleKey, allowed })),
+    own(() => notesBlock(charter, roleKey, said)),
   ]);
   const selection = selectContext({ text: said, blocks: blocks.filter(Boolean) });
   return { text: selection.text, selection, sent: (instructions = 0) => sentList(selection, { call, instructions }) };

@@ -54,6 +54,7 @@ import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflo
 import { executeCompanyWorkflow } from './workflowExecution.js';
 import { receivedProblems } from '../../shared/receivedResults.js';
 import { COMMAND_LABEL } from '../../shared/maintenanceCommands.js';
+import { isPublicRequest } from '../../shared/requestOrigin.js';
 import { roleMarketActions, marketServes, workerRunAllowed } from '../../shared/jobMarket.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
@@ -348,7 +349,7 @@ export async function tickRole(charter, roleKey, run = null) {
   // An agent task's instructions keep the role's prompt only: each of its turns chooses its context afresh.
   if (!issue.execution) try {
     // Code chooses what the planning call is given: what the task names, their records and the rules that apply.
-    const context = await assembleContext(charter, { text: `${goal.title || goal.directive || ""} ${goal.description || ""}`, roleKey, allowed, call: "role" });
+    const context = await assembleContext(charter, { text: `${goal.title || goal.directive || ""} ${goal.description || ""}`, roleKey, allowed, call: "role", publicRequest: isPublicRequest(issue) });
     const prompt = [rolePrompt, context.text].filter(Boolean).join("\n\n");
     const roleLLM = agentModelOverride(charter, roleKey, smartAgentCatalog.agents);
     const roleGateway = charter.roles?.[roleKey]?.gateway || "openclaw";
@@ -431,7 +432,7 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
       // Each turn chooses its context afresh: what the task names, their records, the rules that apply and the
       // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
       // note, and neither wins by being newer: two records that disagree are a question for the owner.
-      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step" });
+      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step", publicRequest: isPublicRequest(issue) });
       const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${agentContext(state)}`, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),

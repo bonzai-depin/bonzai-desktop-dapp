@@ -169,9 +169,12 @@ test('the register reads well in dark and light, wide and narrow, in every langu
       await page.waitForTimeout(800);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/register-${theme}-${width}.png`, fullPage: true });
+      // Review 14: a contract's last day is said as the owner writes a date, never as "2026-12-31".
+      assert.doesNotMatch(await page.locator('.register').innerText(), /\b2026-12-31\b/);
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
         await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
         await page.waitForFunction(() => !document.querySelector('.register')?.innerText.includes('Keep this value')).catch(async () => assert.fail(`${locale}: ${await page.locator('.register').innerText()}`));
+        if (locale === 'fr') await page.getByText('31 décembre 2026').first().waitFor();
         const text = (await page.locator('.register').innerText()).replace(/Hôtel du Parc|Clim Pro Antilles|Mme Hoarau|Maintenance|Fort-de-France|Contrat de maintenance 2026/g, '');
         assert.doesNotMatch(text.replace(/Ventes|Studio/g, ''), /\b(?:Customer|Supplier|Address|Keep this value|Your records|customer record|Facts|To decide|Teams|Search|December|Who decides|Chosen by|Another record|This team|Bills as|Join registers|Choose a team)\b/, `${locale}: every word of the register is in the owner's language`);
       }

@@ -278,4 +278,36 @@ const marketBlock = await registerBlock('fdf', 'Relancer le Marché Central');
 const marketCall = selectContext({ text: 'Relancer le Marché Central', blocks: [marketBlock] });
 assert.ok(marketCall.chars <= 6000 && marketCall.sent.length >= 2, `the register takes ${marketCall.chars} characters of the call, header included`);
 assert.ok(marketCall.sent.every((s) => /Marché Central/.test(s.text)), 'and only the facts of what the task names');
+// ── An email keeps its accents; an address written short, or without its town, agrees (review 14 LOWs) ─────────────
+const factOf = (name, fact) => register.read('fdf').facts.find((f) => f.kind === 'customer' && f.subject === name && f.fact === fact);
+// "josé@" and "jose@" are two mailboxes: folding the accent away hid a disagreement. Capitals still do not count.
+gmaoOps.saveClient('fdf', { name: 'Atelier José', email: 'josé@atelier.example' });
+gmaoOps.saveClient('lamentin', { name: 'Atelier José', email: 'JOSÉ@Atelier.example' });
+assert.equal(factOf('Atelier José', 'email').status, 'agreed', 'one mailbox in other capitals');
+gmaoOps.saveClient('lamentin', { name: 'Atelier José', email: 'jose@atelier.example' });
+assert.deepEqual([factOf('Atelier José', 'email').status, factOf('Atelier José', 'email').values.length], ['disputed', 2], 'an accent makes another mailbox');
+// "bd" is "boulevard", and an address with its postcode and town is the same address without them.
+gmaoOps.saveClient('fdf', { name: 'Hôtel Bambou', address: '12 bd du Général de Gaulle' });
+gmaoOps.saveClient('lamentin', { name: 'Hôtel Bambou', address: '12 boulevard du Général de Gaulle, 97200 Fort-de-France' });
+assert.deepEqual([factOf('Hôtel Bambou', 'address').status, factOf('Hôtel Bambou', 'address').value], ['agreed', '12 boulevard du Général de Gaulle, 97200 Fort-de-France'], 'written short and written whole: one address, shown whole');
+// A town alone names no address, and two numbers in one street are two addresses.
+gmaoOps.saveClient('fdf', { name: 'Hôtel Mangue', address: 'Fort-de-France' });
+gmaoOps.saveClient('lamentin', { name: 'Hôtel Mangue', address: '3 rue Victor Hugo, Fort-de-France' });
+assert.equal(factOf('Hôtel Mangue', 'address').status, 'disputed', 'a town alone agrees with no address');
+gmaoOps.saveClient('fdf', { name: 'Hôtel Lilas', address: '5 rue des Lilas' });
+gmaoOps.saveClient('lamentin', { name: 'Hôtel Lilas', address: '15 rue des Lilas' });
+assert.equal(factOf('Hôtel Lilas', 'address').status, 'disputed', '5 and 15 are two doors');
+// An answer the owner gave before (abbreviations as written, emails without accents) still holds among the same values.
+gmaoOps.saveClient('fdf', { name: 'Villa Corail', address: '8 av des Flamboyants' });
+gmaoOps.saveClient('lamentin', { name: 'Villa Corail', address: '9 av des Flamboyants' });
+gmaoOps.saveClient('fdf', { name: 'Studio Hélène', email: 'hélène@studio.example' });
+gmaoOps.saveClient('lamentin', { name: 'Studio Hélène', email: 'contact@studio.example' });
+for (const [name, fact, value, among] of [['Villa Corail', 'address', '8 av des Flamboyants', '8 av des flamboyants\n9 av des flamboyants'], ['Studio Hélène', 'email', 'hélène@studio.example', 'contact@studio.example\nhelene@studio.example']]) {
+  assert.equal(factOf(name, fact).status, 'disputed');
+  db.prepare('INSERT INTO company_register_scoped_answers (scope, kind, subject_key, fact, value, among, answered_by, answered_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(factOf(name, fact).scope, 'customer', register.fold(name), fact, value, among, 'Owner', 1);
+}
+gmaoOps.saveClient('fdf', { name: 'Glacier Coco Annexe', phone: '0696 22 22 22' });
+assert.deepEqual([factOf('Villa Corail', 'address').status, factOf('Villa Corail', 'address').value], ['answered', '8 av des Flamboyants']);
+assert.deepEqual([factOf('Studio Hélène', 'email').status, factOf('Studio Hélène', 'email').value], ['answered', 'hélène@studio.example']);
 console.log('Company register passed');

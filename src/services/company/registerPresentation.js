@@ -27,12 +27,17 @@ export const VALUE_KEYS = Object.freeze({
   channel: { email: key("factEmail"), portal: key("valuePortal") },
 });
 
+/** Facts whose value is a calendar day, kept as "2026-01-01" so records compare; said as the owner writes a date. */
+export const DAY_FACTS = new Set(["starts", "ends"]);
+
 export function registerWords(t, locale = "en") {
   const date = (ms) => (ms ? new Date(ms).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }) : "");
+  // A stored day is the same calendar day in every zone: read at noon UTC and said in UTC.
+  const day = (v) => new Date(`${v}T12:00:00Z`).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return {
     kind: (k) => (KIND_KEYS[k] ? t(KIND_KEYS[k]) : k),
     fact: (f) => (FACT_KEYS[f] ? t(FACT_KEYS[f]) : f),
-    value: (f, v) => (VALUE_KEYS[f]?.[v] ? t(VALUE_KEYS[f][v]) : v),
+    value: (f, v) => (VALUE_KEYS[f]?.[v] ? t(VALUE_KEYS[f][v]) : DAY_FACTS.has(f) && /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? day(v) : v),
     date,
     /** "Maintenance Sud · fiche client · 8 décembre 2026": the team, the record and when it last changed. */
     source: (s) => [s.team || t(key("sourceTeam")), SOURCE_KEYS[s.kind] ? t(SOURCE_KEYS[s.kind]) : s.kind, date(s.at)].filter(Boolean).join(" · "),
