@@ -4,6 +4,8 @@ import * as companies from "../../../src/main/db/repos/companies.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
 import * as standing from "../../../src/main/db/repos/teamStanding.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
+import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief, markSeen, understand as understandWith, file } from "../../../src/main/db/repos/teamBrief.js";
 import { standIn } from "./stand-in-reader.js";
@@ -142,6 +144,16 @@ assert.deepEqual([draft.grounded, draft.external, draft.reversible], [true, true
 const edited = standing.setDraft("sales", { id: draft.id, text: draft.draft.replace("8 450", "9 900"), drafter: "model" });
 assert.deepEqual([edited.grounded, edited.issues[0].kind], [false, "number"]);
 assert.throws(() => standing.decide("sales", { id: draft.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), /Read this message/);
+// What is approved is held to the company register (review 14 R3): another team of the business keeps another email
+// for this customer, and a text that names either waits for the owner's choice, whoever wrote it.
+companies.save({ ...makeCharter({ name: "Atelier Maintenance", mission: "Maintain" }), id: "sales-upkeep", name: "Atelier Maintenance", status: "active" });
+register.join("sales", { teamId: "sales-upkeep", joinedBy: "Camille" });
+gmaoOps.saveClient("sales", { name: "Atelier Nord", email: "contact@atelier-nord.example" });
+gmaoOps.saveClient("sales-upkeep", { name: "Atelier Nord", email: "achats@atelier-nord.example" });
+standing.setDraft("sales", { id: draft.id, text: `${draft.draft}\nVotre contact : achats@atelier-nord.example.`, drafter: "owner" });
+assert.throws(() => standing.decide("sales", { id: draft.id, decision: "approve", confirmed: true, decidedBy: "Camille" }), /Waiting for the owner: the email of Atelier Nord is disputed/);
+companies.dissolve("sales-upkeep");
+db.prepare("DELETE FROM gmao_clients WHERE company_id='sales'").run();
 standing.setDraft("sales", { id: draft.id, text: draft.draft, drafter: "owner" });
 standing.decide("sales", { id: draft.id, decision: "approve", confirmed: true, decidedBy: "Camille" });
 const after = sales.snapshot("sales").records.find((r) => r.id === offer.id);

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
+import * as companyRegister from "./companyRegister.js";
 import * as teamSales from "./teamSales.js";
 import * as teamMarket from "./teamMarket.js";
 import { TEAM_RULES, TEAM_ACTIONS, ACTION_STREAK, normalizeRule } from "../../../shared/teamRules.js";
@@ -154,7 +155,9 @@ export function propose(companyId, { now = Date.now(), locale = "fr" } = {}) {
       prepared++;
       latest.set(c.key, { id, kind: c.kind, request_key: key, status: "proposed", payload: JSON.stringify(payload), decided_at: null, n: (old?.n || 0) + 1 });
       const action = row(companyId, id);
-      if (goesAlone({ spec: TEAM_ACTIONS[c.kind], standing: standing(companyId, c.kind), action: { grounded: !!action.grounded, createdAt: action.created_at } })) {
+      // An action that carries a value the company register holds back waits for the owner, whatever it earned.
+      if (goesAlone({ spec: TEAM_ACTIONS[c.kind], standing: standing(companyId, c.kind), action: { grounded: !!action.grounded, createdAt: action.created_at } })
+        && !companyRegister.hold(companyId, { payload, draft: built.text ?? null })) {
         const result = handler.perform(companyId, view(action), standing(companyId, c.kind).enabledBy);
         settle(companyId, action, { status: "done", decision: "auto", result });
         applied++;
@@ -274,6 +277,8 @@ export function decide(companyId, input = {}) {
   // A purchase is approved on the figures the owner saw, and has no follow-up date to set.
   if (handler.confirms && !handler.confirms(current, input.shown, acting)) throw new Error(UNSEEN);
   if (handler.need && input.nextAt != null) throw new Error("A purchase has no follow-up date.");
+  // What is approved is held to the company register as the owner leaves it, their own words included.
+  companyRegister.check(companyId, { payload: parse(r.payload, {}), draft: r.draft != null && input.draft != null ? String(input.draft) : r.draft });
   return db().transaction(() => {
     let action = r, edited = r.drafter === "owner", typed = false;
     if (r.draft != null && input.draft != null && String(input.draft).trim() !== r.draft) {

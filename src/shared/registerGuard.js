@@ -8,11 +8,44 @@
 /** The same name whatever its capitals, accents and spacing: "HÔTEL DU PARC" is "Hôtel du Parc". */
 export const fold = (value) => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 export const PHONE_FACTS = new Set(["phone", "whatsapp", "emergency_phone"]);
-/** What a value says, for comparing: an email in any case, a phone without its spaces, an address without its commas. */
-export function norm(fact, value) {
+
+// Calling codes by country, for a number written the national way. The French plan covers the overseas
+// departments, told apart by their first digits: "0696 12 34 56" is a Martinique mobile, "+596 696 12 34 56".
+const CODES = { FR: "33", MQ: "596", GP: "590", GF: "594", RE: "262", YT: "262", BE: "32", CH: "41", LU: "352", MC: "377", ES: "34", PT: "351", IT: "39", DE: "49", NL: "31", GB: "44", IE: "353", US: "1", CA: "1" };
+const FRENCH = ["596", "590", "594", "262", "33"];
+const OVERSEAS = [[/^(?:596|696|697)/, "596"], [/^(?:590|690|691)/, "590"], [/^(?:594|694)/, "594"], [/^(?:262|263|692|693|269|639)/, "262"]];
+const french = (nsn) => `+${(OVERSEAS.find(([re]) => re.test(nsn)) || [, "33"])[1]}${nsn}`;
+
+/**
+ * A phone number in E.164 ("+596696123456"), whether its record writes it the international way or the national
+ * way of the team's country. A French number is read on the French plan whatever prefix it was written with, so
+ * "+33 6 96 12 34 56", "+596 696 12 34 56" and "0696 12 34 56" are one line. Null when it is not a number.
+ */
+export function e164(value, country = "FR") {
+  const text = String(value ?? "").trim();
+  const digits = text.replace(/\D/g, "");
+  if (digits.length < 6) return null;
+  if (/^(?:\+|00)/.test(text)) {
+    const international = text.startsWith("+") ? digits : digits.slice(2);
+    const code = FRENCH.find((c) => international.startsWith(c) && international.length === c.length + 9);
+    return code ? french(international.slice(code.length)) : `+${international}`;
+  }
+  const code = CODES[country] || CODES.FR;
+  if (FRENCH.includes(code)) return /^0\d{9}$/.test(digits) ? french(digits.slice(1)) : `+${code}${digits}`;
+  if (code === "1") return `+1${digits.slice(-10)}`;
+  // Italy keeps its leading zero; Spain and Portugal have none to drop.
+  if (["39", "34", "351"].includes(code)) return `+${code}${digits}`;
+  return `+${code}${digits.replace(/^0/, "")}`;
+}
+
+/**
+ * What a value says, for comparing: an email in any case, a phone as its E.164 line in the country of the team whose
+ * record holds it, an address without its commas.
+ */
+export function norm(fact, value, country = "FR") {
   const v = fold(value);
   if (fact === "email") return v;
-  if (PHONE_FACTS.has(fact)) return v.replace(/[^\d+]/g, "");
+  if (PHONE_FACTS.has(fact)) return e164(value, country) || v.replace(/[^\d+]/g, "");
   return v.replace(/[.,;:'’"«»()/-]/g, " ").replace(/\s+/g, " ").trim();
 }
 // The last nine digits name a line whatever its prefix: "+596 696 12 34 56" is "0696 12 34 56".
@@ -61,16 +94,39 @@ export function carried(action, guarded = []) {
 }
 
 const A_KIND = { customer: "a customer", site: "a site", person: "a person", supplier: "a supplier", term: "a contract", decider: "a person who decides" };
+const DISPUTED = (what) => `Waiting for the owner: ${what} is disputed, waiting for the owner. The records disagree on it; no action, draft or proposal uses any of its values until the owner chooses.`;
+const ANSWERED = (what) => `Waiting: the owner chose a value for ${what}, and this action carries another one. Correct the action or the record first.`;
+/** When the register cannot be read, nothing is cleared: the action waits, as an approval queue that cannot be read grants nothing. */
+export const UNREAD = "Waiting: the company register could not be read. Try again when the local database is ready.";
 
 /**
  * Why the team waits, in the words of the step's error. That error goes into the team's next model call, which may
  * leave the device: it names the fact and says the team waits for the owner, never a value. The values are on the
  * owner's screen (the register and the brief), where they choose. `hidden`: the fact holds a value of a records team
- * whose requests stay on this device, and the reader's may leave: its subject is not named either.
+ * whose requests stay on this device, and the reader's may leave: its subject is not named either. The owner reads
+ * the same reason in their own language (holdOf, then src/i18n/registerHold.js).
  */
 export function waitReason(g) {
   const what = `the ${g.fact} of ${g.hidden ? A_KIND[g.kind] || "a record" : g.subject}`;
-  if (g.status === "answered")
-    return `Waiting: the owner chose a value for ${what}, and this action carries another one. Correct the action or the record first.`;
-  return `Waiting for the owner: ${what} is disputed, waiting for the owner. The records disagree on it; no action, draft or proposal uses any of its values until the owner chooses.`;
+  return g.status === "answered" ? ANSWERED(what) : DISPUTED(what);
+}
+
+// The reasons above as patterns, built from the same sentences so the two cannot drift apart.
+const pattern = (sentence) => new RegExp(`^${sentence("\u0000").replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\u0000", "the ([a-z_]+) of (.+?)")}$`);
+const HELD = [["disputed", pattern(DISPUTED)], ["answered", pattern(ANSWERED)]];
+const KIND_OF = Object.fromEntries([...Object.entries(A_KIND).map(([k, v]) => [v, k]), ["a record", ""]]);
+
+/**
+ * The hold a reason states, for the owner's screen to say in their language: its status ("disputed", "answered" or
+ * "unread"), the fact, and the subject, or the kind of record when the subject was not named. Null for any other
+ * message.
+ */
+export function holdOf(message) {
+  const text = String(message ?? "").trim();
+  if (text === UNREAD) return { status: "unread" };
+  for (const [status, re] of HELD) {
+    const m = text.match(re);
+    if (m) return Object.hasOwn(KIND_OF, m[2]) ? { status, fact: m[1], kind: KIND_OF[m[2]] } : { status, fact: m[1], subject: m[2] };
+  }
+  return null;
 }

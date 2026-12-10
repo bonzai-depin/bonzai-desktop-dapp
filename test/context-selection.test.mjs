@@ -82,6 +82,22 @@ test("within the budget, what the task names goes first", () => {
   assert.deepEqual(selectContext({ text: "Relance du devis Dupont", blocks: blocks_, budget: 1000 }).sent.map((s) => s.id), ["r"]);
 });
 
+test("a call never sends more than its budget, headers and numbers included, and a capped source keeps to its cap", () => {
+  // Review 14 R6: sixty register lines once measured 79,838 characters against an 18,000 cap, sent three times a
+  // tick. The budget is what the model reads, so everything the call sends counts in it.
+  const header = "H".repeat(400), line = (i) => `- Customer Client ${i} · email: "c${i}@x.example" (${"Maintenance Sud, customer record, 2026-12-08; ".repeat(6)})`;
+  const items = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, label: "", text: line(i), subjects: [`Client ${i}`] }));
+  const text = items.map((_, i) => `Client ${i}`).join(", ");
+  for (const budget of [1000, 4000, 16000]) {
+    const r = selectContext({ text, blocks: [{ kind: "register", header, footer: "F".repeat(80), items }], budget });
+    assert.ok(r.chars <= budget, `${r.chars} characters sent within ${budget}`);
+    assert.ok(r.sent.length > 0);
+  }
+  const capped = selectContext({ text, blocks: [{ kind: "register", header, items, cap: 2500 }, { kind: "notes", match: "terms", items: [{ id: "n", label: "", text: "Client 3 a rappelé." }] }] });
+  assert.ok(capped.text.split("\n\n")[0].length <= 2500, "the register keeps to its cap");
+  assert.ok(capped.sent.some((s) => s.kind === "notes"), "and leaves the rest of the budget to the other sources");
+});
+
 test("the list a call keeps holds the records' own words, never the app's prompt, and stays small", () => {
   const r = selectContext({ text: "Hôtel du Parc", blocks: [{ kind: "register", items: Array.from({ length: 80 }, (_, i) => ({ id: `f${i}`, label: "Hôtel du Parc · email", subject: "Hôtel du Parc", fact: "email", detail: `a${i}@b.example`, text: `- Customer Hôtel du Parc · email: "a${i}@b.example" (Maintenance, customer record, 2026-12-08)`, subjects: ["Hôtel du Parc"] })) }], budget: 1e6 });
   const list = sentList(r, { call: "step", instructions: 1200 });

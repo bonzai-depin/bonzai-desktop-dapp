@@ -6,6 +6,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as links from "../../../src/main/db/repos/gmaoClientLinks.js";
 import * as reports from "../../../src/main/db/repos/gmaoClientReports.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
 import * as audit from "../../../src/main/db/repos/audit.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
@@ -146,4 +147,28 @@ assert.equal(brief(solo, { now }).sections.done.find((l) => l.code === "reports_
 const copy = portability.importBundle(portability.exportBundle(solo));
 assert.deepEqual(reports.list(copy.id).map((r) => [r.client, r.period.key, r.published, r.imported]), [["OMEGA", "2026-11", true, true]]);
 assert.equal(brief(copy.id, { now }).sections.done.some((l) => l.code === "reports_published"), false);
+
+// ── A report whose words state a value the company register holds back waits for the owner (review 14 R3) ──
+// Maintenance and sales of one business keep two addresses for one client, and a request is titled with one of them.
+const held = "reports-held", heldSales = "reports-held-sales";
+for (const [tid, name] of [[held, "CLIM TENU"], [heldSales, "VENTES TENU"]]) companies.save({ ...makeCharter({ name, mission: tid }), id: tid, name, status: "active" });
+register.join(held, { teamId: heldSales, joinedBy: "Owner" });
+const kappa = ops.saveClient(held, { name: "KAPPA", address: "5 rue Exemple" });
+ops.saveClient(heldSales, { name: "KAPPA", address: "5 bis rue Exemple" });
+const kappaSite = gmao.saveSite(held, { name: "SITE KAPPA", trigram: "KAP", clientId: kappa.id });
+const kappaOrder = (title, day) => { const o = gmao.createWorkOrder(held, { siteId: kappaSite.id, title }); db.prepare("UPDATE gmao_work_orders SET received_at=?, reported_at=? WHERE id=?").run(day, day, o.id); };
+kappaOrder("Fuite au 5 rue Exemple", at(2026, 11, 6));
+const kappaNov = reports.propose(held, { now }).find((r) => r.client === "KAPPA");
+assert.throws(() => reports.decide(held, { id: kappaNov.id, decision: "approve", confirmed: true, decidedBy: "Owner", now }), /Waiting for the owner: the address of KAPPA is disputed/);
+assert.equal(reports.list(held).find((r) => r.id === kappaNov.id).published, false, "not published");
+// Once the owner chose, the report is published, and the next ones may go without asking.
+register.answer(held, { key: register.read(held).facts.find((f) => f.subject === "KAPPA" && f.fact === "address").key, value: "5 rue Exemple", answeredBy: "Owner" });
+assert.equal(reports.decide(held, { id: kappaNov.id, decision: "approve", confirmed: true, decidedBy: "Owner", now }).published, true);
+reports.setStanding(held, { clientId: kappa.id, enabled: true, confirmed: true, enabledBy: "Owner", now: now + 1000 });
+// The sales record changes: the question comes back, and the standing approval publishes no report that states either value.
+ops.saveClient(heldSales, { id: register.read(held).facts.find((f) => f.subject === "KAPPA" && f.fact === "address").values.flatMap((v) => v.sources).find((s) => s.teamId === heldSales).id, name: "KAPPA", address: "5 ter rue Exemple" });
+kappaOrder("Contrôle au 5 rue Exemple", at(2026, 12, 3));
+const kappaDec = reports.propose(held, { now: at(2027, 1, 4) }).find((r) => r.client === "KAPPA" && r.period.key === "2026-12");
+assert.deepEqual([kappaDec.published, kappaDec.status], [false, "proposed"], "the standing approval does not publish a disputed address");
+kappaOrder("Rien à signaler", at(2027, 1, 5));
 console.log("Client reports passed");

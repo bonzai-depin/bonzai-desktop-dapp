@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as audit from "./audit.js";
+import * as companyRegister from "./companyRegister.js";
 import * as blobs from "../blobs.js";
 import { clientView } from "./gmaoClientPortal.js";
 import { reportPeriod, clientReport, clientReportHtml, clientLocale } from "../../../shared/clientPortal.js";
@@ -30,10 +31,15 @@ const shape = (r) => {
   return { id: r.id, clientId: r.client_id, client: p.client, period: p.period, counts: p.counts, status: r.status, decision: r.decision, decidedBy: r.decided_by, decidedAt: r.decided_at, published: r.status === "done", imported: p.imported === true, locale: result?.locale || null, standing: !!standingRow(r.company_id, r.client_id) };
 };
 
+/** What a published report says, as its reader reads it: its text without markup. */
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'", nbsp: " " };
+const wordsOf = (html) => String(html).replace(/<[^>]+>/g, " ").replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_, e) => ENTITIES[e]).replace(/\s+/g, " ");
 function freeze(companyId, row, by, decision, locale, now) {
   const p = parse(row.payload, {}), lang = clientLocale(locale), view = clientView(companyId, row.client_id, now);
   // The published list is not part of a report: the document is the period's work and nothing else.
   const html = clientReportHtml({ ...view, reports: [] }, p.period, lang), report = clientReport(view, p.period);
+  // A report whose words state a value the company register holds back is not published (review 14 R3).
+  companyRegister.check(companyId, { report: wordsOf(html) });
   const blob = blobs.write(Buffer.from(html, "utf8"), "html", { mimeType: "text/html", source: "gmao-client-report", sourceId: companyId, originalName: `rapport-${p.period.key}.html` });
   const result = { blobId: blob.id, ext: "html", locale: lang, counts: report.counts, generatedOn: view.generatedOn };
   db().prepare("UPDATE gmao_actions SET status='done', decision=?, decided_by=?, decided_at=?, result=?, payload=?, updated_at=? WHERE id=?")
@@ -66,7 +72,12 @@ export function propose(companyId, { now = Date.now() } = {}) {
     }
     const standing = standingRow(companyId, client.id);
     // Only reports prepared after the owner's permission go without asking.
-    if (standing && row.created_at >= standing.enabled_at) freeze(companyId, row, standing.enabled_by, "auto", lastLocale(companyId, client.id), now);
+    // One whose words state a value the company register holds back waits for the owner.
+    if (standing && row.created_at >= standing.enabled_at) {
+      const lang = lastLocale(companyId, client.id);
+      const words = wordsOf(clientReportHtml({ ...clientView(companyId, client.id, now), reports: [] }, period, clientLocale(lang)));
+      if (!companyRegister.hold(companyId, { report: words })) freeze(companyId, row, standing.enabled_by, "auto", lang, now);
+    }
   }
   return list(companyId);
 }

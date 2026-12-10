@@ -2,6 +2,7 @@ import copy from "./operations-copy.json" with { type: "json" };
 import generated from "./generated-ui.json" with { type: "json" };
 import locales from "./operations-locales.json" with { type: "json" };
 import { reviewedCatalogOverrides } from "./reviewed-catalog.js";
+import { holdText } from "./registerHold.js";
 // Electron prefixes rejected IPC calls with implementation details. Localize
 // known validation copy while leaving unrecognized provider evidence intact.
 export function operationError(error, locale = 'en') {
@@ -25,6 +26,9 @@ function plural(text, locale, params) {
 }
 // Explicit UI copy only. Never run this over business records or generated messages.
 export function operationText(source, locale = "en", params = {}) {
+  // A team waiting on the company register says which fact in its own words: said in the owner's language.
+  const hold = holdText(source, locale);
+  if (hold) return hold;
   const key = copy.keys[String(source).trim().replace(/\s+/g, " ")];
   const en = copy.en[key] ?? String(source);
   const text =

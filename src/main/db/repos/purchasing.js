@@ -2,6 +2,7 @@
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import * as audit from "./audit.js";
+import * as companyRegister from "./companyRegister.js";
 import * as issues from "./issues.js";
 import * as gmao from "./gmao.js";
 import * as teamCommunication from "./teamCommunication.js";
@@ -1770,6 +1771,8 @@ export async function sendRfq(id, rfqId, input = {}) {
   if (!["draft", "delivery_failed"].includes(rfq.status))
     throw new Error("Verify the previous sending outcome before retrying.");
   validateRfqSpecification(id, rfq);
+  // Nothing leaves for a supplier on a value the company register holds back (review 14 R3).
+  companyRegister.check(id, rfq);
   const contacts = rfq.contacts.map((contact) => {
     const kind = contact.channel === "email" ? "sendgrid" : "twilio";
     const rows = db()

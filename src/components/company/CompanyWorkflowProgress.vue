@@ -54,7 +54,7 @@
         <li v-for="step in issue.execution.steps" :key="step.id">
           <strong>{{ executionStepLabel(step) }}</strong
           ><span>{{ $ui(step.status) }}</span>
-          <p v-if="step.error">{{ step.error }}</p>
+          <p v-if="step.error">{{ shownError(step.error, i18n.state.locale) }}</p>
         </li>
       </ol>
     </details>
@@ -66,6 +66,9 @@ import {
   progressStatusLabel,
   executionStepLabel,
 } from "../../services/company/workflowProgress.js";
+import { i18n } from "../../i18n/index.js";
+// A step held by the company register says why in the owner's language; any other error as it was written.
+import { shownError } from "../../i18n/registerHold.js";
 defineProps({
   stages: { type: Array, default: () => [] },
   issue: Object,

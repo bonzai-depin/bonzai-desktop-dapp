@@ -5,6 +5,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as actions from "../../../src/main/db/repos/gmaoActions.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
@@ -74,6 +75,16 @@ assert.throws(() => actions.decide(id, { id: ack.id, decision: "approve" }), /Co
 const reworded = actions.setDraft(id, { id: ack.id, drafter: "model", text: "Bonjour,\nNous avons bien reçu votre demande OI-2026-014 concernant le site SITE NORD. Nous vous communiquerons la date de passage.\nAtelier Froid" });
 assert.deepEqual([reworded.grounded, reworded.issues], [true, []]);
 actions.setDraft(id, { id: ack.id, drafter: "model", text: invented.draft });
+// ── A value the company register holds back is not sent, even on the owner's approval (review 14 R3) ──
+// The sales team of the same business keeps another email for ACME. Until the owner chooses, nothing goes to either.
+companies.save({ ...makeCharter({ name: "Ventes Froid", mission: "Sell" }), id: "actions-sales", name: "Ventes Froid", status: "paused" });
+register.join(id, { teamId: "actions-sales", joinedBy: "Owner" });
+ops.saveClient("actions-sales", { name: "ACME", email: "achats@acme.example" });
+assert.throws(() => actions.decide(id, { id: ack.id, decision: "approve", confirmed: true, read: true, decidedBy: "Owner" }), /Waiting for the owner: the email of ACME is disputed/);
+assert.deepEqual([db.prepare("SELECT status FROM gmao_work_orders WHERE id=?").get(leak.id).status, db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n], ["reported", 0], "nothing was written or sent");
+assert.equal(actions.waiting(id).find((a) => a.id === ack.id).status, "proposed", "the proposal still waits");
+// The owner chooses the address the notice carries: it may go.
+register.answer(id, { key: register.read(id).facts.find((f) => f.subject === "ACME" && f.fact === "email").key, value: "contact@acme.example", answeredBy: "Owner" });
 // The owner may still send it after reading it; it is recorded as read, never as approved unchanged.
 const read = actions.decide(id, { id: ack.id, decision: "approve", confirmed: true, read: true, decidedBy: "Owner" });
 assert.deepEqual([read.status, read.decision], ["done", "owner_read"]);

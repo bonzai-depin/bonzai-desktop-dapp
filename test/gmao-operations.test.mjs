@@ -38,7 +38,7 @@ test("GMAO end-to-end operation preserves business evidence, isolation and deliv
               "workflowExecution.js":
                 'export async function executeCompanyWorkflow() { throw new Error("Workflow runtime is covered separately"); }',
               "smartAgentJobs.service.js":
-                'export async function actOnSmartAgentJob() { throw new Error("No network actions in fixture"); } export const withdrawAgentJobPayment = actOnSmartAgentJob;',
+                'export async function actOnSmartAgentJob() { throw new Error("No network actions in fixture"); } export const withdrawAgentJobPayment = actOnSmartAgentJob, fetchSmartAgentJob = actOnSmartAgentJob;',
             };
             builder.onResolve({ filter: /\.js$/ }, (args) =>
               Object.hasOwn(stubs, path.basename(args.path))

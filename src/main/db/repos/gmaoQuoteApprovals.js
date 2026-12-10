@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as audit from "./audit.js";
+import * as companyRegister from "./companyRegister.js";
 
 /**
  * A client agreeing to a quote on its own page. This is a write from a client, so it is off for
@@ -81,6 +82,8 @@ export function decide(companyId, input = {}, updateQuote, now = Date.now()) {
     if (input.decision === "accept") {
       const current = db().prepare("SELECT status, total_cents, quote_number FROM gmao_quotes WHERE id=? AND company_id=?").get(row.quote_id, companyId);
       if (!current || current.status !== "sent" || current.total_cents !== row.total_cents) throw new Error("This quote changed since the client agreed to it. Send it again.");
+      // A quote accepted on a value the company register holds back waits for the owner's choice (review 14 R3).
+      companyRegister.check(companyId, { quote: db().prepare("SELECT * FROM gmao_quotes WHERE id=? AND company_id=?").get(row.quote_id, companyId), signer: row.signer });
       quote = updateQuote(companyId, row.quote_id, { status: "accepted", evidenceReference: `Accord donné sur la page client par ${row.signer} le ${isoDay(row.created_at)}, accepté par ${by}`.slice(0, 400), note: "Devis accepté sur accord du client donné par lien" });
     }
     db().prepare("UPDATE gmao_client_quote_approvals SET status=?, decided_at=?, decided_by=? WHERE id=?").run(input.decision === "accept" ? "accepted" : "declined", now, by, row.id);

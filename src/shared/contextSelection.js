@@ -81,16 +81,18 @@ const factAsked = Object.fromEntries(Object.entries(FACT_WORDS).map(([fact, list
  *
  * @param {object} input
  * @param {string} input.text  what the task says: its title, its description, the owner's words
- * @param {Array} input.blocks one per source: { kind, header, items, match, whenNothingNamed, max }
+ * @param {Array} input.blocks one per source: { kind, header, footer, items, match, whenNothingNamed, max, cap }
  *   - items: { id, label, text, terms?, subjects?: [name], triggers?: [word], fact?, status?, closed?, always?,
  *     at?, open?, exception? } (at: the record's date; open: where the owner opens it; exception: what another
  *     record says against it)
  *   - match "subjects" (the default) keeps an item whose subject the task names; match "terms" also keeps
  *     an item that speaks of an entity the task names, or shares two meaningful words with it (notes and
  *     threads, which name no subject of their own); `terms` is the item's own words, `text` by default
+ *   - cap: the most characters the block may take of the call, its header, footer and numbers included
  *   - whenNothingNamed "keep" keeps the latest items of a source when the task names nothing at all
  *     (a task "plan next week" needs the recent interventions); "drop" (the default) keeps none
- * @param {number} [input.budget] characters the selected items may take, at most
+ * @param {number} [input.budget] characters the call's text may take, at most: items, their numbers, and the header
+ *   and footer of each block that sends one
  * @returns {{ text: string, sent: Array, dropped: { count: number, kinds: object }, chars: number, offered: number }}
  */
 export function selectContext({ text = "", blocks = [], budget = 16000 } = {}) {
@@ -136,13 +138,17 @@ export function selectContext({ text = "", blocks = [], budget = 16000 } = {}) {
     for (const p of picked.slice(max)) drop(block.kind);
     kept.push(...picked.slice(0, max).map((p) => ({ block, ...p })));
   }
-  // Within the budget, what the task names goes first, then the rules that apply, then the rest.
+  // Within the budget, what the task names goes first, then the rules that apply, then the rest. Everything the call
+  // sends counts: an item, its number and line break, and a block's header, footer and the blank line before it.
   const order = { named: 0, always: 1, applies: 2, shares: 3, recent: 4 };
+  const number = String(kept.length).length + 4;
+  const opening = (block) => [block.header, block.footer].filter(Boolean).reduce((n, line) => n + line.length + 1, 2);
   let room = budget;
-  const fits = new Set();
+  const fits = new Set(), used = new Map();
   for (const k of [...kept].sort((a, b) => order[a.why] - order[b.why])) {
-    const size = String(k.item.text).length;
-    if (size <= room) { fits.add(k); room -= size; } else drop(k.block.kind);
+    const mine = used.get(k.block);
+    const size = String(k.item.text).length + number + (mine === undefined ? opening(k.block) : 0);
+    if (size <= room && (mine || 0) + size <= (k.block.cap ?? Infinity)) { fits.add(k); room -= size; used.set(k.block, (mine || 0) + size); } else drop(k.block.kind);
   }
   // Numbered in the order they are sent: the model cites an item as [n], the owner reads source n
   // (TEAM_OUTCOMES standard 6).

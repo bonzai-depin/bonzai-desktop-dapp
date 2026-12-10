@@ -4,6 +4,7 @@ import * as companies from '../../../src/main/db/repos/companies.js';
 import * as audit from '../../../src/main/db/repos/audit.js';
 import * as approvals from '../../../src/main/db/repos/approvals.js';
 import * as gmaoOps from '../../../src/main/db/repos/gmaoOperations.js';
+import * as gmao from '../../../src/main/db/repos/gmao.js';
 import * as billing from '../../../src/main/db/repos/companyBilling.js';
 import * as register from '../../../src/main/db/repos/companyRegister.js';
 import * as teamBrief from '../../../src/main/db/repos/teamBrief.js';
@@ -11,6 +12,7 @@ import * as gmaoBrief from '../../../src/main/db/repos/gmaoBrief.js';
 import { makeCharter, VETO_MODES } from '../../../src/services/company/charter.js';
 import * as gov from '../../../src/services/company/governance.solo.js';
 import { registerContext, registerBlock } from '../../../src/services/company/companyRegister.js';
+import { selectContext } from '../../../src/shared/contextSelection.js';
 
 // The teams of one business work from the same facts. A customer's address changed in one team's record reaches
 // every other team of that business, in its next prompt and screen, with its source and date. Two records that disagree are both kept: the
@@ -114,6 +116,12 @@ assert.deepEqual([cited.detail, cited.exception], ['4 boulevard Général de Gau
 // A record that changes again reopens the question: the choice was made among other values.
 gmaoOps.saveClient('sales', { id: salesHotel.id, name: 'HÔTEL DU PARC', address: '6 avenue des Caraïbes, Fort-de-France' });
 assert.equal(register.read('sales').facts.find((f) => f.key === address.key).status, 'disputed');
+// The record changes back (review 14 R5): the old answer was retired when the record changed, so the owner is asked
+// again rather than told a choice made before the change still stands.
+gmaoOps.saveClient('sales', { id: salesHotel.id, name: 'HÔTEL DU PARC', address: '12, rue des Palmiers - Fort-de-France' });
+assert.equal(register.read('sales').facts.find((f) => f.key === address.key).status, 'disputed', 'a record changed back asks again');
+assert.equal(teamBrief.brief('sales').sections.decide.filter((l) => l.code === 'facts_disputed').length, 1);
+gmaoOps.saveClient('sales', { id: salesHotel.id, name: 'HÔTEL DU PARC', address: '6 avenue des Caraïbes, Fort-de-France' });
 
 // ── What leaves the device ──────────────────────────────────────────────────────────────────────────────────
 // The media team's words may reach a provider: records teams with their switch off lend it nothing.
@@ -191,4 +199,83 @@ billing.saveContractProfile('plomb', { name: 'Conditions', issuer: { name: 'Clim
 assert.deepEqual([acme('clim').status, acme('clim').value], ['answered', '3 quai Saint-Antoine, 69002 Lyon'], 'billing as one business, they read one register, where the owner’s answer holds');
 assert.throws(() => register.separate('clim', { teamId: 'plomb' }), /bills as the same business/);
 assert.equal(acme('upkeep'), undefined, 'and the first business still reads nothing of theirs');
+// A team deleted takes along the answers its records were part of (review 14 R5).
+const acmeAnswers = () => db.prepare('SELECT COUNT(*) AS n FROM company_register_scoped_answers WHERE subject_key=?').get(register.fold('ACME Test')).n;
+assert.ok(acmeAnswers() > 0);
+companies.dissolve('plomb');
+assert.deepEqual([acme('clim').status, acmeAnswers()], ['single', 0], 'Lyon’s answer goes with Lyon');
+
+// ── One phone number however it is written (review 14 R4) ──────────────────────────────────────────────────────
+// Two Martinique teams bill as one business. The same mobile written the international way, the national way, or
+// with the metropolitan prefix is one value: nobody is asked to choose between a number and itself.
+const fdf = team('fdf', 'Froid Fort-de-France', 'hvac_residential');
+team('lamentin', 'Froid Lamentin', 'hvac_residential');
+gmao.saveContract('fdf', { timezone: 'America/Martinique' });
+gmao.saveContract('lamentin', { timezone: 'America/Martinique' });
+for (const id of ['fdf', 'lamentin']) billing.saveContractProfile(id, { name: 'Conditions', issuer: { name: 'Froid Antilles SARL', registration: '801234567' } });
+const phoneOf = (name) => register.read('fdf').facts.find((f) => f.kind === 'customer' && f.subject === name && f.fact === 'phone');
+gmaoOps.saveClient('fdf', { name: 'Boulangerie Rivière', phone: '+596 696 12 34 56' });
+gmaoOps.saveClient('lamentin', { name: 'Boulangerie Rivière', phone: '0696 12 34 56' });
+gmaoOps.saveClient('fdf', { name: 'Pharmacie Océane', phone: '+33 6 96 12 34 57' });
+gmaoOps.saveClient('lamentin', { name: 'Pharmacie Océane', phone: '0696 12 34 57' });
+gmaoOps.saveClient('fdf', { name: 'Garage Hibiscus', phone: '+33 6 12 34 56 78' });
+gmaoOps.saveClient('lamentin', { name: 'Garage Hibiscus', phone: '06 12 34 56 78' });
+for (const name of ['Boulangerie Rivière', 'Pharmacie Océane', 'Garage Hibiscus']) assert.equal(phoneOf(name).status, 'agreed', `${name}: one number, written two ways`);
+assert.equal(teamBrief.brief('fdf').sections.decide.filter((l) => l.code === 'facts_disputed').length, 0, 'no question about a number and itself');
+// Two numbers are still two numbers.
+gmaoOps.saveClient('fdf', { name: 'Cave Diamant', phone: '0696 12 34 56' });
+gmaoOps.saveClient('lamentin', { name: 'Cave Diamant', phone: '0696 65 43 21' });
+assert.equal(phoneOf('Cave Diamant').status, 'disputed');
+// A team abroad writes its own country's numbers the national way: a London office's "020…" is the "+44 20…" the
+// Martinique team wrote.
+team('londres', 'Bureau Londres', 'hvac_residential');
+gmao.saveContract('londres', { timezone: 'Europe/London' });
+billing.saveContractProfile('londres', { name: 'Conditions', issuer: { name: 'Froid Antilles SARL', registration: '801234567' } });
+gmaoOps.saveClient('fdf', { name: 'Hotel Kensington', phone: '+44 20 7946 0018' });
+gmaoOps.saveClient('londres', { name: 'Hotel Kensington', phone: '020 7946 0018' });
+assert.equal(phoneOf('Hotel Kensington').status, 'agreed', 'each team’s numbers are read in its own country');
+// An owner's answer recorded before numbers were compared this way (their digits alone) still holds among the very
+// same values: the upgrade asks nothing again.
+const cave = phoneOf('Cave Diamant');
+db.prepare('INSERT INTO company_register_scoped_answers (scope, kind, subject_key, fact, value, among, answered_by, answered_at) VALUES (?,?,?,?,?,?,?,?)')
+  .run(register.factsFor('fdf').find((f) => f.key === cave.key).scope, 'customer', register.fold('Cave Diamant'), 'phone', '0696 12 34 56', '0696123456\n0696654321', 'Owner', 1);
+gmaoOps.saveClient('fdf', { name: 'Cave Diamant Annexe', phone: '0696 00 00 00' });
+assert.deepEqual([phoneOf('Cave Diamant').status, phoneOf('Cave Diamant').value], ['answered', '0696 12 34 56']);
+
+// ── A read of an unchanged register writes nothing and reads no record (review 14 R7) ───────────────────────────
+// Every step of every team reads the register: it is rebuilt when a record it is built from changes, and only that
+// team's records are read again.
+const watched = (fn) => {
+  const prepared = [], prepare = db.prepare;
+  db.prepare = function (sql) { prepared.push(sql); return prepare.call(this, sql); };
+  try { fn(); } finally { db.prepare = prepare; }
+  return prepared;
+};
+register.read('fdf');
+const writes = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i, records = /FROM (gmao_|company_billing_profiles|purchasing_)/;
+let sql = watched(() => { register.read('fdf'); register.guarded({ companyId: 'lamentin' }); register.promptLines('sales', { text: 'Hôtel du Parc' }); register.briefLine('fdf'); });
+assert.deepEqual(sql.filter((q) => writes.test(q) || records.test(q)), [], 'an unchanged register is read without a write and without reading a record');
+// Two saves before the next read (an upsert while the team's change is already noted) are both taken in.
+gmaoOps.saveClient('lamentin', { name: 'Cave Diamant', phone: '0696 65 43 22' });
+gmaoOps.saveClient('lamentin', { name: 'Glacier Coco', phone: '0696 11 11 11' });
+sql = watched(() => register.read('fdf'));
+// The customers, sites, contracts and suppliers of the changed team alone; which business each team bills as is
+// read again whole (a few billing terms), since a change may move a team to another register.
+const derived = sql.filter((q) => /FROM (gmao_clients|gmao_sites|gmao_service_contracts|purchasing_records)\b/.test(q));
+assert.ok(derived.length >= 4 && derived.every((q) => q.includes('json_each')), 'only the changed team’s records are read again');
+assert.ok(phoneOf('Glacier Coco') && phoneOf('Cave Diamant').values.length === 3, 'both saves are in');
+
+// ── What a prompt carries stays small (review 14 R6) ───────────────────────────────────────────────────────────
+// A market hall with forty stalls, each kept as a customer record: one email agreed by forty records, forty addresses.
+for (let i = 0; i < 40; i++) gmaoOps.saveClient('fdf', { name: 'Marché Central', email: 'contact@marche.example', address: `${i + 1} allée du Marché, Fort-de-France` });
+const market = register.promptLines('fdf', { text: 'Relancer le Marché Central' });
+const emailLine = market.lines.find((l) => l.includes('Marché Central · email'));
+assert.match(emailLine, /"contact@marche\.example" \((Froid Fort-de-France, customer record, \d{4}-\d{2}-\d{2}; ){3}and 37 more record\(s\)\)$/, 'a value cites three records and counts the others');
+assert.ok(market.lines.every((l) => l.length <= 600), 'no line is longer than 600 characters');
+assert.ok(market.lines.find((l) => l.includes('Marché Central · address')).endsWith('…'), 'forty addresses are cut, not sent whole');
+assert.ok(market.lines.join('\n').length <= 6000, 'the lines together stay within the register’s cap');
+const marketBlock = await registerBlock('fdf', 'Relancer le Marché Central');
+const marketCall = selectContext({ text: 'Relancer le Marché Central', blocks: [marketBlock] });
+assert.ok(marketCall.chars <= 6000 && marketCall.sent.length >= 2, `the register takes ${marketCall.chars} characters of the call, header included`);
+assert.ok(marketCall.sent.every((s) => /Marché Central/.test(s.text)), 'and only the facts of what the task names');
 console.log('Company register passed');

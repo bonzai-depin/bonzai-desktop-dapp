@@ -3,6 +3,7 @@ import { get } from "./connection.js";
 import * as connectors from "../../../src/main/db/repos/connectors.js";
 import * as companies from "../../../src/main/db/repos/companies.js";
 import * as p from "../../../src/main/db/repos/purchasing.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
 import * as issues from "../../../src/main/db/repos/issues.js";
 import * as teams from "../../../src/main/db/repos/teamCommunication.js";
 import * as gmaoOps from "../../../src/main/db/repos/gmaoOperations.js";
@@ -627,6 +628,17 @@ p.configureDelivery(async (spec) => {
     ? { status: 202, headers: { "x-message-id": "test-provider-id" } }
     : { status: 200, data: {} };
 });
+// Nothing leaves for a supplier on a value the company register holds back (review 14 R3): another purchasing team of
+// the business keeps another email for this supplier, and until the owner chooses the request goes to neither.
+companies.save({ ...makeCharter({ name: "buyer-south", mission: "buyer-south" }), id: "buyer-south", name: "buyer-south", status: "active" });
+p.saveSupplier("buyer-south", { name: "Supplier multiple contacts", contacts: [{ channel: "email", address: "sales@example.invalid" }] });
+register.join("buyer", { teamId: "buyer-south", joinedBy: "Owner" });
+await assert.rejects(
+  p.sendRfq("buyer", outgoing.id, { confirmed: true, revision: outgoing.revision, emailSender: "buyer@example.invalid", whatsappSender: "+596696000001" }),
+  /Waiting for the owner: the email of Supplier multiple contacts is disputed/,
+);
+assert.deepEqual([calls.length, p.read("buyer", "rfq", outgoing.id).status], [0, "draft"], "nothing was sent");
+register.separate("buyer", { teamId: "buyer-south" });
 await assert.rejects(
   p.sendRfq("buyer", oldDraft.id, {
     confirmed: true,

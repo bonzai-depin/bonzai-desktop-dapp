@@ -226,3 +226,49 @@ test('the owner joins another team to this register and separates it again', { s
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+// A step held by the register says why in the owner's language (review 14 R8): the team's own record of the step keeps
+// the English reason its next model call reads; the owner reads the fact and the subject in their words.
+test('a step held by the register says why in the owner’s language', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+    await page.goto(`${url}/src/assets/tokens.css`);
+    await page.setContent(`<html data-theme="dark"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
+    await page.evaluate(async () => {
+      // Vue and the app's i18n as the component itself imports them: one copy of each, whatever the server re-served.
+      const source = await fetch('/src/components/company/CompanyWorkflowProgress.vue').then((r) => r.text());
+      const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+      const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
+      const { waitReason } = await import('/src/shared/registerGuard.js');
+      const { default: Progress } = await import('/src/components/company/CompanyWorkflowProgress.vue');
+      i18n.setLocale('fr');
+      window.fixture = { i18n };
+      const reason = waitReason({ fact: 'address', kind: 'customer', status: 'disputed', subject: 'Hôtel du Parc' });
+      const stages = [{ id: 'prepare', label: 'Prepare', status: 'done' }, { id: 'execute', label: 'Execute', status: 'blocked', detail: reason }, { id: 'review', label: 'Review', status: 'pending' }];
+      const issue = { id: 'case-1', execution: { steps: [{ id: 's1', status: 'failed', error: reason, action: { title: 'Relancer Hôtel du Parc' } }] } };
+      createApp({ render: () => h(Progress, { stages, issue }) }).use(createI18nPlugin()).mount('#app');
+    });
+    await page.locator('.workflow-progress__receipts summary').click();
+    const said = 'En attente de votre choix : les fiches ne concordent pas sur Hôtel du Parc · Adresse.';
+    assert.ok((await page.locator('.workflow-progress__reason').innerText()).startsWith(said), 'the stage says it in French');
+    await page.locator('.workflow-progress__receipts li p').filter({ hasText: said }).waitFor({ timeout: 5000 }); // and so does the step
+    assert.doesNotMatch(await page.locator('.workflow-progress').innerText(), /Waiting|disputed/);
+    await page.evaluate(() => window.fixture.i18n.setLocale('ja'));
+    await page.locator('.workflow-progress__receipts li p').filter({ hasText: 'ご判断待ち：Hôtel du Parc · 住所' }).waitFor();
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.setViewportSize({ width, height: 700 });
+      // Two frames after a resize, so a picture shows this layout and not the last one drawn.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width} fits`);
+      if (shots) await page.screenshot({ path: `${shots}/register-hold-${theme}-${width}.png` });
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

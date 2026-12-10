@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { runFixture } from "./helpers/company-fixture.mjs";
-import { carried, waitReason } from "../src/shared/registerGuard.js";
-import { operationText } from "../src/i18n/operations.js";
+import { carried, waitReason, holdOf, UNREAD } from "../src/shared/registerGuard.js";
+import { operationText, operationError } from "../src/i18n/operations.js";
+import { holdText, shownError } from "../src/i18n/registerHold.js";
 import { KIND_KEYS, FACT_KEYS, SOURCE_KEYS, VALUE_KEYS, registerWords } from "../src/services/company/registerPresentation.js";
 import { companyScreenRows, companyScreenMessages } from "../src/i18n/screen-company.js";
 import { VIEW_DESCRIPTIONS } from "../src/services/company/guide/viewGuide.js";
@@ -67,6 +68,48 @@ test("the register's migration only adds tables, and the frozen migrations are u
     ["ALTER TABLE company_register ADD COLUMN scope", "CREATE INDEX idx_company_register_scope", "CREATE TABLE company_register_scoped_answers", "CREATE TABLE company_register_joins"]);
   assert.match(scope, /ADD COLUMN scope TEXT NOT NULL DEFAULT ''/, "every existing row takes the default");
   assert.doesNotMatch(scope, /^\s*(DROP|UPDATE|DELETE|INSERT)\b/im, "no existing row is touched");
+  assert.equal(sha("0051_company_register_scope.sql"), "340f4a3e71c3be48cccb5b307e7f194f9e45bc8ff304db657746b849c52ecf84");
+  // The register kept until a record changes (review 14 R7): a table that notes which team's records changed, and
+  // triggers that note it. 0052's triggers could fail an upsert of a team already noted; 0053 replaces them with
+  // triggers that cannot conflict. Neither touches a row of an existing table.
+  assert.equal(sha("0052_company_register_changes.sql"), "0482a6d9e597e536c826b2b0105c9c65fa779a74b5ae1226986504155b02aa44");
+  assert.equal(sha("0053_company_register_changes_noted.sql"), "063cefcbb011f2fbeb3c18922785a9acd7648666c14247a2b43d2deba103811e");
+  for (const f of ["0052_company_register_changes.sql", "0053_company_register_changes_noted.sql"]) {
+    const changes = fs.readFileSync(`src/main/db/migrations/${f}`, "utf8").replace(/--.*$/gm, "");
+    assert.doesNotMatch(changes, /^\s*(ALTER|UPDATE|DELETE|INSERT)\b|CREATE UNIQUE INDEX|DROP TABLE/im, `${f} changes no existing row or table`);
+  }
+  const read = (f) => fs.readFileSync(`src/main/db/migrations/${f}`, "utf8").replace(/--.*$/gm, "");
+  const replaced = [...read("0052_company_register_changes.sql").matchAll(/CREATE TRIGGER (\w+)/g)].map((m) => m[1]);
+  const fix = read("0053_company_register_changes_noted.sql");
+  assert.equal(replaced.length, 23);
+  for (const name of replaced) assert.match(fix, new RegExp(`DROP TRIGGER IF EXISTS ${name};`), `0053 drops ${name}`);
+  for (const [, body] of fix.matchAll(/BEGIN (.*?) END;/g)) assert.doesNotMatch(body, /INSERT OR|REPLACE/, `a trigger whose conflict clause the firing statement overrides: ${body}`);
+  assert.equal([...fix.matchAll(/CREATE TRIGGER/g)].length, 23);
+});
+
+test("a team waiting on the register tells the owner why in their own language (review 14 R8)", () => {
+  // The reason goes into the team's next model call in English; the owner reads it on every screen that shows an
+  // error, a step or an approval refusal, in the language they chose: the fact and the subject in their words.
+  const kinds = Object.keys(KIND_KEYS);
+  for (const fact of Object.keys(FACT_KEYS)) for (const status of ["disputed", "answered"]) for (const kind of kinds) for (const hidden of [false, true]) {
+    const g = { fact, kind, status, hidden, subject: "Hôtel du Parc (Fort-de-France)" };
+    const reason = waitReason(g), hold = holdOf(reason);
+    assert.deepEqual(hold, hidden ? { status, fact, kind } : { status, fact, subject: g.subject }, reason);
+    for (const locale of LOCALES) {
+      const i = ["en", "zh", "ko", "ja", "es", "fr", "ru"].indexOf(locale), said = holdText(reason, locale);
+      assert.ok(said.includes(companyScreenRows[FACT_KEYS[fact].replace("companyScreen.", "")][i]), `${locale}: ${said}`);
+      assert.ok(said.includes(hidden ? companyScreenRows[KIND_KEYS[kind].replace("companyScreen.", "")][i] : g.subject), `${locale}: ${said}`);
+      if (locale !== "en") assert.doesNotMatch(said, /Waiting|disputed|the owner|address|\{/, `${locale}: no English and no placeholder left: ${said}`);
+    }
+  }
+  // An approval refused by the main process arrives with Electron's prefix; it is said all the same.
+  const refused = new Error(`Error invoking remote method 'db:team:brief': Error: ${waitReason({ fact: "email", kind: "customer", status: "disputed", subject: "ACME" })}`);
+  assert.equal(operationError(refused, "fr"), "En attente de votre choix : les fiches ne concordent pas sur ACME · E-mail. Aucune action, aucun brouillon ni aucune proposition n’utilise ses valeurs tant que vous n’avez pas choisi dans le registre de l’entreprise.");
+  assert.equal(operationText(UNREAD, "ja"), "保留中：会社台帳を読み込めませんでした。ローカルデータベースの準備ができてから再試行してください。");
+  // Any other error is shown as it was written.
+  assert.equal(shownError("Connector timed out after 30 s", "fr"), "Connector timed out after 30 s");
+  assert.equal(holdOf("Waiting for the owner: the address of ACME is not here."), null);
+  for (const key of ["holdDisputed", "holdAnswered"]) assert.ok(companyScreenRows[key].every((t) => t.includes("{subject} · {fact}")), key);
 });
 
 test("the owner reads the register, its question and its tour in their own language", () => {

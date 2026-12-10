@@ -339,7 +339,7 @@
               <CompanyWorkflowProgress v-if="item.type === 'issue'" :stages="taskProgress(item.issue)" :issue="item.issue" />
               <CompanyQuestion v-if="item.type === 'issue' && item.issue.execution?.agent?.status === 'waiting_owner'" inline :issue="item.issue" :company-id="charter.id" :team-name="charter.name" @answered="store.refreshActive()" />
               <p v-if="item.type === 'issue' && item.issue.execution?.agent?.status === 'waiting_team'" class="work-todo__copy">{{ $ui('Waiting for another team') }} · {{ item.issue.execution.agent.wait.reason }} <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="openChannelByKey('team-exchanges')">{{ $ui('Open conversation') }}</button></p>
-              <p v-if="item.type === 'issue' && item.issue.lastError" class="work-todo__copy" role="status">{{ item.issue.lastError }}</p>
+              <p v-if="item.type === 'issue' && item.issue.lastError" class="work-todo__copy" role="status">{{ shownError(item.issue.lastError, i18n.state.locale) }}</p>
               <div v-if="item.type === 'goal'" class="work-todo__progress">
                 <div class="goal-progress-bar">
                   <div class="goal-progress-bar__fill" :style="{ width: goalProgress(item.goal).pct + '%' }"></div>
@@ -1277,6 +1277,7 @@ import BzCloseButton from "../BzCloseButton.vue";
 import BonzaiDataTable from "../BonzaiDataTable.vue";
 import BonzaiEmptyState from "../BonzaiEmptyState.vue";
 import {operationText} from "../../i18n/operations.js";
+import { shownError } from "../../i18n/registerHold.js";
 import { taskDescription } from "../../services/company/taskPresentation.js";
 import { i18n } from "../../i18n/index.js";
 import { companionAvatar, formatModelLabel, formatRoleTitle } from "../../services/company/presentation.js";

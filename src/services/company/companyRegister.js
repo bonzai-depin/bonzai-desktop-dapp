@@ -3,7 +3,7 @@
  * this device reads, the block a team's prompt carries, the values no action may use, and the owner's answer
  * to a disputed fact. Reading changes nothing; only the owner's answer writes.
  */
-import { carried, waitReason } from "../../shared/registerGuard.js";
+import { carried, waitReason, UNREAD } from "../../shared/registerGuard.js";
 import { FACT_WORDS } from "../../shared/contextSelection.js";
 
 const api = () => globalThis.window?.electronAPI?.db?.team || null;
@@ -37,7 +37,8 @@ const withheldNote = (n) => (n ? `\n(${n} fact(s) held by teams whose records st
 /**
  * The register as items a call chooses from (src/shared/contextSelection.js): each fact named by its subject,
  * a site or a contract also by its customer, a contact by the customer it speaks for, and who decides by the
- * words of a purchase. Null without the database.
+ * words of a purchase. Null without the database. The block takes at most REGISTER_CHARS characters of a call,
+ * counted inside the call's budget (review 14 R6).
  */
 export async function registerBlock(companyId, text = "") {
   if (!api()) return null;
@@ -45,7 +46,7 @@ export async function registerBlock(companyId, text = "") {
   try { read = await call("registerPrompt")(companyId, { text: String(text || "").slice(0, 4000) }); } catch { return null; }
   if (!read?.items?.length) return null;
   return {
-    kind: "register", header: REGISTER_HEADER, footer: withheldNote(read.withheld).trim() || undefined,
+    kind: "register", header: REGISTER_HEADER, footer: withheldNote(read.withheld).trim() || undefined, cap: REGISTER_CHARS,
     items: read.items.map((f) => ({
       id: f.id, label: `${f.subject} · ${f.fact}`, text: f.text, fact: f.fact, status: f.status, subject: f.subject,
       // An answered fact holds the value the owner chose; the other value is its exception.
@@ -57,6 +58,8 @@ export async function registerBlock(companyId, text = "") {
   };
 }
 const DECIDES = new Set(["approves", "deputy_for"]);
+/** The most of a call the register may take, its header and numbers included: as the main process caps its lines. */
+export const REGISTER_CHARS = 6000;
 /** What another record says against a fact: the records disagree, or one still holds a value the owner did not choose. */
 const exceptionOf = (f) => (f.status === "disputed" ? { kind: "disputed", values: f.values || [] }
   : f.status === "answered" && f.others?.length ? { kind: "other_value", values: f.others } : undefined);
@@ -70,7 +73,7 @@ export async function registerWait(companyId, action) {
   if (!api()) return null;
   let guarded = [];
   // A register that cannot be read cannot say an action is clear: it waits, as an approval queue that cannot be read grants nothing.
-  try { guarded = await call("registerGuarded")(companyId); } catch { return { reason: "Waiting: the company register could not be read. Try again when the local database is ready.", fact: null }; }
+  try { guarded = await call("registerGuarded")(companyId); } catch { return { reason: UNREAD, fact: null }; }
   const hit = carried(action, guarded || []);
   return hit ? { reason: waitReason(hit), fact: hit } : null;
 }

@@ -4,6 +4,7 @@ import { get } from "../connection.js";
 import { owned } from "./gmaoIntegrity.js";
 import * as gmao from "./gmao.js";
 import * as audit from "./audit.js";
+import * as companyRegister from "./companyRegister.js";
 import * as automation from "./gmaoAutomation.js";
 import { actionFor, inDueMonth } from "../../../shared/maintenancePolicies.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
@@ -126,6 +127,9 @@ export function mailsAtOnce(companyId, action = {}) {
 }
 function perform(companyId, action, by) {
   const p = parse(action.payload, {});
+  // A value the company register holds back is not written to a work order nor sent to a client: the action stays a
+  // proposal with the reason (review 14 R3), and the owner's approval is refused with it.
+  companyRegister.check(companyId, { payload: p, draft: action.draft });
   if (action.draft != null) {
     if (action.kind === "acknowledge") gmao.transitionWorkOrder(companyId, action.work_order_id, "triaged", { actorRole: "Owner", actorName: by, note: "Consigne permanente : demande prise en compte", notifyCustomer: false });
     // The notice waits in the outbox; it leaves by itself only where the contract lets that moment's

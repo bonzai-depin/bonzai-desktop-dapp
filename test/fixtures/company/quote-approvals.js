@@ -6,6 +6,7 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as links from "../../../src/main/db/repos/gmaoClientLinks.js";
 import * as approvals from "../../../src/main/db/repos/gmaoQuoteApprovals.js";
+import * as register from "../../../src/main/db/repos/companyRegister.js";
 import * as audit from "../../../src/main/db/repos/audit.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { createClientPortal } from "../../../src/main/gmao/clientPortalServer.js";
@@ -97,6 +98,18 @@ db.prepare("UPDATE gmao_quotes SET total_cents=total_cents+100 WHERE id=?").run(
 assert.equal(approvals.waiting(id)[0].changed, true);
 assert.throws(() => approvals.decide(id, { id: waiting.id, decision: "accept", confirmed: true, decidedBy: "Owner" }, gmao.updateQuote), /changed since the client agreed/);
 db.prepare("UPDATE gmao_quotes SET total_cents=? WHERE id=?").run(total, quote.id);
+// The quote names the contract reference the client orders under, and the sales team of the business keeps another one
+// for that contract: it is accepted on neither until the owner chose (review 14 R3).
+const salesTeam = "approve-sales";
+companies.save({ ...makeCharter({ name: "Ventes Froid", mission: "Sell" }), id: salesTeam, name: "Ventes Froid", status: "active" });
+register.join(id, { teamId: salesTeam, joinedBy: "Owner" });
+ops.saveServiceContract(id, { clientId: acme.id, name: "Contrat ACME", reference: "BC-2026-0412" });
+ops.saveServiceContract(salesTeam, { clientId: ops.saveClient(salesTeam, { name: "ACME" }).id, name: "Contrat ACME", reference: "BC-2026-0421" });
+db.prepare("UPDATE gmao_quotes SET purchase_order=? WHERE id=?").run("BC-2026-0412", quote.id);
+assert.throws(() => approvals.decide(id, { id: waiting.id, decision: "accept", confirmed: true, decidedBy: "Owner" }, gmao.updateQuote, now + 1000), /Waiting for the owner: the reference of Contrat ACME \(ACME\) is disputed/);
+assert.deepEqual([row(quote).status, approvals.waiting(id).length], ["sent", 1], "the quote is not accepted and the agreement still waits");
+db.prepare("UPDATE gmao_quotes SET purchase_order=NULL WHERE id=?").run(quote.id);
+register.separate(id, { teamId: salesTeam });
 const done = approvals.decide(id, { id: waiting.id, decision: "accept", confirmed: true, decidedBy: "Owner" }, gmao.updateQuote, now + 1000);
 assert.equal(done.accepted, true);
 assert.equal(row(quote).status, "accepted");
