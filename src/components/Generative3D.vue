@@ -76,6 +76,7 @@
             :need-known="downloadRequirementNeed.needKnown"
             :free-bytes="downloadRequirementNeed.freeBytes ?? paintUpdate.freeBytes"
             :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''"
+            :notice="paintModel.waiting"
             @download="downloadAllModels"
             :update-count="paintUpdate.updateCount"
             :update-bytes="paintUpdate.updateBytes"
@@ -468,7 +469,7 @@
             :cancelling="isCancellingDownloads" @cancel="cancelActiveDownloads"
             :progress="downloads.total_progress || downloads.progress || 0" :tasks="downloadTaskList"
             :need-bytes="downloadRequirementNeed.needBytes" :need-known="downloadRequirementNeed.needKnown" :free-bytes="downloadRequirementNeed.freeBytes ?? paintUpdate.freeBytes"
-            :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''" @download="downloadAllModels"
+            :error="downloads.status === 'failed' ? $t('rcDownloads.downloadFailed') : ''" :notice="paintModel.waiting" @download="downloadAllModels"
             :update-count="paintUpdate.updateCount" :update-bytes="paintUpdate.updateBytes" @update="downloadAllModels({ update: true })" />
 
 
@@ -1875,12 +1876,13 @@ export default {
     // Painting is done by the Turbo image model. While painting is switched on, whatever of that model is not on this
     // device is part of what this view asks to download, next to its language model.
     // `plan` is the service's answer, `refused` its answer to a download that did not fit: both give the card its total.
-    const paintModel = reactive({ ready: true, missing: [], plan: null, refused: null });
+    // `waiting`: why an update fetched nothing when nothing failed (a plain download of the model still runs).
+    const paintModel = reactive({ ready: true, missing: [], plan: null, refused: null, waiting: '' });
     const refreshPaintModel = async () => {
-      if (!production.paint || remoteMediaEnabled('image')) { Object.assign(paintModel, { ready: true, missing: [], plan: null, refused: null }); return true; }
+      if (!production.paint || remoteMediaEnabled('image')) { Object.assign(paintModel, { ready: true, missing: [], plan: null, refused: null, waiting: '' }); return true; }
       const status = await paintingModelStatus({ serverUrl: SERVER_URL });
       paintModel.ready = status.ready; paintModel.missing = status.ready ? [] : status.missing;
-      paintModel.plan = status.plan || null; paintModel.refused = null;
+      paintModel.plan = status.plan || null; paintModel.refused = null; paintModel.waiting = '';
       return status.known;
     };
     watch(() => production.paint, () => { refreshPaintModel(); });
@@ -2243,6 +2245,7 @@ export default {
       downloads.progress = 0;
       downloads.total_progress = 0;
       downloads.pipeline = { tasks: {} };
+      paintModel.waiting = '';
 
       try {
         for (const model of missingLanguageModels.value) {
@@ -2290,14 +2293,21 @@ export default {
               if (run !== downloadRun) return;
               for (const task of tasks) downloads.pipeline.tasks[`image-${task.task_id ?? task.filename}`] = { ...task, task_id: `image-${task.task_id ?? task.filename}`, progress: Math.round(task.progress || 0) };
               updateTotalProgress();
-            } });
+            } }).catch(error => {
+            // An update told to wait again is not a failure: the card says why, and Update stays offered.
+            if (error?.code === 'running') return { ok: false, cancelled: false, running: error.message };
+            throw error;
+          });
           if (run !== downloadRun || fetched.cancelled) return;
           await refreshPaintModel();
           // It did not fit: the card says how much it takes and how much is free, not that it failed.
           if (fetched.noSpace) paintModel.refused = fetched.noSpace;
+          if (fetched.running) paintModel.waiting = fetched.running;
         }
 
-        if (isModel.value) {
+        if (paintModel.waiting) {
+          downloads.status = "pending";
+        } else if (isModel.value) {
           downloads.status = "completed";
           downloads.progress = 100;
           downloads.total_progress = 100;
@@ -6194,6 +6204,7 @@ RETRY: The previous output was invalid: ${renderCheck.reason || 'incomplete code
       missingRequiredModels,
       downloadRequirementNeed,
       paintUpdate,
+      paintModel,
       downloadProgress,
       isModel,
       isModelAvailable,

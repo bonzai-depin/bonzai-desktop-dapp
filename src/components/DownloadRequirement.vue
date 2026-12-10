@@ -30,6 +30,8 @@
       <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :aria-disabled="disabled ? 'true' : null" v-tip="disabled ? disabledReason : t('rcDownloads.updateTip')" @click="disabled || $emit('update')">{{ t('rcDownloads.update') }}</button>
     </div>
     <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
+    <!-- Why nothing was fetched when nothing failed (an update waits for a running download): read as neutral. -->
+    <p v-if="notice && !error && !active" class="bz-download-requirement__notice" role="status">{{ notice }}</p>
     <progress v-if="active" class="bz-download-requirement__progress" :value="percent" max="100" :aria-label="heading" />
     <p v-if="active && currentText" class="bz-download-requirement__current">{{ currentText }}</p>
     <ul v-if="active && tasks.length" class="bz-download-requirement__list bz-download-requirement__tasks">
@@ -62,6 +64,7 @@ const props = defineProps({
   disabledReason: { type: String, default: '' },
   // The raw error stays out of the card: it is read in the tooltip of the short message.
   error: { type: String, default: '' },
+  notice: { type: String, default: '' },
   title: { type: String, default: '' },
   actionLabel: { type: String, default: '' },
   // What is still to download, from the plan's pinned sizes; a lower bound when needKnown is false.
@@ -167,8 +170,9 @@ const currentText = computed(() => {
 .bz-download-requirement__total { margin: 0; font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
 /* Sentences under the head start at the name column. */
 .bz-download-requirement__space,
+.bz-download-requirement__notice,
 .bz-download-requirement__error { margin: var(--bz-space-4) 0 0; padding-inline-start: calc(var(--download-icon) + var(--bz-space-3)); max-width: var(--bz-measure); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
-.bz-download-requirement__space { color: var(--bz-fg); }
+.bz-download-requirement__space, .bz-download-requirement__notice { color: var(--bz-fg); }
 .bz-download-requirement__error { color: color-mix(in srgb, var(--bz-danger) 70%, var(--bz-fg)); overflow-wrap: anywhere; }
 .bz-download-requirement__list { list-style: none; margin: var(--bz-space-4) 0 0; padding: 0; display: grid; gap: var(--bz-space-2); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
 .bz-download-requirement__list li { display: grid; grid-template-columns: var(--download-icon) minmax(0, 1fr) auto; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); align-items: start; min-width: 0; padding-block: var(--bz-space-1); }

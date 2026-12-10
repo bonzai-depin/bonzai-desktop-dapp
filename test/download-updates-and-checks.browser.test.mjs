@@ -255,3 +255,57 @@ test('a row of several pipelines follows every download it starts, and names onl
     await browser.close();
   }
 });
+
+test('an update of the painting model told to wait again says why in the neutral tone, keeps Update, and logs no error', { skip: !url, timeout: 180000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const view = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    view.on('pageerror', error => errors.push(error.message));
+    view.on('console', message => { if (message.type() === 'error' && /download/i.test(message.text()) && !/Failed to load resource/.test(message.text())) errors.push(message.text()); });
+    // The media service, answered here: the painting model is ready, with an update; every update meets a plain
+    // download that has fetched all it will, and the one it follows ends at once.
+    const asked = [];
+    await view.route('**/*', route => {
+      const request = new URL(route.request().url());
+      if (request.origin === new URL(url).origin) return route.continue();
+      if (request.port !== '65000') return route.abort();
+      asked.push(request.pathname);
+      const answer = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (request.pathname === '/pipelines/plan') return answer({ ok: true, updates: [{ repo: 'test/paint', name: 'paint.gguf', bytes: 2e9 }], free_bytes: 1e11 });
+      if (request.pathname === '/pipelines/prefetch') return answer({ ok: false, error: 'download_running', pipeline_id: 'plain', message: 'A download is running; update after it finishes.' }, 409);
+      if (request.pathname === '/downloads/status/plain') return answer({ status: 'completed', total_progress: 100, tasks: {} });
+      return answer({}, 404);
+    });
+    await view.goto(new URL('/src/assets/tokens.css', url).href);
+    await view.setContent(page);
+    await view.evaluate(async servedDeps => {
+      window.electronAPI = { store: { get: async (key, fallback) => fallback, set: async () => {} }, checkModel: async () => true, loadModel: async () => ({ success: true }), resetChat: async () => {}, getSystemInfo: async () => ({}) };
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: Generative3D } = await import('/src/components/Generative3D.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      createApp(Generative3D).use(createI18nPlugin()).directive('tip', vTip).mount('#mount');
+    }, await servedDepsVersion(url));
+    const card = view.locator('.three-download');
+    await card.getByRole('button', { name: 'Update', exact: true }).click();
+    const notice = card.locator('.bz-download-requirement__notice', { hasText: 'A download is running; update after it finishes' });
+    await notice.waitFor();
+    assert.equal(asked.filter(path => path === '/pipelines/prefetch').length, 2, 'it followed the running download, then asked again');
+    assert.equal(await card.locator('.bz-download-requirement__error').count(), 0, 'no failure is reported');
+    assert.equal(await card.evaluate(element => element.classList.contains('is-error')), false);
+    assert.equal(await notice.getAttribute('role'), 'status');
+    assert.equal(await notice.evaluate(element => {
+      const probe = Object.assign(document.createElement('span'), { style: 'color: var(--bz-fg)' });
+      element.append(probe);
+      const neutral = getComputedStyle(probe).color === getComputedStyle(element).color;
+      probe.remove();
+      return neutral;
+    }), true, 'read in the text colour, not the danger hue');
+    assert.equal(await card.getByRole('button', { name: 'Update', exact: true }).isEnabled(), true, 'Update stays offered');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
