@@ -87,10 +87,11 @@ export async function checkHarness(binding) {
       reason: "Team persistence is unavailable. Restart BonzAI.",
     };
   const current = await get(binding.teamId);
+  // Deleting, pausing or reconfiguring the team is the owner's doing: `byOwner` says the run ends as an event.
   if (!current || current.id !== binding.teamId)
-    return { ok: false, reason: "This team no longer exists." };
+    return { ok: false, reason: "This team no longer exists.", byOwner: true };
   if (current.status !== "active")
-    return { ok: false, reason: "This team is paused." };
+    return { ok: false, reason: "This team is paused.", byOwner: true };
   const latest = await captureHarness(current, binding.role, binding.agentId);
   if (latest.configurationRevision !== binding.configurationRevision &&
       (!binding.modelIndependentRevision || latest.modelIndependentRevision !== binding.modelIndependentRevision))
@@ -98,6 +99,7 @@ export async function checkHarness(binding) {
       ok: false,
       reason:
         "Team configuration changed. Review the remaining task steps before continuing.",
+      byOwner: true,
     };
   return { ok: true };
 }
@@ -112,12 +114,16 @@ export function sameHarness(left, right) {
   );
 }
 
-/** Stop future effects; an already submitted external action still needs its receipt. */
+/**
+ * Stop future effects; an already submitted external action still needs its receipt. The owner paused,
+ * stopped or reconfigured the team, or quit the app: its runs end as an event of the owner's, never as a
+ * failure of the team. A run that loses its lease is interrupted as a failure.
+ */
 export function interruptHarness(
   teamId,
   reason = "This team was stopped or reconfigured.",
 ) {
-  for (const run of activeRuns.get(teamId) || []) run.interrupt(reason);
+  for (const run of activeRuns.get(teamId) || []) run.interrupt(reason, "owner");
 }
 
 export function interruptAllHarnesses() {
@@ -139,20 +145,26 @@ export async function beginHarness(charter, input = {}) {
   });
   if (!lease?.acquired) return lease;
   let reason = "",
+    stoppedBy = "",
     disposed = false;
   const run = {
     ...lease,
     charter: snapshot,
     binding: { ...binding, runId: lease.runId },
-    interrupt(value) {
+    interrupt(value, by = "") {
+      if (!reason) stoppedBy = by;
       reason ||= value;
+    },
+    /** Why the run was stopped, and whether by the owner; null while it may go on. */
+    stopped() {
+      return reason ? { reason, byOwner: stoppedBy === "owner" } : null;
     },
     async check() {
       if (reason) return { ok: false, reason };
       const validity = await checkHarness(binding);
       if (!validity.ok) {
-        reason = validity.reason;
-        return validity;
+        run.interrupt(validity.reason, validity.byOwner ? "owner" : "");
+        return { ok: false, reason };
       }
       const { state } = await runtime.status(snapshot.id);
       if (
@@ -168,7 +180,9 @@ export async function beginHarness(charter, input = {}) {
         return await runtime.finish(snapshot.id, lease.runId, {
           ...input,
           status: reason ? "interrupted" : input.status,
-          error: reason || input.error,
+          // The owner's stop is said in the run's result, not as its error.
+          error: stoppedBy === "owner" ? null : reason || input.error,
+          ...(stoppedBy ? { stoppedBy } : {}),
           result: {
             ...(input.result || {}),
             harness: run.binding,

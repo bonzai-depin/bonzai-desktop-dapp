@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { runFixture } from "./helpers/company-fixture.mjs";
 import {
   automationHealth,
   allowsAutonomousPlanning,
@@ -145,8 +146,18 @@ test('a team that keeps failing says so before it says it was asked nothing, and
     assert.equal(teamAutomationStatus({ charter: active({ [role]: { companion: 'a' } }), health: healthy }).detail, 'Waiting for the next task', role);
     assert.equal(teamAutomationStatus({ charter: active({ [role]: { companion: 'a' } }) }).detail, 'No run recorded yet', role);
   }
-  // A runtime error comes first, a paused team says it is paused, unless its runs failed.
+  // A runtime error comes first. A paused team reads "Paused": the pause is the owner's, and a failure from
+  // before it is said inside "Paused", never in its place.
   assert.equal(teamAutomationStatus({ charter: active(), health: healthy, runtimeError: 'IPC closed' }).detail, 'IPC closed');
   assert.equal(teamAutomationStatus({ charter: { status: 'paused' }, health: healthy }).label, 'Paused');
-  assert.deepEqual(teamAutomationStatus({ charter: { status: 'paused' }, health: failing }), failing);
+  for (const health of [failing, review]) {
+    assert.deepEqual(teamAutomationStatus({ charter: { status: 'paused' }, health }), { level: 'warning', label: 'Paused', detail: 'This team is paused. Its last run before the pause needs review.' });
+  }
+  // An owner's stop recorded by an earlier version as the last error is not a run to review.
+  for (const lastError of ['Team paused before this run finished.', 'This team was stopped or reconfigured.', 'Team configuration changed. Review the remaining task steps before continuing.']) {
+    assert.equal(automationHealth({ lastError, updatedAt: 2, lastSuccessAt: 1 }).label, 'Ready', lastError);
+  }
 });
+
+test("a pause, a stop or a reconfiguration by the owner ends a run as an event, and a paused team reads Paused", () =>
+  runFixture("test/fixtures/company/owner-stop.js", /Owner stop passed/));

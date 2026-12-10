@@ -101,25 +101,44 @@ export function keepsRecordReviews(charter = {}) {
 }
 
 /**
- * What a team's automation says to its owner. A failure is said first, before anything that would read as
- * "Ready": a runtime error, repeated failures or a run to review. Then a paused team, a run in progress, and a
- * team asked nothing whose pass does not run; a sales or purchasing team still runs its record reviews, so it
- * shows the health of its last run instead. `health` is `automationHealth` of the team's state, or null.
+ * What a team's automation says to its owner. A runtime error is said first. A team the owner paused reads
+ * "Paused": the pause is the owner's, not a failure, and a failure from before the pause is said inside it.
+ * Then, for a team that runs, a failure before anything that would read as "Ready" (repeated failures or a
+ * run to review), a run in progress, and a team asked nothing whose pass does not run; a sales or
+ * purchasing team still runs its record reviews, so it shows the health of its last run instead. `health`
+ * is `automationHealth` of the team's state, or null.
  */
 export function teamAutomationStatus({ charter = {}, goals = [], tasks = [], health = null, runtimeError = "" } = {}) {
   if (runtimeError) return { level: "error", label: "Needs attention", detail: runtimeError };
+  if (charter.status !== "active") {
+    return health && ["error", "warning"].includes(health.level)
+      ? { level: "warning", label: "Paused", detail: "This team is paused. Its last run before the pause needs review." }
+      : { level: "idle", label: "Paused", detail: "This team is paused." };
+  }
   if (health && ["error", "warning"].includes(health.level)) return health;
-  if (charter.status !== "active") return { level: "idle", label: "Paused", detail: "This team is paused." };
   if (health?.level === "running") return health;
   if (allowsAutonomousPlanning(charter) && !keepsRecordReviews(charter) && !hasSomethingToPlan({ charter, goals, tasks })) return { level: "idle", label: "Ready", detail: "Nothing asked yet: give the team a goal or a task." };
   return health || { level: "idle", label: "Ready", detail: "No run recorded yet" };
 }
 
+/**
+ * The reasons a run ended because the owner paused, deleted or reconfigured the team, or quit the app.
+ * They are events, not failures; earlier versions recorded them as a team's last error, so they are read past.
+ */
+export const OWNER_STOPS = new Set([
+  "Team paused before this run finished.",
+  "This team was stopped or reconfigured.",
+  "Team execution stopped.",
+  "This team is paused.",
+  "This team no longer exists.",
+  "Team configuration changed. Review the remaining task steps before continuing.",
+]);
+
 export function automationHealth(state, now = Date.now()) {
   if (!state) return { level: "idle", label: "Ready", detail: "No run recorded yet" };
   if (state.leaseExpiresAt > now) return { level: "running", label: "Running", detail: state.activeLane || "automation" };
   if ((state.consecutiveFailures || 0) >= 3) return { level: "error", label: "Needs attention", detail: state.lastError || "Repeated failures" };
-  if (state.lastError && (!state.lastSuccessAt || state.updatedAt > state.lastSuccessAt)) {
+  if (state.lastError && !OWNER_STOPS.has(state.lastError) && (!state.lastSuccessAt || state.updatedAt > state.lastSuccessAt)) {
     return { level: "warning", label: "Needs review", detail: state.lastError };
   }
   return { level: "healthy", label: "Ready", detail: "Waiting for the next task" };

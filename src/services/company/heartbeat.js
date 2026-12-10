@@ -184,6 +184,7 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
     await run.finish({
       status: "completed", result, nextAt: Date.now() + intervalMs,
     });
+    if (await _stoppedByOwner(charter, lane, run)) return { ...result, stopped: true };
     if (result?.continuing) wake(charter.id);
     return result;
   } catch (err) {
@@ -194,6 +195,8 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
       error: err.message?.slice(0, 500) || `${lane} run failed`,
       nextAt: Date.now() + retryMs,
     });
+    // What failed because the owner stopped the run is the stop, said once; nothing is retried.
+    if (await _stoppedByOwner(charter, lane, run)) return { stopped: true, reason: run.stopped().reason };
     await append(charter.id, {
       kind: "system", role: lane === "ceo" ? "CEO" : "scheduler",
       action: lane === "ceo" ? "tickCEO" : "tickRoles",
@@ -202,6 +205,28 @@ async function _runLane(charter, lane, triggerType, intervalMs, roleKey = null) 
     _scheduleRetry(charter, lane, retryMs, intervalMs);
     return { error: 1, message: err.message };
   } finally { run.dispose(); }
+}
+
+/**
+ * The owner paused, deleted or reconfigured the team during this run (or quit the app): the run's end is
+ * one event of theirs in the feed, "stopped" with its reason, never an error to review or to retry.
+ */
+async function _stoppedByOwner(charter, lane, run) {
+  const stopped = run?.stopped?.();
+  if (!stopped?.byOwner) return false;
+  await append(charter.id, {
+    kind: "system", role: lane === "ceo" ? "CEO" : "scheduler",
+    action: lane === "ceo" ? "tickCEO" : "tickRoles",
+    status: "stopped", note: stopped.reason,
+  });
+  return true;
+}
+
+/** Whether a role's error came from the owner stopping its run: then it is not recorded as an error. */
+async function _ownerStopped(run) {
+  if (!run?.check) return false;
+  try { await run.check(); } catch { /* the stop, if any, is already known */ }
+  return !!run.stopped?.()?.byOwner;
 }
 
 function _scheduleRetry(charter, lane, retryMs, intervalMs) {
@@ -328,6 +353,7 @@ async function _safeTickRole(charter, roleKey,run) {
   try {
     return await tickRole(charter, roleKey,run);
   } catch (err) {
+    if (await _ownerStopped(run)) return { executed: 0, queued: 0, vetoed: 0, error: 0 };
     await append(charter.id, {
       kind: "system", role: roleKey, action: "tickRole",
       status: "error", note: err.message?.slice(0, 200) || "tickRole threw",

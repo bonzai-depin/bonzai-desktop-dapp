@@ -21,6 +21,7 @@ const rows = [
   ["Running", "En cours", "En ejecución", "実行中", "실행 중", "运行中", "Выполняется"],
   ["Needs review", "À vérifier", "Requiere revisión", "確認が必要", "검토 필요", "需要审查", "Требует проверки"],
   ["This team is paused.", "Cette équipe est en pause.", "Este equipo está en pausa.", "このチームは一時停止中です。", "이 팀은 일시 중지되었습니다.", "此团队已暂停。", "Работа этой команды приостановлена."],
+  ["This team is paused. Its last run before the pause needs review.", "Cette équipe est en pause. Sa dernière exécution avant la pause est à vérifier.", "Este equipo está en pausa. Su última ejecución antes de la pausa requiere revisión.", "このチームは一時停止中です。一時停止前の最後の実行は確認が必要です。", "이 팀은 일시 중지되었습니다. 일시 중지 전 마지막 실행을 검토해야 합니다.", "此团队已暂停。暂停前的最后一次运行需要审查。", "Работа этой команды приостановлена. Последний запуск до паузы требует проверки."],
   ["No run recorded yet", "Aucune exécution enregistrée", "Aún no hay ejecuciones registradas", "実行記録はまだありません", "아직 실행 기록이 없습니다", "尚无运行记录", "Запусков пока не было"],
   ["Nothing asked yet: give the team a goal or a task.", "Rien n’a encore été demandé : donnez à l’équipe un objectif ou un travail.", "Aún no se ha pedido nada: dé al equipo un objetivo o una tarea.", "まだ何も依頼されていません。チームに目標か作業を与えてください。", "아직 요청한 것이 없습니다. 팀에 목표나 작업을 주세요.", "尚未提出任何要求：请给团队一个目标或一项工作。", "Пока ничего не поручено: дайте команде цель или задачу."],
   ["Waiting for the next task", "En attente de la prochaine tâche", "Esperando la siguiente tarea", "次のタスクを待機中", "다음 작업 대기 중", "等待下一项任务", "Ожидание следующей задачи"],

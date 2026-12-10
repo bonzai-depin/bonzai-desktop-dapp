@@ -63,22 +63,28 @@ export function finish(companyId, runId, input = {}) {
       db.prepare("UPDATE company_automation_runs SET status = 'interrupted', finished_at = ?, error = 'Execution lease no longer held' WHERE id = ? AND status = 'running'").run(now, runId);
       return;
     }
+    // The owner's pause, stop or reconfiguration ends a run as an event: it is kept with the run, and
+    // the team's own failures (and the last one from before the pause) are left as they were.
+    let byOwner = input.stoppedBy === 'owner' && status === 'interrupted';
     if (db.prepare('SELECT status FROM companies WHERE id = ?').get(companyId)?.status !== 'active') {
       status = 'interrupted';
-      error = error || 'Team paused before this run finished.';
+      byOwner = true;
     }
+    if (byOwner) error = null;
     const harness = _parse(run.result)?.harness;
-    const result = harness ? {...(input.result || {}),harness} : input.result;
+    const ended = byOwner ? { ...(input.result || {}), stoppedBy: 'owner', stopReason: input.result?.stopReason || 'Team paused before this run finished.' } : input.result;
+    const result = harness ? {...(ended || {}),harness} : ended;
     db.prepare(`UPDATE company_automation_runs SET status = ?, finished_at = ?, result = ?, error = ? WHERE id = ?`)
       .run(status, now, _json(result), error, runId);
     const failureSql = status === "completed"
-      ? "consecutive_failures = 0, last_success_at = @now, last_error = NULL"
-      : status === "interrupted" ? "last_error = @error"
-      : "consecutive_failures = consecutive_failures + 1, last_error = @error";
+      ? "consecutive_failures = 0, last_success_at = @now, last_error = NULL, "
+      : byOwner ? ""
+      : status === "interrupted" ? "last_error = @error, "
+      : "consecutive_failures = consecutive_failures + 1, last_error = @error, ";
     db.prepare(`UPDATE company_automation_state SET
       scheduler_status = @schedulerStatus, active_lane = NULL, lease_owner = NULL,
       lease_expires_at = NULL, ${lastColumn} = @now, ${nextColumn} = @nextAt,
-      ${failureSql}, updated_at = @now
+      ${failureSql}updated_at = @now
       WHERE company_id = @companyId AND lease_owner = @runId`)
       .run({ schedulerStatus: status === "failed" ? "retrying" : "idle", now, nextAt, error, companyId, runId });
   })();

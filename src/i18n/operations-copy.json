@@ -5703,7 +5703,9 @@
     "This purchase needs the funded job and its transaction.": "cmms_0b413f921",
     "Cet achat demande la mission financée et sa transaction.": "cmms_0b413f921",
     "This proposal is not complete: the provider's signed offer.": "cmms_546dac95b",
-    "Cette proposition est incomplète : l’offre signée du fournisseur.": "cmms_546dac95b"
+    "Cette proposition est incomplète : l’offre signée du fournisseur.": "cmms_546dac95b",
+    "stopped": "cmms_5acf41112",
+    "Arrêté": "cmms_5acf41112"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9250,7 +9252,8 @@
     "cmms_16fcd697e": "This purchase is already funded.",
     "cmms_aae7cf147": "Only an approved purchase is funded.",
     "cmms_0b413f921": "This purchase needs the funded job and its transaction.",
-    "cmms_546dac95b": "This proposal is not complete: the provider's signed offer."
+    "cmms_546dac95b": "This proposal is not complete: the provider's signed offer.",
+    "cmms_5acf41112": "stopped"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12797,6 +12800,7 @@
     "cmms_16fcd697e": "Cet achat est déjà financé.",
     "cmms_aae7cf147": "Seul un achat approuvé est financé.",
     "cmms_0b413f921": "Cet achat demande la mission financée et sa transaction.",
-    "cmms_546dac95b": "Cette proposition est incomplète : l’offre signée du fournisseur."
+    "cmms_546dac95b": "Cette proposition est incomplète : l’offre signée du fournisseur.",
+    "cmms_5acf41112": "Arrêté"
   }
 }
