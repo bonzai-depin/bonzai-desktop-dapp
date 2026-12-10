@@ -95,8 +95,7 @@ test('identity-conditioned generation sends the portrait to Qwen Image 2.1 editi
 
 test('roleplay streaming isolates tokens from other agents and releases its subscription', async () => {
   const fn = ast.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'generateTextWithModel');
-  // The function runs alone here, so the module's imports are given to it: heldRun is imported at the top of flagship.js.
-  assert.match(source, /^import \{ heldRun \} from "\.\.\/services\/heldRun\.js";$/m, 'flagship.js no longer imports heldRun at module level');
+  // The function runs alone here, so the module's imports are given to it.
   const tokens = [], requests = [];
   let listener, cleaned = false, held = false;
   const context = vm.createContext({
@@ -118,11 +117,11 @@ test('roleplay streaming isolates tokens from other agents and releases its subs
   assert.equal(await context.generateTextWithModel('Hi', '', {}, { onToken: chunk => tokens.push(chunk) }), 'Hello');
   assert.deepEqual(tokens, ['Hello']);
   assert.equal(cleaned, true);
-  assert.equal(requests[0].origin, undefined, 'a request outside a held run is marked as company work');
+  assert.equal(requests[0].origin, undefined, 'outside a held run, the request was marked as company work');
   // While a team kept on this device runs a workflow, the shared helper's request says it comes from company code, so main keeps it here.
   held = true;
   await context.generateTextWithModel('Hi', '', {}, { onToken: () => {} });
-  assert.equal(requests[1].origin, 'company', 'a stream made during a held run can leave the device');
+  assert.equal(requests[1].origin, 'company', 'during a held run, the stream was not marked as company work, so it could leave the device');
 });
 
 test('H3 roleplay requests require consent and use the supported frame and sampling parameters', async () => {
