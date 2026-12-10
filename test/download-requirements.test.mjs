@@ -424,7 +424,7 @@ test("a team card's language models each have their own row at their published s
   const reader = await render({ category: 'language', items: [{ name: first.filename }], needBytes: first.filesizeBytes, needKnown: true });
   assert.deepEqual(metas(reader), [size(first.filesizeBytes)]);
   assert.doesNotMatch(reader, /Size not known|At least/);
-  // The dashboard: the kind of download only, and the published total.
+  // A caller that knows only the kind of download (the team dashboard while no model file is known): one row, the published total.
   const dashboard = await render({ category: 'language', items: [{ category: 'language' }], needBytes: both, needKnown: true });
   assert.deepEqual(metas(dashboard), [size(both)]);
   assert.doesNotMatch(dashboard, /Size not known|At least/);
