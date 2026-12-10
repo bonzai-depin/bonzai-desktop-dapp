@@ -100,7 +100,11 @@ test('agent creation places the shared download panel above both columns at full
         assert.equal(geometry.fullWidth, true, `Downloads span the entire creation layout. ${details}`);
         assert.equal(geometry.aboveColumns, true, `Downloads precede both the form and agent card. ${details}`);
         assert.deepEqual(await visualStyles(agentPanel), createStyle, `${theme}/${width}: shared download typography, spacing and controls match CREATE`);
-        assert.equal(await agentPanel.getByRole('button', { name: 'Download', exact: true }).isDisabled(), true, 'A browser without the model bridge cannot offer an LLM download');
+        const download = agentPanel.getByRole('button', { name: 'Download', exact: true });
+        assert.equal(await download.isDisabled(), true, 'A browser without the model bridge cannot offer an LLM download');
+        // A disabled Download says why it is off: its description is the sentence that sends the reader to the desktop app.
+        const why = await download.evaluate(element => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join(' '));
+        assert.match(why, /BonzAI Desktop/, `${theme}/${width}: the disabled Download names its reason: ${why}`);
         const names = await agentPanel.locator('.bz-download-requirement__name').allTextContents();
         assert.ok(names.every(name => name === name.toLowerCase()));
         assert.ok(names.some(name => /\.gguf$/.test(name) && !name.includes('z-image')), 'The language model is listed by its file');
