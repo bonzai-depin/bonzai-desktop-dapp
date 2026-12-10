@@ -476,6 +476,7 @@ onUnmounted(() => {
             >upload_file</span
           >{{ t("Import files", "Importer des fichiers")
           }}<input
+            v-tip="i18n.t('companyScreen.intakeTipImportFiles')"
             type="file"
             multiple
             accept=".docx,.pdf,.txt,.md,.csv,.tsv,.xlsx,.xls,.xlsm,.png,.jpg,.jpeg,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.amr,.wma"
@@ -577,6 +578,7 @@ onUnmounted(() => {
       </summary>
       <textarea
         v-model="pasted"
+        v-tip="i18n.t('companyScreen.intakeTipPasteText')"
         rows="4"
         :aria-label="t('Text to import', 'Texte à importer')"
       ></textarea
@@ -1012,10 +1014,16 @@ onUnmounted(() => {
 }
 .intake-file {
   position: absolute;
+  left: 50%;
+  bottom: 0;
   width: 1px;
   height: 1px;
   opacity: 0;
 }
+/* The file input is the picker's keyboard stop: it sits inside its button, so its tip opens under the button and the
+   button shows the focus ring (review 32). */
+.intake label.bz-btn:has(> .intake-file) { position: relative; }
+.intake label.bz-btn:has(> .intake-file:focus-visible) { outline: 2px solid var(--bz-fg); outline-offset: -3px; }
 .intake-layout {
   display: grid;
   grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);

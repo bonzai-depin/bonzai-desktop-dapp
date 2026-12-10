@@ -8,7 +8,7 @@
     <p class="register-question__ask">{{ t("companyScreen.questionAsk", { count: fact.values.length }) }}</p>
     <div class="register-question__values" role="radiogroup" :aria-label="t('companyScreen.questionValues')">
       <label v-for="v in fact.values" :key="v.value" class="register-choice" :class="{ chosen: chosen === v.value }">
-        <input v-model="chosen" type="radio" :name="'register-' + fact.id" :value="v.value" />
+        <input v-model="chosen" v-tip="t('companyScreen.questionChoiceTip')" type="radio" :name="'register-' + fact.id" :value="v.value" />
         <span class="register-choice__body">
           <strong>{{ w.value(fact.fact, v.value) }}</strong>
           <CompanyRegisterSources :sources="v.sources" size="label" @open="emit('open-cited', $event)" />
@@ -17,7 +17,7 @@
     </div>
     <label v-if="!named" class="register-question__name">
       <span>{{ t("companyScreen.ownerName") }}</span>
-      <input v-model="owner" type="text" maxlength="120" autocomplete="name" />
+      <input v-model="owner" v-tip="t('companyScreen.ownerNameTip')" type="text" maxlength="120" autocomplete="name" />
     </label>
     <p class="register-question__note">{{ t("companyScreen.questionNote") }}</p>
     <div class="register-question__actions">

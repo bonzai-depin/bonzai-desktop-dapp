@@ -27,6 +27,11 @@ const facts = () => [
   { key: 'decider|achats:mme hoarau|approves', kind: 'decider', subject: 'Mme Hoarau', subjectKey: 'achats:mme hoarau', fact: 'approves', status: 'single', value: 'purchases_direction', at: day('2026-11-02'), teams: ['achats'], values: [{ value: 'purchases_direction', sources: [{ teamId: 'achats', team: 'Achats', kind: 'purchasing_policy', id: 'achats', at: day('2026-11-02') }] }] },
 ];
 
+// Review 32: every control the owner can reach says what it does, on hover and on keyboard focus: the values to
+// choose, the name for the log, the search and the team to join included.
+const untipped = (page, root) => page.evaluate((root) => [...document.querySelectorAll(`${root} :is(button, input, select, textarea)`)]
+  .filter((c) => c.offsetParent && !c.__bzTip).map((c) => `${c.tagName} ${c.type || ''} ${c.getAttribute('aria-label') || c.name || ''}`.trim()), root);
+
 async function mount(page, { theme = 'dark', locale = 'en', view = 'register' } = {}) {
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
   await page.goto(`${url}/src/assets/tokens.css`);
@@ -143,6 +148,7 @@ test('two records that disagree make one question in the brief, answered there f
     await line.locator('.brief-line__head').click();
     const question = line.locator('.register-question');
     await question.getByText('Hôtel du Parc · Address').waitFor();
+    assert.deepEqual(await untipped(page, '.register-question'), [], 'a control of the question without a tip');
     await question.getByText('4 boulevard Général de Gaulle, 97200 Fort-de-France').click();
     await question.getByLabel('Your name, for the log').fill('Wilhem');
     if (shots) {
@@ -171,6 +177,8 @@ test('the register reads well in dark and light, wide and narrow, in every langu
       await page.locator('.register-question').waitFor();
       await page.waitForTimeout(800);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      assert.equal(await page.locator('.register-join__select').count(), 1, 'the team to join is offered');
+      assert.deepEqual(await untipped(page, '.register'), [], `${theme} ${width}: a control without a tip`);
       if (shots) await page.screenshot({ path: `${shots}/register-${theme}-${width}.png`, fullPage: true });
       // Review 14: a contract's last day is said as the owner writes a date, never as "2026-12-31".
       assert.doesNotMatch(await page.locator('.register').innerText(), /\b2026-12-31\b/);

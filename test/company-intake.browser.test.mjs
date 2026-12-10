@@ -337,7 +337,9 @@ test(
             },
           },
         };
-        createApp({ render: () => h(Intake, { companyId: "team" }) }).mount(
+        // The app registers the tooltip directive for every view (renderer.ts); so does this page.
+        const { vTip } = await import("/src/services/guide/tooltip.js");
+        createApp({ render: () => h(Intake, { companyId: "team" }) }).directive("tip", vTip).mount(
           "#fixture",
         );
       }, await servedDepsVersion(url));
@@ -353,6 +355,23 @@ test(
         await page.evaluate(() => window.reviewInput.confirmed),
         true,
       );
+      // Review 32: every control the owner can reach says what it does, on hover and on keyboard focus: the file
+      // picker (focused by the keyboard through its button) and the paste area included.
+      await page.locator(".intake-paste summary").click();
+      assert.deepEqual(
+        await page.evaluate(() =>
+          [...document.querySelectorAll(".intake :is(button, input, select, textarea)")]
+            .filter((c) => c.offsetParent && !c.__bzTip)
+            .map((c) => `${c.tagName} ${c.type || ""} ${c.getAttribute("aria-label") || c.textContent.trim().slice(0, 40)}`.trim()),
+        ),
+        [],
+      );
+      // The picker's keyboard stop sits inside its button, so its tip opens under the button, not elsewhere.
+      assert.equal(await page.locator('.intake input[type="file"]').evaluate((c) => {
+        const r = c.getBoundingClientRect(), b = c.closest("label").getBoundingClientRect();
+        return !!c.__bzTip && r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom;
+      }), true, "the file picker sits in its button");
+      await page.locator(".intake-paste summary").click();
       for (const theme of ["default", "light", "waveform"]) {
         await page.evaluate(
           (t) => (document.documentElement.dataset.theme = t),

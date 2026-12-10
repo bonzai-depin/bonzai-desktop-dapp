@@ -28,7 +28,7 @@
         </div>
         <label v-tip="t('companyScreen.searchTip')" class="register-search">
           <span class="material-symbols-outlined" aria-hidden="true">search</span>
-          <input v-model="query" type="search" :placeholder="t('companyScreen.search')" :aria-label="t('companyScreen.search')" />
+          <input v-model="query" v-tip="t('companyScreen.searchTip')" type="search" :placeholder="t('companyScreen.search')" :aria-label="t('companyScreen.search')" />
         </label>
       </div>
       <p v-if="!groups.length" class="brief-sub">{{ t("companyScreen.noMatch") }}</p>
@@ -82,7 +82,7 @@
       </ul>
       <p v-if="members.length < 2" class="brief-sub">{{ t("companyScreen.scopeAlone") }}</p>
       <div v-if="others.length" class="register-join">
-        <select v-model="joinWith" class="register-join__select" :aria-label="t('companyScreen.joinWith')" :disabled="busy">
+        <select v-model="joinWith" v-tip="t('companyScreen.joinChooseTip')" class="register-join__select" :aria-label="t('companyScreen.joinWith')" :disabled="busy">
           <option value="">{{ t("companyScreen.joinChoose") }}</option>
           <option v-for="o in others" :key="o.id" :value="o.id">{{ o.name }}</option>
         </select>
