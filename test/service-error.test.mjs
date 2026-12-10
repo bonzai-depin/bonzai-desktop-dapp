@@ -8,7 +8,7 @@ import { supportedLocales } from "../src/i18n/messages.js";
 Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => "fr", setItem() {} }, configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: { language: "fr" }, configurable: true, writable: true });
 const { i18n } = await import("../src/i18n/index.js");
-const { isMissingFile, isBusy, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY, BUSY_KEY } = await import("../src/components/skills/serviceError.js");
+const { isMissingFile, isBusy, isNoSpace, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY, BUSY_KEY, NO_SPACE_KEY } = await import("../src/components/skills/serviceError.js");
 i18n.state.locale = "fr";
 const fr = workflowFailureMessages.fr.workflowFailure;
 const path = "/Users/someone/bonzai-models/vision/hand_landmarker.task";
@@ -36,6 +36,26 @@ test("a 409 that names no missing file says the device is busy, never Download R
   for (const { code } of supportedLocales) {
     const sentence = workflowFailureMessages[code]?.workflowFailure?.busy;
     assert.ok(sentence && !/\{/.test(sentence), code);
+  }
+});
+
+// The server refuses a download that cannot fit before it starts (507, insufficient_space). Saying a file is
+// missing, or showing "Prefetch failed (507)", would send the reader to a Download button that cannot work.
+test("a download refused for lack of space says it does not fit, never Download Required", () => {
+  const body = { ok: false, error: "insufficient_space", message: "This download does not fit in the free space on this computer.", download_bytes: 68e9, free_bytes: 12e9 };
+  const refused = responseFailure("tcgScreen.errorReading", { status: 507 }, body);
+  assert.equal(refused.message, fr.noSpace);
+  assert.equal(refused.detail, body.message);
+  assert.equal(failureText(Object.assign(new Error("Insufficient Storage"), { status: 507 }), "tcgScreen.errorReading"), fr.noSpace);
+  assert.equal(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space" }).message, fr.noSpace);
+  assert.equal(isNoSpace(507), true);
+  assert.equal(isNoSpace(500, "insufficient_space"), true);
+  assert.equal(isNoSpace(412), false);
+  assert.equal(isMissingFile(507, "insufficient_space"), false);
+  assert.equal(NO_SPACE_KEY, "workflowFailure.noSpace");
+  for (const { code } of supportedLocales) {
+    const sentence = workflowFailureMessages[code]?.workflowFailure?.noSpace;
+    assert.ok(sentence && !/\{/.test(sentence) && sentence !== workflowFailureMessages[code].workflowFailure.missingFile, code);
   }
 });
 
