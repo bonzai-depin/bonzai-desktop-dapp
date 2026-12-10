@@ -56,6 +56,7 @@ const rows = {
   downloadStopped: ['The download stopped; try again', '下载已停止，请重试', '내려받기가 중단되었습니다. 다시 시도하세요', 'ダウンロードが停止しました。再試行してください', 'La descarga se detuvo; inténtalo de nuevo', 'Le téléchargement s’est arrêté ; réessayez', 'Загрузка остановилась; повторите'],
   downloadDamagedTip: ['Downloads the damaged files again, as they were published', '重新下载已损坏的文件，即其发布版本', '손상된 파일을 게시된 그대로 다시 내려받습니다', '破損したファイルを公開時のまま再ダウンロードします', 'Vuelve a descargar los archivos dañados tal como se publicaron', 'Télécharge de nouveau les fichiers endommagés, tels qu’ils ont été publiés', 'Заново скачивает повреждённые файлы в опубликованном виде'],
   downloadRunning: ['A download is running; update after it finishes', '正在下载，请在下载完成后更新', '내려받기가 진행 중입니다. 끝난 뒤 업데이트하세요', 'ダウンロード中です。完了してから更新してください', 'Hay una descarga en curso; actualiza cuando termine', 'Un téléchargement est en cours ; mettez à jour une fois terminé', 'Идёт загрузка; обновите после её завершения'],
+  downloadRunningFor: ['A download is running for {names}; update after it finishes', '{names} 正在下载，请在下载完成后更新', '{names}의 내려받기가 진행 중입니다. 끝난 뒤 업데이트하세요', '{names} のダウンロード中です。完了してから更新してください', 'Hay una descarga en curso para {names}; actualiza cuando termine', 'Un téléchargement est en cours pour {names} ; mettez à jour une fois terminé', 'Идёт загрузка для {names}; обновите после её завершения'],
   downloadVerified: ['Downloaded and verified', '已下载并验证', '내려받고 확인함', 'ダウンロードして確認しました', 'Descargado y verificado', 'Téléchargé et vérifié', 'Скачано и проверено'],
 };
 const modalities = {

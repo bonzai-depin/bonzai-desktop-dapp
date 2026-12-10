@@ -126,7 +126,7 @@ import { listAllLLMs, MODEL_REQUIREMENTS } from '../skills/flagship.js';
 import { useI18n } from '../i18n/index.js';
 import { checkSummary, downloadPercent } from '../utils/downloadPresentation.js';
 
-const { t, number } = useI18n();
+const { t, number, locale } = useI18n();
 const search = ref('');
 const activeLicense = ref('all');
 const activeModality = ref('all');
@@ -314,7 +314,10 @@ function checkText(check) {
   if (check.state === 'failed') return t('rcLicenses.checkFailed');
   if (check.state === 'noSpace') return t('rcLicenses.downloadNoSpace');
   if (check.state === 'stopped') return t('rcLicenses.downloadStopped');
-  if (check.state === 'running') return t('rcLicenses.downloadRunning');
+  // Only the models whose download must wait are named, when the row's others went ahead.
+  if (check.state === 'running') return check.models?.length
+    ? t('rcLicenses.downloadRunningFor', { names: new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(check.models) })
+    : t('rcLicenses.downloadRunning');
   if (check.state === 'downloaded') return t('rcLicenses.downloadVerified');
   const { kind, count } = check.summary;
   if (kind === 'damaged') return count === 1 ? t('rcLicenses.checkDamagedOne') : t('rcLicenses.checkDamaged', { count: number(count) });
@@ -350,12 +353,15 @@ async function downloadRow(row, options = {}) {
   const pipelines = rowPipelines(row);
   setCheck(row, { state: 'downloading', percent: 0 });
   try {
-    const ids = [];
+    // Every pipeline is asked, and every download one starts is followed to its end: a pipeline that must wait, or
+    // whose files do not fit, does not leave the others running unseen.
+    const ids = [], waiting = [];
+    let full = false;
     for (const pipeline of pipelines) {
       const response = await fetch(serverBase() + '/pipelines/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline, ...(options.update ? { update: true } : {}) }) });
-      if (response.status === 507) return setCheck(row, { state: 'noSpace' });
+      if (response.status === 507) { full = true; continue; }
       // A plain download of these files is running and has fetched all it will: the update waits for it, and stays offered.
-      if (response.status === 409) return setCheck(row, { state: 'running' });
+      if (response.status === 409) { waiting.push(pipeline); continue; }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error('The download could not start');
       ids.push(...(Array.isArray(data.pipelines_started) && data.pipelines_started.length ? data.pipelines_started : [data.pipeline_id].filter(Boolean)));
@@ -368,8 +374,10 @@ async function downloadRow(row, options = {}) {
       setCheck(row, { state: 'downloading', percent: states.reduce((sum, state) => sum + (Number(state.total_progress) || 0), 0) / states.length });
       await pause(1000);
     }
-    setCheck(row, { state: 'downloaded' });
-    await checkInstalled();
+    if (full) setCheck(row, { state: 'noSpace' });
+    else if (waiting.length) setCheck(row, { state: 'running', models: waiting.length < pipelines.length ? [...new Set(row.models.filter(model => waiting.includes(model.pipeline)).map(model => model.name))] : [] });
+    else setCheck(row, { state: 'downloaded' });
+    if (ids.length) await checkInstalled();
   } catch { setCheck(row, { state: 'stopped' }); }
 }
 onMounted(checkInstalled);

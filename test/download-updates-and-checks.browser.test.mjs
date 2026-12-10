@@ -204,3 +204,54 @@ test('Check files ends in one line, with the download or the update in place', {
     await browser.close();
   }
 });
+
+test('a row of several pipelines follows every download it starts, and names only the models whose update must wait', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const view = await open(browser, async servedDeps => {
+      // The local server, answered here: the check ends in another revision; an update of the OCR pipeline meets a
+      // plain download that has fetched all it will (409), and the others start downloads that end after one poll.
+      window.requests = [];
+      const polls = {};
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      window.fetch = async (input, options = {}) => {
+        const path = new URL(String(input)).pathname;
+        const body = options.body ? JSON.parse(options.body) : null;
+        window.requests.push({ path, body });
+        if (path === '/pipelines/plan') return json({ ok: true, plan: { repos_to_fetch: ['test/repo'], single_files: [] } });
+        if (path === '/pipelines/verify') return json({ pipeline: body.pipeline, status: 'running', files: [], bytes_done: 0, bytes_total: 100 }, 202);
+        if (path.startsWith('/pipelines/verify/')) return json({ status: 'done', files: [{ name: 'a', status: 'other_revision' }], bytes_done: 100, bytes_total: 100 });
+        if (path === '/pipelines/prefetch' && body.pipeline === 'ocr') return json({ ok: false, error: 'download_running', message: 'A download is running; update after it finishes.' }, 409);
+        if (path === '/pipelines/prefetch') return json({ ok: true, pipeline_id: `download-${body.pipeline}` }, 202);
+        if (path.startsWith('/downloads/status/')) {
+          const id = decodeURIComponent(path.split('/').pop());
+          polls[id] = (polls[id] || 0) + 1;
+          return json(polls[id] === 1 ? { status: 'downloading', total_progress: 50 } : { status: 'completed', total_progress: 100 });
+        }
+        return json({}, 404);
+      };
+      const { createApp } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+      const { default: ModelLicenses } = await import('/src/components/ModelLicenses.vue');
+      const { createI18nPlugin, i18n } = await import('/src/i18n/index.js');
+      const { vTip } = await import('/src/services/guide/tooltip.js');
+      i18n.setLocale('en');
+      createApp(ModelLicenses).use(createI18nPlugin()).directive('tip', vTip).mount('#mount');
+    });
+    const row = view.locator('.bz-license__row').filter({ hasText: 'Qwen 3.5 0.8B Vision' }).filter({ has: view.getByRole('button', { name: 'Check files', exact: true }) }).first();
+    await row.getByRole('button', { name: 'Check files', exact: true }).click();
+    const strip = view.locator('.bz-license__check').first();
+    await strip.locator('.bz-license__check-text', { hasText: 'Files usable; an update is available' }).waitFor();
+    await view.evaluate(() => { window.requests = []; });
+    await strip.getByRole('button', { name: 'Update', exact: true }).click();
+    await strip.locator('.bz-license__check-text', { hasText: 'A download is running for Qwen 3.5 Vision OCR; update after it finishes' }).waitFor();
+    const requests = await view.evaluate(() => window.requests);
+    assert.deepEqual(requests.filter(request => request.path === '/pipelines/prefetch').map(request => request.body.pipeline).sort(), ['ocr', 'vision', 'vision_caption'],
+      'every pipeline of the row is asked, after one must wait');
+    const followed = requests.filter(request => request.path.startsWith('/downloads/status/')).map(request => request.path.split('/').pop());
+    assert.deepEqual([...new Set(followed)].sort(), ['download-vision', 'download-vision_caption'], 'each download started is followed');
+    assert.ok(followed.filter(id => id === 'download-vision').length >= 2, 'to its end');
+    assert.equal(await strip.getByRole('button', { name: 'Update', exact: true }).count(), 1, 'the update stays offered for the one that waits');
+  } finally {
+    await browser.close();
+  }
+});
