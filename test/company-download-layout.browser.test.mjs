@@ -153,6 +153,11 @@ test('team model requirements stay separated from the real production view and s
     });
     assert.ok(categories.length > 0 && categories.every(row => parts.some(part => row === part || row.startsWith(`${part} · `))), `The requirement names each part: ${categories}`);
     assert.ok(categories.some(row => row.startsWith('Language model')), 'A team needs its language model');
+    // Each missing model is its own row with its own size, as on every Download card: the owner sees what each one
+    // takes, and two models are never one line.
+    assert.equal(categories.filter(row => row.startsWith('Language model')).length, 2, `One row per missing model: ${categories}`);
+    const sizes = await panel.locator('.bz-download-requirement__list .bz-download-requirement__meta').allTextContents();
+    assert.ok(sizes.length === 2 && sizes.every(size => /\d/.test(size)), `Each model row has its size: ${sizes}`);
     const names = await page.evaluate(() => window.teamDownloadFixture.models.flatMap(model => [model.name, model.filename]).filter(Boolean));
     const panelText = (await panel.innerText()).toLowerCase();
     assert.ok(names.every(name => !panelText.includes(name.toLowerCase())), 'Internal model names and filenames do not appear in the requirement');

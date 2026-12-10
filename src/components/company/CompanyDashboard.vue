@@ -1219,7 +1219,7 @@ import CompanyBackgroundSettings from "./CompanyBackgroundSettings.vue";
 import { isAutonomousWorkflowTask, teamAutomationStatus } from "../../shared/companyAutomation.js";
 import { setCompanyWorkflowHandoff } from "../../services/company/workflowHandoff.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
-import { publishedNeed } from "../../utils/downloadPresentation.js";
+import { publishedNeed, requirementRows } from "../../utils/downloadPresentation.js";
 import { cancelLocalDownloads } from "../../services/downloadCancellation.js";
 import "./company-design.css";
 import { actionDisplayName } from "../../services/company/actionLabels.js";
@@ -2494,7 +2494,12 @@ export default {
     }
     onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; hardwareRead.value = true; });
     const missingRoleModelsDownloading = computed(() => missingRoleModels.value.some((model) => modelDownloading[model.key] != null));
-    const roleDownloadItems = computed(() => [{ category: 'language' }]);
+    // One row per missing model, with its published size, as every Download card has them (requirementRows): two
+    // models are two rows, each named by the part it is, never by the model.
+    const roleDownloadItems = computed(() => {
+      const rows = missingRoleModels.value.flatMap((model) => { const spec = modelSpec(model.key); return spec?.filename ? requirementRows({ ...spec, type: 'llm' }) : []; });
+      return rows.length ? rows : [{ category: 'language' }];
+    });
     // The card's total, in the reader's language: the published size of each missing model, a lower bound when one has none.
     const roleDownloadNeed = computed(() => publishedNeed(missingRoleModels.value.map(model => modelSpec(model.key) || {})));
     const roleDownloadProgress = computed(() => {
