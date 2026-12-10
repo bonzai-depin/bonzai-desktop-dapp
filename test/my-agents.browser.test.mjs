@@ -54,3 +54,41 @@ test('owned agents show issued and unissued holdings, augment selection and clea
  assert.equal(await page.getByText('The Smart Agent collection is not available yet.',{exact:true}).count(),0);assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });
+
+// My Agents speaks the reader's language: its states, actions and count come from the catalog, and a failed load is
+// one sentence that says what to do, not the service's words.
+test('owned agents are worded in the reader language, and a failed load says what to do',{skip:!url,timeout:60000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+ const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(`${url}/src/assets/tokens.css`);
+ await page.setContent('<html data-theme="default"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body><div id="app"></div></body></html>');
+ await page.route('https://api.dexscreener.com/**',route=>route.fulfill({json:{pairs:[]}}));
+ await page.evaluate(async()=>{
+  const {createApp,reactive}=await import('/node_modules/.vite/deps/vue.js');
+  const {default:View}=await import('/src/components/MyAgents.vue');
+  const {web3Service}=await import('/src/services/web3.service.js');
+  const {CONFIG}=await import('/src/config/web3.config.js');
+  const compiled=await fetch('/src/components/MyAgents.vue').then(r=>r.text());
+  const {default:service}=await import(compiled.match(/from ["']([^"']*companionToken\.service\.js[^"']*)["']/)[1]);
+  const {createI18nPlugin,i18n}=await import('/src/i18n/index.js');
+  i18n.setLocale('fr');
+  CONFIG.smartAgentIssuance.contractAddress='0x0000000000000000000000000000000000000001';
+  web3Service.state=reactive({...web3Service.state,walletAddress:'0x0000000000000000000000000000000000000002'});
+  window.slots=[{ready:false,id:'slot',name:'Agent #7',chainId:4663,contractAddress:CONFIG.smartAgentIssuance.contractAddress,tokenId:'7',tokenAddress:null,symbol:'',image:''}];
+  service.getOwnedAgentSlots=async()=>{ if(window.failLoad) throw new Error('fetch failed: ECONNRESET'); return window.slots; };
+  createApp(View,{agents:[]}).use(createI18nPlugin()).mount('#app');
+ });
+ await page.getByRole('button',{name:'Configurer l’agent',exact:true}).waitFor();
+ assert.equal(await page.locator('.owned-agents__summary h2').innerText(),'Votre collection');
+ assert.equal(await page.locator('.owned-agents__summary span').innerText(),'1 agent');
+ assert.equal(await page.locator('.owned-agents__status').innerText(),'Prêt à personnaliser');
+ assert.equal(await page.locator('.owned-agents__identity h2').innerText(),'Identité à écrire');
+ await page.evaluate(()=>{window.failLoad=true;});
+ await page.getByRole('button',{name:'Actualiser',exact:true}).click();
+ const alert=page.getByRole('alert');
+ await alert.waitFor();
+ assert.equal(await alert.innerText(),'Impossible de charger vos agents. Vérifiez votre connexion et actualisez.');
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});

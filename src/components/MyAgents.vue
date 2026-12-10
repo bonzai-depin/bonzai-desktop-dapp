@@ -1,29 +1,29 @@
 <template>
   <section class="owned-agents" data-i18n-skip>
     <header><button type="button" class="bz-btn bz-btn--ghost" :disabled="loading || !wallet || !configured" v-tip="$t(!configured ? 'agentScreen.refreshMineUnset' : !wallet ? 'agentScreen.refreshMineWhy' : loading ? 'agentScreen.refreshing' : 'agentScreen.refreshMineTip')" @click="refresh">{{ $t('agentScreen.refresh') }}</button></header>
-    <p v-if="loading" role="status">{{ $ui('Loading wallet agents…') }}</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <div v-if="!rows.length && !loading" class="owned-agents__empty"><span class="material-symbols-outlined">groups</span><h2 class="bz-h2">{{ $ui('Your agents start here') }}</h2><button class="bz-btn bz-btn--primary" @click="$emit('create')">{{ $ui('Create Agent') }}</button></div>
+    <p v-if="loading" role="status">{{ $t('agentScreen.mineLoading') }}</p>
+    <p v-if="error" role="alert">{{ $t(error === 'connect' ? 'agentScreen.mineConnectFailed' : 'agentScreen.mineLoadFailed') }}</p>
+    <div v-if="!rows.length && !loading" class="owned-agents__empty"><span class="material-symbols-outlined">groups</span><h2 class="bz-h2">{{ $t('agentScreen.mineEmpty') }}</h2><button class="bz-btn bz-btn--primary" @click="$emit('create')">{{ $t('agentScreen.create') }}</button></div>
     <div v-if="rows.length" class="owned-agents__collection">
-      <div class="owned-agents__summary"><h2 class="bz-h2">{{ $ui('Your collection') }}</h2><span>{{ rows.length }} {{ $ui('agents') }}</span></div>
+      <div class="owned-agents__summary"><h2 class="bz-h2">{{ $t('agentScreen.mineCollection') }}</h2><span>{{ $tc('agentScreen.mineCount', rows.length) }}</span></div>
       <div class="owned-agents__list">
         <article v-for="agent in rows" :key="agent.key" :class="{'is-empty-slot': !agent.ready}">
           <div class="owned-agents__portrait">
             <img v-if="portrait(agent)" :src="portrait(agent)" :alt="agent.name" @error="failedImages[agent.key] = true" />
             <template v-else><img class="owned-agents__slot-art" src="../assets/bonzai-knowledge/intelligence.webp" alt="" /><span class="material-symbols-outlined owned-agents__slot-icon">{{ agent.ready ? 'person' : 'add' }}</span></template>
-            <span class="owned-agents__serial">{{ agent.localOnly ? $ui("On this device") : "#" + agent.tokenId }}</span>
-            <span class="owned-agents__status">{{ $ui(agent.localOnly ? 'Local agent' : agent.tokenAddress ? 'Token launched' : agent.ready ? 'Identity published' : 'Ready to personalize') }}</span>
+            <span class="owned-agents__serial">{{ agent.localOnly ? $t('agentScreen.mineOnDevice') : "#" + agent.tokenId }}</span>
+            <span class="owned-agents__status">{{ $t(agent.localOnly ? 'agentScreen.mineLocal' : agent.tokenAddress ? 'agentScreen.mineTokenLaunched' : agent.ready ? 'agentScreen.mineIdentityPublished' : 'agentScreen.mineReadyToPersonalize') }}</span>
           </div>
           <div class="owned-agents__body">
-            <div class="owned-agents__identity"><h2>{{ agent.ready ? agent.name : $ui('Unwritten identity') }}</h2><span>{{ agent.ready ? (agent.symbol ? '$' + agent.symbol : $ui('Personalized agent')) : $ui('Your minted NFT slot') }}</span></div>
-            <div v-if="!agent.localOnly" class="owned-agents__cap"><span>{{ $ui('Social token market cap') }}</span><strong class="bz-metric">{{ capLabel(agent) }}</strong></div>
-            <button v-if="agent.local && agent.tokenAddress" class="bz-btn bz-btn--primary" @click="$emit('augment', agent.local)">{{ $ui('Augment') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
-            <template v-else-if="agent.localOnly"><button class="bz-btn bz-btn--primary" @click="$emit('use', agent.local)">{{ $ui('Use agent') }}</button><button class="bz-btn bz-btn--secondary" @click="$emit('staff', agent.local)">{{ $ui('Add to team') }}</button></template>
-            <button v-else class="bz-btn" :class="agent.ready ? 'bz-btn--secondary' : 'bz-btn--primary'" @click="$emit('setup', agent)">{{ $ui('Set up agent') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+            <div class="owned-agents__identity"><h2>{{ agent.ready ? agent.name : $t('agentScreen.mineUnwritten') }}</h2><span>{{ agent.ready ? (agent.symbol ? '$' + agent.symbol : $t('agentScreen.minePersonalized')) : $t('agentScreen.mineSlot') }}</span></div>
+            <div v-if="!agent.localOnly" class="owned-agents__cap"><span>{{ $t('agentScreen.mineMarketCap') }}</span><strong class="bz-metric">{{ capLabel(agent) }}</strong></div>
+            <button v-if="agent.local && agent.tokenAddress" class="bz-btn bz-btn--primary" @click="$emit('augment', agent.local)">{{ $t('agentScreen.mineAugment') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+            <template v-else-if="agent.localOnly"><button class="bz-btn bz-btn--primary" @click="$emit('use', agent.local)">{{ $t('agentScreen.mineUse') }}</button><button class="bz-btn bz-btn--secondary" @click="$emit('staff', agent.local)">{{ $t('agentScreen.mineAddToTeam') }}</button></template>
+            <button v-else class="bz-btn" :class="agent.ready ? 'bz-btn--secondary' : 'bz-btn--primary'" @click="$emit('setup', agent)">{{ $t('agentScreen.mineSetUp') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           </div>
         </article>
       </div>
-      <p v-if="rows.some(a => a.tokenAddress)" class="bz-meta">{{ $ui('Market data: DexScreener · USD') }}</p>
+      <p v-if="rows.some(a => a.tokenAddress)" class="bz-meta">{{ $t('agentScreen.mineMarketSource') }}</p>
     </div>
   </section>
 </template>
@@ -39,7 +39,7 @@ const props = defineProps({ agents: { type: Array, default: () => [] } });
 defineEmits(['augment', 'create', 'setup', 'use', 'staff']);
 const wallet = computed(() => web3Service.state.walletAddress);
 const configured = computed(() => Boolean(CONFIG.smartAgentIssuance.contractAddress));
-const holdings = ref([]), caps = ref({}), loading = ref(false), error = ref('');
+const holdings = ref([]), caps = ref({}), loading = ref(false), error = ref(''); // '', 'connect' or 'load'
 const failedImages = ref({});
 function portrait(agent) {
   if (failedImages.value[agent.key]) return '';
@@ -56,7 +56,7 @@ function capLabel(agent) {
   const value = caps.value[agent.tokenAddress];
   return value == null ? '—' : new Intl.NumberFormat(undefined, {style:'currency',currency:'USD',maximumFractionDigits:0}).format(value);
 }
-async function connect() { try { await web3Service.connectWallet(); } catch { error.value = 'Wallet connection could not be completed. Please try again.'; } }
+async function connect() { try { await web3Service.connectWallet(); } catch { error.value = 'connect'; } }
 async function refresh() {
   const run = ++revision; controller?.abort(); controller = new AbortController(); const signal = controller.signal;
   holdings.value = []; caps.value = {}; error.value = ''; loading.value = false;
@@ -72,7 +72,7 @@ async function refresh() {
       if (!agent.tokenAddress) continue;
       try { const pair = await marketFor(agent.tokenAddress, 6000, signal); if (run === revision) caps.value[agent.tokenAddress] = agentMarketCap(pair); } catch { /* Unindexed pools have no reported market cap. */ }
     }
-  } catch { if (run === revision) error.value = 'Your agents could not be loaded. Check your connection and try again.'; }
+  } catch { if (run === revision) error.value = 'load'; }
   finally { if (run === revision) loading.value = false; }
 }
 watch(wallet, refresh, {immediate:true});
