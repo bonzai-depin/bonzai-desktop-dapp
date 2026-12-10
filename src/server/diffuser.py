@@ -250,7 +250,6 @@ SDXL_REFINER_PINNED_FILES = {
 FLUX_KLEIN_REPO = "black-forest-labs/FLUX.2-klein-4b"
 FLUX_KLEIN_9B_REPO = "black-forest-labs/FLUX.2-klein-9B"
 FLUX_KLEIN_9B_GGUF_NAME = "flux-2-klein-9b-q4_k_m.gguf"
-FLUX_KLEIN_9B_GGUF_URL = "https://huggingface.co/unsloth/FLUX.2-klein-9B-GGUF/resolve/main/flux-2-klein-9b-Q4_K_M.gguf"
 FLUX_KLEIN_9B_LORA_NAME = "flux-2-klein-9b-lora.safetensors"
 FLUX_KLEIN_9B_LORA_EXTRA_NAME = "flux-2-klein-9b-lora-extra.safetensors"
 QWEN_IMAGE_21_LOCK = threading.Lock()
@@ -667,6 +666,7 @@ HUB_REVISIONS = {
     "unsloth/Qwen-Image-2.1-GGUF": "2c31ccd392b367a6637841a143813320a02dff55",
     "unsloth/Qwen-Image-2.1-Turbo-GGUF": "bd53e520a64472adaff780da0b2f2d7eb1605e30",
     "unsloth/Z-Image-Turbo-GGUF": "b40f712c569ecfff42f2307dcc43399ae1d71318",
+    "unsloth/MiniMax-H3-GGUF": "babc040eff0084465460ead58fdb8ec44296f8dd",
     "Wan-AI/Wan2.2-I2V-A14B-Diffusers": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
 }
 # Dasiwa GGUFs — pre-merged Wan 2.2 I2V variant with all LoRAs (Lightning
@@ -682,23 +682,14 @@ WAN_GGUF_HIGH_URL = "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/
 WAN_GGUF_LOW_URL = "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev/models/wan2.2_low_q5.gguf"
 WAN_GGUF_HIGH_QUANTSTACK_URL = WAN_GGUF_HIGH_URL
 WAN_GGUF_LOW_QUANTSTACK_URL = WAN_GGUF_LOW_URL
-WAN_VAE = "wan2.1_vae.safetensors"
-WAN_VAE_URL = "https://huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF/resolve/main/VAE/Wan2.1_VAE.safetensors"
 WAN_LORA_CDN = "https://pub-c63241af101045fb837462e5c4c67e33.r2.dev"
 # Animation LoRAs (high → transformer, low → transformer_2) — applied on
 # top of the QuantStack base GGUF for stylized motion. The legacy
-# "general" LoRAs were re-packaged Lightning weights; obsolete now that
-# the real Lightning Seko V1 LoRA is loaded explicitly (WAN_LIGHTNING_*).
+# "general" LoRAs were re-packaged Lightning weights.
 WAN_LORAS = {
     "animation_low": f"{WAN_LORA_CDN}/wan_lora_animation_low.safetensors",
     "animation_high": f"{WAN_LORA_CDN}/wan_lora_animation_high.safetensors",
 }
-# Lightning distillation LoRAs — reduce steps from 20-30 to 4, no CFG needed
-WAN_LIGHTNING_REPO = "lightx2v/Wan2.2-Lightning"
-WAN_LIGHTNING_HIGH = "wan_lightning_high_noise.safetensors"
-WAN_LIGHTNING_LOW = "wan_lightning_low_noise.safetensors"
-WAN_LIGHTNING_HIGH_URL = f"https://huggingface.co/{WAN_LIGHTNING_REPO}/resolve/main/Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1/high_noise_model.safetensors"
-WAN_LIGHTNING_LOW_URL = f"https://huggingface.co/{WAN_LIGHTNING_REPO}/resolve/main/Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1/low_noise_model.safetensors"
 
 # MiniMax H3 joint video/audio generation. The two large neural components
 # stay in GGUF and are loaded in separate phases on memory-constrained
@@ -884,6 +875,9 @@ EXPECTED_SHA256 = {
     "meetara-vl-qwen3.5-0.8b.gguf": "b625e097ebd065ae90d263e4cb8eff1bdaaa96b359a45bade356eaceb205464f",
     "z-image-turbo-q4_k_m.gguf": "4ab6bceb1f0b82c9e725f123848018eac662a6fc1d467c019e13e701afb7b55c",
     "ltx-2-19b-distilled-q3_k_s.gguf": "60f5112c6368a8532b79a7e2862aa92c97aa685d372fe69553167690e365ae19",
+    # MiniMax H3's GGUFs at their pinned commit, from its tree listing on 2026-12-10 (the LFS oid is the SHA-256).
+    "minimax_h3_fl2va_pruned-ud-q2_k_xl.gguf": "cfe0795c00ab6e6ebf8c64fe4574f45a828e8a93e0876bca704e055662a9d7b8",
+    "qwen3vl_32b_minimax_h3-q2_k_m.gguf": "a8ccadccd57ef34c838ffb8a7da8368bb554721b2760274a1d3b0df63960b997",
 }
 
 # =============================================================================
@@ -2554,16 +2548,24 @@ def _url_revision(url: str) -> Optional[str]:
 
 
 def _hub_revision(repo_id: str) -> str:
-    """The commit a repository is listed and downloaded at; a repository no plan pins follows its main branch."""
-    return HUB_REVISIONS.get(repo_id, "main")
+    """The commit a repository is listed and downloaded at. A branch can serve other bytes than the sizes and digests
+    pinned here, so a repository HUB_REVISIONS does not list is never fetched: it raises."""
+    if repo_id not in HUB_REVISIONS:
+        raise KeyError(f"{repo_id} has no pinned commit in HUB_REVISIONS")
+    return HUB_REVISIONS[repo_id]
 
 
 def _pinned_hub_url(url: str) -> str:
-    """A Hub file URL at its repository's pinned commit instead of its main branch. Other URLs are unchanged."""
-    match = re.match(r"(https://huggingface\.co/([^/]+/[^/]+)/resolve/)main/(.+)$", url or "")
-    if not match or match.group(2) not in HUB_REVISIONS:
+    """A Hub file URL at its repository's pinned commit instead of its main branch. A Hub URL at any other branch,
+    or of a repository HUB_REVISIONS does not list, raises. Other hosts are unchanged."""
+    match = re.match(r"(https://huggingface\.co/([^/]+/[^/]+)/resolve/)([^/]+)/(.+)$", url or "")
+    if not match:
         return url
-    return f"{match.group(1)}{HUB_REVISIONS[match.group(2)]}/{match.group(3)}"
+    if re.fullmatch(r"[0-9a-f]{40}", match.group(3)):
+        return url
+    if match.group(3) != "main":
+        raise ValueError(f"{url} is at {match.group(3)}, not a commit")
+    return f"{match.group(1)}{_hub_revision(match.group(2))}/{match.group(4)}"
 
 
 def _sf(name, url, size=0):
@@ -2932,6 +2934,9 @@ def _download_need(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) -> 
 
 
 def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    # Outside the listing's own error handling: a repository with no pinned commit stops the download, it is never
+    # listed at its moving branch.
+    revision = _hub_revision(repo_id)
     api = HfApi(token=_hf_token())
     files: List[Dict[str, Any]] = []
 
@@ -2939,7 +2944,7 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
         return True if not allow_patterns else any(fnmatch(p, pat) for pat in allow_patterns)
 
     try:
-        items = api.list_repo_tree(repo_id=repo_id, repo_type="model", revision=_hub_revision(repo_id), recursive=True, expand=True)
+        items = api.list_repo_tree(repo_id=repo_id, repo_type="model", revision=revision, recursive=True, expand=True)
         for it in items or []:
             # Hub 1.x returns RepoFile/RepoFolder objects without the legacy
             # `.type` discriminator. Accept both representations so byte-size
@@ -2957,7 +2962,7 @@ def _list_required_remote_files(repo_id: str, allow_patterns: Optional[List[str]
 
     if not files:
         try:
-            paths = api.list_repo_files(repo_id=repo_id, repo_type="model", revision=_hub_revision(repo_id))
+            paths = api.list_repo_files(repo_id=repo_id, repo_type="model", revision=revision)
             for pth in paths or []:
                 if _match(pth):
                     files.append({"path": pth, "size": 0})

@@ -549,7 +549,8 @@ class VerifyTest(OfflineScope):
                                              "PINNED_REPO_FILES": {"test/verify": {"a.bin": (len(self.repo_file), "0" * 64)}},
                                              "_is_valid_gguf": lambda _path: True,
                                              "hashlib": mock.Mock(file_digest=counted)}),
-                mock.patch.dict(self.scope["REPO_SPECS"], {"test/verify": {"file_sizes": {"a.bin": len(self.repo_file)}}})):
+                mock.patch.dict(self.scope["REPO_SPECS"], {"test/verify": {"file_sizes": {"a.bin": len(self.repo_file)}}}),
+                mock.patch.dict(self.scope["HUB_REVISIONS"], {"test/verify": "1" * 40})):
             patcher.start()
             self.addCleanup(patcher.stop)
         (self.models / "model.gguf").write_bytes(self.single)
@@ -608,10 +609,12 @@ class VerifyTest(OfflineScope):
         self.assertOffline()
 
     def test_the_gguf_digests_are_pinned_for_the_video_and_image_models(self):
-        for name in (self.scope["Z_GGUF_NAME"], self.scope["LTX2_GGUF_NAME"]):
+        commit = "0" * 40
+        for name in (self.scope["Z_GGUF_NAME"], self.scope["LTX2_GGUF_NAME"], self.scope["MINIMAX_H3_TRANSFORMER_NAME"],
+                     self.scope["MINIMAX_H3_TEXT_ENCODER_NAME"]):
             with self.subTest(name=name):
                 self.assertRegex(self.scope["EXPECTED_SHA256"].get(name, ""), r"^[0-9a-f]{64}$")
-                self.assertEqual(self.scope["_sf"](name, "https://huggingface.co/x/y/resolve/main/f.gguf")["sha256"],
+                self.assertEqual(self.scope["_sf"](name, f"https://huggingface.co/x/y/resolve/{commit}/f.gguf")["sha256"],
                                  self.scope["EXPECTED_SHA256"][name])
 
 

@@ -46,7 +46,7 @@ class ModelMirrorTest(unittest.TestCase):
                 except (ValueError, TypeError): continue
                 for target in node.targets:
                     if isinstance(target, ast.Name): env[target.id] = value
-        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_sf', '_pinned_hub_url', '_plan_for')]
+        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_sf', '_pinned_hub_url', '_hub_revision', '_plan_for')]
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'plans', 'exec'), env)
         with tempfile.TemporaryDirectory() as folder:
             env['MODEL_DIR'] = Path(folder)

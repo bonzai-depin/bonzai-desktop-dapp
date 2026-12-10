@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
 DIFFUSER = (ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8")
 TREE = ast.parse(DIFFUSER)
-GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_pinned_hub_url", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
+GUARD = ("_auto_download", "_ensure_files_present_or_start", "_cached_plan_for", "_plan_for", "_sf", "_pinned_hub_url", "_hub_revision", "_ltx2_i2v_lora_entry", "_expected_size", "_single_file_status",
          "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "repo_local_dir", "normalize_model_filename",
          "_json_sanitize", "_nonzero", "_listed_bytes")
 # Text-to-video reads no image, so it starts the plan without the image adapter.
