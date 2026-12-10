@@ -655,7 +655,10 @@
         ><template #before-submit><GenerationDrafts kind="audio" :controller="generationDraft" :disabled="isLoading" /></template></GenerativeInput>
 
 
-        <!-- GENERATION HISTORY HEADER -->
+      </div>
+
+      <!-- GENERATION HISTORY: its own section under the composer, not a frame inside it -->
+      <section class="audio-history">
         <div class="audio-history-head" data-tour="audio-history">
           <h2 class="bz-h2 fira-sans-condensed-black-italic">
             <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">
@@ -799,7 +802,7 @@
         >
           <span v-if="isLoadingMore" class="load-more-sentinel__text">{{ $t('audioScreen.loadingMore') }}</span>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 
@@ -3438,11 +3441,6 @@ h2.bz-h2 {
   width: 100%;
 }
 
-.models__activity--payouts h2 {
-  font-size: 48px;
-  color: var(--bz-fg);
-  text-align: right;
-}
 .bz-screen-header .bz-h1 {
   font-size: var(--bz-size-h1) !important;
   line-height: var(--bz-line-tight);
@@ -3515,7 +3513,7 @@ ol.chat .history-item {
 .audio-container {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--bz-space-3);
 }
 
 .audio-wave-card {
@@ -3524,10 +3522,8 @@ ol.chat .history-item {
   align-items: center;
   gap: var(--bz-space-4);
   padding: var(--bz-space-3) var(--bz-space-4);
-  border: 1px solid var(--bz-border);
   border-radius: var(--bz-r-sm);
   background: var(--bz-panel-2);
-  box-shadow: var(--bz-shadow-soft);
 }
 
 .audio-wave-button {
@@ -4342,7 +4338,8 @@ input.music-toggle[type="checkbox"]:checked + label {
 .models__activity--payouts:has(.music-workspace) { background:transparent; border:0; padding:0; }
 
 /* History is its own section: a section's space above it, its title close to what it holds. */
-.audio-history-head { display:flex; justify-content:space-between; align-items:center; gap:var(--bz-space-4); flex-wrap:wrap; margin:var(--bz-space-6) 0 var(--bz-space-3); padding:0; }
+.audio-history { margin-top:var(--bz-space-7); }
+.audio-history-head { display:flex; justify-content:space-between; align-items:center; gap:var(--bz-space-4); flex-wrap:wrap; margin:0 0 var(--bz-space-3); padding:0; }
 .audio-history-head h2 { margin:0; text-align:left; }
 .audio-history-head__actions { display:flex; align-items:center; gap:var(--bz-space-2); margin:0; }
 .music-duration-estimate { margin: 8px 0 0; color: var(--bz-text-muted); font-family: inherit; font-size: 12px; line-height: 1.5; text-align: left; }

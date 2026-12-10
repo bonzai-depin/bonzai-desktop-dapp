@@ -186,7 +186,10 @@
           </template>
         </GenerativeInput>
 
-        <!-- GENERATION HISTORY HEADER -->
+      </div>
+
+      <!-- GENERATION HISTORY: its own section under the composer, not a frame inside it -->
+      <section class="video-history">
         <div class="video-history-head" data-tour="video-history">
           <h2 class="bz-h2 fira-sans-condensed-black-italic" v-if="inferences">
             <span class="material-symbols-outlined bz-section-icon" aria-hidden="true">
@@ -299,7 +302,7 @@
             </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 
@@ -2583,14 +2586,11 @@ h2.bz-h2 {
 .notification {
   padding: 1.25rem 1.5rem 1.25rem 1.5rem;
 }
+/* The picker row has its own border: no second frame around it inside the composer card. */
 .video-image-picker {
   display: grid;
   gap: var(--bz-space-3);
   margin-bottom: var(--bz-space-5);
-  padding: var(--bz-space-4);
-  border: 1px solid var(--bz-border);
-  border-radius: var(--bz-r);
-  background: var(--bz-panel);
 }
 
 .video-image-picker__label,
@@ -2698,11 +2698,6 @@ h2.bz-h2 {
   width: 100%;
 }
 
-.models__activity--payouts h2 {
-  font-size: 48px;
-  color: var(--bz-fg);
-  text-align: right;
-}
 .bz-screen-header .bz-h1 {
   font-size: var(--bz-size-h1) !important;
   line-height: var(--bz-line-tight);
@@ -3070,7 +3065,8 @@ ol.chat li {
 
 .video-remote { display: flex; align-items: center; gap: var(--bz-space-2); margin: 0 0 var(--bz-space-3); color: var(--bz-fg-mid); }
 .video-remote .material-symbols-outlined { font-size: var(--bz-type-body); }
-.video-history-head { display: flex; justify-content: space-between; align-items: center; gap: var(--bz-space-4); flex-wrap: wrap; margin: var(--bz-space-6) 0 var(--bz-space-3); padding: 0; }
+.video-history { margin-top: var(--bz-space-7); }
+.video-history-head { display: flex; justify-content: space-between; align-items: center; gap: var(--bz-space-4); flex-wrap: wrap; margin: 0 0 var(--bz-space-3); padding: 0; }
 .video-history-head h2 { margin: 0; text-align: left; }
 .video-history-head__actions { display: flex; align-items: center; gap: var(--bz-space-2); margin: 0; }
 .bz-origin-pill:focus-visible { outline: 2px solid var(--bz-border-brand); outline-offset: 2px; }

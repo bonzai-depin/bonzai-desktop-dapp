@@ -162,7 +162,7 @@ const emit = defineEmits(["update:modelValue"]);
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--bz-space-5);
+  gap: var(--bz-space-6);
 }
 
 /* ── Header ───────────────────────────────────────────────────── */
@@ -316,10 +316,12 @@ const emit = defineEmits(["update:modelValue"]);
 }
 
 /* ── History ──────────────────────────────────────────────────── */
+/* History is a major section: --bz-space-7 above it in every media view (the workspace gap gives --bz-space-6). */
 .bz-workspace__history {
   display: flex;
   flex-direction: column;
   gap: var(--bz-space-4);
+  margin-top: calc(var(--bz-space-7) - var(--bz-space-6));
 }
 .bz-workspace__history-head {
   display: flex;
