@@ -722,8 +722,8 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     return r;
   });
   ipcMain.handle("db:approvals:pending", (_e, companyId) => approvalsRepo.pending(companyId));
-  ipcMain.handle("db:approvals:approve", (_e, companyId, pendingId) => {
-    const r = approvalsRepo.approve(companyId, pendingId);
+  ipcMain.handle("db:approvals:approve", (_e, companyId, pendingId, scope) => {
+    const r = approvalsRepo.approve(companyId, pendingId, scope);
     broadcast("db:approvals:changed", { companyId });
     return r;
   });
@@ -732,6 +732,7 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     broadcast("db:approvals:changed", { companyId });
     return r;
   });
+  ipcMain.handle("db:approvals:useTaskGrant", (_e, companyId, opts) => approvalsRepo.useTaskGrant(companyId, opts));
   ipcMain.handle("db:approvals:clear", (_e, companyId) => { approvalsRepo.clear(companyId); return { ok: true }; });
   ipcMain.handle("db:approvals:bulkInsert", (_e, rows) => ({ inserted: approvalsRepo.bulkInsert(rows) }));
 

@@ -512,9 +512,9 @@ export async function tickRoleNow(roleKey) {
   await refreshActive();
 }
 
-export async function approve(pendingId) {
+export async function approve(pendingId, scope = "once") {
   if (!_state.activeId) return;
-  await svc.approveAction(_state.activeId, pendingId);
+  await svc.approveAction(_state.activeId, pendingId, scope);
   await refreshActive();
 }
 export async function approveMany(pendingIds) {

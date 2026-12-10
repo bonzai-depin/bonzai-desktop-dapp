@@ -7,7 +7,7 @@ const shots = process.env.BONZAI_SHOTS_DIR;
 
 // A rendering purchase is decided where the owner sees every figure it would approve: the provider,
 // the price as posted, the shots, the time measured here and stated by the provider, the owner's
-// limit, and each item that leaves with its size. Approve sends those figures back, so the approval
+// limit, and each item that leaves with its size. Allow once sends those figures back, so the approval
 // holds only for what was on the screen; it stays disabled while a figure is missing or no name is
 // given. Nothing is paid by approving.
 const need = (over = {}) => ({
@@ -58,13 +58,19 @@ test('a rendering purchase shows every figure it approves, and approves only tho
       assert.ok(await card.getByText(figure, { exact: true }).count() >= 1, `the card shows ${figure}`);
     }
     await card.getByText('The 18 shots left would take 1 h 30 min on this device, over your limit of 1 h 00 min.').waitFor();
-    assert.equal(await card.getByRole('listitem').count(), 3, 'each shot that leaves is listed');
+    assert.equal(await card.locator('.purchase__leaves li').count(), 3, 'each shot that leaves is listed');
     await card.getByText('Shot 4: its frame as a JPEG of 39 kB, and its motion prompt of 212 characters').waitFor();
     await card.getByText('One request of 160 kB, with the job terms you write when you fund it.').waitFor();
     // No date to choose: a purchase has no follow-up.
     assert.equal(await card.locator('input[type="date"], input[type="datetime-local"]').count(), 0);
 
-    const approve = card.getByRole('button', { name: 'Approve', exact: true });
+    // The shared approval card: its effect, that it cannot be undone, where what leaves goes, and that it is allowed once.
+    await card.getByText('Allows paying Render Hall the price as posted for this job. Nothing is paid until you fund it, and a payment made cannot be taken back.').waitFor();
+    await card.getByText('Cannot be undone', { exact: true }).waitFor();
+    await card.getByText('Leaves this device for Render Hall: what is shown above.').waitFor();
+    await card.getByText('Allowed once each time: it leaves this device or cannot be undone.').waitFor();
+    assert.equal(await card.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a payment is never allowed for a task');
+    const approve = card.getByRole('button', { name: 'Allow once', exact: true });
     assert.equal(await approve.isDisabled(), true, 'no name, no approval');
     await card.getByLabel('Your name, for the log').fill('Camille');
     assert.equal(await approve.isDisabled(), false);
@@ -78,13 +84,27 @@ test('a rendering purchase shows every figure it approves, and approves only tho
     assert.deepEqual(errors, []);
     await page.close();
 
+    // Denied, it carries the owner's reason, and no denial goes without one.
+    const denied = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await denied.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+    await mount(denied, { proposals: [proposal], owner: 'Camille' });
+    await denied.getByRole('button', { name: 'Deny', exact: true }).click();
+    const confirm = denied.getByRole('button', { name: 'Confirm denial' });
+    assert.equal(await confirm.isDisabled(), true, 'no reason, no denial');
+    await denied.getByLabel('Your reason, read by the team').fill('Render it here overnight.');
+    await confirm.click();
+    await denied.waitForFunction(() => window.calls.some((c) => c.method === 'decide'));
+    assert.deepEqual(await denied.evaluate(() => window.calls.find((c) => c.method === 'decide').input),
+      { id: 'action-1', decision: 'dismiss', confirmed: true, decidedBy: 'Camille', reason: 'Render it here overnight.' });
+    await denied.close();
+
     // A proposal missing a figure, or a team with no limit, cannot be approved.
     for (const [label, setup] of [['no signed offer', { proposals: [{ id: 'a', status: 'proposed', payload: { need: need({ provider: { ...need().provider, offerHash: undefined } }) } }] }],
       ['no limit', { proposals: [proposal], limit: null }]]) {
       const other = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await other.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
       await mount(other, { ...setup, owner: 'Camille' });
-      const button = other.getByRole('button', { name: 'Approve', exact: true });
+      const button = other.getByRole('button', { name: 'Allow once', exact: true });
       await button.waitFor();
       assert.equal(await button.isDisabled(), true, label);
       await other.close();
@@ -109,10 +129,11 @@ test('a rendering purchase reads well in dark and light, wide and narrow, in eve
       if (shots) await page.screenshot({ path: `${shots}/rendering-purchase-${theme}-${width}.png`, fullPage: true });
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
         await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        if (errors.length) assert.fail(`${locale}: ${errors.join(' | ')}`);
         // The region's own name is translated too: find it by its element.
         const text = await page.locator('section.purchases').innerText();
         assert.notEqual(await page.locator('section.purchases').getAttribute('aria-label'), 'Rendering purchases', `${locale}: the region is named in the owner's language`);
-        assert.doesNotMatch(text, /Price as posted|What leaves this device|Your name, for the log/, `${locale}: every line is in the owner's language`);
+        assert.doesNotMatch(text, /Price as posted|What leaves this device|Your name, for the log|Allow once|Cannot be undone|Allows paying|Deny/, `${locale}: every line is in the owner's language`);
       }
       assert.deepEqual(errors, []);
       await page.close();

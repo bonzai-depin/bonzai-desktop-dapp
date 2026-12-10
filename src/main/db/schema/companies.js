@@ -186,6 +186,8 @@ export const pendingApprovals = sqliteTable(
     decidedAt: integer("decided_at"),
     status: text("status").notNull(),             // pending | approved | rejected | expired
     rejectReason: text("reject_reason"),
+    scope: text("scope"),                         // once | task: how the owner allowed it (0047)
+    grantId: text("grant_id"),                    // the approval whose "for this task" let this run (0047)
   },
   (t) => ({
     byCompanyStatus: index("idx_approvals_status").on(t.companyId, t.status, t.requestedAt),

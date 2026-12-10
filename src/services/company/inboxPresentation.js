@@ -1,5 +1,6 @@
 import { pendingNotifications } from "./notificationPresentation.js";
 import { approvalSummary } from "./approvalPresentation.js";
+import { approvalCard } from "./approvalCard.js";
 import { needsMessageReview } from "./workspaceNavigation.js";
 import { statusLabel } from "./gmaoPresentation.js";
 import { operationText } from "../../i18n/operations.js";
@@ -25,6 +26,7 @@ export function inboxItems(state = {}, locale = "en", includeHistory = false) {
         record.requestedBy ||
         "",
       fields: summary.fields,
+      card: approvalCard(record.action, { locale, teams: state.companies, gmao, inTask: !!record.issueId }),
       status: ui("Approval required"),
       pending: true,
     };

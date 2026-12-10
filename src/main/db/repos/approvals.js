@@ -46,16 +46,44 @@ export function pending(companyId) {
     .orderBy(desc(pendingApprovals.requestedAt)).all();
 }
 
-export function approve(companyId, pendingId) {
+/**
+ * The owner allows a waiting action. `scope` "task" also lets the same task's role run this kind of action again
+ * without asking (see useTaskGrant); the caller decides whether the action may be allowed so. Anything else is once.
+ */
+export function approve(companyId, pendingId, scope = "once") {
   const { orm, db } = get();
   const row = db.prepare("SELECT * FROM pending_approvals WHERE id = ? AND company_id = ?")
     .get(pendingId, companyId);
   if (!row) throw new Error("pending action not found");
   if (row.status !== "pending") throw new Error(`already ${row.status}`);
+  if (scope === "task" && !row.issue_id) throw new Error("Only an action of a task can be allowed for its task.");
   orm.update(pendingApprovals)
-    .set({ status: "approved", decidedAt: Date.now() })
+    .set({ status: "approved", decidedAt: Date.now(), scope: scope === "task" ? "task" : "once" })
     .where(eq(pendingApprovals.id, pendingId)).run();
   return JSON.parse(row.action);
+}
+
+/**
+ * A later step of a task the owner allowed "for this task": same task, same role, same kind of action as an
+ * approval granted with scope "task". The run is recorded as its own approved row naming that grant, so the trail
+ * shows each run and who allowed it. Null when no grant holds, or when the step already has another approval.
+ */
+export function useTaskGrant(companyId, { issueId, stepId, cls, action, role = null, requestedBy = null }) {
+  if (!issueId || !stepId || !action?.type) return null;
+  const { db } = get();
+  return db.transaction(() => {
+    const grant = db.prepare(`SELECT id FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND status = 'approved'
+      AND scope = 'task' AND grant_id IS NULL AND json_extract(action, '$.type') = ? AND role IS ? ORDER BY decided_at LIMIT 1`)
+      .get(companyId, issueId, action.type, role ?? null);
+    if (!grant) return null;
+    const json = JSON.stringify(action);
+    const existing = db.prepare("SELECT * FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND step_id = ?").get(companyId, issueId, stepId);
+    if (existing) return existing.status === "approved" && existing.grant_id === grant.id && existing.action === json ? { id: existing.id, grantId: grant.id } : null;
+    const id = uuid(), now = Date.now();
+    db.prepare(`INSERT INTO pending_approvals (id, company_id, issue_id, step_id, cls, action, role, requested_by, requested_at, decided_at, status, scope, grant_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 'task', ?)`).run(id, companyId, issueId, stepId, cls || action.type, json, role ?? null, requestedBy ?? null, now, now, grant.id);
+    return { id, grantId: grant.id };
+  })();
 }
 
 export function reject(companyId, pendingId, reason) {

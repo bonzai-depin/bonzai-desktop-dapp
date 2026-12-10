@@ -416,14 +416,20 @@ export async function requestSmartAgentJobAction(id, action) {
  * cross-references the original approval — the live feed shows the trail
  * without the user having to scroll.
  */
-export async function approveAction(id, pendingId) {
-  if (nativeRuntime()) return nativeRuntime().invoke('approve', [id, pendingId]);
+export async function approveAction(id, pendingId, scope = 'once') {
+  if (nativeRuntime()) return nativeRuntime().invoke('approve', [id, pendingId, scope]);
   const charter = await _loadCharter(id);
   const pending = (await gov.pending(id)).find(item => item.id === pendingId);
   if (!pending) throw new Error('This action is no longer waiting for approval.');
+  // "For this task" is checked before the task is claimed: a payment, a message, a publication, a deletion or
+  // anything that leaves the device or cannot be undone is allowed once.
+  if (scope === 'task') {
+    const { allowsForTask } = await import('./company/approvalCard.js');
+    if (!pending.issueId || !allowsForTask(pending.action) || gov.actOfAction(pending.action)) throw new Error('This action can only be allowed once.');
+  }
   if (pending.issueId) {
     const { resumeApprovedTask } = await import('./company/dispatcher.js');
-    return resumeApprovedTask(charter, pending);
+    return resumeApprovedTask(charter, pending, scope);
   }
   if (charter.status !== 'active') throw new Error('Resume the company before approving execution.');
   const action = await gov.approve(id, pendingId);

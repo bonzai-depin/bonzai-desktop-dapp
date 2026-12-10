@@ -442,7 +442,8 @@ contextBridge.exposeInMainWorld("__bonzaiBridge", {
     approvals: {
       enqueue: (companyId, opts) => ipcRenderer.invoke("db:approvals:enqueue", companyId, opts),
       pending: (companyId) => ipcRenderer.invoke("db:approvals:pending", companyId),
-      approve: (companyId, pendingId) => ipcRenderer.invoke("db:approvals:approve", companyId, pendingId),
+      approve: (companyId, pendingId, scope) => ipcRenderer.invoke("db:approvals:approve", companyId, pendingId, scope),
+      useTaskGrant: (companyId, opts) => ipcRenderer.invoke("db:approvals:useTaskGrant", companyId, opts),
       reject: (companyId, pendingId, reason) => ipcRenderer.invoke("db:approvals:reject", companyId, pendingId, reason),
       clear: (companyId) => ipcRenderer.invoke("db:approvals:clear", companyId),
       bulkInsert: (rows) => ipcRenderer.invoke("db:approvals:bulkInsert", rows),

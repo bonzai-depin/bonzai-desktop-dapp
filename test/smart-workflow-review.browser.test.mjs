@@ -28,7 +28,7 @@ test('personal review queue opens exact saved task without business intake or im
   assert.equal(await page.evaluate(()=>fixture.intakeCalls),0);
   assert.equal(await page.getByText('Obsolete planner permission',{exact:true}).count(),0);
   assert.equal(await page.getByText('Foreign team permission',{exact:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Allow once',exact:true}).count(),0);
   await page.getByText('Guided narration',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Review results',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>fixture.opened),['evening']);
@@ -45,8 +45,8 @@ test('personal review queue opens exact saved task without business intake or im
   await page.getByRole('button',{name:'Open workflow',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>fixture.opened),['evening','studio']);
   await page.evaluate(()=>{state.approvals.push({id:'explicit',companyId:'calm',status:'pending',action:{type:'sendEmail',subject:'Share the approved meditation'}});});
-  await page.getByRole('button',{name:'Approve',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Reject',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Allow once',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Deny',exact:true}).waitFor();
   assert.deepEqual(await page.evaluate(()=>fixture.decisions),[]);
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}

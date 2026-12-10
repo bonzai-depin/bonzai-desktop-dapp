@@ -21,7 +21,7 @@ try {
   bridge.onCommand(async ({ requestId, name, args }) => {
     try {
       let value;
-      const [id, extra] = args;
+      const [id, extra, more] = args;
       if (name === 'boot') value = await company.listCompanies();
       else if (name === 'stop') scheduler.stop(id);
       else if (name === 'wake') scheduler.wake(id);
@@ -30,7 +30,7 @@ try {
         if (team?.status === 'active') scheduler.start(team); else scheduler.stop(id);
       } else if (name === 'tickCEO') value = await company.tickNow(id);
       else if (name === 'tickRole') value = await company.tickRoleNow(id, extra);
-      else if (name === 'approve') value = await company.approveAction(id, extra);
+      else if (name === 'approve') value = await company.approveAction(id, extra, more);
       else if (name === 'workerValidate') value = await (await import('./services/agentWorkerRuntime.js')).validateWorkerBinding(id, extra);
       else if (name === 'workerIdentity') value = await (await import('./services/agentWorkerRuntime.js')).resolveWorkerIdentity(id);
       else if (name === 'workerSignature') value = await (await import('./services/agentWorkerRuntime.js')).verifyWorkerSignature(id);

@@ -138,14 +138,15 @@ export function approvalSummary(
         .join("\n"),
     );
   }
+  // An amount is always shown with its currency: the action's own, else its team's.
+  const currency = { style: "currency", currency: teamCurrency(action, teams) };
   add(
     "Montant",
     action.amountCents != null
-      ? new Intl.NumberFormat(locale, {
-          style: "currency",
-          currency: action.currency || "EUR",
-        }).format(action.amountCents / 100)
-      : action.amount,
+      ? new Intl.NumberFormat(locale, currency).format(action.amountCents / 100)
+      : action.amount != null && action.amount !== "" && Number.isFinite(Number(action.amount))
+        ? new Intl.NumberFormat(locale, currency).format(Number(action.amount))
+        : action.amount,
   );
   add(
     "Référence",

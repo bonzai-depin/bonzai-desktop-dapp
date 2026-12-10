@@ -75,6 +75,7 @@ export async function runTaskExecution({ execution, save, gate, dispatch, canRun
       const action = approved ? approval.action : resolveTaskInputs(step.action, state.steps);
       if (approved && (step.approvalId !== approval.id || JSON.stringify(action) !== JSON.stringify(step.resolvedAction))) throw new Error('The approval does not match the saved task step.');
       step.resolvedAction = action;
+      let grant = null;
       if (!approved) {
         const decision = await gate(action, step);
         if (!decision.pass) {
@@ -84,6 +85,8 @@ export async function runTaskExecution({ execution, save, gate, dispatch, canRun
           await checkpoint();
           break;
         }
+        // Passed on the owner's "Allow for this task": the run carries the approval recorded for it.
+        grant = decision.grant || null;
       }
       // An approval/policy check can await IPC. Re-check the team after it returns.
       if (!await ready()) break;
@@ -99,7 +102,7 @@ export async function runTaskExecution({ execution, save, gate, dispatch, canRun
         break;
       }
       let output;
-      try { output = await dispatch(action, step, approved ? approval.id : null); }
+      try { output = await dispatch(action, step, approved ? approval.id : grant); }
       catch (error) {
         // The request may have reached its destination. Inspect evidence before retrying.
         step.status = error.beforeDispatch === true ? 'failed' : 'unknown';

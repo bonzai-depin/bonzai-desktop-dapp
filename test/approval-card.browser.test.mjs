@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+// The owner decides a waiting action from its card in the review inbox. The card says what the action does, shows
+// its exact arguments, whether it can be undone and what leaves the device, and offers only the choices the action
+// allows: a payment or a message is allowed once, internal work of a task can be allowed for the task, a figure
+// missing keeps it from being allowed, and a denial goes with the owner's reason to the team.
+const url = process.env.BONZAI_UI_URL;
+const shots = process.env.BONZAI_SHOTS_DIR;
+const approvals = [
+  { id: 'save', issueId: 'task-1', role: 'Paralegal', action: { type: 'casework.saveRecord', recordId: 'case-7', input: { title: 'Dossier Martin', note: 'Pièces reçues le 9 décembre.' } } },
+  { id: 'mail', issueId: 'task-1', role: 'Paralegal', action: { type: 'email.send', to: 'client@example.com', subject: 'Votre devis', body: 'Bonjour,\nVoici le devis demandé.\nCordialement' } },
+  { id: 'pay', role: 'Finance', action: { type: 'paySupplier', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
+  { id: 'nopay', role: 'Finance', action: { type: 'paySupplier', supplierName: 'Atelier Durand' } },
+];
+
+async function mount(page, { theme = 'dark', locale = 'en' } = {}) {
+  await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+  await page.goto(`${url}/src/assets/tokens.css`);
+  await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
+  await page.evaluate(async ({ approvals, locale }) => {
+    window.fixture = { decisions: [] };
+    window.electronAPI = { db: { companyIntake: { snapshot: async () => ({}) } } };
+    const source = await fetch('/src/components/company/CompanyInbox.vue').then((r) => r.text());
+    const vue = source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1];
+    const { createApp, reactive } = await import(vue);
+    const { default: Inbox } = await import('/src/components/company/CompanyInbox.vue');
+    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    i18n.setLocale(locale);
+    window.fixture.i18n = i18n;
+    const state = reactive({ approvals, issues: [], gmao: {} });
+    const store = {
+      approve: async (id, scope) => { window.fixture.decisions.push(['allow', id, scope]); },
+      reject: async (id, reason) => { window.fixture.decisions.push(['deny', id, reason]); },
+    };
+    createApp(Inbox, { state, charter: { id: 'cabinet', name: 'Cabinet Martin' }, store }).use(createI18nPlugin()).mount('#app');
+  }, { approvals, locale });
+}
+const open = (page, title) => page.locator('.inbox-item').filter({ hasText: title }).first().click();
+
+test('each waiting action shows its effect, its arguments, and only the choices it allows', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+    await mount(page);
+    const card = page.locator('.approval-card');
+
+    // Internal work of a task: saved here, can be changed, allowed for the task.
+    await open(page, 'Save a work order record');
+    await card.getByText('Saved in this team’s records on this device, where it can be changed afterwards. Nothing leaves it.').waitFor();
+    await card.getByText('Pièces reçues le 9 décembre.', { exact: true }).waitFor();
+    await card.getByText('Can be changed afterwards', { exact: true }).waitFor();
+    await card.getByText('Nothing leaves this device.', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Allow for this task' }).click();
+    await page.waitForFunction(() => window.fixture.decisions.length === 1);
+
+    // A message: who receives it, its subject and body, allowed once, never for the task.
+    await open(page, 'Votre devis');
+    await card.getByText('Sends what is shown below to client@example.com. A message sent cannot be taken back.').waitFor();
+    for (const value of ['client@example.com', 'Votre devis']) assert.ok(await card.getByText(value, { exact: true }).count() >= 1, value);
+    await card.locator('.approval-card__args').getByText(/Voici le devis demandé/).waitFor();
+    await card.getByText('Cannot be undone', { exact: true }).waitFor();
+    await card.getByText('Allowed once each time: it leaves this device or cannot be undone.').waitFor();
+    assert.equal(await card.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a message is never allowed for a task');
+    // Denied with the owner's reason, never without one.
+    await card.getByRole('button', { name: 'Deny', exact: true }).click();
+    const confirm = card.getByRole('button', { name: 'Confirm denial' });
+    assert.equal(await confirm.isDisabled(), true, 'no reason, no denial');
+    await card.getByLabel('Your reason, read by the team').fill('Attendre la signature du client.');
+    await confirm.click();
+    await page.waitForFunction(() => window.fixture.decisions.length === 2);
+
+    // A payment with its amount and currency, allowed once; one with no amount cannot be allowed.
+    const payments = page.locator('.inbox-item').filter({ hasText: 'Pay a supplier' });
+    assert.equal(await payments.count(), 2);
+    for (let i = 0; i < 2; i++) {
+      await payments.nth(i).click();
+      await card.getByText('Moves money as shown below. A payment cannot be taken back once made.').waitFor();
+      await card.getByText('Atelier Durand', { exact: true }).waitFor();
+      if (await card.getByText('€1,250.00', { exact: true }).count()) {
+        await card.getByRole('button', { name: 'Allow once', exact: true }).click();
+        await page.waitForFunction(() => window.fixture.decisions.some((d) => d[1] === 'pay'));
+      } else {
+        await card.getByText('This payment has no amount: it cannot be allowed.').waitFor();
+        assert.equal(await card.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'no amount, no payment');
+      }
+    }
+
+    assert.deepEqual(await page.evaluate(() => window.fixture.decisions), [
+      ['allow', 'save', 'task'], ['deny', 'mail', 'Attendre la signature du client.'], ['allow', 'pay', 'once'],
+    ]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('the approval card reads well in dark and light, wide and narrow, in every language', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
+      page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+      await mount(page, { theme });
+      await open(page, 'Votre devis');
+      await page.locator('.approval-card').waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-${theme}-${width}.png`, fullPage: true });
+      for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {
+        await page.evaluate((l) => window.fixture.i18n.setLocale(l), locale);
+        await page.waitForFunction(() => !document.querySelector('.approval-card')?.innerText.includes('Allow once')).catch(async () => assert.fail(`${locale}: ${await page.locator('.approval-card').innerText()}`));
+        const text = await page.locator('.approval-card').innerText();
+        assert.doesNotMatch(text, /Allow once|Deny|Cannot be undone|Sends what|Allowed once|leaves this device/, `${locale}: every line of the card is in the owner's language`);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

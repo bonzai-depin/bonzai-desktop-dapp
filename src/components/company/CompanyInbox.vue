@@ -134,13 +134,15 @@
             </ul>
             <p v-if="!selected.results.length" class="inbox-detail__hint">{{ ui('Saved files are available in the task review.') }}</p>
           </template>
-          <template v-else-if="selected.kind === 'approval'">
-            <dl class="inbox-fields">
-              <div v-for="(field, index) in selected.fields" :key="index">
-                <dt>{{ field.label }}</dt>
-                <dd><CompanyMarkdown :source="field.value" /></dd>
-              </div>
-            </dl>
+          <ApprovalCard
+            v-else-if="selected.kind === 'approval'"
+            :key="selected.key"
+            :card="selected.card"
+            :busy="busy"
+            :error="error"
+            @allow="decide(true, $event)"
+            @deny="decide(false, 'once', $event)"
+          >
             <button
               v-if="approvalTarget"
               type="button"
@@ -169,7 +171,7 @@
                 }"
               />
             </details>
-          </template>
+          </ApprovalCard>
           <template v-else-if="selected.kind === 'document'">
             <p class="inbox-detail__hint">
               {{ ui("Check extracted fields and link the document.") }}
@@ -215,51 +217,8 @@
             }}
           </p>
         </div>
-        <footer class="inbox-detail__actions">
-          <p v-if="error" class="inbox-error" role="alert">{{ error }}</p>
-          <template v-if="selected.kind === 'approval'">
-            <label v-if="rejecting" class="inbox-reason"
-              >{{ ui("Reason for rejection (optional)")
-              }}<textarea v-model="reason" rows="3" :disabled="busy" />
-            </label>
-            <div v-if="rejecting">
-              <button
-                type="button"
-                class="bz-btn bz-btn--destructive"
-                :disabled="busy"
-                @click="decide(false)"
-              >
-                {{ ui("Confirm rejection") }}</button
-              ><button
-                type="button"
-                class="bz-btn bz-btn--ghost"
-                :disabled="busy"
-                @click="rejecting = false"
-              >
-                {{ ui("Cancel") }}
-              </button>
-            </div>
-            <div v-else>
-              <button
-                type="button"
-                class="bz-btn bz-btn--primary"
-                :disabled="busy"
-                @click="decide(true)"
-              >
-                <span class="material-symbols-outlined" aria-hidden="true"
-                  >check</span
-                >{{ busy ? ui("Saving…") : ui("Approve") }}</button
-              ><button
-                type="button"
-                class="bz-btn bz-btn--ghost"
-                :disabled="busy"
-                @click="rejecting = true"
-              >
-                {{ ui("Reject") }}
-              </button>
-            </div>
-          </template>
-          <button v-else-if="selected.kind === 'result'" type="button" class="bz-btn bz-btn--primary" @click="$emit('open-workflow-result', selected.record)">{{ ui('Review results') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+        <footer v-if="selected.kind !== 'approval'" class="inbox-detail__actions">
+          <button v-if="selected.kind === 'result'" type="button" class="bz-btn bz-btn--primary" @click="$emit('open-workflow-result', selected.record)">{{ ui('Review results') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           <button
             v-else
             type="button"
@@ -325,6 +284,7 @@ const intakeSource = ref("");
 defineExpose({ openIntake: (sourceId) => { if (workflowMode.value) return; intakeSource.value = typeof sourceId === "string" ? sourceId : ""; intakeOpen.value = true; } });
 import CompanyMarkdown from "./CompanyMarkdown.vue";
 import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
+import ApprovalCard from "./ApprovalCard.vue";
 import CompanyArtifactPreview from "./CompanyArtifactPreview.vue";
 import {
   approvalRecordTarget,
@@ -361,9 +321,7 @@ const query = ref(""),
   selectedKey = ref(""),
   limit = ref(40),
   busy = ref(false),
-  error = ref(""),
-  rejecting = ref(false),
-  reason = ref("");
+  error = ref("");
 // Received results wait here in every team: a production to approve, or a provider agent's answer.
 const resultItems = computed(() => workflowReviewItems(props.state, props.charter).map(item => ({ ...item, status: ui(item.status) })));
 const items = computed(() =>
@@ -403,8 +361,6 @@ watch(
   () => selected.value?.key,
   () => {
     error.value = "";
-    rejecting.value = false;
-    reason.value = "";
   },
 );
 const icon = (kind) =>
@@ -437,14 +393,15 @@ const workOrderLabel = (id) => {
     ? `${order.workOrderNumber || order.clientOiNumber || ""} · ${order.title}`
     : id;
 };
-async function decide(approved) {
+// Allow once or for this task, or deny with the owner's reason: the card decides which choices it offers.
+async function decide(approved, scope = "once", why = "") {
   if (busy.value || selected.value?.kind !== "approval") return;
   const id = selected.value.id;
   busy.value = true;
   error.value = "";
   try {
-    if (approved) await props.store.approve(id);
-    else await props.store.reject(id, reason.value.trim());
+    if (approved) await props.store.approve(id, scope === "task" ? "task" : "once");
+    else await props.store.reject(id, String(why).trim());
   } catch (e) {
     error.value = e.message || String(e);
   } finally {
@@ -792,6 +749,12 @@ async function decide(approved) {
   padding-top: var(--bz-space-4);
   border-top: 1px solid var(--bz-border);
 }
+/* Inside an approval card the decision's hairline already closes the record: one rule, not two. */
+.approval-card .inbox-technical {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .inbox-technical summary {
   font-size: var(--bz-type-label);
   line-height: var(--bz-leading-label);
@@ -817,24 +780,6 @@ async function decide(approved) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--bz-space-2);
-}
-.inbox-reason {
-  display: grid;
-  gap: var(--bz-space-2);
-  width: 100%;
-  font-size: var(--bz-type-label);
-  line-height: var(--bz-leading-label);
-  color: var(--bz-fg-mid);
-}
-.inbox-reason textarea {
-  padding: var(--bz-space-3);
-  border: 1px solid var(--bz-border-strong);
-  background: var(--bz-canvas);
-  color: var(--bz-fg);
-  border-radius: var(--bz-r-sm);
-  font: inherit;
-  line-height: var(--bz-leading-body);
-  resize: vertical;
 }
 .inbox-error {
   color: var(--bz-danger);

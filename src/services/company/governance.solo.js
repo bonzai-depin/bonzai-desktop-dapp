@@ -135,6 +135,23 @@ export async function gateAction(companyId, charter, action, ctx = {}) {
   if (mode === VETO_MODES.AUTO) return { pass: true, mode, cls };
   if (mode === VETO_MODES.NOTIFY) return { pass: true, notify: true, mode, cls };
 
+  // A task whose owner allowed this kind of action "for this task" runs it again without asking: only work that
+  // stays on this device and can be changed, never a payment, a message, a publication or a deletion.
+  if (ctx.issueId && ctx.stepId) {
+    const { allowsForTask } = await import("./approvalCard.js");
+    const granted = allowsForTask(action) && !actOfAction(action) && await _safe((api) => api.useTaskGrant?.(companyId, {
+      cls, issueId: ctx.issueId, stepId: ctx.stepId, action, role: ctx.role || null, requestedBy: ctx.companion || null,
+    }), null);
+    if (granted?.id) {
+      approvedActions.set(action, { companyId, pendingId: granted.id, action: JSON.stringify(action) });
+      await append(companyId, {
+        kind: "approval", role: ctx.role || null, action: action.type,
+        status: "approved", note: "allowed for this task", pendingId: granted.id, grantId: granted.grantId,
+      });
+      return { pass: true, mode, cls, grant: granted.id };
+    }
+  }
+
   // APPROVE → enqueue
   const row = await _safe(
     (api) => api.enqueue(companyId, {
@@ -168,13 +185,22 @@ export async function pending(companyId) {
   }));
 }
 
-export async function approve(companyId, pendingId) {
-  const action = await _safe((api) => api.approve(companyId, pendingId), null);
+/**
+ * The owner allows a waiting action, once or for the rest of its task. "For this task" is refused for anything
+ * that pays, sends, publishes, deletes, leaves the device or cannot be undone: each of those is allowed once.
+ */
+export async function approve(companyId, pendingId, scope = "once") {
+  if (scope === "task") {
+    const { allowsForTask } = await import("./approvalCard.js");
+    const row = (await pending(companyId)).find((item) => item.id === pendingId);
+    if (!row?.issueId || !allowsForTask(row.action) || actOfAction(row.action)) throw new Error("This action can only be allowed once.");
+  }
+  const action = await _safe((api) => api.approve(companyId, pendingId, scope === "task" ? "task" : "once"), null);
   if (action) {
     approvedActions.set(action, { companyId, pendingId, action: JSON.stringify(action) });
     await append(companyId, {
       kind: "approval", role: null, action: action.type,
-      status: "approved", pendingId,
+      status: "approved", pendingId, ...(scope === "task" ? { note: "allowed for this task" } : {}),
     });
     _notify();
   }

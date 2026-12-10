@@ -271,7 +271,9 @@ export function decide(companyId, input = {}) {
   if (r.status !== "proposed") throw new Error("This proposal was already decided.");
   if (input.confirmed !== true) throw new Error("Confirm the decision.");
   if (input.decision === "dismiss") {
-    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy });
+    // A denial keeps the owner's reason with the decision, for the team and the log.
+    const reason = String(input.reason || "").trim().slice(0, 1000);
+    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy, ...(reason ? { result: { reason } } : {}) });
     return view(row(companyId, r.id));
   }
   if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");

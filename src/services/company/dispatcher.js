@@ -527,18 +527,18 @@ export async function _roleCapabilities(charter, roleKey, companion) {
   return { allowed, grantedSkills, workflowCatalog, availableWorkflows };
 }
 
-export async function resumeApprovedTask(charter, pending) {
+export async function resumeApprovedTask(charter, pending, scope = 'once') {
   const run=await beginHarness(charter,{lane:'roles',triggerType:'manual'});
   if(!run?.acquired)throw new Error(run?.reason || 'This team is paused or executing another task.');
   try {
-    const result=await resumeApprovedTaskClaimed(run.charter,pending,run);
+    const result=await resumeApprovedTaskClaimed(run.charter,pending,run,scope);
     await run.finish({status:result.error?'failed':'completed',result});
     return result;
   }catch(error){await run.finish({status:'failed',error:error.message});throw error;}
   finally{run.dispose();}
 }
 
-async function resumeApprovedTaskClaimed(charter, pending, run) {
+async function resumeApprovedTaskClaimed(charter, pending, run, scope = 'once') {
   const validity=await run.check();
   if(!validity.ok)throw new Error(validity.reason);
   const savedIssue=await issues.get(charter.id,pending.issueId);
@@ -552,7 +552,7 @@ async function resumeApprovedTaskClaimed(charter, pending, run) {
   const issue = await issues.resumeApproval(charter.id, pending.id);
   // Record approval only after exclusive task claim. A crash thereafter is reconciled,
   // never reauthorized silently on startup.
-  const action = await gov.approve(charter.id, pending.id);
+  const action = await gov.approve(charter.id, pending.id, scope);
   if (!action) {
     await issues.finishAttempt(charter.id, issue.id, { status: 'blocked', error: 'Approval could not be recorded. No action was executed.' });
     throw new Error('Approval could not be recorded. No action was executed.');

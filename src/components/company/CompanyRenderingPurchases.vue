@@ -8,35 +8,25 @@
           <p>{{ ui('The {left} [[left|one=shot|other=shots]] left would take {time} on this device, over your limit of {limit}.', { left: item.need.shotsLeft, time: span(item.need.estimateSeconds), limit: span(limit * 60) }) }}</p>
         </div>
       </header>
-      <!-- Every figure the owner approves, value over its label: the provider, the price as posted, the shots, the times. -->
-      <dl class="purchase__figures">
-        <div class="purchase__figure"><dd>{{ item.need.provider.name }}</dd><dt>{{ ui('Provider') }}</dt></div>
-        <div class="purchase__figure"><dd><b class="bz-metric">{{ item.need.price.amount }}</b> {{ item.need.price.symbol }}</dd><dt>{{ ui('Price as posted') }}</dt></div>
-        <div class="purchase__figure"><dd><b class="bz-metric">{{ item.need.batch.shots.length }}</b></dd><dt>{{ ui('Shots in this job') }}</dt></div>
-        <div class="purchase__figure"><dd><b class="bz-metric">{{ seconds(item.need.perShotSeconds) }}</b></dd><dt>{{ ui('Per shot, measured here') }}</dt></div>
-        <div class="purchase__figure"><dd><b class="bz-metric">{{ seconds(item.need.provider.secondsPerShot) }}</b></dd><dt>{{ ui('Per shot, stated by the provider') }}</dt></div>
-      </dl>
-      <div class="purchase__leaves">
-        <h5>{{ ui('What leaves this device') }}</h5>
-        <ul><li v-for="shot in item.need.batch.shots" :key="shot">{{ leavesOf(item.need, shot) }}</li></ul>
-        <p class="purchase__note">{{ ui('One request of {size}, with the job terms you write when you fund it.', { size: size(item.need.batch.requestBytes) }) }}</p>
-      </div>
-      <p v-if="!wallet" class="purchase__note">{{ ui(item.toFund ? 'No wallet is connected: connect one to fund this job. Nothing is paid until you confirm it in your wallet.' : 'No wallet is connected: approving records your decision, and funding the job will need a wallet.') }}</p>
-      <p v-if="looking === item.action.id" class="purchase__note" role="status">{{ ui('Looking for the provider on the network…') }}</p>
-      <p v-if="errors[item.action.id]" class="purchase__error" role="alert">{{ errors[item.action.id] }}</p>
-      <template v-if="item.toFund">
+      <!-- A purchase to decide is an approval card like any other: its effect, every figure, what leaves, Allow once or Deny. -->
+      <ApprovalCard v-if="!item.toFund" :card="purchaseCard(item.need, item.figures, i18n.state.locale)" :busy="busy" :error="errors[item.action.id] || ''"
+        :blocked="owner.trim() ? '' : 'Write your name first.'" once-tip="Approves this purchase on the figures shown. Nothing is paid until you fund it."
+        @allow="decide(item, 'approve')" @deny="decide(item, 'dismiss', $event)">
+        <template #args><dl class="purchase__figures"><div v-for="f in figureRows(item.need)" :key="f.label" class="purchase__figure"><dd><b v-if="f.metric != null" class="bz-metric">{{ f.metric }}</b>{{ f.metric != null && f.text ? ' ' : '' }}{{ f.text }}</dd><dt>{{ ui(f.label) }}</dt></div></dl></template>
+        <template #leaves><div class="purchase__leaves"><h5>{{ ui('What leaves this device') }}</h5><ul><li v-for="shot in item.need.batch.shots" :key="shot">{{ leavesOf(item.need, shot) }}</li></ul><p class="purchase__note">{{ ui('One request of {size}, with the job terms you write when you fund it.', { size: size(item.need.batch.requestBytes) }) }}</p></div></template>
+        <label v-if="!ownerKnown" class="purchase__field"><span>{{ ui('Your name, for the log') }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
+        <p v-if="!wallet" class="purchase__note">{{ ui('No wallet is connected: approving records your decision, and funding the job will need a wallet.') }}</p>
+      </ApprovalCard>
+      <template v-else>
+        <dl class="purchase__figures"><div v-for="f in figureRows(item.need)" :key="f.label" class="purchase__figure"><dd><b v-if="f.metric != null" class="bz-metric">{{ f.metric }}</b>{{ f.metric != null && f.text ? ' ' : '' }}{{ f.text }}</dd><dt>{{ ui(f.label) }}</dt></div></dl>
+        <div class="purchase__leaves"><h5>{{ ui('What leaves this device') }}</h5><ul><li v-for="shot in item.need.batch.shots" :key="shot">{{ leavesOf(item.need, shot) }}</li></ul><p class="purchase__note">{{ ui('One request of {size}, with the job terms you write when you fund it.', { size: size(item.need.batch.requestBytes) }) }}</p></div>
+        <p v-if="!wallet" class="purchase__note">{{ ui('No wallet is connected: connect one to fund this job. Nothing is paid until you confirm it in your wallet.') }}</p>
+        <p v-if="looking === item.action.id" class="purchase__note" role="status">{{ ui('Looking for the provider on the network…') }}</p>
+        <p v-if="errors[item.action.id]" class="purchase__error" role="alert">{{ errors[item.action.id] }}</p>
         <div class="purchase__actions">
           <button v-if="wallet" v-tip="ui(busy ? 'Wait for the current step to finish.' : 'Opens the funding of this job at the provider, offer and price you approved.')" class="bz-btn bz-btn--primary" :disabled="busy" @click="fund(item)">{{ ui('Fund this job') }}</button>
           <button v-else v-tip="ui('Connects the wallet that will fund this job.')" class="bz-btn bz-btn--primary" :disabled="busy" @click="connect">{{ ui('Connect a wallet') }}</button>
         </div>
-      </template>
-      <template v-else>
-        <label v-if="!ownerKnown" class="purchase__field"><span>{{ ui('Your name, for the log') }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
-        <div class="purchase__actions">
-          <button v-tip="ui(!item.figures ? 'This proposal is missing a figure: it cannot be approved.' : !owner.trim() ? 'Write your name first.' : busy ? 'Wait for the current step to finish.' : 'Approves this purchase on the figures shown. Nothing is paid until you fund it.')" class="bz-btn bz-btn--primary" :disabled="busy || !item.figures || !owner.trim()" @click="decide(item, 'approve')">{{ ui('Approve') }}</button>
-          <button v-tip="ui(!owner.trim() ? 'Write your name first.' : busy ? 'Wait for the current step to finish.' : 'Sets this purchase aside for this production.')" class="bz-btn bz-btn--ghost" :disabled="busy || !owner.trim()" :aria-expanded="armed === item.action.id" @click="armed = armed === item.action.id ? '' : item.action.id">{{ ui('Set aside') }}</button>
-        </div>
-        <SecondStep v-if="armed === item.action.id" :busy="busy" :label="ui('Set this purchase aside')" :note="ui('It is not proposed again for this production.')" @confirm="decide(item, 'dismiss')" @cancel="armed = ''" />
       </template>
     </article>
     <SmartAgentHireModal v-if="funding" :agent="funding.agent" :company-id="companyId" :execution="funding.execution" :funding="funding.terms" @hired="funded" @close="funding = null" />
@@ -50,12 +40,13 @@
  * funded here at the provider, offer, token and price approved, and the job it funded is recorded.
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import SecondStep from "./SecondStep.vue";
+import ApprovalCard from "./ApprovalCard.vue";
 import SmartAgentHireModal from "../SmartAgentHireModal.vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
 import { operationError, operationText } from "../../i18n/operations.js";
 import { checkNeed, shownFigures } from "../../shared/renderingProposal.js";
+import { purchaseCard } from "../../services/company/approvalCard.js";
 import { decide as decideAction, marketProposals, onBriefChanged, recordFunding } from "../../services/company/teamBrief.js";
 import { web3Service } from "../../services/web3.service.js";
 import { requestConnection } from "../../services/connectionDialog.service.js";
@@ -63,7 +54,7 @@ import { requestConnection } from "../../services/connectionDialog.service.js";
 const props = defineProps({ companyId: { type: String, required: true }, productionKey: { type: String, default: "" } });
 const emit = defineEmits(["count"]);
 const ui = (source, params) => operationText(source, i18n.state.locale, params);
-const data = ref({ proposals: [], toFund: [], limit: null }), busy = ref(false), armed = ref(""), looking = ref(""), funding = ref(null);
+const data = ref({ proposals: [], toFund: [], limit: null }), busy = ref(false), looking = ref(""), funding = ref(null);
 const errors = reactive({});
 const owner = ref("");
 try { owner.value = localStorage.getItem("bz.owner.name") || ""; } catch { /* private mode */ }
@@ -99,6 +90,14 @@ function span(total) {
     : ui("{hours} h {minutes} min", { hours: number(Math.floor(minutes / 60)), minutes: String(minutes % 60).padStart(2, "0") });
 }
 const size = (bytes) => bytes >= 1e6 ? number(bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }) : number(Math.max(1, Math.round(bytes / 1e3)), { style: "unit", unit: "kilobyte" });
+// Every figure the owner approves, value over its label: the provider, the price as posted, the shots, the times.
+const figureRows = (need) => [
+  { label: "Provider", text: need.provider.name },
+  { label: "Price as posted", metric: need.price.amount, text: need.price.symbol },
+  { label: "Shots in this job", metric: need.batch.shots.length },
+  { label: "Per shot, measured here", metric: seconds(need.perShotSeconds) },
+  { label: "Per shot, stated by the provider", metric: seconds(need.provider.secondsPerShot) },
+];
 function leavesOf(need, shot) {
   const frame = need.leaves.find((l) => l.shot === shot && l.what === "frame"), prompt = need.leaves.find((l) => l.shot === shot && l.what === "prompt");
   return ui("Shot {n}: its frame as a JPEG of {size}, and its motion prompt of {chars} characters", { n: shot + 1, size: size(frame?.bytes || 0), chars: prompt?.chars || 0 });
@@ -109,9 +108,10 @@ async function run(id, fn) {
   busy.value = true; errors[id] = "";
   try { await fn(); } catch (error) { errors[id] = operationError(error, i18n.state.locale); } finally { busy.value = false; }
 }
-const decide = (item, decision) => run(item.action.id, async () => {
-  await decideAction(props.companyId, { id: item.action.id, decision, confirmed: true, decidedBy: owner.value, ...(decision === "approve" ? { shown: JSON.parse(JSON.stringify(item.figures)) } : {}) });
-  armed.value = ""; ownerKnown.value = true; await load();
+// Allowed, the decision carries the figures on the screen; denied, it carries the owner's reason.
+const decide = (item, decision, reason = "") => run(item.action.id, async () => {
+  await decideAction(props.companyId, { id: item.action.id, decision, confirmed: true, decidedBy: owner.value, ...(decision === "approve" ? { shown: JSON.parse(JSON.stringify(item.figures)) } : { reason }) });
+  ownerKnown.value = true; await load();
 });
 const connect = () => requestConnection();
 // Funding reaches the network: finding the provider is said while it runs, and nothing is paid before the wallet confirms.
