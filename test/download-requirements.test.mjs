@@ -127,6 +127,26 @@ test('the shared requirement renders concise missing, disabled, progress and err
   assert.doesNotMatch(progress, />Download</);
 });
 
+// A size the screen does not know is "Size not known", never "0 MB"; a config of a few hundred bytes is not "0 MB"
+// either. Beside the free space, the two figures never read the same: "Needs 68 GB; 68 GB is free" says nothing.
+test('a size is never shown as 0 MB, and the space sentence tells its two figures apart', () => {
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  for (const nothing of [null, undefined, 0, -1, NaN]) assert.equal(presentation.downloadSize(nothing, english), '', String(nothing));
+  assert.equal(presentation.downloadSize(300_000, english), '300 kB');
+  assert.equal(presentation.downloadSize(1_234, english), '1.2 kB');
+  assert.equal(presentation.downloadSize(40, english), '0.04 kB');
+  assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
+  assert.deepEqual(presentation.spaceSizes(68.4e9, 68.2e9, english), { size: '68.4 GB', free: '68.2 GB' });
+  assert.deepEqual(presentation.spaceSizes(68.04e9, 68.01e9, english), { size: '68.04 GB', free: '68.01 GB' });
+  assert.deepEqual(presentation.spaceSizes(1.77e9, 1e9, english), { size: '1.8 GB', free: '1 GB' });
+  assert.deepEqual(presentation.spaceSizes(1.77e9, 30e6, english), { size: '1.8 GB', free: '30 MB' });
+  assert.deepEqual(presentation.spaceSizes(250.4e9, 120.6e9, english), { size: '250 GB', free: '121 GB' });
+  assert.deepEqual(presentation.spaceSizes(250.4e9, 250.1e9, english), { size: '250.4 GB', free: '250.1 GB' });
+  assert.deepEqual(presentation.spaceSizes(2e9, 0, english), { size: '2 GB', free: '0 kB' });
+  assert.equal(presentation.spaceSizes(null, 1e9, english), null);
+  assert.equal(presentation.spaceSizes(2e9, null, english), null);
+});
+
 test('a download shows what it takes before it starts, counting a shared repository once', () => {
   const kokoro = { repo: 'hexgrad/Kokoro-82M', ok: false, bytes: 400e6 };
   const voice = { ok: false, repos: [kokoro], required_files: [{ name: 'wheel.whl', ok: false, expected_size: 12e6 }], free_bytes: 80e9 };
@@ -142,7 +162,6 @@ test('a download shows what it takes before it starts, counting a shared reposit
   const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
   assert.equal(presentation.downloadSize(67_913_297_628, english), '68 GB');
   assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
-  assert.equal(presentation.downloadSize(null, english), '0 MB');
   assert.equal(presentation.downloadSize(NaN, english), '');
   for (const [locale, messages] of Object.entries(rcDownloadMessages)) {
     assert.match(messages.rcDownloads.totalAtLeast, /\{size\}/, locale);

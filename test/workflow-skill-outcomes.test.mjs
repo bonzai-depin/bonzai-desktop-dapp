@@ -14,12 +14,13 @@ import { productionScreenMessages } from '../src/i18n/screen-production.js';
 import { robinhoodScreenMessages } from '../src/i18n/screen-robinhood.js';
 import { tcgScreenMessages } from '../src/i18n/screen-tcg.js';
 import { workflowFailureMessages } from '../src/i18n/workflow-failures.js';
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 // The screens' own catalogs, in English: what a notice or a log line says is part of the outcome.
 const catalog = Object.assign({}, liveStreamMessages.en, fingerFrameScreenMessages.en, captioningScreenMessages.en, chartScreenMessages.en, massChatScreenMessages.en, meditationScreenMessages.en, polymarketScreenMessages.en, productionScreenMessages.en, robinhoodScreenMessages.en, tcgScreenMessages.en, workflowFailureMessages.en);
 const i18n = { state: { locale: 'en' }, t: (key, params = {}) => String(key.split('.').reduce((value, part) => value?.[part], catalog) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
 // The shared failure rules the screens import (serviceError.js), bound to the same catalog.
-const failureRules = new Function('i18n', `${fs.readFileSync(new URL('../src/components/skills/serviceError.js', import.meta.url), 'utf8').replace(/^import[^\n]*\n/m, '').replace(/^export /gm, '')}; return { isMissingFile, screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
+const failureRules = sharedFailureRules(i18n);
 
 // Exercise the real setup functions with device and network boundaries stubbed.
 // No inference, model loading, connection, download or wallet call reaches the app.

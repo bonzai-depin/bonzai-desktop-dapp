@@ -39,7 +39,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
-import { downloadItems, downloadTasks, downloadPercent, downloadSize } from '../utils/downloadPresentation.js';
+import { downloadItems, downloadTasks, downloadPercent, downloadSize, spaceSizes } from '../utils/downloadPresentation.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -84,7 +84,8 @@ const needSize = computed(() => totalBytes.value > 0 ? downloadSize(totalBytes.v
 const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
 const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && Math.max(totalBytes.value, props.needBytes) > props.freeBytes);
 const blocked = computed(() => props.disabled || noSpace.value);
-const spaceText = computed(() => t('rcDownloads.noSpace', { size: needSize.value, free: downloadSize(props.freeBytes, number) }));
+// The same figure noSpace compared, beside the free space, told apart from it.
+const spaceText = computed(() => t('rcDownloads.noSpace', spaceSizes(Math.max(totalBytes.value, props.needBytes), props.freeBytes, number) || { size: needSize.value, free: '' }));
 </script>
 
 <style scoped>

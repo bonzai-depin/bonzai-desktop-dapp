@@ -6,6 +6,7 @@ import * as vue from "vue";
 import { tcgScreenMessages } from "../src/i18n/screen-tcg.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 import { supportedLocales } from "../src/i18n/messages.js";
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 const file = new URL("../src/components/skills/TCGScannerSkill.vue", import.meta.url);
 const source = readFileSync(file, "utf8");
@@ -19,7 +20,7 @@ const en = catalog("en");
 // The screen's real setup, with the device, the network and the wallet stubbed: nothing reaches the app or outside.
 const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((v, part) => v?.[part], { tcgScreen: en, ...workflowFailureMessages.en }) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
 // The shared failure rules, run as written, against this catalog.
-const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
+const failureRules = sharedFailureRules(i18n);
 function loadScreen({ fetch, connected = false } = {}) {
   const { descriptor } = parse(source);
   const code = descriptor.script.content.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "").replace("export default", "return");

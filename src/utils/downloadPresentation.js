@@ -103,12 +103,38 @@ export function downloadTasks(tasks = [], items = [], fallback = 'resources') {
 }
 
 /** A size in the reader's language: "68 GB", "540 MB". Empty when unknown. */
-export function downloadSize(bytes, number = (value, options) => new Intl.NumberFormat(undefined, options).format(value)) {
+const formatNumber = (value, options) => new Intl.NumberFormat(undefined, options).format(value);
+const units = [['gigabyte', 1e9], ['megabyte', 1e6], ['kilobyte', 1e3]];
+const unitOf = value => units.find(([, scale]) => value >= scale) || units[units.length - 1];
+// A figure in its own unit with up to `digits` decimals, and more when a size above nothing would read as 0.
+function byteText(value, digits, number) {
+  const [unit, scale] = unitOf(value);
+  const text = places => number(value / scale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: places });
+  let places = digits;
+  while (places < 3 && value > 0 && Number(value / scale).toFixed(places) * 1 === 0) places += 1;
+  return text(places);
+}
+
+/** A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". */
+export function downloadSize(bytes, number = formatNumber) {
   const value = Number(bytes);
-  if (!Number.isFinite(value) || value < 0) return '';
-  const [unit, scale] = value >= 1e9 ? ['gigabyte', 1e9] : ['megabyte', 1e6];
-  const amount = value / scale;
-  return number(amount, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: amount >= 10 ? 0 : 1 });
+  if (!Number.isFinite(value) || value <= 0) return '';
+  const [, scale] = unitOf(value);
+  return byteText(value, value / scale >= 10 ? 0 : 1, number);
+}
+
+/**
+ * The two figures of "Needs N; M is free", each in its own unit and told apart: one decimal under 100 GB, and as many
+ * more as it takes when they would otherwise read the same, so the screen never says "Needs 68 GB; 68 GB is free".
+ * Null when either is unknown.
+ */
+export function spaceSizes(needBytes, freeBytes, number = formatNumber) {
+  const need = needBytes == null ? NaN : Number(needBytes);
+  const free = freeBytes == null ? NaN : Number(freeBytes);
+  if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 0) return null;
+  let digits = Math.max(need, free) < 100e9 ? 1 : 0;
+  while (digits < 3 && byteText(need, digits, number) === byteText(free, digits, number)) digits += 1;
+  return { size: byteText(need, digits, number), free: byteText(free, digits, number) };
 }
 
 /**

@@ -6,6 +6,7 @@ import * as vue from "vue";
 import { captioningScreenMessages } from "../src/i18n/screen-captioning.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 const source = readFileSync(new URL("../src/components/skills/VideoCaptioningSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -13,7 +14,6 @@ const script = source.slice(source.indexOf("<script>"), source.indexOf("<style")
 const style = source.slice(source.indexOf("<style"));
 const used = new Set([...source.matchAll(/['"`]captioningScreen\.([A-Za-z0-9]+)['"`]/g)].map((m) => m[1]));
 const catalog = (code) => captioningScreenMessages[code]?.captioningScreen || {};
-const failureRulesSource = readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "");
 
 // The real setup function, in a given language, with the device and the network stubbed: nothing is fetched.
 function mount(locale = "en", { fetch = async () => { throw Error("Unexpected network call"); } } = {}) {
@@ -22,7 +22,7 @@ function mount(locale = "en", { fetch = async () => { throw Error("Unexpected ne
   const messages = { ...captioningScreenMessages[locale], ...workflowFailureMessages[locale] };
   const i18n = { state: { locale }, number: (value, options) => new Intl.NumberFormat(locale, options).format(value), t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
   // The shared failure rules, as the screen imports them, bound to this language.
-  const failureRules = new Function("i18n", `${failureRulesSource}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
+  const failureRules = sharedFailureRules(i18n);
   const bindings = {
     ...vue, onMounted: () => {}, onUnmounted: () => {}, watch: () => {}, i18n, vTip: {}, getAuthHeaders: () => ({}), ...failureRules,
     window: { electronAPI: {} }, fetch,

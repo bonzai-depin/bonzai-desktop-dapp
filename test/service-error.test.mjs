@@ -8,7 +8,8 @@ import { supportedLocales } from "../src/i18n/messages.js";
 Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => "fr", setItem() {} }, configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: { language: "fr" }, configurable: true, writable: true });
 const { i18n } = await import("../src/i18n/index.js");
-const { isMissingFile, isBusy, isNoSpace, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY, BUSY_KEY, NO_SPACE_KEY } = await import("../src/components/skills/serviceError.js");
+const { isMissingFile, isBusy, isNoSpace, screenError, serviceFailure, responseFailure, failureText, failureDetail, MISSING_FILE_KEY, BUSY_KEY, NO_SPACE_KEY, NO_SPACE_SIZED_KEY, NO_SPACE_AT_LEAST_KEY } = await import("../src/components/skills/serviceError.js");
+const { spaceSizes } = await import("../src/utils/downloadPresentation.js");
 i18n.state.locale = "fr";
 const fr = workflowFailureMessages.fr.workflowFailure;
 const path = "/Users/someone/bonzai-models/vision/hand_landmarker.task";
@@ -44,7 +45,8 @@ test("a 409 that names no missing file says the device is busy, never Download R
 test("a download refused for lack of space says it does not fit, never Download Required", () => {
   const body = { ok: false, error: "insufficient_space", message: "This download does not fit in the free space on this computer.", download_bytes: 68e9, free_bytes: 12e9 };
   const refused = responseFailure("tcgScreen.errorReading", { status: 507 }, body);
-  assert.equal(refused.message, fr.noSpace);
+  assert.equal(refused.message, i18n.t(NO_SPACE_SIZED_KEY, spaceSizes(68e9, 12e9, i18n.number)));
+  assert.match(refused.message, /68\sGo.*12\sGo/);
   assert.equal(refused.detail, body.message);
   assert.equal(failureText(Object.assign(new Error("Insufficient Storage"), { status: 507 }), "tcgScreen.errorReading"), fr.noSpace);
   assert.equal(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space" }).message, fr.noSpace);
@@ -57,6 +59,33 @@ test("a download refused for lack of space says it does not fit, never Download 
     const sentence = workflowFailureMessages[code]?.workflowFailure?.noSpace;
     assert.ok(sentence && !/\{/.test(sentence) && sentence !== workflowFailureMessages[code].workflowFailure.missingFile, code);
   }
+});
+
+// The refusal carries the server's figures: the sentence says them, so the reader knows how much to free. When
+// something it counted has no known size, its figure is a lower bound and the sentence says "at least".
+test("a download refused for lack of space says what it needs and what is free", () => {
+  i18n.state.locale = "en";
+  try {
+    const body = { ok: false, error: "insufficient_space", download_bytes: 68.4e9, download_bytes_known: true, free_bytes: 68.2e9 };
+    assert.equal(responseFailure("tcgScreen.errorReading", { status: 507 }, body).message,
+      "This download needs 68.4 GB; 68.2 GB is free on this computer. Free up some space, then try again.");
+    assert.equal(responseFailure("tcgScreen.errorReading", { status: 507 }, { ...body, download_bytes_known: false }).message,
+      "This download needs at least 68.4 GB; 68.2 GB is free on this computer. Free up some space, then try again.");
+    // A request library's error keeps the body under response.data.
+    const thrown = Object.assign(new Error("Request failed with status code 507"), { status: 507, response: { status: 507, data: body } });
+    assert.match(failureText(thrown, "tcgScreen.errorReading"), /needs 68\.4 GB; 68\.2 GB is free/);
+    assert.match(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space", download_bytes: 2e9, free_bytes: 30e6 }).message, /needs 2 GB; 30 MB is free/);
+    // Without figures the sentence still says it does not fit, and never shows a placeholder.
+    assert.equal(serviceFailure("tcgScreen.errorReading", { status: 507, download_bytes: 2e9 }).message, i18n.t(NO_SPACE_KEY));
+  } finally { i18n.state.locale = "fr"; }
+  for (const { code } of supportedLocales) {
+    for (const key of ["noSpaceSized", "noSpaceAtLeast"]) {
+      const sentence = workflowFailureMessages[code]?.workflowFailure?.[key];
+      assert.ok(sentence && /\{size\}/.test(sentence) && /\{free\}/.test(sentence), `${code}.${key}`);
+    }
+  }
+  assert.equal(NO_SPACE_SIZED_KEY, "workflowFailure.noSpaceSized");
+  assert.equal(NO_SPACE_AT_LEAST_KEY, "workflowFailure.noSpaceAtLeast");
 });
 
 test("any other failure is the screen's own sentence, and the service's words wait only in the detail", () => {

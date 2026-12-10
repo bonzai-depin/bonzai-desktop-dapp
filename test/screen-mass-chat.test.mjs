@@ -8,6 +8,7 @@ import { featureMessages } from "../src/i18n/features.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 import { taskCall } from "../src/services/heldRun.js";
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 const source = readFileSync(new URL("../src/components/skills/MassChatSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -24,7 +25,7 @@ function mount(api) {
   const messages = { massChatScreen: catalog("en"), ...workflowFailureMessages.en };
   const i18n = { t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, n) => params[n] ?? `{${n}}`), number: (v) => String(v) };
   // The shared failure rules, as the screen imports them.
-  const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail };`)(i18n);
+  const failureRules = sharedFailureRules(i18n);
   const catalogue = [
     { filename: "big.gguf", name: "Big", size: "20 GB", filesizeBytes: 20e9, parameters: 30e9, context: 131072 },
     { filename: "small.gguf", name: "Small", size: "1 GB", filesizeBytes: 1e9, parameters: 1e9, context: 32768 },

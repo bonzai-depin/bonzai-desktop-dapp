@@ -7,6 +7,7 @@ import { chartScreenMessages } from "../src/i18n/screen-chart.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
 import { taskCall } from "../src/services/heldRun.js";
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 const source = readFileSync(new URL("../src/components/skills/ChartForecasterSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -24,7 +25,7 @@ function mount({ fetch, chat = async () => "A description.", props = {} } = {}) 
   const messages = { ...en, ...workflowFailureMessages.en };
   const i18n = { state: { locale: "en" }, t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? `{${name}}`) };
   // The shared failure rules, as the screen imports them.
-  const failureRules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, serviceFailure, responseFailure, failureText, failureDetail, isMissingFile };`)(i18n);
+  const failureRules = sharedFailureRules(i18n);
   const prompts = [];
   const api = { loadModel: async () => true, resetChat: async () => true, chat: async (prompt) => { prompts.push(prompt); return chat(prompt); } };
   const bindings = { ...vue, onMounted: () => {}, onBeforeUnmount: () => {}, watch: () => {}, window: { electronAPI: api }, fetch, BonzaiPulse: {}, i18n, vTip: {}, taskCall, ...failureRules, console: { warn() {}, error() {}, log() {} } };

@@ -1297,7 +1297,8 @@ export default {
         }
 
         failWith(
-          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error },
+          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error,
+            download_bytes: res.data?.download_bytes, free_bytes: res.data?.free_bytes, download_bytes_known: res.data?.download_bytes_known },
           res?.data?.error || `Prefetch failed (${res.status})`,
         );
       } catch (e) {
@@ -1500,7 +1501,8 @@ export default {
         }
 
         failWith(
-          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error },
+          { status: res.status, code: res.data?.code || res.data?.error, detail: res.data?.message || res.data?.error,
+            download_bytes: res.data?.download_bytes, free_bytes: res.data?.free_bytes, download_bytes_known: res.data?.download_bytes_known },
           res?.data?.error,
           res.status,
         );

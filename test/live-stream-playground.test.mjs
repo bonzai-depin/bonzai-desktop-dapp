@@ -4,6 +4,7 @@ import test from "node:test";
 import { liveStreamMessages } from "../src/i18n/live-stream.js";
 import { supportedLocales } from "../src/i18n/messages.js";
 import { workflowFailureMessages } from "../src/i18n/workflow-failures.js";
+import { failureRules as sharedFailureRules } from './helpers/failure-rules.mjs';
 
 const source = readFileSync(new URL("../src/components/skills/LiveStreamerSkill.vue", import.meta.url), "utf8");
 const template = source.slice(source.indexOf("<template>"), source.indexOf("<script>"));
@@ -124,7 +125,7 @@ test("a viewer's request never downloads a model; a missing one reads as Downloa
   const body = script.slice(start, script.indexOf("\n    }\n", start) + 6);
   const messages = { liveStream: liveStreamMessages.en.liveStream, ...workflowFailureMessages.en };
   const i18n = { t: (key, params = {}) => String(key.split(".").reduce((value, part) => value?.[part], messages) ?? key).replace(/\{(\w+)\}/g, (_, n) => params[n] ?? `{${n}}`) };
-  const rules = new Function("i18n", `${readFileSync(new URL("../src/components/skills/serviceError.js", import.meta.url), "utf8").replace(/^import[^\n]*\n/m, "").replace(/^export /gm, "")}; return { screenError, responseFailure, failureText, failureDetail };`)(i18n);
+  const rules = sharedFailureRules(i18n);
   const sent = [];
   const answer = { status: 412, ok: false, json: async () => ({ code: "assets_missing", error: "Required assets missing: z-image-turbo" }) };
   const fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return answer; };
