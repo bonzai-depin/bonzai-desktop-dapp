@@ -31,6 +31,8 @@ select:not([multiple]):not([size]):not(.select select) {
     linear-gradient(45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%),
     linear-gradient(-45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%) !important;
   background-size: var(--bz-space-1) var(--bz-space-1) !important;
+  /* Measured from the border's outer edge, as the wrapper's chevron is: both end --bz-space-4 from it. */
+  background-origin: border-box !important;
   background-position: right calc(var(--bz-space-4) + var(--bz-space-1)) center, right var(--bz-space-4) center !important;
   background-repeat: no-repeat !important;
 }

@@ -151,9 +151,11 @@ th { color: var(--bz-fg); }
 .input::placeholder, .textarea::placeholder { color: var(--bz-fg-mid); }
 .input:is(:disabled, [readonly]), .textarea:is(:disabled, [readonly]) { cursor: not-allowed; }
 .select { display: inline-block; font-size: var(--bz-control-size); height: 2.5em; max-width: 100%; position: relative; vertical-align: top; }
-.select select { cursor: pointer; display: block; font-size: 100%; max-width: 100%; outline: none; }
+/* The select fills its wrapper, which a row may stretch, so the wrapper's chevron always sits at the select's end. */
+.select select { cursor: pointer; display: block; font-size: 100%; min-width: 100%; max-width: 100%; outline: none; }
 .select.is-fullwidth, .select.is-fullwidth select { width: 100%; }
-/* The wrapper draws its select's chevron, as Bulma did, in the same two strokes as a bare select (fields.css). */
+/* The wrapper draws its select's chevron, as Bulma did, in the same two strokes and at the same inset as a bare select
+   (fields.css); the select's own end padding (fields.css) keeps its text clear of it. */
 .select:not(.is-multiple)::after {
   content: "";
   position: absolute;
