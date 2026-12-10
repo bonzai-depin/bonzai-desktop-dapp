@@ -6,7 +6,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { build } from "esbuild";
-import { needsWorkspaceLicense } from "../src/main/workspace/license.js";
 const require = createRequire(import.meta.url);
 
 test("activity history is chained, verifiable, restorable and removed only with its team", async () => {
@@ -67,7 +66,6 @@ test("the renderer can read, verify and export the trail but never rewrite it", 
 });
 
 test("audit history needs no workspace license to verify, export, append or dissolve", () => {
-  // Local workflows are free since 4.1.0; no channel is gated by a workspace license.
-  for (const channel of ["db:audit:verify", "db:audit:export", "db:audit:recent", "db:companies:dissolve", "db:audit:append"])
-    assert.equal(needsWorkspaceLicense(channel), false, channel);
+  // Local workflows are free (AGENTS.md): no channel, the trail's included, waits on a workspace licence.
+  assert.doesNotMatch(fs.readFileSync("src/main/ipc/db.js", "utf8"), /workspaceLicense|needsWorkspaceLicense|workspace\/license/);
 });

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { roleplayHistoryRecords, saveRoleplayMediaHistory } from '../src/services/roleplayMediaHistory.js';
 import { teamSkillIds, agentModelOverride } from '../src/services/company/teamCapabilities.js';
 import { assemble } from '../src/components/gen3d/parametricAssembly.js';
-import { needsWorkspaceLicense } from '../src/main/workspace/license.js';
+import fs from 'node:fs';
 import { protocolActivities } from '../src/services/protocolActivities.js';
 import { protocolGuideFr } from '../src/i18n/protocolGuide.fr.js';
 test('local work never requires a workspace payment, including mutations',()=>{
- for(const channel of ['db:issues:create','company:run','workspace:restore','db:connectors:setSecret']) assert.equal(needsWorkspaceLicense(channel),false);
+ for(const file of ['src/main/ipc/db.js','src/main.js','src/preload.js','src/company-runtime.js']) assert.doesNotMatch(fs.readFileSync(file,'utf8'),/workspaceLicense|needsWorkspaceLicense|workspace:(status|restore|checkout|verify)|workspace\.status\(/,file);
  assert.match(protocolActivities({}).find(x=>x.id==='workspace').cost,/free/);
 });
 test('roleplay saves project media idempotently without replacing normal generations',async()=>{

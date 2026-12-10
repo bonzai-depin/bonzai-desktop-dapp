@@ -5062,7 +5062,6 @@ app.on("ready", async () => {
     // when the renderer window is closed (while the desktop app is running).
     const gmaoRepo = await import("./main/db/repos/gmao.js");
     const gmaoActions = await import("./main/db/repos/gmaoActions.js");
-    const { workspaceLicense } = await import("./main/workspace/ipc.js");
     const gmaoBriefRepo = await import("./main/db/repos/gmaoBrief.js");
     morningDigestSources = {
       brief: companyId => gmaoBriefRepo.brief(companyId),
@@ -5070,7 +5069,6 @@ app.on("ready", async () => {
     };
     const runGmaoMonitor = () => {
       try { morningDigest.evaluate(); } catch (err) { console.warn("[GMAO] morning digest warning:", err?.message); }
-      if (!workspaceLicense().status().unlocked) return;
       try {
         const { db } = dbConn.get();
         const companies = db.prepare("SELECT company_id AS companyId FROM gmao_contracts WHERE status = 'active'").all();

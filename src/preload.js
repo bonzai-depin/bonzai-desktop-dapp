@@ -16,7 +16,7 @@ const operationalApi = Object.fromEntries(Object.entries(COMPANY_OPERATIONS).map
 // The page reaches this through window.electronAPI, published by the guard below.
 contextBridge.exposeInMainWorld("__bonzaiBridge", {
   publicStorage: Object.fromEntries(['status', 'receipts', 'configure', 'disconnect', 'upload', 'uploadMetadata'].map(method => [method, payload => ipcRenderer.invoke(`public-storage:${method}`, payload)])),
-  workspace: Object.fromEntries(['status','backup','restore','demoOpen'].map(method => [method, (...args) => ipcRenderer.invoke('workspace:'+method,...args)])),
+  workspace: Object.fromEntries(['demoOpen'].map(method => [method, (...args) => ipcRenderer.invoke('workspace:'+method,...args)])),
   companyRuntime: {
     invoke: (name, args = []) => ipcRenderer.invoke('company-runtime:invoke', name, args),
     ready: error => ipcRenderer.send('company-runtime:ready', error),

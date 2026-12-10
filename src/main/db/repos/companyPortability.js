@@ -146,6 +146,8 @@ export function importBundle(bundle, options = {}) {
   // A restored copy must not send new work to the original team's partner.
   delete charter.purchasingTeamId;
   delete charter.purchasingRole;
+  // A backup from when a workspace licence existed may still carry its fields: none comes back, and none is checked.
+  for (const key of ['workspaceLicense', 'license', 'licensed', 'unlocked', 'bypassed', 'receipt']) delete charter[key];
   const attachments = Object.entries(bundle.blobs || {}).map(([hash, blob]) => {
     if (!/^[a-f0-9]{64}$/.test(hash) || !/^[a-zA-Z0-9]+$/.test(blob.ext || '') || typeof blob.data !== 'string') throw new Error('Invalid attachment.');
     const bytes = Buffer.from(blob.data, 'base64');

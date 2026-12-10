@@ -15,8 +15,7 @@ import * as teamStanding from '../db/repos/teamStanding.js';
 import * as teamMarket from '../db/repos/teamMarket.js';
 import * as companySales from '../db/repos/companySales.js';
 import * as companyIntake from '../db/repos/companyIntake.js';
-import { workspaceLicense, registerWorkspaceIpc } from '../workspace/ipc.js';
-import { needsWorkspaceLicense } from '../workspace/license.js';
+import { registerWorkspaceIpc } from '../workspace/ipc.js';
 import * as companyWorkspace from '../db/repos/companyWorkspace.js';
 import * as companyGrants from '../db/repos/companyGrants.js';
 import * as companyTenders from '../db/repos/companyTenders.js';
@@ -110,18 +109,12 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
   // A market proposal is held to the production as rendered here: its journal is in the app's store.
   teamMarket.readProductions(readProduction);
   registerWorkspaceIpc();
-  const ipcMain = { handle(channel, handler) {
-    electronIpcMain.handle(channel, (event, ...args) => {
-      if (needsWorkspaceLicense(channel)) workspaceLicense().assert();
-      return handler(event, ...args);
-    });
-  } };
+  const ipcMain = electronIpcMain;
 
   purchasingRepo.configureDelivery(connectorRequest);
   recordOperations.recoverMessages();
   const recordDelivery = createRecordDelivery({request:connectorRequest,printPdf:printLocalPdf});
   const reminderTimer = setInterval(() => {
-    if (!workspaceLicense().status().unlocked) return;
     for (const row of get().db.prepare("SELECT id FROM companies WHERE status='active'").all()) {
       try {
         if (companyGrants.runReminders(row.id).length) { broadcast('db:companyGrants:changed',{companyId:row.id}); broadcast('db:issues:changed',{companyId:row.id}); }

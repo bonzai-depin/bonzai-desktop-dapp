@@ -13,7 +13,6 @@ try {
   window.electronAPI.db.issues.onChanged(event => { void refresh(event?.companyId).catch(console.error); });
   window.electronAPI.db.companies.onChanged(async event => {
     const teams = event?.companyId ? [await company.getCompany(event.companyId)].filter(Boolean) : await company.listCompanies();
-    if (!(await window.electronAPI.workspace.status()).unlocked) return;
     for (const team of teams) {
       if (team.status === 'active') scheduler.start(team); else scheduler.stop(team.id);
     }
@@ -44,14 +43,7 @@ try {
     const teams = await company.listCompanies();
     bridge.stream({ type: 'runtime-state', activeTeams: teams.filter(team => team.status === 'active').length });
   };
-  const canRun = async () => (await window.electronAPI.workspace.status()).unlocked;
-  if (await canRun()) await company.bootAll();
-  let previouslyUnlocked = await canRun();
-  setInterval(async () => {
-    const unlocked = await canRun();
-    if (unlocked && !previouslyUnlocked) await company.bootAll();
-    previouslyUnlocked = unlocked;
-  }, 5000);
+  await company.bootAll();
   await publishState();
   setInterval(() => { void publishState().catch(console.error); }, 5000);
   bridge.ready();

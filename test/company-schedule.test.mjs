@@ -74,8 +74,7 @@ test("a schedule that could silently skip a month or run at no real time is reje
 });
 
 test("schedules need no workspace license to read, create or record outcomes", async () => {
-  // Local workflows are free since 4.1.0; no channel is gated by a workspace license.
-  const { needsWorkspaceLicense } = await import("../src/main/workspace/license.js");
-  for (const channel of ["db:schedules:create", "db:schedules:update", "db:schedules:remove", "db:schedules:runDue", "db:goals:recordOutcome"]) assert.equal(needsWorkspaceLicense(channel), false, channel);
-  assert.equal(needsWorkspaceLicense("db:schedules:list"), false);
+  // Local workflows are free (AGENTS.md): no channel, schedules included, waits on a workspace licence.
+  const { readFileSync } = await import("node:fs");
+  assert.doesNotMatch(readFileSync("src/main/ipc/db.js", "utf8"), /workspaceLicense|needsWorkspaceLicense|workspace\/license/);
 });
