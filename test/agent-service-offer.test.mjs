@@ -104,3 +104,24 @@ test('a rendering offer is built from what this device measured, and only with t
  assert.equal(new Set(lines).size,7);
  assert.ok(lines.every(l=>l.includes('96')));
 });
+
+test('a provider writes an offer in their own language: every line of the offer dialog comes from the catalog in all seven', async () => {
+  // The offer is what a buyer pays for; a provider who cannot read the dialog cannot tell what they sign.
+  const {agentScreenMessages} = await import('../src/i18n/screen-agents.js');
+  const source = readFileSync(new URL('../src/components/AgentServiceOfferEditor.vue', import.meta.url), 'utf8');
+  assert.equal((source.match(/\$ui\(/g) || []).length, 0, 'no legacy phrase is left in the dialog');
+  const keys = [...new Set([...source.matchAll(/'agentScreen\.([A-Za-z0-9]+)'/g)].map((m) => m[1]))];
+  assert.ok(keys.length >= 45, `${keys.length} keys`);
+  const en = agentScreenMessages.en.agentScreen;
+  for (const key of keys) {
+    assert.ok(en[key], `${key} has an English line`);
+    for (const locale of ['zh', 'ko', 'ja', 'es', 'fr', 'ru']) {
+      const line = agentScreenMessages[locale].agentScreen[key];
+      assert.ok(line, `${locale} ${key}`);
+      // Names (Proveedor, MiniMax H3) may match, a whole sentence may not.
+      if (en[key].split(' ').length > 2) assert.notEqual(line, en[key], `${locale} ${key} is translated`);
+    }
+  }
+  // The measured time is counted: one shot, or several.
+  assert.match(en.offerMeasured, /\{count\} shot\|.*\{count\} shots/);
+});
