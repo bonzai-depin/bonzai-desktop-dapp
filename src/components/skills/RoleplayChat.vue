@@ -36,6 +36,14 @@
         <p class="bz-notice__body" :tabindex="rosterSaveError.detail ? 0 : undefined"
           v-tip="rosterSaveError.detail ? { name: $t('agentScreen.errorDetail'), text: rosterSaveError.detail } : ''">{{ $t('agentScreen.rosterSaveFailed') }}</p>
       </div>
+      <!-- What a companion import did: how many joined, how many the rules turned away, or why nothing could be read.
+           What the reader or the rules said is in the tip. -->
+      <div v-if="importNotice" class="bz-notice roleplay-import-notice" :class="'bz-notice--' + importNotice.tone" :role="importNotice.tone === 'danger' ? 'alert' : 'status'">
+        <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">{{ { success: 'check_circle', warning: 'warning', info: 'info' }[importNotice.tone] || 'error' }}</span>
+        <p class="bz-notice__body" :tabindex="importNotice.detail ? 0 : undefined"
+          v-tip="importNotice.detail ? { name: $t('agentScreen.errorDetail'), text: importNotice.detail } : ''">{{ importNoticeText }}</p>
+        <BzCloseButton size="sm" @click="importNotice = null" />
+      </div>
       <!-- Companion Selection -->
       <div class="models__activity--payouts mb-5">
         <div v-if="!managementOnly" class="section-header">
@@ -6120,6 +6128,10 @@ export default {
 
     const companionImportInput = ref(null);
     const scenarioImportInput = ref(null);
+    // What the last companion import did, for the roster's notice: { tone, sentences: [[key, count]], detail }.
+    const importNotice = ref(null);
+    const importNoticeText = computed(() => (importNotice.value?.sentences || [])
+      .map(([key, count]) => i18n.tc(key, count ?? 1)).join(' '));
 
     /**
      * Export all companions to JSON file
@@ -6186,6 +6198,9 @@ export default {
     const handleCompanionImport = async (event) => {
       const file = event.target.files?.[0];
       if (!file) return;
+      importNotice.value = null;
+      const reasons = new Set();
+      const imported = [];
 
       try {
         const text = await file.text();
@@ -6204,6 +6219,7 @@ export default {
               `[Roleplay] Rejected companion "${companion.name}": ${ageValidation.reason}`,
             );
             rejectedCount++;
+            reasons.add(ageValidation.reason);
             return;
           }
 
@@ -6220,6 +6236,7 @@ export default {
               companion.id = `companion_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
             }
             companions.value.push(companion);
+            imported.push(companion.id);
             importedCount++;
           } else {
             // Update existing if it has a new image
@@ -6228,6 +6245,7 @@ export default {
             );
             if (idx >= 0 && companion.image && !companions.value[idx].image) {
               companions.value[idx].image = companion.image;
+              imported.push(companions.value[idx].id);
               importedCount++;
             }
           }
@@ -6248,31 +6266,33 @@ export default {
           // Single companion
           importCompanion(importedData.companion);
         } else {
-          alert("Invalid companion file format");
+          importNotice.value = { tone: 'danger', sentences: [['agentScreen.importInvalid']] };
           return;
         }
 
+        // What the rules said of each companion they turned away, in their own words, for the tip.
+        const rejected = rejectedCount > 0 ? [['agentScreen.importRejected', rejectedCount]] : [];
+        const detail = [...reasons].join(' ');
         if (importedCount > 0) {
-          await saveCompanions();
-          let message = `Successfully imported ${importedCount} companion(s)`;
-          if (rejectedCount > 0) {
-            message += `\n${rejectedCount} companion(s) were rejected (underage content not allowed)`;
-          }
-          alert(message);
-        } else if (rejectedCount > 0) {
-          alert(
-            `Import failed: ${rejectedCount} companion(s) were rejected (underage content not allowed)`,
-          );
+          // A roster that cannot be saved says so in its own alert, with what the store said: no second notice.
+          try { await saveCompanions(); } catch { return; }
+          importNotice.value = { tone: rejected.length ? 'warning' : 'success', sentences: [['agentScreen.importedCompanions', importedCount], ...rejected], detail };
+          // Focus shows the first companion the import brought, in the roster; it is not chosen for the owner.
+          carouselId.value = imported[0];
+          await nextTick();
+          carouselButtons.value[imported[0]]?.focus();
+        } else if (rejected.length) {
+          importNotice.value = { tone: 'danger', sentences: rejected, detail };
         } else {
-          alert("No new companions imported (may already exist)");
+          importNotice.value = { tone: 'info', sentences: [['agentScreen.importNothingNew']] };
         }
       } catch (e) {
         console.error("[Roleplay] Companion import failed:", e);
-        alert("Failed to import companions: " + e.message);
+        importNotice.value = { tone: 'danger', sentences: [['agentScreen.importFailed']], detail: e?.message || '' };
+      } finally {
+        // The same file can be chosen again.
+        event.target.value = "";
       }
-
-      // Reset input
-      event.target.value = "";
     };
 
     /**
@@ -8069,6 +8089,8 @@ export default {
       // Import/Export companions and scenarios
       companionImportInput,
       scenarioImportInput,
+      importNotice,
+      importNoticeText,
       exportCompanions,
       exportCompanion,
       triggerCompanionImport,
