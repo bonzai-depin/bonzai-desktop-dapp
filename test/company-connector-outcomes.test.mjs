@@ -106,6 +106,40 @@ test('QuickBooks receives its own invoice and payment objects, never the raw act
   await assert.rejects(executeConnectorAction('team', 'qbo.createInvoice', { customerId: 'C9', lines: [] }, 'k'), error => error.beforeDispatch === true && /at least one line/.test(error.message));
 });
 
+// Review 32: a Stripe refund reads its charge before it writes the refund. The read changes nothing, so a refund
+// refused after it, by the check of the charge here or outright by Stripe, did nothing and can be corrected; only a
+// refund request that may have been accepted is uncertain.
+test('a refund refused after reading its charge stays correctable; one that may have been accepted needs review', async () => {
+  const stripe = { id: 'stripe', kind: 'stripe', status: 'active', accountIdentifier: 'acct_1' };
+  const refund = { type: 'stripe.refund', chargeId: 'ch_1', amount: 40, currency: 'EUR' };
+  const charge = (currency) => ({ id: 'ch_1', amount: 5000, amount_refunded: 0, currency });
+  const run = async (respond) => {
+    const { requests } = provider({ connectors: [stripe], respond });
+    const step = await runStep(refund, (action) => executeConnectorAction('team', action.type, action, 'team:task:refund'));
+    return { step, sent: requests.map((r) => r.method || 'GET') };
+  };
+  const answers = (write) => async (spec) => ((spec.method || 'GET') === 'GET' ? charge('eur') : write());
+  // The charge is in dollars: the check refuses before anything is written.
+  const mismatch = await run(async () => charge('usd'));
+  assert.deepEqual([mismatch.sent, mismatch.step.status, mismatch.step.safeToRevise], [['GET'], 'failed', true]);
+  // Stripe refuses the refund outright, or cannot be reached: the only write did nothing.
+  for (const message of ['HTTP 400: Charge ch_1 has already been refunded.', 'NOT_SENT: The provider could not be reached (ENOTFOUND). Nothing was sent; check the network connection.']) {
+    const refused = await run(answers(async () => { throw new Error(message); }));
+    assert.deepEqual([refused.sent, refused.step.status, refused.step.safeToRevise], [['GET', 'POST'], 'failed', true], message);
+  }
+  // The charge could not be read: nothing was written, whatever the reason.
+  const unread = await run(async () => { throw new Error('The operation was aborted due to timeout'); });
+  assert.deepEqual([unread.sent, unread.step.status, unread.step.safeToRevise], [['GET'], 'failed', true]);
+  // The refund request was sent and its answer lost or failed: Stripe may have accepted it.
+  for (const message of ['The operation was aborted due to timeout', 'HTTP 500: upstream error', 'HTTP 429: slow down']) {
+    const lost = await run(answers(async () => { throw new Error(message); }));
+    assert.equal(lost.step.status, 'unknown', message);
+    assert.notEqual(lost.step.safeToRevise, true, message);
+  }
+  const done = await run(answers(async () => ({ id: 're_1', status: 'succeeded' })));
+  assert.equal(done.step.status, 'completed');
+});
+
 test('only a rejected credential disconnects a tool', async () => {
   // Business reason: "card expired" or a 403 rate limit must not disable every
   // later action of the team until someone reconnects the tool by hand.

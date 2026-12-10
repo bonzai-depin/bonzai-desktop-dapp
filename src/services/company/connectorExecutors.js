@@ -354,14 +354,16 @@ const actionConnector = (actionType) => ({
  * configuration error before that point is safe to correct and retry, unlike
  * a failure after a request that may have been accepted. */
 export async function executeConnectorAction(companyId, actionType, params, idempotencyKey) {
-  const progress = { requests: 0 };
+  const progress = { requests: 0, writes: 0, failed: null };
   try { return await runConnectorAction(companyId, actionType, params, idempotencyKey, progress); }
   catch (error) {
-    // Also safe: the only request never reached the provider (offline), or the
-    // provider refused it outright. After a second request, earlier ones stand.
+    // Nothing changed at the provider, so the step can be revised and run again: no request that writes went out (a
+    // read, as a refund's look at its charge, changes nothing), or the only write never reached the provider (offline)
+    // or was refused outright by it (review 32). Once a write stood, a later failure leaves it standing.
     const message = String(error?.message || '');
-    const refused = progress.requests === 1 && (/NOT_SENT:/.test(message) || /\bHTTP (400|401|403|404|422)\b/.test(message));
-    if ((progress.requests === 0 || refused) && error && typeof error === 'object') error.beforeDispatch = true;
+    const refused = /NOT_SENT:/.test(message) || /\bHTTP (400|401|403|404|422)\b/.test(message);
+    const writeRefused = progress.writes === 1 && progress.failed?.error === error && progress.failed.write && refused;
+    if ((progress.writes === 0 || writeRefused) && error && typeof error === 'object') error.beforeDispatch = true;
     throw error;
   }
 }
@@ -395,7 +397,13 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
   const connector = params.connectorId ? await connectors.get(companyId, params.connectorId) : await connectors.getByKind(companyId, kind);
   if (connector && connector.kind !== kind) throw new Error("Connector kind does not match action");
   if (!connector) throw new Error(`${kind} connector is not active`);
-  const call = (spec) => { progress.requests++; return connectors.request(companyId, connector, { ...spec, idempotencyKey }); };
+  // Each request is counted, and whether it writes: a GET reads and changes nothing (main/connectors/http.js).
+  const call = async (spec) => {
+    const write = (spec?.method || "GET").toUpperCase() !== "GET";
+    progress.requests++; if (write) progress.writes++;
+    try { return await connectors.request(companyId, connector, { ...spec, idempotencyKey }); }
+    catch (error) { progress.failed = { error, write }; throw error; }
+  };
 
   if (FINANCE_ACTIONS[actionType]) return executeFinanceAction(actionType, params, call, idempotencyKey);
   if (actionType === "sourcing.searchSuppliers") return searchSuppliers(params, call);
