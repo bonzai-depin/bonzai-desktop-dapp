@@ -141,6 +141,8 @@ const PATTERNS = [
  */
 export function readRule(text, domains = ["team"], described = null) {
   const words = String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim(), t = fold(words);
+  // The rendering limit is a duration on this device, not a delay in days: read on its own.
+  if (domains.includes("market") && (described ? described.rule === "render_limit" : RENDER_WORDS.test(t))) return readRenderLimit(words, t);
   let kind = null;
   if (described) {
     const spec = TEAM_RULES[described.rule];
@@ -190,6 +192,38 @@ export function readRule(text, domains = ["team"], described = null) {
   } catch {
     return null;
   }
+}
+// "limite de rendu 2 heures", "render limit 90 minutes", "límite de renderizado 1 h 30": a music video or anime team's
+// rendering limit, in hours and minutes. French and English, and Spanish, German and Dutch, folded.
+const RENDER_WORDS = /\b(rendu|render|rendering|renderizado|rendern|renderen)\b/;
+const RENDER_HOURS = "h|hr|hrs|heure|heures|hour|hours|hora|horas|stunde|stunden|std|uur";
+const DURATION = new RegExp(`(?<![\\p{L}\\d.,/-])(\\d+)\\s*(${RENDER_HOURS})\\s*([0-5]\\d)(?![\\p{L}\\d])|(?<![\\p{L}\\d.,/-])(\\d+(?:[.,]\\d+)?)\\s*(${RENDER_HOURS}|min|mn|mins|minute|minutes|minuto|minutos|minuten)(?![\\p{L}])`, "gu");
+const HOUR_UNIT = new RegExp(`^(?:${RENDER_HOURS})$`);
+function readRenderLimit(words, t) {
+  const kind = "render_limit", unread = (list) => ({ problem: { code: "unread", words: list.join(" … ") }, kind });
+  const found = [...t.matchAll(DURATION)];
+  if (!found.length) return null;
+  let minutes = 0, rest = t;
+  for (const m of found) {
+    minutes += m[1] ? Number(m[1]) * 60 + Number(m[3]) : Number(m[4].replace(",", ".")) * (HOUR_UNIT.test(m[5]) ? 60 : 1);
+    rest = rest.replace(m[0], " ");
+  }
+  const quotes = found.map((m) => m[0].trim());
+  // Two durations ("2 heures ou 90 minutes") are not one limit; a duration in seconds or a part minute is none.
+  if (found.length > 1 || !Number.isInteger(minutes)) return unread(quotes);
+  // Any other figure qualifies the instruction in a way the rule does not carry: "pour le clip 3".
+  const stray = rest.match(/(?:\p{L}+\s+)?\d[\d.,]*/u);
+  if (stray) return unread([stray[0].trim()]);
+  // Every other clause must read as no order: "… et paie le fournisseur" is never kept as a limit.
+  for (const clause of clausesOf(words)) {
+    const c = fold(clause);
+    if (RENDER_WORDS.test(c) || quotes.some((q) => c.includes(q))) continue;
+    if (unreadAct(clause)) return unread([clause]);
+  }
+  const spec = TEAM_RULES[kind];
+  // Out of its range, nothing is kept: the duration is given back as written.
+  if (minutes < spec.min || minutes > spec.max) return unread(quotes);
+  return { rule: normalizeRule({ rule: kind, params: { minutes } }) };
 }
 /** The sentences and coordinated clauses of an instruction, in the owner's words. */
 const clausesOf = (words) => words.split(new RegExp(`[.!?;\\n]+|,\\s*|\\s(?:${JOINS})\\s+`, "iu")).map((c) => c.trim().replace(new RegExp(`^(?:${JOINS})\\s+`, "iu"), "")).filter(Boolean);

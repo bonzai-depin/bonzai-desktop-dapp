@@ -727,6 +727,7 @@
                 <input v-model.number="charterDraft.perHeartbeatSpendCap" class="input is-medium" type="number" min="0" step="1" />
               </label>
             </div>
+            <CompanyRenderLimit :key="charter.id" :charter="charter" />
           </section>
 
           <section v-show="teamSettingsSection === 'autonomy'" class="charter-card">
@@ -1209,6 +1210,7 @@
 
 <script>
 import CompanyHiredSpecialists from "./CompanyHiredSpecialists.vue";
+import CompanyRenderLimit from "./CompanyRenderLimit.vue";
 import CompanyWorkflowStudio from "./CompanyWorkflowStudio.vue";
 import CompanyTeamStatus from "./CompanyTeamStatus.vue";
 import CompanyBackgroundSettings from "./CompanyBackgroundSettings.vue";
@@ -1281,7 +1283,7 @@ export default {
   name: "CompanyDashboard",
   directives: { tip: vTip },
   components: {
-    OverflowMenu, CompanyModelFit, CompanyHiredSpecialists, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyBrief, CompanyRegister, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
+    OverflowMenu, CompanyModelFit, CompanyHiredSpecialists, CompanyRenderLimit, CompanyTeamStatus, CompanyBackgroundSettings, DownloadRequirement, CompanyWorkflowStudio, CompanyWorkerModel, CompanyBrief, CompanyRegister, CompanyOperationalFiles, CompanySales, CompanyTeamDossiers, CompanyGettingStarted, CompanyGrants, CompanyTenders, CompanyBilling, CompanyPurchasing, CompanyInbox, CompanyDeliverableLibrary, CompanyMarkdown, CompanyQuestion, CompanyMission,
     CompanyWorkflowProgress, CompanyTaskReview, AgentWorkersPanel, SmartAgentJobsPanel, SmartAgentHireModal, BzCloseButton, BonzaiDataTable, BonzaiEmptyState, CompanyArtifactPreview, CompanyConnectors, CompanyLiveFeed, CompanyGoalRoom, CompanyPlanning, CompanyGmao },
   props: {
     charter: { type: Object, required: true },

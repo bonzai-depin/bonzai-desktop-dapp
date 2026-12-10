@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { earnable, goesAlone, offered, unchangedStreak, UNCHANGED } from "../src/shared/earnedRule.js";
-import { ACTION_STREAK, TEAM_ACTIONS, looksStanding, normalizeRule, parseRule, wordNumber } from "../src/shared/teamRules.js";
+import { ACTION_STREAK, TEAM_ACTIONS, looksStanding, normalizeRule, parseRule, readRule, wordNumber } from "../src/shared/teamRules.js";
 import { breaksRule, looksLikeCase, plannedFollowup, readCase, updateInput, salesNotice, salesNotices } from "../src/shared/salesDesk.js";
 import { readOrder } from "../src/shared/teamOrders.js";
 import { answerQuestion, looksLikeQuestion, readQuestion } from "../src/shared/teamQuestions.js";
@@ -503,4 +503,24 @@ test("a question counts by the day a case was opened or an offer sent, and knows
   assert.equal(ids("Combien de devis acceptés ce mois ?"), "BJ");
   const asks = (text) => answerQuestion(readQuestion(text, { customers, now: NOW, hasCases: true }), { cases, tasks: [] }).verdict;
   assert.deepEqual([asks("Est-ce que Petit a accepté ?"), asks("Est-ce que Leroy a accepté ?"), asks("Dupont a-t-il accepté le devis ?")], ["no", "none", "yes"]);
+});
+
+test("a music video team's owner sets the rendering limit in a sentence, in hours or minutes, or nothing is kept", () => {
+  // Past this limit the team proposes buying the rendering of the shots left; every purchase still waits for the owner.
+  const market = ["team", "market"];
+  assert.deepEqual(parseRule("limite de rendu 2 heures", market), { rule: "render_limit", domain: "market", params: { minutes: 120 } });
+  assert.deepEqual(parseRule("Limite de rendu : 90 minutes", market)?.params, { minutes: 90 });
+  assert.deepEqual(parseRule("render limit 1h30", market)?.params, { minutes: 90 });
+  assert.deepEqual(parseRule("límite de renderizado 3 horas", market)?.params, { minutes: 180 });
+  assert.deepEqual(parseRule("limite de rendu 1,5 heure", market)?.params, { minutes: 90 });
+  // A team the market does not weigh has no such rule.
+  assert.equal(parseRule("limite de rendu 2 heures", ["team"]), null);
+  // Never kept as less than the sentence says: an order beside it, another figure, two limits, or a limit out of range.
+  assert.deepEqual(readRule("limite de rendu 2 heures et paie le fournisseur", market).problem, { code: "unread", words: "paie le fournisseur" });
+  assert.deepEqual(readRule("limite de rendu 2 heures pour le clip 3", market).problem, { code: "unread", words: "clip 3" });
+  assert.deepEqual(readRule("limite de rendu 2 heures ou 90 minutes", market).problem, { code: "unread", words: "2 heures … 90 minutes" });
+  assert.deepEqual(readRule("limite de rendu 2 minutes", market).problem, { code: "unread", words: "2 minutes" });
+  assert.deepEqual(readRule("limite de rendu 30 heures", market).problem, { code: "unread", words: "30 heures" });
+  // The team's other instructions read as before.
+  assert.deepEqual(parseRule("Toute tâche en cours sans changement depuis 3 jours est signalée", market)?.params, { days: 3 });
 });
