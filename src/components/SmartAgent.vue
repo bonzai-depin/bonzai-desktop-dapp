@@ -2319,7 +2319,7 @@ export default {
 }
 
 .agent-runner-cockpit__promise {
-  max-width: 84ch;
+  max-width: var(--bz-measure);
   margin: 0;
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-body);
@@ -2502,7 +2502,7 @@ h1.bz-h1 {
 
 .bz-screen-header .bz-screen-subtitle {
   margin: 0;
-  max-width: 60ch;
+  max-width: var(--bz-measure);
   color: var(--bz-fg-low);
   font-size: var(--bz-size-meta);
   line-height: var(--bz-line-body);

@@ -3516,7 +3516,7 @@ h2.bz-h2 {
 }
 .bz-screen-header .bz-screen-subtitle {
   margin: 0;
-  max-width: 60ch;
+  max-width: var(--bz-measure);
   color: var(--bz-fg-low);
   font-size: var(--bz-size-meta);
   line-height: var(--bz-line-body);

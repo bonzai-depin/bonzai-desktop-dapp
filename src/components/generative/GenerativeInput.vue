@@ -302,7 +302,7 @@ defineExpose({ focus() { taEl.value?.focus(); } });
 .bz-gen-input__head { display: grid; gap: var(--bz-space-2); }
 .bz-gen-input__head h1 { margin: 0; color: var(--bz-fg); }
 .bz-gen-input__head .bz-eyebrow { margin: 0; }
-.bz-gen-input__sub { margin: 0; max-width: 60ch; }
+.bz-gen-input__sub { margin: 0; max-width: var(--bz-measure); }
 
 /* Mode chips — same shape as NetworkSettings tier filters. */
 .bz-gen-input__modes {

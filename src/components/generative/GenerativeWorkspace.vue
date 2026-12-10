@@ -192,7 +192,7 @@ const emit = defineEmits(["update:modelValue"]);
 }
 .bz-workspace__subtitle {
   margin: 0;
-  max-width: 60ch;
+  max-width: var(--bz-measure);
 }
 .bz-workspace__actions {
   display: inline-flex;
