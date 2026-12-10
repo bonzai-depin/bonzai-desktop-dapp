@@ -596,7 +596,7 @@ Return ONLY the JSON, no explanation.`;
   margin-bottom: var(--bz-space-5);
   padding: var(--bz-space-4);
   border: 1px solid var(--bz-border);
-  border-radius: 8px;
+  border-radius: var(--bz-r);
   background: var(--bz-card);
 }
 
@@ -613,8 +613,8 @@ Return ONLY the JSON, no explanation.`;
   gap: var(--bz-space-2);
   margin: 0;
   color: var(--bz-fg);
-  font-size: 1.25rem;
-  line-height: 1;
+  font-size: var(--bz-size-h3);
+  line-height: var(--bz-line-tight);
 }
 
 .model-requirements .model-list {
@@ -628,7 +628,7 @@ Return ONLY the JSON, no explanation.`;
   justify-content: space-between;
   align-items: center;
   gap: var(--bz-space-3);
-  padding: 0.75rem 0;
+  padding: var(--bz-space-3) 0;
   border-bottom: 1px solid var(--bz-border);
 }
 
@@ -639,7 +639,7 @@ Return ONLY the JSON, no explanation.`;
 .model-requirements .model-info {
   display: flex;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: var(--bz-space-2);
   min-width: 0;
   color: var(--bz-fg-mid);
 }
@@ -648,7 +648,7 @@ Return ONLY the JSON, no explanation.`;
   margin: var(--bz-space-1) 0 0;
   color: var(--bz-fg-low);
   font-size: var(--bz-size-meta);
-  line-height: 1.35;
+  line-height: var(--bz-line-tight);
 }
 
 .model-requirements .model-size {
@@ -661,10 +661,10 @@ Return ONLY the JSON, no explanation.`;
   display: inline-flex;
   align-items: center;
   gap: var(--bz-space-1);
-  min-height: 28px;
+  min-height: calc(var(--bz-space-6) - var(--bz-space-1));
   padding: 0 var(--bz-space-2);
   border: 1px solid var(--bz-border);
-  border-radius: 999px;
+  border-radius: var(--bz-r-pill);
   background: var(--bz-panel);
   color: var(--bz-fg-mid);
   font-size: var(--bz-size-meta);
@@ -699,10 +699,10 @@ Return ONLY the JSON, no explanation.`;
 
 .skill-input {
   width: 100%;
-  min-height: 40px;
+  min-height: calc(var(--bz-space-6) + var(--bz-space-2));
   padding: 0 var(--bz-space-3);
   border: 1px solid var(--bz-border);
-  border-radius: 8px;
+  border-radius: var(--bz-r);
   outline: 0;
   background: var(--bz-panel);
   color: var(--bz-fg);
@@ -714,7 +714,7 @@ Return ONLY the JSON, no explanation.`;
 }
 
 .skill-textarea {
-  min-height: 88px;
+  min-height: calc(var(--bz-space-8) + var(--bz-space-5));
   padding-top: var(--bz-space-3);
   resize: vertical;
 }
@@ -731,7 +731,7 @@ Return ONLY the JSON, no explanation.`;
   margin: 0;
   color: var(--bz-fg-low);
   font-size: var(--bz-size-meta);
-  line-height: 1.4;
+  line-height: var(--bz-line-body);
 }
 
 .image-preview {
@@ -756,9 +756,9 @@ Return ONLY the JSON, no explanation.`;
   white-space: pre-wrap;
   background: var(--bz-scrim);
   padding: var(--bz-space-4);
-  border-radius: 8px;
+  border-radius: var(--bz-r);
   color: var(--bz-fg-mid);
-  font-size: 0.85rem;
+  font-size: var(--bz-size-meta);
 }
 
 @media (max-width: 760px) {
@@ -785,18 +785,18 @@ Return ONLY the JSON, no explanation.`;
   }
 }
 .skill-runner--production .skill-panel{background:transparent;border:0;padding:0;min-width:0}
-.skill-runner--production .skill-label{font-family:var(--bz-font-body);font-style:normal;font-weight:500;font-size:14px}
+.skill-runner--production .skill-label{font-family:var(--bz-font-body);font-style:normal;font-weight:var(--bz-weight-regular);font-size:var(--bz-size-body)}
 .skill-runner--production .skill-help{color:var(--bz-fg-mid)}
 .skill-runner--production .skill-field,.skill-runner--production .skill-field__inner,.skill-runner--production .skill-control{min-width:0}
-.skill-runner--production a{color:var(--bz-accent);font-size:13px}
-.production-download-ready{display:flex;align-items:center;gap:8px;color:var(--bz-fg-mid);font-size:13px;margin:0}
-.production-download-ready .material-symbols-outlined{color:var(--bz-success);font-size:18px}
+.skill-runner--production a{color:var(--bz-accent);font-size:var(--bz-size-data)}
+.production-download-ready{display:flex;align-items:center;gap:var(--bz-space-2);color:var(--bz-fg-mid);font-size:var(--bz-size-data);margin:0}
+.production-download-ready .material-symbols-outlined{color:var(--bz-success);font-size:var(--bz-type-18)}
 .production-file-picker{position:relative;justify-content:center;width:fit-content;max-width:100%;overflow:hidden}
 .production-file-picker input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;max-width:100%;min-width:0}
 .production-file-picker:focus-within{outline:2px solid var(--bz-accent);outline-offset:2px}
-.production-file-picker .material-symbols-outlined{font-size:18px}
+.production-file-picker .material-symbols-outlined{font-size:var(--bz-type-18)}
 </style>
 
 <style scoped>
-.production-panels{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}.production-panels>div{width:100px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.production-panels img{width:100px;height:100px;object-fit:cover;border-radius:var(--bz-r)}.production-panels button{background:var(--bz-raised);color:var(--bz-fg);border:1px solid var(--bz-border);border-radius:4px;cursor:pointer}.production-attached{display:flex;align-items:center;gap:12px;margin-top:12px}.production-input-error{color:var(--bz-danger)}
+.production-panels{display:flex;gap:var(--bz-space-3);flex-wrap:wrap;margin-top:var(--bz-space-3)}.production-panels>div{width:100px;display:flex;align-items:center;gap:var(--bz-space-2);flex-wrap:wrap}.production-panels img{width:100px;height:100px;object-fit:cover;border-radius:var(--bz-r)}.production-panels button{background:var(--bz-raised);color:var(--bz-fg);border:1px solid var(--bz-border);border-radius:var(--bz-r-xs);cursor:pointer}.production-attached{display:flex;align-items:center;gap:var(--bz-space-3);margin-top:var(--bz-space-3)}.production-input-error{color:var(--bz-danger)}
 </style>
