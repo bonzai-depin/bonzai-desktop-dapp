@@ -889,7 +889,7 @@ import { addAudioInference } from "../stores/inferenceStore.js";
 import { inspector } from "../services/generationInspector.service.js";
 import { generationElapsedMs } from "../shared/generationTiming.js";
 import { useI18n } from "../i18n/index.js";
-import { downloadNeed } from "../utils/downloadPresentation.js";
+import { downloadNeed, fileBytes } from "../utils/downloadPresentation.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -2241,7 +2241,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       readiness.missingGguf = allMissing.length > 0;
       readiness.ggufNames = allMissing.map((g) => ({
         name: (g.path || g.name || "").split("/").pop(),
-        bytes: Number(g.expected_size) || null,
+        bytes: fileBytes(g),
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;

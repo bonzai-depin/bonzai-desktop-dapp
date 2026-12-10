@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { knownDownloadPart, downloadPart } from '../src/utils/downloadParts.js';
-import { downloadItems, pinnedBytes } from '../src/utils/downloadPresentation.js';
+import { downloadItems, downloadNeed, fileBytes, pinnedBytes, planRows } from '../src/utils/downloadPresentation.js';
 
 // Every file and repository /pipelines/plan can list, read from the server's own plan builder.
 function plannedNames() {
@@ -55,4 +55,19 @@ test('rows that are the same part add up, and a size the plan did not pin is nev
   assert.equal(pinnedBytes({ filesizeBytes: 7_480_000_000 }), 7_480_000_000, 'a language model file carries its published size');
   const music = downloadItems([{ repo: 'ACE-Step/acestep-v15-xl-turbo-diffusers', bytes: 1.1e10 }, { category: 'text', part: 'lyrics', bytes: 2.4e9 }], 'audio');
   assert.deepEqual(music.map(({ part, category }) => `${part}:${category}`), ['model:music', 'lyrics:language'], 'Music lists its model and its lyrics model as two rows');
+});
+
+test('a resumed download shows and needs only what it has not fetched yet', () => {
+  // A restart resumes each file from its .part. The plan says how much is left: the card shows that, and the free
+  // space must hold only that, or a resume that fits would be refused for the bytes it already wrote.
+  const gguf = { name: 'ltx-2-19b-dev-q8_0.gguf', expected_size: 20e9, remaining_bytes: 5e9, ok: false };
+  assert.equal(fileBytes(gguf), 5e9);
+  assert.equal(fileBytes({ expected_size: 20e9 }), 20e9, 'a plan from before this field reads as the whole file');
+  assert.equal(fileBytes({ expected_size: 20e9, remaining_bytes: null }), 20e9);
+  assert.equal(fileBytes({ expected_size: 20e9, remaining_bytes: 30e9 }), 20e9, 'never more than the file');
+  assert.equal(fileBytes({ remaining_bytes: 5e9 }), null, 'no pinned size: unknown, whatever else is said');
+  assert.equal(pinnedBytes(gguf), 5e9);
+  const plan = { ok: false, repos: [{ repo: 'Lightricks/LTX-2', ok: false, missing: ['a'], bytes: 4e9 }], required_files: [gguf] };
+  assert.deepEqual(planRows(plan, 'video').map(row => row.bytes), [4e9, 5e9]);
+  assert.equal(downloadNeed(plan).needBytes, 9e9, 'the space check counts what is left, as the server does');
 });

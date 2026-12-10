@@ -241,6 +241,38 @@ class DownloadNeedTest(OfflineScope):
         self.scope["download_manager"].new_or_active.assert_not_called()
         self.assertOffline()
 
+    def test_a_resumed_download_needs_only_what_it_has_not_got(self):
+        # A restart resumes each file from its .part. Those bytes already left the free space, so counting the
+        # whole pinned size again would refuse a resume that fits. The .part files here are sparse: no disk used.
+        full = self.plan("video_fast")
+        ltx = self.scope["REPO_SPECS"]["Lightricks/LTX-2"]["file_sizes"]
+        name, size = max(ltx.items(), key=lambda item: item[1])
+        repo_part = self.scope["repo_local_dir"]("Lightricks/LTX-2") / (name + ".part")
+        gguf = self.scope["LTX2_GGUF_NAME"]
+        gguf_size = self.scope["EXPECTED_SIZES"][gguf]
+        gguf_part = self.models / (gguf + ".part")
+        for part, length in ((repo_part, size - 1_000_000), (gguf_part, gguf_size - 2_000_000)):
+            part.parent.mkdir(parents=True, exist_ok=True)
+            with open(part, "wb") as handle:
+                handle.truncate(length)
+        self.scope["_readiness_cache"].clear()
+        self.scope["_plan_cache"].clear()
+        resumed = self.plan("video_fast")
+        held = (size - 1_000_000) + (gguf_size - 2_000_000)
+        self.assertEqual(resumed["download_bytes"], full["download_bytes"] - held)
+        row = next(f for f in resumed["required_files"] if f["name"] == gguf)
+        self.assertEqual(row["remaining_bytes"], 2_000_000, "the card shows what is left of the file")
+        self.assertEqual(row["expected_size"], gguf_size, "and still knows its whole size")
+
+        class Started(Exception):
+            pass
+        self.scope["download_manager"].new_or_active.side_effect = Started
+        free = resumed["download_bytes"] + 1_000_000  # room for the rest, not for the whole download again
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=free)):
+            with self.assertRaises(Started, msg="a resume that fits is not refused for lack of space"):
+                self.scope["_start_prefetch_pipeline"]("video_fast")
+        self.assertOffline()
+
 
 if __name__ == "__main__":
     unittest.main()

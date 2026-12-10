@@ -11,6 +11,7 @@
 import axios from 'axios';
 import { paintAll, looksLikeScene, paintingAt, paintingSeconds, notePace, chosenResolution, PAINT_RESOLUTIONS } from '../components/gen3d/generatedAssets.js';
 import { routeFlaskRequest } from './inferenceRouter.service.js';
+import { fileBytes } from '../utils/downloadPresentation.js';
 
 const DATABASE = 'bonzai-3d-generated', STORE = 'assets';
 let opening = null;
@@ -49,7 +50,7 @@ export const PAINT_PIPELINE = 'image_turbo';
 /** What a pipeline plan says is not on this device yet: model repositories and single files, the GGUF among them. */
 export function missingFromPlan(plan) {
   const repos = (Array.isArray(plan?.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || (Array.isArray(repo.missing) ? repo.missing.length : Number(repo.missing) || 0) > 0)).map(repo => ({ name: String(repo.repo ?? ''), category: 'image', bytes: Number.isFinite(repo.bytes) ? repo.bytes : null }));
-  const files = (Array.isArray(plan?.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true).map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category: 'image', bytes: Number(file.expected_size) || null }));
+  const files = (Array.isArray(plan?.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true).map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category: 'image', bytes: fileBytes(file) }));
   const missing = [...repos, ...files].filter(item => item.name);
   // Not ready and nothing named: the model itself is what is missing.
   return missing.length || plan?.ok ? missing : [{ name: '', category: 'image' }];

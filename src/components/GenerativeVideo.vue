@@ -408,7 +408,7 @@ import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import BonzaiPulse from "./BonzaiPulse.vue";
 import DownloadRequirement from "./DownloadRequirement.vue";
-import { downloadNeed } from "../utils/downloadPresentation.js";
+import { downloadNeed, fileBytes } from "../utils/downloadPresentation.js";
 import { cancelLocalDownloads } from "../services/downloadCancellation.js";
 import GenerativeActions from "./generative/GenerativeActions.vue";
 import GenerativeInput from "./generative/GenerativeInput.vue";
@@ -1219,7 +1219,7 @@ export default {
       readiness.missingGguf = missingFiles.length > 0;
       readiness.ggufNames = missingFiles.map((f) => ({
         name: (f.name || f.path || "").split("/").pop(),
-        bytes: Number(f.expected_size) || null,
+        bytes: fileBytes(f),
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;

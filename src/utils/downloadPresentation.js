@@ -58,7 +58,7 @@ export function planRows(plan, category) {
   const repos = (Array.isArray(plan.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || missing(repo.missing) > 0))
     .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: Number.isFinite(repo.bytes) ? repo.bytes : null }));
   const files = (Array.isArray(plan.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true)
-    .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: Number(file.expected_size) || null }));
+    .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: fileBytes(file) }));
   return [...repos, ...files].filter(row => row.repo || row.name);
 }
 
@@ -70,8 +70,20 @@ export function refusedPlan(plan, refusal) {
   return { ...(plan || {}), ...(refusal || {}), repos: plan?.repos, required_files: plan?.required_files };
 }
 
+/**
+ * What a plan's file still takes: its pinned size less what a resumed download already holds (`remaining_bytes`),
+ * or null when the plan pinned no size.
+ */
+export function fileBytes(file = {}) {
+  const expected = Number(file.expected_size);
+  if (!(expected > 0)) return null;
+  const remaining = file.remaining_bytes == null ? NaN : Number(file.remaining_bytes);
+  return Number.isFinite(remaining) && remaining >= 0 ? Math.min(remaining, expected) : expected;
+}
+
 /** The bytes a plan pinned for an item, or null. A size written as text is the static catalog's: never shown. */
 export function pinnedBytes(value = {}) {
+  if (value.bytes === undefined && Number(value.expected_size) > 0) return fileBytes(value);
   for (const field of ['bytes', 'expected_size', 'filesizeBytes']) {
     const bytes = Number(value[field]);
     if (Number.isFinite(bytes) && bytes > 0) return bytes;
@@ -127,7 +139,7 @@ export function downloadNeed(...plans) {
     }
     for (const file of files || []) {
       if (!file || file.ok) continue;
-      if (Number(file.expected_size) > 0) counted.set(`file:${file.name}`, Number(file.expected_size));
+      if (Number(file.expected_size) > 0) counted.set(`file:${file.name}`, fileBytes(file));
       else needKnown = false;
     }
   }

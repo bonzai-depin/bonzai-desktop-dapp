@@ -2084,7 +2084,10 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         path = root / name
         if not path.is_file():
             report["missing"].append(name)
-            report["bytes"] += size
+            # A resumed download already holds the bytes of its .part (see _stream_download): only the rest
+            # is still to come, and only the rest must fit in the free space, which those bytes already left.
+            part = path.with_suffix(path.suffix + ".part")
+            report["bytes"] += max(0, size - (part.stat().st_size if part.is_file() else 0))
         elif path.stat().st_size != size:
             report["missing"].append(f"{name} (incomplete)")
             report["bytes"] += size
@@ -2342,6 +2345,9 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
     exists = p.exists() and p.stat().st_size > 0
     size_on_disk = int(p.stat().st_size) if exists else 0
     expected_size = int(entry.get("size") or 0) or _expected_size(name, url)
+    # What a resumed download already holds in its .part file (see _stream_download).
+    part = p.with_suffix(p.suffix + ".part")
+    part_bytes = int(part.stat().st_size) if part.is_file() else 0
     size_ok = exists and (expected_size <= 0 or size_on_disk == expected_size)
     integrity_ok = size_ok
     if size_ok and p.suffix == ".safetensors":
@@ -2364,6 +2370,8 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
         "name": name, "url": url, "path": str(p),
         "exists": bool(exists), "ok": bool(ok),
         "size_on_disk": size_on_disk, "expected_size": int(expected_size or 0),
+        # Still to download: the pinned size less what a resumed download holds, never below nothing.
+        "remaining_bytes": 0 if ok else max(0, int(expected_size or 0) - part_bytes),
         "reason": reason,
     }
 
@@ -2450,7 +2458,8 @@ def _download_need(repos: List[Dict[str, Any]], files: List[Dict[str, Any]]) -> 
         if entry.get("ok"):
             continue
         if int(entry.get("expected_size") or 0) > 0:
-            need += int(entry["expected_size"])
+            # Only what is left: a resumed download's .part bytes are already off the free space.
+            need += int(entry.get("remaining_bytes", entry["expected_size"]))
         else:
             known = False
     return {"download_bytes": need, "download_bytes_known": known, "free_bytes": _free_bytes()}
