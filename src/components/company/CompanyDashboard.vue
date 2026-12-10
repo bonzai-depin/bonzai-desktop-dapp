@@ -1204,7 +1204,7 @@
       </div>
     </div>
   </div>
-  <CompanyTaskReview v-if="taskReview" :company-id="charter.id" :issue="taskReview" @close="taskReview = null" @saved="store.refreshActive()" @open-operational-record="openOperationalRecord" />
+  <CompanyTaskReview v-if="taskReview" :company-id="charter.id" :issue="taskReview" @close="taskReview = null" @saved="store.refreshActive()" @open-operational-record="openOperationalRecord" @open-jobs="openJobs" />
 </template>
 
 <script>
@@ -1347,6 +1347,13 @@ export default {
     const activeChannel = ref("command");
     const inboxReview = ref(null);
     const inboxWorkspace = ref(null);
+    // A paid result is contested at its escrow job: the team's Jobs & Payments opens, where its dispute is raised.
+    async function openJobs() {
+      if (!marketReady.value) return;
+      active.value = 'org'; hiring.value = true;
+      await nextTick();
+      document.querySelector('[data-tour="market-jobs"]')?.scrollIntoView({ block: 'start' });
+    }
     async function openCompanyIntake(sourceId) {
       active.value = 'approvals';
       await nextTick();
@@ -2698,7 +2705,7 @@ export default {
       catalogColumns, treasuryColumns, auditColumns,
       companionName, companionImage, roleDisplayName, llmLabel, pipelineLabel, skillShortName, fmtMoney, fmtCount, fmtTime,
       modelAvailability, modelDownloading, modelNeedsDownload, downloadRoleModel, saveWorkerModel, refreshModelAvailability,
-      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel, hardwareRead,
+      missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel, hardwareRead, openJobs,
       roleDownloadItems, roleDownloadNeed, roleDownloadProgress, roleDownloadError, isCancellingRoleDownloads, cancelRoleDownloads,
       roleConnectorCount, auditActionLabel,
       clearCatalog, removeContent, requestDeleteIssue, requestDeleteContent,

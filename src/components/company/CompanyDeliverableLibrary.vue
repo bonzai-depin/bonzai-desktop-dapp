@@ -393,6 +393,7 @@ async function perform(action, success) {
 .deliverable-preview__where { margin: 0; padding: var(--bz-space-2) var(--bz-space-7) 0; color: var(--bz-fg-mid); font: var(--bz-weight-regular) var(--bz-type-meta)/var(--bz-leading-meta) var(--bz-font-body); }
 .deliverable-file__status.is-warning { color: var(--bz-warning); }
 .deliverable-file__status.is-success { color: var(--bz-success); }
+.deliverable-file__status.is-danger { color: var(--bz-danger); }
 .deliverable-file small {
   font-size: var(--bz-size-meta);
   line-height: 1.5;

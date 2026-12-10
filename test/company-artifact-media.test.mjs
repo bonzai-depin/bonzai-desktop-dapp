@@ -41,6 +41,21 @@ test('review badges reflect the exact version approved rather than all outputs i
   assert.equal(artifactReviewState(row, [{ ...task, id: 'another-workspace-task' }]).issue, null);
 });
 
+test('a received result that failed its checks is flagged in Results, never shown as a neutral "Saved"', async () => {
+  const task = { id: 'hired', execution: { steps: [{ id: 'batch', status: 'requires_input', output: { received: true, contentIds: ['clip-3'], checks: ['A file that came back is not the kind of work asked for.'] } }] } };
+  assert.deepEqual(artifactReviewState({ id: 'clip-3', meta: { issueId: 'hired' } }, [task]), { label: 'Failed its checks', tone: 'danger', issue: task });
+  // A batch comes back as a "workflow": its files are still checked against the kind of work asked.
+  const { receivedProblems } = await import('../src/shared/receivedResults.js');
+  const batch = { text: '', artifacts: [{ id: 'clip-3', mimeType: 'video/mp4', size: 2048 }, { id: 'clip-4', mimeType: 'image/png', size: 900 }] };
+  assert.deepEqual(receivedProblems({ capability: 'workflow', ...batch }), [], 'the pipeline it came back from checks nothing');
+  assert.deepEqual(receivedProblems({ capability: 'video', ...batch }), ['A file that came back is not the kind of work asked for.']);
+  const { readFileSync } = await import('node:fs');
+  const panel = readFileSync('src/components/AgentWorkersPanel.vue', 'utf8');
+  assert.match(panel, /receivedProblems\(\{ capability: ticketCapability\.value \|\| ticket\.value\.result\?\.pipeline,/, 'the ticket is checked against what was asked');
+  assert.match(panel, /ticketCapability\.value = String\(job\.execution\?\.capability \|\| ''\);/, 'taken from the job sent');
+  assert.match(panel, /ticketCapability\.value = String\(saved\.capability \|\| ''\);/, 'and kept across a restart');
+});
+
 
 test('text saved as a blob can be previewed and copied without exposing private reasoning', async () => {
   const row = { id: 'script', pipeline: 'text', blobId: 'text-blob', blobExt: 'md' };

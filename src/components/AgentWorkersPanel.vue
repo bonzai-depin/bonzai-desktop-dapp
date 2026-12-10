@@ -171,7 +171,8 @@ async function runJob(job) { await work(async () => {
   selected.value = worker;
   const requestId = ethers.id(`bonzai-worker:${job.terms.chainId}:${job.terms.escrow}:${job.jobId}`);
   // Save before dispatch; the same job always uses the same ticket even after restart.
-  await window.electronAPI.store.set(`workerTicket:${props.companyId}`, { worker:JSON.parse(JSON.stringify(worker)), requestId });
+  ticketCapability.value = String(job.execution?.capability || '');
+  await window.electronAPI.store.set(`workerTicket:${props.companyId}`, { worker:JSON.parse(JSON.stringify(worker)), requestId, capability: ticketCapability.value });
   received.value = []; kept.value = false;
   ticket.value = await callWorker(worker, 'execute', { requestId, ...job.execution, job: createJobPacket(job) });
 }); }
@@ -179,7 +180,9 @@ async function exportFile(file) { await work(() => window.electronAPI.agentWorke
 async function copyDelivery(run) { await work(() => navigator.clipboard.writeText(deliveryEvidence(run))); }
 // What a worker sends back is received, not delivered: code checks it, the owner looks at it, and
 // only the owner's "Keep in Results" makes it a team result.
-const ticketChecks = computed(() => ticket.value?.status === 'completed' ? receivedProblems({ capability: ticket.value.result?.pipeline, text: ticket.value.result?.text, artifacts: ticket.value.result?.artifacts }) : []);
+// Checked against the kind of work asked: a batch comes back as a "workflow", and each of its files must still be that kind.
+const ticketCapability = ref('');
+const ticketChecks = computed(() => ticket.value?.status === 'completed' ? receivedProblems({ capability: ticketCapability.value || ticket.value.result?.pipeline, text: ticket.value.result?.text, artifacts: ticket.value.result?.artifacts }) : []);
 const allReceived = computed(() => (ticket.value?.result?.artifacts || []).every(artifact => received.value.some(file => file.artifactId === artifact.id)));
 const keptKey = () => `workerResult:${props.companyId}:${ticket.value.requestId}`;
 async function checkTicket() { await work(async () => { ticket.value = await callWorker(selected.value, 'status', { requestId: ticket.value.requestId });
@@ -208,7 +211,7 @@ async function keepDelivery() { await work(async () => {
   kept.value = true; notice.value = 'Kept in team Results.';
 }); }
 defineExpose({openOffer:()=>{offering.value=true;}});
-onMounted(async () => { try { workflowCatalog.value = await (await import('../services/agentWorkflows.js')).getAvailableAgentWorkflows(); agents.value = (await loadSmartAgents()).filter(a => !a.isLocal); const saved = await window.electronAPI?.store?.get(`workerTicket:${props.companyId}`); if (saved) { selected.value = saved.worker; ticket.value = { requestId: saved.requestId, status: 'Saved request' }; } } catch(e) { error.value = e.message; } });
+onMounted(async () => { try { workflowCatalog.value = await (await import('../services/agentWorkflows.js')).getAvailableAgentWorkflows(); agents.value = (await loadSmartAgents()).filter(a => !a.isLocal); const saved = await window.electronAPI?.store?.get(`workerTicket:${props.companyId}`); if (saved) { selected.value = saved.worker; ticketCapability.value = String(saved.capability || ''); ticket.value = { requestId: saved.requestId, status: 'Saved request' }; } } catch(e) { error.value = e.message; } });
 </script>
 <style scoped>
 .worker-panel,.worker-panel * { box-sizing:border-box; }

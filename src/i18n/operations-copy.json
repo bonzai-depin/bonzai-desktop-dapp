@@ -5804,7 +5804,8 @@
     "{count} fait(s) sur lesquels vos dossiers ne s’accordent pas : l’équipe attend votre choix": "cmms_2af6b0cf1",
     "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix": "cmms_2af6b0cf1",
     "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice": "cmms_2af6b0cf1",
-    "Looking for a provider for the shots left…": "cmms_59dafff6d"
+    "Looking for a provider for the shots left…": "cmms_59dafff6d",
+    "Failed its checks": "cmms_b55862344"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9402,7 +9403,8 @@
     "cmms_3dd23006d": "Each value and its source",
     "cmms_567e6feae": "Under each value: the team, the record and the date it last changed.",
     "cmms_2af6b0cf1": "{count} [[count|one=fact|other=facts]] your records disagree on: the team waits for your choice",
-    "cmms_59dafff6d": "Looking for a provider for the shots left…"
+    "cmms_59dafff6d": "Looking for a provider for the shots left…",
+    "cmms_b55862344": "Failed its checks"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13000,6 +13002,7 @@
     "cmms_3dd23006d": "Chaque valeur et sa source",
     "cmms_567e6feae": "Sous chaque valeur : l’équipe, la fiche et la date de sa dernière modification.",
     "cmms_2af6b0cf1": "{count} [[count|one=fait|other=faits]] sur [[count|one=lequel|other=lesquels]] vos dossiers ne s’accordent pas : l’équipe attend votre choix",
-    "cmms_59dafff6d": "Recherche d’un fournisseur pour les plans restants…"
+    "cmms_59dafff6d": "Recherche d’un fournisseur pour les plans restants…",
+    "cmms_b55862344": "Échec des vérifications"
   }
 }

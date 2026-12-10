@@ -15,13 +15,18 @@
       <details><summary>{{ $ui('Saved inputs and result') }}</summary><pre>{{ JSON.stringify({ action: step.resolvedAction || step.action, output: step.output, error: step.error }, null, 2) }}</pre></details>
       <button v-if="approvalTarget" class="bz-btn bz-btn--ghost" @click="openRecord">{{ approvalRecordLabel(approvalTarget, i18n.state.locale) }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
       <button v-if="step.action.type === 'runWorkflow' && !received" class="bz-btn bz-btn--ghost" @click="openWorkflow">{{ $ui('Open workflow') }}<span class="material-symbols-outlined" aria-hidden="true">north_east</span></button>
-      <label v-if="received">{{ $ui('What is wrong with it') }}<textarea v-model="evidence" rows="4" :placeholder="$ui('Say what to change. The task tries again, and a paid or external action asks for your approval first.')" /></label>
+      <!-- Paid through an escrow job, a result cannot be asked for again: what is wrong with it goes to the job's dispute. -->
+      <template v-if="paid">
+        <p class="task-review__hint">{{ $t('companyScreen.paidDispute', { job: paidJob }) }}</p>
+        <button v-tip="$t('companyScreen.paidOpenJobsTip')" type="button" class="bz-btn bz-btn--ghost" @click="openJobs">{{ $t('companyScreen.paidOpenJobs') }}<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+      </template>
+      <label v-else-if="received">{{ $ui('What is wrong with it') }}<textarea v-model="evidence" rows="4" :placeholder="$ui('Say what to change. The task tries again, and a paid or external action asks for your approval first.')" /></label>
       <template v-else>
         <label>{{ $ui('What did you verify?') }}<select v-model="decision"><option value="completed">{{ $ui('The work completed — save my evidence') }}</option><option value="not_performed">{{ $ui('No action occurred — allow a fresh attempt') }}</option></select></label>
         <label>{{ $ui(decision === 'completed' ? 'Deliverable or verification evidence' : 'How you confirmed that no action occurred') }}<textarea v-model="evidence" rows="6" :placeholder="$ui(decision === 'completed' ? 'Paste the finished output or a verified receipt, with enough detail to review it later.' : 'Record what you checked at the destination.')" /></label>
       </template>
-      <p class="task-review__hint">{{ $ui(chosen === 'completed' ? 'This is recorded as an owner-verified result.' : 'Completed steps remain saved. Any external action needs a fresh approval.') }}</p>
-      <button v-tip="$ui(received ? 'Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.' : 'Enregistre votre constat sur cette étape, avec la preuve saisie.')" :class="['bz-btn', received ? 'bz-btn--ghost' : 'bz-btn--primary']" :disabled="busy || evidence.trim().length < 10" @click="save">{{ $ui(busy ? 'Saving…' : received ? 'Send back' : 'Save review') }}</button>
+      <p v-if="!paid" class="task-review__hint">{{ $ui(chosen === 'completed' ? 'This is recorded as an owner-verified result.' : 'Completed steps remain saved. Any external action needs a fresh approval.') }}</p>
+      <button v-if="!paid" v-tip="$ui(received ? 'Renvoie l’étape avec votre remarque : elle est refaite, et toute action payante ou externe redemande votre accord.' : 'Enregistre votre constat sur cette étape, avec la preuve saisie.')" :class="['bz-btn', received ? 'bz-btn--ghost' : 'bz-btn--primary']" :disabled="busy || evidence.trim().length < 10" @click="save">{{ $ui(busy ? 'Saving…' : received ? 'Send back' : 'Save review') }}</button>
     </template>
     <p v-else>{{ $ui('No uncertain step is recorded. Retry planning from the task list.') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -38,7 +43,7 @@ import { i18n } from '../../i18n/index.js'
 import { operationError } from '../../i18n/operations.js'
 import { useModalAccessibility } from '../../composables/useModalAccessibility.js'
 const props = defineProps({ companyId: String, issue: Object })
-const emit = defineEmits(['close', 'saved', 'open-operational-record'])
+const emit = defineEmits(['close', 'saved', 'open-operational-record', 'open-jobs'])
 const dialog = ref(null), stepId = ref(''), decision = ref('completed'), evidence = ref(''), error = ref(''), busy = ref(false)
 const reviewable = computed(() => (props.issue.execution?.steps || []).filter(step => ['unknown', 'failed', 'unsupported', 'rejected', 'requires_input', 'simulated'].includes(step.status)))
 const step = computed(() => reviewable.value.find(item => item.id === stepId.value) || reviewable.value[0])
@@ -48,6 +53,10 @@ const checks = computed(() => (Array.isArray(step.value?.output?.checks) ? step.
 const received = computed(() => approvable.value || (step.value?.output?.received === true && step.value.status === 'requires_input'))
 // What a received result failed, or a result the owner refuses, is sent back: it is never recorded as done here.
 const chosen = computed(() => (received.value ? 'not_performed' : decision.value))
+// A received result a funded job paid for: its job, whose dispute is the only way to contest it.
+const paidJob = computed(() => (received.value ? String((step.value?.resolvedAction || step.value?.action)?.job?.jobId ?? '') : ''))
+const paid = computed(() => !!paidJob.value)
+function openJobs() { emit('open-jobs', paidJob.value); emit('close') }
 const approvalTarget = computed(() => approvalRecordTarget(step.value?.resolvedAction || step.value?.action))
 const records = ref([]), loadError = ref('')
 let loadVersion = 0

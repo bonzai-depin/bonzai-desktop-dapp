@@ -106,6 +106,8 @@ export function artifactReviewState(row, issues = []) {
   const reviewed = steps.some(step => (step.reviews || []).some(review => review.decision === 'completed' && review.contentIds?.includes(row.id))
     || (step.output?.verifiedBy === 'owner' && step.output?.contentIds?.includes(row.id)));
   if (reviewed) return { label: 'Approved', tone: 'success', issue };
+  // A received result that failed its checks is said as such, never as a neutral "Saved".
+  if (steps.some(step => step.output?.contentIds?.includes(row.id) && Array.isArray(step.output?.checks) && step.output.checks.length)) return { label: 'Failed its checks', tone: 'danger', issue };
   if (steps.some(step => step.output?.status === 'ready_for_review' && step.output?.contentIds?.includes(row.id))) return { label: 'Awaiting review', tone: 'warning', issue };
   return { label: 'Saved', tone: 'neutral', issue };
 }

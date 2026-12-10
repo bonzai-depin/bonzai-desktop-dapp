@@ -2190,7 +2190,8 @@
     "team_ux_56e3badc4e": "Actualizar",
     "to_schedule_d6102": "Por planificar",
     "type_3deb7": "Tipo",
-    "cmms_59dafff6d": "Buscando un proveedor para los planos restantes…"
+    "cmms_59dafff6d": "Buscando un proveedor para los planos restantes…",
+    "cmms_b55862344": "No superó las comprobaciones"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -4383,7 +4384,8 @@
     "team_ux_56e3badc4e": "更新",
     "to_schedule_d6102": "要日程調整",
     "type_3deb7": "種類",
-    "cmms_59dafff6d": "残りのショットを引き受けるプロバイダーを探しています…"
+    "cmms_59dafff6d": "残りのショットを引き受けるプロバイダーを探しています…",
+    "cmms_b55862344": "チェック不合格"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -6576,7 +6578,8 @@
     "team_ux_56e3badc4e": "새로 고침",
     "to_schedule_d6102": "일정 미정",
     "type_3deb7": "유형",
-    "cmms_59dafff6d": "남은 샷을 맡을 공급자를 찾는 중…"
+    "cmms_59dafff6d": "남은 샷을 맡을 공급자를 찾는 중…",
+    "cmms_b55862344": "검사 실패"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -8769,7 +8772,8 @@
     "team_ux_56e3badc4e": "Обновить",
     "to_schedule_d6102": "Запланировать",
     "type_3deb7": "Тип",
-    "cmms_59dafff6d": "Поиск поставщика для оставшихся кадров…"
+    "cmms_59dafff6d": "Поиск поставщика для оставшихся кадров…",
+    "cmms_b55862344": "Не прошёл проверки"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -10962,6 +10966,7 @@
     "team_ux_56e3badc4e": "刷新",
     "to_schedule_d6102": "待排期",
     "type_3deb7": "类型",
-    "cmms_59dafff6d": "正在为剩余镜头寻找提供者…"
+    "cmms_59dafff6d": "正在为剩余镜头寻找提供者…",
+    "cmms_b55862344": "未通过检查"
   }
 }
