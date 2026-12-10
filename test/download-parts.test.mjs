@@ -71,3 +71,12 @@ test('a resumed download shows and needs only what it has not fetched yet', () =
   assert.deepEqual(planRows(plan, 'video').map(row => row.bytes), [4e9, 5e9]);
   assert.equal(downloadNeed(plan).needBytes, 9e9, 'the space check counts what is left, as the server does');
 });
+
+test('every view sizes a file through fileBytes, never from its pinned size alone', () => {
+  // A view that reads expected_size itself shows a resumed file whole, and asks the disk for bytes already written.
+  const offenders = ['src/components', 'src/services', 'src/utils', 'src/composables']
+    .flatMap((dir) => readdirSync(dir, { recursive: true }).map((file) => `${dir}/${file}`))
+    .filter((path) => /\.(vue|js)$/.test(path) && path !== 'src/utils/downloadPresentation.js')
+    .filter((path) => readFileSync(path, 'utf8').includes('expected_size'));
+  assert.deepEqual(offenders, []);
+});

@@ -394,7 +394,7 @@ import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n, i18n } from "../i18n/index.js";
-import { downloadNeed } from "../utils/downloadPresentation.js";
+import { downloadNeed, fileBytes } from "../utils/downloadPresentation.js";
 import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
@@ -972,7 +972,7 @@ export default {
                     .map((repo) => ({ repo, bytes: Number.isFinite(r.bytes) ? r.bytes : null })));
                 const missingFiles = (data.required_files || [])
                   .filter((f) => !f.ok || !f.exists)
-                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), bytes: Number(f.expected_size) || null }));
+                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), bytes: fileBytes(f) }));
                 modelReadinessDetails[modelKey] = {
                   repos: missingRepos,
                   files: missingFiles,
