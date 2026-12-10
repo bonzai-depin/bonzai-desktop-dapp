@@ -71,7 +71,7 @@ test('Video asks for the image adapter only when it starts from an image', { ski
     assert.equal(planned.at(-1), 'video_fast');
 
     await set('mode', 't2v');
-    await page.waitForFunction(() => document.querySelector('.bz-download-requirement__total')?.textContent.trim() === '63 GB');
+    await page.waitForFunction(() => document.querySelector('.bz-download-requirement__total')?.textContent.trim() === '63.0 GB');
     assert.deepEqual(await rows(), ['Supporting files', 'Video model'], 'From Prompt reads no image and needs no adapter');
     assert.equal(planned.at(-1), 'video_fast_t2v');
     await card.getByRole('button', { name: 'Download', exact: true }).click();

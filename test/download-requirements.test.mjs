@@ -138,11 +138,12 @@ test('a size is never shown as 0 MB, and the space sentence tells its two figure
   assert.equal(presentation.downloadSize(2_504_012, english), '2.5 MB');
   assert.deepEqual(presentation.spaceSizes(68.4e9, 68.2e9, english), { size: '68.4 GB', free: '68.2 GB' });
   assert.deepEqual(presentation.spaceSizes(68.04e9, 68.01e9, english), { size: '68.04 GB', free: '68.01 GB' });
-  assert.deepEqual(presentation.spaceSizes(1.77e9, 1e9, english), { size: '1.8 GB', free: '1 GB' });
+  assert.deepEqual(presentation.spaceSizes(1.77e9, 1e9, english), { size: '1.8 GB', free: '1.0 GB' });
   assert.deepEqual(presentation.spaceSizes(1.77e9, 30e6, english), { size: '1.8 GB', free: '30 MB' });
   assert.deepEqual(presentation.spaceSizes(250.4e9, 120.6e9, english), { size: '250 GB', free: '121 GB' });
   assert.deepEqual(presentation.spaceSizes(250.4e9, 250.1e9, english), { size: '250.4 GB', free: '250.1 GB' });
-  assert.deepEqual(presentation.spaceSizes(2e9, 0, english), { size: '2 GB', free: '0 kB' });
+  // Nothing free is said in words by the sentence that shows it, never as "0 kB is free".
+  assert.equal(presentation.spaceSizes(2e9, 0, english), null);
   assert.equal(presentation.spaceSizes(null, 1e9, english), null);
   assert.equal(presentation.spaceSizes(2e9, null, english), null);
 });
@@ -190,17 +191,17 @@ test('a missing repository is never counted as nothing to download', () => {
 test('the card shows the total before a download, and says so instead of starting when it cannot fit', async () => {
   const items = [{ repo: 'Lightricks/LTX-2', category: 'video', bytes: 54e9 }, { name: 'ltx-2-19b-distilled-q3_k_s.gguf', category: 'video', bytes: 14e9 }];
   const fits = await render({ items, needBytes: 68e9, freeBytes: 400e9 });
-  assert.match(fits, />Supporting files<[\s\S]*>54 GB<[\s\S]*>Video model<[\s\S]*>14 GB</);
-  assert.match(fits, /bz-download-requirement__total[^>]*>68 GB</);
+  assert.match(fits, />Supporting files<[\s\S]*>54\.0 GB<[\s\S]*>Video model<[\s\S]*>14\.0 GB</);
+  assert.match(fits, /bz-download-requirement__total[^>]*>68\.0 GB</);
   assert.doesNotMatch(fits, /hard_drive|aria-disabled/);
   const unpinned = [items[0], { name: 'ltx-2-19b-distilled-q3_k_s.gguf', category: 'video' }];
   const lowerBound = await render({ items: unpinned, needBytes: 22e9, needKnown: false, freeBytes: 400e9 });
-  assert.match(lowerBound, />At least 54 GB</, 'the rows it knows, not a smaller figure');
+  assert.match(lowerBound, />At least 54\.0 GB</, 'the rows it knows, not a smaller figure');
   const full = await render({ items, needBytes: 68e9, freeBytes: 40e9 });
   assert.match(full, /hard_drive/);
   assert.match(full, /is-blocked/);
   assert.match(full, /<button[^>]*aria-disabled="true"/);
-  assert.match(full, /role="status"[^>]*>Needs 68 GB; 40 GB is free/);
+  assert.match(full, /role="status"[^>]*>Needs 68\.0 GB; 40\.0 GB is free/);
   // While a download runs, it has already taken its space: no warning.
   assert.doesNotMatch(await render({ items, needBytes: 68e9, freeBytes: 40e9, active: true, progress: 10 }), /hard_drive|Needs/);
 });
@@ -247,8 +248,10 @@ test("a team card's language models each have their own row at their published s
   const both = first.filesizeBytes + second.filesizeBytes;
   // Goal Room: one item per model by its file, the published total beside them.
   const room = await render({ category: 'language', items: [{ name: first.filename }, { name: second.filename }], needBytes: both, needKnown: true });
-  assert.deepEqual(metas(room), [size(first.filesizeBytes), size(second.filesizeBytes)], 'two models became one row, or lost their size');
-  assert.equal(total(room), size(both));
+  const read = presentation.rowSizes([first.filesizeBytes, second.filesizeBytes], english);
+  assert.deepEqual(metas(room), read.rows, 'two models became one row, or lost their size');
+  assert.equal(total(room), read.total);
+  assert.equal(read.total, size(both));
   assert.doesNotMatch(room, /Size not known|At least/);
   // The reader's state: one model by its file.
   const reader = await render({ category: 'language', items: [{ name: first.filename }], needBytes: first.filesizeBytes, needKnown: true });
@@ -265,10 +268,43 @@ test("a team card's language models each have their own row at their published s
   assert.equal(presentation.downloadItems([{ name: 'wan2.2_high_q5.gguf', bytes: 1 }, { name: 'wan2.2_low_q5.gguf', bytes: 2 }], 'video').length, 1);
 });
 
-// Every figure on a card follows one rule, so its rows add up to its total as read.
-test("a card's rows add up to its total as they read", async () => {
-  const html = await render({ category: 'image', items: [
+// Every figure on a card follows one rule, and its rows add up to its total exactly as they read: each row is rounded
+// to the total's last decimal by largest remainder. Rounded on their own, two files of 1.04 GB read
+// "1 GB + 1 GB = 2.1 GB", and the Smart Agents card read "7.5 GB + 12.3 GB + 3.9 GB = 23.6 GB".
+test("a card's rows add up to its total exactly as they read", async () => {
+  const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
+  const metas = html => [...html.matchAll(/__meta">([^<]*)</g)].map(match => match[1]);
+  const total = html => html.match(/__total[^>]*>([^<]*)</)?.[1];
+  const gigabytes = text => Math.round(Number.parseFloat(text) * 10);
+  const card = async bytes => render({ category: 'image', items: bytes.map((size, index) => ({ name: `part-${index}.gguf`, label: `Part ${index}`, bytes: size })) });
+  const pair = await card([1.04e9, 1.04e9]);
+  assert.deepEqual(metas(pair), ['1.1 GB', '1.0 GB']);
+  assert.equal(total(pair), '2.1 GB');
+  const agents = await card([7.46e9, 12.26e9, 3.88e9]);
+  assert.equal(total(agents), '23.6 GB');
+  assert.equal(metas(agents).map(gigabytes).reduce((a, b) => a + b, 0), gigabytes(total(agents)), metas(agents).join(' + '));
+  const image = await render({ category: 'image', items: [
     { name: 'qwen-image-2.1-q4_k_m.gguf', bytes: 11.8e9 }, { name: 'qwen/qwen-image-2.1', bytes: 11.8e9 }, { name: 'qwen-image-2.1-lora.safetensors', bytes: 80e6 }] });
-  assert.deepEqual([...html.matchAll(/__meta">([^<]*)</g)].map(match => match[1]), ['11.8 GB', '11.8 GB', '80 MB']);
-  assert.equal(html.match(/__total[^>]*>([^<]*)</)?.[1], '23.7 GB');
+  assert.deepEqual(metas(image), ['11.8 GB', '11.8 GB', '0.1 GB']);
+  assert.equal(total(image), '23.7 GB');
+  // A row too small for the total's last decimal reads in its own unit; the decimal is kept under 100 GB.
+  assert.deepEqual(presentation.rowSizes([23.597e9, 3e6], english), { total: '23.6 GB', rows: ['23.6 GB', '3.0 MB'] });
+  assert.deepEqual(presentation.rowSizes([99.97e9], english), { total: '100 GB', rows: ['100 GB'] });
+  assert.deepEqual(presentation.rowSizes([1e9, null], english), { total: '1.0 GB', rows: ['1.0 GB', ''] });
+  assert.equal(presentation.downloadSize(8e9, english), '8.0 GB');
+});
+
+// A disk with nothing free says so in words.
+test('a card on a full disk says no space is free, never "0 kB is free"', async () => {
+  const full = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model', bytes: 2e9 }], freeBytes: 0 });
+  assert.match(full, /Needs 2\.0 GB; no space is free on this computer/);
+  assert.doesNotMatch(full, /0 kB|0\.0 kB/);
+  const atLeast = await render({ category: 'image', items: [{ name: 'model.gguf', label: 'Model' }], needBytes: 2e9, needKnown: false, freeBytes: 0 });
+  assert.match(atLeast, /Needs at least 2\.0 GB; no space is free on this computer/);
+  for (const [locale, messages] of Object.entries(rcDownloadMessages)) {
+    for (const key of ['noSpaceNone', 'noSpaceNoneAtLeast']) {
+      assert.match(messages.rcDownloads[key], /\{size\}/, `${locale} ${key}`);
+      assert.doesNotMatch(messages.rcDownloads[key], /\{free\}/, `${locale} ${key}`);
+    }
+  }
 });

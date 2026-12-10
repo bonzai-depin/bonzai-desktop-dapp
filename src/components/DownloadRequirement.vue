@@ -16,10 +16,10 @@
       </div>
     </div>
     <ul v-if="entries.length && !(active && taskEntries.length)" class="bz-download-requirement__list">
-      <li v-for="entry in entries" :key="rowKey(entry)">
+      <li v-for="(entry, index) in entries" :key="rowKey(entry)">
         <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">inventory_2</span>
         <span class="bz-download-requirement__name">{{ rowLabel(entry) }}</span>
-        <span class="bz-metric bz-download-requirement__meta">{{ entry.bytes ? downloadSize(entry.bytes, number) : t('rcDownloads.sizeUnknown') }}</span>
+        <span class="bz-metric bz-download-requirement__meta">{{ entry.bytes ? figures.rows[index] : t('rcDownloads.sizeUnknown') }}</span>
       </li>
     </ul>
     <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
@@ -40,7 +40,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useI18n } from '../i18n/index.js';
-import { downloadItems, downloadTasks, downloadPercent, downloadSize, sizedRows, spaceSizes } from '../utils/downloadPresentation.js';
+import { downloadItems, downloadTasks, downloadPercent, downloadSize, rowSizes, sizedRows, spaceSizes } from '../utils/downloadPresentation.js';
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -84,7 +84,10 @@ const rowBytes = computed(() => entries.value.reduce((sum, row) => sum + (row.by
 const rowsKnown = computed(() => entries.value.every(row => row.bytes));
 const totalBytes = computed(() => entries.value.length ? (rowsKnown.value ? rowBytes.value : Math.max(rowBytes.value, props.needBytes)) : props.needBytes);
 const totalKnown = computed(() => entries.value.length ? rowsKnown.value : props.needKnown);
-const needSize = computed(() => totalBytes.value > 0 ? downloadSize(totalBytes.value, number) : '');
+// The rows are read to the total's last decimal and add up to it exactly; a total above the rows' sum (a lower bound
+// whose missing row the plan could not size) is read on its own.
+const figures = computed(() => rowSizes(entries.value.map(row => row.bytes), number));
+const needSize = computed(() => totalBytes.value <= 0 ? '' : totalBytes.value === rowBytes.value && entries.value.length ? figures.value.total : downloadSize(totalBytes.value, number));
 const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
 // The figure the free space is held against, and whether it is a lower bound: the total's own when it is the larger.
 const spaceBytes = computed(() => Math.max(totalBytes.value, props.needBytes));
@@ -93,7 +96,12 @@ const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes)
 const blocked = computed(() => props.disabled || noSpace.value);
 // The same figure noSpace compared, beside the free space, told apart from it. A lower bound reads as one, as the
 // total above it does: "At least 30 GB" and "Needs at least 30 GB".
-const spaceText = computed(() => t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', spaceSizes(spaceBytes.value, props.freeBytes, number) || { size: needSize.value, free: '' }));
+// Nothing free is said in words, never as "0 kB is free".
+const spaceText = computed(() => {
+  const sizes = spaceSizes(spaceBytes.value, props.freeBytes, number);
+  if (sizes) return t(spaceKnown.value ? 'rcDownloads.noSpace' : 'rcDownloads.noSpaceAtLeast', sizes);
+  return t(spaceKnown.value ? 'rcDownloads.noSpaceNone' : 'rcDownloads.noSpaceNoneAtLeast', { size: needSize.value });
+});
 const currentText = computed(() => {
   const row = props.current && downloadItems([props.current], props.category)[0];
   return row ? t('rcDownloads.currentPart', { part: rowLabel({ ...row, count: 1 }) }) : '';

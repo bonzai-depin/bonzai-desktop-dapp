@@ -97,16 +97,16 @@ test('Image and Audio show the plan total and keep a download that cannot fit fr
       const page = await mount(browser, name, width, theme);
       const card = page.locator('.bz-download-requirement').last();
       await card.locator('.bz-download-requirement__total').waitFor();
-      assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB', `${name} ${theme}/${width}: the total before anything starts`);
-      assert.deepEqual(await card.locator('.bz-download-requirement__meta').allInnerTexts(), ['5 GB', '3 GB'], `${name}: each row's size`);
+      assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8.0 GB', `${name} ${theme}/${width}: the total before anything starts`);
+      assert.deepEqual(await card.locator('.bz-download-requirement__meta').allInnerTexts(), ['5.0 GB', '3.0 GB'], `${name}: each row's size`);
       // Each row says what it is, never the repository or file it comes from.
       assert.deepEqual(await card.locator('.bz-download-requirement__name').allInnerTexts(), ['Supporting files', name === 'GenerativeImage' ? 'Image model' : 'Voice model'], `${name}: each row's name`);
       await card.getByRole('button', { name: 'Download', exact: true }).click();
       await card.locator('.bz-download-requirement__space').waitFor();
       assert.equal(page.prefetched, 1);
-      assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8 GB; 2 GB is free on this computer. Free up space to download.');
+      assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8.0 GB; 2.0 GB is free on this computer. Free up space to download.');
       await offButFocusable(page, card, name);
-      assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB', `${name}: the refusal keeps the rows and their total`);
+      assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8.0 GB', `${name}: the refusal keeps the rows and their total`);
       assert.equal(await page.getByText(/Prefetch failed|507/).count(), 0, `${name}: no raw refusal`);
       assert.ok(await card.evaluate(element => element.scrollWidth <= element.clientWidth), `${name} ${theme}/${width}: the reason wraps inside the card`);
       if (shots) await card.screenshot({ path: `${shots}/${name}-${theme}-${width}.png` });
@@ -145,7 +145,7 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
       const page = await mount(browser, name, 1440, 'light', skill);
       // A language model downloads through the desktop app; once it is there, the one Download goes on to the media.
       await page.evaluate(() => { window.electronAPI.downloadModel = async () => { window.languageModelSaved = true; return true; }; window.electronAPI.checkModel = async () => !!window.languageModelSaved; });
-      const card = name === 'skills/SkillRunner' ? page.locator('.bz-download-requirement') : page.locator('.bz-download-requirement').filter({ has: page.getByText('8 GB', { exact: true }) }).first();
+      const card = name === 'skills/SkillRunner' ? page.locator('.bz-download-requirement') : page.locator('.bz-download-requirement').filter({ has: page.getByText('8.0 GB', { exact: true }) }).first();
       await card.locator('.bz-download-requirement__total').waitFor();
       if (name === 'skills/SkillRunner') {
         assert.equal(await card.count(), 1, 'the workflow asks for everything it needs on one card');
@@ -155,7 +155,7 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
       await card.getByRole('button', { name: 'Download', exact: true }).click();
       await card.locator('.bz-download-requirement__space').waitFor();
       assert.equal(page.prefetched, 1, name);
-      assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8 GB; 2 GB is free on this computer. Free up space to download.', name);
+      assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8.0 GB; 2.0 GB is free on this computer. Free up space to download.', name);
       await offButFocusable(page, card, name);
       assert.equal(await page.locator('.bz-download-requirement__error').count(), 0, `${name}: a refusal for space is not a failed download`);
       await page.close();
@@ -217,8 +217,8 @@ test('a card whose total is a lower bound says the space it needs is a lower bou
   try {
     const page = await mount(browser, 'DownloadRequirement', 1440, 'default', null, { items: [{ name: 'Qwen/Qwen-Image-2.1-Turbo', category: 'image', bytes: 30e9 }, { name: 'org/extra', category: 'image' }], needBytes: 30e9, needKnown: false, freeBytes: 12e9 });
     const card = page.locator('.bz-download-requirement');
-    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), 'At least 30 GB');
-    assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs at least 30 GB; 12 GB is free on this computer. Free up space to download.');
+    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), 'At least 30.0 GB');
+    assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs at least 30.0 GB; 12.0 GB is free on this computer. Free up space to download.');
     await page.close();
   } finally { await browser.close(); }
 });
@@ -230,7 +230,7 @@ test('a field photo read on this device shows what the vision model takes, and a
     await page.locator('.capture-actions button').first().click();
     const card = page.locator('.bz-download-requirement');
     await card.locator('.bz-download-requirement__total').waitFor();
-    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB');
+    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8.0 GB');
     await card.getByRole('button', { name: 'Download', exact: true }).click();
     await card.locator('.bz-download-requirement__space').waitFor();
     assert.equal(page.prefetched, 1);

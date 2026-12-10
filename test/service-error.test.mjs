@@ -46,7 +46,7 @@ test("a download refused for lack of space says it does not fit, never Download 
   const body = { ok: false, error: "insufficient_space", message: "This download does not fit in the free space on this computer.", download_bytes: 68e9, free_bytes: 12e9 };
   const refused = responseFailure("tcgScreen.errorReading", { status: 507 }, body);
   assert.equal(refused.message, i18n.t(NO_SPACE_SIZED_KEY, spaceSizes(68e9, 12e9, i18n.number)));
-  assert.match(refused.message, /68\sGo.*12\sGo/);
+  assert.match(refused.message, /68,0\sGo.*12,0\sGo/);
   assert.equal(refused.detail, body.message);
   assert.equal(failureText(Object.assign(new Error("Insufficient Storage"), { status: 507 }), "tcgScreen.errorReading"), fr.noSpace);
   assert.equal(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space" }).message, fr.noSpace);
@@ -74,7 +74,7 @@ test("a download refused for lack of space says what it needs and what is free",
     // A request library's error keeps the body under response.data.
     const thrown = Object.assign(new Error("Request failed with status code 507"), { status: 507, response: { status: 507, data: body } });
     assert.match(failureText(thrown, "tcgScreen.errorReading"), /needs 68\.4 GB; 68\.2 GB is free/);
-    assert.match(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space", download_bytes: 2e9, free_bytes: 30e6 }).message, /needs 2 GB; 30 MB is free/);
+    assert.match(serviceFailure("tcgScreen.errorReading", { code: "insufficient_space", download_bytes: 2e9, free_bytes: 30e6 }).message, /needs 2\.0 GB; 30 MB is free/);
     // Without figures the sentence still says it does not fit, and never shows a placeholder.
     assert.equal(serviceFailure("tcgScreen.errorReading", { status: 507, download_bytes: 2e9 }).message, i18n.t(NO_SPACE_KEY));
   } finally { i18n.state.locale = "fr"; }

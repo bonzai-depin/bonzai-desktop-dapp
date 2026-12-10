@@ -72,7 +72,7 @@ test('download requirements show the total and refuse a download that cannot fit
 
         await page.evaluate(() => Object.assign(window.downloadState, { freeBytes: 40e9 }));
         await space.waitFor();
-        assert.equal(await space.innerText(), 'Needs 67.9 GB; 40 GB is free on this computer. Free up space to download.');
+        assert.equal(await space.innerText(), 'Needs 67.9 GB; 40.0 GB is free on this computer. Free up space to download.');
         assert.equal(await button.getAttribute('aria-disabled'), 'true', `${theme}/${width}: a download that cannot fit does not start`);
         await button.focus();
         assert.ok(await button.evaluate(element => document.activeElement === element), `${theme}/${width}: the keyboard reaches the reason`);
@@ -84,7 +84,7 @@ test('download requirements show the total and refuse a download that cannot fit
         // The disabled button still carries the reason for assistive technology.
         const described = await button.evaluate(element => (element.getAttribute('aria-describedby') || '').split(' ')
           .map(id => document.getElementById(id)?.textContent || '').join(' '));
-        assert.match(described, /40 GB is free/, `${theme}/${width}: the button's description gives the reason`);
+        assert.match(described, /40\.0 GB is free/, `${theme}/${width}: the button's description gives the reason`);
         if (shots) await page.screenshot({ path: `${shots}/space-full-${theme}-${width}.png` });
 
         // A plan with a file it has no size for says its total is a lower bound (downloadNeed's needKnown).

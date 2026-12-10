@@ -132,16 +132,25 @@ export function downloadTasks(tasks = [], items = [], fallback = 'resources') {
 const formatNumber = (value, options) => new Intl.NumberFormat(undefined, options).format(value);
 const units = [['gigabyte', 1e9], ['megabyte', 1e6], ['kilobyte', 1e3]];
 const unitOf = value => units.find(([, scale]) => value >= scale) || units[units.length - 1];
-// One rule for every figure on a card, so its rows add up to its total as read: one decimal under 100 GB (11.8 GB,
-// 23.7 GB), none above; megabytes and kilobytes keep one only under 10. `extra` decimals tell two figures apart, and
-// a size above nothing never reads as 0.
+// One rule for every figure on a card: one decimal under 100 GB, shown even when it is 0 (1.0 GB, 23.7 GB), none
+// above; megabytes and kilobytes keep one only under 10. `extra` decimals tell two figures apart, and a size above
+// nothing never reads as 0.
+const placesOf = (unit, amount) => (unit === 'gigabyte' ? amount < 100 : amount < 10) ? 1 : 0;
+const unitText = (amount, unit, places, number) =>
+  number(amount, { style: 'unit', unit, unitDisplay: 'short', minimumFractionDigits: places, maximumFractionDigits: places });
 function byteText(value, extra, number) {
   const [unit, scale] = unitOf(value);
   const amount = value / scale;
-  let places = (unit === 'gigabyte' ? amount < 100 : amount < 10) ? 1 : 0;
-  places += extra;
+  let places = placesOf(unit, amount) + extra;
   while (places < 3 && value > 0 && Number(amount.toFixed(places)) === 0) places += 1;
-  return number(amount, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: places });
+  return unitText(amount, unit, places, number);
+}
+
+// The last decimal a figure is read to, in bytes: 0.1 GB for 23.7 GB, 1 GB for 250 GB.
+function stepOf(value) {
+  const [unit, scale] = unitOf(value);
+  const places = placesOf(unit, value / scale);
+  return { unit, scale, places, step: scale / 10 ** places };
 }
 
 /** A download's size. Empty when there is nothing to say: no size is ever shown as "0 MB". */
@@ -152,13 +161,42 @@ export function downloadSize(bytes, number = formatNumber) {
 }
 
 /**
+ * A card's row figures and their total, read so the rows add up to the total exactly. Each row is rounded to the
+ * total's last decimal by largest remainder: "1.04 GB" twice reads "1.1 GB + 1.0 GB = 2.1 GB", never
+ * "1 GB + 1 GB = 2.1 GB". A row too small to take one of the total's decimals reads in its own unit ("3.0 MB").
+ * `sizes` are byte counts, a row without one null; its text is then empty. The total is empty when nothing is sized.
+ */
+export function rowSizes(sizes = [], number = formatNumber) {
+  const bytes = sizes.map(value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
+  const sum = bytes.reduce((total, value) => total + value, 0);
+  if (!(sum > 0)) return { total: '', rows: bytes.map(() => '') };
+  // The total's own rounding can carry it into the next unit or decimal (99.97 GB reads 100 GB): read it there.
+  let read = stepOf(sum);
+  const rounded = Math.round(sum / read.step) * read.step;
+  if (stepOf(rounded).step !== read.step) read = stepOf(rounded);
+  const units = Math.round(sum / read.step);
+  const shares = bytes.map((value, index) => ({ index, units: Math.floor(value / read.step), rest: value / read.step - Math.floor(value / read.step) }));
+  let left = units - shares.reduce((total, share) => total + share.units, 0);
+  for (const share of [...shares].sort((a, b) => b.rest - a.rest || a.index - b.index)) {
+    if (left <= 0) break;
+    if (bytes[share.index] > 0) { share.units += 1; left -= 1; }
+  }
+  const text = count => unitText(count * read.step / read.scale, read.unit, read.places, number);
+  return {
+    total: text(units),
+    rows: shares.map(share => share.units > 0 ? text(share.units) : bytes[share.index] > 0 ? byteText(bytes[share.index], 0, number) : ''),
+  };
+}
+
+/**
  * The two figures of "Needs N; M is free", each in its own unit and by the card's rule, with more decimals while they
- * would read the same, so the screen never says "Needs 68 GB; 68 GB is free". Null when either is unknown.
+ * would read the same, so the screen never says "Needs 68 GB; 68 GB is free". Null when either is unknown, and when
+ * nothing is free: that is said in words, never as "0 kB".
  */
 export function spaceSizes(needBytes, freeBytes, number = formatNumber) {
   const need = needBytes == null ? NaN : Number(needBytes);
   const free = freeBytes == null ? NaN : Number(freeBytes);
-  if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free < 0) return null;
+  if (!Number.isFinite(need) || !Number.isFinite(free) || need <= 0 || free <= 0) return null;
   let extra = 0;
   while (extra < 2 && byteText(need, extra, number) === byteText(free, extra, number)) extra += 1;
   return { size: byteText(need, extra, number), free: byteText(free, extra, number) };

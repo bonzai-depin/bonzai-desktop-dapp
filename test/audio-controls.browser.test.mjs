@@ -70,9 +70,9 @@ test('the sound palette says which chips are pressed, and the lyrics writer show
     await chip.click();
     assert.equal(await chip.getAttribute('aria-pressed'), 'true');
     const card = page.locator('.bz-download-requirement').first();
-    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '6 GB');
+    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '6.0 GB');
     // The row's size comes from the model's published bytes, as the total does, never from a size written by hand.
-    assert.equal(await card.locator('.bz-download-requirement__meta').innerText(), '6 GB');
+    assert.equal(await card.locator('.bz-download-requirement__meta').innerText(), '6.0 GB');
     await page.close();
   } finally { await browser.close(); }
 });
