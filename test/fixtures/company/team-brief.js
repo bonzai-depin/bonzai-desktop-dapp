@@ -219,8 +219,8 @@ const backAt = undoneAt + 5 * DAY + 1000;
 assert.equal(standing.propose("sales", { now: backAt }).applied, 0);
 const backB7 = standing.waiting("sales").find((a) => a.recordId === byHandB7.id);
 assert.equal(backB7.setAside, undoneAt, "the proposal says when it was set aside");
-standing.decide("sales", { id: backB7.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
-for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+standing.decide("sales", { id: backB7.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
 // What the owner dismissed is not prepared again for the same state of the case, and any edit of the case yields one proposal, not two.
 assert.equal(standing.propose("sales", { now: Date.now() + 2 }).prepared, 0);
 // The change comes after the decision: the decision is set a second back, so the test does not hang on both falling in one millisecond.
@@ -242,7 +242,7 @@ standing.decide("sales", { id: standing.waiting("sales").find((a) => a.recordId 
 standing.propose("sales", { now: now + 30 * DAY, locale: "fr" });
 const againB7 = brief("sales", { now: now + 30 * DAY }).sections.decide.find((l) => l.code === "actions_proposed" && l.params.kind === "followup");
 assert.equal(againB7?.refs.some((r) => r.recordId === offer.id), true, "one approved follow-up does not silence the instruction for that offer");
-for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
 
 // ── "Since you last looked" ──────────────────────────────────────────────────
 markSeen("sales", now);
@@ -263,7 +263,7 @@ standing.saveRule("sales", { rule: "next_date_within", params: { days: 5, act: t
 standing.propose("sales", { now });
 const waitingBefore = standing.waiting("sales").length;
 assert.ok(waitingBefore > 0);
-for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
 // Earn the permission again in the original, to prove it does not travel.
 for (let i = 0; i < 10; i++) { make(200 + i); standing.propose("sales", { now }); const w = standing.waiting("sales")[0]; standing.decide("sales", { id: w.id, decision: "approve", confirmed: true, decidedBy: "Camille" }); }
 standing.setAutonomy("sales", { kind: "plan_followup", enabled: true, confirmed: true, approvedBy: "Camille" });
@@ -287,7 +287,7 @@ assert.equal(standing.waiting("sales").length, standing.MAX_WAITING);
 assert.equal(teamSales.stats.built, standing.MAX_WAITING);
 assert.ok(Date.now() - t0 < 2000);
 // Cases already decided for their state take no place: once the owner dismissed the first ones, the next ones are prepared.
-for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille" });
+for (const a of standing.waiting("sales")) standing.decide("sales", { id: a.id, decision: "dismiss", confirmed: true, decidedBy: "Camille", reason: "Pas maintenant." });
 assert.equal(standing.propose("sales", { now }).prepared, standing.MAX_WAITING, "a dismissed case does not hold back the others");
 assert.ok(brief("sales", { now }).sections.watch.find((l) => l.code === "rule_breach" && l.params.rule === "next_date_within").count >= 60);
 

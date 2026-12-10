@@ -30,7 +30,7 @@ const status = (id) => db.prepare('SELECT status, scope FROM pending_approvals W
 //    second one waits too.
 const pairs = [
   [{ type: 'purchasing.issueOrder', recordId: 'r1', input: {} }, { type: 'purchasing.issueOrder', recordId: 'r2', input: {} }],
-  [{ type: 'team.reportOutcome', params: { dossierId: 'd-1', outcome: 'quote_prepared' } }, { type: 'team.reportOutcome', params: { dossierId: 'd-1', outcome: 'invoice_paid', amountCents: 990000 } }],
+  [{ type: 'team.reportOutcome', params: { conversationId: 'conv-1', outcome: 'quote_prepared' } }, { type: 'team.reportOutcome', params: { conversationId: 'conv-1', outcome: 'invoice_paid', amountCents: 990000 } }],
   [{ type: 'maintenance.signIntervention', recordId: 'i-1', input: { signerRole: 'technician' } }, { type: 'maintenance.signIntervention', recordId: 'i-1', input: { signerRole: 'contract_manager' } }],
   [{ type: 'gmao.updateQuote', quoteId: 'q-1', status: 'draft' }, { type: 'gmao.updateQuote', quoteId: 'q-1', status: 'accepted' }],
 ];

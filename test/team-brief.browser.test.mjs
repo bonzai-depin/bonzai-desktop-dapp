@@ -32,7 +32,8 @@ test("the sentence box shows what was understood, confirming files it, and a dec
         rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}),
         understand: (input) => ({ kind: "proposal", text: input.text, proposal: readCase(input.text, { customers: ["Atelier Roux"], now }) }),
         file: () => ({ ref: { type: "case", id: "r2", label: "Garage Martin · Devis" }, learned: [] }),
-        decide: (input) => { state.decide = []; return { id: input.id, result: input.decision === "approve" ? { nextAt: waiting.nextAt } : null }; },
+        // The proposal stays listed after a decision here, so the page can be decided twice and both calls read.
+        decide: (input) => ({ id: input.id, result: input.decision === "approve" ? { nextAt: waiting.nextAt } : null }),
       };
       window.electronAPI = { db: { team: { brief: async (companyId, method, input) => { calls.push({ companyId, method, input }); return structuredClone(methods[method](input)); }, onChanged: () => () => {} },
         companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
@@ -60,33 +61,45 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     const filed = (await wrote())[0];
     assert.deepEqual([filed.method, filed.input.confirmed, filed.input.fields.customer, filed.input.fields.amountCents, filed.input.text], ["file", true, "Garage Martin", 1200000, "Garage Martin demande un devis pour trois climatiseurs, 12 000 €"], "what is filed is what was shown, with the owner's words");
 
-    // A decision: dismissing takes a second step, approving is one deliberate click.
+    // A decision is the approval card's, as for any waiting action: what it does in one sentence, Allow once, and Deny
+    // only with the owner's reason, which goes to main with the decision.
     await page.locator(".brief-section--decide .brief-line__head").click();
-    const dismiss = page.locator(".brief-section--decide").getByRole("button", { name: "Écarter", exact: true });
+    const card = page.locator(".brief-section--decide .approval-card");
+    await card.waitFor();
+    assert.match(await card.locator(".approval-card__effect").innerText(), /^Fixe le prochain suivi de Atelier Roux · Pompe à chaleur au .+\.$/);
+    const deny = card.getByRole("button", { name: "Refuser", exact: true }), allow = card.getByRole("button", { name: "Autoriser une fois", exact: true });
     // A proposal asked again says when the owner set it aside.
     await page.locator(".brief-section--decide").getByText(/^Écartée le .+, proposée de nouveau$/).waitFor();
     // Every decision is taken under a name: until one is given, neither button acts.
-    assert.equal(await dismiss.isDisabled(), true, "a decision waits for the owner's name");
-    await page.locator(".brief-section--decide").getByLabel("Votre nom, pour le journal").fill("Camille");
-    await dismiss.click();
-    const second = page.locator(".brief-section--decide").getByRole("button", { name: "Écarter cette proposition", exact: true });
-    await second.waitFor();
-    assert.equal((await wrote()).length, 1, "the first click on Dismiss only opens the second step");
-    // The second step is a separate button below, naming the act, and it hears nothing for its first 400 ms.
-    await second.click({ force: true });
-    assert.equal((await wrote()).some((c) => c.method === "decide"), false, "a click right after the first one dismisses nothing");
-    await page.locator(".brief-section--decide").getByRole("button", { name: "Garder", exact: true }).click();
-    assert.equal(await second.count(), 0, "Keep closes the second step");
-    // An emptied date cannot be approved as if it were the proposed one.
-    const date = page.locator('.brief-section--decide input[type="date"]'), approve = page.locator(".brief-section--decide").getByRole("button", { name: "Approuver", exact: true });
+    assert.deepEqual([await deny.isDisabled(), await allow.isDisabled()], [true, true], "a decision waits for the owner's name");
+    await card.getByLabel("Votre nom, pour le journal").fill("Camille");
+    await deny.click();
+    const reason = card.getByLabel("Votre raison, lue par l’équipe"), confirm = card.getByRole("button", { name: "Confirmer le refus", exact: true });
+    await reason.waitFor();
+    assert.equal(await confirm.isDisabled(), true, "no denial without a reason");
+    assert.equal((await wrote()).some((c) => c.method === "decide"), false, "opening Deny records nothing");
+    await card.getByRole("button", { name: "Annuler", exact: true }).click();
+    assert.equal(await reason.count(), 0, "Cancel closes the reason");
+    // An emptied date cannot be allowed as if it were the proposed one: the card says why Allow is off.
+    const date = card.locator('input[type="date"]');
     const proposed = await date.inputValue();
     await date.fill("");
-    assert.equal(await approve.isDisabled(), true);
+    assert.equal(await allow.isDisabled(), true);
+    await card.getByText("Choisissez d’abord un jour à venir.").waitFor();
     await date.fill(proposed);
-    await approve.click();
+    await allow.click();
     await page.waitForFunction(() => window.__calls.some((c) => c.method === "decide"));
     const decided = (await wrote()).find((c) => c.method === "decide");
-    assert.deepEqual([decided.input.id, decided.input.decision, decided.input.confirmed, decided.input.decidedBy], ["a1", "approve", true, "Camille"]);
+    assert.deepEqual([decided.input.id, decided.input.decision, decided.input.confirmed, decided.input.decidedBy, decided.input.reason], ["a1", "approve", true, "Camille", undefined]);
+    if (process.env.BONZAI_SHOTS) await card.screenshot({ path: `${process.env.BONZAI_SHOTS}/brief-proposal-card.png` });
+    // Denied, the reason typed goes with the decision.
+    await page.waitForFunction(() => !document.querySelector(".brief-section--decide .approval-card button[disabled]"));
+    await deny.click();
+    await reason.fill("Le client rappelle lui-même lundi.");
+    await confirm.click();
+    await page.waitForFunction(() => window.__calls.filter((c) => c.method === "decide").length === 2);
+    const denied = (await wrote()).filter((c) => c.method === "decide")[1];
+    assert.deepEqual([denied.input.decision, denied.input.reason, denied.input.decidedBy], ["dismiss", "Le client rappelle lui-même lundi.", "Camille"]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

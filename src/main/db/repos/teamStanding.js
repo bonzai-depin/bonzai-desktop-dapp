@@ -7,6 +7,7 @@ import { TEAM_RULES, TEAM_ACTIONS, ACTION_STREAK, normalizeRule } from "../../..
 import { delayBefore } from "../../../shared/ruleDelays.js";
 import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/earnedRule.js";
 import { checkGrounding } from "../../../shared/grounding.js";
+import { denialReason } from "../../../shared/denialReason.js";
 
 /**
  * Standing instructions and what they prepare, for every team that is not maintenance (which keeps
@@ -256,10 +257,10 @@ export function decide(companyId, input = {}) {
   if (r.status !== "proposed") throw new Error("This proposal was already decided.");
   if (input.confirmed !== true) throw new Error("Confirm the decision.");
   const by = who(input.decidedBy);
-  // A dismissal keeps the owner's reason with the decision and in the audit log: the team reads why.
+  // A dismissal keeps the owner's reason with the decision and in the audit log: the team reads why. None without one.
   if (input.decision === "dismiss") {
-    const reason = String(input.reason ?? "").trim().slice(0, 1000);
-    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by, result: reason ? { reason } : null });
+    const reason = denialReason(input.reason);
+    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by, result: { reason } });
     return view(row(companyId, r.id));
   }
   if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");

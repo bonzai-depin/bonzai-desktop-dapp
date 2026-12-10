@@ -221,3 +221,75 @@ export function purchaseCard(need, figures, locale = "en") {
     missing: figures ? [] : ["figures"],
   };
 }
+
+// ── What a team's standing instructions prepared, decided in the briefs ─────────────────────────────────────────
+// Each is decided on the same card as any waiting action: the effect in one sentence, its figures, what leaves,
+// whether it can be undone, Allow once, or Deny with a reason main keeps. `state` is what the owner set on the page.
+const dayOf = (ms, locale) => (Number.isFinite(ms) ? new Date(ms).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "");
+const proposal = (fields) => ({ forTask: false, once: true, act: null, leaves: null, undo: null, missing: [], ...fields, args: fields.args.filter((arg) => arg.value) });
+
+/**
+ * A sales proposal: a text filed in the case (never sent from here), or the case's next follow-up day. `nextAt` is
+ * the day chosen on the page (null when the field was cleared); `read` that a text stating what the records do not
+ * carry was read or rewritten by the owner.
+ */
+export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  const label = text(r.label);
+  if (r.draft != null)
+    return proposal({
+      type: `team.${r.kind}`, title: label,
+      effect: t("Files this text in the case of {case}. Nothing is sent: you send it yourself.", { case: label || "?" }),
+      args: [{ label: t("Customer case"), value: label }, { label: argumentLabel("subject", locale), value: text(r.subject) }],
+      undo: "no", missing: r.grounded || read ? [] : ["read"],
+    });
+  const day = nextAt === undefined ? r.nextAt : nextAt;
+  return proposal({
+    type: `team.${r.kind}`, title: label,
+    effect: t("Sets the next follow-up of {case} to {date}.", { case: label || "?", date: dayOf(day, locale) || "?" }),
+    args: [{ label: t("Customer case"), value: label }, { label: t("Next follow-up"), value: dayOf(day, locale) }],
+    undo: "yes", missing: Number.isFinite(day) ? [] : ["date"],
+  });
+}
+
+/**
+ * A maintenance proposal: a message for the client put in the outbox, or a slot booked in the planning. `r.mails`
+ * (main, gmaoActions.mailsAtOnce) names the client when the contract's standing approval sends that message at once.
+ */
+export function maintenanceProposalCard(r = {}, { locale = "en", scheduledAt, read = false } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  const order = { label: t("Work order"), value: text(r.label) };
+  if (r.draft != null) {
+    const client = r.mails?.client || "", ack = r.kind === "acknowledge";
+    const effect = client
+      ? t(ack ? "Marks the request as taken into account and puts this message in the outbox. {client}’s contract sends it at once, unless the text approved states something the records do not carry. A message sent cannot be taken back."
+        : "Puts this message in the outbox. {client}’s contract sends it at once, unless the text approved states something the records do not carry. A message sent cannot be taken back.", { client })
+      : t(ack ? "Marks the request as taken into account and puts this message in the outbox. Nothing is sent: it waits there for you."
+        : "Puts this message in the outbox. Nothing is sent: it waits there for you.");
+    return proposal({
+      type: `maintenance.${r.kind}`, title: text(r.label), effect,
+      args: [order, { label: argumentLabel("recipient", locale), value: text(r.recipient) }, { label: argumentLabel("subject", locale), value: text(r.subject) }],
+      undo: "no", leaves: client ? { to: client } : null, act: client ? "send" : null, missing: r.grounded || read ? [] : ["read"],
+    });
+  }
+  const when = scheduledAt === undefined ? r.scheduledAt : scheduledAt;
+  const shown = Number.isFinite(when) ? argumentValue("scheduledAt", when, { locale }) : "";
+  return proposal({
+    type: `maintenance.${r.kind}`, title: text(r.label),
+    effect: t("Books this work order for {date} in the planning. Nothing is sent.", { date: shown || "?" }),
+    args: [order, { label: t("Proposed slot"), value: shown }],
+    undo: "yes", missing: shown ? [] : ["date"],
+  });
+}
+
+/** A client's monthly report, published on that client's page behind its link. Nothing is emailed. */
+export function clientReportCard(r = {}, { locale = "en" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  const client = text(r.client);
+  return proposal({
+    type: "maintenance.clientReport", title: text(r.label),
+    effect: t("Publishes this monthly report on {client}’s page, where anyone holding that client’s link can read it. Nothing is emailed; you can take it off the page later.", { client: client || "?" }),
+    args: [{ label: t("Client"), value: client }, { label: t("Period"), value: text(r.period?.key) }],
+    leaves: { to: client }, act: "publish",
+  });
+}

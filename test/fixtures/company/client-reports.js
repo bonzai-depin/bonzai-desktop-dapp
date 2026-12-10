@@ -103,7 +103,10 @@ assert.throws(() => reports.decide(id, { id: mine.id, decision: "approve", confi
 assert.equal(line("reports_published").refs[0].label, "ACME · 2026-11");
 
 // ── A declined report is never published, and is not proposed again ──
-reports.decide(id, { id: theirs.id, decision: "dismiss", decidedBy: "Owner", now });
+// Declining a report carries the owner's reason, kept with the decision and in the trail; without one it is refused.
+assert.throws(() => reports.decide(id, { id: theirs.id, decision: "dismiss", decidedBy: "Owner", now }), /Give the reason for this denial/);
+reports.decide(id, { id: theirs.id, decision: "dismiss", decidedBy: "Owner", reason: "Période de rodage, pas de rapport.", now });
+assert.equal(JSON.parse(db.prepare("SELECT result FROM gmao_actions WHERE id=?").get(theirs.id).result).reason, "Période de rodage, pas de rapport.");
 assert.deepEqual(reports.propose(id, { now }).filter((r) => r.client === "ZETA"), []);
 assert.equal((await call(`/c/${zetaLink.token}/report-2026-11.html`)).status, 404);
 

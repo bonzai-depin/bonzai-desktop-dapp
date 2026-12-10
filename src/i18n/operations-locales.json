@@ -2639,7 +2639,20 @@
     "cmms_9c2541d62": "Cancela el evento indicado abajo en {service}, que envía de inmediato la cancelación por correo a cada uno de sus asistentes. Un correo enviado no se puede recuperar.",
     "cmms_2ce5db48f": "Marca el pedido indicado abajo como preparado en {service}, que envía de inmediato el envío por correo al cliente del pedido. Un correo enviado no se puede recuperar.",
     "cmms_d032d5634": "los asistentes del evento",
-    "cmms_68aa863ca": "el cliente del pedido"
+    "cmms_68aa863ca": "el cliente del pedido",
+    "cmms_d6467f14f": "Guarda este texto en el expediente {case}. No se envía nada: usted lo envía.",
+    "cmms_8246a01ce": "Fija el próximo seguimiento de {case} para el {date}.",
+    "cmms_4bff0bf33": "Marca la solicitud como atendida y deja este mensaje en la bandeja de salida. El contrato de {client} lo envía de inmediato, salvo que el texto aprobado afirme algo que los registros no contienen. Un mensaje enviado no se puede recuperar.",
+    "cmms_21e055ed9": "Deja este mensaje en la bandeja de salida. El contrato de {client} lo envía de inmediato, salvo que el texto aprobado afirme algo que los registros no contienen. Un mensaje enviado no se puede recuperar.",
+    "cmms_9c55efe12": "Marca la solicitud como atendida y deja este mensaje en la bandeja de salida. No se envía nada: allí le espera.",
+    "cmms_9d08344c5": "Deja este mensaje en la bandeja de salida. No se envía nada: allí le espera.",
+    "cmms_13ee02131": "Programa esta intervención para el {date} en la planificación. No se envía nada.",
+    "cmms_0172db695": "Publica este informe mensual en la página de {client}, donde cualquiera que tenga el enlace de ese cliente puede leerlo. No se envía nada por correo; podrá retirarlo de la página más tarde.",
+    "cmms_de2110b7a": "Periodo",
+    "cmms_6b54cad32": "Si se rechaza, vuelve si el expediente cambia o cuando el plazo de la instrucción vuelve a vencer.",
+    "cmms_053372dda": "Indique el motivo de este rechazo: el equipo lo lee.",
+    "cmms_7e26d2f01": "A esta acción le falta lo que necesita para ejecutarse: no se puede permitir.",
+    "cmms_76c10cb55": "No se pudo registrar el rechazo. La acción sigue esperando."
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5281,7 +5294,20 @@
     "cmms_9c2541d62": "以下の予定を{service}で取り消し、{service}が取り消しを各参加者にすぐにメールで送信します。送信したメールは取り消せません。",
     "cmms_2ce5db48f": "以下の注文を{service}で発送済みにし、{service}が発送のお知らせを注文の顧客にすぐにメールで送信します。送信したメールは取り消せません。",
     "cmms_d032d5634": "予定の参加者",
-    "cmms_68aa863ca": "注文の顧客"
+    "cmms_68aa863ca": "注文の顧客",
+    "cmms_d6467f14f": "この文を{case}の案件に保存します。何も送信されません。送信はご自身で行います。",
+    "cmms_8246a01ce": "{case}の次回フォローを{date}に設定します。",
+    "cmms_4bff0bf33": "依頼を受付済みにし、このメッセージを送信トレイに入れます。{client}の契約により、承認した文に記録にない内容が含まれない限り、すぐに送信されます。送信したメッセージは取り消せません。",
+    "cmms_21e055ed9": "このメッセージを送信トレイに入れます。{client}の契約により、承認した文に記録にない内容が含まれない限り、すぐに送信されます。送信したメッセージは取り消せません。",
+    "cmms_9c55efe12": "依頼を受付済みにし、このメッセージを送信トレイに入れます。何も送信されません。送信トレイでお待ちしています。",
+    "cmms_9d08344c5": "このメッセージを送信トレイに入れます。何も送信されません。送信トレイでお待ちしています。",
+    "cmms_13ee02131": "この作業指示を{date}で計画に入れます。何も送信されません。",
+    "cmms_0172db695": "この月次報告を{client}のページに公開します。その顧客のリンクを持つ人は誰でも読めます。メールでは送信されません。後でページから取り下げられます。",
+    "cmms_de2110b7a": "期間",
+    "cmms_6b54cad32": "却下しても、案件が変わったとき、または指示の期限が再び過ぎたときに戻ってきます。",
+    "cmms_053372dda": "却下の理由を書いてください。チームが読みます。",
+    "cmms_7e26d2f01": "この操作には実行に必要な情報が欠けています。許可できません。",
+    "cmms_76c10cb55": "却下を記録できませんでした。この操作はまだ待機中です。"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -7923,7 +7949,20 @@
     "cmms_9c2541d62": "아래 일정을 {service}에서 취소하고, {service}가 취소 소식을 각 참석자에게 즉시 이메일로 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
     "cmms_2ce5db48f": "아래 주문을 {service}에서 처리 완료로 표시하고, {service}가 배송 소식을 주문 고객에게 즉시 이메일로 보냅니다. 보낸 이메일은 되돌릴 수 없습니다.",
     "cmms_d032d5634": "일정 참석자",
-    "cmms_68aa863ca": "주문 고객"
+    "cmms_68aa863ca": "주문 고객",
+    "cmms_d6467f14f": "이 글을 {case} 건에 보관합니다. 아무것도 보내지 않습니다: 직접 보내셔야 합니다.",
+    "cmms_8246a01ce": "{case}의 다음 후속 조치를 {date}로 정합니다.",
+    "cmms_4bff0bf33": "요청을 접수됨으로 표시하고 이 메시지를 보낼 편지함에 넣습니다. 승인한 글에 기록에 없는 내용이 없으면 {client}의 계약에 따라 즉시 보내집니다. 보낸 메시지는 되돌릴 수 없습니다.",
+    "cmms_21e055ed9": "이 메시지를 보낼 편지함에 넣습니다. 승인한 글에 기록에 없는 내용이 없으면 {client}의 계약에 따라 즉시 보내집니다. 보낸 메시지는 되돌릴 수 없습니다.",
+    "cmms_9c55efe12": "요청을 접수됨으로 표시하고 이 메시지를 보낼 편지함에 넣습니다. 아무것도 보내지 않습니다: 그곳에서 기다립니다.",
+    "cmms_9d08344c5": "이 메시지를 보낼 편지함에 넣습니다. 아무것도 보내지 않습니다: 그곳에서 기다립니다.",
+    "cmms_13ee02131": "이 작업 지시를 {date}에 일정에 넣습니다. 아무것도 보내지 않습니다.",
+    "cmms_0172db695": "이 월간 보고서를 {client}의 페이지에 게시합니다. 해당 고객의 링크를 가진 누구나 읽을 수 있습니다. 이메일로는 보내지 않으며, 나중에 페이지에서 내릴 수 있습니다.",
+    "cmms_de2110b7a": "기간",
+    "cmms_6b54cad32": "거부해도 건이 바뀌거나 지침의 기한이 다시 지나면 다시 올라옵니다.",
+    "cmms_053372dda": "거부 이유를 적어 주세요: 팀이 읽습니다.",
+    "cmms_7e26d2f01": "이 작업에는 실행에 필요한 정보가 빠져 있습니다: 허용할 수 없습니다.",
+    "cmms_76c10cb55": "거부를 기록하지 못했습니다. 작업은 아직 대기 중입니다."
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10565,7 +10604,20 @@
     "cmms_9c2541d62": "Отменяет указанное ниже событие в {service}, и {service} сразу сообщает об отмене по почте каждому его участнику. Отправленное письмо нельзя вернуть.",
     "cmms_2ce5db48f": "Отмечает указанный ниже заказ как выполненный в {service}, и {service} сразу сообщает об отправке по почте клиенту заказа. Отправленное письмо нельзя вернуть.",
     "cmms_d032d5634": "участники события",
-    "cmms_68aa863ca": "клиент заказа"
+    "cmms_68aa863ca": "клиент заказа",
+    "cmms_d6467f14f": "Сохраняет этот текст в деле {case}. Ничего не отправляется: вы отправляете его сами.",
+    "cmms_8246a01ce": "Назначает следующий контакт по {case} на {date}.",
+    "cmms_4bff0bf33": "Отмечает заявку как принятую и кладёт это сообщение в исходящие. Договор {client} отправляет его сразу, если только утверждённый текст не содержит того, чего нет в записях. Отправленное сообщение нельзя вернуть.",
+    "cmms_21e055ed9": "Кладёт это сообщение в исходящие. Договор {client} отправляет его сразу, если только утверждённый текст не содержит того, чего нет в записях. Отправленное сообщение нельзя вернуть.",
+    "cmms_9c55efe12": "Отмечает заявку как принятую и кладёт это сообщение в исходящие. Ничего не отправляется: оно ждёт вас там.",
+    "cmms_9d08344c5": "Кладёт это сообщение в исходящие. Ничего не отправляется: оно ждёт вас там.",
+    "cmms_13ee02131": "Ставит эту заявку в план на {date}. Ничего не отправляется.",
+    "cmms_0172db695": "Публикует этот ежемесячный отчёт на странице {client}, где его может прочитать любой, у кого есть ссылка этого клиента. По почте ничего не отправляется; позже его можно убрать со страницы.",
+    "cmms_de2110b7a": "Период",
+    "cmms_6b54cad32": "Отклонённое предложение вернётся, если дело изменится или срок правила снова пройдёт.",
+    "cmms_053372dda": "Укажите причину отказа: команда её прочитает.",
+    "cmms_7e26d2f01": "Этому действию не хватает того, без чего оно не выполняется: его нельзя разрешить.",
+    "cmms_76c10cb55": "Отказ не удалось записать. Действие всё ещё ждёт."
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13207,6 +13259,19 @@
     "cmms_9c2541d62": "在{service}中取消下方所示的日程，{service}会立即把取消通知通过邮件发送给每位参会者。已发送的邮件无法撤回。",
     "cmms_2ce5db48f": "在{service}中将下方所示的订单标记为已发货，{service}会立即通过邮件把发货信息发送给该订单的客户。已发送的邮件无法撤回。",
     "cmms_d032d5634": "日程的参会者",
-    "cmms_68aa863ca": "订单的客户"
+    "cmms_68aa863ca": "订单的客户",
+    "cmms_d6467f14f": "将此文本归档到 {case} 的案卷中。不会发送任何内容：由您自己发送。",
+    "cmms_8246a01ce": "将 {case} 的下次跟进定为 {date}。",
+    "cmms_4bff0bf33": "将该请求标记为已受理，并把这条消息放入发件箱。除非批准的文本包含记录中没有的内容，{client} 的合同会立即发送它。已发送的消息无法撤回。",
+    "cmms_21e055ed9": "把这条消息放入发件箱。除非批准的文本包含记录中没有的内容，{client} 的合同会立即发送它。已发送的消息无法撤回。",
+    "cmms_9c55efe12": "将该请求标记为已受理，并把这条消息放入发件箱。不会发送任何内容：它会在那里等您处理。",
+    "cmms_9d08344c5": "把这条消息放入发件箱。不会发送任何内容：它会在那里等您处理。",
+    "cmms_13ee02131": "将此工单排入 {date} 的计划。不会发送任何内容。",
+    "cmms_0172db695": "在 {client} 的页面上发布这份月度报告，任何持有该客户链接的人都能阅读。不会通过邮件发送；您之后可以将其从页面撤下。",
+    "cmms_de2110b7a": "期间",
+    "cmms_6b54cad32": "被拒绝后，如果案卷发生变化，或指令的期限再次届满，它会重新出现。",
+    "cmms_053372dda": "请写下拒绝的理由：团队会阅读。",
+    "cmms_7e26d2f01": "此操作缺少运行所必需的信息：无法允许。",
+    "cmms_76c10cb55": "无法记录拒绝。该操作仍在等待。"
   }
 }

@@ -5,6 +5,9 @@ import locales from "../src/i18n/operations-locales.json" with { type: "json" };
 import { approvalCard } from "../src/services/company/approvalCard.js";
 import { ARGUMENT_LABELS, ENUM_KEYS, VALUE_WORDS, argumentLabel, argumentValue } from "../src/services/company/approvalArguments.js";
 import { ARGUMENT_KEYS, DECLARED_VALUES } from "./helpers/action-arguments.mjs";
+import { operationText } from "../src/i18n/operations.js";
+import { maintenanceViews, workspaceViews } from "../src/services/company/workspaceNavigation.js";
+import { teamGettingStarted } from "../src/services/company/gettingStarted.js";
 
 // The owner allows or refuses an action from what its card says. An argument shown as the agent's key
 // ("customerId", "amountCents") with its raw value ("true", "invoice_paid", 120000, 1765360800000) asks the owner
@@ -116,4 +119,19 @@ test("dates read as dates, a day alone stays that day, and an amount keeps its c
   // A figure that is not a date, and free text, stay as the agent wrote them.
   assert.equal(argumentValue("dueDate", "next week", { locale: "en" }), "next week");
   assert.equal(argumentValue("subject", "draft", { locale: "en" }), "draft");
+});
+
+test("an argument's French label never renames a word the team's views already show in English", () => {
+  // The catalog is looked up by its English and its French text alike. "Mission" is the French for the
+  // argument label "Job" and also the English name of a team view: filed as a key, it renamed that view
+  // "Job" in English and gave it the argument's translation everywhere else.
+  const names = [...workspaceViews, ...maintenanceViews].map((view) => view.label)
+    .concat(teamGettingStarted({}).steps.map(([title]) => title));
+  assert.ok(names.includes("Mission"));
+  for (const name of names) {
+    const key = copy.keys[name];
+    assert.ok(!key || copy.en[key] === name, `${name} is filed under the row of "${copy.en[key]}"`);
+    assert.equal(operationText(name, "en"), name);
+  }
+  assert.equal(operationText("Job", "fr"), "Mission", "the argument keeps its French label");
 });

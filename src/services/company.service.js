@@ -444,6 +444,8 @@ export async function approveAction(id, pendingId, scope = 'once') {
   const { registerWait } = await import('./company/companyRegister.js');
   const waits = await registerWait(id, pending.action);
   if (waits) throw new Error(waits.reason);
+  // What main found missing (a refund's charge, a message's text) refuses the approval before any attempt starts.
+  if (pending.missing?.length) throw new Error('This action lacks what it cannot run without: it cannot be allowed.');
   // "For this task" is checked before the task is claimed: a payment, a message, a publication, a deletion or
   // anything that leaves the device or cannot be undone is allowed once.
   if (scope === 'task') {
@@ -472,7 +474,17 @@ export async function approveAction(id, pendingId, scope = 'once') {
   }
 }
 
-export const rejectAction = (id, pendingId, reason) => gov.reject(id, pendingId, reason);
+/**
+ * Deny a waiting action with the owner's reason. Main refuses a denial without one; the governance bridge turns any
+ * refusal into null, so a denial that did not take says so here instead of looking done.
+ */
+export async function rejectAction(id, pendingId, reason) {
+  const { denialReason } = await import('../shared/denialReason.js');
+  const why = denialReason(reason);
+  const row = await gov.reject(id, pendingId, why);
+  if (!row) throw new Error('The denial could not be recorded. The action is still waiting.');
+  return row;
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // Audit + production catalog

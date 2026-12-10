@@ -30,6 +30,8 @@ import CompanyContextSent from "./CompanyContextSent.vue";
 import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
 import SecondStep from "./SecondStep.vue";
+import ApprovalCard from "./ApprovalCard.vue";
+import { clientReportCard, maintenanceProposalCard } from "../../services/company/approvalCard.js";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -202,7 +204,8 @@ async function toggleReport(r) {
   try { reportHtml.value = { ...reportHtml.value, [r.id]: (await gmao.reports(props.companyId, "preview", { id: r.id, locale: i18n.state.locale })).html }; }
   catch (e) { error.value = operationError(e, i18n.state.locale); }
 }
-const decideReport = (r, decision) => run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
+// Publish, or decline with the owner's reason: main keeps it, and refuses a refusal without one.
+const decideReport = (r, decision, reason) => run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
   decision === "approve" ? ui("Rapport publié sur la page du client. Il n’a pas été envoyé par e-mail.") : ui("Rapport écarté. Il ne sera pas publié."));
 const withdrawReport = (r) => run(() => gmao.reports(props.companyId, "withdraw", { id: r.id, decidedBy: owner.value }), (x) => (x.standingEnded ? ui("Rapport retiré de la page du client. Les prochains vous seront de nouveau proposés.") : ui("Rapport retiré de la page du client.")));
 const standingReport = (r, enabled) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled, confirmed: true, enabledBy: owner.value }),
@@ -295,9 +298,11 @@ function actionEvidence(r) {
     !r.sameSite && r.travelMinutes != null ? ui("environ {minutes} min de trajet depuis la visite la plus proche ce jour-là", { minutes: r.travelMinutes }) : "",
   ].join(" · ");
 }
-const decideAction = (r, decision) =>
+// The slot the owner chose, null once the field is cleared, undefined while untouched.
+const chosenSlot = (r) => (r.draft != null || slots.value[r.id] == null ? undefined : slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : null);
+const decideAction = (r, decision, reason) =>
   run(
-    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : undefined }),
+    () => gmao.actions(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, scheduledAt: r.draft == null && slots.value[r.id] ? new Date(slots.value[r.id]).getTime() : undefined }),
     (a) =>
       decision === "dismiss"
         ? ui("Proposition écartée.")
@@ -708,48 +713,51 @@ async function decide(l, decision) {
               <div v-if="r.type === 'report'" class="brief-action">
                 <small>{{ ui("{requested} demandée(s), {finished} terminée(s), {open} en cours à la fin du mois.", r.counts) }}</small>
                 <small v-if="r.published">{{ r.auto ? ui("Publié sans vous consulter · autorisé par {name}", { name: r.decidedBy }) : ui("Publié · autorisé par {name}", { name: r.decidedBy }) }}</small>
-                <small v-else>{{ ui("Le rapport n’est pas envoyé par e-mail : une fois publié, il apparaît sur la page de ce client, derrière son lien.") }}</small>
-                <iframe v-if="reportHtml[r.id]" class="brief-report" sandbox="" :srcdoc="reportHtml[r.id]" :title="r.label"></iframe>
-                <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                <!-- The report is read first, then decided: on the approval card while it waits (what publishing does, who can
+                     read it, Allow once or Deny with a reason), or withdrawn once it is on the client's page. -->
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
-                  <template v-if="!r.published">
-                    <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" @click="decideReport(r, 'approve')">{{ ui("Publier sur la page du client") }}</button>
-                    <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'report:' + r.id" @click="arm('report:' + r.id)">{{ ui("Ne pas publier") }}</button>
-                  </template>
-                  <template v-else>
+                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :aria-expanded="Boolean(reportHtml[r.id])" @click="toggleReport(r)">{{ reportHtml[r.id] ? ui("Masquer le rapport") : ui("Lire le rapport") }}</button>
+                </div>
+                <iframe v-if="reportHtml[r.id]" class="brief-report" sandbox="" :srcdoc="reportHtml[r.id]" :title="r.label"></iframe>
+                <ApprovalCard v-if="!r.published" :card="clientReportCard(r, { locale: i18n.state.locale })" :busy="busy" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                  @allow="decideReport(r, 'approve')" @deny="decideReport(r, 'dismiss', $event)">
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </ApprovalCard>
+                <template v-else>
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                  <div class="brief-actions">
                     <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'withdraw:' + r.id" @click="arm('withdraw:' + r.id)">{{ ui("Retirer de la page du client") }}</button>
                     <button v-if="!r.standing" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="standingReport(r, true)">{{ ui("Publier les prochains sans me consulter") }}</button>
                     <button v-else class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="standingReport(r, false)">{{ ui("Me redemander pour ce client") }}</button>
-                  </template>
-                </div>
-                <SecondStep v-if="armed === 'report:' + r.id" :busy="busy" :label="ui('Ne pas publier ce rapport')" @confirm="decideReport(r, 'dismiss')" @cancel="armed = ''" />
-                <SecondStep v-if="armed === 'withdraw:' + r.id" :busy="busy" :label="ui('Retirer ce rapport de la page du client')" @confirm="withdrawReport(r)" @cancel="armed = ''" />
+                  </div>
+                  <SecondStep v-if="armed === 'withdraw:' + r.id" :busy="busy" :label="ui('Retirer ce rapport de la page du client')" @confirm="withdrawReport(r)" @cancel="armed = ''" />
+                </template>
               </div>
               <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
                 <small>{{ actionEvidence(r) }}</small>
                 <small v-if="r.refused" class="brief-warn">{{ operationError(r.refused, i18n.state.locale) }}</small>
-                <template v-if="r.draft != null">
-                  <small>{{ r.recipient ? ui("Destinataire : {recipient}", r) : ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
-                  <label class="brief-field">{{ r.subject }}<textarea :value="drafts[r.id] ?? r.draft" rows="7" maxlength="4000" @input="drafts[r.id] = $event.target.value"></textarea></label>
-                  <p v-if="pending === 'reword:' + r.id" class="brief-sub" role="status">{{ ui("Reformulation en cours…") }}</p>
-                  <p v-else-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
-                  <p v-else-if="r.grounded" class="brief-sub brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ ui("Chaque date, référence et nom de ce texte figure dans le dossier.") }}</p>
-                  <template v-else>
-                    <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: r.issues.map((i) => i.value).filter(Boolean).join(", ") }) }}</p>
-                    <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai relu ce message.") }}</span></label>
+                <!-- A prepared message or slot is decided on the approval card like any other: whether it leaves at once, Allow once or Deny with a reason. -->
+                <ApprovalCard :card="maintenanceProposalCard(r, { locale: i18n.state.locale, scheduledAt: chosenSlot(r), read: readOk[r.id] === true || typed(r) })" :busy="busy"
+                  @allow="decideAction(r, 'approve')" @deny="decideAction(r, 'dismiss', $event)">
+                  <template v-if="r.draft != null">
+                    <small v-if="!r.recipient">{{ ui("Aucune adresse enregistrée pour ce client : le message attendra dans la boîte d’envoi.") }}</small>
+                    <label class="brief-field">{{ ui("Texte préparé") }}<textarea :value="drafts[r.id] ?? r.draft" rows="7" maxlength="4000" @input="drafts[r.id] = $event.target.value"></textarea></label>
+                    <p v-if="pending === 'reword:' + r.id" class="brief-sub" role="status">{{ ui("Reformulation en cours…") }}</p>
+                    <p v-else-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
+                    <p v-else-if="r.grounded" class="brief-sub brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ ui("Chaque date, référence et nom de ce texte figure dans le dossier.") }}</p>
+                    <template v-else>
+                      <p class="brief-warn" role="note"><span class="material-symbols-outlined" aria-hidden="true">report</span>{{ ui("À relire : ce texte cite ce que le dossier ne contient pas : {items}.", { items: r.issues.map((i) => i.value).filter(Boolean).join(", ") }) }}</p>
+                      <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai relu ce message.") }}</span></label>
+                    </template>
+                    <div class="brief-actions">
+                      <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
+                      <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="typed(r) ? armed === 'base:' + r.id : undefined" @click="typed(r) ? arm('base:' + r.id) : baseText(r)">{{ ui("Revenir au texte de base") }}</button>
+                    </div>
+                    <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
+                    <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />
                   </template>
-                </template>
-                <label v-else class="brief-field">{{ ui("Créneau proposé") }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r.scheduledAt)" @input="slots[r.id] = $event.target.value" /></label>
-                <div class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || (r.draft != null && !r.grounded && !readOk[r.id] && !typed(r))" @click="decideAction(r, 'approve')">{{ r.draft == null ? ui("Retenir ce créneau") : r.kind === "acknowledge" ? ui("Approuver : prendre en compte") : ui("Approuver le message") }}</button>
-                  <button v-if="r.draft != null" class="bz-btn bz-btn--sm" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
-                  <button v-if="r.draft != null && r.drafter !== 'template'" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="typed(r) ? armed === 'base:' + r.id : undefined" @click="typed(r) ? arm('base:' + r.id) : baseText(r)">{{ ui("Revenir au texte de base") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'dismiss:' + r.id" @click="arm('dismiss:' + r.id)">{{ ui("Écarter") }}</button>
-                </div>
-                <SecondStep v-if="armed === 'dismiss:' + r.id" :busy="busy" :label="ui('Écarter cette proposition')" @confirm="decideAction(r, 'dismiss')" @cancel="armed = ''" />
-                <!-- The owner's own text is never thrown away on one click: the base text replaces it in a second step. -->
-                <SecondStep v-if="armed === 'base:' + r.id && typed(r)" :busy="busy" :label="ui('Remplacer votre texte par le texte de base')" :note="ui('Ce que vous avez tapé sera perdu.')" @confirm="armed = ''; baseText(r)" @cancel="armed = ''" />
+                  <label v-else class="brief-field">{{ ui("Créneau proposé") }}<input type="datetime-local" :value="slots[r.id] ?? localInput(r.scheduledAt)" @input="slots[r.id] = $event.target.value" /></label>
+                </ApprovalCard>
               </div>
               <div v-else-if="r.type === 'action'" class="brief-action">
                 <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>

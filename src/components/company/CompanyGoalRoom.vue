@@ -168,8 +168,8 @@
           <article v-for="approval in approvals.slice(0, 3)" :key="approval.id">
             <div><strong>{{ actionLabel(approval) }}</strong><span>{{ roleName(approval.role) }}</span></div>
             <div class="goal-room__approval-actions">
+              <!-- Allowed or denied on its card only, where its effect shows and a denial carries the owner's reason. -->
               <button class="bz-btn bz-btn--ghost bz-btn--sm" @click="$emit('open-view', 'approvals')">Review</button>
-              <button class="bz-iconbtn bz-iconbtn--sm bz-iconbtn--danger" title="Reject" @click="reject(approval.id)"><span class="material-symbols-outlined">close</span></button>
             </div>
           </article>
         </template>
@@ -463,8 +463,6 @@ function taskIcon(status) {
 function viewLabel(view) {
   return ({ issues: "Open work", approvals: "Review decision", deliverables: "View result" })[view] || "Open";
 }
-const approve = (id) => companyStore.approve(id);
-const reject = (id) => companyStore.reject(id, "Rejected by owner from the goal room");
 function memberName(role) {
   const assignment=props.charter.roles?.[role]||{};
   return assignment.companionName || assignment.companion?.name || smartAgentCatalog.agents.find(a=>a.id===assignment.companion)?.name || companionNames[assignment.companion] || roleName(role);

@@ -13,6 +13,22 @@ import { get } from "../connection.js";
 import { pendingApprovals } from "../schema/companies.js";
 import { grantCovers, taskGrantClass } from "../../../shared/taskGrants.js";
 import { consequencesOf } from "./actionConsequences.js";
+import { denialReason } from "../../../shared/denialReason.js";
+import { factsOf, missingFacts } from "../../../shared/actionFacts.js";
+
+/**
+ * What a waiting action lacks of what its row in the fact table requires to run (shared/actionFacts.js): a refund
+ * without its charge, a message without its text or recipients. A ledger outflow that names no currency counts in its
+ * team's, as the approval card reads it. Such an action cannot be allowed, once or for a task.
+ */
+export function missingOf(action = {}) {
+  const row = factsOf(action?.type), team = action?.companyId || action?.teamId;
+  let currency = null;
+  if (row.ledger && !row.ownCurrency && team) {
+    try { currency = JSON.parse(get().db.prepare("SELECT charter FROM companies WHERE id = ?").get(String(team))?.charter || "{}")?.rules?.currency || null; } catch { currency = null; }
+  }
+  return missingFacts(action, currency ? { currency } : {});
+}
 
 export function enqueue(companyId, { cls, action, role, requestedBy, issueId = null, stepId = null }) {
   const { orm, db } = get();
@@ -47,7 +63,10 @@ export function pending(companyId) {
   return orm.select().from(pendingApprovals)
     .where(and(eq(pendingApprovals.companyId, companyId), eq(pendingApprovals.status, "pending")))
     .orderBy(desc(pendingApprovals.requestedAt)).all()
-    .map((row) => { const consequences = consequencesOf(companyId, row.action); return consequences ? { ...row, consequences } : row; });
+    .map((row) => {
+      const consequences = consequencesOf(companyId, row.action), missing = missingOf(row.action);
+      return { ...row, ...(consequences ? { consequences } : {}), ...(missing.length ? { missing } : {}) };
+    });
 }
 
 /**
@@ -55,12 +74,14 @@ export function pending(companyId) {
  * without asking (see useTaskGrant). Only work on the task-grant allowlist can be allowed so, whatever the caller
  * asks: a payment, a signature, an order or a move into a final state is refused here, in the main process.
  */
+export const INCOMPLETE = "This action lacks what it cannot run without: it cannot be allowed.";
 export function approve(companyId, pendingId, scope = "once") {
   const { orm, db } = get();
   const row = db.prepare("SELECT * FROM pending_approvals WHERE id = ? AND company_id = ?")
     .get(pendingId, companyId);
   if (!row) throw new Error("pending action not found");
   if (row.status !== "pending") throw new Error(`already ${row.status}`);
+  if (missingOf(JSON.parse(row.action)).length) throw new Error(INCOMPLETE);
   if (scope === "task" && !row.issue_id) throw new Error("Only an action of a task can be allowed for its task.");
   if (scope === "task" && (taskGrantClass(JSON.parse(row.action)) === null || consequencesOf(companyId, JSON.parse(row.action)))) throw new Error("This action can only be allowed once.");
   orm.update(pendingApprovals)
@@ -78,7 +99,7 @@ export function approve(companyId, pendingId, scope = "once") {
  */
 export function useTaskGrant(companyId, { issueId, stepId, cls, action, role = null, requestedBy = null }) {
   // Work that writes on another team's record or messages a client through a standing approval is asked every time.
-  if (!issueId || !stepId || !action?.type || taskGrantClass(action) === null || consequencesOf(companyId, action)) return null;
+  if (!issueId || !stepId || !action?.type || taskGrantClass(action) === null || consequencesOf(companyId, action) || missingOf(action).length) return null;
   const { db } = get();
   return db.transaction(() => {
     const grant = db.prepare(`SELECT id, action FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND status = 'approved'
@@ -95,8 +116,10 @@ export function useTaskGrant(companyId, { issueId, stepId, cls, action, role = n
   })();
 }
 
+/** The owner denies a waiting action, always with a reason: the task's step and the trail keep it. */
 export function reject(companyId, pendingId, reason) {
-  return get().db.transaction(() => rejectInTransaction(companyId, pendingId, reason))();
+  const why = denialReason(reason);
+  return get().db.transaction(() => rejectInTransaction(companyId, pendingId, why))();
 }
 
 function rejectInTransaction(companyId, pendingId, reason) {

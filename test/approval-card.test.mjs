@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approvalCard, allowsForTask, onceAct, purchaseCard } from "../src/services/company/approvalCard.js";
+import { approvalCard, allowsForTask, onceAct, purchaseCard, salesProposalCard, maintenanceProposalCard, clientReportCard } from "../src/services/company/approvalCard.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { TASK_GRANTABLE, taskGrantClass } from "../src/shared/taskGrants.js";
 import { actionReach } from "../src/services/company/approvalCard.js";
@@ -174,4 +174,62 @@ test("an action with consequences is refused for its task before an attempt star
   const check = approve.search(/if \(scope === 'task'\) \{[\s\S]*?pending\.consequences[\s\S]*?only be allowed once/);
   assert.ok(check > 0, "the task-scope check reads the consequences main attached");
   assert.ok(check < approve.indexOf("resumeApprovedTask(charter, pending, scope)"), "and refuses before the attempt starts");
+});
+
+// Review 13, the standard paths. What a team's standing instructions prepared is decided on the same card as any
+// waiting action, in the brief where the owner reads it: a text filed in a case, a follow-up day, a message for a
+// maintenance client, a slot, a monthly report on a client's page. Its effect says what leaves and when; Allow waits
+// for what the page still needs (a day, a flagged text read); Deny asks a reason, which main keeps.
+test("a prepared text, follow-up, client message, slot or report says what it does and is decided like any action", () => {
+  const day = new Date(2026, 11, 14, 12).getTime();
+  const cases = [
+    [salesProposalCard, { kind: "followup", label: "Dupont", subject: "Votre devis", draft: "Bonjour", grounded: true }, {}, /Files this text in the case of Dupont\. Nothing is sent/, null, "no", null],
+    [salesProposalCard, { kind: "plan_followup", label: "Dupont", nextAt: day, draft: null }, {}, /Sets the next follow-up of Dupont to Monday, December 14, 2026/, null, "yes", null],
+    [maintenanceProposalCard, { kind: "announce", label: "OI-1", recipient: "a@acme.test", subject: "Visite", draft: "Bonjour", grounded: true, mails: { client: "ACME" } }, {}, /ACME’s contract sends it at once/, { to: "ACME" }, "no", "send"],
+    [maintenanceProposalCard, { kind: "acknowledge", label: "OI-1", recipient: "a@acme.test", draft: "Bonjour", grounded: true, mails: null }, {}, /Marks the request as taken into account.*Nothing is sent/, null, "no", null],
+    [maintenanceProposalCard, { kind: "slot", label: "OI-1", scheduledAt: new Date(2026, 11, 14, 9, 30).getTime(), draft: null }, {}, /Books this work order for Dec 14, 2026, 9:30 AM in the planning/, null, "yes", null],
+    [clientReportCard, { client: "ACME", label: "ACME · 2026-11", period: { key: "2026-11" } }, {}, /on ACME’s page, where anyone holding that client’s link can read it\. Nothing is emailed/, { to: "ACME" }, null, "publish"],
+  ];
+  for (const [build, r, state, effect, leaves, undo, act] of cases) {
+    const card = build(r, { locale: "en", ...state });
+    assert.match(card.effect, effect, card.type);
+    assert.deepEqual([card.leaves, card.undo, card.act, card.once, card.forTask, card.missing], [leaves, undo, act, true, false, []], card.type);
+    assert.ok(card.args.every((arg) => arg.label && arg.value), card.type);
+    for (const locale of LOCALES.slice(1)) {
+      const other = build(r, { locale, ...state });
+      assert.notEqual(other.effect, card.effect, `${locale} ${card.type}`);
+      assert.ok(other.args.every((arg, i) => arg.label !== card.args[i].label || /^(?:Client)$/.test(arg.label)), `${locale} ${card.type}: labels in the owner's language`);
+    }
+  }
+  // Allow waits for a day to come and for a flagged text to be read, or rewritten by the owner.
+  assert.deepEqual(salesProposalCard({ kind: "plan_followup", label: "Dupont", nextAt: day, draft: null }, { nextAt: null }).missing, ["date"]);
+  assert.deepEqual(maintenanceProposalCard({ kind: "slot", label: "OI-1", scheduledAt: day, draft: null }, { scheduledAt: null }).missing, ["date"]);
+  for (const build of [salesProposalCard, maintenanceProposalCard]) {
+    const flagged = { kind: "followup", label: "Dupont", draft: "Bonjour", grounded: false };
+    assert.deepEqual(build(flagged).missing, ["read"]);
+    assert.deepEqual(build(flagged, { read: true }).missing, []);
+  }
+});
+
+test("the briefs and the goal room decide prepared work only on the card, and every denial sends its reason", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (name) => readFileSync(new URL(`../src/components/company/${name}.vue`, import.meta.url), "utf8");
+  const brief = read("CompanyBrief"), maintenance = read("CompanyMaintenanceBrief"), room = read("CompanyGoalRoom");
+  // Each decision of a prepared action, a report or a message is the card's Allow or Deny, its reason passed on.
+  assert.match(brief, /<ApprovalCard :card="salesProposalCard\(r,[^"]*"[\s\S]*?@allow="decideAction\(r, 'approve'\)" @deny="decideAction\(r, 'dismiss', \$event\)"/);
+  assert.match(maintenance, /<ApprovalCard v-if="!r\.published" :card="clientReportCard\(r,[\s\S]*?@allow="decideReport\(r, 'approve'\)" @deny="decideReport\(r, 'dismiss', \$event\)"/);
+  assert.match(maintenance, /<ApprovalCard :card="maintenanceProposalCard\(r,[\s\S]*?@allow="decideAction\(r, 'approve'\)" @deny="decideAction\(r, 'dismiss', \$event\)"/);
+  for (const [name, source] of [["CompanyBrief", brief], ["CompanyMaintenanceBrief", maintenance]]) {
+    const calls = [...source.matchAll(/decide(?:Action|Report)\(r, '(approve|dismiss)'[^)]*\)/g)].map((m) => m[0]);
+    assert.ok(calls.length >= 2, name);
+    for (const call of calls) assert.ok(call.includes("approve") || call.endsWith("$event)"), `${name}: ${call} carries the reason typed on the card`);
+    assert.match(source, /\.\.\.\(decision === "dismiss" \? \{ reason \} : \{\}\)/, `${name} sends the reason to main`);
+  }
+  // The goal room lists what waits and opens its card: no decision is taken there, nor a fixed reason written for the owner.
+  assert.doesNotMatch(room, /companyStore\.(?:reject|approve)\(|Rejected by owner/);
+  assert.match(room, /@click="\$emit\('open-view', 'approvals'\)">Review</);
+  // What main found missing refuses the approval before a task attempt starts, as consequences do.
+  const service = readFileSync(new URL("../src/services/company.service.js", import.meta.url), "utf8");
+  const approve = service.slice(service.indexOf("export async function approveAction"));
+  assert.ok(approve.indexOf("pending.missing?.length") > 0 && approve.indexOf("pending.missing?.length") < approve.indexOf("resumeApprovedTask(charter, pending, scope)"));
 });

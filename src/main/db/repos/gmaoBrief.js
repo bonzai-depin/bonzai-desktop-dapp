@@ -72,7 +72,9 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
   }
   // What a standing instruction did because the owner let that kind go without asking.
   const actionRef = (a) => ({ type: "action", id: a.id, kind: a.kind, workOrderId: a.workOrderId, label: a.label, scheduledAt: a.scheduledAt, slot: a.slot, deadline: a.deadline, late: a.late, load: a.load, sameSite: a.sameSite,
-    subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy });
+    subject: a.subject, draft: a.draft, drafter: a.drafter, grounded: a.grounded, issues: a.issues, recipient: a.recipient, refused: a.refused || null, reversible: a.reversible, decidedBy: a.decidedBy,
+    // A message its contract sends at once when approved says so on its card, with the client it goes to.
+    ...(a.status === "proposed" ? { mails: actions.mailsAtOnce(companyId, a) } : {}) });
   const carried = actions.carriedOut(companyId, { clientId, since });
   for (const kind of actions.ACTION_KINDS) sections.done.push(...line("actions_carried_out", carried.filter((a) => a.kind === kind), { kind }, actionRef));
   sections.done.push(...line("closed", orders("status='completed' AND completed_at>=?", since)));
@@ -110,7 +112,7 @@ export function brief(companyId, { clientId = null, now = Date.now(), since = nu
     else if (next.accepted?.undoable) sections.done.push({ code: "week_accepted", count: next.accepted.count, params: {}, refs: [], week: { week: next.week, accepted: next.accepted } });
   }
   // Monthly client reports: prepared from each client's own view, shown to the client only once published.
-  const reportRef = (r) => ({ type: "report", id: r.id, clientId: r.clientId, label: `${r.client} · ${r.period.key}`, period: r.period, counts: r.counts, published: r.published, standing: r.standing, auto: r.decision === "auto", decidedBy: r.decidedBy });
+  const reportRef = (r) => ({ type: "report", id: r.id, clientId: r.clientId, client: r.client, label: `${r.client} · ${r.period.key}`, period: r.period, counts: r.counts, published: r.published, standing: r.standing, auto: r.decision === "auto", decidedBy: r.decidedBy });
   const reports = clientReports.list(companyId, { clientId });
   sections.decide.push(...line("reports_proposed", reports.filter((r) => !r.published), {}, reportRef));
   // Published here: a report imported with a restored copy was published by the original, and is not said as done here.

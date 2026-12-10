@@ -25,6 +25,8 @@ import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import CompanyContextSent from "./CompanyContextSent.vue";
 import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
+import ApprovalCard from "./ApprovalCard.vue";
+import { salesProposalCard } from "../../services/company/approvalCard.js";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -258,10 +260,12 @@ const issueLabel = (i) => ({ date: ui("date"), time: ui("heure"), number: ui("ch
 const armed = ref("");
 const arm = (key) => { armed.value = armed.value === key ? "" : key; };
 // An emptied date is not the proposed date: approving needs a day.
-const dateCleared = (r) => r.draft == null && dates.value[r.id] === "";
-const decideAction = (r, decision) =>
+// The day the owner chose for a follow-up, null once the field is cleared, undefined while untouched.
+const chosenDay = (r) => (r.draft != null || dates.value[r.id] == null ? undefined : dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : null);
+// Allow, or Deny with the owner's reason: main keeps it with the decision, and refuses a denial without one.
+const decideAction = (r, decision, reason) =>
   run(
-    () => team.decide(props.companyId, { id: r.id, decision, confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : undefined }),
+    () => team.decide(props.companyId, { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : undefined }),
     (a) => (decision === "dismiss" ? ui("Proposition écartée.") : a.result?.nextAt ? ui("Prochain suivi fixé au {date}.", { date: day(a.result.nextAt) }) : ui("Message rangé dans le dossier. Rien n’a été envoyé : il vous reste à l’envoyer.")),
   );
 const undoAction = (r) => run(() => team.undo(props.companyId, { id: r.id, confirmed: true, decidedBy: owner.value }), ui("Action annulée. Ce type d’action attend de nouveau votre accord."));
@@ -509,28 +513,26 @@ const examples = computed(() => (hasTrade.value
                   <!-- A purchase is decided on its own figures, with no follow-up date: the same panel as the studio's. -->
                   <CompanyRenderingPurchases v-if="s.id === 'decide' && r.need" :company-id="companyId" :production-key="r.need.productionKey" />
                   <div v-else-if="s.id === 'decide'" class="brief-action">
-                    <template v-if="r.draft != null">
-                      <small>{{ r.subject }}</small>
-                      <textarea v-model="drafts[r.id]" rows="7" maxlength="4000" :aria-label="ui('Texte préparé')" :placeholder="r.draft" @focus="drafts[r.id] ??= r.draft" />
-                      <p v-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
-                      <p v-else-if="r.grounded" class="brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ r.drafter === "model" ? ui("Reformulé par le modèle ; chaque date, montant et nom a été vérifié contre le dossier.") : ui("Chaque date, montant et nom de ce texte vient du dossier.") }}</p>
-                      <template v-else>
-                        <p class="brief-warn"><span class="material-symbols-outlined" aria-hidden="true">warning</span>{{ ui("Ce texte affirme ce que le dossier ne porte pas :") }} {{ r.issues.map((i) => `${issueLabel(i)} « ${i.value} »`).join(", ") }}</p>
-                        <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai lu ce texte et je le garde tel quel.") }}</span></label>
+                    <!-- A prepared action is decided on the approval card like any other: what it does, what leaves, Allow once or Deny with a reason. -->
+                    <ApprovalCard :card="salesProposalCard(r, { locale: i18n.state.locale, nextAt: chosenDay(r), read: readOk[r.id] === true || typed(r) })" :busy="busy"
+                      :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'" @allow="decideAction(r, 'approve')" @deny="decideAction(r, 'dismiss', $event)">
+                      <template v-if="r.draft != null">
+                        <textarea v-model="drafts[r.id]" rows="7" maxlength="4000" :aria-label="ui('Texte préparé')" :placeholder="r.draft" @focus="drafts[r.id] ??= r.draft" />
+                        <p v-if="typed(r)" class="brief-sub">{{ ui("Texte modifié par vous : il est vérifié de nouveau à l’approbation.") }}</p>
+                        <p v-else-if="r.grounded" class="brief-ready"><span class="material-symbols-outlined" aria-hidden="true">verified</span>{{ r.drafter === "model" ? ui("Reformulé par le modèle ; chaque date, montant et nom a été vérifié contre le dossier.") : ui("Chaque date, montant et nom de ce texte vient du dossier.") }}</p>
+                        <template v-else>
+                          <p class="brief-warn"><span class="material-symbols-outlined" aria-hidden="true">warning</span>{{ ui("Ce texte affirme ce que le dossier ne porte pas :") }} {{ r.issues.map((i) => `${issueLabel(i)} « ${i.value} »`).join(", ") }}</p>
+                          <label class="brief-check"><input v-model="readOk[r.id]" type="checkbox" /><span>{{ ui("J’ai lu ce texte et je le garde tel quel.") }}</span></label>
+                        </template>
+                        <div class="brief-actions">
+                          <button v-if="r.draft != null" v-tip="typed(r) ? ui('Votre texte reste tel que vous l’avez écrit : la reformulation ne part que du texte proposé.') : null" class="bz-btn" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
+                          <button v-if="r.draft != null" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
+                        </div>
                       </template>
-                      <p class="brief-sub">{{ ui("Approuver range ce texte dans le dossier. L’application ne l’envoie pas : vous l’envoyez vous-même.") }}</p>
-                    </template>
-                    <template v-else>
-                      <label class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /><small v-if="dateCleared(r)" class="brief-warn-text">{{ ui("Choisissez un jour à venir.") }}</small></label>
-                    </template>
-                    <label v-if="!ownerKnown" class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
-                    <div class="brief-actions">
-                      <button class="bz-btn bz-btn--primary" :disabled="busy || !owner.trim() || dateCleared(r) || (r.draft != null && !r.grounded && !typed(r) && !readOk[r.id])" @click="decideAction(r, 'approve')">{{ ui("Approuver") }}</button>
-                      <button v-if="r.draft != null" v-tip="typed(r) ? ui('Votre texte reste tel que vous l’avez écrit : la reformulation ne part que du texte proposé.') : null" class="bz-btn" :disabled="busy || typed(r)" @click="reword(r)">{{ ui("Reformuler") }}</button>
-                      <button v-if="r.draft != null" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
-                      <button class="bz-btn bz-btn--ghost" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'dismiss:' + r.id" @click="arm('dismiss:' + r.id)">{{ ui("Écarter") }}</button>
-                    </div>
-                    <SecondStep v-if="armed === 'dismiss:' + r.id" :busy="busy" :label="ui('Écarter cette proposition')" :note="ui('Elle revient si le dossier change, ou quand le délai de la consigne est de nouveau passé.')" @confirm="decideAction(r, 'dismiss')" @cancel="armed = ''" />
+                      <label v-else class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /></label>
+                      <label v-if="!ownerKnown" class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
+                      <p class="brief-sub">{{ ui("Refusée, elle revient si le dossier change, ou quand le délai de la consigne est de nouveau passé.") }}</p>
+                    </ApprovalCard>
                   </div>
                   <template v-else>
                     <div class="brief-actions">

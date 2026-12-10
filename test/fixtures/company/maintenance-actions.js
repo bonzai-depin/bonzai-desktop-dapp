@@ -96,7 +96,11 @@ assert.deepEqual(await delivery.sendStatusMails(id), { sent: 1, held: 0 });
 assert.equal(JSON.parse(requests[0].body).content[0].value, ready.draft);
 // A decided proposal is not prepared again; one the owner dismissed stays dismissed.
 const other = pending("acknowledge").find((a) => a.workOrderId === noise.id);
-assert.equal(actions.decide(id, { id: other.id, decision: "dismiss", confirmed: true }).decision, "owner_dismissed");
+// A denial carries the owner's reason, kept with the decision; without one main refuses it and the proposal still waits.
+assert.throws(() => actions.decide(id, { id: other.id, decision: "dismiss", confirmed: true }), /Give the reason for this denial/);
+const setAside = actions.decide(id, { id: other.id, decision: "dismiss", confirmed: true, reason: " Le client a déjà appelé. " });
+assert.equal(setAside.decision, "owner_dismissed");
+assert.deepEqual(setAside.result, { reason: "Le client a déjà appelé." });
 assert.deepEqual(actions.propose(id, { now: now + 2 }), { proposed: 0, applied: 0, withdrawn: 0 });
 assert.throws(() => actions.decide(id, { id: other.id, decision: "approve", confirmed: true }), /already decided/);
 // Handled by hand before the owner decided: the proposal is withdrawn, not left dangling.

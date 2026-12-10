@@ -8,9 +8,10 @@ import * as dossiers from '../../../src/main/db/repos/teamDossiers.js';
 import * as approvals from '../../../src/main/db/repos/approvals.js';
 import * as audit from '../../../src/main/db/repos/audit.js';
 import * as issues from '../../../src/main/db/repos/issues.js';
+import * as gmaoActions from '../../../src/main/db/repos/gmaoActions.js';
 import { makeCharter, VETO_MODES } from '../../../src/services/company/charter.js';
 import * as gov from '../../../src/services/company/governance.solo.js';
-import { approvalCard } from '../../../src/services/company/approvalCard.js';
+import { approvalCard, maintenanceProposalCard } from '../../../src/services/company/approvalCard.js';
 import { taskGrantClass } from '../../../src/shared/taskGrants.js';
 
 // Two kinds of work look internal and are not. A sale linked to another team's request writes its proposal, with
@@ -124,5 +125,45 @@ await assert.rejects(gov.approve('sales', linkedProposal.queued, 'task'), /only 
 assert.throws(() => approvals.approve('sales', linkedProposal.queued, 'task'), /only be allowed once/);
 // A stage it does not report is the team's own business.
 assert.equal(waiting('sales', (await gate('sales', { ...action, input: { ...action.input, stage: 'qualified' } })).queued).consequences, undefined);
+
+// ── Review 13, the standard paths: a denial carries its reason, and an incomplete action is never allowed ──
+// What an action cannot run without (shared/actionFacts.js) is read in main: the waiting row names it, approving it is
+// refused once and for a task, and a grant never runs it. A refund naming no charge would refund nothing the owner saw.
+const refund = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', amountCents: 1200, currency: 'EUR' }, role: 'CEO' });
+assert.deepEqual(waiting('sales', refund.id).missing, ['charge']);
+assert.throws(() => approvals.approve('sales', refund.id), /lacks what it cannot run without/);
+assert.equal(waiting('sales', refund.id).status, 'pending', 'it still waits');
+for (const [action, missing] of [
+  [{ type: 'email.send', to: 'client@example.test', subject: 'Devis' }, ['text']],
+  [{ type: 'slack.postMessage', text: 'Bonjour' }, ['recipient']],
+  [{ type: 'stripe.chargeOnFile', amountCents: 900, currency: 'EUR' }, ['customer']],
+]) assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: action.type, action, role: 'CEO' }).id).missing, missing, action.type);
+// A ledger payment that names no currency counts in its team's, as the card reads it; with no team currency it is missing.
+const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, amountCents: 5000 }, role: 'CEO' });
+assert.deepEqual(waiting('sales', bill('nowhere').id).missing, ['currency']);
+db.prepare('UPDATE companies SET charter=? WHERE id=?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT charter FROM companies WHERE id=?').get('sales').charter), rules: { currency: 'EUR' } }), 'sales');
+assert.equal(waiting('sales', bill('sales').id).missing, undefined, 'its team counts in euros');
+// The same refund naming its charge is allowed once.
+const named = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', chargeId: 'ch_1', amountCents: 1200, currency: 'EUR' }, role: 'CEO' });
+assert.equal(approvals.approve('sales', named.id).chargeId, 'ch_1');
+// A grant covers the kind of work, never an action that names no work order to act on.
+assert.equal(useGrant('maintenance', { ...plan(quiet2), workOrderId: undefined }), null, 'an action naming no work order never runs on a grant');
+assert.ok(useGrant('maintenance', plan(quiet2)), 'the same work naming its order still runs on the grant');
+// A denial is recorded with the owner's reason, whatever screen it came from; without one it is refused and still waits.
+assert.throws(() => approvals.reject('sales', refund.id, '   '), /Give the reason for this denial/);
+assert.equal(waiting('sales', refund.id).status, 'pending');
+assert.equal(approvals.reject('sales', refund.id, ' Pas de remboursement sans la charge. ').rejectReason, 'Pas de remboursement sans la charge.');
+
+// A message a maintenance instruction prepared says on its card whether approving it sends it at once: main reads the
+// contract's standing approval for that moment. The announce of a visit is a "scheduled" message; ACME's contract
+// sends those, not acknowledgements, and an offer of further work always waits for a person.
+const note = (kind, order) => ({ kind, draft: 'Bonjour', workOrderId: order.id });
+assert.deepEqual(gmaoActions.mailsAtOnce('maintenance', note('announce', mailed)), { client: 'ACME', channels: ['email'] });
+for (const [kind, order] of [['acknowledge', mailed], ['followup_offer', mailed], ['announce', quiet]]) assert.equal(gmaoActions.mailsAtOnce('maintenance', note(kind, order)), null, `${kind} on ${order.title}`);
+assert.equal(gmaoActions.mailsAtOnce('maintenance', { kind: 'slot', draft: null, workOrderId: mailed.id }), null, 'a slot sends nothing');
+const announceCard = maintenanceProposalCard({ ...note('announce', mailed), grounded: true, mails: gmaoActions.mailsAtOnce('maintenance', note('announce', mailed)) }, { locale: 'en' });
+assert.match(announceCard.effect, /ACME’s contract sends it at once/);
+assert.deepEqual([announceCard.leaves, announceCard.act, announceCard.undo], [{ to: 'ACME' }, 'send', 'no']);
+assert.match(maintenanceProposalCard({ ...note('acknowledge', mailed), grounded: true, mails: null }, { locale: 'en' }).effect, /Nothing is sent: it waits there for you/);
 
 console.log('Grant consequences passed');

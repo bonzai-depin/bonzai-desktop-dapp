@@ -17,6 +17,8 @@ const id = 'reliability-team';
 companies.save({ ...makeCharter({ name: 'Reliability', mission: 'Finish what was asked.' }), id, status: 'active', demoMode: false });
 const trail = action => audit.all(id).filter(entry => entry.action === action);
 const step = type => createTaskExecution([{ type }]);
+// A mail the owner could allow: it names whom it goes to and says something.
+const mail = () => createTaskExecution([{ type: 'email.send', to: 'client@example.invalid', body: 'Your renewal offer is attached.' }]);
 
 // 1. A dependent task is told when its prerequisite can no longer finish.
 {
@@ -41,7 +43,7 @@ const step = type => createTaskExecution([{ type }]);
 
 // 2. An owner change during a running step keeps the possible effect reviewable.
 {
-  const task = issues.create(id, { title: 'Send supplier payment notice', assigneeRole: 'CFO', execution: step('email.send') });
+  const task = issues.create(id, { title: 'Send supplier payment notice', assigneeRole: 'CFO', execution: mail() });
   const claimed = issues.claimNextForRole(id, 'CFO', 'agent');
   claimed.execution.steps[0].status = 'running';
   issues.saveExecution(id, task.id, claimed.execution, claimed.executionRevision);
@@ -64,7 +66,7 @@ const step = type => createTaskExecution([{ type }]);
 
 // 3. Cancelling or deleting a task retires its pending approval.
 {
-  const task = issues.create(id, { title: 'Publish price list', assigneeRole: 'CMO', execution: step('email.send') });
+  const task = issues.create(id, { title: 'Publish price list', assigneeRole: 'CMO', execution: mail() });
   const claimed = issues.claimNextForRole(id, 'CMO', 'agent');
   const approval = approvals.enqueue(id, { cls: 'email.send', action: claimed.execution.steps[0].action, role: 'CMO', requestedBy: 'agent', issueId: task.id, stepId: 'step1' });
   Object.assign(claimed.execution.steps[0], { status: 'waiting_approval', approvalId: approval.id, resolvedAction: claimed.execution.steps[0].action });
@@ -75,7 +77,7 @@ const step = type => createTaskExecution([{ type }]);
   assert.equal(approvals.pending(id).length, 0, 'a cancelled task leaves nothing for the owner to approve by mistake');
 
   // An approval decided outside the task flow leaves a recoverable step.
-  const lost = issues.create(id, { title: 'Send renewal offer', assigneeRole: 'CMO', execution: step('email.send') });
+  const lost = issues.create(id, { title: 'Send renewal offer', assigneeRole: 'CMO', execution: mail() });
   const lostClaim = issues.claimNextForRole(id, 'CMO', 'agent');
   const lostApproval = approvals.enqueue(id, { cls: 'email.send', action: lostClaim.execution.steps[0].action, role: 'CMO', requestedBy: 'agent', issueId: lost.id, stepId: 'step1' });
   Object.assign(lostClaim.execution.steps[0], { status: 'waiting_approval', approvalId: lostApproval.id, resolvedAction: lostClaim.execution.steps[0].action });

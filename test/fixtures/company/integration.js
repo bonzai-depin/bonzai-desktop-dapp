@@ -129,7 +129,7 @@ const parent = issues.create(charter.id, { title: 'Prerequisite', assigneeRole: 
 const child = issues.create(charter.id, { title: 'Dependent', assigneeRole: 'CFO', parentIssueId: parent.id });
 assert.equal(issues.claimNextForRole(charter.id, 'CFO', 'fixture-agent'), null);
 
-let uncertain = issues.create(charter.id, { title: 'Interrupted email', assigneeRole: 'CMO', execution: createTaskExecution([{ type: 'email.send', to: 'fixture@example.invalid' }]) });
+let uncertain = issues.create(charter.id, { title: 'Interrupted email', assigneeRole: 'CMO', execution: createTaskExecution([{ type: 'email.send', to: 'fixture@example.invalid', body: 'Your visit is confirmed.' }]) });
 uncertain = issues.claimNextForRole(charter.id, 'CMO', 'fixture-agent');
 uncertain.execution.steps[0].status = 'running';
 issues.saveExecution(charter.id, uncertain.id, uncertain.execution, 0);
@@ -148,7 +148,7 @@ assert.equal(uncertain.execution.steps[0].status, 'unknown');
 assert.throws(() => issues.reopen(charter.id, uncertain.id), /uncertain outcome/);
 issues.reconcileExecution(charter.id, uncertain.id, 'step1', { decision: 'not_performed', evidence: 'Fixture provider confirms no message was accepted.' });
 assert.equal(issues.getById(charter.id, uncertain.id).status, 'open');
-const approvalCrash = issues.create(charter.id, { title: 'Interrupted approval', assigneeRole: 'CEO', execution: createTaskExecution([{ type: 'email.send', to: 'fixture@example.invalid' }]) });
+const approvalCrash = issues.create(charter.id, { title: 'Interrupted approval', assigneeRole: 'CEO', execution: createTaskExecution([{ type: 'email.send', to: 'fixture@example.invalid', body: 'Your visit is confirmed.' }]) });
 const claimedCrash = issues.claimNextForRole(charter.id, 'CEO', 'fixture-agent');
 const crashApproval = approvals.enqueue(charter.id, { cls: 'email.send', action: claimedCrash.execution.steps[0].action, role: 'CEO', requestedBy: 'fixture-agent', issueId: approvalCrash.id, stepId: 'step1' });
 Object.assign(claimedCrash.execution.steps[0], { status: 'waiting_approval', approvalId: crashApproval.id, resolvedAction: claimedCrash.execution.steps[0].action });

@@ -5,6 +5,7 @@ import * as audit from "./audit.js";
 import * as blobs from "../blobs.js";
 import { clientView } from "./gmaoClientPortal.js";
 import { reportPeriod, clientReport, clientReportHtml, clientLocale } from "../../../shared/clientPortal.js";
+import { denialReason } from "../../../shared/denialReason.js";
 
 /**
  * A monthly report per client, made on this device from the client's allow-listed view by fixed
@@ -84,14 +85,16 @@ export function preview(companyId, { id, locale = "fr" } = {}) {
 }
 
 /** The owner publishes a report on its client's page, or declines it. */
-export function decide(companyId, { id, decision, confirmed, decidedBy, locale = "fr", now = Date.now() } = {}) {
+export function decide(companyId, { id, decision, confirmed, decidedBy, reason, locale = "fr", now = Date.now() } = {}) {
   const row = rowOf(companyId, id);
   if (row.status !== "proposed") throw new Error("This proposal was already decided.");
   if (!["approve", "dismiss"].includes(decision)) throw new Error("Unknown maintenance action.");
   const by = who(decidedBy);
+  // Declining keeps the owner's reason with the decision and in the trail; there is none without one.
   if (decision === "dismiss") {
-    db().prepare("UPDATE gmao_actions SET status='dismissed', decision='owner_dismissed', decided_by=?, decided_at=?, updated_at=? WHERE id=?").run(by, now, now, row.id);
-    audit.append(companyId, { kind: "gmao", action: "gmao.clientReport", status: "dismissed", note: parse(row.payload, {}).period?.key, actionId: row.id, approvedBy: by });
+    const why = denialReason(reason);
+    db().prepare("UPDATE gmao_actions SET status='dismissed', decision='owner_dismissed', decided_by=?, decided_at=?, result=?, updated_at=? WHERE id=?").run(by, now, JSON.stringify({ reason: why }), now, row.id);
+    audit.append(companyId, { kind: "gmao", action: "gmao.clientReport", status: "dismissed", note: parse(row.payload, {}).period?.key, actionId: row.id, approvedBy: by, reason: why });
     return { published: false };
   }
   if (confirmed !== true) throw new Error("Confirmation is required.");

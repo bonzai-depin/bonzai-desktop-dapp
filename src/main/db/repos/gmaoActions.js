@@ -11,6 +11,8 @@ import * as availabilityRepo from "./gmaoAvailability.js";
 import { normalizeLocation, travelBetween } from "../../../shared/siteTravel.js";
 import { checkGrounding, groundingFacts } from "../../../shared/grounding.js";
 import { unchangedStreak } from "../../../shared/earnedRule.js";
+import { denialReason } from "../../../shared/denialReason.js";
+import { standingMailOf } from "./actionConsequences.js";
 
 /**
  * What a standing instruction prepares once the owner told it to act: an acknowledgement for a
@@ -112,13 +114,23 @@ const autonomyRow = (companyId, kind, clientId) =>
   db().prepare("SELECT * FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id IN ('', ?) ORDER BY client_id DESC LIMIT 1").get(companyId, kind, clientId || "");
 
 /** Carries an approved action out through the same functions a person's click uses. */
+// The notification each message kind is filed as: its type names the moment a contract may announce by itself.
+const NOTICE_TYPES = Object.freeze({ acknowledge: "triaged", announce: "assigned-announce", followup_offer: "followup" });
+/**
+ * `{ client, channels }` when approving this proposed message sends it at once under its contract's standing
+ * approval (a text that states what the records do not carry still waits), else null: the card says which.
+ */
+export function mailsAtOnce(companyId, action = {}) {
+  const type = action.draft != null ? NOTICE_TYPES[action.kind] : null;
+  return type ? standingMailOf(companyId, action.workOrderId || action.work_order_id, type) : null;
+}
 function perform(companyId, action, by) {
   const p = parse(action.payload, {});
   if (action.draft != null) {
     if (action.kind === "acknowledge") gmao.transitionWorkOrder(companyId, action.work_order_id, "triaged", { actorRole: "Owner", actorName: by, note: "Consigne permanente : demande prise en compte", notifyCustomer: false });
     // The notice waits in the outbox; it leaves by itself only where the contract lets that moment's
     // status messages go. An offer of further work names no such moment: it always waits for a person.
-    const type = { acknowledge: "triaged", announce: "assigned-announce", followup_offer: "followup" }[action.kind];
+    const type = NOTICE_TYPES[action.kind];
     const notice = gmao.saveNotification(companyId, { workOrderId: action.work_order_id, notificationType: `${type}-${action.id}`, subject: p.subject, message: action.draft,
       metadata: { actionId: action.id, drafter: action.drafter, grounded: !!action.grounded, ...(action.kind === "announce" ? { scheduledAt: p.slot } : {}) } });
     return { notificationId: notice.id, recipient: notice.recipient || null };
@@ -271,9 +283,9 @@ export function decide(companyId, input = {}) {
   if (r.status !== "proposed") throw new Error("This proposal was already decided.");
   if (input.confirmed !== true) throw new Error("Confirm the decision.");
   if (input.decision === "dismiss") {
-    // A denial keeps the owner's reason with the decision, for the team and the log.
-    const reason = String(input.reason || "").trim().slice(0, 1000);
-    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy, ...(reason ? { result: { reason } } : {}) });
+    // A denial keeps the owner's reason with the decision, for the team and the log; there is none without one.
+    const reason = denialReason(input.reason);
+    settle(companyId, r, { status: "dismissed", decision: "owner_dismissed", by: input.decidedBy, result: { reason } });
     return view(row(companyId, r.id));
   }
   if (input.decision !== "approve") throw new Error("Approve or dismiss the proposal.");

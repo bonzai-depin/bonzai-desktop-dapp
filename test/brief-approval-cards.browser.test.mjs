@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+// Review 13, the standard paths. What a team's standing instructions prepared is decided on the approval card in the
+// brief where the owner reads it, like any waiting action: the card says what approving does and whether a message
+// leaves at once and to whom, Allow waits for what the page still needs, and Deny records nothing until the owner
+// wrote a reason, which goes to main with the decision. The goal room lists what waits and opens its card: nothing is
+// decided there with one click or under a reason the owner did not write.
+const url = process.env.BONZAI_UI_URL;
+const shots = process.env.BONZAI_SHOTS_DIR;
+const DAY = 86400000;
+
+async function page0(browser, { theme = 'dark', width = 1440 } = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 1000 } }), errors = [];
+  page.on('pageerror', (e) => errors.push(e.message)); page.setDefaultTimeout(10000);
+  await page.route('**/*', (r) => (new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort()));
+  await page.goto(`${url}/src/assets/tokens.css`);
+  await page.setContent(`<html data-theme="${theme}"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-fg);font-family:var(--bz-font-body)}</style></head><body><div id="app"></div></body></html>`);
+  return { page, errors };
+}
+
+// The maintenance brief: a visit announce the client's contract sends at once, and a monthly report to publish.
+async function mountMaintenance(page) {
+  await page.evaluate(async () => {
+    const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
+    const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+    const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
+    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    i18n.setLocale('fr');
+    const now = Date.now(), calls = (window.__calls = []);
+    const message = { type: 'action', id: 'm1', kind: 'announce', workOrderId: 'wo-1', label: 'OI_000100004 · Panne clim', slot: now + 3 * 86400000, deadline: now + 2 * 86400000,
+      draft: 'Bonjour, notre technicien passera jeudi matin pour la panne de climatisation du site nord.', drafter: 'template', grounded: true, issues: [], subject: 'Visite prévue',
+      recipient: 'contact@acme.example', mails: { client: 'ACME', channels: ['email'] } };
+    const report = { type: 'report', id: 'r1', clientId: 'c1', client: 'ACME', label: 'ACME · 2026-11', period: { key: '2026-11' }, counts: { requested: 4, finished: 3, open: 1 }, published: false, standing: false };
+    const api = new Proxy({
+      brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], done: [], unplaced: [], watch: [],
+        decide: [{ code: 'actions_proposed', count: 1, params: { kind: 'announce' }, refs: [message] }, { code: 'reports_proposed', count: 1, params: {}, refs: [report] }] } }),
+      actions: async (...args) => { calls.push(['actions', ...args.slice(1)]); return { kind: 'announce', result: { recipient: 'contact@acme.example', grounded: true } }; },
+      reports: async (...args) => { calls.push(['reports', ...args.slice(1)]); return args[1] === 'preview' ? { html: '<p>Rapport</p>' } : { published: args[2]?.decision === 'approve' }; },
+      onChanged: () => () => {},
+    }, { get: (target, name) => target[name] ?? (async () => ({})) });
+    window.electronAPI = { db: { gmao: api } };
+    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO', 'Dispatcher'] }) }).use(createI18nPlugin()).mount('#app');
+  });
+  await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
+}
+
+// The sales brief: a follow-up text that states what the records do not carry, and a follow-up day.
+async function mountSales(page) {
+  await page.evaluate(async () => {
+    const source = await fetch('/src/components/company/CompanyBrief.vue').then((r) => r.text());
+    const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+    const { default: Brief } = await import('/src/components/company/CompanyBrief.vue');
+    const { i18n, createI18nPlugin } = await import('/src/i18n/index.js');
+    i18n.setLocale('fr');
+    const now = Date.now();
+    const text = { type: 'action', id: 't1', kind: 'followup', recordId: 'r1', label: 'Garage Martin · Trois climatiseurs', subject: 'Votre devis du 2 décembre',
+      draft: 'Bonjour, nous revenons vers vous au sujet du devis de 14 000 € envoyé le 2 décembre.', drafter: 'template', grounded: false, issues: [{ kind: 'number', value: '14 000 €' }],
+      rule: { rule: 'answer_within', params: { days: 3, act: true } } };
+    const day = { type: 'action', id: 'd1', kind: 'plan_followup', recordId: 'r2', label: 'Atelier Roux · Pompe à chaleur', nextAt: now + 5 * 86400000, draft: null,
+      rule: { rule: 'next_date_within', params: { days: 5, act: true } } };
+    const methods = {
+      brief: () => ({ generatedAt: now, since: now - 86400000, seenAt: null, capped: false, domains: ['team', 'sales'], empty: false,
+        outcome: { domain: 'sales', days: 30, first: false, won: { count: 0, cents: 0, handed: 0, taken: 0 }, waiting: { count: 2, cents: 2245000 }, lost: { count: 0 }, complaints: { open: 0, closed: 0 }, blockers: [], delivered: false },
+        sections: { arrived: [], done: [], unplaced: [], watch: [], decide: [{ code: 'actions_proposed', count: 1, params: { kind: 'followup' }, refs: [text] }, { code: 'actions_proposed', count: 1, params: { kind: 'plan_followup' }, refs: [day] }] } }),
+      rules: () => [], autonomy: () => [], corrections: () => [], seen: () => ({}), decide: (input) => ({ id: input.id, result: null }),
+    };
+    window.electronAPI = { db: { team: { brief: async (companyId, method, input) => structuredClone((methods[method] || (() => ({})))(input)), onChanged: () => () => {} },
+      companySales: { snapshot: async () => ({ records: [], teams: [] }), onChanged: () => () => {} } } };
+    createApp({ render: () => h(Brief, { companyId: 'sales-team', tasks: [], roles: ['CEO'] }) }).use(createI18nPlugin()).mount('#app');
+  });
+  await page.locator('.brief-section--decide .brief-line__head').first().waitFor();
+}
+
+// A brief shows one line open at a time: this opens the one whose head reads `name`, and returns its card.
+async function openLine(page, name) {
+  const head = page.locator('.brief-section--decide .brief-line__head').filter({ hasText: name });
+  if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
+  await page.locator('.approval-card').waitFor();
+  return page.locator('.approval-card');
+}
+// What sticks out past the page's right edge once the fonts are in: nothing may, at any width. (Before the icon font
+// loads, an icon's ligature word is wider than its button for a moment.)
+const overflow = (page) => page.evaluate(async () => (await document.fonts.ready, [...document.querySelectorAll('body *')]).filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+  .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`).slice(0, 8)
+  .concat(document.documentElement.scrollWidth > window.innerWidth ? [`page ${document.documentElement.scrollWidth} > ${window.innerWidth}`] : []));
+// Pictures are taken once the lines have finished coming in.
+const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+const calls = (page, kind) => page.evaluate((kind) => window.__calls.filter((c) => c[0] === kind && c[1] === 'decide').map((c) => c[2]), kind);
+
+test('a prepared message and a report are decided on the card, and each denial carries the reason written', { skip: !url, timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const { page, errors } = await page0(browser);
+    await mountMaintenance(page);
+    const message = await openLine(page, /annonce de visite/);
+    // The announce says it leaves at once, and for whom: the contract's standing approval sends it.
+    assert.match(await message.locator('.approval-card__effect').innerText(), /^Place ce message dans la boîte d’envoi\. Le contrat de ACME l’envoie aussitôt, sauf si le texte approuvé affirme ce que le dossier ne porte pas\./);
+    assert.match(await message.locator('.approval-card__facts').innerText(), /ACME/);
+    // Deny records nothing until a reason is written; the reason goes to main with the decision.
+    await message.getByRole('button', { name: 'Refuser', exact: true }).click();
+    const confirm = message.getByRole('button', { name: 'Confirmer le refus', exact: true });
+    assert.equal(await confirm.isDisabled(), true);
+    await message.getByLabel('Votre raison, lue par l’équipe').fill('Le client a demandé à être appelé, pas écrit.');
+    await confirm.click();
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'actions' && c[1] === 'decide'));
+    assert.deepEqual((await calls(page, 'actions')).map((c) => [c.id, c.decision, c.reason, c.confirmed]), [['m1', 'dismiss', 'Le client a demandé à être appelé, pas écrit.', true]]);
+
+    // The report: published on the client's page, nothing emailed; neither choice acts before the owner's name.
+    const report = await openLine(page, /rapport mensuel/);
+    assert.match(await report.locator('.approval-card__effect').innerText(), /^Publie ce rapport mensuel sur la page de ACME, où toute personne qui a le lien de ce client peut le lire\. Rien n’est envoyé par e-mail/);
+    const allow = report.getByRole('button', { name: 'Autoriser une fois', exact: true }), deny = report.getByRole('button', { name: 'Refuser', exact: true });
+    assert.deepEqual([await allow.isDisabled(), await deny.isDisabled()], [true, true], 'a decision waits for the owner\'s name');
+    await report.getByLabel('Votre nom').fill('R. Martin');
+    await deny.click();
+    await report.getByLabel('Votre raison, lue par l’équipe').fill('Mois de rodage : pas de rapport.');
+    await report.getByRole('button', { name: 'Confirmer le refus', exact: true }).click();
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'reports' && c[1] === 'decide'));
+    // The card stays on its reason after a denial while the proposal is listed: Cancel returns to Allow.
+    await report.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await allow.click();
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'reports' && c[1] === 'decide').length === 2);
+    assert.deepEqual((await calls(page, 'reports')).map((c) => [c.id, c.decision, c.reason, c.decidedBy]),
+      [['r1', 'dismiss', 'Mois de rodage : pas de rapport.', 'R. Martin'], ['r1', 'approve', undefined, 'R. Martin']]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('a follow-up text waits until it is read, and the cards read well in dark and light, wide and narrow', { skip: !url, timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const { page, errors } = await page0(browser, { theme, width });
+      await mountSales(page);
+      const text = await openLine(page, /Relances d’offres/);
+      assert.match(await text.locator('.approval-card__effect').innerText(), /^Range ce texte dans le dossier Garage Martin · Trois climatiseurs\. Rien n’est envoyé/);
+      await text.getByLabel('Votre nom, pour le journal').fill('Camille');
+      const allow = text.getByRole('button', { name: 'Autoriser une fois', exact: true });
+      // A text that states what the records do not carry is allowed only once the owner said they read it.
+      assert.equal(await allow.isDisabled(), true);
+      await text.getByText('Ce texte affirme ce que le dossier ne porte pas : lisez-le et cochez la case d’abord.').waitFor();
+      assert.deepEqual(await overflow(page), [], `${theme} ${width}: no horizontal scroll`);
+      if (shots) await settled(page), await page.screenshot({ path: `${shots}/brief-cards-sales-${theme}-${width}.png`, fullPage: true });
+      await text.getByLabel('J’ai lu ce texte et je le garde tel quel.').check();
+      assert.equal(await allow.isDisabled(), false);
+      assert.deepEqual(errors, []);
+      await page.close();
+
+      const maintenance = await page0(browser, { theme, width });
+      await mountMaintenance(maintenance.page);
+      assert.deepEqual(await overflow(maintenance.page), [], `${theme} ${width}: no horizontal scroll`);
+      await openLine(maintenance.page, /annonce de visite/);
+      if (shots) await settled(maintenance.page), await maintenance.page.screenshot({ path: `${shots}/brief-cards-maintenance-${theme}-${width}.png`, fullPage: true });
+      await openLine(maintenance.page, /rapport mensuel/);
+      assert.deepEqual(await overflow(maintenance.page), [], `${theme} ${width}: no horizontal scroll`);
+      if (shots) await settled(maintenance.page), await maintenance.page.screenshot({ path: `${shots}/brief-cards-report-${theme}-${width}.png`, fullPage: true });
+      assert.deepEqual(maintenance.errors, []);
+      await maintenance.page.close();
+    }
+  } finally { await browser.close(); }
+});

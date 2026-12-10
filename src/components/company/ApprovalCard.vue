@@ -92,6 +92,9 @@ const MISSING = {
   transaction: "companyScreen.approvalNoTransaction",
   wallet: "companyScreen.approvalNoWallet",
   figures: "companyScreen.approvalNoFigure",
+  // What the owner sets on the page of a prepared action (the briefs): a day to come, a flagged text read.
+  date: "companyScreen.approvalNoDate",
+  read: "companyScreen.approvalReadFirst",
 };
 const missingText = computed(() => (props.card.missing || []).map((m) => t(MISSING[m] || MISSING.figures)));
 const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")

@@ -29,13 +29,21 @@ export function consequencesOf(companyId, action = {}) {
     }
   }
   const message = Object.hasOwn(CLIENT_MESSAGES, action?.type) ? CLIENT_MESSAGES[action.type](action) : null;
-  if (message?.workOrderId && message.status) {
-    const row = db.prepare(`SELECT c.name AS client, sc.settings FROM gmao_work_orders w JOIN gmao_sites s ON s.id = w.site_id
-      JOIN gmao_clients c ON c.id = s.client_id JOIN gmao_service_contracts sc ON sc.id = s.service_contract_id
-      WHERE w.id = ? AND w.company_id = ?`).get(String(message.workOrderId), companyId);
-    const policy = row ? normalizeStatusPolicy(json(row.settings).statusMail) : null;
-    const event = statusUpdateEvent(message.status);
-    if (policy?.auto && policy.approvedAt && event && policy.events.includes(event)) return { emails: { client: row.client, channels: policy.channels, status: message.status } };
-  }
-  return null;
+  const mail = message?.workOrderId && message.status ? standingMailOf(companyId, message.workOrderId, message.status) : null;
+  return mail ? { emails: { ...mail, status: message.status } } : null;
+}
+
+/**
+ * `{ client, channels }` when a notification of this type about this work order leaves at once under its contract's
+ * standing approval for status messages (delivery.js sendStatusMails), or null when it waits in the outbox for a
+ * person. Read before the channel is checked: a contract that covers the moment is said to send it.
+ */
+export function standingMailOf(companyId, workOrderId, notificationType) {
+  const event = statusUpdateEvent(notificationType);
+  if (!workOrderId || !event) return null;
+  const row = get().db.prepare(`SELECT c.name AS client, sc.settings FROM gmao_work_orders w JOIN gmao_sites s ON s.id = w.site_id
+    JOIN gmao_clients c ON c.id = s.client_id JOIN gmao_service_contracts sc ON sc.id = s.service_contract_id
+    WHERE w.id = ? AND w.company_id = ?`).get(String(workOrderId), companyId);
+  const policy = row ? normalizeStatusPolicy(json(row.settings).statusMail) : null;
+  return policy?.auto && policy.approvedAt && policy.events.includes(event) ? { client: row.client, channels: policy.channels } : null;
 }
