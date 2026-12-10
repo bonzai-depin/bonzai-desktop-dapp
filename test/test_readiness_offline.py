@@ -23,7 +23,7 @@ import unittest
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +36,8 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
              "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
              "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision", "_listed_bytes",
-             "pipelines_verify", "pipelines_verify_status", "_verify_items", "_run_verify", "_verify_snapshot", "_weights_header_ok")
+             "pipelines_verify", "pipelines_verify_status", "_verify_items", "_run_verify", "_verify_snapshot", "_weights_header_ok",
+             "_repo_pinned_files", "_named")
 
 
 def plan_names() -> List[str]:
@@ -72,6 +73,9 @@ class OfflineScope(unittest.TestCase):
                 except ValueError:
                     pass
         scope.update({k: getattr(kokoro_assets, k) for k in dir(kokoro_assets) if k.isupper()})
+        # Built from the tables above, as diffuser.py builds it: the pinned files readiness, Verify and a download read.
+        pinned = next(n for n in TREE.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PINNED_REPO_FILES")
+        exec(compile(ast.Module(body=[pinned], type_ignores=[]), "diffuser", "exec"), scope)
         import finger_frame_workflow
         scope.update(HAND_LANDMARKER_FILE=finger_frame_workflow.HAND_LANDMARKER_FILE,
                      HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
@@ -81,7 +85,7 @@ class OfflineScope(unittest.TestCase):
             hashlib=hashlib,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
                 "a download that cannot fit was started")}),
-            datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
+            datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional, Tuple=Tuple,
             requests=self.requests, HfApi=self.hub, hf_hub_download=self.hub, _hf_token=lambda: None,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, _safetensors_open=None, logger=mock.Mock(),
             kokoro_tagger_installed=kokoro_assets.spacy_model_installed,
@@ -508,12 +512,8 @@ class DownloadNeedTest(OfflineScope):
         self.assertOffline()
 
 
-class UpdateJoinTest(OfflineScope):
-    """An update asked while a plain download of the same pipeline runs: the job takes it, or says to wait.
-
-    Before, the request was answered "already in progress" and dropped: the screen then said "Downloaded and verified"
-    while the owner's copy from another revision stayed. This runs the production job, manager and worker, the worker
-    on this thread, with the transfer stubbed: nothing is downloaded."""
+class JobScope(OfflineScope):
+    """The production job, manager and worker, the worker on this thread, with the transfer stubbed."""
 
     def setUp(self):
         super().setUp()
@@ -534,6 +534,18 @@ class UpdateJoinTest(OfflineScope):
         scope["threading"] = mock.Mock(Thread=Inline, Lock=threading.Lock)
         self.fetched = []
         scope["_download_single_file"] = lambda _pl, _tid, name, _url, **_: self.fetched.append(name)
+
+
+class UpdateJoinTest(JobScope):
+    """An update asked while a plain download of the same pipeline runs: the job takes it, or says to wait.
+
+    Before, the request was answered "already in progress" and dropped: the screen then said "Downloaded and verified"
+    while the owner's copy from another revision stayed. This runs the production job, manager and worker, the worker
+    on this thread, with the transfer stubbed: nothing is downloaded."""
+
+    def setUp(self):
+        super().setUp()
+        scope = self.scope
         self.names = scope["VISION_GGUF_NAME"], scope["VISION_MMPROJ_NAME"]
         for name, extra in zip(self.names, (0, 4096)):
             path = self.models / name
@@ -592,6 +604,136 @@ class UpdateJoinTest(OfflineScope):
             answer = self.scope["_start_prefetch_pipeline"]("vision", update=True)
         self.assertEqual(answer["http_status"], 507)
         self.assertFalse(job.update)
+
+
+class OneListTest(JobScope):
+    """Readiness, Verify and a download judge the same files of a repository: those its spec pins at a size, and those
+    its listing pins with a digest (_repo_pinned_files). Before, readiness read the spec's sizes only, so a tokenizer
+    cut short in a repository known by its listing was ready for readiness and damaged for Verify, and an update that
+    joined a running download never fetched it again. These run the production readiness, Verify and worker with the
+    transfer stubbed: nothing is downloaded."""
+
+    REPO = "test/listed"
+
+    def setUp(self):
+        super().setUp()
+        # A repository's task names its download: the manager's helpers that name tasks.
+        named = [n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name.startswith("_tid_")]
+        exec(compile(ast.Module(body=named, type_ignores=[]), "diffuser", "exec"), self.scope)
+
+    def listed(self, held: Dict[str, bytes]) -> Path:
+        """A repository known by its listing, a tokenizer pinned in it with a digest, its weights listed without one."""
+        self.data = b"y" * 64
+        digest = hashlib.sha256(self.data).hexdigest()
+        listing = {"model.bin": (10, None), "tok/tokenizer.json": (64, digest)}
+        for patcher in (mock.patch.dict(self.scope["REPO_SPECS"], {self.REPO: {"must_files": ["model.bin"]}}),
+                        mock.patch.dict(self.scope["LISTED_REPO_FILES"], {self.REPO: listing}),
+                        mock.patch.dict(self.scope["PINNED_REPO_FILES"], {self.REPO: {"tok/tokenizer.json": (64, digest)}}),
+                        mock.patch.dict(self.scope["HUB_REVISIONS"], {self.REPO: "1" * 40}),
+                        mock.patch.dict(self.scope, {"_cached_plan_for": lambda name: {"repos_to_fetch": [self.REPO], "single_files": []},
+                                                     "allow_patterns_for_repo": lambda repo: None,
+                                                     "_list_required_remote_files": lambda repo, allow_patterns=None:
+                                                         [{"path": name, "size": size} for name, (size, _sha) in listing.items()]})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        root = self.scope["repo_local_dir"](self.REPO)
+        for name, data in held.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        return root
+
+    def judged(self):
+        report = self.scope["_repo_completeness"](self.REPO)
+        verify = [(item["name"], item.get("status")) for item in self.scope["_verify_items"]({"repos_to_fetch": [self.REPO], "single_files": []})]
+        return report, verify
+
+    def test_a_listed_file_cut_short_is_missing_for_readiness_as_it_is_damaged_for_verify(self):
+        self.listed({"model.bin": b"w" * 10, "tok/tokenizer.json": b"y" * 40})
+        report, verify = self.judged()
+        self.assertFalse(report["ok"], "a tokenizer cut short is not ready")
+        self.assertEqual(report["missing"], ["tok/tokenizer.json (incomplete)"])
+        self.assertEqual(report["bytes"], 64, "the whole file is downloaded again, and only it")
+        self.assertEqual(verify, [(f"{self.REPO}/tok/tokenizer.json", "damaged")])
+        self.assertOffline()
+
+    def test_a_listed_file_missing_is_counted_once_by_the_listing(self):
+        self.listed({"model.bin": b"w" * 10})
+        report, verify = self.judged()
+        self.assertEqual(report["missing"], ["tok/tokenizer.json"])
+        self.assertEqual(report["bytes"], 64)
+        self.assertEqual(verify, [], "a missing file is left to Download Required")
+
+    def test_a_listed_file_from_another_revision_is_an_update_a_joined_download_fetches(self):
+        root = self.listed({"model.bin": b"w" * 10, "tok/tokenizer.json": b"y" * 64 + b"more"})
+        report, verify = self.judged()
+        self.assertTrue(report["ok"], "the owner's copy is usable as it is")
+        self.assertEqual(report["updates"], [{"name": "tok/tokenizer.json", "bytes": 64, "reason": "other_revision"}])
+        self.assertEqual(verify, [(f"{self.REPO}/tok/tokenizer.json", "other_revision")])
+        # A plain download keeps the owner's copy; an update that joins it while it runs fetches that copy again.
+        calls, joined = [], []
+
+        def transfer(_pl, _tid, _repo, _manifest, update=False):
+            calls.append(update)
+            if not update and not joined:
+                joined.append(self.scope["_start_prefetch_pipeline"]("p", update=True))
+            elif update:
+                (root / "tok/tokenizer.json").write_bytes(self.data)
+        self.scope["_download_repo_files"] = transfer
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            started = self.scope["_start_prefetch_pipeline"]("p")
+        self.assertEqual(started["http_status"], 202)
+        self.assertEqual(joined[0]["http_status"], 202, "the update joined the running download")
+        self.assertEqual(calls, [False, True], "what the plain download kept was fetched again by the update")
+        self.assertEqual(self.scope["download_manager"].pipelines[started["json"]["pipeline_id"]].status, "completed")
+        self.assertEqual(self.judged()[0]["updates"], [], "the pinned upload replaced it")
+        self.assertOffline()
+
+    def test_a_spec_pinned_file_of_another_revision_still_joins(self):
+        # The case that already worked, kept working: a size the spec pins, without a listing.
+        data = b"x" * 64
+        for patcher in (mock.patch.dict(self.scope["REPO_SPECS"], {self.REPO: {"file_sizes": {"a.bin": 64}}}),
+                        mock.patch.dict(self.scope["PINNED_REPO_FILES"], {self.REPO: {"a.bin": (64, hashlib.sha256(data).hexdigest())}})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        root = self.scope["repo_local_dir"](self.REPO)
+        root.mkdir(parents=True)
+        (root / "a.bin").write_bytes(data + b"extra")
+        report, verify = self.judged()
+        self.assertEqual(report["updates"], [{"name": "a.bin", "bytes": 64, "reason": "other_revision"}])
+        self.assertEqual(verify, [(f"{self.REPO}/a.bin", "other_revision")])
+
+    def test_every_size_a_spec_pins_is_pinned_with_its_digest(self):
+        # A download checks PINNED_REPO_FILES; readiness and Verify read those and the sizes a spec pins. The same
+        # files, at the same sizes, so a download never keeps a file readiness counts missing, or the reverse.
+        for repo, spec in self.scope["REPO_SPECS"].items():
+            for name, size in spec.get("file_sizes", {}).items():
+                with self.subTest(repo=repo, name=name):
+                    self.assertEqual(self.scope["PINNED_REPO_FILES"].get(repo, {}).get(name, (None,))[0], size)
+
+    def test_kokoro_judges_the_pinned_files_it_holds_as_verify_does(self):
+        repo = self.scope["KOKORO_REPO"]
+        root = self.scope["repo_local_dir"](repo)
+        pins = self.scope["PINNED_REPO_FILES"][repo]
+        for name in self.scope["kokoro_repo_files"](self.scope["KOKORO_VOICES"]):
+            size = self.scope["LISTED_REPO_FILES"][repo][name][0]
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            with open(root / name, "wb") as stream:
+                stream.truncate(size)
+        self.assertTrue(self.scope["_repo_completeness"](repo)["ok"])
+        voice = next(name for name in pins if name.startswith("voices/") and (root / name).is_file())
+        with open(root / voice, "r+b") as stream:
+            stream.truncate(pins[voice][0] - 100)
+        report = self.scope["_repo_completeness"](repo)
+        verify = [(item["name"], item.get("status")) for item in self.scope["_verify_items"]({"repos_to_fetch": [repo], "single_files": []})]
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["missing"], [f"{voice} (incomplete)"])
+        self.assertIn((f"{repo}/{voice}", "damaged"), verify)
+        with open(root / voice, "r+b") as stream:
+            stream.truncate(pins[voice][0] + 100)
+        report = self.scope["_repo_completeness"](repo)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["updates"], [{"name": voice, "bytes": pins[voice][0], "reason": "other_revision"}])
+        self.assertOffline()
 
 
 class VideoAdapterTest(OfflineScope):

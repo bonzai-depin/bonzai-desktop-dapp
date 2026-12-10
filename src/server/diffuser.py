@@ -2307,6 +2307,21 @@ def _pinned_repo_file_state(path: Path, size: int) -> str:
     return "pinned"
 
 
+def _repo_pinned_files(repo_id: str) -> Dict[str, Tuple[int, Optional[str]]]:
+    """Every file of a repository pinned at a size, with its SHA-256 where one is pinned: the sizes its spec names, and
+    the files of its listing pinned with a digest (PINNED_REPO_FILES). Readiness and Verify read this one list, and a
+    download checks the same files, since every size a spec pins is pinned with its digest: a tokenizer cut short is
+    missing for readiness as it is damaged for Verify, and another revision of it is an update a joined download
+    fetches."""
+    sizes = REPO_SPECS.get(repo_id, DEFAULT_SPEC).get("file_sizes", {})
+    return {**{name: (size, None) for name, size in sizes.items()}, **PINNED_REPO_FILES.get(repo_id, {})}
+
+
+def _named(entries: List[str], name: str) -> bool:
+    """Whether a list of what a folder lacks already names this file, alone or with why."""
+    return any(entry == name or entry.startswith(f"{name} (") for entry in entries)
+
+
 def _nonzero(p: Path) -> bool:
     try:
         return p.exists() and p.stat().st_size > 0
@@ -2377,8 +2392,21 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         # Downloaded here, or left in the Hugging Face cache by an earlier install: either is read in place.
         missing = kokoro_missing_files(root, KOKORO_VOICES)
         sized = all(name in listed for name in missing)
+        bytes_needed = sum(listed[name][0] for name in missing) if sized else None
+        # A pinned file it holds here is judged as Verify judges it (_repo_pinned_files): cut short or unreadable, it
+        # is downloaded again; at another size, it is the owner's copy from another revision, offered as an update.
+        # One it does not hold here is read from the cache, as kokoro_missing_files decided.
+        updates = []
+        for name, (size, _sha256) in _repo_pinned_files(repo_id).items():
+            state = _pinned_repo_file_state(root / name, size)
+            if state in ("incomplete", "damaged") and not _named(missing, name):
+                missing.append(f"{name} ({state})")
+                bytes_needed = None if bytes_needed is None else bytes_needed + size
+            elif state == "other_revision":
+                updates.append({"name": name, "bytes": size, "reason": "other_revision"})
         return {"repo": repo_id, "root": str(root), "exists": root.exists() or not missing, "ok": not missing,
-                "missing": missing, "bytes": sum(listed[name][0] for name in missing) if sized else None}
+                "missing": missing, "updates": updates, "bytes": bytes_needed,
+                "damaged": any(name.endswith("(damaged)") for name in missing)}
     spec = REPO_SPECS.get(repo_id, DEFAULT_SPEC)
     pinned = spec.get("file_sizes", {})
     # The small files readiness requires next to the pinned ones (configs, indexes, tokenizer files), at their listed
@@ -2433,7 +2461,15 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
             report["missing"].append(f"{d}/*(weights)")
     if pinned:
         report["bytes"] = 0
-    for name, size in pinned.items():
+    # The listing counts the bytes of a listed file the folder does not hold (_listed_bytes); the pinned sizes count
+    # none until each file is judged here.
+    counted = set() if pinned or not listed else set(listed)
+
+    def count(amount):
+        if report["bytes"] is not None:
+            report["bytes"] += amount
+
+    for name, (size, sha256) in _repo_pinned_files(repo_id).items():
         path = root / name
         # A resumed download already holds the bytes of its .part (see _stream_download): only the rest is still to
         # come, and only the rest must fit in the free space, which those bytes already left.
@@ -2443,27 +2479,33 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         rest = size - held if held <= size else size
         state = _pinned_repo_file_state(path, size)
         if state == "missing":
-            report["missing"].append(name)
-            report["bytes"] += rest
+            if not _named(report["missing"], name):
+                report["missing"].append(name)
+            # A listed file the folder does not hold is counted by the listing already.
+            if name not in counted:
+                count(rest)
         elif state == "incomplete":
             # Cut short: the whole file is downloaded again.
-            report["missing"].append(f"{name} (incomplete)")
-            report["bytes"] += size
+            if not _named(report["missing"], name):
+                report["missing"].append(f"{name} (incomplete)")
+            count(size)
         elif state == "damaged":
             # Weights whose header does not read are damaged, at any other size: downloaded again.
-            report["missing"].append(f"{name} (damaged)")
-            report["bytes"] += rest
+            if not _named(report["missing"], name):
+                report["missing"].append(f"{name} (damaged)")
+            count(rest)
         elif state == "other_revision":
             # Only a different size is the owner's copy from another revision: usable as it is, offered as an
             # optional update.
             report["updates"].append({"name": name, "bytes": size, "reason": "other_revision"})
-        else:
+        elif sha256:
             marker = _verified_marker(path, root)
-            if marker and marker.get("sha256") != PINNED_REPO_FILES.get(repo_id, {}).get(name, (0, marker.get("sha256")))[1]:
+            if marker and marker.get("sha256") != sha256:
                 # At its pinned size, from a pinned commit, other bytes than the pin's are damage, never another
                 # upload: the file is missing and downloaded again.
-                report["missing"].append(f"{name} (damaged)")
-                report["bytes"] += rest
+                if not _named(report["missing"], name):
+                    report["missing"].append(f"{name} (damaged)")
+                count(rest)
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):
@@ -3251,6 +3293,8 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
         base.mkdir(parents=True, exist_ok=True)
 
         # A pinned file is measured by its pinned size, whatever the listing says, and checked by its SHA-256 below.
+        # Every size a spec pins is among them (test_readiness_offline), so these are the files readiness and Verify
+        # judge (_repo_pinned_files).
         pinned = PINNED_REPO_FILES.get(repo_id, {})
         manifest = [{**f, "size": pinned[f["path"]][0]} if f["path"] in pinned else f for f in manifest]
 
@@ -3877,10 +3921,11 @@ def _verify_items(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                           "marker": Path(status["marker"]) if status.get("marker") else None})
     for repo_id in plan.get("repos_to_fetch", []):
         root = repo_local_dir(repo_id)
-        for rel, (size, sha256) in PINNED_REPO_FILES.get(repo_id, {}).items():
+        # The files readiness judges (_repo_pinned_files): one without a digest has nothing to be checked against.
+        for rel, (size, sha256) in _repo_pinned_files(repo_id).items():
             path = root / rel
             state = _pinned_repo_file_state(path, size)
-            if state == "missing":
+            if state == "missing" or (state == "pinned" and not sha256):
                 continue
             name = f"{repo_id}/{rel}"
             if state == "other_revision":

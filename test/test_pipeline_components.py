@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "server"))
@@ -556,9 +556,11 @@ class PinnedReadiness:
         self.scope = module_scope()
         names = ("repo_local_dir", "_repo_completeness", "_pinned_repo_file_state", "_has_any_weights", "_tokenizer_ok", "_nonzero",
                  "_is_valid_safetensors", "_is_valid_gguf", "_weights_header_ok", "_verified_marker", "_verified_marker_path",
-                 "_listed_bytes")
-        body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names]
-        self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None,
+                 "_listed_bytes", "_repo_pinned_files", "_named")
+        # The pinned files readiness reads, built as diffuser.py builds them.
+        body = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in names
+                or isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "PINNED_REPO_FILES"]
+        self.scope.update(MODEL_DIR=self.models, Path=Path, json=json, _safetensors_open=None, Tuple=Tuple,
                           DEFAULT_SPEC={"must_files": ["model_index.json"]})
         exec(compile(ast.Module(body=body, type_ignores=[]), "diffuser", "exec"), self.scope)
         self.root = self.scope["repo_local_dir"](self.REPO)

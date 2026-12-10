@@ -5,6 +5,8 @@ it never fetches the model itself, never opens a connection, and writes nothing.
 loads that file, never a Hugging Face repository id.
 """
 import ast
+import json
+import os
 import math
 import socket
 import sys
@@ -15,7 +17,7 @@ import unittest
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 # Imported before any test patches sys.modules, which would unload it again.
@@ -26,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src" / "server"))
 TREE = ast.parse((ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8"))
 FUNCTIONS = ("forecast_timeseries", "_get_timesfm", "_timesfm_checkpoint", "_auto_download", "_ensure_files_present_or_start",
              "_cached_plan_for", "_plan_for", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "_pinned_repo_file_state",
-             "_listed_bytes",
+             "_repo_pinned_files", "_named", "_weights_header_ok", "_verified_marker", "_verified_marker_path", "_listed_bytes",
              "repo_local_dir", "_json_sanitize", "_nonzero", "normalize_model_filename")
 SERIES = [float(n) for n in range(32)]
 
@@ -43,7 +45,7 @@ class ForecastDownloadTest(unittest.TestCase):
         self.assertEqual(sorted(found), sorted(FUNCTIONS))
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id in ("REPO_SPECS", "DEFAULT_SPEC", "_TIMESFM_CACHE")]
+                     and node.targets[0].id in ("REPO_SPECS", "DEFAULT_SPEC", "_TIMESFM_CACHE", "PINNED_REPO_FILES")]
         # The module's literal constants, which the specifications and the plan are written with.
         literals = {}
         for node in TREE.body:
@@ -58,7 +60,7 @@ class ForecastDownloadTest(unittest.TestCase):
         device = types.SimpleNamespace(type="cpu")
         self.scope = dict(
             literals, app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.root, Path=Path, math=math,
-            time=time, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional,
+            time=time, json=json, datetime=datetime, date=date, Decimal=Decimal, Any=Any, Dict=Dict, List=List, Optional=Optional, Tuple=Tuple,
             _plan_cache={}, _readiness_cache={}, _READINESS_TTL=30, KOKORO_REPO="hexgrad/Kokoro-82M",
             _start_prefetch_pipeline=self.prefetch, logger=mock.Mock(),
             DeviceManager=mock.Mock(**{"get_device.return_value": device}),
@@ -103,7 +105,11 @@ class ForecastDownloadTest(unittest.TestCase):
     def test_the_downloaded_checkpoint_is_the_one_loaded(self):
         checkpoint = self.root / "repos" / "google__timesfm-2.0-500m-pytorch" / "torch_model.ckpt"
         checkpoint.parent.mkdir(parents=True)
-        checkpoint.write_bytes(b"\0" * 64)
+        # At its pinned size, sparse: readiness counts a checkpoint cut short as missing, as Verify counts it damaged.
+        with open(checkpoint, "wb") as stream:
+            stream.truncate(self.scope["PINNED_REPO_FILES"]["google/timesfm-2.0-500m-pytorch"]["torch_model.ckpt"][0])
+        if getattr(os.stat(checkpoint), "st_blocks", 1 << 40) * 512 > (1 << 20):
+            self.skipTest("this file system writes every byte of a sparse file")
         model = mock.Mock()
         model.forecast.return_value = ([numpy.zeros(128)], [numpy.zeros((128, 10))])
         loader = types.ModuleType("timesfm")
