@@ -1,34 +1,118 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-const url=process.env.BONZAI_UI_URL;
-test('step 3 separates slot attachment, identity, atomic issuance and wallet-free roleplay',{skip:!url,timeout:60000},async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
- try{
- const page=await browser.newPage({viewport:{width:430,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(url+'/src/assets/tokens.css');
- await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"></head><body style="padding:20px"><div id="app"></div></body></html>');
- await page.evaluate(async()=>{
- const {createApp,h,reactive}=await import('/node_modules/.vite/deps/vue.js');
- const {default:Step}=await import('/src/components/AgentLaunchStep.vue');
+const url = process.env.BONZAI_UI_URL;
 
- const state=reactive({agent:{id:'local',name:'Rose'},connected:false,attached:false,owned:false,ready:false,token:null});window.events=[];
- const app=createApp({render:()=>h(Step,{...state,loadSlots:async()=>[{tokenId:'7',name:''}],network:'Robinhood',configured:true,symbol:'ROSE',connect:()=>state.connected=true,attach:async id=>{state.agent.tokenId=id;state.attached=true;state.owned=true;window.events.push('attach');},publish:()=>{state.ready=true;window.events.push('identity');},launch:()=>{state.token='0x123';window.events.push('launch');},startRoleplay:()=>window.events.push('roleplay')})});app.config.globalProperties.$ui=s=>s;app.mount('#app');
- });
- await page.getByRole('button',{name:'Start roleplay',exact:true}).click();
- assert.deepEqual(await page.evaluate(()=>window.events),['roleplay']);
- assert.ok(await page.getByRole('button',{name:'Launch token + pool',exact:true}).isDisabled());
- await page.getByRole('button',{name:'Connect wallet',exact:true}).click();
- await page.getByRole('button',{name:'Find my slots',exact:true}).click();
- await page.getByRole('combobox').selectOption('7');await page.getByRole('button',{name:'Attach slot',exact:true}).click();
- assert.ok(await page.getByRole('button',{name:'Launch token + pool',exact:true}).isDisabled());
- await page.getByRole('button',{name:'Update onchain identity',exact:true}).click();
- await page.getByRole('button',{name:'Launch token + pool',exact:true}).click();
- await page.getByText('Token and pool launched',{exact:true}).waitFor();
- assert.deepEqual(await page.evaluate(()=>window.events),['roleplay','attach','identity','launch']);
- assert.ok(await page.getByRole('button',{name:'Update onchain identity',exact:true}).isDisabled());
- for(const theme of ['default','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);for(const width of [360,1200]){await page.setViewportSize({width,height:1200});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}}
- await page.setViewportSize({width:430,height:1100});await page.screenshot({path:'/tmp/bonzai-agent-step3.png',fullPage:true});
- assert.deepEqual(errors,[]);
- }finally{await browser.close();}
+// The launch step mounted alone, with the props agent creation gives it and spies for its actions.
+async function mount(page, initial = {}, actions = {}) {
+  await page.goto(url + '/src/assets/tokens.css');
+  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"></head><body style="padding:20px"><div id="app"></div></body></html>');
+  await page.evaluate(async ({ initial, actions }) => {
+    // Vue as the component itself imports it, so the page holds one copy whatever the dependency cache says.
+    const served = await (await fetch('/src/components/AgentLaunchStep.vue')).text();
+    const { createApp, h, reactive } = await import(served.match(/from ["']([^"']*\/vue\.js[^"']*)["']/)[1]);
+    const { default: Step } = await import('/src/components/AgentLaunchStep.vue');
+    // The catalog as the component imports it: after an edit the server adds a version, and another URL is another instance.
+    const { createI18nPlugin, i18n } = await import(served.match(/from ["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1]);
+    const { vTip } = await import('/src/services/guide/tooltip.js');
+    i18n.setLocale('en');
+    window.i18n = i18n;
+    const state = reactive({ agent: { id: 'local', name: 'Rose' }, connected: false, attached: false, owned: false, ready: false, token: null, generating: false, ...initial });
+    window.state = state; window.events = [];
+    const fail = (name) => actions[name] ? () => { throw new Error(actions[name]); } : null;
+    createApp({ render: () => h(Step, { ...state, loadSlots: async () => [{ tokenId: '7', name: '' }], network: 'Robinhood', configured: true, symbol: 'ROSE',
+      connect: () => { state.connected = true; },
+      attach: fail('attach') || (async (id) => { state.agent.tokenId = id; state.attached = true; state.owned = true; window.events.push('attach'); }),
+      publish: () => { state.ready = true; window.events.push('identity'); },
+      launch: () => { state.token = '0x123'; window.events.push('launch'); },
+      startRoleplay: () => window.events.push('roleplay') }) })
+      .use(createI18nPlugin()).directive('tip', vTip).mount('#app');
+  }, { initial, actions });
+}
+// What assistive technology reads as a control's description: the text of the nodes its aria-describedby names.
+const described = (locator) => locator.evaluate((element) => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim());
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+test('step 3 separates slot attachment, identity, atomic issuance and wallet-free roleplay, and says why each step waits', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } }), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await mount(page);
+    // Before a slot is attached, the onchain steps are off and name the step that comes first.
+    assert.equal(await described(button(page, 'Launch token + pool')), 'Attach a slot first.');
+    assert.equal(await described(button(page, 'Update onchain identity')), 'Attach a slot first.');
+    await button(page, 'Start roleplay').click();
+    assert.deepEqual(await page.evaluate(() => window.events), ['roleplay']);
+    assert.ok(await button(page, 'Launch token + pool').isDisabled());
+    await button(page, 'Connect wallet').click();
+    const slot = page.getByRole('combobox', { name: 'Agent slot' });
+    assert.ok(await slot.isDisabled());
+    assert.equal(await described(slot), 'Find your slots first.');
+    await button(page, 'Find my slots').click();
+    await slot.selectOption('7');
+    await button(page, 'Attach slot').click();
+    assert.ok(await button(page, 'Launch token + pool').isDisabled());
+    assert.equal(await described(button(page, 'Launch token + pool')), 'Publish the identity first.');
+    await button(page, 'Update onchain identity').click();
+    await button(page, 'Launch token + pool').click();
+    await page.getByText('Token and pool launched', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.events), ['roleplay', 'attach', 'identity', 'launch']);
+    assert.ok(await button(page, 'Update onchain identity').isDisabled());
+    assert.equal(await described(button(page, 'Update onchain identity')), 'Identity is locked after token issuance.');
+    // Every control left on screen says what it does or why it is off.
+    for (const control of await page.locator('button, select, a').all()) assert.ok(await described(control), `${await control.innerText()} has a tooltip`);
+    for (const theme of ['default', 'light']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      for (const width of [360, 1200]) {
+        await page.setViewportSize({ width, height: 1200 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: the step fits`);
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('roleplay waits for a generated, saved agent and says so', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
+    await mount(page, { agent: null });
+    assert.ok(await button(page, 'Start roleplay').isDisabled());
+    assert.equal(await described(button(page, 'Start roleplay')), 'Generate an agent first.');
+    await page.evaluate(() => { window.state.agent = { id: 'local', name: 'Rose' }; window.state.generating = true; });
+    await page.waitForFunction(() => document.querySelector('footer button')?.getAttribute('aria-describedby'));
+    assert.equal(await described(button(page, 'Start roleplay')), 'Wait until the agent is generated and saved.');
+  } finally { await browser.close(); }
+});
+
+test('a failed step says so plainly and keeps what the wallet said in a tip the keyboard reaches', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
+    const raw = 'execution reverted: 0xdeadbeef (action="estimateGas", code=CALL_EXCEPTION)';
+    await mount(page, { connected: true }, { attach: raw });
+    await button(page, 'Find my slots').click();
+    await page.getByRole('combobox', { name: 'Agent slot' }).selectOption('7');
+    await button(page, 'Attach slot').click();
+    const alert = page.getByRole('alert');
+    assert.equal((await alert.innerText()).trim(), 'The slot could not be attached. Try again.');
+    assert.ok(!(await page.locator('body').innerText()).includes('execution reverted'), 'The raw error is not on screen');
+    assert.equal(await alert.getAttribute('tabindex'), '0');
+    assert.match(await described(alert), /execution reverted: 0xdeadbeef/);
+  } finally { await browser.close(); }
+});
+
+test('the launch step speaks the reader’s language, its reasons included', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 430, height: 1100 } });
+    await mount(page);
+    await page.evaluate(() => window.i18n.setLocale('fr'));
+    const launch = button(page, 'Lancer le jeton + le pool');
+    await launch.waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('[id]')].some((node) => node.textContent === 'Associez d’abord un emplacement.'));
+    assert.equal(await described(launch), 'Associez d’abord un emplacement.');
+    assert.ok(await button(page, 'Lancer le jeu de rôle').isVisible());
+  } finally { await browser.close(); }
 });
