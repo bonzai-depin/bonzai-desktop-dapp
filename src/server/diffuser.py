@@ -1875,6 +1875,8 @@ class PipelineDownload:
     # it runs; once the job has fetched again what it kept before that, it takes no more updates.
     update: bool = False
     update_closed: bool = False
+    # Why the job stopped when no task of it could say: the worker failed outside every task.
+    error_message: Optional[str] = None
 
     @property
     def total_progress(self) -> float:
@@ -1893,7 +1895,8 @@ class PipelineDownload:
             "pipeline_id": self.pipeline_id, "pipeline_name": self.pipeline_name,
             "status": self.status, "attempts": self.attempts,
             "total_progress": round(self.total_progress, 2),
-            "tasks": {tid: t.to_dict() for tid, t in self.tasks.items()}
+            "tasks": {tid: t.to_dict() for tid, t in self.tasks.items()},
+            "error_message": self.error_message,
         }
 
 
@@ -2014,6 +2017,13 @@ class DownloadManager:
         self.emit(pl.pipeline_id)
 
     def finalize_if_done(self, pl: PipelineDownload):
+        # A worker that failed outside every task fetched what it fetched and no more: the job failed, with why,
+        # never "completed" because no task was left to say otherwise.
+        if pl.error_message and not pl.cancelled:
+            logger.info(f"[Download] Finalizing {pl.pipeline_id}: the worker failed: {pl.error_message}")
+            pl.status = "failed"
+            self.emit(pl.pipeline_id)
+            return
         if not pl.tasks:
             logger.info(f"[Download] Finalizing {pl.pipeline_id}: no tasks, marking completed")
             pl.status = "completed"
@@ -3175,7 +3185,17 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
             update = pl.update
             allow = allow_patterns_for_repo(rid)
             logger.info(f"[Download] Fetching manifest for {rid} with patterns: {allow}")
-            manifest = _list_required_remote_files(rid, allow_patterns=allow)
+            try:
+                manifest = _list_required_remote_files(rid, allow_patterns=allow)
+            except Exception as e:
+                # The listing failed before the repository had a task: it gets one, failed with why, so the job
+                # fails rather than completing with nothing fetched.
+                tid = download_manager.add_repo_task(pl, rid, total_estimate=1)
+                if pl.cancelled:
+                    download_manager.mark_cancelled(pl, tid)
+                    return False
+                download_manager.mark_failed(pl, tid, str(e))
+                return True
             total = sum(int(f.get("size") or 0) for f in manifest) or max(len(manifest), 1)
             logger.info(f"[Download] Manifest for {rid}: {len(manifest)} files, {total} bytes total")
             tid = download_manager.add_repo_task(pl, rid, total_estimate=total)
@@ -3260,8 +3280,9 @@ def _start_prefetch_pipeline(pipeline: str, update: bool = False) -> Dict[str, A
                 for kind, item in again:
                     if not (fetch_repo(item) if kind == "repo" else fetch_file(*item)):
                         break
-        except Exception:
+        except Exception as e:
             logger.exception("Prefetch worker failed")
+            pl.error_message = str(e) or type(e).__name__
         finally:
             pl.update_closed = True
             download_manager.finalize_if_done(pl)

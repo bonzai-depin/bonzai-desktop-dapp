@@ -606,12 +606,8 @@ class UpdateJoinTest(JobScope):
         self.assertFalse(job.update)
 
 
-class OneListTest(JobScope):
-    """Readiness, Verify and a download judge the same files of a repository: those its spec pins at a size, and those
-    its listing pins with a digest (_repo_pinned_files). Before, readiness read the spec's sizes only, so a tokenizer
-    cut short in a repository known by its listing was ready for readiness and damaged for Verify, and an update that
-    joined a running download never fetched it again. These run the production readiness, Verify and worker with the
-    transfer stubbed: nothing is downloaded."""
+class ListedScope(JobScope):
+    """A repository known by its listing, for the production readiness, Verify and worker, the transfer stubbed."""
 
     REPO = "test/listed"
 
@@ -646,6 +642,14 @@ class OneListTest(JobScope):
         report = self.scope["_repo_completeness"](self.REPO)
         verify = [(item["name"], item.get("status")) for item in self.scope["_verify_items"]({"repos_to_fetch": [self.REPO], "single_files": []})]
         return report, verify
+
+
+class OneListTest(ListedScope):
+    """Readiness, Verify and a download judge the same files of a repository: those its spec pins at a size, and those
+    its listing pins with a digest (_repo_pinned_files). Before, readiness read the spec's sizes only, so a tokenizer
+    cut short in a repository known by its listing was ready for readiness and damaged for Verify, and an update that
+    joined a running download never fetched it again. These run the production readiness, Verify and worker with the
+    transfer stubbed: nothing is downloaded."""
 
     def test_a_listed_file_cut_short_is_missing_for_readiness_as_it_is_damaged_for_verify(self):
         self.listed({"model.bin": b"w" * 10, "tok/tokenizer.json": b"y" * 40})
@@ -971,6 +975,55 @@ class VerifyTest(OfflineScope):
                 self.assertRegex(self.scope["EXPECTED_SHA256"].get(name, ""), r"^[0-9a-f]{64}$")
                 self.assertEqual(self.scope["_sf"](name, f"https://huggingface.co/x/y/resolve/{commit}/f.gguf")["sha256"],
                                  self.scope["EXPECTED_SHA256"][name])
+
+
+class FailedJobTest(ListedScope):
+    """A job that fails outside its downloads fails, with why. Before, a listing that raised before the repository had
+    a task left the job with no task to say so, and finalize_if_done called a job with no tasks "completed": the screen
+    said "Downloaded and verified" over nothing fetched."""
+
+    def start(self):
+        with mock.patch.object(shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+            started = self.scope["_start_prefetch_pipeline"]("p")
+        self.assertEqual(started["http_status"], 202)
+        return self.scope["download_manager"].pipelines[started["json"]["pipeline_id"]]
+
+    def test_a_listing_that_fails_before_any_task_fails_the_job_with_its_message(self):
+        self.listed({})
+        fetched = []
+        self.scope["_download_repo_files"] = lambda *args, **kwargs: fetched.append(args)
+
+        def unreachable(repo, allow_patterns=None):
+            raise OSError("Hugging Face could not be reached")
+        self.scope["_list_required_remote_files"] = unreachable
+        job = self.start()
+        self.assertEqual(job.status, "failed", "never completed with nothing fetched")
+        [task] = job.to_dict()["tasks"].values()
+        self.assertEqual((task["status"], task["error_message"]), ("failed", "Hugging Face could not be reached"))
+        self.assertEqual(fetched, [], "nothing was downloaded")
+        self.assertOffline()
+
+    def test_a_worker_that_fails_outside_every_task_fails_the_job_with_why(self):
+        self.listed({})
+        self.scope["_cached_plan_for"] = lambda name: {"repos_to_fetch": [], "single_files": [{"name": "x.gguf"}]}
+
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("the task list could not be written")
+        self.scope["download_manager"].add_file_task = broken
+        job = self.start()
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(job.to_dict()["error_message"], "the task list could not be written")
+        self.assertEqual(job.tasks, {})
+
+    def test_a_cancelled_job_stays_cancelled_when_its_listing_fails(self):
+        self.listed({})
+
+        def cancelled_then_unreachable(repo, allow_patterns=None):
+            for job in self.scope["download_manager"].pipelines.values():
+                self.scope["download_manager"].cancel_pipeline(job.pipeline_id)
+            raise OSError("Hugging Face could not be reached")
+        self.scope["_list_required_remote_files"] = cancelled_then_unreachable
+        self.assertEqual(self.start().status, "cancelled")
 
 
 if __name__ == "__main__":
