@@ -229,7 +229,8 @@ class ReadinessOfflineTest(OfflineScope):
     # The owner's copy. Readiness never hashes gigabytes: a digest is checked when a download completes, and on
     # Verify, and leaves a marker read here. A file at its final name whose format reads is the owner's. At its pinned
     # size it is ready; at another size, or verified against another digest, it is another revision's upload, usable
-    # and offered as an optional update. Only a missing file, one cut short, or one that does not read is missing.
+    # and offered as an optional update. Only a missing file, one cut short (a .part, or smaller than every size known
+    # for it), or one that does not read is missing.
     def write(self, name, size, magic=b"GGUF"):
         path = self.models / name
         with open(path, "wb") as stream:
@@ -253,7 +254,7 @@ class ReadinessOfflineTest(OfflineScope):
     def test_a_file_of_another_size_is_the_owners_copy_and_an_optional_update(self):
         names = self.scope["VISION_GGUF_NAME"], self.scope["VISION_MMPROJ_NAME"]
         self.write(names[0], self.scope["EXPECTED_SIZES"][names[0]])
-        self.write(names[1], self.scope["EXPECTED_SIZES"][names[1]] - 4096)
+        self.write(names[1], self.scope["EXPECTED_SIZES"][names[1]] + 4096)
         status = self.status(names[1])
         self.assertTrue(status["ok"], "usable as it is")
         self.assertTrue(status["other_revision"])
@@ -262,6 +263,25 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertTrue(plan["ok"], "nothing is missing, so nothing blocks")
         self.assertEqual(plan["download_bytes"], 0)
         self.assertEqual(plan["updates"], [{"name": names[1], "bytes": self.scope["EXPECTED_SIZES"][names[1]]}])
+        self.assertOffline()
+
+    def test_a_file_at_a_size_it_had_at_an_earlier_pin_is_that_revisions_upload(self):
+        # Installs hold the 5.0 GB Z-Image GGUF that unsloth replaced with a 3.85 GB one.
+        name = self.scope["Z_GGUF_NAME"]
+        self.write(name, self.scope["PREVIOUS_SIZES"][name][0])
+        status = self.status(name)
+        self.assertEqual((status["ok"], status["other_revision"]), (True, True))
+        self.assertGreater(status["size_on_disk"], self.scope["EXPECTED_SIZES"][name])
+        self.assertOffline()
+
+    def test_a_file_smaller_than_every_size_known_for_it_is_cut_short(self):
+        name = self.scope["Z_GGUF_NAME"]
+        self.write(name, self.scope["EXPECTED_SIZES"][name] - 4096)
+        status = self.status(name)
+        self.assertFalse(status["ok"])
+        self.assertFalse(status["other_revision"])
+        self.assertTrue(status["reason"].startswith("incomplete:"))
+        self.assertEqual(status["remaining_bytes"], self.scope["EXPECTED_SIZES"][name], "downloaded again whole")
         self.assertOffline()
 
     def test_a_file_that_does_not_read_is_missing(self):

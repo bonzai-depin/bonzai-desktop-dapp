@@ -151,7 +151,7 @@ class MiniMaxH3DownloadConsentTest(unittest.TestCase):
         tree = ast.parse(DIFFUSER)
         constants = [node for node in tree.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and (node.targets[0].id.startswith("MINIMAX_H3_") or node.targets[0].id in ("EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS"))]
+                     and (node.targets[0].id.startswith("MINIMAX_H3_") or node.targets[0].id in ("EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS", "PREVIOUS_SIZES"))]
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in self.ROUTE]
         self.assertEqual(sorted(node.name for node in functions), sorted(self.ROUTE))
         self.app = Flask(__name__)

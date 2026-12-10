@@ -47,7 +47,7 @@ class VideoRefusalTest(unittest.TestCase):
         self.root = Path(folder.name)
         constants = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
                      and isinstance(node.targets[0], ast.Name)
-                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS"))]
+                     and node.targets[0].id.startswith(("LTX2_", "WAN_", "EXPECTED_SIZES", "EXPECTED_SHA256", "HUB_REVISIONS", "PREVIOUS_SIZES"))]
         self.app = Flask(__name__)
         self.prefetch = mock.Mock(return_value={"json": {"status": "downloading"}, "http_status": 202})
         # Recorded, not raised: the size lookup swallows exceptions, so a raise would pass unseen.

@@ -32,7 +32,7 @@ class SingleFileDownloadTest(unittest.TestCase):
                         download_manager=Mock(), requests=Mock(), logger=logging.getLogger(__name__), json=json, re=re)
         nodes = [node for node in TREE.body if
                  isinstance(node, ast.FunctionDef) and node.name in NAMES or
-                 isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('EXPECTED_SIZES', 'VERIFIED_DIR') for t in node.targets)]
+                 isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('EXPECTED_SIZES', 'VERIFIED_DIR', 'PREVIOUS_SIZES') for t in node.targets)]
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), 'exec'), self.env)
         self.name = 'z-image-turbo-q4_k_m.gguf'
         self.path = self.root / self.name

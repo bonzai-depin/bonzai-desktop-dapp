@@ -619,6 +619,12 @@ EXPECTED_SIZES = {
     "vision/hand_landmarker.task": 7_819_105,
 }
 
+# Sizes a single file had at earlier pins. A copy at one of them is that revision's upload, the owner's to keep; a copy
+# smaller than every size known for its file is cut short, and missing.
+PREVIOUS_SIZES = {
+    "z-image-turbo-q4_k_m.gguf": (5_017_613_376,),
+}
+
 # The SHA-256 of single files, from the same HEAD requests: a file is checked against it when it is downloaded and
 # when readiness reads it, so a truncated or replaced file is a download requirement, not a failed run.
 EXPECTED_SHA256 = {
@@ -2117,8 +2123,9 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
             part = path.with_suffix(path.suffix + ".part")
             report["bytes"] += max(0, size - (part.stat().st_size if part.is_file() else 0))
         elif path.stat().st_size != size:
-            if path.suffix == ".safetensors" and not _is_valid_safetensors(path):
-                # Its header names more bytes than it holds: cut short. The whole file is downloaded again.
+            if not (_is_valid_safetensors(path) if path.suffix == ".safetensors" else path.stat().st_size > size):
+                # Cut short: a header naming more bytes than it holds, or smaller than its only known size.
+                # The whole file is downloaded again.
                 report["missing"].append(f"{name} (incomplete)")
                 report["bytes"] += size
             else:
@@ -2495,11 +2502,18 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
     # or one whose format does not read counts as missing.
     marker = _verified_marker(p, MODEL_DIR) if exists and entry.get("sha256") else None
     verified = bool(marker and marker.get("sha256") == entry.get("sha256"))
-    other_revision = bool(exists and format_ok and (not size_ok or (marker is not None and not verified)))
-    ok = bool(exists and format_ok)
+    # Smaller than every size known for it: cut short. A safetensors file says so itself, in a header that names
+    # more bytes than it holds, so only its format check decides.
+    known = [size for size in (int(expected_size or 0), *PREVIOUS_SIZES.get(name, ())) if size > 0] if exists else []
+    cut_short = bool(exists and format_ok and known and size_on_disk < min(known) and p.suffix != ".safetensors")
+    other_revision = bool(exists and format_ok and not cut_short
+                          and (not size_ok or (marker is not None and not verified)))
+    ok = bool(exists and format_ok and not cut_short)
     reason = None
     if exists and not format_ok:
         reason = "invalid_file_format"
+    elif cut_short:
+        reason = f"incomplete:{size_on_disk}<{min(known)}"
     elif other_revision:
         reason = f"other_revision:{size_on_disk}!={expected_size}" if not size_ok else "other_revision:digest"
     return {
@@ -2789,7 +2803,7 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
         dest.parent.mkdir(parents=True, exist_ok=True)
         cached_file_valid = dest.exists() and (rsz == 0 or dest.stat().st_size == rsz)
         if not cached_file_valid and rel in pinned and dest.is_file() and dest.stat().st_size > 0 \
-                and (dest.suffix != ".safetensors" or _is_valid_safetensors(dest)):
+                and (_is_valid_safetensors(dest) if dest.suffix == ".safetensors" else dest.stat().st_size > rsz):
             # A pinned file the owner holds at another size, whose weights read, is their copy from another revision.
             # Readiness counts it usable, so fetching what is missing keeps it: replacing it is the optional update.
             logger.info(f"[Download] Keeping {rel} from another revision ({dest.stat().st_size} bytes)")
