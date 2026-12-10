@@ -1280,6 +1280,7 @@ import {operationText} from "../../i18n/operations.js";
 import { shownError } from "../../i18n/registerHold.js";
 import { taskDescription } from "../../services/company/taskPresentation.js";
 import { i18n } from "../../i18n/index.js";
+import { validZone, deviceZone } from "../../shared/proposalDay.js";
 import { companionAvatar, formatModelLabel, formatRoleTitle } from "../../services/company/presentation.js";
 import { buildWorkspaceBlueprint, hydrateWorkspaceChannels } from "../../services/company/workspaceBlueprints.js";
 
@@ -1448,7 +1449,7 @@ export default {
       charterDraft.instructions = props.charter.experience?.instructions || "";
       charterDraft.autonomy = props.charter.experience?.autonomy || "balanced";
       charterDraft.memory = props.charter.experience?.memory || "full";
-      charterDraft.timezone = props.charter.experience?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      charterDraft.timezone = props.charter.experience?.timezone || deviceZone() || "UTC";
       charterDraft.dailyBrief = props.charter.experience?.dailyBrief !== false;
       charterDraft.providers = providersSwitchedOn(asTeam(props.charter));
     }
@@ -1459,6 +1460,9 @@ export default {
     async function saveCharter() {
       charterBusy.value = true; charterError.value = ''; charterSaved.value = false;
       try {
+        // Days and slots are read in this zone: a name that is none is refused, never kept and read as UTC (review 32).
+        const zone = validZone(charterDraft.timezone);
+        if (!zone) throw new Error(i18n.t('companyScreen.zoneUnknown', { zone: charterDraft.timezone || '' }));
         const next = JSON.parse(JSON.stringify(props.charter));
         next.name = charterDraft.name.trim();
         next.rules = {
@@ -1501,7 +1505,7 @@ export default {
           instructions: props.charter.experience?.instructions || "",
           autonomy: charterDraft.autonomy,
           memory: charterDraft.memory,
-          timezone: charterDraft.timezone,
+          timezone: zone,
           dailyBrief: charterDraft.dailyBrief,
         };
         // The switch is the owner's yes, and only a records team has one: anything else leaves it off.

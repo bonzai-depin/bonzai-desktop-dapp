@@ -11,6 +11,11 @@
  * a visit at 9:00 is no remedy at 15:00 the same day. Days and slots are read in the contract's time zone where the
  * work order has one, else in the company's (its charter's experience.timezone), else UTC: never the device's, which
  * main and the card could each read differently. Main sends the zone with each proposal, and both apply it.
+ *
+ * Review 32, MEDIUM-LOW 3: a team keeps its zone in its charter, the device's written there when it is formed or
+ * first opened, and a contract that names UTC is read in UTC. A date the owner picks is sent as the calendar date
+ * itself, "YYYY-MM-DD", never as an instant taken on the device: main keeps it as noon of that date in the company's
+ * zone (noonOf), and a day field shows a kept day in that zone (dateIn).
  */
 export const DAY_MS = 86400000;
 export const LATEST_DAYS = 366;
@@ -39,8 +44,58 @@ export function calendarDay(ms, timeZone = "UTC") {
   return Math.round(day.getTime() / DAY_MS);
 }
 
-/** What is wrong with a day, as the card's missing code: "date" (none, or before today), "far" (past a year), or null. */
+/** The zone of this device, when Intl names one: what a team that keeps none is given, and says it keeps. */
+export const deviceZone = () => validZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+const utcOf = (year, month, day, hour = 0, minute = 0) => {
+  const t = new Date(Date.UTC(2000, month - 1, day, hour, minute));
+  t.setUTCFullYear(year);
+  return t.getTime();
+};
+const CLOCKS = new Map();
+/** The wall clock of an instant in a time zone: its date, hour and minute. */
+function clockIn(ms, timeZone) {
+  let format = CLOCKS.get(timeZone);
+  if (!format) CLOCKS.set(timeZone, (format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23", era: "short" })));
+  const part = Object.fromEntries(format.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+  return { year: part.era === "BC" ? 1 - Number(part.year) : Number(part.year), month: Number(part.month), day: Number(part.day), hour: Number(part.hour), minute: Number(part.minute) };
+}
+/** A calendar date written "YYYY-MM-DD", as a count of days since 1970-01-01; NaN when it names no real date. */
+export function dateDay(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof date === "string" ? date : "");
+  if (!m) return NaN;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])], ms = utcOf(year, month, day), back = new Date(ms);
+  return back.getUTCFullYear() === year && back.getUTCMonth() === month - 1 && back.getUTCDate() === day ? Math.round(ms / DAY_MS) : NaN;
+}
+/** The calendar date of an instant in a time zone, written "YYYY-MM-DD": what a date field shows for a kept day. */
+export function dateIn(ms, timeZone = "UTC") {
+  if (!Number.isFinite(ms) || Math.abs(ms) > MAX_MS) return "";
+  const c = clockIn(ms, zoneOf(timeZone)), two = (n) => String(n).padStart(2, "0");
+  return c.year < 1 || c.year > 9999 ? "" : `${String(c.year).padStart(4, "0")}-${two(c.month)}-${two(c.day)}`;
+}
+/** Noon of a calendar date in a time zone, as an instant: the day kept for a date the owner chose. NaN for no date. */
+export function noonOf(date, timeZone = "UTC") {
+  const day = dateDay(date);
+  if (!Number.isFinite(day)) return NaN;
+  timeZone = zoneOf(timeZone);
+  const wanted = day * DAY_MS + 12 * 3600000;
+  // The zone's offset at that moment, read twice so a change of offset that day is met.
+  let ms = wanted;
+  for (let i = 0; i < 2; i++) { const c = clockIn(ms, timeZone); ms -= utcOf(c.year, c.month, c.day, c.hour, c.minute) - wanted; }
+  return ms;
+}
+
+/**
+ * What is wrong with a day, as the card's missing code: "date" (none, or before today), "far" (past a year), or null.
+ * The day is an instant, read in the zone, or a calendar date "YYYY-MM-DD", which is that date wherever it is read.
+ */
 export function dayProblem(ms, now = Date.now(), timeZone = "UTC") {
+  if (typeof ms === "string") {
+    const day = dateDay(ms);
+    if (!Number.isFinite(day) || !Number.isFinite(now)) return "date";
+    const today = calendarDay(now, timeZone);
+    return day < today ? "date" : day > today + LATEST_DAYS ? "far" : null;
+  }
   if (!Number.isFinite(ms) || !Number.isFinite(now)) return "date";
   if (Math.abs(ms) > MAX_MS) return ms > now ? "far" : "date";
   const day = calendarDay(ms, timeZone), today = calendarDay(now, timeZone);

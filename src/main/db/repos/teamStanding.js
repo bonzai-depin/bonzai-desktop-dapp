@@ -9,7 +9,7 @@ import { delayBefore } from "../../../shared/ruleDelays.js";
 import { unchangedStreak, earnable, offered, goesAlone } from "../../../shared/earnedRule.js";
 import { checkGrounding } from "../../../shared/grounding.js";
 import { denialReason } from "../../../shared/denialReason.js";
-import { dayProblem } from "../../../shared/proposalDay.js";
+import { dayProblem, noonOf } from "../../../shared/proposalDay.js";
 import { companyZone } from "./companyZone.js";
 
 /**
@@ -287,6 +287,10 @@ export function decide(companyId, input = {}) {
   // A purchase is approved on the figures the owner saw, and has no follow-up date to set.
   if (handler.confirms && !handler.confirms(current, input.shown, acting)) throw new Error(UNSEEN);
   if (handler.need && input.nextAt != null) throw new Error("A purchase has no follow-up date.");
+  // The brief sends the calendar date the owner chose, "YYYY-MM-DD" (review 32): it is kept as noon of that date in the
+  // company's zone, whatever the device's. An instant, as earlier briefs sent, is read as before.
+  const zone = companyZone(companyId);
+  const nextAt = typeof input.nextAt === "string" ? noonOf(input.nextAt, zone) : input.nextAt;
   // What is approved is held to the company register as the owner leaves it, their own words included.
   companyRegister.check(companyId, { payload: parse(r.payload, {}), draft: r.draft != null && input.draft != null ? String(input.draft) : r.draft });
   return db().transaction(() => {
@@ -298,11 +302,11 @@ export function decide(companyId, input = {}) {
     // The rule the approval card applies too (shared/proposalDay.js), to the day that would be set, whether or not the
     // owner changed it (review 28): a day proposed last month may be past by now. A purchase sets no day.
     if (r.draft == null && !handler.need) {
-      const problem = dayProblem(input.nextAt ?? parse(r.payload, {}).nextAt, now, companyZone(companyId));
+      const problem = dayProblem(input.nextAt ?? parse(r.payload, {}).nextAt, now, zone);
       if (problem) throw new Error(problem === "far" ? "Choose a day within a year." : "Choose today or a later day.");
     }
-    if (r.draft == null && input.nextAt != null && input.nextAt !== parse(r.payload, {}).nextAt) {
-      db().prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), nextAt: input.nextAt }), r.id);
+    if (r.draft == null && nextAt != null && nextAt !== parse(r.payload, {}).nextAt) {
+      db().prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), nextAt }), r.id);
       action = row(companyId, r.id); edited = true;
     }
     // The text is held again to the case as it is now: what it states must still be on record.

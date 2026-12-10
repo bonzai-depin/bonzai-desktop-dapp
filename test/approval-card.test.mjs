@@ -748,3 +748,71 @@ test("a slot is still to come by the clock, and a day is read in the zone main s
   const { readFileSync } = await import("node:fs");
   for (const file of ["gmaoActions.js", "gmaoNotices.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/main/db/repos/${file}`, import.meta.url), "utf8"), /today or later/, file);
 });
+
+// Review 32, MEDIUM-LOW 3: the brief sends the calendar date the owner picked, "YYYY-MM-DD", never an instant taken on
+// the device. Main keeps it as noon of that date in the company's zone; the card says it as that date and judges it in
+// the zone main sent, so an owner whose device sits elsewhere than the company sees and sets the day they meant.
+test("a follow-up date is the calendar date the owner picked, kept and said in the company's zone whatever the device's", async () => {
+  const { dayProblem, noonOf, dateIn, dateDay, calendarDay } = await import("../src/shared/proposalDay.js");
+  const now = Date.UTC(2026, 11, 10, 14); // 15:00 in Paris, 10:00 in Martinique, 04:00 on 11 December in Kiritimati
+  for (const zone of ["Europe/Paris", "America/Martinique", "Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
+    const kept = noonOf("2026-12-24", zone);
+    assert.equal(dateIn(kept, zone), "2026-12-24", zone);
+    assert.equal(calendarDay(kept, zone), dateDay("2026-12-24"), zone);
+  }
+  // The days the clocks change keep their date too.
+  for (const date of ["2026-03-29", "2026-10-25"]) assert.equal(dateIn(noonOf(date, "Europe/Paris"), "Europe/Paris"), date);
+  // A date that is no date is refused, never read as another.
+  for (const date of ["2026-02-30", "2026-13-01", "10/12/2026", ""]) assert.equal(dayProblem(date, now, "Europe/Paris"), "date", date);
+  assert.ok(Number.isNaN(noonOf("2026-02-30", "UTC")));
+  // Today is today in the company's zone: 10 December is still to come in Martinique, and past in Kiritimati.
+  assert.deepEqual(["America/Martinique", "Pacific/Kiritimati"].map((zone) => dayProblem("2026-12-10", now, zone)), [null, "date"]);
+  assert.equal(dayProblem("2027-12-12", now, "America/Martinique"), "far");
+  // The card judges the date the field holds, in the zone main sent with the proposal, and says that date.
+  const proposed = { kind: "plan_followup", label: "Offre", nextAt: noonOf("2026-12-20", "UTC") };
+  const card = (nextAt, timeZone) => salesProposalCard({ ...proposed, timeZone }, { now, nextAt, locale: "en" });
+  assert.deepEqual([card("2026-12-10", "America/Martinique").missing, card("2026-12-10", "Pacific/Kiritimati").missing, card(null, "UTC").missing], [[], ["date"], ["date"]]);
+  // On devices at both ends of the clock, a picked date and a kept day read the same: the device's zone is not read.
+  const { execFileSync } = await import("node:child_process");
+  const code = `import { salesProposalCard } from ${JSON.stringify(new URL("../src/services/company/approvalCard.js", import.meta.url).href)};
+    import { noonOf, dateIn } from ${JSON.stringify(new URL("../src/shared/proposalDay.js", import.meta.url).href)};
+    const kept = noonOf("2026-12-24", "Pacific/Kiritimati"), r = { kind: "plan_followup", label: "Offre", nextAt: kept, timeZone: "Pacific/Kiritimati" };
+    console.log(JSON.stringify([salesProposalCard(r, { now: ${now}, locale: "en" }).effect, salesProposalCard(r, { now: ${now}, nextAt: "2026-12-28", locale: "en" }).effect, dateIn(kept, "Pacific/Kiritimati")]));`;
+  const answers = ["Pacific/Kiritimati", "Pacific/Pago_Pago"].map((TZ) => execFileSync(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, TZ }, encoding: "utf8" }).trim());
+  assert.equal(answers[0], answers[1], answers.join(" | "));
+  const [keptSaid, pickedSaid, field] = JSON.parse(answers[0]);
+  assert.match(keptSaid, /December 24, 2026/);
+  assert.match(pickedSaid, /December 28, 2026/);
+  assert.equal(field, "2026-12-24");
+});
+
+// Review 32, MEDIUM-LOW 3: the zone days are read in is the team's own, written in its charter when it is formed or
+// first opened and shown in its settings. Before, a team that named none was read in UTC without a word, while the
+// settings field showed the device's zone as if it were kept.
+test("a team keeps its time zone in its charter from the day it is formed or first opened, never a silent UTC", async () => {
+  const { withZone, zoneToKeep } = await import("../src/services/company/teamZone.js");
+  assert.equal(withZone({ name: "A" }, "America/Martinique").experience.timezone, "America/Martinique", "formed: this device's");
+  assert.equal(withZone({ experience: { timezone: "Asia/Tokyo", tone: "direct" } }, "Europe/Paris").experience.timezone, "Asia/Tokyo", "the zone it names");
+  assert.equal(withZone({ experience: { tone: "direct" } }, "Europe/Paris").experience.tone, "direct", "the rest of its experience stays");
+  assert.equal(withZone({}, "").experience.timezone, "UTC", "a device naming none: UTC, written where the owner sees it");
+  // Opening: a team that keeps a real zone, and a demo, are left as they are; any other is given the device's, said in its trail.
+  assert.equal(zoneToKeep({ id: "a", experience: { timezone: "Asia/Tokyo" } }, "Europe/Paris"), null);
+  assert.equal(zoneToKeep({ id: "d", demoRun: true, experience: {} }, "Europe/Paris"), null);
+  const opened = zoneToKeep({ id: "b", experience: { tone: "direct" } }, "Europe/Paris");
+  assert.deepEqual([opened.charter.experience, opened.note], [{ tone: "direct", timezone: "Europe/Paris" }, "the team now keeps the time zone Europe/Paris, this device's"]);
+  assert.match(zoneToKeep({ id: "c", experience: { timezone: "Paris" } }, "Europe/Paris").note, /^"Paris" names no time zone: the team now keeps Europe\/Paris/);
+  // Where it applies: a team is formed with it, opened through it, and its settings refuse a name that is none.
+  const { readFileSync } = await import("node:fs");
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.match(read("src/services/company.service.js"), /withZone\(operationalCharter\(makeCharter/);
+  assert.match(read("src/stores/companyStore.js"), /await svc\.keepZone\(id\)/);
+  const dashboard = read("src/components/company/CompanyDashboard.vue");
+  assert.match(dashboard, /const zone = validZone\(charterDraft\.timezone\);\s*if \(!zone\) throw/);
+  assert.match(dashboard, /timezone: zone,/);
+  // The brief sends the date picked and shows a kept day in the company's zone: no instant taken on the device.
+  const brief = read("src/components/company/CompanyBrief.vue");
+  assert.doesNotMatch(brief, /T12:00:00`\)\.getTime\(\)/);
+  assert.match(brief, /dateIn\(r\.nextAt, r\.timeZone\)/);
+  const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
+  assert.equal(companyScreenMessages.fr.companyScreen.zoneUnknown, "\u00ab\u202f{zone}\u202f\u00bb n\u2019est pas un fuseau horaire. Saisissez un nom comme Europe/Paris ou America/Martinique.");
+});

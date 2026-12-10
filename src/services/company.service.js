@@ -36,6 +36,7 @@ import * as templates from "./company/templates.js";
 import { SKILL_MANIFESTS, listManifests } from "./company/skillManifests.js";
 import { dispatchAction, queueDepths, clearQueues } from "./company/dispatcher.js";
 import { memoryService } from "./memory.service.js";
+import { withZone, zoneToKeep } from "./company/teamZone.js";
 
 const nativeRuntime = () => !window.__BONZAI_COMPANY_RUNTIME__ && window.electronAPI?.companyRuntime;
 async function schedule(method, charterOrId) {
@@ -144,7 +145,7 @@ export async function formCompany(cfg) {
   // Strip Vue reactivity proxies BEFORE the data enters the engine — the
   // form passes a `reactive()` object and downstream IPC calls would
   // otherwise blow up with "could not be cloned."
-  const charter = operationalCharter(makeCharter(_plain(cfg)));
+  const charter = withZone(operationalCharter(makeCharter(_plain(cfg))));
   const v = validateCharter(charter);
   if (!v.ok) throw new Error("invalid charter: " + v.errors.join("; "));
   await _saveCharter(charter);
@@ -155,7 +156,7 @@ export async function formCompany(cfg) {
   }
   await audit.append(charter.id, {
     kind: "system", role: null, action: "formCompany", status: "executed",
-    note: `formed "${charter.name}" in ${charter.mode} mode`,
+    note: `formed "${charter.name}" in ${charter.mode} mode, in the time zone ${charter.experience.timezone}`,
   });
   await _seedTeamMemory(charter, "formed");
   await _registerPoolModels(charter);
@@ -269,6 +270,19 @@ async function _seedTeamMemory(charter, reason = "charter") {
   } catch (err) {
     console.warn("[company] team memory seed failed:", err?.message || err);
   }
+}
+
+/**
+ * Writes this device's zone into the charter of a team that keeps none, or keeps a name no zone has, the first time
+ * it is opened, and says so in its trail (company/teamZone.js). A demo, and a team with a zone, are left as they are.
+ */
+export async function keepZone(id) {
+  const c = id ? await _loadCharter(id) : null;
+  const kept = _api() ? zoneToKeep(c) : null;
+  if (!kept) return c;
+  await _saveCharter(kept.charter);
+  await audit.append(id, { kind: "system", role: null, action: "keepZone", status: "executed", note: kept.note });
+  return kept.charter;
 }
 
 /** Save edits to an existing charter; restart the scheduler. */

@@ -7,6 +7,7 @@ import * as automation from "../../../src/main/db/repos/gmaoAutomation.js";
 import * as noticed from "../../../src/main/db/repos/gmaoNotices.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
+import { deviceZone } from "../../../src/shared/proposalDay.js";
 
 const { db } = get();
 const id = "history";
@@ -100,14 +101,27 @@ assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHER
 assert.throws(() => fix({ decision: "accept", slot: now - HOUR }), /Choose a slot in the future/);
 assert.throws(() => fix({ decision: "accept" }, drift, tomorrowNine + HOUR), /Choose a slot in the future/, "the slot's hour has passed, the same day");
 // The zone the offer carries, which the card applies as main does: the contract's when it names one, else the
-// company's charter's, else UTC. Never the device's.
+// company's charter's, else UTC. The card never reads the device's.
 const drift3 = make(south, "Groupe froid en défaut", { received_at: now - HOUR, reported_at: now - HOUR, intervention_due_at: now + 30 * HOUR });
 const zone = () => found().deadline_drift.refs.find((r) => r.id === drift3.id).timeZone;
-assert.equal(zone(), "UTC", "no zone named anywhere");
+// Review 32: a contract made with no zone named takes the company's, and for a company that keeps none (this one was
+// written straight into the database), this device's, written on the contract where the owner sees it. Never a silent UTC.
+const contractZone = (companyId) => db.prepare("SELECT timezone FROM gmao_contracts WHERE company_id=?").get(companyId).timezone;
+assert.equal(contractZone(id), deviceZone() || "UTC");
+assert.equal(zone(), deviceZone() || "UTC", "the contract's zone, as it was made");
+// A contract that names UTC is read in UTC, whatever the company keeps: before, "UTC" was read as none named.
 const charter = JSON.parse(db.prepare("SELECT charter FROM companies WHERE id=?").get(id).charter);
 db.prepare("UPDATE companies SET charter=? WHERE id=?").run(JSON.stringify({ ...charter, experience: { ...charter.experience, timezone: "Europe/Paris" } }), id);
+db.prepare("UPDATE gmao_contracts SET timezone='UTC' WHERE company_id=?").run(id);
+assert.equal(zone(), "UTC", "a contract that names UTC");
+// A name that is no zone is none named: the company's applies.
+db.prepare("UPDATE gmao_contracts SET timezone='Nowhere/Land' WHERE company_id=?").run(id);
 assert.equal(zone(), "Europe/Paris", "the company's zone, its contract naming none");
 db.prepare("UPDATE gmao_contracts SET timezone='America/Martinique' WHERE company_id=?").run(id);
 assert.equal(zone(), "America/Martinique", "the contract's zone first");
+// A company that keeps a zone gives it to the contract made for it, not this device's or UTC.
+companies.save({ ...makeCharter({ name: "Froid Pacifique", mission: "Maintain client sites" }), id: "kiritimati", status: "active", experience: { timezone: "Pacific/Kiritimati" } });
+gmao.saveSite("kiritimati", { name: "SITE EST", trigram: "EST", clientId: ops.saveClient("kiritimati", { name: "OCÉAN", email: "contact@ocean.example" }).id });
+assert.equal(contractZone("kiritimati"), "Pacific/Kiritimati");
 assert.equal(brief(id, { now }).sections.watch.find((l) => l.code === "deadline_drift").refs.find((r) => r.id === drift3.id).timeZone, "America/Martinique", "the brief carries it to the card");
 console.log("Maintenance history passed");

@@ -27,6 +27,7 @@ import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
 import ApprovalCard from "./ApprovalCard.vue";
 import { salesProposalCard } from "../../services/company/approvalCard.js";
+import { dateIn, validZone } from "../../shared/proposalDay.js";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -260,9 +261,8 @@ function openRef(r) {
 const PROOFS = { quote_evidence: "le justificatif du devis retenu", approval: "l’approbation nommée", order_number: "le numéro de commande", invoice: "la facture fournisseur rapprochée", payment: "la référence du paiement" };
 const missingText = (r) => (r.missing?.length ? ui("Il manque : {list}", { list: r.missing.map((m) => ui(PROOFS[m] || m)).join(", ") }) : "");
 const grouped = (n) => new Intl.NumberFormat(i18n.state.locale).format(n);
-const day = (ms) => new Date(ms).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long" });
-const two = (n) => String(n).padStart(2, "0");
-const dateInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+// A follow-up day is said, and shown in its field, in the company's zone that main sends with it (review 32).
+const day = (ms, zone) => new Date(ms).toLocaleDateString(i18n.state.locale, { weekday: "long", day: "numeric", month: "long", ...(validZone(zone) ? { timeZone: validZone(zone) } : {}) });
 const drafts = ref({}), dates = ref({}), readOk = ref({});
 const typed = (r) => drafts.value[r.id] != null && drafts.value[r.id].trim() !== r.draft;
 const issueLabel = (i) => ({ date: ui("date"), time: ui("heure"), number: ui("chiffre"), reference: ui("référence"), name: ui("nom") })[i.kind] || i.kind;
@@ -272,12 +272,13 @@ const armed = ref("");
 const arm = (key) => { armed.value = armed.value === key ? "" : key; };
 // An emptied date is not the proposed date: approving needs a day.
 // The day the owner chose for a follow-up, null once the field is cleared, undefined while untouched.
-const chosenDay = (r) => (r.draft != null || dates.value[r.id] == null ? undefined : dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : null);
+// The date itself, "YYYY-MM-DD", as the field holds it: main keeps it in the company's zone, never the device's (review 32).
+const chosenDay = (r) => (r.draft != null || dates.value[r.id] == null ? undefined : dates.value[r.id] || null);
 // Allow, or Deny with the owner's reason: main keeps it with the decision, and refuses a denial without one.
 const decideAction = (r, decision, reason) =>
   mark(`action:${r.id}`) || run(
-    () => team.decide(props.companyId, { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? new Date(`${dates.value[r.id]}T12:00:00`).getTime() : undefined }),
-    (a) => (decision === "dismiss" ? ui("Proposition écartée.") : a.result?.nextAt ? ui("Prochain suivi fixé au {date}.", { date: day(a.result.nextAt) }) : ui("Message rangé dans le dossier. Rien n’a été envoyé : il vous reste à l’envoyer.")),
+    () => team.decide(props.companyId, { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, read: readOk.value[r.id] === true, draft: typed(r) ? drafts.value[r.id] : undefined, nextAt: r.draft == null && dates.value[r.id] ? dates.value[r.id] : undefined }),
+    (a) => (decision === "dismiss" ? ui("Proposition écartée.") : a.result?.nextAt ? ui("Prochain suivi fixé au {date}.", { date: day(a.result.nextAt, r.timeZone) }) : ui("Message rangé dans le dossier. Rien n’a été envoyé : il vous reste à l’envoyer.")),
   );
 const undoAction = (r) => run(() => team.undo(props.companyId, { id: r.id, confirmed: true, decidedBy: owner.value }), ui("Action annulée. Ce type d’action attend de nouveau votre accord."));
 async function reword(r) {
@@ -545,7 +546,7 @@ const examples = computed(() => (hasTrade.value
                           <button v-if="r.draft != null" v-tip="ui('Copie le texte dans le presse-papiers, pour l’envoyer vous-même.')" class="bz-btn bz-btn--ghost" :disabled="busy" @click="copy(r)">{{ ui("Copier") }}</button>
                         </div>
                       </template>
-                      <label v-else class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateInput(r.nextAt)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /></label>
+                      <label v-else class="brief-field"><span>{{ ui("Prochain suivi proposé") }}</span><input type="date" :value="dates[r.id] ?? dateIn(r.nextAt, r.timeZone)" :aria-label="ui('Prochain suivi proposé')" @input="dates[r.id] = $event.target.value" /></label>
                       <label v-if="!ownerKnown" class="brief-field"><span>{{ ui("Votre nom, pour le journal") }}</span><input v-model="owner" type="text" maxlength="120" autocomplete="name" /></label>
                       <p class="brief-sub">{{ ui("Refusée, elle revient si le dossier change, ou quand le délai de la consigne est de nouveau passé.") }}</p>
                     </ApprovalCard>
@@ -553,7 +554,7 @@ const examples = computed(() => (hasTrade.value
                   <template v-else>
                     <div class="brief-actions">
                       <span v-if="r.decision === 'auto'" class="brief-chip">{{ ui("Fait sans vous demander") }}</span>
-                      <span v-if="r.nextAt" class="brief-chip">{{ day(r.nextAt) }}</span>
+                      <span v-if="r.nextAt" class="brief-chip">{{ day(r.nextAt, r.timeZone) }}</span>
                       <button v-if="r.reversible" v-tip="ui('Remet comme avant ce que cette action a changé ; ce type d’action attend ensuite de nouveau votre accord.')" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler") }}</button>
                     </div>
                     <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Annuler cette action')" :note="ui('Ce qu’elle a changé est remis comme avant, et ce type d’action attend de nouveau votre accord.')" @confirm="undoAction(r)" @cancel="armed = ''" />
@@ -564,7 +565,7 @@ const examples = computed(() => (hasTrade.value
                   <small v-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>
                   <small v-if="r.from">{{ ui("Constat de {team} · {reference}", r.from) }}</small>
-                  <small v-if="r.nextAt">{{ ui("Suivi") }} · {{ day(r.nextAt) }}</small>
+                  <small v-if="r.nextAt">{{ ui("Suivi") }} · {{ day(r.nextAt, r.timeZone) }}</small>
                   <small v-if="r.handover === 'taken'">{{ r.workOrderNumber ? ui("Pris en charge par {team} · intervention {number}", { team: peerName(r.targetTeamId), number: r.workOrderNumber }) : ui("Pris en charge par {team}", { team: peerName(r.targetTeamId) }) }}</small>
                   <small v-else-if="r.handover === 'handed'">{{ ui("Transmis à {team} · pas encore d’intervention", { team: peerName(r.targetTeamId) }) }}</small>
                 </button>

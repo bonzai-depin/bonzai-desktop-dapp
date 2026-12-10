@@ -11,6 +11,7 @@ import { brief, understand as understandWith } from "../../../src/main/db/repos/
 import { standIn } from "./stand-in-reader.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import { salesProposalCard, maintenanceProposalCard } from "../../../src/services/company/approvalCard.js";
+import { dateIn, noonOf } from "../../../src/shared/proposalDay.js";
 
 /**
  * A proposal is only as good as the records it was written from, and a decision holds for the state
@@ -128,6 +129,19 @@ for (const [day, missing] of [[Date.now() - DAY, ["date"]], [Date.now() + 40 * 3
   // Review 30: a slot that has passed says so, by the clock.
   assert.deepEqual(maintenanceProposalCard({ kind: "slot", label: "OI · Panne" }, { scheduledAt: day }).missing, missing[0] === "date" && day != null ? ["slotPast"] : missing, `slot ${day}`);
 }
+// Review 32: the brief sends the calendar date the owner picked, "YYYY-MM-DD", and main keeps it as noon of that date in
+// the company's zone, read the same on any device. Kiritimati is a day ahead of most devices: its yesterday can be
+// their today, and is refused all the same.
+const zone = "Pacific/Kiritimati", datesCharter = JSON.parse(db.prepare("SELECT charter FROM companies WHERE id='dates'").get().charter);
+db.prepare("UPDATE companies SET charter=? WHERE id='dates'").run(JSON.stringify({ ...datesCharter, experience: { ...datesCharter.experience, timezone: zone } }));
+const refs = Object.values(brief("dates").sections).flat().flatMap((l) => l.refs || []);
+assert.equal(refs.find((r) => r.type === "action" && r.id === moved.id)?.timeZone, zone, "the brief carries the company's zone to the card");
+const picked = dateIn(Date.now() + 10 * DAY, zone);
+for (const [date, refused] of [[dateIn(Date.now() - DAY, zone), /today or a later day/], ["2026-02-30", /today or a later day/], [dateIn(Date.now() + 400 * DAY, zone), /within a year/]])
+  assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: date, confirmed: true, decidedBy: "Camille" }), refused, date);
+standing.decide("dates", { id: moved.id, decision: "approve", nextAt: picked, confirmed: true, decidedBy: "Camille" });
+assert.equal(find("dates", quiet.id).nextAt, noonOf(picked, zone), "noon of the date picked, in the company's zone");
+assert.equal(dateIn(find("dates", quiet.id).nextAt, zone), picked);
 
 // ── Filing a text does not bring back a date the owner set aside (U15) ───────────────────
 team("both");

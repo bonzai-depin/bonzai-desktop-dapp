@@ -14,6 +14,8 @@ import { owned, scopeInput, validateSchedule } from "./gmaoIntegrity.js";
 import { assertDispatch, assertCompletion, assertScheduleChange, policyFor, fieldDetails } from "./gmaoMaintenance.js";
 import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
+import { charterZone } from "./companyZone.js";
+import { deviceZone } from "../../../shared/proposalDay.js";
 import * as purchasingTeams from "./teamCommunication.js";
 import {
   assertQuoteTransition,
@@ -100,7 +102,9 @@ export function bootstrap(companyId, input = {}) {
     renewalType: input.renewalType || "annual",
     obligationOfResult: input.obligationOfResult === true ? 1 : 0,
     emergencyPhone: input.emergencyPhone ?? null,
-    timezone: input.timezone || "UTC",
+    // The zone named, else the company's, else this device's (review 32): never a silent UTC, which a contract that
+    // names it is now read in.
+    timezone: input.timezone || charterZone(companyId) || deviceZone() || "UTC",
     currency: input.currency || "EUR",
     vatRate: finite(input.vatRate, 0),
     status: input.status || "active",

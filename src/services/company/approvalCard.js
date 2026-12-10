@@ -23,7 +23,7 @@ import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
 import { factsOf, fieldOf, jsonOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
 import { mayUseProviders } from "../../shared/teamPrivacy.js";
-import { dayProblem, slotProblem } from "../../shared/proposalDay.js";
+import { dayProblem, slotProblem, dateDay, zoneOf, DAY_MS } from "../../shared/proposalDay.js";
 
 // A service is named as it names itself, in every language.
 const SERVICES = {
@@ -254,7 +254,13 @@ export function purchaseCard(need, figures, locale = "en") {
 // ── What a team's standing instructions prepared, decided in the briefs ─────────────────────────────────────────
 // Each is decided on the same card as any waiting action: the effect in one sentence, its figures, what leaves,
 // whether it can be undone, Allow once, or Deny with a reason main keeps. `state` is what the owner set on the page.
-const dayOf = (ms, locale) => (Number.isFinite(ms) ? new Date(ms).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "");
+// A day as the owner reads it: a date picked, "YYYY-MM-DD", is that date; a kept day is read in the zone main sent with
+// it (review 32), never the device's.
+const dayOf = (day, locale, zone) => {
+  const words = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
+  if (typeof day === "string") return Number.isFinite(dateDay(day)) ? new Date(dateDay(day) * DAY_MS + DAY_MS / 2).toLocaleDateString(locale, { ...words, timeZone: "UTC" }) : "";
+  return Number.isFinite(day) ? new Date(day).toLocaleDateString(locale, { ...words, timeZone: zoneOf(zone) }) : "";
+};
 const proposal = (fields) => ({ forTask: false, once: true, act: null, leaves: null, undo: null, missing: [], ...fields, args: fields.args.filter((arg) => arg.value) });
 
 /**
@@ -275,8 +281,8 @@ export function salesProposalCard(r = {}, { locale = "en", nextAt, read = false,
   const day = nextAt === undefined ? r.nextAt : nextAt;
   return proposal({
     type: `team.${r.kind}`, title: label,
-    effect: t("Sets the next follow-up of {case} to {date}.", { case: label || "?", date: dayOf(day, locale) || "?" }),
-    args: [{ label: t("Customer case"), value: label }, { label: t("Next follow-up"), value: dayOf(day, locale) }],
+    effect: t("Sets the next follow-up of {case} to {date}.", { case: label || "?", date: dayOf(day, locale, r.timeZone) || "?" }),
+    args: [{ label: t("Customer case"), value: label }, { label: t("Next follow-up"), value: dayOf(day, locale, r.timeZone) }],
     // A day main would refuse keeps Allow off: the same rule (review 25), in the zone main sent with it (review 30).
     undo: "yes", missing: [dayProblem(day, now, r.timeZone)].filter(Boolean),
   });

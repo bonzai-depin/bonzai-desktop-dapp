@@ -219,9 +219,13 @@ export async function setActive(id) {
   _state.activeId = id;
   _gmaoRevision++;
   _state.gmaoRefreshError = '';
-  const charter = id ? await svc.getCompany(id) : null;
+  // A team opened for the first time since it was formed without a zone keeps this device's from now on (review 32).
+  const charter = id ? await svc.keepZone(id).catch(() => svc.getCompany(id)) : null;
   if (selectionRevision !== _selectionRevision) return;
   _state.inspectedDemo = charter?.demoRun ? charter : null;
+  // The list holds the charter as it was read: it now carries the zone kept, so a later save keeps it too.
+  const listed = charter && !charter.demoRun ? _state.companies.findIndex((c) => c.id === charter.id) : -1;
+  if (listed >= 0 && _state.companies[listed].experience?.timezone !== charter.experience?.timezone) _state.companies.splice(listed, 1, charter);
   _state.intakeReviewCount = 0; _state.intakeError = "";
   try { await refreshActive(); } catch (error) {
     if (selectionRevision === _selectionRevision) _state.gmaoRefreshError = error.message;
