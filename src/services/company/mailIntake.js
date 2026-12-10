@@ -58,6 +58,8 @@ async function gmailMessage(conn, id, get) {
     id,
     subject: h("subject"),
     sender: h("from"),
+    // When the provider received it: the date a proposal found in this message cites.
+    receivedAt: Number(m.internalDate) || 0,
     // The envelope only: who it was written to and where the provider filed it.
     recipients: [h("to"), h("cc"), h("delivered-to")].join(",").split(",").map((v) => v.trim()).filter(Boolean),
     folders: m.labelIds || [],
@@ -100,6 +102,7 @@ async function outlookMessage(m, get) {
     id: m.id,
     subject: m.subject || "",
     sender: m.from?.emailAddress?.address || "",
+    receivedAt: Date.parse(m.receivedDateTime || "") || 0,
     recipients: [...(m.toRecipients || []), ...(m.ccRecipients || [])].map((r) => r.emailAddress?.address || "").filter(Boolean),
     folders: [m.parentFolderId].filter(Boolean),
     text:
@@ -174,6 +177,7 @@ export async function syncMailbox(
       route: route.routeId ? { id: route.routeId, documentType: route.documentType } : undefined,
       channel: "email",
       sender: message.sender,
+      receivedAt: message.receivedAt || undefined,
       messageId: message.id,
       connectorId: conn.id,
     };

@@ -2185,6 +2185,7 @@ export default {
     /** A source an answer, question or draft cites, opened where it lives: its record, or its view on its subject. */
     async function openCited(target) {
       if (target?.record) return openOperationalRecord(target.record);
+      if (target?.intake) return openCompanyIntake(target.intake);
       if (!target?.view) return;
       registerQuery.value = target.view === 'register' ? String(target.query || '') : '';
       await openChannelByKey(target.view);

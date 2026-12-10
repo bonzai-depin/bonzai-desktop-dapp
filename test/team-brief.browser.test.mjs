@@ -39,7 +39,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
     });
-    const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand"].includes(c.method)));
+    const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand", "workFound"].includes(c.method)));
     await page.locator(".brief-line__head").first().waitFor();
     // The line agrees with its number and shows it once.
     assert.match((await page.locator(".brief-section--decide .brief-line__head").innerText()).replace(/\s+/g, " "), /^1 action préparée par vos consignes/);
@@ -205,7 +205,7 @@ test("removing, forgetting and undoing take a second step that names the act, a 
       window.__app.use(createI18nPlugin());
       window.__app.mount("#app");
     });
-    const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand"].includes(c.method)).map((c) => c.method));
+    const wrote = () => page.evaluate(() => window.__calls.filter((c) => !["brief", "rules", "autonomy", "corrections", "seen", "understand", "workFound"].includes(c.method)).map((c) => c.method));
     const standing = page.locator('[data-tour="overview-standing"]');
     await standing.waitFor();
 

@@ -221,6 +221,8 @@ export const ingest = transaction((id, input = {}) => {
     channel: input.channel === "email" ? "email" : "file",
     sender: String(input.sender || "").slice(0, 300),
     messageId: String(input.messageId || "").slice(0, 300),
+    // When the mail provider received the message: the date a proposal found in it cites.
+    receivedAt: Number(input.receivedAt) > 0 ? Number(input.receivedAt) : null,
     connectorId: input.connectorId || null,
     sheets: sheetRoles(input.sheets),
     route: input.route?.id ? { id: String(input.route.id).slice(0, 100), documentType: String(input.route.documentType || "other").slice(0, 40) } : null,

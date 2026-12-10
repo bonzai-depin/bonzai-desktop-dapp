@@ -10,6 +10,7 @@ import { importBatch } from '../gmao/importBatch.js';
 import * as gmaoCasework from '../db/repos/gmaoCasework.js';
 import * as teamBrief from '../db/repos/teamBrief.js';
 import * as companyRegister from '../db/repos/companyRegister.js';
+import * as workFound from '../db/repos/workFound.js';
 import * as teamStanding from '../db/repos/teamStanding.js';
 import * as teamMarket from '../db/repos/teamMarket.js';
 import * as companySales from '../db/repos/companySales.js';
@@ -643,12 +644,14 @@ export function registerDbIpc({ connectorRequest, readConnectorCredential, owner
     market: (id) => teamStanding.needsWaiting(id, "market"), funded: (id, o) => teamStanding.recordFunding(id, o || {}),
     // The company register, built by code from every team's records: read by the team's screen and prompts, answered by the owner.
     register: (id) => companyRegister.read(id), registerPrompt: (id, o) => companyRegister.promptLines(id, { text: String(o?.text || "").slice(0, 4000) }),
-    registerGuarded: () => companyRegister.guarded(), registerAnswer: (id, o) => companyRegister.answer(id, o || {}) };
+    registerGuarded: () => companyRegister.guarded(), registerAnswer: (id, o) => companyRegister.answer(id, o || {}),
+    // Work found in the owner's mail and calendar: proposals read on this device, and the owner's decision on each.
+    workFound: (id) => workFound.list(id), workFoundDecide: (id, o) => workFound.decide(id, { id: o?.id, status: o?.status, taskId: o?.taskId }) };
   ipcMain.handle("db:team:brief", (_e, companyId, method, input) => {
     if (!Object.hasOwn(TEAM_BRIEF, method)) throw new Error("Unknown team action.");
     try { return TEAM_BRIEF[method](companyId, input); }
     finally {
-      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen", "market", "register", "registerPrompt", "registerGuarded"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
+      if (!["brief", "understand", "rules", "autonomy", "corrections", "seen", "market", "register", "registerPrompt", "registerGuarded", "workFound"].includes(method)) { broadcast("db:team:changed", { companyId }); broadcast("db:audit:changed", { companyId }); if (method !== "saveRule" && method !== "removeRule") broadcast("db:companySales:changed", { companyId }); }
     }
   });
   const ACTIONS = ["decide", "setDraft", "undo", "autonomy", "setAutonomy"]; // offerFollowup runs with "prepare the follow-up"

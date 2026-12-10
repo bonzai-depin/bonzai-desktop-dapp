@@ -28,6 +28,7 @@ import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import CompanyContextSent from "./CompanyContextSent.vue";
 import CompanySourced from "./CompanySourced.vue";
+import CompanyWorkFound from "./CompanyWorkFound.vue";
 import SecondStep from "./SecondStep.vue";
 
 /**
@@ -595,6 +596,7 @@ async function decide(l, decision) {
         </div>
       </article>
     </section>
+    <CompanyWorkFound :company-id="companyId" :roles="roles" :create-task="createTask" @open-cited="openCited" @changed="emit('changed')" />
     <div v-if="written?.text" class="brief-written" :aria-busy="composing">
       <p>{{ written.text }}</p>
       <p class="brief-sub">

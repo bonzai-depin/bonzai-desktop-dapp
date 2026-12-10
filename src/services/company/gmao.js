@@ -146,7 +146,7 @@ export async function ingestDocumentFile(companyId, file, input = {}) {
  * `team` names the team it is read for; with none it stays on this device.
  */
 export async function extractLocalText(file, {requireComplete = false, onPage, cachedPages = [], team = null} = {}) {
-  if (file.type.startsWith("text/") || /\.(csv|txt|md)$/i.test(file.name)) return file.text();
+  if (file.type.startsWith("text/") || /\.(csv|txt|md|ics)$/i.test(file.name)) return file.text(); // .ics: a calendar the owner exports
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const worker = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");

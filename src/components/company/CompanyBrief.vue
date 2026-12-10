@@ -24,6 +24,7 @@ import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
 import CompanyContextSent from "./CompanyContextSent.vue";
 import CompanySourced from "./CompanySourced.vue";
+import CompanyWorkFound from "./CompanyWorkFound.vue";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -455,6 +456,8 @@ const examples = computed(() => (hasTrade.value
         </div>
       </article>
     </section>
+
+    <CompanyWorkFound :company-id="companyId" :roles="roles" :create-task="createTask" @open-cited="emit('open-cited', $event)" @changed="emit('changed')" />
 
     <div data-tour="overview-lines" class="brief-lines">
       <div v-if="written?.text" class="brief-written" :aria-busy="composing">
