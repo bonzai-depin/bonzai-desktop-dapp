@@ -37,6 +37,33 @@ Entries were checked against the code and the sources on 2026-12-05. Line number
 - A team that keeps records about people or companies runs on this device, whatever the app's network mode. Using the providers the owner selected is that team's own switch, off until they turn it on, and it says what will be sent. A media team follows the app's network mode. A result made elsewhere says where it was made and what was sent.
 - A missing model is a download requirement. A step that could not run is never shown as a result.
 
+## Company context, approvals, schedules and sources
+
+The bar is Ollo's platform (vendor, askollo.com/en/platform, read 2026-12-10). It offers a shared company context, a relevance filter before each model call, proactive scheduled agents, approval cards and search that cites its sources. BonzAI meets the bar when every standard below holds on this device, works offline, and sends nothing a team's privacy rule keeps. Each standard has a test anyone can run.
+
+1. **Company context.** Each company keeps one local register of its customers, sites, people, terms, and who decides what.
+   - Code builds the register from records its teams already keep: maintenance, sales, purchasing, billing and intake. A model never invents an entry.
+   - Each entry cites the record it came from and when.
+   - Every team of the company reads the register, and a records team's entries never leave the device unless that team's providers switch is on.
+   - Delivered when: a customer's address changed in one team's record appears, with its source and date, in every other team's next prompt and screen.
+2. **Conflicts go to the owner.** Two records that disagree on the same fact (an address, a contact, a price, who decides) are both kept and the fact is marked disputed. A newer record never silently replaces an older one. Until the owner chooses, no action uses either value, and the team says why it waits.
+   - Delivered when: two disagreeing records produce one question in the owner's brief, and no proposal uses either value.
+3. **Only what changes the answer.** Before a model call, code selects the context: the entities the task names, their records and the rules that apply. A relevance pass then drops what would not change the answer, and the call keeps a list of what was sent.
+   - Measured by: context size per call, and success on the team's test sentences. Context shrinks and success does not fall.
+   - For any answer or draft, the owner can see what was sent.
+4. **Approval cards.** Every waiting action shows:
+   - one sentence on its effect in the owner's language ("Writes a draft in Gmail. Nothing is sent.");
+   - its exact arguments: recipient, subject, body, amount with currency, provider, the files that leave;
+   - whether it can be undone, and what leaves the device.
+   The choices are Allow once, Allow for this task (internal, reversible work only) and Deny with a reason. Pay, transfer, delete, publish and send are allowed once each, every time.
+   - Delivered when: a test renders every action of every action source with its effect sentence in all seven languages and its arguments.
+5. **Schedule.** Each team has one view of its recurring work: what runs, the next run in local time, the last run and how it ended (waiting for the owner, done, or failed with its reason), with pause and run now.
+   - Delivered when: every schedule and heartbeat of the team appears, its next run computed by code and its last outcome read from records.
+6. **Sources on every answer.** Any answer, draft or proposal a team shows cites what it used, numbered and dated: records, files and emails, each one openable. A claim without a source says so, and an exception the sources contain is stated, such as an older contract under other terms.
+   - Delivered when: a test over a team's answers finds, for each claim, a citation or a "no source" mark.
+7. **Work found from day one.** Once the owner connects mail or a calendar (read on this device, the owner's own switch), the team proposes the work it found there, each item with its source. It acts on none of it.
+8. **Agents elsewhere.** Company context is never sent to an outside assistant. A connector for agents on this device is off by default, honours each team's privacy rule, and lists what it served.
+
 ## The teams
 
 What a person can create today is the 32 cards of the creation screen: 20 presets (`src/services/company/workspacePresets.js`) and 12 installed Smart Workflow teams (`src/services/company/workflowTeams.js`). Ten more templates exist in `src/services/company/templates.js` and are offered nowhere.
