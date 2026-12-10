@@ -16,14 +16,14 @@
       </label>
       <label class="bz-license__field">
         <span>{{ $t('rcLicenses.modality') }}</span>
-        <select v-model="activeModality">
+        <select class="bz-field-input" v-model="activeModality">
           <option value="all">{{ $t('rcLicenses.all') }}</option>
           <option v-for="modality in modalities" :key="modality" :value="modality">{{ modalityLabel(modality) }}</option>
         </select>
       </label>
       <label class="bz-license__field">
         <span>{{ $t('rcLicenses.installation') }}</span>
-        <select v-model="activeInstallation">
+        <select class="bz-field-input" v-model="activeInstallation">
           <option value="all">{{ $t('rcLicenses.all') }}</option>
           <option value="installed">{{ $t('rcLicenses.installed') }}</option>
           <option value="missing">{{ $t('rcLicenses.missing') }}</option>
@@ -32,14 +32,14 @@
       </label>
       <label class="bz-license__field">
         <span>{{ $t('rcLicenses.license') }}</span>
-        <select v-model="activeLicense">
+        <select class="bz-field-input" v-model="activeLicense">
           <option value="all">{{ $t('rcLicenses.all') }}</option>
           <option v-for="license in licenseFilters" :key="license" :value="license">{{ licenseLabel(license) }}</option>
         </select>
       </label>
       <label class="bz-license__field">
         <span>{{ $t('rcLicenses.sort') }}</span>
-        <select v-model="sortMode">
+        <select class="bz-field-input" v-model="sortMode">
           <option value="name">{{ $t('rcLicenses.model') }}</option>
           <option value="license">{{ $t('rcLicenses.license') }}</option>
           <option value="modality">{{ $t('rcLicenses.modality') }}</option>
@@ -47,10 +47,10 @@
       </label>
     </section>
     <div class="bz-license__actions">
-      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="checkingInstalled" @click="checkInstalled">
+      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="checkingInstalled" v-tip="$t('rcLicenses.refreshInstalledTip')" @click="checkInstalled">
         {{ checkingInstalled ? $t('rcLicenses.checking') : $t('rcLicenses.refreshInstalled') }}
       </button>
-      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="refreshingMetadata || !unverifiedRepos.length" @click="refreshMetadata">
+      <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="refreshingMetadata || !unverifiedRepos.length" v-tip="$t('rcLicenses.refreshMetadataTip')" @click="refreshMetadata">
         {{ refreshingMetadata ? $t('rcLicenses.refreshing') : $t('rcLicenses.refreshMetadata') }}
       </button>
       <button v-if="hasFilters" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="clearFilters">{{ $t('rcLicenses.clearFilters') }}</button>
@@ -405,19 +405,26 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 </script>
 
 <style scoped>
-.bz-license { box-sizing: border-box; min-width: 0; height: 100%; overflow: auto; padding: var(--bz-space-6); color: var(--bz-fg); background: var(--bz-canvas); }
+/* The view's sizes, from the spacing scale: a control's least height, and the least width of each column. */
+.bz-license {
+  --license-target: calc(var(--bz-space-6) + var(--bz-space-1));
+  --license-wide: calc(var(--bz-space-8) * 3);
+  --license-narrow: calc(var(--bz-space-8) + var(--bz-space-6));
+  box-sizing: border-box; min-width: 0; height: 100%; overflow: auto; padding: var(--bz-space-6); color: var(--bz-fg); background: var(--bz-canvas);
+}
 .bz-license__hero { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--bz-space-4); padding-bottom: var(--bz-space-5); border-bottom: 1px solid var(--bz-border); }
 .bz-license__title { margin: 0; }
 .bz-license__copy { max-width: 70ch; margin: var(--bz-space-2) 0 0; color: var(--bz-fg-mid); }
-.bz-license__count { font-family: var(--bz-font-metric); font-size: 18px; flex-shrink: 0; color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
-.bz-license__toolbar { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(110px, 1fr)); gap: var(--bz-space-3); margin: var(--bz-space-5) 0 var(--bz-space-3); }
+.bz-license__count { font-family: var(--bz-font-metric); font-size: var(--bz-type-metric-dense); flex-shrink: 0; color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
+.bz-license__toolbar { display: grid; grid-template-columns: minmax(var(--license-wide), 2fr) repeat(4, minmax(calc(var(--license-narrow) + var(--bz-space-4)), 1fr)); gap: var(--bz-space-3); margin: var(--bz-space-5) 0 var(--bz-space-3); }
 .bz-license__field { display: grid; gap: var(--bz-space-1); min-width: 0; font-size: var(--bz-size-meta); color: var(--bz-fg-mid); }
-.bz-license__field select { width: 100%; min-width: 0; min-height: 42px; padding: 0 var(--bz-space-2); border: 1px solid var(--bz-border); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); font: inherit; }
+/* The filters are the shared field (.bz-field-input), as the search is: one height, one face. */
+.bz-license__field select { min-width: 0; }
 .bz-license__actions { display: flex; flex-wrap: wrap; gap: var(--bz-space-2); }
-.bz-license__actions button { min-height: 36px; }
+.bz-license__actions button { min-height: var(--license-target); }
 .bz-license__notice { margin: var(--bz-space-2) 0; color: var(--bz-fg-mid); font-size: var(--bz-size-meta); }
 .bz-license__table { margin-top: var(--bz-space-4); border: 1px solid var(--bz-border); border-radius: var(--bz-r); background: var(--bz-card); overflow: hidden; }
-.bz-license__row { display: grid; grid-template-columns: minmax(200px, 1.8fr) minmax(85px, .6fr) minmax(130px, 1fr) minmax(95px, .7fr) minmax(64px, auto); gap: var(--bz-space-3); align-items: center; padding: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
+.bz-license__row { display: grid; grid-template-columns: minmax(var(--license-wide), 1.8fr) minmax(calc(var(--bz-space-8) + var(--bz-space-5)), .6fr) minmax(calc(var(--bz-space-8) * 2), 1fr) minmax(var(--license-narrow), .7fr) minmax(var(--bz-space-8), auto); gap: var(--bz-space-3); align-items: center; padding: var(--bz-space-4); border-top: 1px solid var(--bz-border); }
 .bz-license__row > * { min-width: 0; overflow-wrap: anywhere; }
 .bz-license__row:first-child { border-top: 0; }
 .bz-license__row.is-open, .bz-license__row--head { background: var(--bz-raised); }
@@ -425,8 +432,8 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 .bz-license__model { display: grid; gap: var(--bz-space-1); }
 .bz-license__model strong { color: var(--bz-fg); font-size: var(--bz-size-body); }
 .bz-license__model span, .bz-license__type { color: var(--bz-fg-mid); font-size: var(--bz-size-meta); line-height: var(--bz-line-body); }
-.bz-license__badge { display: inline-flex; align-items: center; min-height: 28px; padding: var(--bz-space-1) var(--bz-space-2); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-size-meta); line-height: var(--bz-line-tight); }
-.bz-license__view { display: inline-flex; min-height: 36px; align-items: center; justify-content: flex-end; gap: var(--bz-space-1); padding: var(--bz-space-1); border: 0; background: transparent; color: var(--bz-fg-mid); font: inherit; font-size: var(--bz-size-meta); cursor: pointer; }
+.bz-license__badge { display: inline-flex; align-items: center; min-height: calc(var(--license-target) - var(--bz-space-2)); padding: var(--bz-space-1) var(--bz-space-2); border: 1px solid var(--bz-border-strong); border-radius: var(--bz-r-sm); background: var(--bz-panel); color: var(--bz-fg); font-family: var(--bz-font-mono); font-size: var(--bz-size-meta); line-height: var(--bz-line-tight); }
+.bz-license__view { display: inline-flex; min-height: var(--license-target); align-items: center; justify-content: flex-end; gap: var(--bz-space-1); padding: var(--bz-space-1); border: 0; background: transparent; color: var(--bz-fg-mid); font: inherit; font-size: var(--bz-size-meta); cursor: pointer; }
 .bz-license__view:hover { color: var(--bz-fg); }
 .bz-license__install { display: grid; justify-items: start; gap: var(--bz-space-1); }
 /* A check's progress and its one-line result, under the row it belongs to. */
@@ -438,17 +445,17 @@ onUnmounted(() => { disposed = true; for (const controller of controllers) contr
 /* A download that must wait is neither good nor bad news: its clock is drawn in the mid tone. */
 .bz-license__check-line.is-neutral .bz-license__check-icon { color: var(--bz-fg-mid); }
 .bz-license__progress { flex: 0 1 calc(var(--bz-space-8) * 4); height: calc(var(--bz-space-1) * 1.5); border: 0; border-radius: var(--bz-radius-pill); accent-color: var(--bz-accent); }
-.bz-license__view .material-symbols-outlined { font-size: 18px; }
+.bz-license__view .material-symbols-outlined { font-size: var(--bz-type-18); }
 .bz-license__detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bz-space-5); padding: var(--bz-space-5); border-top: 1px solid var(--bz-border); background: var(--bz-canvas); font-size: var(--bz-size-meta); }
 .bz-license__detail p { margin: 0 0 var(--bz-space-2); color: var(--bz-fg-mid); }
 .bz-license__detail .bz-license__detail-title { color: var(--bz-fg); }
 .bz-license__detail dl { display: grid; gap: var(--bz-space-3); margin: 0; }
-.bz-license__detail dl div { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(0, 1fr); gap: var(--bz-space-3); }
+.bz-license__detail dl div { display: grid; grid-template-columns: minmax(var(--license-narrow), .8fr) minmax(0, 1fr); gap: var(--bz-space-3); }
 .bz-license__detail dt { color: var(--bz-fg-mid); }
 .bz-license__detail dd { margin: 0; color: var(--bz-fg); }
 .bz-license__sources { display: grid; gap: var(--bz-space-2); margin: var(--bz-space-3) 0 0; padding: 0; list-style: none; }
-.bz-license__sources a { display: inline-flex; gap: var(--bz-space-1); align-items: center; min-height: 32px; color: var(--bz-fg); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; }
-.bz-license__sources .material-symbols-outlined { font-size: 15px; }
+.bz-license__sources a { display: inline-flex; gap: var(--bz-space-1); align-items: center; min-height: var(--bz-space-6); color: var(--bz-fg); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .2em; }
+.bz-license__sources .material-symbols-outlined { font-size: var(--bz-type-14); }
 .bz-license__empty { padding: var(--bz-space-6); text-align: center; }
 .bz-license__empty p { color: var(--bz-fg-mid); }
 @media (max-width: 1050px) {

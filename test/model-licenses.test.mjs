@@ -86,3 +86,24 @@ test('custom terms remain exact and unsafe publisher links are rejected', () => 
   assert.equal(state.safeUrl('javascript:alert(1)'), '');
   assert.equal(state.safeUrl('https://example.org/LICENSE'), 'https://example.org/LICENSE');
 });
+
+// The view's sizes come from the scale (DESIGN.md): no pixel in its styles but hairline borders and the two
+// breakpoints, which a media query cannot read from a token. Its filters are the shared field, as the search is.
+test('the licenses view takes its sizes from the scale and its filters from the shared field', () => {
+  const styles = descriptor.styles.map((style) => style.content).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const written = styles.replace(/\b1px solid\b/g, '').replace(/@media \(max-width: \d+px\)/g, '');
+  assert.deepEqual(written.match(/\d*\.?\d+px/g) || [], []);
+  const selects = descriptor.template.content.match(/<select\b[^>]*>/g);
+  assert.equal(selects.length, 4);
+  for (const select of selects) assert.match(select, /class="bz-field-input"/);
+});
+
+// Each check of the list says what it reads before the owner presses it: this computer only, or Hugging Face.
+test('both list checks have a tip that says where they look', () => {
+  for (const key of ['refreshInstalled', 'refreshMetadata']) {
+    const button = descriptor.template.content.match(new RegExp(`<button[^>]*>\\s*\\{\\{[^}]*rcLicenses\\.${key}'\\)[^}]*\\}\\}`))?.[0] || '';
+    assert.match(button, new RegExp(`v-tip="\\$t\\('rcLicenses\\.${key}Tip'\\)"`), key);
+  }
+  assert.match(translate('rcLicenses.refreshInstalledTip'), /Nothing is downloaded/);
+  assert.match(translate('rcLicenses.refreshMetadataTip'), /Hugging Face/);
+});

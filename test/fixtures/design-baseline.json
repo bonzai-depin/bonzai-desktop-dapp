@@ -18,7 +18,7 @@
       "radius": 1
     },
     "app": {
-      "fontSize": 985,
+      "fontSize": 982,
       "spacing": 1637,
       "radius": 296
     }
@@ -35,6 +35,7 @@
     "src/components/skills/TCGScannerSkill.vue",
     "src/components/skills/VideoCaptioningSkill.vue",
     "src/components/skills/MeditationForgeSkill.vue",
-    "src/components/AgentCreator.vue"
+    "src/components/AgentCreator.vue",
+    "src/components/ModelLicenses.vue"
   ]
 }
