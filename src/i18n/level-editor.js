@@ -126,9 +126,11 @@ Object.assign(fr, { panelCreate: 'Génération', panelView: 'Affichage de la sc�
 Object.assign(en, { model: 'Model',
   modelHint_inkling_q2: 'Quickest, and the lightest on memory. {size} download.',
   modelHint_inkling_q4: 'More careful geometry and code than Q2, at about twice the memory. {size} download.',
+  modelHint_inkling_q8: 'Inkling at nearly full precision, offered because this device fits it. {size} download.',
   modelHint_qwen4: 'The strongest planner and code writer here, with built-in multi-token prediction for faster writing. Needs about 28 GB of memory; its n-gram table is read from disk. {size} download.' });
 Object.assign(fr, { model: 'Modèle',
   modelHint_inkling_q2: 'Le plus rapide, et le plus léger en mémoire. Téléchargement de {size}.',
   modelHint_inkling_q4: 'Géométrie et code plus soignés que Q2, pour environ deux fois la mémoire. Téléchargement de {size}.',
+  modelHint_inkling_q8: 'Inkling en précision presque complète, proposé parce que cet appareil le permet. Téléchargement de {size}.',
   modelHint_qwen4: 'Le meilleur planificateur et rédacteur de code proposé ici, avec prédiction de plusieurs jetons intégrée pour écrire plus vite. Demande environ 28 Go de mémoire ; sa table de n-grammes est lue sur le disque. Téléchargement de {size}.' });
 export const levelEditorMessages={en:{levelEditor:en},fr:{levelEditor:fr}};

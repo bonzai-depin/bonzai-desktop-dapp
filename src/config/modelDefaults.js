@@ -9,10 +9,12 @@ export const DEFAULT_3D_LLM_TIER = 'q2';
 export const DEFAULT_3D_LLM_FILENAME = 'inkling-2-mini-ud-q2_k_xl.gguf';
 // The models 3D generation offers. One option drives both the planner and the
 // code writer. The owner's choice is kept; without one, the best Inkling quant
-// this device fits is used (pick3dModelChoice).
+// this device fits is used (pick3dModelChoice). Inkling Q8 is offered only on a
+// device it fits (`whenFits`).
 export const THREE_D_MODEL_OPTIONS = Object.freeze([
   Object.freeze({ id: 'inkling_q2', baseKey: 'inkling_2_mini', tier: 'q2', label: 'Inkling Q2' }),
   Object.freeze({ id: 'inkling_q4', baseKey: 'inkling_2_mini', tier: 'q4', label: 'Inkling Q4' }),
+  Object.freeze({ id: 'inkling_q8', baseKey: 'inkling_2_mini', tier: 'q8', label: 'Inkling Q8', whenFits: true }),
   Object.freeze({ id: 'qwen4', baseKey: 'qwen4_35b_a3b', tier: 'q4', label: 'Qwen4' }),
 ]);
 export const THREE_D_MODEL_KEY = 'bonzai.3dModel';

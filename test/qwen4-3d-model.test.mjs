@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveLLM, listAllLLMs } from '../src/skills/flagship.js';
 import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice, THREE_D_MODEL_KEY } from '../src/config/modelDefaults.js';
-import { pick3dModelChoice } from '../src/services/modelRecommendation.js';
+import { pick3dModelChoice, offers3dModel } from '../src/services/modelRecommendation.js';
 import { buildArgs } from '../src/services/llamaServer.manager.js';
 import { isQwen4, QWEN4_RUNTIME } from '../src/main/modelContext.js';
 
@@ -57,9 +57,9 @@ test('a multi-part model is kept as its parts and loaded from the first, never j
   assert.match(main, /if \(isQwen4\(incomingFilename\)\)/);
 });
 
-test('3D offers Inkling Q2, Inkling Q4 and Qwen4, each a real catalogue entry', () => {
-  assert.deepEqual(THREE_D_MODEL_OPTIONS.map(option => option.label), ['Inkling Q2', 'Inkling Q4', 'Qwen4']);
-  const expected = { inkling_q2: 'inkling-2-mini-ud-q2_k_xl.gguf', inkling_q4: 'inkling-2-mini-ud-q4_k_xl.gguf', qwen4: 'qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf' };
+test('3D offers Inkling Q2, Inkling Q4, Inkling Q8 where it fits, and Qwen4, each a real catalogue entry', () => {
+  assert.deepEqual(THREE_D_MODEL_OPTIONS.map(option => option.label), ['Inkling Q2', 'Inkling Q4', 'Inkling Q8', 'Qwen4']);
+  const expected = { inkling_q2: 'inkling-2-mini-ud-q2_k_xl.gguf', inkling_q4: 'inkling-2-mini-ud-q4_k_xl.gguf', inkling_q8: 'inkling-2-mini-ud-q8_k_xl.gguf', qwen4: 'qwen4-35b-a3b-ud-q4_k_xl-00001-of-00002.gguf' };
   for (const option of THREE_D_MODEL_OPTIONS) assert.equal(resolveLLM(option.baseKey, option.tier)?.filename, expected[option.id], option.id);
 });
 
@@ -68,11 +68,20 @@ test('3D keeps the owner\'s choice, and otherwise starts on the best Inkling qua
   assert.equal(pick3dModelChoice(models, null), 'inkling_q2');
   assert.equal(pick3dModelChoice(models, mac(16)), 'inkling_q2');
   assert.equal(pick3dModelChoice(models, mac(32)), 'inkling_q4');
-  // Q8 is no longer offered: a device that fits it gets Q4.
-  assert.equal(pick3dModelChoice(models, mac(64)), 'inkling_q4');
+  // A device that fits Q8 starts on it, and is offered it.
+  assert.equal(pick3dModelChoice(models, mac(64)), 'inkling_q8');
+  const q8 = threeDModelOption('inkling_q8');
+  assert.equal(offers3dModel(q8, models, mac(64)), true);
+  // Q8 is not offered where it does not fit, or before the device is known; a saved Q8 falls back.
+  assert.equal(offers3dModel(q8, models, mac(32)), false);
+  assert.equal(offers3dModel(q8, models, null), false);
+  assert.equal(pick3dModelChoice(models, mac(32), 'inkling_q8'), 'inkling_q4');
+  assert.equal(pick3dModelChoice(models, mac(64), 'inkling_q8'), 'inkling_q8');
+  // Every other option is always offered.
+  for (const id of ['inkling_q2', 'inkling_q4', 'qwen4']) assert.equal(offers3dModel(threeDModelOption(id), models, mac(16)), true, id);
   // Qwen4 is used only when chosen, whatever the device.
   assert.equal(pick3dModelChoice(models, mac(16), 'qwen4'), 'qwen4');
-  assert.equal(pick3dModelChoice(models, mac(64), 'unknown'), 'inkling_q4');
+  assert.equal(pick3dModelChoice(models, mac(64), 'unknown'), 'inkling_q8');
 
   const saved = storage();
   assert.equal(saved3dModelChoice(saved), '');

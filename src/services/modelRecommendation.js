@@ -28,12 +28,23 @@ export function pick3dLlmTier(models, hardware) {
   return DEFAULT_3D_LLM_TIER;
 }
 
+/** Whether a 3D option is offered on this device: always, unless it is marked
+ * `whenFits` (Inkling Q8), which is offered only where it fits. */
+export function offers3dModel(option, models, hardware) {
+  if (!option?.whenFits) return !!option;
+  if (!hardware?.memBudget) return false;
+  const model = models.find(m => m.baseKey === option.baseKey && m.tier === option.tier);
+  return !!model && requiredMemory(model) <= deviceBudget(hardware);
+}
+
 /** The 3D model option to start on: the owner's saved choice when it is one
- * of the options, otherwise Inkling Q4 where it fits and Inkling Q2 elsewhere.
- * Qwen4 is used only when chosen. Choosing never starts a download. */
+ * of the options offered here, otherwise the best Inkling quant this device
+ * fits (Q8, Q4, then Q2). Qwen4 is used only when chosen. Choosing never
+ * starts a download. */
 export function pick3dModelChoice(models, hardware, saved = '') {
-  if (threeDModelOption(saved)) return saved;
-  return pick3dLlmTier(models, hardware) === DEFAULT_3D_LLM_TIER ? 'inkling_q2' : 'inkling_q4';
+  const option = threeDModelOption(saved);
+  if (option && offers3dModel(option, models, hardware)) return saved;
+  return `inkling_${pick3dLlmTier(models, hardware)}`;
 }
 
 /** Quality-oriented first-run shortlist. Not a benchmark ranking: the chat

@@ -771,7 +771,7 @@ import { fetchNFT3DCode } from "../services/contentNFT.service.js";
 import { inspector as generationInspector } from "../services/generationInspector.service.js";
 import { resolveLLM, listAllLLMs } from "../skills/flagship.js";
 import { THREE_D_MODEL_OPTIONS, threeDModelOption, saved3dModelChoice, save3dModelChoice } from "../config/modelDefaults.js";
-import { pick3dModelChoice } from "../services/modelRecommendation.js";
+import { pick3dModelChoice, offers3dModel } from "../services/modelRecommendation.js";
 import { validateGeneratedGameCode } from "./gen3d/gameRuntime.js";
 import {
   applyGameplayPatch,
@@ -2542,10 +2542,13 @@ export default {
     // - Codegen writes the actual Three.js object.
     // Both run the model chosen in the Model selector. Without a saved choice,
     // the best Inkling quant this device fits; until hardware is known, the smallest.
+    // Inkling Q8 is offered once this device is known to fit it.
     const savedModelChoice = saved3dModelChoice(window.localStorage);
-    const modelChoice = ref(savedModelChoice || "inkling_q2");
-    if (!savedModelChoice) Promise.resolve(window.electronAPI?.systemInformation?.())
+    const deviceHardware = ref(null);
+    const modelChoice = ref(threeDModelOption(savedModelChoice)?.whenFits ? "inkling_q2" : savedModelChoice || "inkling_q2");
+    Promise.resolve(window.electronAPI?.systemInformation?.())
       .then((hardware) => {
+        deviceHardware.value = hardware || null;
         const choice = pick3dModelChoice(listAllLLMs(), hardware, saved3dModelChoice(window.localStorage));
         if (choice === modelChoice.value) return;
         modelChoice.value = choice;
@@ -2553,8 +2556,9 @@ export default {
         return refreshRequiredModelAvailability();
       })
       .catch(() => {});
-    const modelOptions = THREE_D_MODEL_OPTIONS.map((option) => ({ ...option, resolved: resolveLLM(option.baseKey, option.tier) }));
-    const selectedModel = computed(() => modelOptions.find((option) => option.id === modelChoice.value) || modelOptions[0]);
+    const allModelOptions = THREE_D_MODEL_OPTIONS.map((option) => ({ ...option, resolved: resolveLLM(option.baseKey, option.tier) }));
+    const modelOptions = computed(() => allModelOptions.filter((option) => offers3dModel(option, listAllLLMs(), deviceHardware.value)));
+    const selectedModel = computed(() => allModelOptions.find((option) => option.id === modelChoice.value) || allModelOptions[0]);
     const chooseModel = (id) => {
       if (!threeDModelOption(id) || id === modelChoice.value) return;
       modelChoice.value = id;
