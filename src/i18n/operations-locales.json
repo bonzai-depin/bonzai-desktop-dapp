@@ -2710,7 +2710,9 @@
     "cmms_f5e418a97": "Retira esta franja de la planificación; después, este tipo de acción vuelve a esperar su aprobación.",
     "cmms_fa85d0b30": "Abre las ventas, donde se sigue este expediente.",
     "cmms_69d6caf8b": "Esta ficha ya no existe en este equipo.",
-    "cmms_0c8aafcfa": "Estos contactos los escribió el agente del equipo. Guardados aquí, pasan a ser suyos."
+    "cmms_0c8aafcfa": "Estos contactos los escribió el agente del equipo. Guardados aquí, pasan a ser suyos.",
+    "cmms_cd612e87a": "{currency}, la moneda del libro mayor del equipo",
+    "cmms_d8b21a674": "Preparado"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5423,7 +5425,9 @@
     "cmms_f5e418a97": "この枠を計画から外します。以後、この種類の操作は再びあなたの承認を待ちます。",
     "cmms_fa85d0b30": "この案件を追っている営業を開きます。",
     "cmms_69d6caf8b": "この記録はこのチームにもう存在しません。",
-    "cmms_0c8aafcfa": "これらの連絡先はチームのエージェントが書きました。ここで保存すると、あなたのものになります。"
+    "cmms_0c8aafcfa": "これらの連絡先はチームのエージェントが書きました。ここで保存すると、あなたのものになります。",
+    "cmms_cd612e87a": "{currency}（チームの元帳の通貨）",
+    "cmms_d8b21a674": "準備済み"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -8136,7 +8140,9 @@
     "cmms_f5e418a97": "이 시간대를 일정에서 뺍니다. 이후 이 유형의 작업은 다시 승인을 기다립니다.",
     "cmms_fa85d0b30": "이 건을 관리하는 영업 화면을 엽니다.",
     "cmms_69d6caf8b": "이 기록은 이 팀에 더 이상 없습니다.",
-    "cmms_0c8aafcfa": "이 연락처는 팀의 에이전트가 작성했습니다. 여기서 저장하면 귀하의 연락처가 됩니다."
+    "cmms_0c8aafcfa": "이 연락처는 팀의 에이전트가 작성했습니다. 여기서 저장하면 귀하의 연락처가 됩니다.",
+    "cmms_cd612e87a": "{currency}, 팀 원장의 통화",
+    "cmms_d8b21a674": "준비됨"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10849,7 +10855,9 @@
     "cmms_f5e418a97": "Убирает этот слот из планирования; затем действия этого типа снова ждут вашего согласия.",
     "cmms_fa85d0b30": "Открывает продажи, где ведётся это дело.",
     "cmms_69d6caf8b": "Этой записи больше нет в этой команде.",
-    "cmms_0c8aafcfa": "Эти контакты записал агент команды. Сохранённые здесь, они становятся вашими."
+    "cmms_0c8aafcfa": "Эти контакты записал агент команды. Сохранённые здесь, они становятся вашими.",
+    "cmms_cd612e87a": "{currency}, валюта книги учёта команды",
+    "cmms_d8b21a674": "Подготовлено"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13562,6 +13570,8 @@
     "cmms_f5e418a97": "将此时段从计划中移除；此后这类操作将再次等待您的批准。",
     "cmms_fa85d0b30": "打开跟进此案件的销售页面。",
     "cmms_69d6caf8b": "此记录在该团队中已不存在。",
-    "cmms_0c8aafcfa": "这些联系人由团队的智能体写入。在此保存后，它们即归您所有。"
+    "cmms_0c8aafcfa": "这些联系人由团队的智能体写入。在此保存后，它们即归您所有。",
+    "cmms_cd612e87a": "{currency}，团队账簿的币种",
+    "cmms_d8b21a674": "已准备"
   }
 }

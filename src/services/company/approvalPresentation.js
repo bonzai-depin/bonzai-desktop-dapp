@@ -3,7 +3,7 @@ import { amountValue, argumentValue } from "./approvalArguments.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
 import { factsOf, jsonOf } from "../../shared/actionFacts.js";
-import { sentAmount, unitsText } from "../../shared/sentAmounts.js";
+import { readable, sentAmount, unitsText } from "../../shared/sentAmounts.js";
 const titles = {
   "team.requestWork": "Transmettre une demande à une équipe",
   "team.reply": "Répondre à une équipe",
@@ -158,22 +158,23 @@ export function approvalSummary(
   // language, a token's symbol after its exact figure, and a plain figure when no currency is known.
   // An amount that is not plain digits is shown as written, marked unreadable (approvalArguments.amountValue).
   // An action whose executor sends an amount shows only the figure its reader reads, the one its request carries
-  // (shared/sentAmounts.js, review 28): never an amount written beside it, under params or in the input, that no
-  // executor sends. Any other amount it carries is shown under its own label by the card, and one that says another
-  // figure keeps it from being allowed. A balance whose decimals cannot be known is shown in base units, as written.
+  // (shared/sentAmounts.js, review 28), formatted in the very currency the reader read with it and sent in the body,
+  // never the team's or another (review 30). A figure the reader cannot send (no currency, two currencies, a figure
+  // it cannot read) is shown exactly as written, never formatted or rounded. Any other amount it carries is shown
+  // under its own label by the card, and one that says another figure keeps it from being allowed. A balance whose
+  // decimals cannot be known is shown in base units, as written.
   const sent = sentAmount(action.type, action);
   const topKey = sent?.read?.[0] && !sent.read[0].includes(".") ? sent.read[0] : null;
   const amountKey = sent ? topKey || "amount" : first("amountCents", "amount");
-  const amount = !sent ? action[amountKey] : sent.none || sent.held ? null : sent.unreadable ? sent.value : unitsText(sent);
-  const amountIn = sent && !sent.unreadable && sent.digits == null ? "" : sent?.currency || amountCurrency(action, teams);
-  add(
-    "Montant",
-    amount != null && amount !== ""
-      ? amountValue(sent ? "amount" : amountKey, amount, { locale, currency: amountIn })
-      : null,
-    amountKey,
-    sent ? (topKey ? action[topKey] : undefined) : amount,
-  );
+  const plain = (value) => (value != null && typeof value === "object" ? jsonOf(value) : String(value));
+  const shownAmount = !sent
+    ? (action[amountKey] != null && action[amountKey] !== "" ? amountValue(amountKey, action[amountKey], { locale, currency: amountCurrency(action, teams) }) : null)
+    : readable(sent) ? amountValue("amount", unitsText(sent), { locale, currency: sent.decimals == null ? "" : sent.currency })
+      : sent.none || sent.held ? null
+        : sent.unreadable && !sent.zero ? operationText("{value} · unreadable amount", locale, { value: plain(sent.value) }) : plain(sent.value);
+  add("Montant", shownAmount, amountKey, sent ? (topKey ? action[topKey] : undefined) : action[amountKey]);
+  // A currency the gate took from the team's ledger, because the action named none, says so (review 30).
+  if (action.currencyFrom === "ledger" && action.currency) add("Devise", operationText("{currency}, la devise du grand livre de l’équipe", locale, { currency: action.currency }), "currency");
   add(
     "Référence",
     action.reference || action.orderReference || action.purchaseOrder,

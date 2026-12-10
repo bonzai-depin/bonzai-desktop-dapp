@@ -6674,7 +6674,12 @@
     "This record no longer exists in this team.": "cmms_69d6caf8b",
     "Cette fiche n’existe plus dans cette équipe.": "cmms_69d6caf8b",
     "These contacts were written by the team’s agent. Saved here, they become yours.": "cmms_0c8aafcfa",
-    "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.": "cmms_0c8aafcfa"
+    "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.": "cmms_0c8aafcfa",
+    "{currency}, from the team’s ledger": "cmms_cd612e87a",
+    "{currency}, la devise du grand livre de l’équipe": "cmms_cd612e87a",
+    "Prepared": "cmms_d8b21a674",
+    "Préparé": "cmms_d8b21a674",
+    "prepared": "cmms_d8b21a674"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10701,7 +10706,9 @@
     "cmms_f5e418a97": "Takes this slot off the planning; this kind of action then waits for your approval again.",
     "cmms_fa85d0b30": "Opens sales, where this case is followed.",
     "cmms_69d6caf8b": "This record no longer exists in this team.",
-    "cmms_0c8aafcfa": "These contacts were written by the team’s agent. Saved here, they become yours."
+    "cmms_0c8aafcfa": "These contacts were written by the team’s agent. Saved here, they become yours.",
+    "cmms_cd612e87a": "{currency}, from the team’s ledger",
+    "cmms_d8b21a674": "Prepared"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14728,6 +14735,8 @@
     "cmms_f5e418a97": "Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.",
     "cmms_fa85d0b30": "Ouvre les ventes, où ce dossier est suivi.",
     "cmms_69d6caf8b": "Cette fiche n’existe plus dans cette équipe.",
-    "cmms_0c8aafcfa": "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres."
+    "cmms_0c8aafcfa": "Ces contacts ont été écrits par l’agent de l’équipe. Enregistrés ici, ils deviennent les vôtres.",
+    "cmms_cd612e87a": "{currency}, la devise du grand livre de l’équipe",
+    "cmms_d8b21a674": "Préparé"
   }
 }

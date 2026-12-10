@@ -528,7 +528,12 @@ export function formatAmount(locale, value, currency) {
   if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(figure);
   // A token is not a currency Intl knows: its exact figure, never rounded to cents, and its symbol.
   if (!CURRENCY_CODES.has(String(currency).toUpperCase())) return `${String(value)} ${currency}`;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() }).format(figure);
+  // Never rounded (review 30): a figure with more decimals than its currency counts shows them all, so two figures
+  // that differ never read the same.
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() });
+  const own = /\.(\d*?)0*$/.exec(String(value))?.[1]?.length || 0, counted = format.resolvedOptions().maximumFractionDigits;
+  if (own <= counted) return format.format(figure);
+  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase(), maximumFractionDigits: Math.min(20, own) }).format(figure);
 }
 
 // Hundredths written as units, by moving the decimal point in the digits: exact at any size.

@@ -1,6 +1,8 @@
 // Explicit financial capabilities: the same registry drives agent tools and execution.
-const read = (path, collection, summary, params = {}) => ({ method: 'GET', path, collection, summary, params });
-const write = (path, summary, params, required = []) => ({ method: 'POST', path, summary, params, required });
+// Each declares whether it moves money (review 30): a read never does; a write does when its request bills, charges
+// or writes an amount into a provider's document, read by its reader (shared/sentAmounts.js) before anything leaves.
+const read = (path, collection, summary, params = {}) => ({ method: 'GET', path, collection, summary, params, moves: 'none' });
+const write = (path, summary, params, required = [], moves = 'none') => ({ method: 'POST', path, summary, params, required, moves });
 export const FINANCE_ACTIONS = Object.freeze({
   'qonto.getOrganization': read('/organization', null, 'Read organization and bank accounts'),
   'qonto.listTransactions': read('/transactions', 'transactions', 'Read settled bank transactions with pagination', { bank_account_id: 'string', settled_at_from: 'string?', settled_at_to: 'string?', current_page: 'number?' }),
@@ -10,7 +12,7 @@ export const FINANCE_ACTIONS = Object.freeze({
   'qonto.listSupplierInvoices': read('/supplier_invoices', 'supplier_invoices', 'Read supplier invoices'),
   'qonto.getAttachment': read('/attachments/:id', null, 'Read receipt metadata and download link', { id: 'string' }),
   'qonto.createClient': write('/clients', 'Create a billing client after approval', { payload: 'object' }, ['name', 'type']),
-  'qonto.createInvoice': write('/client_invoices', 'Create a draft invoice after approval', { payload: 'object' }, ['client_id', 'issue_date', 'due_date', 'currency', 'payment_methods', 'items']),
+  'qonto.createInvoice': write('/client_invoices', 'Create a draft invoice after approval', { payload: 'object' }, ['client_id', 'issue_date', 'due_date', 'currency', 'payment_methods', 'items'], 'money'),
   'qonto.finalizeInvoice': write('/client_invoices/:id/finalize', 'Finalize an approved Qonto draft invoice', { id: 'string' }),
   'qonto.sendInvoice': { ...write('/client_invoices/:id/send', 'Email an approved Qonto invoice to specified recipients', { id: 'string', payload: 'object' }, ['send_to', 'email_title']), emptyStatus: 204 },
   'stripe.getBalance': read('/balance', null, 'Read available and pending balances'),
@@ -26,7 +28,7 @@ export const FINANCE_ACTIONS = Object.freeze({
   'stripe.listPrices': read('/prices', 'data', 'Read prices and currencies'),
   'stripe.createCustomer': write('/customers', 'Create a customer after approval', { payload: 'object' }, ['name']),
   'stripe.createInvoice': write('/invoices', 'Create a draft invoice; no automatic collection', { payload: 'object' }, ['customer']),
-  'stripe.addInvoiceItem': write('/invoiceitems', 'Add an item to a specific draft invoice', { payload: 'object' }, ['customer', 'invoice', 'amount', 'currency']),
+  'stripe.addInvoiceItem': write('/invoiceitems', 'Add an item to a specific draft invoice', { payload: 'object' }, ['customer', 'invoice', 'amount', 'currency'], 'money'),
   'stripe.finalizeInvoice': write('/invoices/:id/finalize', 'Finalize an approved invoice without auto collection', { id: 'string' }),
   'stripe.sendInvoice': write('/invoices/:id/send', 'Send an approved invoice to its customer', { id: 'string' }),
   'stripe.voidInvoice': write('/invoices/:id/void', 'Void an approved invoice', { id: 'string' }),

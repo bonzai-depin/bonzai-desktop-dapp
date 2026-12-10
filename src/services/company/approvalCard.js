@@ -12,7 +12,7 @@
  *   - `missing`, what it lacks of what its row requires (an amount with its currency for anything that spends, a
  *     recipient, a text, the record it acts on): while one is missing, it cannot be allowed.
  */
-import { amountCurrency, approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
+import { amountCurrency, approvalSummary } from "./approvalPresentation.js";
 import { amountValue, argumentLabel, argumentValue } from "./approvalArguments.js";
 import { disagreeingAmounts } from "../../shared/actionAmounts.js";
 import { sentAmount, amountsBeside, unitsText } from "../../shared/sentAmounts.js";
@@ -37,7 +37,8 @@ const OPERATIONAL_SERVICES = { "billing.chorusAction": "Chorus Pro" };
 const FINAL = new Set(["billing.transitionInvoice", "billing.chorusAction", "billing.reconcileChorusAction", "gmao.recordServiceAcceptance", "field.completeJob", "invoice.send"]);
 // Keys that only route the action. An amount is never left off: the one the summary shows is skipped as that same
 // argument, and any other shows under its own label (two that disagree keep the card from being allowed).
-const ROUTING = new Set(["type", "revision", "companyId", "teamId", "issueId", "stepId", "role", "requestedBy", "id", "pipeline", "input", "params", "targetTeamId", "workOrderId"]);
+// `currencyFrom` marks a currency the gate took from the team's ledger: the summary says so beside the currency.
+const ROUTING = new Set(["type", "revision", "companyId", "teamId", "issueId", "stepId", "role", "requestedBy", "id", "pipeline", "input", "params", "targetTeamId", "workOrderId", "currencyFrom"]);
 
 const manifestOf = (type) => Object.values(SKILL_MANIFESTS).find((m) => (m.actions || []).some((a) => a.type === type)) || null;
 const words = (type) => String(type || "").split(".").pop().split(/(?=[A-Z])|[_\-\s]+/).map((w) => w.toLowerCase()).filter(Boolean);
@@ -196,9 +197,9 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
     money: row.money,
     once: !forTask,
     forTask,
-    // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it, unless its
-    // executor sends the currency to the provider: then the action must name it.
-    missing: missingFacts(action, row.ledger && !row.ownCurrency && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
+    // An amount counts in the currency its reader reads, the one its body carries: a ledger outflow that named none
+    // was given its team's by the gate, in the action itself (review 30). Nothing else is assumed here.
+    missing: missingFacts(action),
     // The amounts that disagree, each as the owner reads it: the figure the executor sends first, then every other
     // amount the action carries that says something else (review 28). While they disagree it cannot be allowed
     // (`missing` holds "amounts"), here and in main.
@@ -209,13 +210,17 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
 // The figure sent and each amount beside it that says something else, as the owner reads them; for an action whose
 // executor sends no amount, its arguments that say the same amount with different figures.
 function disagreeing(action, teams, locale) {
-  const currency = amountCurrency(action, teams), sent = sentAmount(action.type, action);
-  if (!sent) return disagreeingAmounts(action).map(([key, value]) => amountValue(key === "amountCents" ? key : "amount", value, { locale, currency }));
+  const sent = sentAmount(action.type, action);
+  if (!sent) {
+    const currency = amountCurrency(action, teams);
+    return disagreeingAmounts(action).map(([key, value]) => amountValue(key === "amountCents" ? key : "amount", value, { locale, currency }));
+  }
   const beside = amountsBeside(action.type, action, sent);
   if (!beside.length) return [];
-  const own = sent.currency || currency;
-  return [amountValue("amount", unitsText(sent), { locale, currency: sent.digits == null ? "" : own }),
-    ...beside.map((b) => amountValue("amount", b.units ?? b.value, { locale, currency: own }))];
+  // Each in the currency the reader read with the figure sent: the one the body carries.
+  const currency = sent.decimals == null ? "" : sent.currency;
+  return [amountValue("amount", unitsText(sent), { locale, currency }),
+    ...beside.map((b) => amountValue("amount", b.units ?? b.value, { locale, currency }))];
 }
 
 /**

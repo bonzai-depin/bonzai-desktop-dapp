@@ -17,6 +17,7 @@ import { OPERATIONAL_ACTIONS } from './operationalActions.js';
 import { append, _notify } from "./auditLog.js";
 import { vetoModeFor, VETO_MODES } from "./charter.js";
 import { SKILL_MANIFESTS } from './skillManifests.js';
+import { withLedgerCurrency } from "../../shared/actionFacts.js";
 
 const READ_ONLY_CONNECTOR_ACTIONS = new Set([...FINANCE_READ_ACTIONS, 'qbo.reportAR', 'gcal.findSlots', 'shopify.listOrders', 'notion.queryDB']);
 export const EXTERNAL_ACTIONS = new Set(['runWorkflow', 'paySupplier', 'transfer', 'executeBuyback', 'publishContent', 'broadcastChannel', 'scheduleBroadcast', 'replyToInbox', 'sendCustomerOffer', 'publishFinancialReport', 'publishProductReport', 'publishComplianceReport', 'publishExperimentReport', 'retireOutput', 'fire', 'amendCharter', 'smartAgent.runWorker', 'smartAgent.acceptJob', 'smartAgent.submitResult', 'smartAgent.withdrawEarnings']);
@@ -128,6 +129,12 @@ function _classify(action) {
 
 export async function gateAction(companyId, charter, action, ctx = {}) {
   const cls = _classify(action);
+  // A ledger outflow that names no currency is prepared in the team's ledger currency, in the action itself, before
+  // its card is shown or it runs: the card shows it, the executor sends it in its body, and the trail says where it
+  // came from (review 30). Any other money action without one waits, its card saying the currency is missing.
+  if (withLedgerCurrency(action, charter?.rules?.currency)) {
+    await append(companyId, { kind: "action", role: ctx.role || null, action: action.type, status: "prepared", note: `currency ${action.currency} taken from the team's ledger` });
+  }
   // A task born from the owner's sentence waits for the owner before any payment, sending, publication or deletion,
   // whatever the team's veto modes let other work do.
   const mode = requiresOwnerApproval(action) || (ctx.sentenceBorn && actOfAction(action)) ? VETO_MODES.APPROVE : vetoModeFor(charter, cls);

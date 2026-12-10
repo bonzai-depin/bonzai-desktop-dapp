@@ -141,13 +141,22 @@ for (const [action, missing] of [
   [{ type: 'stripe.chargeOnFile', amount: 9, currency: 'EUR' }, ['customer']],
   [{ type: 'stripe.chargeOnFile', customerId: 'cus_1', amountCents: 900, currency: 'EUR' }, ['amount']],
 ]) assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: action.type, action, role: 'CEO' }).id).missing, missing, action.type);
-// A ledger payment that names no currency counts in its team's, as the card reads it; with no team currency it is missing.
 // Review 28: QuickBooks is sent the payload, so its TotalAmt is the amount; an amount beside it alone is none.
+// Review 30: main assumes no currency. A ledger payment that names none waits, its currency missing, whatever its team
+// counts in: its body would carry none. The gate prepares it in its team's ledger currency, in the action itself, says so
+// on the trail, and that action can be allowed.
 const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, payload: { TotalAmt: 50 } }, role: 'CEO' });
 assert.deepEqual(waiting('sales', bill('nowhere').id).missing, ['currency']);
 assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', amount: 50, currency: 'EUR' }, role: 'CEO' }).id).missing, ['amount']);
 db.prepare('UPDATE companies SET charter=? WHERE id=?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT charter FROM companies WHERE id=?').get('sales').charter), rules: { currency: 'EUR' } }), 'sales');
-assert.equal(waiting('sales', bill('sales').id).missing, undefined, 'its team counts in euros');
+assert.deepEqual(waiting('sales', bill('sales').id).missing, ['currency'], 'main assumes none, whatever the team counts in');
+charters.sales.rules.currency = 'CHF';
+const paying = { type: 'qbo.payBill', companyId: 'sales', payload: { TotalAmt: 50, VendorRef: { value: '7' } } };
+const gated = await gate('sales', paying);
+const prepared = waiting('sales', gated.queued);
+assert.deepEqual([prepared.action.currency, prepared.action.currencyFrom, prepared.missing], ['CHF', 'ledger', undefined], 'prepared in its team\'s francs, it can be allowed');
+assert.match(approvalCard(prepared.action, { locale: 'en' }).args.find((a) => a.label === 'Amount').value, /^CHF\s50\.00$/u);
+assert.ok(audit.all('sales').some((e) => e.action === 'qbo.payBill' && e.status === 'prepared' && /currency CHF taken from the team's ledger/.test(e.note || '')), 'the trail says where its currency came from');
 // The same refund naming its charge is allowed once.
 const named = approvals.enqueue('sales', { cls: 'stripe.refund', action: { type: 'stripe.refund', chargeId: 'ch_1', amount: 12, currency: 'EUR' }, role: 'CEO' });
 assert.equal(approvals.approve('sales', named.id).chargeId, 'ch_1');

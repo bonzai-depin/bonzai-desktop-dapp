@@ -19,6 +19,9 @@ const approvals = [
   { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'], status: 'acknowledged' } },
     action: { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'acknowledged' } },
   { id: 'subscribe', role: 'Finance', requestedBy: 'Abonnement cabinet', action: { type: 'stripe.createSubscription', customerId: 'cus_Martin', priceId: 'price_1Q2w3E', amount: 49, currency: 'EUR' } },
+  // Review 30: a refund whose currency the gate took from the team's ledger, and a charge of 0.
+  { id: 'kyoto', role: 'Finance', requestedBy: 'Remboursement Kyoto', action: { type: 'stripe.refund', chargeId: 'ch_3Kyoto', amount: 48000, currency: 'JPY', currencyFrom: 'ledger' } },
+  { id: 'zero', role: 'Finance', requestedBy: 'Prélèvement vide', action: { type: 'stripe.chargeOnFile', customerId: 'cus_Martin', amount: 0, currency: 'EUR' } },
   // Arguments the owner reads under their labels, in words: never the agent's keys and raw values.
   { id: 'sale', issueId: 'task-1', role: 'Sales', requestedBy: 'Relance Atelier', action: { type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Contrat annuel', amountCents: 1200000, nextAt: Date.UTC(2026, 11, 31, 9), confirmed: true } } },
 ];
@@ -155,6 +158,22 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       assert.doesNotMatch(await sale.locator('.approval-card__args').innerText(), /amountCents|opportunity|1200000|\btrue\b/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-arguments-${theme}-${width}.png`, fullPage: true });
+      // Review 30: the figure in the currency its body carries, and where that currency came from; a charge of 0 says why
+      // it cannot be allowed.
+      await open(page, 'Remboursement Kyoto');
+      const kyoto = page.locator('.approval-card');
+      await kyoto.getByText('¥48,000', { exact: true }).waitFor();
+      await kyoto.getByText('JPY, from the team’s ledger', { exact: true }).waitFor();
+      assert.equal(await kyoto.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), false);
+      assert.doesNotMatch(await kyoto.innerText(), /currencyFrom|^ledger$/m, 'the mark is never shown as an argument');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-ledger-currency-${theme}-${width}.png`, fullPage: true });
+      await open(page, 'Prélèvement vide');
+      const zero = page.locator('.approval-card');
+      await zero.getByText('The amount is 0: nothing would be paid. Correct the action before it can be allowed.', { exact: true }).waitFor();
+      assert.equal(await zero.getByRole('button', { name: 'Allow once', exact: true }).isDisabled(), true, 'a charge of 0 cannot be allowed');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-zero-${theme}-${width}.png`, fullPage: true });
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {

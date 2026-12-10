@@ -122,9 +122,9 @@ export const SKILL_MANIFESTS = {
     requiredConnectors: ["quickbooks"],
     suggestedRoles: ["CFO", "InvoicingSpecialist", "PaymentsSpecialist", "AccountingSpecialist"],
     actions: [
-      { type: "qbo.createInvoice",     summary: "Create a customer invoice", params: { customerId: "string", lines: "array of {description, amount, quantity?, unitPrice?, itemId?}", dueDate: "YYYY-MM-DD" } },
+      { type: "qbo.createInvoice",     summary: "Create a customer invoice", params: { customerId: "string", lines: "array of {description, amount, quantity?, unitPrice?, itemId?}", dueDate: "YYYY-MM-DD", currency: "ISO code, e.g. EUR" } },
       { type: "qbo.sendInvoice",       summary: "Email an invoice", params: { invoiceId: "string" } },
-      { type: "qbo.recordPayment",     summary: "Record a payment received", params: { invoiceId: "string", amount: "number", method: "string" } },
+      { type: "qbo.recordPayment",     summary: "Record a payment received", params: { invoiceId: "string", amount: "number", currency: "ISO code, e.g. EUR", method: "string" } },
       { type: "qbo.reportAR",          summary: "Generate A/R aging report", params: {} },
     ],
   },
@@ -193,7 +193,7 @@ export const SKILL_MANIFESTS = {
     suggestedRoles: ["CSO", "CMO", "BusinessDevelopment", "ClientSuccess"],
     actions: [
       { type: "hubspot.upsertContact", summary: "Create or update a contact", params: { email: "string", props: "object" } },
-      { type: "hubspot.createDeal",    summary: "Add a deal to the pipeline", params: { contactId: "string", amount: "number", stage: "string" } },
+      { type: "hubspot.createDeal",    summary: "Add a deal to the pipeline", params: { contactId: "string", amount: "number", currency: "ISO code, e.g. EUR", stage: "string" } },
       { type: "hubspot.advanceDeal",   summary: "Move a deal to the next stage", params: { dealId: "string", stage: "string" } },
     ],
   },
@@ -211,7 +211,7 @@ export const SKILL_MANIFESTS = {
       { type: "shopify.updateProduct", summary: "Update an existing product", params: { productId: "string", patch: "object" } },
       { type: "shopify.listOrders",    summary: "List recent orders", params: { since: "string", status: "string" } },
       { type: "shopify.fulfillOrder",  summary: "Mark an order as fulfilled with tracking", params: { orderId: "string", trackingNumber: "string", carrier: "string" } },
-      { type: "shopify.refundOrder",   summary: "Refund an order", params: { orderId: "string", transactionId: "string", amount: "number", reason: "string" } },
+      { type: "shopify.refundOrder",   summary: "Refund an order", params: { orderId: "string", transactionId: "string", amount: "number", currency: "ISO code, e.g. EUR", reason: "string" } },
     ],
   },
 

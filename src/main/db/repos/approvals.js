@@ -14,20 +14,16 @@ import { pendingApprovals } from "../schema/companies.js";
 import { grantCovers, taskGrantClass } from "../../../shared/taskGrants.js";
 import { consequencesOf } from "./actionConsequences.js";
 import { denialReason } from "../../../shared/denialReason.js";
-import { factsOf, missingFacts } from "../../../shared/actionFacts.js";
+import { missingFacts } from "../../../shared/actionFacts.js";
 
 /**
  * What a waiting action lacks of what its row in the fact table requires to run (shared/actionFacts.js): a refund
- * without its charge, a message without its text or recipients. A ledger outflow that names no currency counts in its
- * team's, as the approval card reads it. Such an action cannot be allowed, once or for a task.
+ * without its charge, a message without its text or recipients, an amount without its currency. A ledger outflow that
+ * named none was given its team's currency by the gate, in the action itself, before it was queued (review 30):
+ * nothing is assumed here. Such an action cannot be allowed, once or for a task.
  */
 export function missingOf(action = {}) {
-  const row = factsOf(action?.type), team = action?.companyId || action?.teamId;
-  let currency = null;
-  if (row.ledger && !row.ownCurrency && team) {
-    try { currency = JSON.parse(get().db.prepare("SELECT charter FROM companies WHERE id = ?").get(String(team))?.charter || "{}")?.rules?.currency || null; } catch { currency = null; }
-  }
-  return missingFacts(action, currency ? { currency } : {});
+  return missingFacts(action);
 }
 
 export function enqueue(companyId, { cls, action, role, requestedBy, issueId = null, stepId = null }) {

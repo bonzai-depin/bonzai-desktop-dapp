@@ -31,9 +31,11 @@
  *   job          acts on a job of the agent job market: recorded on the network, it cannot be taken back
  *   none         BonzAI has no way to carry it out: allowing it records the decision and does nothing else
  *
- * A row may also say `ledger`: the outflow counts in the team's ledger currency when the action names none, as the
- * spending gate reads it (skillsRegistry checkOutflow). Any other money row counts only in the currency it names:
- * an ad platform, a card charge or an agent's token has its own.
+ * A row may also say `ledger`: the outflow counts in the team's ledger currency when the action names none. The gate
+ * writes that currency into the action before its card is shown or it runs (withLedgerCurrency), so the card shows it
+ * and the executor sends it in its body; nothing assumes it later (review 30). `ownCurrency`: the provider refuses any
+ * currency but the record's own (a shop's order), so none is filled in. Any other money row counts only in the currency
+ * it names: an ad platform, a card charge or an agent's token has its own.
  */
 import { disagreeingAmounts } from "./actionAmounts.js";
 import { sentAmount, amountsBeside } from "./sentAmounts.js";
@@ -337,6 +339,8 @@ export function fieldOf(action = {}, path) {
  * record, job, price, transaction, wallet), and for its amount (review 28, shared/sentAmounts.js):
  * - "amount" when its executor reads none where it reads it: a refund that writes amountCents, or nests its amount
  *   under params, where Stripe's executor reads the action's amount, has no amount;
+ * - "currency" when its executor reads no currency for it, and "currencies" when two it reads disagree (review 30);
+ * - "amountZero" when a payment, charge or refund is of 0;
  * - "amountUnreadable" when the figure the executor would send cannot be read as written ("1e3", "-5");
  * - "amountReader" when the action moves money and its executor declares no reader of the figure it sends;
  * - "amounts" when any other amount it carries, anywhere in it, says another figure than the one sent.
@@ -351,9 +355,27 @@ export function missingFacts(action = {}, extra = {}) {
     : paths.some((path) => fieldOf(action, path) != null));
   const missing = row.needs.filter(([label, ...paths]) => !has(label, paths)).map(([label]) => label);
   if (row.money && !sent) missing.push("amountReader");
-  if (sent?.unreadable) missing.push("amountUnreadable");
+  if (sent?.noCurrency) missing.push("currency");
+  if (sent?.currencies) missing.push("currencies");
+  if (sent?.zero) missing.push("amountZero");
+  else if (sent?.unreadable) missing.push("amountUnreadable");
   if (sent ? amountsBeside(action.type, action, sent).length : disagreeingAmounts(action).length) missing.push("amounts");
   return [...new Set(missing)];
+}
+
+/**
+ * A ledger outflow that names no currency is prepared in its team's ledger currency (`ledger`, an ISO code): the gate
+ * writes it into the action, marked `currencyFrom: "ledger"`, before the card is shown or the action runs, so the card
+ * shows it and the executor sends it in the body. A row whose provider takes only the record's own currency, an
+ * action that names one, or a team without a ledger currency, is left as it is: its card then says the currency is
+ * missing. Returns whether the action was changed.
+ */
+export function withLedgerCurrency(action, ledger) {
+  const row = factsOf(action?.type), code = String(ledger || "").trim().toUpperCase();
+  if (!row.ledger || row.ownCurrency || !/^[A-Z]{3}$/.test(code) || !sentAmount(action.type, action)?.noCurrency) return false;
+  action.currency = code;
+  action.currencyFrom = "ledger";
+  return !sentAmount(action.type, action)?.noCurrency;
 }
 
 /**

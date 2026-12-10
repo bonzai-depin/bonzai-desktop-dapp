@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACTION_FACTS, EFFECTS, factsOf, missingFacts } from "../src/shared/actionFacts.js";
+import { ACTION_FACTS, EFFECTS, factsOf, missingFacts, withLedgerCurrency } from "../src/shared/actionFacts.js";
 import { approvalCard } from "../src/services/company/approvalCard.js";
 import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
 import { FINANCE_READ_ACTIONS } from "../src/services/company/finance/actions.js";
@@ -53,10 +53,15 @@ test("each row says what its executor does", () => {
 
 test("an amount counts in the currency the executor uses, and none is made up", () => {
   const teams = [{ id: "t", charter: { rules: { currency: "CHF" } } }];
-  // A ledger outflow of a known team counts in its ledger currency: nothing is missing, and the card says CHF.
+  // Review 30: a ledger outflow is never lent its team's currency by the card, since its body would not carry it: it
+  // waits, its currency missing, until the gate writes the team's into the action. Then the card says CHF.
   const bill = approvalCard({ type: "qbo.payBill", payload: { TotalAmt: 40 }, companyId: "t" }, { teams });
-  assert.deepEqual(bill.missing, []);
-  assert.match(bill.args.find((a) => a.label === "Amount").value, /CHF/);
+  assert.deepEqual(bill.missing, ["currency"]);
+  assert.doesNotMatch(bill.args.find((a) => a.label === "Amount").value, /CHF/);
+  const prepared = { type: "qbo.payBill", payload: { TotalAmt: 40 }, companyId: "t" };
+  withLedgerCurrency(prepared, "CHF");
+  assert.deepEqual(approvalCard(prepared, { teams }).missing, []);
+  assert.match(approvalCard(prepared, { teams }).args.find((a) => a.label === "Amount").value, /CHF/);
   // An ad budget or a card charge counts in its own currency: the team's is not lent to it, and no symbol is shown.
   const charge = approvalCard({ type: "stripe.chargeOnFile", customerId: "cus_1", amount: 40, companyId: "t" }, { teams });
   assert.deepEqual(charge.missing, ["currency"]);
@@ -150,7 +155,11 @@ test("required fields are read wherever the action carries them, and an incomple
   const teams = [{ id: "shop", charter: { rules: { currency: "EUR" } } }];
   assert.deepEqual(approvalCard({ type: "shopify.refundOrder", companyId: "shop", orderId: "1", amount: 40 }, { teams, team: "shop" }).missing, ["transaction", "currency"]);
   assert.deepEqual(approvalCard({ type: "shopify.refundOrder", companyId: "shop", orderId: "1", transactionId: "t-1", amount: 40, currency: "EUR" }, { teams, team: "shop" }).missing, []);
-  assert.deepEqual(approvalCard({ type: "stripe.refund", companyId: "shop", chargeId: "ch_1", amount: 40 }, { teams, team: "shop" }).missing, [], "a Stripe refund still counts in the ledger currency");
+  // A Stripe refund is a ledger outflow: it names its currency, or the gate gives it its team's (review 30).
+  const refund = { type: "stripe.refund", companyId: "shop", chargeId: "ch_1", amount: 40 };
+  assert.deepEqual(approvalCard(refund, { teams, team: "shop" }).missing, ["currency"]);
+  assert.equal(withLedgerCurrency(refund, "EUR"), true);
+  assert.deepEqual(approvalCard(refund, { teams, team: "shop" }).missing, [], "prepared in the ledger currency");
 });
 
 test("the effect, what leaves and the undo line come from one row, in every language", () => {
@@ -169,7 +178,8 @@ test("the effect, what leaves and the undo line come from one row, in every lang
 test("a calendar or fulfilment request that emails someone says so, names who, and is allowed once", async () => {
   const { readFileSync } = await import("node:fs");
   const executors = readFileSync(new URL("../src/services/company/connectorExecutors.js", import.meta.url), "utf8");
-  const body = (type) => executors.slice(executors.indexOf(`case "${type}"`), executors.indexOf("case ", executors.indexOf(`case "${type}"`) + 6));
+  // Each executor's code, as the registry declares it (review 30).
+  const body = (type) => { const at = executors.indexOf(`  "${type}": {`); assert.ok(at > 0, type); return executors.slice(at, executors.indexOf('\n  "', at + 4)); };
   for (const type of ["gcal.createEvent", "gcal.reschedule", "gcal.cancelEvent"]) assert.match(body(type), /sendUpdates=all/, `${type} emails its attendees`);
   assert.match(body("shopify.fulfillOrder"), /notify_customer:\s*true/);
   const cases = [

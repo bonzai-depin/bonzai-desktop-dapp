@@ -84,20 +84,23 @@ test('QuickBooks receives its own invoice and payment objects, never the raw act
   const qbo = { id: 'books', kind: 'quickbooks', status: 'active', accountIdentifier: '123' };
   const { requests } = provider({ connectors: [qbo], respond: async spec => spec.method === 'GET'
     ? { Invoice: { Id: '77', CustomerRef: { value: 'C9' } } } : spec.url.includes('/invoice') ? { Invoice: { Id: '77', DocNumber: '1001' } } : { Payment: { Id: 'P1' } } });
-  const action = { type: 'qbo.createInvoice', stepId: 'step1', reason: 'bill the visit', customerId: 'C9', dueDate: '2026-12-01',
+  const action = { type: 'qbo.createInvoice', stepId: 'step1', reason: 'bill the visit', customerId: 'C9', dueDate: '2026-12-01', currency: 'EUR',
     lines: [{ description: 'Maintenance visit', quantity: 2, unitPrice: 60 }, { description: 'Filter', amount: 15.5, itemId: '4' }] };
   const invoice = await executeConnectorAction('team', action.type, action, 'team:task:step1');
   assert.equal(invoice.id, '77');
   const body = JSON.parse(requests[0].body);
-  assert.deepEqual(Object.keys(body).sort(), ['CustomerRef', 'DueDate', 'Line']);
+  // Review 30: the invoice carries the currency its figure was read in.
+  assert.deepEqual(Object.keys(body).sort(), ['CurrencyRef', 'CustomerRef', 'DueDate', 'Line']);
+  assert.deepEqual(body.CurrencyRef, { value: 'EUR' });
   assert.deepEqual(body.Line.map(line => line.Amount), [120, 15.5]);
   assert.deepEqual(body.Line[1].SalesItemLineDetail.ItemRef, { value: '4' });
   assert.match(requests[0].url, /requestid=[0-9a-f]{40}$/);
   await executeConnectorAction('team', 'qbo.createInvoice', action, 'team:task:step1');
   assert.equal(requests[1].url, requests[0].url, 'a repeat of the same step carries the same QuickBooks request id');
 
-  await executeConnectorAction('team', 'qbo.recordPayment', { type: 'qbo.recordPayment', invoiceId: '77', amount: 135.5, method: 'transfer' }, 'team:task:step2');
+  await executeConnectorAction('team', 'qbo.recordPayment', { type: 'qbo.recordPayment', invoiceId: '77', amount: 135.5, currency: 'EUR', method: 'transfer' }, 'team:task:step2');
   const payment = JSON.parse(requests.at(-1).body);
+  assert.deepEqual([payment.TotalAmt, payment.Line[0].Amount, payment.CurrencyRef], [135.5, 135.5, { value: 'EUR' }]);
   assert.deepEqual(payment.CustomerRef, { value: 'C9' }, 'the customer comes from the invoice, not from a guess');
   assert.deepEqual(payment.Line[0].LinkedTxn, [{ TxnId: '77', TxnType: 'Invoice' }]);
   await assert.rejects(executeConnectorAction('team', 'qbo.createInvoice', { customerId: 'C9', lines: [] }, 'k'), error => error.beforeDispatch === true && /at least one line/.test(error.message));
@@ -128,7 +131,8 @@ test('a Shopify refund sends the currency the owner approved, and goes nowhere w
   const shop = { id: 'shop', kind: 'shopify', status: 'active', accountIdentifier: 'atelier.myshopify.com' };
   const { requests } = provider({ connectors: [shop], respond: async () => ({ refund: { id: 9 } }) });
   await assert.rejects(executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', amount: 40, currency: 'EUR' }, 'key'), /transaction ID is required/);
-  await assert.rejects(executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40 }, 'key'), /currency is required/);
+  // Review 30: the currency is read with the amount, and none is sent without it.
+  await assert.rejects(executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40 }, 'key'), /NOT_SENT: the amount has no currency/);
   assert.equal(requests.length, 0);
   await executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40, currency: 'eur' }, 'key');
   const sent = JSON.parse(requests[0].body).refund;

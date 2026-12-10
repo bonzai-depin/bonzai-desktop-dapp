@@ -106,6 +106,9 @@ const MISSING = {
   // The figure an executor would send cannot be read as written; an executor that moves money reads none (review 28).
   amountUnreadable: "companyScreen.approvalAmountUnreadable",
   amountReader: "companyScreen.approvalNoAmountReader",
+  // Two currencies that disagree where the executor reads one; a payment, charge or refund of 0 (review 30).
+  currencies: "companyScreen.approvalCurrenciesDisagree",
+  amountZero: "companyScreen.approvalAmountZero",
 };
 const missingLine = (m) => m === "amounts"
   ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })

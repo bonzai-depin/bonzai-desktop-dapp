@@ -79,6 +79,9 @@ export const OPERATIONAL_ACTIONS = Object.fromEntries(
           namespace,
           method,
           read: spec.reads.includes(method),
+          // The record engines save, read and send records kept on this device; none sends an amount the action
+          // carries (review 30). The external ones send a document the owner saved here, under its record's ID.
+          moves: "none",
           external: ["navigate", "interact", "fillForm", "uploadDocument", "close", "sendRfq", "chorusAction", "sendMessage", "checkDelivery", "searchNotices"].includes(method),
           params:
             method === "snapshot" && prefix !== "records"
