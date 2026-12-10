@@ -17,6 +17,7 @@ const failureOf = error => ({
   error: error?.message || String(error || ''),
   errorStatus: Number.isInteger(error?.status) ? error.status : null,
   errorCode: typeof error?.code === 'string' ? error.code : null,
+  errorTier: typeof error?.tier === 'string' ? error.tier : null,
 });
 const requireText = (value, label) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is missing. Retry this stage.`);
@@ -66,7 +67,7 @@ export async function runMediaProduction(workflowId, inputs, context = {}, injec
       context.signal?.throwIfAborted();
       await deps.checkActive?.();
       if (state.stages[id]?.status === 'completed') return state.stages[id].value;
-      state.current = id; state.status = 'running'; Object.assign(state, { error: '', errorStatus: null, errorCode: null });
+      state.current = id; state.status = 'running'; Object.assign(state, { error: '', errorStatus: null, errorCode: null, errorTier: null });
       state.stages[id] = { label, status: 'running', startedAt: Date.now() };
       context.updateStatus?.(label); await save();
       try {

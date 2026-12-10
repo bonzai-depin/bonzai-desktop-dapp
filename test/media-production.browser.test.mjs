@@ -160,6 +160,21 @@ test('a stage stopped for a file missing on this device says where to get it, un
     // The text model the stage needs is not on this device: the code the engine attached says so, whatever its words.
     assert.equal(await where({ error: 'model file not found on disk: /models/story.gguf', errorStatus: null, errorCode: 'model_missing' }), missing);
     assert.equal(await where({ error: 'Required assets missing: h3-video', errorStatus: 412, errorCode: 'assets_missing' }), missing);
+    // A model that is here but did not start is never a download: downloading it again would not help.
+    assert.equal(await where({ error: "Error invoking remote method 'chat': Error: Model not loaded", errorStatus: null, errorCode: 'model_start_failed' }),
+      'The model could not start on this device, often for lack of free memory. The finished stages are kept: close other work before this stage runs again.');
+    assert.equal(await where({ error: 'Too large for this device.', errorStatus: null, errorCode: 'model_too_large', errorTier: 'Q4' }),
+      'The model is too large for this device. The finished stages are kept: use the Q4 version for this team.');
+    assert.equal(await where({ error: 'Too large for this device.', errorStatus: null, errorCode: 'model_too_large', errorTier: null }),
+      'The model is too large for this device. The finished stages are kept: choose a smaller model for this team.');
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    if (shots) for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      await page.setViewportSize({ width, height: 640 });
+      await where({ error: 'Model not loaded', errorStatus: null, errorCode: 'model_start_failed' });
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; document.body.style.background = 'var(--bz-canvas)'; document.body.style.color = 'var(--bz-fg)'; }, theme);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      await page.screenshot({ path: `${shots}/production-model-start-${theme}-${width}.png` });
+    }
     // Any other stop keeps the resume sentence, and a stop whose outcome is uncertain is reviewed first.
     assert.equal(await where({ error: 'Interrupted', errorStatus: null, errorCode: null }), 'The finished stages are kept. Resuming restarts at the stopped stage, without redoing the others.');
     assert.equal(await where({ error: 'model file not found on disk: /models/story.gguf', errorStatus: null, errorCode: 'model_missing' }, 'unknown'), 'The finished stages are kept. What the stopped step did is uncertain: review the task before it can resume.');

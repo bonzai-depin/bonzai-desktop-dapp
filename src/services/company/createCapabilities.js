@@ -112,10 +112,15 @@ async function threeDTier(deps) {
   } catch { return DEFAULT_3D_LLM_TIER; }
 }
 
-// A text model that is not on this device, or not loaded, is a download requirement: its code makes whoever reads the
-// failure say Download Required, as a creation server's 412 does.
-const MODEL_ABSENT = /model file not found on disk|model not loaded/i;
-const absent = (message) => !message || MODEL_ABSENT.test(message);
+// Only the main process's code says a text model is not on this device (model_missing): Download Required is said on that
+// code alone, as on a creation server's 412. A model that is there but did not start ("Model not loaded" after an
+// out-of-memory load or a server that failed to start, or a load refused without words) is model_start_failed, said as
+// its own sentence; a model too large for a team kept on this device keeps model_too_large and the version that fits.
+const NOT_STARTED = /model not loaded|no llama-server running/i;
+const TIERS = ['Q4', 'Q2'];
+/** The smaller version a too-large refusal names (heldModel.js TOO_LARGE), or null when it names none. */
+export const tooLargeTier = (message) => TIERS.find((tier) => String(message || '').includes(`Use the ${tier} version`)) || null;
+const coded = (error, code) => Object.assign(error, { code }, code === 'model_too_large' && tooLargeTier(error.message) ? { tier: tooLargeTier(error.message) } : {});
 
 /** The local text engine as a creation uses it: the chosen model is loaded first, and a model missing here says so by its code. */
 export async function localChat(api, prompt, options = {}) {
@@ -123,14 +128,16 @@ export async function localChat(api, prompt, options = {}) {
   if (options.llmModel && api?.ensureModel) {
     const loaded = await api.ensureModel(options.llmModel, { team: options.team });
     if (loaded?.ok === false || loaded?.success === false || loaded?.error) {
-      const code = loaded.code || (absent(loaded.error) ? 'model_missing' : null);
-      throw Object.assign(new Error(loaded.error || `Download and load ${options.llmModel.toLowerCase()} before running this smart agent.`), code ? { code } : {});
+      throw coded(new Error(loaded.error || 'The model could not start on this device.'), loaded.code || 'model_start_failed');
     }
   }
   try {
     return await api.chat(prompt, { ...options, team: options.team, ...heldRun(), isolated: true, returnMetadata: true });
   } catch (error) {
-    if (error && typeof error === 'object' && !error.code && MODEL_ABSENT.test(error.message || '')) error.code = 'model_missing';
+    if (error && typeof error === 'object' && !error.code) {
+      if (tooLargeTier(error.message)) coded(error, 'model_too_large');
+      else if (NOT_STARTED.test(error.message || '')) coded(error, 'model_start_failed');
+    }
     throw error;
   }
 }

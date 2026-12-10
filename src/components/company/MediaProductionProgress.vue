@@ -110,8 +110,11 @@ const standing = computed(() => {
   if (journal.status === 'failed') {
     const failed = stages.value.find(stage => stage.status === 'failed');
     // A stage refused for a file that is not on this device says where to get it; the finished stages are kept either way.
-    const missing = isMissingFile((failed || journal).errorStatus, (failed || journal).errorCode);
-    const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : missing ? i18n.t(MISSING_FILE_KEY) : canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting');
+    const stop = failed || journal, missing = isMissingFile(stop.errorStatus, stop.errorCode);
+    // A model that is on this device but did not start is never a download: it is said as itself, with the version that fits when known.
+    const model = stop.errorCode === 'model_start_failed' ? i18n.t('productionScreen.whereModelStart')
+      : stop.errorCode === 'model_too_large' ? (stop.errorTier ? i18n.t('productionScreen.whereModelTooLarge', { tier: stop.errorTier }) : i18n.t('productionScreen.whereModelTooLargeNone')) : '';
+    const where = needsReview.value ? i18n.t('productionScreen.whereFailedReview') : missing ? i18n.t(MISSING_FILE_KEY) : model || (canResume.value ? i18n.t('productionScreen.whereFailed') : i18n.t('productionScreen.whereFailedWaiting'));
     return at('fail', 'error_outline', failed ? i18n.t('productionScreen.headFailed', { stage: failed.name }) : i18n.t('productionScreen.headFailedNoStage'), where, failureDetail(failed?.error || journal.error));
   }
   const running = stages.value.find(stage => stage.status !== 'completed');

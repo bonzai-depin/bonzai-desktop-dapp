@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runMediaProduction, productionKey, validateProduction } from '../src/services/company/mediaProduction.js';
 import { executeCreation, localChat, postCreation } from '../src/services/company/createCapabilities.js';
+import { TOO_LARGE } from '../src/main/heldModel.js';
 import { podcastStudio, musicVideoForge, mangaToAnime, MEDIA_TEAM_ROLES } from '../src/skills/mediaProduction.js';
 import { flagshipSkills, getSkillModelRequirements } from '../src/skills/flagship.js';
 import { applyTemplate } from '../src/services/company/templates.js';
@@ -188,29 +189,42 @@ test('a stage refused for a missing file keeps the refusal, so the panel can say
   assert.deepEqual([done.status, done.error, done.errorStatus, done.errorCode], ['completed', '', null, null]);
 });
 
-test('the local engines keep a refusal\'s status and code, and a text model missing here says so', async () => {
+test('the local engines keep a refusal\'s status and code, and only a missing file says Download Required', async () => {
   // The creation server refuses with 412 and a code: the request must not drop them, or no screen can say Download Required.
   const refusal = async () => ({ ok: false, status: 412, json: async () => ({ error: 'Required assets missing: h3-video', code: 'assets_missing' }) });
   await assert.rejects(postCreation('http://127.0.0.1:65000', '/video', {}, refusal), error => error.status === 412 && error.code === 'assets_missing');
   const answer = async () => ({ ok: true, status: 200, json: async () => ({ video_path: '/tmp/clip.mp4' }) });
   assert.deepEqual(await postCreation('http://127.0.0.1:65000', '/video', {}, answer), { video_path: '/tmp/clip.mp4' });
-  // A production's text model that is not on the device, or not loaded, is a download requirement, by its code (serviceError.js).
   const engine = (ensure, chat) => ({ ensureModel: async () => ensure, chat });
   const run = (api) => executeCreation({ pipeline: 'text', prompt: 'Write the storyboard.' }, { llm: 'llm_story_q4' }, { acquire: () => true, release: () => {}, chat: (prompt, options) => localChat(api, prompt, options) });
   const failed = async (api) => { try { await run(api); } catch (error) { return error; } assert.fail('the creation went through'); };
-  const notOnDisk = await failed(engine({ ok: false, error: 'model file not found on disk: /models/llm_story_q4.gguf' }));
-  assert.equal(notOnDisk.code, 'model_missing');
+  // A text model not on this device is a download requirement by the main process's code (serviceError.js), never by its words.
+  assert.equal((await failed(engine({ ok: false, code: 'model_missing', error: 'model file not found on disk: /models/llm_story_q4.gguf' }))).code, 'model_missing');
+  // A model that is here but did not start (out of memory, a server that failed to start, a refusal without words) is no
+  // download: downloading it again would not help. It keeps its own code, and the engine's words never name the model.
   const notLoaded = await failed(engine({ ok: true, cached: true }, async () => { throw new Error("Error invoking remote method 'chat': Error: Model not loaded"); }));
-  assert.equal(notLoaded.code, 'model_missing');
-  // The main process's own code is kept, and a failure that is no missing file stays one.
-  assert.equal((await failed(engine({ ok: false, code: 'model_too_large', error: 'Too large for this device.' }))).code, 'model_too_large');
+  assert.equal(notLoaded.code, 'model_start_failed');
+  const silent = await failed(engine({ ok: false }));
+  assert.equal(silent.code, 'model_start_failed');
+  assert.doesNotMatch(silent.message, /llm_story|download/i);
+  assert.equal((await failed(engine({ ok: false, error: 'llama-server exited with code 1' }))).code, 'model_start_failed');
+  // Too large for a team kept on this device: the code is kept, with the smaller version the main process names.
+  for (const [tier, words] of Object.entries(TOO_LARGE)) {
+    const refused = await failed(engine({ ok: false, code: 'model_too_large', error: words }));
+    assert.deepEqual([refused.code, refused.tier ?? 'none'], ['model_too_large', tier]);
+  }
+  const midChat = await failed(engine({ ok: true }, async () => { throw new Error(`Error invoking remote method 'chat': Error: ${TOO_LARGE.Q2}`); }));
+  assert.deepEqual([midChat.code, midChat.tier], ['model_too_large', 'Q2']);
   const other = await failed(engine({ ok: true }, async () => { throw new Error('context window exceeded'); }));
   assert.deepEqual([other.status, other.code], [undefined, undefined]);
-  // In a production the stopped stage keeps that code, so the panel says Download Required.
+  // In a production the stopped stage keeps the code and the version, so the panel says which sentence applies.
   const f = fixture([song, storyboard]);
   const create = f.deps.create;
-  f.deps.create = async (action, role) => (action.pipeline === 'video' ? run(engine({ ok: false, error: 'model file not found on disk: /models/llm_story_q4.gguf' })) : create(action, role));
+  f.deps.create = async (action, role) => (action.pipeline === 'video' ? run(engine({ ok: false, code: 'model_missing', error: 'model file not found on disk: /models/llm_story_q4.gguf' })) : create(action, role));
   await assert.rejects(runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps), /model file not found on disk/);
-  const state = f.store.get(productionKey(musicVideoForge.id, context));
-  assert.equal(state.stages['video-0'].errorCode, 'model_missing');
+  assert.equal(f.store.get(productionKey(musicVideoForge.id, context)).stages['video-0'].errorCode, 'model_missing');
+  f.deps.create = async (action, role) => (action.pipeline === 'video' ? run(engine({ ok: false, code: 'model_too_large', error: TOO_LARGE.Q4 })) : create(action, role));
+  await assert.rejects(runMediaProduction(musicVideoForge.id, musicInputs, context, f.deps), /Too large/);
+  const stopped = f.store.get(productionKey(musicVideoForge.id, context));
+  assert.deepEqual([stopped.stages['video-0'].errorCode, stopped.stages['video-0'].errorTier, stopped.errorTier], ['model_too_large', 'Q4', 'Q4']);
 });
