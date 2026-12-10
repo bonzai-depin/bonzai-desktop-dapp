@@ -586,6 +586,70 @@ test('the owner can stop an agent while it is written, from the view that began 
   } finally { await browser.close(); }
 });
 
+// A local agent is the owner's for free: saving one, or importing one, mints nothing and asks nothing of a wallet or
+// a chain. Watched where such a call would have to pass: the bridge's wallet and agent-wallet calls, any JSON-RPC
+// request on the network, and the services that read or write contracts.
+test('saving or importing an agent makes no wallet or contract call', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10000);
+    const rpc = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && /"jsonrpc"/.test(request.postData() || '')) rpc.push(request.url());
+    });
+    const creator = await heldCreator(page);
+    await page.evaluate(async () => {
+      window.watched = [];
+      const note = name => (...args) => { window.watched.push(name); return Promise.resolve(null); };
+      // The bridge, as preload names it.
+      Object.assign(window.electronAPI, {
+        confirmTransaction: note('confirmTransaction'),
+        privy: { getSessionSignerId: note('privy.getSessionSignerId'), companionRpc: note('privy.companionRpc') },
+        wallet: { open: note('wallet.open'), signRequest: note('wallet.signRequest'), getAddress: note('wallet.getAddress'), close: note('wallet.close') },
+        walletCredentials: new Proxy({}, { get: (_target, key) => note(`walletCredentials.${String(key)}`) }),
+      });
+      // The services, as the creator and its launch step import them: every call to them is noted.
+      const served = async (from, pattern) => import((await (await fetch(from)).text()).match(pattern)[1]);
+      const { companionTokenService } = await served('/src/composables/useAgentCreator.js', /from ["']([^"']*companionToken\.service\.js[^"']*)["']/);
+      const { web3Service } = await served('/src/components/AgentLaunchStep.vue', /from ["']([^"']*web3\.service\.js[^"']*)["']/);
+      for (const [name, service] of [['companionToken', companionTokenService], ['web3', web3Service]]) {
+        const methods = new Set([...Object.keys(service), ...Object.getOwnPropertyNames(Object.getPrototypeOf(service))]);
+        for (const key of methods) {
+          if (key === 'constructor' || typeof service[key] !== 'function') continue;
+          const original = service[key];
+          service[key] = function (...args) { window.watched.push(`${name}.${key}`); return original.apply(this, args); };
+        }
+      }
+    });
+    rpc.length = 0;
+
+    // Saved: made in Smart Agents and kept on this device.
+    const prompt = creator.getByRole('textbox', { name: 'Describe your smart agent', exact: true });
+    await page.evaluate(() => { window.next = { id: 'unminted-agent', name: 'Unminted Agent', age: 32, gender: 'female', isCustom: true }; });
+    await prompt.fill('A local agent that is never minted.');
+    await creator.getByRole('button', { name: /(?:^|\s)Generate$/ }).click();
+    await page.waitForFunction(() => typeof window.answerModel === 'function');
+    await page.evaluate(() => window.answerModel());
+    await creator.locator('.agent-preview-state', { hasText: 'Saved on this device' }).waitFor();
+
+    // Imported: a file of agents opened in Roleplay.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('bonzai:set-mode', { detail: 'roleplay' })));
+    page.on('dialog', dialog => dialog.accept());
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import companions', exact: true }).click();
+    await (await chooser).setFiles({ name: 'agents.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      type: 'bonzai-companions', companions: [{ id: 'imported-agent', name: 'Imported Agent', age: 35, gender: 'female', isCustom: true }],
+    })) });
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('roleplayCompanions')) || []).some(agent => agent.id === 'imported-agent'));
+
+    const kept = await page.evaluate(() => (JSON.parse(localStorage.getItem('roleplayCompanions')) || []).map(agent => agent.id));
+    assert.ok(kept.includes('unminted-agent') && kept.includes('imported-agent'), `both are kept on this device: ${kept}`);
+    assert.deepEqual(await page.evaluate(() => window.watched), [], 'no wallet, agent wallet or contract service was called');
+    assert.deepEqual(rpc, [], 'no JSON-RPC request left the page');
+  } finally { await browser.close(); }
+});
+
 // Focus follows the work (review 31): it never drops to the page's body. Finished, it is on the agent's name, which is
 // announced; reset, on the prompt; failed or dismissed, on what can recover (Retry completion, or the prompt).
 test('focus follows the agent being made: its name when done, the prompt or Retry when not', { skip: !url, timeout: 60000 }, async () => {
