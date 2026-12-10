@@ -63,7 +63,8 @@
         <DownloadRequirement v-if="baseModelMissing" category="text"
           :items="[{ name: selectedLlm.repo, category: 'text' }]" :tasks="baseDownload.tasks"
           :active="baseDownload.active" :progress="baseDownload.progress" :error="baseDownload.error"
-          :disabled="training.active" @download="downloadBaseModel" />
+          :cancellable="baseDownload.ids.length > 0" :cancelling="baseDownload.cancelling"
+          :disabled="training.active" @download="downloadBaseModel" @cancel="cancelBaseDownload" />
       </section>
 
       <div class="training-dataset-invite"><div><strong>{{ jsonlRows.length ? 'Your examples are ready' : 'Start with content you already have' }}</strong><p>{{ jsonlRows.length ? jsonlFileName + ' · ' + jsonlRows.length + ' examples' : 'Collect creative examples, procedures, and requests with ideal responses. Build and save a dataset here before training.' }}</p></div><button class="bz-btn" :disabled="training.active" @click="trainingTab='datasets'">{{ jsonlRows.length ? 'Browse datasets' : 'Create a dataset' }}</button></div>
@@ -670,6 +671,7 @@ import TokenizationProgress from './TokenizationProgress.vue'
 import HubPublish from './HubPublish.vue'
 import TrainingDatasetStudio from './training/TrainingDatasetStudio.vue'
 import DownloadRequirement from './DownloadRequirement.vue'
+import { cancelLocalDownloads } from '../services/downloadCancellation.js'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { trainingErrorMessage, trainingProgressMessage } from '../services/trainingMessages.js'
 import { trainingArtifact } from '../services/trainingArtifact.js'
@@ -758,16 +760,17 @@ function selectTarget(target) { if (!training.active && targetAvailable(target))
 // download starts only from the Download Required card.
 const selectedLlm = computed(() => llmModels.value.find(model => model.key === tuneConfig.base_model) || null)
 const baseModelMissing = computed(() => selectedTarget.value === 'text' && selectedLlm.value?.ready === false)
-const baseDownload = reactive({ active: false, progress: 0, tasks: [], error: '' })
+const baseDownload = reactive({ active: false, progress: 0, tasks: [], error: '', ids: [], cancelling: false })
 async function downloadBaseModel() {
   const model = selectedLlm.value
   if (!model?.pipeline || baseDownload.active) return
-  Object.assign(baseDownload, { active: true, progress: 0, tasks: [], error: '' })
+  Object.assign(baseDownload, { active: true, progress: 0, tasks: [], error: '', ids: [], cancelling: false })
   try {
     const started = await axios.post(`${API_BASE}/pipelines/prefetch`, { pipeline: model.pipeline, deep_validate: true }, { validateStatus: () => true })
     if (started.status >= 400) throw new Error(started.data?.error || `HTTP ${started.status}`)
     const listed = Array.isArray(started.data?.pipelines_started) ? started.data.pipelines_started : []
     const ids = listed.length ? listed : [started.data?.pipeline_id].filter(Boolean)
+    baseDownload.ids = ids
     for (let done = !ids.length; !done;) {
       await new Promise(resolve => setTimeout(resolve, 1000))
       const states = await Promise.all(ids.map(id => axios.get(`${API_BASE}/downloads/status/${id}`, { validateStatus: () => true })
@@ -775,15 +778,27 @@ async function downloadBaseModel() {
       baseDownload.tasks = states.flatMap(state => Object.values(state?.tasks || {})).map(task => ({ ...task, category: 'text' }))
       baseDownload.progress = states.reduce((sum, state) => sum + (Number(state?.total_progress) || 0), 0) / states.length
       done = states.every(state => !state || ['completed', 'failed', 'cancelled'].includes(state.status))
-      if (done && !states.every(state => state?.status === 'completed')) throw new Error('The download did not complete')
+      // A download the person stopped is not a failure: the card offers Download again.
+      if (done && !baseDownload.cancelling && !states.every(state => state?.status === 'completed')) throw new Error('The download did not complete')
     }
     baseDownload.active = false
-    await loadTrainingInfo()
+    if (!baseDownload.cancelling) await loadTrainingInfo()
   } catch (error) {
     // The service's words stay in the card's tooltip; the card says the shared sentence.
     console.error('[Training] Base model download failed:', error)
     baseDownload.error = error?.message || String(error)
-  } finally { baseDownload.active = false }
+  } finally { Object.assign(baseDownload, { active: false, cancelling: false, ids: [] }) }
+}
+// Stops the transfers this card started; the polling above then ends on their cancelled state.
+async function cancelBaseDownload() {
+  if (!baseDownload.active || baseDownload.cancelling || !baseDownload.ids.length) return
+  baseDownload.cancelling = true
+  try {
+    await cancelLocalDownloads({ pipelineIds: baseDownload.ids, apiBase: API_BASE })
+  } catch (error) {
+    console.error('[Training] Base model download could not be stopped:', error)
+    baseDownload.cancelling = false
+  }
 }
 
 const tuneConfig = reactive({
