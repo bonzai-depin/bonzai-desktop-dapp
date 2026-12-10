@@ -21,13 +21,19 @@ input:is([type=date], [type=datetime-local], [type=time]) { color-scheme: dark; 
 :is([data-theme=light], [data-theme=mistral], [data-theme=warm], [data-theme=papergrid], [data-theme=popcanvas]) input:is([type=date], [type=datetime-local], [type=time]) { color-scheme: light; }
 input:is([type=date], [type=datetime-local])::-webkit-calendar-picker-indicator { pointer-events: none; opacity: .8; }
 
-/* A consistent inset for native select chevrons, including compact controls. */
-select:not([multiple]):not([size]) {
-  appearance:none; padding-inline-end:2.75rem !important;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b98a5' stroke-width='1.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat:no-repeat; background-position:right 14px center; background-size:16px;
+/* Every select shows a chevron at its end, in the theme's mid text colour: two strokes, each the diagonal of a square
+   of --bz-space-1. It is drawn with !important because a view's `background:` shorthand resets every background
+   image, and a select without its chevron reads as a text field. A select inside a .select wrapper gets the same
+   chevron from the wrapper (bulma-compat.css), so it is not drawn twice. */
+select:not([multiple]):not([size]) { appearance:none; padding-inline-end:2.75rem !important; }
+select:not([multiple]):not([size]):not(.select select) {
+  background-image:
+    linear-gradient(45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%),
+    linear-gradient(-45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%) !important;
+  background-size: var(--bz-space-1) var(--bz-space-1) !important;
+  background-position: right calc(var(--bz-space-4) + var(--bz-space-1)) center, right var(--bz-space-4) center !important;
+  background-repeat: no-repeat !important;
 }
-.select:not(.is-multiple)::after { display:none; }
 
 /* Shared motion for checkbox switches, their knobs, and ARIA switch controls. */
 @media (prefers-reduced-motion: no-preference) {

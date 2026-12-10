@@ -153,6 +153,21 @@ th { color: var(--bz-fg); }
 .select { display: inline-block; font-size: var(--bz-control-size); height: 2.5em; max-width: 100%; position: relative; vertical-align: top; }
 .select select { cursor: pointer; display: block; font-size: 100%; max-width: 100%; outline: none; }
 .select.is-fullwidth, .select.is-fullwidth select { width: 100%; }
+/* The wrapper draws its select's chevron, as Bulma did, in the same two strokes as a bare select (fields.css). */
+.select:not(.is-multiple)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-end: var(--bz-space-4);
+  z-index: 4;
+  width: calc(var(--bz-space-1) * 2);
+  height: var(--bz-space-1);
+  transform: translateY(-50%);
+  background:
+    linear-gradient(45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%) left center / var(--bz-space-1) var(--bz-space-1) no-repeat,
+    linear-gradient(-45deg, transparent 39%, var(--bz-fg-mid) 39%, var(--bz-fg-mid) 61%, transparent 61%) right center / var(--bz-space-1) var(--bz-space-1) no-repeat;
+  pointer-events: none;
+}
 .checkbox, .radio { cursor: pointer; display: inline-block; line-height: 1.25; position: relative; }
 .checkbox input, .radio input { cursor: pointer; }
 .radio + .radio { margin-left: calc(var(--bz-space-2) * var(--bz-bulma-rem)); }
