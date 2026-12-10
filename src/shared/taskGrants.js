@@ -11,6 +11,10 @@
  * A grant also holds only for the same class of arguments: the kind of record, its type, the state it moves to.
  * Allowing a work order to be acknowledged does not allow it to be put on site, and nothing that moves a record
  * into a final or committing state (accepted, completed, paid, signed, issued, approved, sent...) is ever covered.
+ *
+ * Bank and payee details are asked every time, wherever an action carries them: a changed bank detail or a changed
+ * supplier address is how invoice fraud lands. So is any edit of an existing supplier, whose save rewrites its
+ * contact addresses.
  */
 
 // Work that only reads: nothing is changed.
@@ -80,7 +84,28 @@ const COMMITTING = new Set([
   "policy", "programme", "reschedule", "shutdown",
 ]);
 // Flags that confirm, accept, sign, pay or send whatever the type: an action carrying one is asked every time.
-const COMMITTING_FLAGS = ["accepted", "approved", "confirmed", "final", "paid", "publish", "send", "serviceAcceptance", "signed", "validated"];
+const COMMITTING_FLAGS = ["accepted", "approved", "authorized", "confirmed", "final", "paid", "publish", "send", "serviceAcceptance", "signed", "validated"];
+// Where money goes: a key naming bank or payee details, or an address for invoices or payments, at any depth.
+const PAYEE_KEYS = new Set(["aba", "accountnumber", "bankaccount", "bankdetails", "banking", "beneficiaryaccount", "bic", "iban", "payee",
+  "payeedetails", "paymentdetails", "remittance", "rib", "routing", "routingnumber", "sortcode", "swift", "swiftcode"]);
+const PAYEE_ADDRESS = /^(?:invoice|invoicing|billing|payment|payable|accountspayable|remittance)s?(?:email|mail|address|contact)s?$/;
+// The same said in a value: an IBAN, or the words for bank details.
+const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/;
+const BANK_WORDS = /\b(?:iban|bic|swift|rib|sort code|routing number|bank details|bank account|coordonnées bancaires|relevé d'identité bancaire)\b/i;
+// Kinds of work that may be allowed for a task only when they create a record: an edit can change an existing one's addresses.
+const CREATE_ONLY = new Set(["purchasing.saveSupplier"]);
+
+function carriesPayee(value, depth = 0) {
+  if (depth > 6 || value == null) return false;
+  if (typeof value === "string") return IBAN.test(value) || BANK_WORDS.test(value);
+  if (typeof value !== "object") return false;
+  for (const [key, inner] of Object.entries(value)) {
+    const name = key.toLowerCase().replace(/[^a-z]/g, "");
+    if ((PAYEE_KEYS.has(name) || PAYEE_ADDRESS.test(name)) && inner != null && inner !== "") return true;
+    if (key !== "type" && carriesPayee(inner, depth + 1)) return true;
+  }
+  return false;
+}
 // State words read wherever the action carries them, listed or not in its class.
 const STATE_KEYS = ["status", "stage", "state", "to", "toStatus", "nextStatus", "outcome", "decision"];
 
@@ -102,7 +127,8 @@ const commits = (value) => typeof value === "string" && tokens(value).some((w) =
 
 /**
  * The class of arguments a grant of this action holds for, as a string, or null when it can never be allowed for a
- * task: a type not on the list, a move into a final or committing state, a committing kind, or a committing flag.
+ * task: a type not on the list, a move into a final or committing state, a committing kind or flag, bank or payee
+ * details, or an edit of a record whose addresses it rewrites.
  */
 export function taskGrantClass(action = {}) {
   const type = action?.type;
@@ -111,6 +137,8 @@ export function taskGrantClass(action = {}) {
   const keys = WORK[type];
   if (!keys) return null;
   for (const bag of bags(action)) if (COMMITTING_FLAGS.some((flag) => bag[flag] === true || bag[flag] === "true")) return null;
+  if (carriesPayee(action)) return null;
+  if (CREATE_ONLY.has(type) && (valueOf(action, "id") || action.recordId)) return null;
   for (const key of new Set([...keys, ...STATE_KEYS])) if (commits(valueOf(action, key))) return null;
   const parts = keys.map((key) => `${key}=${String(valueOf(action, key) ?? "").toLowerCase()}`);
   return [type, ...parts].join("|");

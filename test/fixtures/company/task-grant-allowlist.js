@@ -65,6 +65,26 @@ assert.equal((await gate({ type: 'casework.saveRecord', input: { kind: 'visit', 
 assert.ok((await gate({ type: 'casework.saveRecord', input: { kind: 'signature', workOrderId: 'wo-2' } })).queued, 'a signature record asks');
 assert.ok((await gate({ type: 'casework.saveRecord', input: { kind: 'equipment', workOrderId: 'wo-2' } })).queued, 'another kind of record asks');
 
+// Bank and payee details are asked every time, wherever they are carried: a changed bank detail or supplier address
+// is how invoice fraud lands. A new supplier allowed for the task does not allow one with an IBAN, an edit of an
+// existing supplier (its save rewrites its contacts), or a record noting a new RIB.
+const supplier = (input) => ({ type: 'purchasing.saveSupplier', input: { name: 'Froid Service', region: 'local', ...input } });
+const newSupplier = await gate(supplier({}));
+assert.ok(await gov.approve('grants', newSupplier.queued, 'task'));
+assert.equal((await gate(supplier({ name: 'Clim Pro' }))).pass, true, 'another new supplier runs on the grant');
+for (const action of [
+  supplier({ bankDetails: { beneficiary: 'Froid Service', iban: 'FR7630006000011234567890189' } }),
+  supplier({ id: 'sup-1', contacts: [{ channel: 'email', address: 'factures@froid-service.example' }] }),
+  supplier({ notes: 'Nouveau RIB : FR76 3000 6000 0112 3456 7890 189' }),
+  supplier({ invoiceEmail: 'compta@froid-service.example' }),
+  { type: 'casework.saveRecord', input: { kind: 'visit', workOrderId: 'wo-2', data: { payee: { iban: 'FR7630006000011234567890189' } } } },
+]) {
+  const waiting = await gate(action);
+  assert.ok(waiting.queued, `${JSON.stringify(action.input).slice(0, 60)} asks`);
+  await assert.rejects(gov.approve('grants', waiting.queued, 'task'), /only be allowed once/);
+  assert.throws(() => approvals.approve('grants', waiting.queued, 'task'), /only be allowed once/, 'main refuses it for the task');
+}
+
 // 3. Main holds the line by itself: a grant written straight into the table for an order or a completion is never
 //    used, whatever the renderer asks.
 const forge = (action) => db.prepare(`INSERT INTO pending_approvals (id, company_id, issue_id, step_id, cls, action, role, requested_by, requested_at, decided_at, status, scope, grant_id)

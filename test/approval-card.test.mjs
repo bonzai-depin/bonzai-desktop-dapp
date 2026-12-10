@@ -56,7 +56,7 @@ test("paying, sending, publishing and deleting are allowed once each time, and o
   // A connector change, an external act or a final record is allowed once too, even with no paying or sending verb.
   for (const type of ["calendly.cancelEvent", "billing.chorusAction", "runWorkflow", "gmao.recordServiceAcceptance"]) assert.equal(approvalCard({ type, recordId: "r" }).once, true, type);
   // Internal, reversible work can be allowed for its task.
-  for (const type of ["casework.saveRecord", "purchasing.saveSupplier", "sales.saveRecord"]) {
+  for (const type of ["casework.saveRecord", "purchasing.saveItem", "sales.saveRecord"]) {
     const card = approvalCard({ type, recordId: "r", input: {} });
     assert.deepEqual([card.forTask, card.undo, card.leaves, onceAct({ type })], [true, "yes", null, null], type);
   }
@@ -106,6 +106,15 @@ test("only kinds of work named on the task-grant list can be allowed for a task,
     { type: "casework.saveRecord", input: { kind: "signature" } }, { type: "maintenance.saveRecord", input: { kind: "shutdown" } },
     { type: "maintenance.saveRecord", input: { kind: "field_report", confirmed: true } },
   ]) assert.equal(taskGrantClass(action), null, JSON.stringify(action));
+  // Bank and payee details, or an edit of an existing supplier, are asked every time.
+  for (const action of [
+    { type: "purchasing.saveSupplier", input: { name: "Froid Service", bankDetails: { iban: "FR7630006000011234567890189" } } },
+    { type: "purchasing.saveSupplier", input: { id: "sup-1", name: "Froid Service" } }, { type: "purchasing.saveSupplier", input: { name: "Froid Service", authorized: true } },
+    { type: "purchasing.saveSupplier", input: { name: "Froid Service", billing_email: "compta@froid.example" } },
+    { type: "purchasing.saveItem", input: { name: "Joint", notes: "Payer sur le nouveau RIB" } },
+    { type: "records.prepareMessage", input: { kind: "supplierInvoice", body: "IBAN FR76 3000 6000 0112 3456 7890 189" } },
+  ]) assert.equal(taskGrantClass(action), null, JSON.stringify(action));
+  assert.equal(taskGrantClass({ type: "purchasing.saveSupplier", input: { name: "Froid Service", contacts: [{ channel: "email", address: "devis@froid.example" }] } }), "purchasing.saveSupplier");
   // The class tells one move from another.
   assert.notEqual(taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "acknowledged" } }), taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "en_route" } }));
 });
