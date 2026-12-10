@@ -16,6 +16,8 @@
       <li v-if="card.undo"><span class="material-symbols-outlined" aria-hidden="true">{{ card.undo === "yes" ? "edit_note" : "block" }}</span><span>{{ t(card.undo === "yes" ? "companyScreen.approvalCanChange" : "companyScreen.approvalCannotUndo") }}</span></li>
       <li><span class="material-symbols-outlined" aria-hidden="true">{{ card.leaves ? "upload" : "devices" }}</span><span>{{ leavesText }}</span></li>
     </ul>
+    <!-- What the model was given when it prepared this action: the owner opens it from the draft. -->
+    <CompanyContextSent v-if="sent" :sent="sent" />
     <slot />
     <footer class="approval-card__decide">
       <p v-for="line in missingText" :key="line" class="approval-card__missing" role="status">{{ line }}</p>
@@ -46,6 +48,7 @@
  * allowed. `blocked` names another reason to wait (a name to write first); `onceTip` says what allowing does
  * where it differs from running the action. Both are keys of the company screen catalog (screen-company.js).
  */
+import CompanyContextSent from "./CompanyContextSent.vue";
 import { computed, ref } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
@@ -56,6 +59,8 @@ const props = defineProps({
   error: { type: String, default: "" },
   blocked: { type: String, default: "" },
   onceTip: { type: String, default: "" },
+  // The list of what the model call that prepared this action was given (contextSelection.js `sentList`).
+  sent: { type: Object, default: null },
 });
 defineEmits(["allow", "deny"]);
 // The company screen catalog, read through the app's translate function: it follows the language the owner picks.

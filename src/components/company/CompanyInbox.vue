@@ -138,6 +138,7 @@
             v-else-if="selected.kind === 'approval'"
             :key="selected.key"
             :card="selected.card"
+            :sent="approvalSent"
             :busy="busy"
             :error="error"
             @allow="decide(true, $event)"
@@ -349,6 +350,16 @@ const selected = computed(
     filtered.value.find((item) => item.key === selectedKey.value) ||
     filtered.value[0],
 );
+// What the model was given when it prepared the waiting action: kept on the task step it produced, or on the
+// plan when one call planned every step.
+const approvalSent = computed(() => {
+  if (selected.value?.kind !== "approval") return null;
+  const approval = selected.value.record || {};
+  const execution = (props.state.issues || []).find((issue) => issue.id === approval.issueId)?.execution;
+  if (!execution) return null;
+  const stepId = approval.stepId || approval.action?.stepId;
+  return execution.steps?.find((step) => step.id === stepId)?.sent || execution.sent || null;
+});
 const approvalTarget = computed(() =>
   selected.value?.kind === "approval"
     ? approvalRecordTarget(selected.value.record.action)

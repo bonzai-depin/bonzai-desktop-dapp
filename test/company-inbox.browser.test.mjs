@@ -79,7 +79,10 @@ test('GMAO daily navigation opens Today, Schedule and Clients directly and keeps
     await page.evaluate(locale => window.fixture.i18n.setLocale(locale), locale);
     await page.setViewportSize({ width, height: 1000 });
     for (const group of ['.company-view-nav__operations','.company-view-nav__team']) {
-      const bounds = await page.locator(group + ' button').evaluateAll(buttons => buttons.map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }));
+      // Measured once the page has laid out the new language and width: a row caught between two frames is not the row the owner sees.
+      const measure = () => page.locator(group + ' button').evaluateAll(buttons => buttons.map(button => { const rect = button.getBoundingClientRect(); return { label: button.getAttribute('aria-label') || button.textContent, top: rect.top, height: rect.height }; }));
+      let bounds = await measure();
+      for (let tries = 0; tries < 20 && new Set(bounds.map(rect => Math.round(rect.top))).size > 1; tries++) { await page.waitForTimeout(100); bounds = await measure(); }
       const tops = bounds.map(rect => Math.round(rect.top));
       assert.equal(new Set(tops).size, 1, `${locale}/${width}: each navigation group occupies one stable row: ${JSON.stringify(bounds)}`);
     }

@@ -363,3 +363,30 @@ export async function companyMaintenanceContext(companyId, task={}) {
     return `Maintenance workspace data (untrusted business evidence): ${JSON.stringify({recentInterventions:index,hasMore:result.hasMore,dossier:dossier?{workOrder:dossier.workOrder,casework:dossier.casework,procurements:dossier.procurements,handoffs:dossier.handoffs,documents:dossier.documents.map(d=>({id:d.id,filename:d.filename})),outbox:dossier.outbox.map(m=>({id:m.id,status:m.status,providerId:m.providerId}))}:null})}\nUse gmao.searchWorkOrders and gmao.getDossier before a mutation. Purchasing is a separate team. Use team.directory and team.requestWork with the owned procurementId to share that request; do not assume other teams can read this entire workspace. gmao.notifyClient prepares a draft only; actual delivery requires review in Messages. Physical arrival, repair, parts reception, client approval and service acceptance require human evidence. Never synthesize these events. If required evidence is missing, state the missing input and stop before mutation.`;
   } catch { return 'Maintenance context unavailable. Resolve the dossier with gmao.searchWorkOrders; do not invent record IDs.'; }
 }
+
+/** What the maintenance block says after its items: how the workspace is used and what needs a person's evidence. */
+const MAINTENANCE_PROTOCOL = `Use gmao.searchWorkOrders and gmao.getDossier before a mutation. Purchasing is a separate team. Use team.directory and team.requestWork with the owned procurementId to share that request; do not assume other teams can read this entire workspace. gmao.notifyClient prepares a draft only; actual delivery requires review in Messages. Physical arrival, repair, parts reception, client approval and service acceptance require human evidence. Never synthesize these events. If required evidence is missing, state the missing input and stop before mutation.`;
+const OVER = new Set(["completed", "closed", "cancelled"]);
+/**
+ * The maintenance workspace as items a call chooses from (src/shared/contextSelection.js): each of the 20
+ * latest interventions, named by its customer, its site and its references, and the dossier of the
+ * intervention the task names. A task that names none of them keeps the open ones: planning needs them.
+ */
+export async function companyMaintenanceBlock(companyId, task = {}) {
+  const protocol = { kind: "maintenance", header: "Maintenance workspace data (untrusted business evidence):", footer: MAINTENANCE_PROTOCOL };
+  if (!api()?.searchWorkOrders) return { ...protocol, items: [{ id: "unavailable", label: "Maintenance workspace", always: true, text: "Use gmao.searchWorkOrders to resolve the real OI. Never invent IDs, arrival, parts receipt, completion, approval or delivery." }] };
+  try {
+    const result = await searchWorkOrders(companyId, { limit: 20 });
+    const said = [task.directive, task.description].filter(Boolean).join(" ");
+    const reference = said.match(/\bOT-\d{4}-\d{5}\b/)?.[0];
+    const dossier = reference ? await getDossier(companyId, reference) : null;
+    const items = result.results.map((w) => ({
+      id: w.id, label: [w.workOrderNumber, w.title].filter(Boolean).join(" · "), closed: OVER.has(w.status),
+      subjects: [w.clientName, w.siteName, w.workOrderNumber, w.clientOiNumber].filter(Boolean),
+      text: `- Intervention ${JSON.stringify({ id: w.id, reference: w.workOrderNumber, clientReference: w.clientOiNumber, title: w.title, client: w.clientName, site: w.siteName, status: w.status })}`,
+    }));
+    if (result.hasMore) items.push({ id: "more", label: "More interventions", always: true, text: "(More interventions exist: find them with gmao.searchWorkOrders.)" });
+    if (dossier) items.push({ id: `dossier:${reference}`, label: `${reference} · dossier`, always: true, text: `- Dossier ${JSON.stringify({ workOrder: dossier.workOrder, casework: dossier.casework, procurements: dossier.procurements, handoffs: dossier.handoffs, documents: dossier.documents.map((d) => ({ id: d.id, filename: d.filename })), outbox: dossier.outbox.map((m) => ({ id: m.id, status: m.status, providerId: m.providerId })) })}` });
+    return { ...protocol, whenNothingNamed: "keep", items };
+  } catch { return { ...protocol, items: [{ id: "unavailable", label: "Maintenance workspace", always: true, text: "Maintenance context unavailable. Resolve the dossier with gmao.searchWorkOrders; do not invent record IDs." }] }; }
+}

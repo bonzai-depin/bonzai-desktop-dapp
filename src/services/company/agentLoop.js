@@ -51,6 +51,17 @@ export function validateCompletion(state, decision, companyId) {
 
 /** Native model → tool → observation loop. Every transition is durable before
  * an effect, and waiting yields the run rather than holding a model or lease. */
+/**
+ * What a model turn was given (src/shared/contextSelection.js `sentList`), carried beside its decision under a
+ * key no JSON reply can hold: the model cannot write the list the owner reads.
+ */
+const SENT = Symbol("sent");
+export function withSent(decision, sent) {
+  if (decision && typeof decision === "object" && sent) Object.defineProperty(decision, SENT, { value: sent, enumerable: false });
+  return decision;
+}
+const sentOf = (decision) => (decision?.[SENT] ? { sent: clone(decision[SENT]) } : {});
+
 export async function runAgentLoop({ execution, companyId, decide, save, gate, dispatch, canRun, approval, limits = AGENT_LIMITS }) {
   let state = clone(execution);
   const checkpoint = async () => { try { await save(clone(state)); } catch (error) { error.checkpointFailure = true; throw error; } };
@@ -96,19 +107,19 @@ export async function runAgentLoop({ execution, companyId, decide, save, gate, d
           failed.status = 'superseded';
         } else if (decision.kind === 'revise') throw new Error('There is no invalid input to revise.');
         const id = `step${state.steps.length + 1}`;
-        state.steps.push({ id, action: { ...clone(decision.action), stepId: id }, status: 'planned' });
+        state.steps.push({ id, action: { ...clone(decision.action), stepId: id }, status: 'planned', ...sentOf(decision) });
       } else if (decision?.kind === 'wait') {
         const thread = conversationReceipt(state, decision.conversationId);
         if (!thread) throw new Error('Read or create the team conversation before waiting for it.');
         state.agent.status = 'waiting_team';
-        state.agent.wait = { kind: 'team', conversationId: thread.id, seenMessageIds: (thread.messages || []).map(message => message.id), seenTaskStatus: thread.task_status || null, since: Date.now(), reason: String(decision.reason || thread.subject).slice(0, 1000) };
+        state.agent.wait = { kind: 'team', conversationId: thread.id, seenMessageIds: (thread.messages || []).map(message => message.id), seenTaskStatus: thread.task_status || null, since: Date.now(), ...sentOf(decision), reason: String(decision.reason || thread.subject).slice(0, 1000) };
       } else if (decision?.kind === 'ask') {
         const question = String(decision.question || '').trim();
         if (!question) throw new Error('Provide the question for the owner.');
-        state.agent.status = 'waiting_owner'; state.agent.wait = { kind: 'owner', question: question.slice(0, 2000), since: Date.now() };
+        state.agent.status = 'waiting_owner'; state.agent.wait = { kind: 'owner', question: question.slice(0, 2000), since: Date.now(), ...sentOf(decision) };
       } else if (decision?.kind === 'complete') {
         validateCompletion(state, decision, companyId);
-        state.agent.status = 'complete'; state.agent.completion = { summary: decision.summary.slice(0, 6000), evidence: decision.evidence, at: Date.now() };
+        state.agent.status = 'complete'; state.agent.completion = { summary: decision.summary.slice(0, 6000), evidence: decision.evidence, at: Date.now(), ...sentOf(decision) };
       } else throw new Error('Return act, revise, wait, ask, or complete.');
       delete state.pauseReason;
       await checkpoint();

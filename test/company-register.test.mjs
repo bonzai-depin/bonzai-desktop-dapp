@@ -41,7 +41,9 @@ test("an action that carries a disputed value is recognised however the value is
 test("no team prompt says that a newer record supersedes an older one; every prompt carries the register", () => {
   const dispatcher = fs.readFileSync("src/services/company/dispatcher.js", "utf8");
   assert.doesNotMatch(dispatcher, /supersede/i, "a newer record never silently replaces an older one");
-  assert.equal(dispatcher.match(/await registerContext\(companyId/g)?.length, 3, "the coordinator, the role and the task prompts all read the register");
+  // The coordinator, the role and each turn of a task choose their context, the register among its sources.
+  assert.equal(dispatcher.match(/await assembleContext\(charter/g)?.length, 3, "the coordinator, the role and the task prompts all read the register");
+  assert.match(fs.readFileSync("src/services/company/contextAssembly.js", "utf8"), /registerBlock\(companyId/);
   const gate = fs.readFileSync("src/services/company/governance.solo.js", "utf8");
   assert.match(gate, /registerWait\(companyId, action\)/, "the gate before every action checks the register, whatever the veto mode");
   assert.match(fs.readFileSync("src/services/company.service.js", "utf8"), /registerWait\(id, pending\.action\)/, "an approval waiting since before the disagreement is held too");
@@ -61,7 +63,7 @@ test("the owner reads the register, its question and its tour in their own langu
   // Every word of the register's screens is a key of the company screen catalog, in the seven languages.
   const order = ["en", "zh", "ko", "ja", "es", "fr", "ru"];
   const keys = [...Object.values(KIND_KEYS), ...Object.values(FACT_KEYS), ...Object.values(SOURCE_KEYS), ...Object.values(VALUE_KEYS).flatMap(Object.values)];
-  for (const file of ["src/components/company/CompanyRegister.vue", "src/components/company/CompanyRegisterQuestion.vue", "src/components/company/ApprovalCard.vue"])
+  for (const file of ["src/components/company/CompanyRegister.vue", "src/components/company/CompanyRegisterQuestion.vue", "src/components/company/ApprovalCard.vue", "src/components/company/CompanyContextSent.vue"])
     for (const [, k] of fs.readFileSync(file, "utf8").matchAll(/["'](companyScreen\.\w+)["']/g)) keys.push(k);
   assert.ok(keys.length > 60);
   for (const k of new Set(keys)) {

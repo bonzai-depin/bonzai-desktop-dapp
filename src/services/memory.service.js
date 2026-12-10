@@ -207,6 +207,26 @@ export async function recallMemory(scope, id, query, limit = 12) {
   })).filter(note => note.score > 0).sort((a, b) => b.score - a.score).slice(0, limit)
 }
 
+/**
+ * The recalled notes as items, each with the memory it comes from, its source and its date: what
+ * buildRecallContext writes, for a caller that chooses which of them a model call is given.
+ */
+export async function recallItems(query, options = {}) {
+  const items = []
+  const add = async (scope, identity) => {
+    if (!identity?.id) return
+    const notes = await recallMemory(scope, identity.id, query, options.limit || 8)
+    for (const note of notes) items.push({ memory: identity.label || scope, id: note.id, sourceId: note.sourceId || note.id, createdAt: note.createdAt || null, text: visibleText(note.text) })
+  }
+  if (options.companion) await add('companion', companionMemoryIdentity(options.companion))
+  if (options.company && options.company.teamMemory?.enabled !== false) {
+    await add('team', teamMemoryIdentity(options.company))
+    if (options.roleKey) await add('team', teamMemoryIdentity(options.company, options.roleKey))
+  }
+  if (options.includeUser !== false) await add('user', await userMemoryIdentity())
+  return items
+}
+
 export async function buildRecallContext(query, options = {}) {
   const blocks = []
   const add = async (scope, identity) => {
@@ -500,6 +520,7 @@ export const memoryService = {
   ingestSource,
   recallMemory,
   buildRecallContext,
+  recallItems,
   exportObsidianVault,
 }
 

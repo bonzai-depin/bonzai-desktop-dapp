@@ -232,22 +232,28 @@ export function promptLines(companyId, { text = "", limit = 60, now = Date.now()
   const named = (f) => (asked && f.subjectKey.replace(/^[^:]*:/, "").split("/").some((k) => k.length > 2 && asked.includes(k)) ? 1 : 0);
   const rank = (f) => [named(f), f.status === "disputed" ? 1 : 0, f.at];
   const cite = (s) => `${known.get(s.teamId)?.name || "a team"}, ${SOURCE[s.kind] || s.kind}, ${day(s.at)}`;
-  const lines = [];
+  const lines = [], items = [];
   let withheld = 0;
   for (const f of facts({ now, known }).sort((a, b) => { const x = rank(a), y = rank(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; })) {
     const values = f.values.map((v) => ({ value: v.value, sources: v.sources.filter(visible) })).filter((v) => v.sources.length);
     if (values.length < f.values.length) withheld++;
-    if (!values.length || lines.length >= limit) continue;
+    if (!values.length || items.length >= ITEMS) continue;
     const head = `- ${KIND[f.kind]} ${f.subject} · ${f.fact}`;
     const said = (v) => `"${v.value}" (${v.sources.map(cite).join("; ")})`;
-    if (f.status === "disputed") lines.push(`${head}: DISPUTED, records disagree; use no value until the owner chooses: ${values.map(said).join(" / ")}`);
+    let line;
+    if (f.status === "disputed") line = `${head}: DISPUTED, records disagree; use no value until the owner chooses: ${values.map(said).join(" / ")}`;
     else if (f.status === "answered") {
       const kept = values.some((v) => norm(f.fact, v.value) === norm(f.fact, f.value));
-      lines.push(`${head}: ${kept ? `"${f.value}", chosen by the owner on ${day(f.answer.at)}; any other value is wrong` : "chosen by the owner from a record this request may not carry; use none of these"}: ${values.map(said).join(" / ")}`);
-    } else lines.push(`${head}: ${values.map(said).join(", ")}`);
+      line = `${head}: ${kept ? `"${f.value}", chosen by the owner on ${day(f.answer.at)}; any other value is wrong` : "chosen by the owner from a record this request may not carry; use none of these"}: ${values.map(said).join(" / ")}`;
+    } else line = `${head}: ${values.map(said).join(", ")}`;
+    if (lines.length < limit) lines.push(line);
+    // The same line as an item, for a call that chooses its context by what the task names (contextSelection.js).
+    items.push({ id: f.key, text: line, kind: f.kind, subject: f.subject, fact: f.fact, status: f.status, values: values.map((v) => v.value) });
   }
-  return { lines, withheld, leaves };
+  return { lines, items, withheld, leaves };
 }
+// At most this many facts are offered to a call's selection; the selection sends far fewer.
+const ITEMS = 3000;
 
 /**
  * The brief's question: one line under "to decide" holding every disputed fact this team holds a value of,

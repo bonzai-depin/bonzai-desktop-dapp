@@ -26,6 +26,7 @@ import { visibleText } from "../../shared/visibleText.js";
 import CompanyQuestion from "./CompanyQuestion.vue";
 import CompanyMaintenanceWeek from "./CompanyMaintenanceWeek.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
+import CompanyContextSent from "./CompanyContextSent.vue";
 import SecondStep from "./SecondStep.vue";
 
 /**
@@ -425,6 +426,8 @@ const handed = computed(() =>
       asks: agent?.status === "waiting_owner" && !!agent.wait?.question,
       approval: stages.some((s) => s.id === "approval" && s.status === "waiting"),
       summary: issue.status === "done" ? agent?.completion?.summary || "" : "",
+      // What the model was given for its answer, or for the question it asks the owner.
+      sent: (issue.status === "done" ? agent?.completion?.sent : agent?.status === "waiting_owner" ? agent?.wait?.sent : null) || null,
       state: issue.status === "done" ? "done" : issue.status === "cancelled" ? "cancelled" : stages.some((s) => s.status === "blocked") ? "blocked" : stages.some((s) => s.status === "waiting") ? "waiting" : issue.status === "in_progress" ? "running" : "queued",
     };
   }),
@@ -580,6 +583,7 @@ async function decide(l, decision) {
           </ol>
           <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" />
           <p v-if="h.summary" class="brief-handed__summary">{{ visibleText(h.summary) }}</p>
+          <CompanyContextSent v-if="h.sent" :sent="h.sent" />
           <p v-if="h.state !== 'done' && h.state !== 'cancelled' && teamPaused" class="brief-sub">{{ ui("L’équipe est en pause : la tâche attendra sa reprise.") }}</p>
           <div class="brief-actions">
             <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-review')">{{ ui("Voir ce qui attend votre accord") }}</button>

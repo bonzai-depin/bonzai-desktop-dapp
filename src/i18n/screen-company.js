@@ -1,5 +1,5 @@
-// The team screens swept to catalog keys: the company register and the approval card, in the seven
-// languages. Order of a row: en, zh, ko, ja, es, fr, ru. Spanish addresses the owner as usted.
+// The team screens swept to catalog keys: the company register, what a model call was given and the approval
+// card, in the seven languages. Order of a row: en, zh, ko, ja, es, fr, ru. Spanish addresses the owner as usted.
 const rows = {
   // The company register (CompanyRegister.vue, CompanyRegisterQuestion.vue): what each subject and fact is called
   kindCustomer: ["Customer", "客户", "고객", "顧客", "Cliente", "Client", "Клиент"],
@@ -73,6 +73,23 @@ const rows = {
   figFacts: ["Facts", "事实", "사실", "事実", "Datos", "Faits", "Факты"],
   figDisputed: ["To decide", "待决定", "결정 필요", "判断待ち", "Por decidir", "À trancher", "Решить"],
   figTeams: ["Teams", "团队", "팀", "チーム", "Equipos", "Équipes", "Команды"],
+  // What a model call was given, opened from its answer or draft (CompanyContextSent.vue)
+  sentOpen: ["What the model was given", "模型收到的内容", "모델에 전달된 내용", "モデルに渡した内容", "Lo que recibió el modelo", "Ce que le modèle a reçu", "Что получила модель"],
+  sentTip: ["The records, notes and instructions code chose for this request. Nothing else from your records was in it.", "代码为此请求选取的记录、备注和指示。您记录中的其他内容均未包含在内。", "코드가 이 요청을 위해 고른 기록, 메모, 지시입니다. 그 밖의 기록은 포함되지 않았습니다.", "この依頼のためにコードが選んだ記録、メモ、指示です。それ以外の記録は含まれていません。", "Los registros, notas e instrucciones que el código eligió para esta solicitud. Nada más de sus registros iba en ella.", "Les fiches, notes et consignes que le code a choisies pour cette demande. Rien d’autre de vos dossiers n’y figurait.", "Записи, заметки и указания, которые код выбрал для этого запроса. Ничего другого из ваших записей в нём не было."],
+  sentNone: ["Nothing from your records: the task named none of them.", "未发送您的任何记录：任务没有提到其中任何一项。", "기록은 보내지 않았습니다: 작업에 언급된 기록이 없습니다.", "記録は送っていません：タスクがどの記録にも触れていません。", "Nada de sus registros: la tarea no nombraba ninguno.", "Rien de vos dossiers : la tâche n’en nommait aucun.", "Ничего из ваших записей: задача ни одной не называла."],
+  sentMore: ["And {count} more", "另有 {count} 项", "외 {count}개", "ほか {count} 件", "Y {count} más", "Et {count} de plus", "И ещё {count}"],
+  figSent: ["Items", "项目", "항목", "項目", "Elementos", "Éléments", "Элементы"],
+  figLeftOut: ["Left out", "未发送", "제외", "除外", "Omitidos", "Écartés", "Исключено"],
+  figChars: ["Characters", "字符", "글자 수", "文字数", "Caracteres", "Caractères", "Символы"],
+  sentKindRules: ["Your instructions", "您的指示", "귀하의 지시", "あなたの指示", "Sus instrucciones", "Vos consignes", "Ваши указания"],
+  sentKindMaintenance: ["Maintenance records", "维护记录", "유지보수 기록", "保守記録", "Registros de mantenimiento", "Dossiers de maintenance", "Записи обслуживания"],
+  sentKindTeam: ["Other teams", "其他团队", "다른 팀", "他のチーム", "Otros equipos", "Autres équipes", "Другие команды"],
+  sentKindNotes: ["Recalled notes", "调取的备注", "불러온 메모", "呼び出したメモ", "Notas recuperadas", "Notes rappelées", "Извлечённые заметки"],
+  whyNamed: ["Named in the task", "任务中提到", "작업에 언급됨", "タスクで言及", "Nombrado en la tarea", "Nommé dans la tâche", "Названо в задаче"],
+  whyApplies: ["Applies to the task", "适用于此任务", "작업에 적용됨", "タスクに該当", "Se aplica a la tarea", "S’applique à la tâche", "Относится к задаче"],
+  whyShares: ["Shares the task’s words", "与任务用词相同", "작업과 같은 단어", "タスクと同じ語を含む", "Comparte palabras de la tarea", "Reprend des mots de la tâche", "Совпадает со словами задачи"],
+  whyRecent: ["Recent", "最近", "최근", "最近", "Reciente", "Récent", "Недавнее"],
+  whyAlways: ["Always for this role", "此角色始终需要", "이 역할에 항상", "この役割に常に", "Siempre para este rol", "Toujours pour ce rôle", "Всегда для этой роли"],
   // The approval card of every waiting action (ApprovalCard.vue)
   approvalCanChange: ["Can be changed afterwards", "之后可以修改", "나중에 바꿀 수 있음", "後から変更できます", "Se puede cambiar después", "Modifiable ensuite", "Можно изменить позже"],
   approvalCannotUndo: ["Cannot be undone", "无法撤销", "되돌릴 수 없음", "取り消しできません", "No se puede deshacer", "Irréversible", "Нельзя отменить"],

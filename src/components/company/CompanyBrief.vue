@@ -22,6 +22,7 @@ import CompanyProposal from "./CompanyProposal.vue";
 import SecondStep from "./SecondStep.vue";
 import CompanyRenderingPurchases from "./CompanyRenderingPurchases.vue";
 import CompanyRegisterQuestion from "./CompanyRegisterQuestion.vue";
+import CompanyContextSent from "./CompanyContextSent.vue";
 
 /**
  * The page every team opens on, maintenance apart (it has its own, built on the same pieces): a
@@ -196,6 +197,8 @@ const handed = computed(() =>
   commandTasks(props.tasks, brief.value?.since || 0).map((issue) => {
     const stages = taskProgress(issue), agent = issue.execution?.agent;
     return { issue, stages, asks: agent?.status === "waiting_owner" && !!agent.wait?.question, approval: stages.some((s) => s.id === "approval" && s.status === "waiting"), summary: issue.status === "done" ? agent?.completion?.summary || "" : "",
+      // What the model was given for its answer, or for the question it asks the owner.
+      sent: (issue.status === "done" ? agent?.completion?.sent : agent?.status === "waiting_owner" ? agent?.wait?.sent : null) || null,
       state: issue.status === "done" ? "done" : issue.status === "cancelled" ? "cancelled" : stages.some((s) => s.status === "blocked") ? "blocked" : stages.some((s) => s.status === "waiting") ? "waiting" : issue.status === "in_progress" ? "running" : "queued" };
   }),
 );
@@ -443,6 +446,7 @@ const examples = computed(() => (hasTrade.value
           <p class="brief-handed__head"><strong>{{ visibleText(h.issue.title) }}</strong><span class="brief-chip">{{ roleName(h.issue.assigneeRole) }}</span><span class="brief-chip brief-handed__state">{{ stateLabel(h.state) }}</span></p>
           <CompanyQuestion v-if="h.asks" :issue="h.issue" :company-id="companyId" inline @answered="emit('changed')" />
           <p v-if="h.summary" class="brief-handed__summary">{{ visibleText(h.summary) }}</p>
+          <CompanyContextSent v-if="h.sent" :sent="h.sent" />
           <div class="brief-actions">
             <button v-if="h.approval" class="bz-btn bz-btn--primary" @click="emit('open-view', 'approvals')">{{ ui("Voir ce qui attend votre accord") }}</button>
             <button class="bz-btn bz-btn--ghost" @click="emit('open-result', h.issue.id)">{{ ui("Ouvrir la tâche") }}</button>

@@ -4,6 +4,7 @@
  * to a disputed fact. Reading changes nothing; only the owner's answer writes.
  */
 import { carried, waitReason } from "../../shared/registerGuard.js";
+import { FACT_WORDS } from "../../shared/contextSelection.js";
 
 const api = () => globalThis.window?.electronAPI?.db?.team || null;
 const call = (method) => (companyId, input) => {
@@ -14,6 +15,9 @@ const call = (method) => (companyId, input) => {
 export const readRegister = call("register");
 export const answerRegister = (companyId, input) => call("registerAnswer")(companyId, JSON.parse(JSON.stringify(input || {})));
 
+/** What the register's block says first, wherever it is sent. */
+export const REGISTER_HEADER = "COMPANY REGISTER (built by code from your teams' records; each value cites its team, record and date). It is the only source for customers, sites, people, suppliers, terms and who decides: a recalled note never overrides it, and a newer record does not replace an older one by being newer. A DISPUTED fact must not be used in any action, draft or proposal: say that you wait for the owner's choice.";
+
 /**
  * The register as a team's prompt carries it, under its rule: what the records say, each value with its team,
  * record and date; a disputed fact said as such. Empty without the database or without any fact.
@@ -23,9 +27,31 @@ export async function registerContext(companyId, text = "") {
   let read;
   try { read = await call("registerPrompt")(companyId, { text: String(text || "").slice(0, 4000) }); } catch { return ""; }
   if (!read?.lines?.length) return "";
-  const withheld = read.withheld ? `\n(${read.withheld} fact(s) held by teams whose records stay on this device are not included.)` : "";
-  return `COMPANY REGISTER (built by code from your teams' records; each value cites its team, record and date). It is the only source for customers, sites, people, suppliers, terms and who decides: a recalled note never overrides it, and a newer record does not replace an older one by being newer. A DISPUTED fact must not be used in any action, draft or proposal: say that you wait for the owner's choice.\n${read.lines.join("\n")}${withheld}`;
+  return `${REGISTER_HEADER}\n${read.lines.join("\n")}${withheldNote(read.withheld)}`;
 }
+const withheldNote = (n) => (n ? `\n(${n} fact(s) held by teams whose records stay on this device are not included.)` : "");
+
+/**
+ * The register as items a call chooses from (src/shared/contextSelection.js): each fact named by its subject,
+ * a site or a contract also by its customer, a contact by the customer it speaks for, and who decides by the
+ * words of a purchase. Null without the database.
+ */
+export async function registerBlock(companyId, text = "") {
+  if (!api()) return null;
+  let read;
+  try { read = await call("registerPrompt")(companyId, { text: String(text || "").slice(0, 4000) }); } catch { return null; }
+  if (!read?.items?.length) return null;
+  return {
+    kind: "register", header: REGISTER_HEADER, footer: withheldNote(read.withheld).trim() || undefined,
+    items: read.items.map((f) => ({
+      id: f.id, label: `${f.subject} · ${f.fact}`, text: f.text, fact: f.fact, status: f.status, subject: f.subject, detail: (f.values || []).join(" / "),
+      subjects: f.fact === "contact_for" ? [f.subject, ...(f.values || [])] : [f.subject],
+      triggers: DECIDES.has(f.fact) ? PURCHASE_WORDS : undefined,
+    })),
+  };
+}
+const DECIDES = new Set(["approves", "deputy_for"]);
+const PURCHASE_WORDS = FACT_WORDS.approves.split(" ");
 
 /**
  * Why an action must wait for the owner: it carries a value of a disputed fact, or one the owner did not choose.

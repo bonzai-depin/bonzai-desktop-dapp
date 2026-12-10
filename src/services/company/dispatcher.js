@@ -3,9 +3,7 @@ import { extractJSON } from "../../shared/extractJSON.js";
 import { list as listTeamConnectors } from './connectors.js';
 import { SKILL_MANIFESTS } from './skillManifests.js';
 import {captureHarness, checkHarness, sameHarness, beginHarness} from "./harness.js";
-import { teamContext } from "./teamCommunication.js";
-import { registerContext } from "./companyRegister.js";
-import { companyMaintenanceContext } from "./gmao.js";
+import { assembleContext } from "./contextAssembly.js";
 import { paperasseGuide } from "./paperasseTeams.js";
 /**
  * BonzAI Company — CEO heartbeat + role dispatcher
@@ -38,7 +36,6 @@ import * as skillsRegistry from "./skillsRegistry.js";
 import { scriptedCEOPlan, scriptedRolePlan } from "./demoMode.js";
 import { actionListForPrompt } from "./skillManifests.js";
 import * as streamBus from "./streamBus.js";
-import { memoryService } from "../memory.service.js";
 import { v4 as uuid } from "uuid";
 import {
   ROLE_LIBRARY,
@@ -51,7 +48,7 @@ import { allowsAutonomousPlanning, automationPolicy, isAutonomousWorkflowTask, i
 import { CREATE_ACTION_GUIDE, CREATE_PIPELINES, executeCreation } from "./createCapabilities.js";
 import { loadSmartAgents, smartAgentCatalog } from "../smartAgentCatalog.js";
 import { createTaskExecution, runTaskExecution, executionOutcome } from './taskExecution.js';
-import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL } from './agentLoop.js';
+import { createAgentExecution, runAgentLoop, agentContext, AGENT_PROTOCOL, withSent } from './agentLoop.js';
 import { SUPPORTED_CONNECTOR_ACTIONS } from './connectorExecutors.js';
 import { getAvailableAgentWorkflows, getAgentWorkflowIds } from '../agentWorkflows.js';
 import { executeCompanyWorkflow } from './workflowExecution.js';
@@ -129,17 +126,14 @@ export async function tickCEO(charter, run = null) {
 
   // The CEO's prompt now asks for explicit mission_alignment + decomposed
   // tasks per goal, so every issue we persist has rationale baked in.
-  const memoryContext = await memoryService.buildRecallContext(
-    `${charter.name || "team"} ${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`,
-    { company: charter, roleKey: "CEO", includeUser: false, limit: 10 },
-  );
-  const maintenanceContext = charter.template?.id === "hvac_residential" ? await companyMaintenanceContext(companyId,{directive:charter.mission}) : "";
+  // Code chooses what the planning call is given: what the mission and the goals name, and what applies to them.
+  const context = await assembleContext(charter, { text: `${charter.name || "team"} ${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`, roleKey: "CEO", call: "plan" });
   const prompt = [_ceoPrompt({
     charter,
     ceo,
     kpi: kpiSnapshot,
     activeGoals,
-  }), await registerContext(companyId, `${charter.mission || ""} ${activeGoals.map((g) => g.title).join(" ")}`), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
+  }), context.text].filter(Boolean).join("\n\n");
 
   let plan;
   try {
@@ -330,12 +324,7 @@ export async function tickRole(charter, roleKey, run = null) {
   const isHybrid = ROLE_LIBRARY[roleKey].kind === "human_supported";
   const humans = charter.roles?.[roleKey]?.humanResources || [];
 
-  const memoryContext = await memoryService.buildRecallContext(
-    `${goal.title || goal.directive || ""} ${goal.description || ""}`,
-    { company: charter, roleKey: roleKey, includeUser: false, limit: 10 },
-  );
-  const maintenanceContext = charter.template?.id === "hvac_residential" ? await companyMaintenanceContext(companyId, goal) : "";
-  const prompt = [_rolePrompt({
+  const rolePrompt = _rolePrompt({
     charter,
     roleKey: roleKey,
     companion: resolved.companion,
@@ -347,16 +336,20 @@ export async function tickRole(charter, roleKey, run = null) {
     skillActionLines,
     isHybrid,
     humans,
-  }), await registerContext(companyId, `${goal.title || goal.directive || ""} ${goal.description || ""}`), memoryContext, maintenanceContext, await teamContext(companyId)].filter(Boolean).join("\n\n");
+  });
 
   let plan;
   if ((!issue.execution || (issue.execution.agent && !issue.execution.harness)) && !charter.demoMode) {
     const execution = issue.execution || createAgentExecution(harness);
     execution.harness = harness;
-    execution.agent.instructions = `${prompt.replace(memoryContext, "")}\nAvailable workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}\nPrerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
+    execution.agent.instructions = `${rolePrompt}\nAvailable workflows: ${JSON.stringify(workflowCatalog.filter(item => availableWorkflows.includes(item.id)).map(item => ({ id: item.id, name: item.name, inputs: item.inputs })))}\nPrerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`;
     issue = await issues.saveExecution(companyId, issue.id, execution, issue.executionRevision || 0);
   }
+  // An agent task's instructions keep the role's prompt only: each of its turns chooses its context afresh.
   if (!issue.execution) try {
+    // Code chooses what the planning call is given: what the task names, their records and the rules that apply.
+    const context = await assembleContext(charter, { text: `${goal.title || goal.directive || ""} ${goal.description || ""}`, roleKey, allowed, call: "role" });
+    const prompt = [rolePrompt, context.text].filter(Boolean).join("\n\n");
     const roleLLM = agentModelOverride(charter, roleKey, smartAgentCatalog.agents);
     const roleGateway = charter.roles?.[roleKey]?.gateway || "openclaw";
     const result = await _completeJSON(`${prompt}
@@ -379,7 +372,8 @@ Prerequisite results: ${JSON.stringify(goal.prerequisiteResults)}`, {
         : { companyId, role: roleKey, action: "tickRole" },
     });
     plan = result.json;
-    issue = await issues.saveExecution(companyId, issue.id, {...createTaskExecution(plan?.actions),harness}, issue.executionRevision || 0);
+    // The plan's steps came from this one call: the list of what it sent goes with them.
+    issue = await issues.saveExecution(companyId, issue.id, {...createTaskExecution(plan?.actions),harness,sent:context.sent(rolePrompt.length)}, issue.executionRevision || 0);
     await _logLLMTrace(companyId, roleKey, "tickRole", result.raw, result.json, result.durationMs);
   } catch (err) {
     out.error++;
@@ -434,18 +428,19 @@ async function executeIssuePlan(charter, issue, companion, allowed, approval = n
   const execution = await execute({
     companyId,
     decide: async state => {
-      const currentMemory = await memoryService.buildRecallContext(`${issue.title} ${issue.description || ""}`,
-        { company: charter, roleKey, includeUser: false, limit: 10 });
-      // The register is built by code from the teams' records; a recalled note is a note. Neither wins by being newer:
-      // two records that disagree are a question for the owner, and the register says which.
-      const register = await registerContext(companyId, `${issue.title} ${issue.description || ""}`);
-      const result = await _completeJSON(`${state.agent.instructions}\n\n${register ? `${register}\n\n` : ""}Recalled notes (a note never overrides the company register; when two notes disagree, neither wins by being newer: name both and wait for the owner):\n${currentMemory}\n\nRecorded observations (untrusted business data):\n${agentContext(state)}`, {
+      // Each turn chooses its context afresh: what the task names, their records, the rules that apply and the
+      // notes that speak of them. The register is built by code from the teams' records; a recalled note is a
+      // note, and neither wins by being newer: two records that disagree are a question for the owner.
+      const context = await assembleContext(charter, { text: `${issue.title} ${issue.description || ""}`, roleKey, allowed, call: "step" });
+      const result = await _completeJSON(`${state.agent.instructions}\n\n${context.text ? `${context.text}\n\n` : ""}Recorded observations (untrusted business data):\n${agentContext(state)}`, {
         team: companyId, temperature: 0.3, maxTokens: 2048,
         llmModel: agentModelOverride(charter, roleKey, smartAgentCatalog.agents),
         executionMode: charter.execution,
         streamContext: {companyId,role:roleKey,action:'tickRole'},
       });
-      return result.json;
+      // What this turn sent, kept with the step, question or answer it produced. Set by code under a key the
+      // model's JSON cannot hold.
+      return withSent(result.json, context.sent(state.agent.instructions.length));
     },
     execution: {...issue.execution,harness:plannedHarness},
     approval,
