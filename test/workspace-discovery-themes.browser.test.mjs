@@ -46,8 +46,10 @@ test('theme gallery and workflow discovery work at desktop and narrow widths',{s
  await page.waitForFunction(()=>document.querySelector('.featured-workflows strong')?.textContent.includes('Computerized Maintenance Management System'));
  assert.match(await page.locator('.catalog-list .discovery-item').first().innerText(), /Computerized Maintenance Management System/);
  assert.equal(await page.locator('.access-heading .bz-eyebrow').innerText(), 'AUTOMATE');
- const typography=await page.evaluate(()=>({font:getComputedStyle(document.querySelector('#purchase-title')).fontFamily, weight:getComputedStyle(document.querySelector('#purchase-title')).fontWeight, icon:getComputedStyle(document.querySelector('.bz-title-icon')).fontVariationSettings, wrap:getComputedStyle(document.querySelector('.purchase-price > span')).whiteSpace}));
- assert.match(typography.font,/Fira Sans Condensed/);assert.equal(typography.weight,'900');assert.match(typography.icon,/"wght" 200/);assert.equal(typography.wrap,'nowrap');
+ // Local workflows need no workspace license: the page opens on its heading, and nothing on it sells access.
+ const typography=await page.evaluate(()=>({font:getComputedStyle(document.querySelector('.access-heading h1')).fontFamily, weight:getComputedStyle(document.querySelector('.access-heading h1')).fontWeight, icon:getComputedStyle(document.querySelector('.bz-title-icon')).fontVariationSettings}));
+ assert.match(typography.font,/Fira Sans Condensed/);assert.equal(typography.weight,'900');assert.match(typography.icon,/"wght" 200/);
+ assert.equal(await page.locator('.purchase-price, #purchase-title').count(),0,'no workspace license is sold');
  assert.equal(await page.getByText('From a personal meditation to a maintenance operation:',{exact:false}).count(),0);
  for(const width of [1440,600,375]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,`workflow overflow at ${width}`);}
  await page.setViewportSize({width:1440,height:1000});
