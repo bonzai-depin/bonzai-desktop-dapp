@@ -24,3 +24,38 @@ for (const [locale, values] of Object.entries(categories)) {
   );
   Object.assign(rcDownloadMessages[locale].rcDownloads, { downloading: values[9], completed: values[10], failed: values[11] });
 }
+
+// A row names the part it is, never a model: "Image model", "Text encoder" (src/utils/downloadParts.js).
+const models = {
+  en: ['Language model', 'Image model', 'Voice model', 'Music model', 'Video model', '3D model', 'Vision model', 'Forecast model', 'Model files'],
+  zh: ['语言模型', '图像模型', '语音模型', '音乐模型', '视频模型', '3D 模型', '视觉模型', '预测模型', '模型文件'],
+  ko: ['언어 모델', '이미지 모델', '음성 모델', '음악 모델', '동영상 모델', '3D 모델', '시각 모델', '예측 모델', '모델 파일'],
+  ja: ['言語モデル', '画像モデル', '音声モデル', '音楽モデル', '動画モデル', '3D モデル', '視覚モデル', '予測モデル', 'モデルファイル'],
+  es: ['Modelo de lenguaje', 'Modelo de imagen', 'Modelo de voz', 'Modelo de música', 'Modelo de vídeo', 'Modelo 3D', 'Modelo de visión', 'Modelo de previsión', 'Archivos del modelo'],
+  fr: ['Modèle de langage', 'Modèle d’image', 'Modèle vocal', 'Modèle musical', 'Modèle vidéo', 'Modèle 3D', 'Modèle de vision', 'Modèle de prévision', 'Fichiers du modèle'],
+  ru: ['Языковая модель', 'Модель изображений', 'Голосовая модель', 'Музыкальная модель', 'Видеомодель', '3D-модель', 'Модель зрения', 'Модель прогнозирования', 'Файлы модели'],
+};
+const parts = {
+  en: { components: 'Supporting files', textEncoder: 'Text encoder', decoder: 'Decoder', adapter: 'Adapter', refiner: 'Refiner', projector: 'Vision projector', upscaler: 'Upscaler', tagger: 'Speech tagger', handTracker: 'Hand tracker', lyrics: 'Lyrics model' },
+  zh: { components: '配套文件', textEncoder: '文本编码器', decoder: '解码器', adapter: '适配器', refiner: '细化模型', projector: '视觉投影器', upscaler: '超分辨率模型', tagger: '语音标注器', handTracker: '手部追踪器', lyrics: '歌词模型' },
+  ko: { components: '보조 파일', textEncoder: '텍스트 인코더', decoder: '디코더', adapter: '어댑터', refiner: '리파이너', projector: '비전 프로젝터', upscaler: '업스케일러', tagger: '음성 태거', handTracker: '손 추적기', lyrics: '가사 모델' },
+  ja: { components: '補助ファイル', textEncoder: 'テキストエンコーダー', decoder: 'デコーダー', adapter: 'アダプター', refiner: 'リファイナー', projector: 'ビジョンプロジェクター', upscaler: 'アップスケーラー', tagger: '音声タガー', handTracker: 'ハンドトラッカー', lyrics: '歌詞モデル' },
+  es: { components: 'Archivos de apoyo', textEncoder: 'Codificador de texto', decoder: 'Decodificador', adapter: 'Adaptador', refiner: 'Refinador', projector: 'Proyector de visión', upscaler: 'Escalador', tagger: 'Etiquetador de voz', handTracker: 'Seguimiento de manos', lyrics: 'Modelo de letras' },
+  fr: { components: 'Fichiers associés', textEncoder: 'Encodeur de texte', decoder: 'Décodeur', adapter: 'Adaptateur', refiner: 'Affineur', projector: 'Projecteur de vision', upscaler: 'Modèle d’agrandissement', tagger: 'Étiqueteur vocal', handTracker: 'Suivi des mains', lyrics: 'Modèle de paroles' },
+  ru: { components: 'Вспомогательные файлы', textEncoder: 'Кодировщик текста', decoder: 'Декодер', adapter: 'Адаптер', refiner: 'Уточняющая модель', projector: 'Визуальный проектор', upscaler: 'Модель увеличения', tagger: 'Речевой разметчик', handTracker: 'Трекер рук', lyrics: 'Модель текстов песен' },
+};
+const rows = {
+  en: { sizeUnknown: 'Size not known', partFiles: '{name} · {count} files' },
+  zh: { sizeUnknown: '大小未知', partFiles: '{name} · {count} 个文件' },
+  ko: { sizeUnknown: '크기 알 수 없음', partFiles: '{name} · 파일 {count}개' },
+  ja: { sizeUnknown: 'サイズ不明', partFiles: '{name} · {count} ファイル' },
+  es: { sizeUnknown: 'Tamaño desconocido', partFiles: '{name} · {count} archivos' },
+  fr: { sizeUnknown: 'Taille inconnue', partFiles: '{name} · {count} fichiers' },
+  ru: { sizeUnknown: 'Размер неизвестен', partFiles: '{name} · файлов: {count}' },
+};
+for (const [locale, values] of Object.entries(models)) {
+  Object.assign(rcDownloadMessages[locale].rcDownloads, rows[locale], {
+    models: Object.fromEntries(['language', 'image', 'audio', 'music', 'video', '3d', 'vision', 'forecast', 'resources'].map((key, index) => [key, values[index]])),
+    parts: parts[locale],
+  });
+}

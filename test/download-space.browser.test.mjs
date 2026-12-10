@@ -24,9 +24,10 @@ test('download requirements show the total and refuse a download that cannot fit
       window.downloadState = reactive({
         category: 'video',
         items: [
-          { category: 'video', repo: 'Lightricks/LTX-2', size: '54 GB' },
-          { category: 'video', name: 'ltx-2-19b-distilled-q3_k_s.gguf', size: '8.7 GB' },
-          { category: 'video', name: 'ltx-2-image2vid-adapter.safetensors', size: '4.9 GB' },
+          // The sizes the plan pinned; the card's total is their sum.
+          { category: 'video', repo: 'Lightricks/LTX-2', bytes: 54_313_297_628 },
+          { category: 'video', name: 'ltx-2-19b-distilled-q3_k_s.gguf', expected_size: 8_700_000_000 },
+          { category: 'video', name: 'ltx-2-image2vid-adapter.safetensors', bytes: 4_900_000_000 },
         ],
         needBytes: 67_913_297_628, needKnown: true, freeBytes: 400e9,
         onDownload: () => window.downloadClicks++,
@@ -59,8 +60,10 @@ test('download requirements show the total and refuse a download that cannot fit
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       for (const width of [1440, 720]) {
         await page.setViewportSize({ width, height: 520 });
-        await page.evaluate(() => Object.assign(window.downloadState, { freeBytes: 400e9, needKnown: true }));
+        await page.evaluate(() => { Object.assign(window.downloadState, { freeBytes: 400e9, needKnown: true }); window.downloadState.items[2] = { ...window.downloadState.items[2], bytes: 4_900_000_000 }; });
         assert.equal(await total.innerText(), '68 GB', `${theme}/${width}: the total shows before anything downloads`);
+        assert.deepEqual(await panel.locator('.bz-download-requirement__name').allInnerTexts(), ['Supporting files', 'Video model', 'Adapter'], `${theme}/${width}: rows name parts, not files`);
+        assert.deepEqual(await panel.locator('.bz-download-requirement__meta').allInnerTexts(), ['54 GB', '8.7 GB', '4.9 GB'], `${theme}/${width}: each row's pinned size`);
         assert.equal(await space.count(), 0, `${theme}/${width}: no warning when it fits`);
         assert.ok(await button.isEnabled());
         assert.ok(await contrast(total) >= 4.5, `${theme}/${width}: the total is readable`);
@@ -69,7 +72,11 @@ test('download requirements show the total and refuse a download that cannot fit
         await page.evaluate(() => Object.assign(window.downloadState, { freeBytes: 40e9 }));
         await space.waitFor();
         assert.equal(await space.innerText(), 'Needs 68 GB; 40 GB is free on this computer. Free up space to download.');
-        assert.ok(await button.isDisabled(), `${theme}/${width}: a download that cannot fit does not start`);
+        assert.equal(await button.getAttribute('aria-disabled'), 'true', `${theme}/${width}: a download that cannot fit does not start`);
+        await button.focus();
+        assert.ok(await button.evaluate(element => document.activeElement === element), `${theme}/${width}: the keyboard reaches the reason`);
+        await button.evaluate(element => element.click());
+        assert.equal(await page.evaluate(() => window.downloadClicks), 0, `${theme}/${width}: pressing it starts nothing`);
         assert.ok(await contrast(space) >= 4.5, `${theme}/${width}: the reason is readable on the warning card`);
         assert.ok(await panel.evaluate(element => element.classList.contains('is-blocked')));
         assert.ok(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), `${theme}/${width}: the reason wraps inside the card`);
@@ -79,8 +86,9 @@ test('download requirements show the total and refuse a download that cannot fit
         assert.match(described, /40 GB is free/, `${theme}/${width}: the button's description gives the reason`);
         if (shots) await page.screenshot({ path: `${shots}/space-full-${theme}-${width}.png` });
 
-        await page.evaluate(() => Object.assign(window.downloadState, { freeBytes: 400e9, needKnown: false }));
+        await page.evaluate(() => { window.downloadState.freeBytes = 400e9; window.downloadState.items[2] = { ...window.downloadState.items[2], bytes: null }; });
         assert.equal(await total.innerText(), 'At least 68 GB', `${theme}/${width}: an unpinned file makes the total a lower bound`);
+        assert.equal(await panel.locator('.bz-download-requirement__meta').nth(2).innerText(), 'Size not known', `${theme}/${width}: and its row says so`);
       }
     }
     await button.click({ trial: false }).catch(() => {});

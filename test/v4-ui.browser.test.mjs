@@ -85,7 +85,9 @@ test('RC shell, modal keyboard paths and constrained layouts', { skip: !url, tim
     const chatDownload = page.locator('.bz-text-chat__setup .bz-download-requirement')
     await chatDownload.waitFor()
     assert.equal(await chatDownload.count(), 1, 'setup offers one selected model')
-    assert.match(await chatDownload.innerText(), /\.gguf/i, 'selected language model filename is visible')
+    // The card names what downloads by its part; the file name is the model's name, which a form never shows.
+    assert.match(await chatDownload.innerText(), /Language model/, 'the selected language model is listed')
+    assert.doesNotMatch(await chatDownload.innerText(), /\.gguf/i, 'without its file name')
     assert.doesNotMatch(await chatDownload.innerText(), /unknown|runtime depends|larger outputs/i)
     assert.equal(await page.getByRole('button', { name: 'Show chat history', exact: true }).getAttribute('aria-expanded'), 'false')
     assert.equal(await page.locator('.bz-model-rec__reason').count(), 0)

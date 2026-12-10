@@ -3,32 +3,33 @@
     <div class="bz-download-requirement__head">
       <span class="material-symbols-outlined bz-download-requirement__icon" aria-hidden="true">{{ error ? 'error_outline' : noSpace ? 'hard_drive' : 'download' }}</span>
       <div class="bz-download-requirement__heading">
-        <p class="bz-download-requirement__title">{{ heading }}</p>
-        <p v-if="totalText && !active" class="bz-download-requirement__total">{{ totalText }}</p>
+        <p class="bz-download-requirement__title fira-sans-condensed-black-italic">{{ heading }}</p>
+        <p v-if="totalText && !active" class="bz-download-requirement__total bz-metric fira-sans-condensed-black-italic">{{ totalText }}</p>
       </div>
       <div class="bz-download-requirement__actions">
-        <span v-if="active" class="bz-download-requirement__percent" role="status">{{ percent }}%</span>
+        <span v-if="active" class="bz-download-requirement__percent bz-metric fira-sans-condensed-black-italic" role="status">{{ percent }}%</span>
         <button v-if="active && cancellable" type="button" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="cancelling" v-tip="t(cancelling ? 'genScreen.downloadCancelling' : 'genScreen.downloadCancelTip')" @click="$emit('cancel')">{{ $t('common.cancel') }}</button>
-        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="disabled || noSpace" v-tip="disabled ? disabledReason : noSpace ? spaceText : t('genScreen.downloadTip')" @click="$emit('download')">
+        <!-- Off but focusable: the keyboard reaches why, in the tooltip and the description. -->
+        <button v-if="!active" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :aria-disabled="blocked ? 'true' : null" v-tip="disabled ? disabledReason : noSpace ? spaceText : t('genScreen.downloadTip')" @click="blocked || $emit('download')">
           {{ actionLabel || $t('common.download') }}
         </button>
       </div>
     </div>
     <ul v-if="entries.length && !(active && taskEntries.length)" class="bz-download-requirement__list">
-      <li v-for="entry in entries" :key="entry.name || entry.category">
+      <li v-for="entry in entries" :key="rowKey(entry)">
         <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">inventory_2</span>
-        <span class="bz-download-requirement__name">{{ entry.name || categoryLabel(entry.category) }}</span>
-        <span v-if="entry.size" class="bz-mono bz-download-requirement__meta">{{ entry.size }}</span>
+        <span class="bz-download-requirement__name">{{ rowLabel(entry) }}</span>
+        <span class="bz-metric bz-download-requirement__meta">{{ entry.bytes ? downloadSize(entry.bytes, number) : t('rcDownloads.sizeUnknown') }}</span>
       </li>
     </ul>
     <p v-if="noSpace" class="bz-download-requirement__space" role="status">{{ spaceText }}</p>
     <progress v-if="active" class="bz-download-requirement__progress" :value="percent" max="100" :aria-label="heading" />
     <ul v-if="active && tasks.length" class="bz-download-requirement__list bz-download-requirement__tasks">
-      <li v-for="task in taskEntries" :key="task.name || task.category">
+      <li v-for="(task, index) in taskEntries" :key="task.name || index">
         <span class="material-symbols-outlined bz-download-requirement__crate" aria-hidden="true">inventory_2</span>
-        <span class="bz-download-requirement__name">{{ task.name || categoryLabel(task.category) }}</span>
+        <span class="bz-download-requirement__name">{{ rowLabel(task) }}</span>
         <span v-if="task.status !== 'downloading'" class="bz-download-requirement__meta bz-download-requirement__status" data-i18n-skip>{{ taskStatusLabels[task.status] }}</span>
-        <span class="bz-download-requirement__percent">{{ task.progress }}%</span>
+        <span class="bz-download-requirement__percent bz-metric fira-sans-condensed-black-italic">{{ task.progress }}%</span>
       </li>
     </ul>
     <p v-if="error" class="bz-download-requirement__error" role="alert" :tabindex="error !== displayError ? 0 : null" v-tip="error !== displayError ? error : ''">{{ displayError }}</p>
@@ -67,70 +68,87 @@ const heading = computed(() => props.title || t(props.active ? 'create.downloadi
 const entries = computed(() => downloadItems(props.items, props.category));
 const taskEntries = computed(() => downloadTasks(props.tasks, props.items, props.category));
 const taskStatusLabels = computed(() => ({ downloading: t('rcDownloads.downloading'), completed: t('rcDownloads.completed'), failed: t('rcDownloads.failed') }));
-const categoryLabel = category => t('rcDownloads.categories.' + category).toLowerCase();
+// A row names its part, never a file or repository: those are model identifiers.
+const partLabel = row => row.label || (row.part === 'model' ? t(`rcDownloads.models.${row.category}`) : t(`rcDownloads.parts.${row.part}`));
+const rowLabel = row => row.count > 1 ? t('rcDownloads.partFiles', { name: partLabel(row), count: number(row.count) }) : partLabel(row);
+const rowKey = row => row.label || `${row.part}:${row.category}`;
 const displayError = computed(() => props.error === t('rcDownloads.authRequired') ? props.error : t('rcDownloads.downloadFailed'));
 const percent = computed(() => downloadPercent(props.progress));
-const needSize = computed(() => props.needBytes > 0 ? downloadSize(props.needBytes, number) : '');
-const totalText = computed(() => needSize.value && (props.needKnown ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
-const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && props.needBytes > props.freeBytes);
+// The total is the sum of the rows, in the same format, so the card never disagrees with itself. A row without a
+// pinned size makes it a lower bound; a card without rows (a refusal carries only totals) shows the plan's.
+const rowBytes = computed(() => entries.value.reduce((sum, row) => sum + (row.bytes || 0), 0));
+const rowsKnown = computed(() => entries.value.every(row => row.bytes));
+const totalBytes = computed(() => entries.value.length ? (rowsKnown.value ? rowBytes.value : Math.max(rowBytes.value, props.needBytes)) : props.needBytes);
+const totalKnown = computed(() => entries.value.length ? rowsKnown.value : props.needKnown);
+const needSize = computed(() => totalBytes.value > 0 ? downloadSize(totalBytes.value, number) : '');
+const totalText = computed(() => needSize.value && (totalKnown.value ? needSize.value : t('rcDownloads.totalAtLeast', { size: needSize.value })));
+const noSpace = computed(() => !props.active && Number.isFinite(props.freeBytes) && Math.max(totalBytes.value, props.needBytes) > props.freeBytes);
+const blocked = computed(() => props.disabled || noSpace.value);
 const spaceText = computed(() => t('rcDownloads.noSpace', { size: needSize.value, free: downloadSize(props.freeBytes, number) }));
 </script>
 
 <style scoped>
 .bz-download-requirement {
   --download-accent: var(--bz-accent);
+  --download-icon: calc(var(--bz-space-6) + var(--bz-space-3));
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  margin-block: var(--bz-space-3);
+  margin-block: var(--bz-space-6);
   padding: var(--bz-space-4);
   border: 1px solid color-mix(in srgb, var(--download-accent) 65%, var(--bz-border-strong));
-  border-inline-start: 4px solid var(--download-accent);
+  border-inline-start: var(--bz-space-1) solid var(--download-accent);
   border-radius: var(--bz-radius-md);
   background: color-mix(in srgb, var(--download-accent) 12%, var(--bz-panel));
   color: var(--bz-fg);
   font-family: var(--bz-font-body);
   font-size: var(--bz-size-body);
-  line-height: 1.5;
+  line-height: var(--bz-leading-lead);
 }
+/* The margin parts the card from what is beside it, not from the edge of the panel that holds it. */
+.bz-download-requirement:first-child { margin-block-start: 0; }
+.bz-download-requirement:last-child { margin-block-end: 0; }
 .bz-download-requirement.is-error { --download-accent: var(--bz-danger); }
 .bz-download-requirement.is-blocked { --download-accent: var(--bz-warning); }
-.bz-download-requirement__head { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); }
+.bz-download-requirement__head { display: grid; grid-template-columns: var(--download-icon) minmax(0, 1fr) auto; align-items: center; gap: var(--bz-space-3); }
 .bz-download-requirement__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--bz-space-3); }
 .bz-download-requirement__actions button { flex-shrink: 0; }
 .bz-download-requirement__icon {
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
+  width: var(--download-icon);
+  height: var(--download-icon);
   border-radius: var(--bz-radius-sm);
   background: color-mix(in srgb, var(--download-accent) 18%, var(--bz-panel));
   color: var(--download-accent);
-  font-size: 22px;
+  font-size: var(--bz-type-20);
 }
 .is-error .bz-download-requirement__icon { color: var(--bz-danger); }
 .bz-download-requirement__heading { min-width: 0; display: grid; gap: var(--bz-space-1); }
-.bz-download-requirement__total { margin: 0; font-family: var(--bz-font-body); font-size: var(--bz-size-meta); color: var(--bz-fg-mid); font-variant-numeric: tabular-nums; }
-.bz-download-requirement__space { margin: var(--bz-space-4) 0 0; max-width: var(--bz-measure); font-size: var(--bz-size-meta); color: var(--bz-fg); }
-.bz-download-requirement__title { margin: 0; flex: 1; min-width: 0; font-weight: 900; font-style: italic; font-family: 'Fira Sans Condensed', sans-serif; font-size: 18px; line-height: 1.4; color: var(--bz-fg); }
-.bz-download-requirement__list { list-style: none; margin: var(--bz-space-4) 0 0; padding: 0; display: grid; gap: var(--bz-space-2); font-size: 12px; }
-.bz-download-requirement__list li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); align-items: start; min-width: 0; padding-block: var(--bz-space-1); }
-.bz-download-requirement__name { min-width: 0; overflow-wrap: anywhere; text-transform: lowercase; }
-.bz-download-requirement__percent { font-family: 'Fira Sans Condensed', sans-serif; font-style: italic; font-weight: 900; font-size: 16px; font-variant-numeric: tabular-nums; }
-.bz-download-requirement__crate { font-size: 16px; color: var(--bz-fg-mid); justify-self: center; margin-top: 1px; }
+.bz-download-requirement__title { margin: 0; min-width: 0; font-size: var(--bz-type-18); line-height: var(--bz-leading-item-title); color: var(--bz-fg); }
+/* The headline figure: what the download takes. Row sizes stay smaller beside their names. */
+.bz-download-requirement__total { margin: 0; font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--bz-fg); }
+/* Sentences under the head start at the name column. */
+.bz-download-requirement__space,
+.bz-download-requirement__error { margin: var(--bz-space-4) 0 0; padding-inline-start: calc(var(--download-icon) + var(--bz-space-3)); max-width: var(--bz-measure); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
+.bz-download-requirement__space { color: var(--bz-fg); }
+.bz-download-requirement__error { color: color-mix(in srgb, var(--bz-danger) 70%, var(--bz-fg)); overflow-wrap: anywhere; }
+.bz-download-requirement__list { list-style: none; margin: var(--bz-space-4) 0 0; padding: 0; display: grid; gap: var(--bz-space-2); font-size: var(--bz-size-meta); line-height: var(--bz-leading-meta); }
+.bz-download-requirement__list li { display: grid; grid-template-columns: var(--download-icon) minmax(0, 1fr) auto; column-gap: var(--bz-space-3); row-gap: var(--bz-space-1); align-items: start; min-width: 0; padding-block: var(--bz-space-1); }
+.bz-download-requirement__name { min-width: 0; overflow-wrap: anywhere; }
+.bz-download-requirement__percent { font-size: var(--bz-type-16); }
+.bz-download-requirement__crate { font-size: var(--bz-type-16); color: var(--bz-fg-mid); justify-self: center; }
 .bz-download-requirement__meta { color: var(--bz-fg-mid); text-align: end; }
 .bz-download-requirement__list .bz-download-requirement__meta,
 .bz-download-requirement__list .bz-download-requirement__percent { grid-column: 3; grid-row: 1; }
 .bz-download-requirement__tasks .bz-download-requirement__status { grid-column: 2; grid-row: 2; text-align: start; }
-.bz-download-requirement__tasks { max-height: 180px; overflow: auto; }
-.bz-download-requirement__progress { display: block; width: 100%; height: 6px; margin-top: var(--bz-space-4); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill); overflow: hidden; }
+.bz-download-requirement__tasks { max-height: calc(var(--bz-space-8) * 3 - var(--bz-space-3)); overflow: auto; }
+.bz-download-requirement__progress { display: block; width: 100%; height: calc(var(--bz-space-1) * 1.5); margin-top: var(--bz-space-4); border: 0; accent-color: var(--download-accent); border-radius: var(--bz-radius-pill); overflow: hidden; }
 .bz-download-requirement__progress::-webkit-progress-bar { background: var(--bz-raised); }
 .bz-download-requirement__progress::-webkit-progress-value { background: var(--download-accent); }
-.bz-download-requirement__error { color: color-mix(in srgb, var(--bz-danger) 70%, var(--bz-fg)); margin: var(--bz-space-4) 0 0; font-size: 12px; overflow-wrap: anywhere; }
 @container (max-width: 440px) {
-  .bz-download-requirement__head { grid-template-columns: 36px minmax(0, 1fr); }
+  .bz-download-requirement__head { grid-template-columns: var(--download-icon) minmax(0, 1fr); }
   .bz-download-requirement__actions { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
 }
 </style>

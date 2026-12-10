@@ -5,7 +5,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
 import { getAuthHeaders } from "../../services/auth.service.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
-import { downloadNeed } from "../../utils/downloadPresentation.js";
+import { downloadNeed, planRows, refusedPlan } from "../../utils/downloadPresentation.js";
 
 /**
  * Capture from the field. A photo of a nameplate or a technician's typed note is filed in the
@@ -44,7 +44,7 @@ async function checkVision() {
     const res = await fetch(`${api()}/pipelines/plan`, { method: "POST", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ pipeline: "vision" }), signal: AbortSignal.timeout(10000) });
     const data = await res.json();
     if (data.ok === true) { vision.value = { state: "ready", items: [], active: false, error: "" }; stopPoll(); return; }
-    const items = [...(data.required_files || []), ...(data.repos || [])].filter((x) => !x.ok).map((x) => ({ name: x.name || x.repo_id || x.repo || "" })).filter((x) => x.name);
+    const items = planRows(data, "vision");
     vision.value = { ...vision.value, state: "missing", items: items.length ? items : [{ category: "vision" }], error: "", plan: data };
   } catch {
     // The local media service is not answering: the photo can still be queued and is read once it is.
@@ -57,7 +57,7 @@ async function downloadVision() {
   try {
     const res = await fetch(`${api()}/pipelines/prefetch`, { method: "POST", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ pipeline: "vision" }) });
     // It does not fit: the card says how much it takes and how much is free, and nothing starts.
-    if (res.status === 507) { vision.value = { ...vision.value, active: false, plan: await res.json().catch(() => ({})) }; return; }
+    if (res.status === 507) { vision.value = { ...vision.value, active: false, plan: refusedPlan(vision.value.plan, await res.json().catch(() => ({}))) }; return; }
     if (!res.ok && res.status !== 202) throw new Error("Download could not start.");
     stopPoll();
     poll = setInterval(checkVision, 5000);

@@ -19,7 +19,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
       if (address.pathname === '/src/composables/useBonzaiWeb3.js') return route.fulfill({ contentType: 'application/javascript', body: 'export const useBonzaiWeb3=()=>({walletAddress:{value:null}});' });
       if (address.origin === new URL(url).origin) return route.continue();
       requests.push(`${route.request().method()} ${address.pathname}`);
-      if (address.pathname.endsWith('/pipelines/plan')) return route.fulfill({ json: { ok: false, free_bytes: 900e9, required_files: [], repos: [{ repo: 'ACE-Step/ACE-Step-v1-3.5B', ok: false, missing: 3, bytes: MUSIC_BYTES }] } });
+      if (address.pathname.endsWith('/pipelines/plan')) return route.fulfill({ json: { ok: false, free_bytes: 900e9, required_files: [], repos: [{ repo: 'ACE-Step/acestep-v15-xl-turbo-diffusers', ok: false, missing: 3, bytes: MUSIC_BYTES }] } });
       if (address.pathname.endsWith('/pipelines/prefetch')) return route.fulfill({ status: 202, json: { pipelines_started: ['p1'], pipeline_id: 'p1' } });
       if (address.pathname.endsWith('/downloads/status/p1')) return route.fulfill({ json: { pipeline_id: 'p1', status: 'downloading', active: true, total_progress: 20, tasks: {} } });
       if (address.pathname.endsWith('/downloads/cancel/p1')) return route.fulfill({ json: { ok: true } });
@@ -55,8 +55,9 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
     assert.equal(failure, null, failure);
 
     const card = page.locator('.bz-download-requirement');
-    await card.locator('.bz-download-requirement__name', { hasText: 'language' }).waitFor();
-    await card.locator('.bz-download-requirement__name', { hasText: /ace-step/i }).waitFor();
+    // Each row says what it is: the music model and the lyrics writer, never a repository id or a kind.
+    await card.locator('.bz-download-requirement__name', { hasText: 'Lyrics model' }).waitFor();
+    assert.deepEqual(await card.locator('.bz-download-requirement__name').allInnerTexts(), ['Music model', 'Lyrics model']);
     assert.equal(await card.count(), 1, 'one card for everything Music needs');
     assert.equal(await page.locator('.bz-download-requirement .bz-btn--primary').count(), 1, 'one filled Download');
     const total = await page.evaluate(async (music) => {
@@ -73,7 +74,7 @@ test('Music asks for all it needs on one card with one Download and one Cancel',
     assert.ok(requests.includes('POST /pipelines/prefetch'), 'the music files start downloading too');
     // The main process reports the model file's progress as a fraction.
     await page.evaluate(() => window.progress({}, { filename: window.calls.download[0], percent: 0.5 }));
-    const lyricsRow = card.locator('.bz-download-requirement__tasks li', { hasText: 'language' });
+    const lyricsRow = card.locator('.bz-download-requirement__tasks li', { hasText: 'Lyrics model' });
     await lyricsRow.waitFor();
     assert.equal(await lyricsRow.locator('.bz-download-requirement__percent').innerText(), '50%');
 

@@ -889,7 +889,7 @@ import { addAudioInference } from "../stores/inferenceStore.js";
 import { inspector } from "../services/generationInspector.service.js";
 import { generationElapsedMs } from "../shared/generationTiming.js";
 import { useI18n } from "../i18n/index.js";
-import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
+import { downloadNeed } from "../utils/downloadPresentation.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -2232,7 +2232,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
-        size: downloadSize(r.bytes ?? NaN, number),
+        bytes: Number.isFinite(r.bytes) ? r.bytes : null,
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
@@ -2241,7 +2241,7 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       readiness.missingGguf = allMissing.length > 0;
       readiness.ggufNames = allMissing.map((g) => ({
         name: (g.path || g.name || "").split("/").pop(),
-        size: downloadSize(g.expected_size || NaN, number),
+        bytes: Number(g.expected_size) || null,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;
@@ -2984,8 +2984,8 @@ Use singable, genre-appropriate meter and structure tags. Write in ${targetLang}
       return {
         show: pipeline || lyrics || pipelineActive || lyricsActive,
         active: pipelineActive || lyricsActive,
-        items: [...(pipeline || pipelineActive ? [...readiness.repoDetails, ...readiness.ggufNames] : []), ...(lyrics || lyricsActive ? [{ category: 'text', size: downloadSize(lyricsBytes, number) }] : [])],
-        tasks: [...(pipelineActive ? downloadTaskList.value : []), ...(lyricsActive ? [{ category: 'text', progress: lyricsPercent, status: 'downloading' }] : [])],
+        items: [...(pipeline || pipelineActive ? [...readiness.repoDetails, ...readiness.ggufNames] : []), ...(lyrics || lyricsActive ? [{ category: 'text', part: 'lyrics', bytes: lyricsBytes }] : [])],
+        tasks: [...(pipelineActive ? downloadTaskList.value : []), ...(lyricsActive ? [{ category: 'text', part: 'lyrics', progress: lyricsPercent, status: 'downloading' }] : [])],
         progress,
         bytes: (pipeline ? pipelineBytes : 0) + (lyrics ? lyricsShare : 0),
         known: !pipeline || readiness.needKnown,

@@ -1,3 +1,5 @@
+import { downloadPart } from './downloadParts.js';
+
 /** Lowercase display labels; never mutate case-sensitive download URLs. */
 export const downloadName = value => String(value ?? '').trim().toLowerCase();
 export const downloadPercent = value => {
@@ -18,25 +20,73 @@ export function downloadCategory(value = {}, fallback = 'resources') {
   return fallback !== 'resources' && key !== fallback ? downloadCategory({ category: fallback }) : 'resources';
 }
 
+/**
+ * The rows of a Download Required card. Each row is a part (downloadParts.js) with the bytes the plan pinned for it;
+ * rows that are the same part of the same kind become one row with their bytes added. A row without a pinned size
+ * keeps `bytes` null: the card says the size is not known rather than guessing it.
+ */
 export function downloadItems(items = [], fallback = 'resources') {
-  const entries = new Map();
+  const files = new Set();
+  const rows = new Map();
   for (const item of items) {
     if (!item) continue;
     const value = typeof item === 'string' ? { name: item } : item;
-    const category = downloadCategory(value, fallback);
     const name = downloadName(value.filename || value.repo || value.name);
-    const key = name || category;
-    if (!entries.has(key)) entries.set(key, { category, name, size: String(value.size || value.filesize || '') });
+    const key = name || downloadName(value.part) || downloadCategory(value, fallback);
+    if (files.has(key)) continue;
+    files.add(key);
+    const known = value.part ? { part: value.part } : downloadPart(name);
+    const category = known.category || downloadCategory(value, fallback);
+    const part = known.part;
+    const bytes = pinnedBytes(value);
+    const id = value.label ? `label:${value.label}` : `${part}:${part === 'model' ? category : ''}`;
+    const row = rows.get(id);
+    if (!row) rows.set(id, { category, part, label: value.label || '', names: name ? [name] : [], count: 1, bytes });
+    else {
+      row.count += 1;
+      if (name) row.names.push(name);
+      row.bytes = row.bytes === null || bytes === null ? null : row.bytes + bytes;
+    }
   }
-  return [...entries.values()];
+  return [...rows.values()];
+}
+
+/** The rows a /pipelines/plan answer still lists: each missing repository and file, with the bytes it pinned. */
+export function planRows(plan, category) {
+  if (!plan) return [];
+  const missing = value => Array.isArray(value) ? value.length : Number(value) || 0;
+  const repos = (Array.isArray(plan.repos) ? plan.repos : []).filter(repo => repo && (repo.ok === false || missing(repo.missing) > 0))
+    .map(repo => ({ repo: String(repo.repo ?? repo.repo_id ?? ''), category, bytes: Number.isFinite(repo.bytes) ? repo.bytes : null }));
+  const files = (Array.isArray(plan.required_files) ? plan.required_files : []).filter(file => file && file.ok !== true)
+    .map(file => ({ name: String(file.path || file.name || '').split('/').pop(), category, bytes: Number(file.expected_size) || null }));
+  return [...repos, ...files].filter(row => row.repo || row.name);
+}
+
+/**
+ * A plan after the server refused its download for lack of space: the refusal carries only totals, so the rows of
+ * the plan it answers are kept and only the free space and totals are taken from it.
+ */
+export function refusedPlan(plan, refusal) {
+  return { ...(plan || {}), ...(refusal || {}), repos: plan?.repos, required_files: plan?.required_files };
+}
+
+/** The bytes a plan pinned for an item, or null. A size written as text is the static catalog's: never shown. */
+export function pinnedBytes(value = {}) {
+  for (const field of ['bytes', 'expected_size', 'filesizeBytes']) {
+    const bytes = Number(value[field]);
+    if (Number.isFinite(bytes) && bytes > 0) return bytes;
+  }
+  return null;
 }
 
 export function downloadTasks(tasks = [], items = [], fallback = 'resources') {
   return tasks.map(task => {
     const name = downloadName(task.filename || task.name);
     const item = items.find(item => item && name && downloadName(typeof item === 'string' ? item : item.filename || item.repo || item.name) === name);
-    const category = downloadCategory(task, downloadCategory(typeof item === 'object' ? item : {}, fallback));
-    return { category, name, progress: downloadPercent(task.progress), status: downloadName(task.status) || 'downloading' };
+    const source = typeof item === 'object' && item ? item : {};
+    const known = task.part ? { part: task.part } : source.part ? { part: source.part } : downloadPart(name);
+    const category = known.category || downloadCategory(task, downloadCategory(source, fallback));
+    return { category, part: known.part, label: task.label || source.label || '', name, progress: downloadPercent(task.progress), status: downloadName(task.status) || 'downloading' };
   });
 }
 

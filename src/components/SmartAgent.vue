@@ -392,7 +392,7 @@ import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n, i18n } from "../i18n/index.js";
-import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
+import { downloadNeed } from "../utils/downloadPresentation.js";
 import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
@@ -965,10 +965,10 @@ export default {
                       (Number.isFinite(r.missing) && r.missing > 0),
                   )
                   .flatMap((r) => (Array.isArray(r.repo) ? r.repo : [r.repo])
-                    .map((repo) => ({ repo, size: downloadSize(r.bytes ?? NaN, i18n.number) })));
+                    .map((repo) => ({ repo, bytes: Number.isFinite(r.bytes) ? r.bytes : null })));
                 const missingFiles = (data.required_files || [])
                   .filter((f) => !f.ok || !f.exists)
-                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), size: downloadSize(f.expected_size || NaN, i18n.number) }));
+                  .map((f) => ({ name: (f.path || f.name || "").split("/").pop(), bytes: Number(f.expected_size) || null }));
                 modelReadinessDetails[modelKey] = {
                   repos: missingRepos,
                   files: missingFiles,
@@ -1523,13 +1523,9 @@ export default {
       const detail = modelReadinessDetails[model.key] || {};
       const entries = [...(detail.repos || []), ...(detail.files || [])];
       const primaryNames = [model.filename || model.repo || model.name].flat();
-      const knownFiles = [...primaryNames.map((name) => ({ name, size: model.size })), ...(model.additionalFiles || [])];
-      return (entries.length ? entries : primaryNames).map((entry) => {
-        const value = typeof entry === 'string' ? { name: entry } : entry;
-        const name = value.filename || value.repo || value.name;
-        const known = knownFiles.find((file) => String(file.filename || file.repo || file.name).toLowerCase() === String(name).toLowerCase());
-        return { name, category: model.type, size: value.size || value.filesize || known?.size || '' };
-      });
+      // A plan's rows carry the sizes it pinned. A model without a plan is one file: its published size is that row's.
+      if (entries.length) return entries.map((entry) => ({ ...entry, category: model.type }));
+      return primaryNames.map((name) => ({ name, category: model.type, bytes: Number(model.filesizeBytes) || null }));
     }));
     // The card's total: the plans of the missing media models, and the published size of missing language models.
     const downloadRequirementNeed = computed(() => {

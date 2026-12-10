@@ -28,8 +28,8 @@ const draft=page.getByRole('button',{name:/Draft lyrics/});
 assert.equal(await draft.isDisabled(),true);
 await page.evaluate(()=>{window.audioPreview.readiness.ok=true;window.audioPreview.readiness.authRequired=false;window.audioPreview.musicCaption='Gentle piano instrumental';});
 assert.equal(await page.evaluate(()=>window.audioPreview.canGenerate),true,'manual or instrumental music must not require the optional lyrics LLM');
-// Music lists the lyrics writer on its one Download Required card (its row reads "language").
-await page.locator('.bz-download-requirement').filter({hasText:'language'}).getByRole('button',{name:'Download',exact:true}).click();
+// Music lists the lyrics writer on its one Download Required card, as "Lyrics model".
+await page.locator('.bz-download-requirement').filter({hasText:'Lyrics model'}).getByRole('button',{name:'Download',exact:true}).click();
 await page.waitForFunction(()=>window.audioPreview.lyricsModelReady);
 assert.equal(await draft.isDisabled(),false,'boolean model-check must enable the lyrics writer after download');
 await page.evaluate(()=>{

@@ -67,11 +67,12 @@
 .auth-actions > .bz-btn {
   flex: 1 1 160px;
 }
-.bz-btn:hover:not(:disabled) {
+.bz-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bz-raised);
   border-color: var(--bz-border-strong);
 }
-.bz-btn:disabled {
+/* aria-disabled is off but keeps focus, so the keyboard reaches the reason in its tooltip. */
+.bz-btn:is(:disabled, [aria-disabled="true"]) {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -92,7 +93,7 @@
   border-color: var(--bz-purple-500);
   color: var(--bz-on-accent);
 }
-.bz-btn--primary:hover:not(:disabled) {
+.bz-btn--primary:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.06);
   border-color: var(--bz-purple-300);
   background: var(--bz-purple-500);
@@ -108,7 +109,7 @@
   border-radius: var(--bz-r-sm);
   box-shadow: none;
 }
-.bz-btn--agent-cta:hover:not(:disabled) {
+.bz-btn--agent-cta:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bz-purple-500);
   border-color: var(--bz-purple-300);
   color: var(--bz-on-accent);
@@ -121,7 +122,7 @@
   background: var(--bz-canvas);
   border-color: var(--bz-border);
 }
-.bz-btn--ghost:hover:not(:disabled) {
+.bz-btn--ghost:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bz-raised);
   border-color: var(--bz-border-strong);
   color: var(--bz-fg);
@@ -133,7 +134,7 @@
   border-color: var(--bz-border-strong);
   color: var(--bz-fg);
 }
-.bz-btn--success:hover:not(:disabled) {
+.bz-btn--success:hover:not(:disabled, [aria-disabled="true"]) {
   filter: none;
   background: var(--bz-raised);
   border-color: var(--bz-emerald-500);
@@ -143,7 +144,7 @@
   border-color: var(--bz-border-strong);
   color: var(--bz-fg);
 }
-.bz-btn--warning:hover:not(:disabled) {
+.bz-btn--warning:hover:not(:disabled, [aria-disabled="true"]) {
   filter: none;
   background: var(--bz-raised);
   border-color: var(--bz-warning);
@@ -153,7 +154,7 @@
   border-color: var(--bz-danger-soft);
   color: var(--bz-danger);
 }
-.bz-btn--destructive:hover:not(:disabled) {
+.bz-btn--destructive:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bz-danger-soft);
   border-color: var(--bz-danger);
   color: var(--bz-danger);
@@ -192,16 +193,16 @@
   border-color: var(--bz-info);
   color: var(--bz-on-info);
 }
-.bz-btn.is-primary:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.button.is-primary:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.bz-btn.is-info:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.button.is-info:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.bz-btn.is-success:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.button.is-success:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.bz-btn.is-warning:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.button.is-warning:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.bz-btn.is-danger:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled),
-.button.is-danger:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled) {
+.bz-btn.is-primary:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.button.is-primary:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.bz-btn.is-info:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.button.is-info:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.bz-btn.is-success:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.button.is-success:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.bz-btn.is-warning:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.button.is-warning:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.bz-btn.is-danger:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]),
+.button.is-danger:not(.bz-btn--ghost):not(.bz-btn--destructive):hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.06);
 }
 
@@ -255,7 +256,7 @@
   color: var(--bz-danger);
   border-color: var(--bz-danger);
 }
-.bz-iconbtn:disabled {
+.bz-iconbtn:is(:disabled, [aria-disabled="true"]) {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -264,10 +265,10 @@
 .bz-iconbtn--sm .material-symbols-outlined { font-size: 14px !important; }
 
 /* Keep unavailable actions legible without suggesting they are enabled. */
-.bz-btn:disabled,
-.bz-btn:disabled:hover,
-.bz-iconbtn:disabled,
-.bz-iconbtn:disabled:hover {
+.bz-btn:is(:disabled, [aria-disabled="true"]),
+.bz-btn:is(:disabled, [aria-disabled="true"]):hover,
+.bz-iconbtn:is(:disabled, [aria-disabled="true"]),
+.bz-iconbtn:is(:disabled, [aria-disabled="true"]):hover {
   opacity: 1;
   color: var(--bz-fg-mid);
   background: var(--bz-raised);

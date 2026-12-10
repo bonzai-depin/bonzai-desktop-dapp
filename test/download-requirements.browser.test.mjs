@@ -34,7 +34,10 @@ test('download requirements stay consistent across themes, widths and operationa
     });
     const panel = page.locator('.bz-download-requirement');
     await panel.waitFor();
-    assert.match(await panel.innerText(), /black-forest-labs\/flux.2-klein/);
+    // A row names its part, never the repository: that is the model's name. A size written in the catalog is not shown.
+    assert.equal(await panel.locator('.bz-download-requirement__name').innerText(), 'Image model');
+    assert.equal(await panel.locator('.bz-download-requirement__meta').innerText(), 'Size not known');
+    assert.doesNotMatch(await panel.innerText(), /black-forest|klein/i);
     assert.equal(await panel.locator('.bz-download-requirement__crate').innerText(), 'inventory_2');
     assert.doesNotMatch(await panel.innerText(), /Forbidden|FLUX/);
     await panel.getByRole('button', { name: 'Download', exact: true }).click();
@@ -94,7 +97,7 @@ test('download requirements stay consistent across themes, widths and operationa
       if (screenshotDirectory) await capture(`${screenshotDirectory}/download-${theme}-required.png`);
 
       await page.evaluate(() => { Object.assign(window.downloadState, { disabled: true, error: 'Repository authentication required' }); });
-      assert.equal(await panel.getByRole('button', { name: 'Download', exact: true }).isDisabled(), true);
+      assert.equal(await panel.getByRole('button', { name: 'Download', exact: true }).getAttribute('aria-disabled'), 'true');
       assert.equal(await panel.getByRole('alert').innerText(), 'Download failed. Retry to continue.');
       assert.equal(await panel.locator('.bz-download-requirement__icon').innerText(), 'error_outline');
       assert.ok((await measureEmphasis()).errorContrast >= 4.5, `${theme}: errors remain readable on the tinted surface`);
@@ -102,7 +105,8 @@ test('download requirements stay consistent across themes, widths and operationa
 
       await page.evaluate(() => { Object.assign(window.downloadState, { items: [], active: true, error: '', progress: 45, tasks: [{ filename: 'QWEN.GGUF', status: 'DOWNLOADING', progress: 45 }] }); });
       assert.equal(await panel.getByRole('progressbar').getAttribute('value'), '45');
-      assert.match(await panel.innerText(), /qwen\.gguf/);
+      assert.match(await panel.innerText(), /Model files/);
+      assert.doesNotMatch(await panel.innerText(), /qwen/i, 'a task names its part, not its file');
 
       for (const selector of ['.bz-download-requirement__title', '.bz-download-requirement__percent']) {
         const font = await panel.locator(selector).first().evaluate(element => { const style = getComputedStyle(element); return [style.fontFamily, style.fontWeight, style.fontStyle]; });

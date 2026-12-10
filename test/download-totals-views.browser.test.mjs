@@ -7,11 +7,45 @@ import { chromium } from 'playwright';
 // lack of space (507) leaves the card saying so, with Download off, instead of a raw "Prefetch failed (507)".
 const url = process.env.BONZAI_UI_URL;
 const GB = 1e9;
-// A plan with one repository and one single file still to fetch: 8 GB in all, on a disk with room for it.
+// A plan with one repository and one single file still to fetch: 8 GB in all, on a disk with room for it. The names are
+// ones the server plans, so each row is named by its part.
 const PLAN = { ok: false, pipeline: 'p', free_bytes: 400 * GB, download_bytes: 8 * GB, download_bytes_known: true,
-  repos: [{ repo: 'example/model', ok: false, missing: 3, bytes: 5 * GB }],
-  required_files: [{ name: 'example-q4_k_m.gguf', ok: false, exists: false, expected_size: 3 * GB }] };
+  repos: [{ repo: 'Qwen/Qwen-Image-2.1-Turbo', ok: false, missing: 3, bytes: 5 * GB }],
+  required_files: [{ name: 'qwen-image-2.1-turbo-q4_k_m.gguf', ok: false, exists: false, expected_size: 3 * GB }] };
+
 const REFUSED = { ok: false, error: 'insufficient_space', message: 'This download does not fit in the free space on this computer.', download_bytes: 8 * GB, download_bytes_known: true, free_bytes: 2 * GB };
+
+// Download is off but keeps focus, so the keyboard reaches why; pressing it starts nothing.
+async function offButFocusable(page, card, label) {
+  const button = card.getByRole('button', { name: 'Download', exact: true });
+  assert.equal(await button.getAttribute('aria-disabled'), 'true', `${label}: Download stays off`);
+  await button.focus();
+  assert.ok(await button.evaluate(element => document.activeElement === element), `${label}: the keyboard reaches it`);
+  const before = page.prefetched;
+  // Playwright waits for an aria-disabled control to turn on; a person can still press it.
+  await button.evaluate(element => element.click());
+  await page.waitForTimeout(300);
+  assert.equal(page.prefetched, before, `${label}: pressing it again starts nothing`);
+}
+
+// The card never disagrees with itself: its total is the sum of its rows, in the same format, and every row has its
+// pinned size.
+async function totalIsRowSum(card, label) {
+  const { total, expected, rows, unknown } = await card.evaluate(async element => {
+    const { downloadSize } = await import('/src/utils/downloadPresentation.js');
+    const { i18n } = await import('/src/i18n/index.js');
+    const entries = element.__vueParentComponent.setupState.entries;
+    return {
+      total: element.querySelector('.bz-download-requirement__total').textContent.trim(),
+      expected: downloadSize(entries.reduce((sum, row) => sum + (row.bytes || 0), 0), i18n.number),
+      rows: entries.length,
+      unknown: entries.filter(row => !row.bytes).length,
+    };
+  });
+  assert.ok(rows > 0, `${label}: the card lists what it downloads`);
+  assert.equal(unknown, 0, `${label}: every row has its pinned size`);
+  assert.equal(total, expected, `${label}: the total is the sum of the rows`);
+}
 
 // `skill` names a skill module and export the view takes as its `skill` prop: { from, name }; `props` are plain props.
 async function mount(browser, name, width, theme, skill = null, props = {}) {
@@ -22,7 +56,8 @@ async function mount(browser, name, width, theme, skill = null, props = {}) {
     const address = new URL(route.request().url());
     if (address.pathname === '/src/composables/useBonzaiWeb3.js') return route.fulfill({ contentType: 'application/javascript', body: 'export const useBonzaiWeb3=()=>({walletAddress:{value:null}});' });
     if (address.origin === new URL(url).origin) return route.continue();
-    if (address.pathname.endsWith('/pipelines/plan')) return route.fulfill({ json: PLAN });
+    // Once a download is refused, the disk is as full for a new plan as the refusal said.
+    if (address.pathname.endsWith('/pipelines/plan')) return route.fulfill({ json: page.prefetched ? { ...PLAN, free_bytes: REFUSED.free_bytes } : PLAN });
     if (address.pathname.endsWith('/pipelines/prefetch')) { page.prefetched++; return route.fulfill({ status: 507, json: REFUSED }); }
     return route.fulfill({ json: { ok: true, pipelines: [] } });
   });
@@ -63,11 +98,14 @@ test('Image and Audio show the plan total and keep a download that cannot fit fr
       await card.locator('.bz-download-requirement__total').waitFor();
       assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB', `${name} ${theme}/${width}: the total before anything starts`);
       assert.deepEqual(await card.locator('.bz-download-requirement__meta').allInnerTexts(), ['5 GB', '3 GB'], `${name}: each row's size`);
+      // Each row says what it is, never the repository or file it comes from.
+      assert.deepEqual(await card.locator('.bz-download-requirement__name').allInnerTexts(), ['Supporting files', name === 'GenerativeImage' ? 'Image model' : 'Voice model'], `${name}: each row's name`);
       await card.getByRole('button', { name: 'Download', exact: true }).click();
       await card.locator('.bz-download-requirement__space').waitFor();
       assert.equal(page.prefetched, 1);
       assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8 GB; 2 GB is free on this computer. Free up space to download.');
-      assert.ok(await card.getByRole('button', { name: 'Download', exact: true }).isDisabled(), `${name}: Download stays off`);
+      await offButFocusable(page, card, name);
+      assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB', `${name}: the refusal keeps the rows and their total`);
       assert.equal(await page.getByText(/Prefetch failed|507/).count(), 0, `${name}: no raw refusal`);
       assert.ok(await card.evaluate(element => element.scrollWidth <= element.clientWidth), `${name} ${theme}/${width}: the reason wraps inside the card`);
       if (shots) await card.screenshot({ path: `${shots}/${name}-${theme}-${width}.png` });
@@ -104,13 +142,20 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
   try {
     for (const [name, skill] of [['skills/SkillRunner', { from: '/src/skills/mediaProduction.js', name: 'podcastStudio' }], ['skills/RoleplayChat', { from: '/src/skills/flagship.js', name: 'roleplayCompanion' }]]) {
       const page = await mount(browser, name, 1440, 'light', skill);
-      const card = page.locator('.bz-download-requirement').filter({ has: page.getByText('8 GB', { exact: true }) }).first();
-      await card.waitFor();
+      // A language model downloads through the desktop app; once it is there, the one Download goes on to the media.
+      await page.evaluate(() => { window.electronAPI.downloadModel = async () => { window.languageModelSaved = true; return true; }; window.electronAPI.checkModel = async () => !!window.languageModelSaved; });
+      const card = name === 'skills/SkillRunner' ? page.locator('.bz-download-requirement') : page.locator('.bz-download-requirement').filter({ has: page.getByText('8 GB', { exact: true }) }).first();
+      await card.locator('.bz-download-requirement__total').waitFor();
+      if (name === 'skills/SkillRunner') {
+        assert.equal(await card.count(), 1, 'the workflow asks for everything it needs on one card');
+        assert.equal(await page.locator('.bz-btn--primary').count(), 1, 'with one filled Download');
+        await totalIsRowSum(card, name);
+      }
       await card.getByRole('button', { name: 'Download', exact: true }).click();
       await card.locator('.bz-download-requirement__space').waitFor();
       assert.equal(page.prefetched, 1, name);
       assert.equal(await card.locator('.bz-download-requirement__space').innerText(), 'Needs 8 GB; 2 GB is free on this computer. Free up space to download.', name);
-      assert.ok(await card.getByRole('button', { name: 'Download', exact: true }).isDisabled(), `${name}: Download stays off`);
+      await offButFocusable(page, card, name);
       assert.equal(await page.locator('.bz-download-requirement__error').count(), 0, `${name}: a refusal for space is not a failed download`);
       await page.close();
     }
@@ -128,7 +173,7 @@ test('a field photo read on this device shows what the vision model takes, and a
     await card.getByRole('button', { name: 'Download', exact: true }).click();
     await card.locator('.bz-download-requirement__space').waitFor();
     assert.equal(page.prefetched, 1);
-    assert.ok(await card.getByRole('button', { name: 'Download', exact: true }).isDisabled());
+    await offButFocusable(page, card, 'field capture');
     assert.equal(await card.locator('.bz-download-requirement__error').count(), 0, 'a refusal for space is not a failed download');
   } finally { await browser.close(); }
 });

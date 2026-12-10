@@ -408,7 +408,7 @@ import { recordedMintGeneration } from "../services/mintValidation.js";
 import MintModal from "./MintModal.vue";
 import BonzaiPulse from "./BonzaiPulse.vue";
 import DownloadRequirement from "./DownloadRequirement.vue";
-import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
+import { downloadNeed } from "../utils/downloadPresentation.js";
 import { cancelLocalDownloads } from "../services/downloadCancellation.js";
 import GenerativeActions from "./generative/GenerativeActions.vue";
 import GenerativeInput from "./generative/GenerativeInput.vue";
@@ -1207,7 +1207,7 @@ export default {
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
-        size: downloadSize(r.bytes ?? NaN, i18n.number),
+        bytes: Number.isFinite(r.bytes) ? r.bytes : null,
       }));
       // Handle required_files from the plan response (single files like GGUF, FP8, etc.)
       const requiredFiles = Array.isArray(data?.required_files)
@@ -1219,7 +1219,7 @@ export default {
       readiness.missingGguf = missingFiles.length > 0;
       readiness.ggufNames = missingFiles.map((f) => ({
         name: (f.name || f.path || "").split("/").pop(),
-        size: downloadSize(f.expected_size || NaN, i18n.number),
+        bytes: Number(f.expected_size) || null,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;

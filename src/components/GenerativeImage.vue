@@ -312,7 +312,7 @@ import { inspector } from "../services/generationInspector.service.js";
 import { generationElapsedMs } from "../shared/generationTiming.js";
 import { useModalAccessibility } from "../composables/useModalAccessibility.js";
 import { i18n } from "../i18n/index.js";
-import { downloadNeed, downloadSize } from "../utils/downloadPresentation.js";
+import { downloadNeed } from "../utils/downloadPresentation.js";
 
 const API_BASE =
   (typeof process !== "undefined" && process.env?.VITE_API_BASE) ||
@@ -1077,7 +1077,7 @@ export default {
         repo: r.repo,
         missing: Number.isFinite(r.missing) ? r.missing : null,
         root: r.root || null,
-        size: downloadSize(r.bytes ?? NaN, i18n.number),
+        bytes: Number.isFinite(r.bytes) ? r.bytes : null,
       }));
       const requiredFiles = Array.isArray(data?.required_files)
         ? data.required_files
@@ -1086,7 +1086,7 @@ export default {
       readiness.missingGguf = allMissing.length > 0;
       readiness.ggufNames = allMissing.map((g) => ({
         name: (g.path || g.name || "").split("/").pop(),
-        size: downloadSize(g.expected_size || NaN, i18n.number),
+        bytes: Number(g.expected_size) || null,
       }));
       Object.assign(readiness, downloadNeed(data));
       readiness.authRequired = !!data?.auth_required;

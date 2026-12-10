@@ -27,8 +27,8 @@ function sampleCreationLayout(requireReady) {
     outsideEditor: !elements.panel.closest('.companion-creation-editor'),
     fullWidth: Math.abs(panel.x - layout.x) <= 1 && Math.abs(panel.width - layout.width) <= 1,
     aboveColumns: panel.y + panel.height <= Math.min(editor.y, preview.y) + 1,
-    // A missing model is listed by its file: the language model's GGUF and the portrait pipeline the plan names.
-    requirementsReady: names.some(name => /\.gguf$/.test(name) && !name.includes('z-image')) && names.includes('tongyi-mai/z-image-turbo'),
+    // A missing model is listed by its part, never its file: the language model, and the files the portrait plan names.
+    requirementsReady: names.includes('language model') && names.includes('supporting files') && !names.some(name => /\.gguf$|\//.test(name)),
   };
   return requireReady && !(result.outsideEditor && result.fullWidth && result.aboveColumns && result.requirementsReady) ? false : result;
 }
@@ -105,13 +105,16 @@ test('agent creation places the shared download panel above both columns at full
         // A disabled Download says why it is off: its description is the sentence that sends the reader to the desktop app.
         const why = await download.evaluate(element => (element.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join(' '));
         assert.match(why, /BonzAI Desktop/, `${theme}/${width}: the disabled Download names its reason: ${why}`);
+        // Rows name their part, never a file or repository: those are model names, which the form never shows.
         const names = await agentPanel.locator('.bz-download-requirement__name').allTextContents();
-        assert.ok(names.every(name => name === name.toLowerCase()));
-        assert.ok(names.some(name => /\.gguf$/.test(name) && !name.includes('z-image')), 'The language model is listed by its file');
-        assert.ok(names.includes('tongyi-mai/z-image-turbo'), 'The portrait pipeline is listed by its repository');
-        // The plan answers Flux for every pipeline but the portrait's, so Flux here means a scene model was asked for.
-        assert.ok(names.every(name => !/flux/.test(name)), `Creating a profile and portrait downloads no scene image or video model: ${names}`);
-        assert.ok((await agentPanel.locator('.bz-download-requirement__meta').allTextContents()).some(size => /GB|MB/.test(size)), 'Keep available model sizes alongside their filenames');
+        assert.ok(names.includes('Language model') && names.includes('Supporting files'), `The language model and the portrait plan's files are listed: ${names}`);
+        assert.ok(names.every(name => !/\.gguf|\/|\.safetensors/i.test(name)), `No file or repository name is shown: ${names}`);
+        // What the rows stand for: the plan answers Flux for every pipeline but the portrait's, so Flux here would mean
+        // a scene model was asked for.
+        const files = await agentPanel.evaluate(element => element.__vueParentComponent.setupState.entries.flatMap(row => row.names));
+        assert.ok(files.includes('tongyi-mai/z-image-turbo') && files.some(name => /\.gguf$/.test(name) && !name.includes('z-image')), `The portrait pipeline and the language model are what download: ${files}`);
+        assert.ok(files.every(name => !/flux/.test(name)), `Creating a profile and portrait downloads no scene image or video model: ${files}`);
+        assert.ok((await agentPanel.locator('.bz-download-requirement__meta').allTextContents()).some(size => /GB|MB/.test(size)), 'Keep available sizes beside their rows');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: creation fits the viewport`);
       }
     }

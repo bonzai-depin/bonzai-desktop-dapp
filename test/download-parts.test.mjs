@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { knownDownloadPart, downloadPart } from '../src/utils/downloadParts.js';
+import { downloadItems, pinnedBytes } from '../src/utils/downloadPresentation.js';
+
+// Every file and repository /pipelines/plan can list, read from the server's own plan builder.
+function plannedNames() {
+  const server = Object.fromEntries(readdirSync('src/server').filter((file) => file.endsWith('.py')).map((file) => [file, readFileSync(`src/server/${file}`, 'utf8')]));
+  const all = Object.values(server).join('\n');
+  const constant = (name) => all.match(new RegExp(`^${name}\\s*=\\s*f?"([^"]+)"`, 'm'))?.[1];
+  const diffuser = server['diffuser.py'];
+  const body = diffuser.slice(diffuser.indexOf('def _plan_for('), diffuser.indexOf('raise ValueError(f"Unknown pipeline'));
+  const helpers = [...body.matchAll(/(_\w+_entry)\(\)/g)].map(([, name]) => diffuser.slice(diffuser.indexOf(`def ${name}(`)).split('\ndef ')[0]);
+  const names = new Set();
+  const add = (ident) => {
+    if (ident === 'LLM_FINETUNE_MODELS') {
+      const dict = diffuser.slice(diffuser.indexOf('LLM_FINETUNE_MODELS = {')).split('}')[0];
+      for (const [, repo] of dict.matchAll(/:\s*"([^"]+)"/g)) names.add(repo);
+    } else if (constant(ident)) names.add(constant(ident));
+  };
+  for (const [, list] of body.matchAll(/"repos_to_fetch":\s*\[([^\]]*\]?)\]/g)) for (const ident of list.match(/[A-Z][A-Z0-9_]+/g) || []) add(ident);
+  for (const text of [body, ...helpers]) for (const [, ident] of text.matchAll(/_sf\(([A-Z][A-Z0-9_]+)/g)) add(ident);
+  for (const [, file] of server['wan_adapters.py'].matchAll(/^\s*\("([^"]+)"/gm)) names.add(file);
+  for (const [, ident] of server['video_enhance.py'].matchAll(/dict\(name=([A-Z][A-Z0-9_]+)/g)) add(ident);
+  return [...names];
+}
+
+test('every file and repository a plan can download is named by its part, never by itself', () => {
+  const names = plannedNames();
+  assert.ok(names.length >= 35, `the plan builder was read (${names.length} names)`);
+  const unnamed = names.filter((name) => !knownDownloadPart(name));
+  assert.deepEqual(unnamed, [], 'each new planned file gets a row in src/utils/downloadParts.js');
+  assert.deepEqual(knownDownloadPart('ACE-Step/acestep-v15-xl-turbo-diffusers'), { part: 'model', category: 'music' }, 'Music asks on the audio card and still says "Music model"');
+  assert.equal(knownDownloadPart('meetara-vl-qwen3.5-0.8b.gguf').part, 'projector', 'the vision projector is not taken for the vision model');
+  assert.equal(knownDownloadPart('vision/hand_landmarker.task').part, 'handTracker', 'a file listed under its folder is found by its name');
+  assert.equal(downloadPart('my-custom-model.gguf').part, 'model', 'a language model outside the table is still a model of the card kind');
+});
+
+test('rows that are the same part add up, and a size the plan did not pin is never shown', () => {
+  const rows = downloadItems([
+    { repo: 'Wan-AI/Wan2.2-I2V-A14B-Diffusers', bytes: 3e9 },
+    { name: 'wan2.2_high_q5.gguf', bytes: 9.5e9 },
+    { name: 'wan2.2_low_q5.gguf', bytes: 9.5e9 },
+    { name: 'wan2.2_low_q5.gguf', bytes: 9.5e9 },
+    { name: 'wan-lora-high.safetensors', expected_size: 2e8 },
+    { name: 'wan-lora-low.safetensors', size: '~200 MB' },
+  ], 'video');
+  assert.deepEqual(rows.map(({ part, category, count, bytes }) => ({ part, category, count, bytes })), [
+    { part: 'components', category: 'video', count: 1, bytes: 3e9 },
+    { part: 'model', category: 'video', count: 2, bytes: 1.9e10 },
+    { part: 'adapter', category: 'video', count: 2, bytes: null },
+  ], 'a file listed twice counts once; a written size from the static catalog makes its row unknown, not that size');
+  assert.equal(pinnedBytes({ size: '7.48 GB' }), null);
+  assert.equal(pinnedBytes({ filesizeBytes: 7_480_000_000 }), 7_480_000_000, 'a language model file carries its published size');
+  const music = downloadItems([{ repo: 'ACE-Step/acestep-v15-xl-turbo-diffusers', bytes: 1.1e10 }, { category: 'text', part: 'lyrics', bytes: 2.4e9 }], 'audio');
+  assert.deepEqual(music.map(({ part, category }) => `${part}:${category}`), ['model:music', 'lyrics:language'], 'Music lists its model and its lyrics model as two rows');
+});

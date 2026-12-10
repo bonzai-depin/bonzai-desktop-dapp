@@ -7,19 +7,18 @@
         {{ $t('agentScreen.requiredModels') }}
       </h3>
 
+      <!-- One card for everything the workflow still needs, and one Download that fetches it all. -->
       <DownloadRequirement
-        v-for="model in missingModels"
-        :key="model.key"
-        :items="[model]"
-        :active="downloadingModel === model.key"
+        v-if="missingModels.length"
+        :items="downloadRows"
+        :active="!!downloadingModel"
         :progress="downloadProgress"
-        :disabled="!!downloadingModel"
-        :need-bytes="needFor(model).needBytes"
-        :need-known="needFor(model).needKnown"
-        :free-bytes="needFor(model).freeBytes"
+        :need-bytes="downloadTotal.needBytes"
+        :need-known="downloadTotal.needKnown"
+        :free-bytes="downloadTotal.freeBytes"
         :cancellable="skill.execution?.managesGeneration"
         @cancel="cancelDownload"
-        @download="downloadModel(model)"
+        @download="downloadAll"
       />
 
       <p v-if="skill.execution?.managesGeneration && !missingModels.length" class="production-download-ready"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>{{ $t('agentScreen.downloadsReady') }}</p>
@@ -211,7 +210,7 @@
 <script>
 import { ref, computed, watch, reactive, onMounted, onUnmounted } from 'vue';
 import DownloadRequirement from '../DownloadRequirement.vue';
-import { downloadNeed } from '../../utils/downloadPresentation.js';
+import { downloadNeed, publishedNeed, planRows, refusedPlan } from '../../utils/downloadPresentation.js';
 import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import { remoteInference, refreshRemoteInference, remoteRequirementSatisfied } from '../../stores/remoteInference.js';
 import { getSkillModelRequirements, MODEL_REQUIREMENTS } from '../../skills/flagship.js';
@@ -242,12 +241,6 @@ export default {
     const checkedModels = reactive({});
     // Each media model's plan, or the server's answer to a download that did not fit: what its card says it takes.
     const checkedPlans = reactive({});
-    // What one card's download takes: the plan's totals, or a language model's published size.
-    const needFor = (model) => {
-      if (model.type !== 'llm') return downloadNeed(checkedPlans[model.key]);
-      const bytes = Number(model.filesizeBytes);
-      return { needBytes: bytes > 0 ? bytes : 0, needKnown: bytes > 0, freeBytes: null };
-    };
     let modelTimer, checking = false, disposed = false, downloadEpoch = 0;
     let activePipelineIds = [], activeFilename = null;
     const autoFillPrompt = ref('');
@@ -282,6 +275,19 @@ export default {
 
     const missingModels = computed(() => {
       return modelRequirements.value.filter(model => !isModelAvailable(model));
+    });
+    // The card's rows: what each media plan still lists, with the sizes it pinned, and a language model's published
+    // size. A media model whose plan has not answered yet is one row whose size is not known.
+    const downloadRows = computed(() => missingModels.value.flatMap((model) => {
+      if (model.type === 'llm') return [{ name: model.filename, category: 'language', bytes: Number(model.filesizeBytes) || null }];
+      const rows = planRows(checkedPlans[model.key], model.type);
+      return rows.length ? rows : [{ name: model.filename || model.repo || model.key, category: model.type, bytes: null }];
+    }));
+    // What the card's download takes and the free space it must fit in.
+    const downloadTotal = computed(() => {
+      const media = downloadNeed(...missingModels.value.filter((model) => model.type !== 'llm').map((model) => checkedPlans[model.key]));
+      const language = publishedNeed(missingModels.value.filter((model) => model.type === 'llm'));
+      return { needBytes: media.needBytes + language.needBytes, needKnown: media.needKnown && language.needKnown, freeBytes: media.freeBytes };
     });
 
     const hasInputs = computed(() => {
@@ -418,7 +424,7 @@ export default {
           } else {
             const response = await fetch(`${base()}/pipelines/prefetch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipeline: model.pipeline || model.key }), signal: AbortSignal.timeout(15000) });
             // It does not fit: the card says how much it takes and how much is free, and nothing starts.
-            if (response.status === 507) { checkedPlans[model.key] = await response.json().catch(() => ({})); return; }
+            if (response.status === 507) { checkedPlans[model.key] = refusedPlan(checkedPlans[model.key], await response.json().catch(() => ({}))); return false; }
             if (!response.ok) throw new Error('The download could not start. Check the local server.');
             const data = await response.json();
             activePipelineIds = data.pipelines_started?.length ? data.pipelines_started : data.pipeline_id ? [data.pipeline_id] : [];
@@ -436,15 +442,22 @@ export default {
             }
           }
           if (epoch === downloadEpoch && !disposed) await checkModels();
-        } catch (error) { if (epoch === downloadEpoch) inputError.value = error.message; }
+          return epoch === downloadEpoch && !disposed && checkedModels[model.key] === true;
+        } catch (error) { if (epoch === downloadEpoch) inputError.value = error.message; return false; }
         finally { unsubscribe?.(); if (epoch === downloadEpoch) { downloadingModel.value = null; activePipelineIds = []; activeFilename = null; } }
-        return;
       }
       downloadingModel.value = model.key;
       downloadProgress.value = 0;
       emit('download-model', model, (progress) => {
         downloadProgress.value = progress;
       });
+    };
+
+    // The card's one Download: each missing model in turn, stopping at the first that does not finish or fit.
+    const downloadAll = async () => {
+      for (const model of [...missingModels.value]) {
+        if (!(await downloadModel(model))) break;
+      }
     };
 
     async function cancelDownload() {
@@ -574,8 +587,10 @@ Return ONLY the JSON, no explanation.`;
       handleImageUpload,
       getImagePreview,
       downloadModel,
+      downloadAll,
+      downloadRows,
+      downloadTotal,
       cancelDownload,
-      needFor,
       autoFillInputs,
       executeSkill,
       setExecutionResult,
