@@ -13,7 +13,7 @@ test('peer worker view stays readable in light/dark themes and constrained width
   await page.evaluate(async()=>{
    // Hana already offers Podcast Studio (and an old grant that lists a market workflow); Rose offers nothing yet.
    const offers={'4663:0x1111111111111111111111111111111111111111:2':{capabilities:['text','workflow'],workflows:['podcast-studio-v1.0.0','polymarket-top-performers-v1.0.0'],expiresAt:Date.now()+86400000}};
-   window.electronAPI={store:{get:async key=>key==='roleplayCompanions'?[{id:'worker-fixture',name:'Rose Kanagawa',chainId:4663,contractAddress:'0x1111111111111111111111111111111111111111',tokenId:'1'},{id:'worker-offering',name:'Hana Sato',chainId:4663,contractAddress:'0x1111111111111111111111111111111111111111',tokenId:'2'}]:null},agentWorkerPeers:async()=>[],agentWorkerRuns:async()=>[],agentWorkerGrant:async key=>offers[key]??null};
+   window.electronAPI={store:{get:async key=>key==='roleplayCompanions'?[{id:'worker-fixture',name:'Rose Kanagawa',chainId:4663,contractAddress:'0x1111111111111111111111111111111111111111',tokenId:'1'},{id:'worker-offering',name:'Hana Sato',chainId:4663,contractAddress:'0x1111111111111111111111111111111111111111',tokenId:'2'},{id:'worker-unreadable',name:'Mei Arai',chainId:4663,contractAddress:'0x1111111111111111111111111111111111111111',tokenId:'3'}]:null},agentWorkerPeers:async()=>[],agentWorkerRuns:async()=>[],agentWorkerGrant:async key=>{if(key.endsWith(':3'))throw new Error('Grant store unavailable');return offers[key]??null;}};
    const source=await(await fetch('/src/components/AgentWorkersPanel.vue')).text(); const {createApp,h}=await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
    const {default:Panel}=await import('/src/components/AgentWorkersPanel.vue');
    const {createI18nPlugin,i18n}=await import('/src/i18n/index.js');
@@ -48,6 +48,16 @@ test('peer worker view stays readable in light/dark themes and constrained width
   await page.waitForFunction(()=>!document.querySelector('.worker-workflows'));
   await page.getByRole('switch').nth(8).check();
   assert.equal(await offered.getByRole('checkbox',{checked:true}).count(),0,'another agent never inherits the offer');
+  // An agent whose grant cannot be read opens on nothing selected: Hana's capabilities are never authorized for Mei.
+  await page.locator('.worker-owner select').selectOption('worker-offering');
+  await page.waitForFunction(()=>document.querySelectorAll('.worker-workflows input:checked').length===1);
+  await page.locator('.worker-owner select').selectOption('worker-unreadable');
+  await page.getByRole('alert').filter({hasText:'Grant store unavailable'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.worker-scopes input:checked')].map(i=>i.value)),[],'no capability carried over');
+  assert.ok(await page.getByRole('button',{name:'Authorize worker',exact:true}).isDisabled(),'nothing to authorize until the owner chooses');
+  await page.locator('.worker-owner select').selectOption('worker-fixture');
+  await page.waitForFunction(()=>document.querySelectorAll('.worker-scopes input:checked').length===3);
+  await page.getByRole('switch').nth(8).check();
   if(process.env.BONZAI_SHOTS)for(const theme of ['default','light'])for(const width of [1280,360]){await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:900});await offered.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.BONZAI_SHOTS}/worker-workflows-${theme}-${width}.png`});}
   await page.setViewportSize({width:1280,height:900});
   for(const theme of ['default','light']) for(const width of [1280,360]) {

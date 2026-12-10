@@ -137,16 +137,18 @@ const workerDefaults = computed(() => scopes.value.includes('fineTune') ? { fine
 const agent = computed(() => agents.value.find(a => a.id === agentId.value));
 const hireAgent = computed(() => ({ id: selected.value.key, peerId: selected.value.peerId, offer:selected.value.grant.offer, name: selected.value.grant.name, chainId: selected.value.grant.chainId, contractAddress: selected.value.grant.collection, tokenId: selected.value.grant.tokenId, tokenAddress: selected.value.identity.token }));
 // The owner's controls open on what this agent already offers: withdrawing one workflow is one untick.
+// Nothing of another agent's grant is carried over: until this one's is read, nothing is selected to authorize.
 watch(agentId, async id => {
   grantedWorkflows.value = [];
+  scopes.value = [];
   const chosen = agents.value.find(a => a.id === id);
-  if (!chosen || !window.electronAPI?.agentWorkerGrant) return;
+  if (!chosen || !window.electronAPI?.agentWorkerGrant) { scopes.value = ['text', 'image', 'audio']; return; }
   try {
     const grant = await window.electronAPI.agentWorkerGrant(workerKey({ chainId: chosen.chainId, collection: chosen.contractAddress, tokenId: chosen.tokenId }));
     if (agentId.value !== id) return;
     scopes.value = grant ? grant.capabilities.filter(c => allowedCaps.includes(c)) : ['text', 'image', 'audio'];
     grantedWorkflows.value = grant ? grant.workflows.filter(grantableWorkflow) : [];
-  } catch (e) { if (agentId.value === id) error.value = operationError(e, i18n.locale.value); }
+  } catch (e) { if (agentId.value === id) { scopes.value = []; grantedWorkflows.value = []; error.value = operationError(e, i18n.locale.value); } }
 });
 watch(selected, worker => { if (worker && !worker.grant.capabilities.includes(capability.value)) capability.value = worker.grant.capabilities[0]; });
 watch(workflow, flow => { workflowInputs.value = Object.fromEntries(Object.entries(flow?.inputs || {}).map(([key, field]) => [key, field.default ?? ''])); });
