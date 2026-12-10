@@ -516,6 +516,31 @@ function withoutNames(f, names) {
   }
   return t;
 }
+// A day, a month, a joining word, or a word of the trade written with a capital at the head of a clause ("Devis à revoir mardi").
+const NOT_A_NAME = /^(?:devis|facture|factures|offre|offres|bon|commande|mail|email|courrier|appel|rendez-vous|rdv|visite|pose|chantier|relance|suivi|quote|invoice|order|call|meeting|visit|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|et|and|puis|then|aussi|also|egalement|demain|tomorrow|aujourd'hui|today|le|la|les|l'|the)$/;
+/**
+ * Names the sentence gives in a clause of their own that the team does not know, beside a follow-up: a capitalised
+ * word in a clause that says a day or "aussi", "également", "too", "also", "as well", and holds no name already
+ * taken (`taken`, clauses). A day, a month, a joining word or a follow-up verb is no name. Positions are in `t`.
+ */
+function namesBeside(words, t, from, stop, taken) {
+  const out = [], cut = /[,;:()\n]|\s(?:mais|but|puis|then|et|and)\s/g, end = stop < 0 ? t.length : stop;
+  const marks = [from, ...[...t.slice(from, end).matchAll(cut)].map((m) => from + m.index + m[0].length), end];
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const [start, finish] = [marks[i], marks[i + 1]];
+    if (taken.some((c) => c.start < finish && start < c.end)) continue;
+    const clause = t.slice(start, finish);
+    if (!/\b(?:aussi|egalement|too|also|as well|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|demain|tomorrow)\b/.test(clause)) continue;
+    const written = words.slice(start, finish);
+    for (const m of written.matchAll(/\p{Lu}[\p{L}&'’-]*(?:\s+\p{Lu}[\p{L}&'’-]*)*/gu)) {
+      const name = m[0].trim(), folded = fold(name);
+      if (NOT_A_NAME.test(folded) || new RegExp(FOLLOW_WORD.source).test(folded)) continue;
+      out.push({ name, index: start + m.index });
+      break;
+    }
+  }
+  return out;
+}
 /** As `clauseAt`, and also cut at "et" and "and": "n'a pas hésité et a signé" denies nothing of the signature. */
 function clauseOf(t, index) {
   const cut = /[,;:.!?()\n]|\s(?:mais|but|however|pourtant|cependant|puis|then|et|and)\s/g;
@@ -899,15 +924,28 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     // "Pas besoin de relancer Martin lundi": nothing changes in Martin's case, whatever kind the model gave the words.
     if (NEGATED.test(t.slice(clauseAt(t, cue.index).start, cue.index))) return [{ domain: "sales", kind: "none", reason: "kept", customer: chased }];
     if (!(reading.kind === "new_case" && asking)) {
-      // Another followed customer named after it with a day of their own ("relancer Martin lundi, Dupont mardi") is asked that day, never dropped.
-      const days = daysIn(words, now), stop = sentenceEnd(t, cue.index), others = [];
-      for (const name of [...new Set(live.map((r) => r.customer))].filter((n) => !sameName(n, chased))) {
-        const place = placesIn(f, name).find((p) => p.index > cue.index && (stop < 0 || p.index < stop));
+      // Every other customer named in the follow-up's sentence, before the verb or after it ("relancer Martin lundi, Dupont
+      // mardi", "relancer Martin lundi, et Dupont aussi", "Dupont mardi, et relancer Martin lundi"), gets a follow-up of their
+      // own, its day asked: the day said in their words, else the days the sentence gives. One the team follows no open case
+      // of, or a name it does not know, is said as nothing planned. Nobody named is dropped; all come in the sentence's order.
+      const days = daysIn(words, now), from = sentenceStart(t, cue.index), stop = sentenceEnd(t, cue.index);
+      const within = (p) => p.index >= from && (stop < 0 || p.index < stop);
+      const dated = (start, end) => [...new Set(days.filter((d) => d.index >= start && d.index < end && (stop < 0 || d.index < stop) && !d.issue).map((d) => d.at))].sort((a, b) => a - b);
+      const anyDay = dated(from, t.length);
+      const chasedAt = placesIn(f, chased).find(within), entries = [{ at: chasedAt?.index ?? cue.index, result: followUp(chased) }];
+      const taken = [chasedAt && clauseOf(t, chasedAt.index)].filter(Boolean);
+      for (const name of [...new Set([...everyone, ...live.map((r) => r.customer)])].filter((n) => !sameName(n, chased))) {
+        const place = placesIn(f, name).find(within);
         if (!place) continue;
-        const { start, end } = clauseOf(t, place.index), said = [...new Set(days.filter((d) => d.index >= start && d.index < end && !d.issue).map((d) => d.at))].sort((a, b) => a - b);
-        if (said.length) others.push(followUp(name, { ask: "unread", quote: f.span(start, end), choices: said }));
+        const clause = clauseOf(t, place.index);
+        taken.push(clause);
+        if (!live.some((r) => sameName(r.customer, name))) { entries.push({ at: place.index, result: { domain: "sales", kind: "none", reason: "no_followup", customer: name } }); continue; }
+        const own = dated(clause.start, clause.end);
+        entries.push({ at: place.index, result: followUp(name, { ask: "unread", quote: f.span(clause.start, clause.end), choices: own.length ? own : anyDay }) });
       }
-      return [followUp(chased), ...others];
+      // A name the team does not know, said with a day or "aussi" in a clause of its own ("…, et Durand aussi"): not planned, and said.
+      for (const unknown of namesBeside(words, t, from, stop, taken)) entries.push({ at: unknown.index, result: { domain: "sales", kind: "none", reason: "no_followup", customer: unknown.name } });
+      return entries.sort((a, b) => a.at - b.at).map((e) => e.result);
     }
   }
   // A case change of a customer the team does not follow, in words with no cue of a customer case ("Devis fournisseur reçu

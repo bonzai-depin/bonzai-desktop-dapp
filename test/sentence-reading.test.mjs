@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { CORPUS, RECORDS, CUSTOMERS, NOW, take, judge, safe } from "./fixtures/sentence-corpus.mjs";
 import { checkReading, readingPrompt, placesOf } from "../src/shared/sentenceReading.js";
 import { readCase, readSentence, updateInput } from "../src/shared/salesDesk.js";
-import { questionWhy } from "../src/services/company/teamCopy.js";
+import { nothingText, questionWhy } from "../src/services/company/teamCopy.js";
 import { takeSentence } from "../src/shared/teamSentence.js";
 import { orderIn, readOrder } from "../src/shared/teamOrders.js";
 import { questionFrom, answerQuestion } from "../src/shared/teamQuestions.js";
@@ -336,6 +336,19 @@ test("a follow-up is a day on the customer's open case, taken where the model an
   assert.deepEqual([both.proposal.cases[0].label.split(" · ")[0], day(both.proposal.fields.nextAt.value)], ["Martin", monday]);
   const dupont = both.rest?.[0]?.proposal;
   assert.deepEqual([dupont?.kind, dupont?.cases[0].label.split(" · ")[0], dupont?.fields.nextAt.value, dupont?.questions.find((q) => q.code === "which_day")?.choices.map(day)], ["followup", "Dupont", null, [tuesday]]);
+  // Every customer named with a follow-up gets one of their own or is said as not planned, in the order the sentence names
+  // them: a customer dropped from "et Dupont aussi" is a follow-up the owner believes planned and nobody makes.
+  const each = (text) => { const r = take(text, R({ customer: "Martin", follow_up: { span: "lundi" } })); return [r, ...(r.rest || [])].map((x) => x.kind === "proposal"
+    ? [x.proposal.cases[0].label.split(" · ")[0], x.proposal.fields.nextAt.value ? day(x.proposal.fields.nextAt.value) : x.proposal.questions.find((q) => q.code === "which_day")?.choices.map(day)]
+    : [x.params?.customer, x.reason]); };
+  assert.deepEqual(each("Relancer Martin lundi, et Dupont aussi"), [["Martin", monday], ["Dupont", [monday]]], "\"aussi\" asks the sentence's day");
+  assert.deepEqual(each("Dupont mardi, et relancer Martin lundi"), [["Dupont", [tuesday]], ["Martin", monday]], "a customer named before the verb keeps their day, first");
+  assert.deepEqual(each("Dupont, Martin : relancer lundi"), [["Dupont", [monday]], ["Martin", monday]]);
+  assert.deepEqual(each("Relancer Martin lundi, et Durand aussi"), [["Martin", monday], ["Durand", "no_followup"]], "a name the team does not follow is said, not dropped");
+  // A word of the trade or a product is no customer.
+  for (const text of ["Relancer Martin lundi, Devis à revoir mardi", "Relancer Martin lundi pour la PAC Daikin", "Relancer Martin lundi, facture 15/01 jointe"]) assert.deepEqual(each(text), [["Martin", monday]], text);
+  const said = nothingText((source, params) => source.replace(/\{(\w+)\}/g, (_, k) => params?.[k] ?? ""), { reason: "no_followup", params: { customer: "Durand" } });
+  assert.match(said.head, /« Durand »/);
   // A follow-up ruled out changes nothing, read as a case change or as an instruction: never a task handed to an agent.
   for (const kind of ["case_change", "instruction", "none"]) {
     const r = take("Pas besoin de relancer Martin lundi", R({ kind, customer: "Martin" }));

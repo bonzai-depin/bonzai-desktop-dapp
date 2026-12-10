@@ -5707,7 +5707,9 @@
     "stopped": "cmms_5acf41112",
     "Arrêté": "cmms_5acf41112",
     "“{quote}” is not in euros: what is the offer’s amount before tax, in euros? Nothing is converted.": "cmms_43d0d5395",
-    "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.": "cmms_43d0d5395"
+    "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.": "cmms_43d0d5395",
+    "Follow-up read for “{customer}”, but the team follows no open case under that name: nothing is planned for this customer.": "cmms_3d6674435",
+    "Relance lue pour « {customer} », mais l’équipe ne suit aucun dossier ouvert à ce nom : rien n’est planifié pour ce client.": "cmms_3d6674435"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9256,7 +9258,8 @@
     "cmms_0b413f921": "This purchase needs the funded job and its transaction.",
     "cmms_546dac95b": "This proposal is not complete: the provider's signed offer.",
     "cmms_5acf41112": "stopped",
-    "cmms_43d0d5395": "“{quote}” is not in euros: what is the offer’s amount before tax, in euros? Nothing is converted."
+    "cmms_43d0d5395": "“{quote}” is not in euros: what is the offer’s amount before tax, in euros? Nothing is converted.",
+    "cmms_3d6674435": "Follow-up read for “{customer}”, but the team follows no open case under that name: nothing is planned for this customer."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12805,6 +12808,7 @@
     "cmms_0b413f921": "Cet achat demande la mission financée et sa transaction.",
     "cmms_546dac95b": "Cette proposition est incomplète : l’offre signée du fournisseur.",
     "cmms_5acf41112": "Arrêté",
-    "cmms_43d0d5395": "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti."
+    "cmms_43d0d5395": "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.",
+    "cmms_3d6674435": "Relance lue pour « {customer} », mais l’équipe ne suit aucun dossier ouvert à ce nom : rien n’est planifié pour ce client."
   }
 }
