@@ -36,6 +36,10 @@ function structured(row, transform) {
   }));
 }
 
+// The question a restored task was waiting on stays in its history, without the list of what its model call was given
+// (review 15): restored events are read by the task's next turns, and that list is the owner's record of an old call.
+const waitWithoutSent = (wait) => { if (!wait || typeof wait !== 'object') return wait; const { sent, ...rest } = wait; return rest; };
+
 export function exportBundle(companyId, options = {}) {
   const { db } = get();
   syncCompanyMemory(companyId);
@@ -213,7 +217,7 @@ export function importBundle(bundle, options = {}) {
             if (execution.agent && !['done', 'cancelled'].includes(row.status)) {
               execution.harnessHistory = [...(execution.harnessHistory || []), ...(execution.harness ? [execution.harness] : [])];
               delete execution.harness; delete execution.agent.instructions;
-              execution.agent.events = [...(execution.agent.events || []), { type: 'restored', at: Date.now(), text: 'Restored receipts are historical evidence. Team conversations are archived; confirm current destinations before making a new request.', previousWait: execution.agent.wait }];
+              execution.agent.events = [...(execution.agent.events || []), { type: 'restored', at: Date.now(), text: 'Restored receipts are historical evidence. Team conversations are archived; confirm current destinations before making a new request.', previousWait: waitWithoutSent(execution.agent.wait) }];
               delete execution.agent.wait;
               execution.agent.status = 'blocked';
               execution.pauseReason = 'Review restored work and reconnect its tools before continuing.';

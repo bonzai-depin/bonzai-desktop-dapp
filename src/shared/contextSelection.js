@@ -432,7 +432,15 @@ export function selectContext({ text = "", blocks = [], budget = CONTEXT_CHARS, 
  * prompt's own wording is not kept: it is the app's, not the owner's.
  */
 export function sentList(selection, { call = "step", at = Date.now(), instructions = 0, parts = null, total = null } = {}) {
-  const cut = (v, n) => (v == null || v === "" ? undefined : String(v).slice(0, n));
+  // A long value ends at a word with "…" (review 15): a note cut mid-word reads as the record's own words. Text written
+  // without spaces (Chinese, Japanese) is cut at the character.
+  const cut = (v, n) => {
+    if (v == null || v === "") return undefined;
+    const text = String(v);
+    if (text.length <= n) return text;
+    const head = text.slice(0, n - 1), space = head.search(/\s\S*$/);
+    return `${(space > n * 0.6 ? head.slice(0, space) : head).trimEnd()}…`;
+  };
   // Each item keeps its number, its date and how it opens, so an answer citing [n] shows source n dated and
   // openable; a register fact that disagrees with another record keeps that exception.
   const items = selection.sent.slice(0, 40).map((s) => ({

@@ -22,7 +22,9 @@ export function agentObservations(execution) {
   return {
     receipts: execution.steps.map((step, index) => ({ id: step.id, action: step.action.type, status: step.status,
       output: index >= execution.steps.length - 6 ? boundedResult(step.output) : { id: step.output?.id || step.output?.result?.id, summary: step.output?.summary }, error: step.error, safeToRevise: step.safeToRevise })),
-    events: execution.agent.events.slice(-8).map(event => compact(event)),
+    // A copy restored before its waiting question's list was dropped still holds it: the list is the owner's record of
+    // an old call, never an observation.
+    events: execution.agent.events.slice(-8).map(event => compact(event?.previousWait?.sent ? { ...event, previousWait: { ...event.previousWait, sent: undefined } } : event)),
   };
 }
 export function agentContext(execution) {

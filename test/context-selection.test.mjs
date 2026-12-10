@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { selectContext, sentList, needles, CALL_CHARS } from "../src/shared/contextSelection.js";
 import { createAgentExecution, runAgentLoop, withSent, withoutFrozenContext, turnSubject, agentObservations } from "../src/services/company/agentLoop.js";
 import { callParts } from "../src/services/company/callParts.js";
+import { runFixture } from "./helpers/company-fixture.mjs";
 import { company, blocks, legacyContext, ownerOf, TASKS, REVIEW_TASKS } from "./fixtures/team-task-corpus.mjs";
 import { registerBlock } from "../src/services/company/companyRegister.js";
 import { teamBlock } from "../src/services/company/teamCommunication.js";
@@ -347,4 +348,21 @@ test("the list of what a call sent names every part of it by its source, and the
   assert.equal(dispatcher.match(/const whole = \{ total: called\.length, parts: callParts\(/g)?.length, 2, "the plan call and every agent turn");
   assert.doesNotMatch(fs.readFileSync("src/i18n/screen-company.js", "utf8"), /Nothing else from your records/, "the panel no longer says nothing else was sent");
   for (const parent of ["ApprovalCard.vue", "CompanyBrief.vue", "CompanyMaintenanceBrief.vue"]) assert.match(fs.readFileSync(`src/components/company/${parent}`, "utf8"), /<CompanyContextSent v-if="(?:sent|h\.sent)" :sent="(?:sent|h\.sent)" @open=/, `${parent} opens each part where it lives`);
+});
+
+// Review 15, LOWs. A restored copy kept, in the history its next turns read, the list of what an old call was given.
+test("a restored copy keeps the question its task waited on, never the list of what that call was given", () =>
+  runFixture("test/fixtures/company/restore-wait-sent.js", /Restore wait sent passed/));
+
+// The owner's list cut a note in the middle of a word, with nothing to say it was cut.
+test("a long note on the owner's list ends at a word, with an ellipsis", () => {
+  const note = "Dupont hésite entre deux devis de remplacement et attend notre relance avant vendredi. ".repeat(6);
+  const list = sentList({ sent: [{ n: 1, kind: "notes", label: "2026-12-09", why: "named", chars: note.length, detail: note }], chars: note.length, offered: 1, dropped: { count: 0 } });
+  const detail = list.items[0].detail;
+  assert.ok(detail.length <= 240 && detail.endsWith("…"), detail);
+  assert.ok(note.startsWith(detail.slice(0, -1)) && /\s/.test(note[detail.length - 1]), `cut at a word: ${detail.slice(-24)}`);
+  // Text written without spaces is cut at the character; a short note is kept whole, with no mark.
+  const zh = sentList({ sent: [{ n: 1, kind: "notes", detail: "杜邦在两份更换报价之间犹豫".repeat(30) }], chars: 1, offered: 1, dropped: { count: 0 } }).items[0].detail;
+  assert.ok(zh.length === 240 && zh.endsWith("…") && "杜邦在两份更换报价之间犹豫".repeat(30).startsWith(zh.slice(0, -1)), zh.slice(-6));
+  assert.equal(sentList({ sent: [{ n: 1, kind: "notes", detail: "Rappeler lundi." }], chars: 1, offered: 1, dropped: { count: 0 } }).items[0].detail, "Rappeler lundi.");
 });
