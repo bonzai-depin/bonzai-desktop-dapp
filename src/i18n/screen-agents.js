@@ -152,6 +152,8 @@ const rows = {
   previewGenerating: ['Generating', '正在生成', '생성 중', '生成中', 'Generando', 'Génération', 'Создаём'],
   previewSaving: ['Saving…', '正在保存…', '저장 중…', '保存中…', 'Guardando…', 'Enregistrement…', 'Сохраняем…'],
   previewSaved: ['Saved on this device', '已保存在此设备上', '이 기기에 저장됨', 'このデバイスに保存済み', 'Guardado en este dispositivo', 'Enregistré sur cet appareil', 'Сохранено на этом устройстве'],
+  previewUnsaved: ['Generated, not saved yet', '已生成，尚未保存', '생성됨, 아직 저장 안 됨', '生成済み、まだ保存していません', 'Generado, aún sin guardar', 'Généré, pas encore enregistré', 'Создан, ещё не сохранён'],
+  notReadyToSave: ['The agent is not ready to save yet.', '这个代理还不能保存。', '에이전트를 아직 저장할 수 없습니다.', 'エージェントはまだ保存できません。', 'El agente aún no se puede guardar.', 'L’agent ne peut pas encore être enregistré.', 'Агента пока нельзя сохранить.'],
   traits: ['Personality traits', '性格特点', '성격 특성', '性格の特徴', 'Rasgos de personalidad', 'Traits de personnalité', 'Черты характера'],
   traitsMore: ['+{count} more|+{count} more', '另外 {count} 个|另外 {count} 个', '외 {count}개|외 {count}개', 'ほか {count} 件|ほか {count} 件', '+{count} más|+{count} más', '+{count} autre|+{count} autres', 'ещё {count}|ещё {count}'],
   appearance: ['Appearance', '外貌', '외모', '外見', 'Apariencia', 'Apparence', 'Внешность'],

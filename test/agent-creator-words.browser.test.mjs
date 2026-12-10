@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 
@@ -115,6 +116,29 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     assert.deepEqual(gaps.between.map(Math.round), [gaps.section, gaps.section], 'the panels are a section apart');
     assert.equal(new Set(gaps.tops.map(Math.round)).size, 1, 'the panels start together');
 
+    // Three equal panels, the identity controls side by side; narrower than three panels need, each takes a row.
+    const layout = () => page.evaluate(() => {
+      const root = document.querySelector('.is-agent-management');
+      const row = root.querySelector('.agent-creation-layout').getBoundingClientRect().width;
+      const panels = ['.companion-creation-editor', '.custom-companion-preview', '.agent-launch-section'].map((selector) => root.querySelector(selector).getBoundingClientRect());
+      const controls = [...root.querySelectorAll('.agent-identity-control')].map((element) => element.getBoundingClientRect());
+      return { view: root.getBoundingClientRect().width, row, widths: panels.map((box) => Math.round(box.width)), tops: panels.map((box) => Math.round(box.top)), controlTops: controls.map((box) => Math.round(box.top)) };
+    });
+    const wide = await layout();
+    assert.equal(new Set(wide.widths).size, 1, `the panels are equal: ${wide.widths}`);
+    assert.equal(new Set(wide.controlTops).size, 1, 'gender and personality side by side');
+    await page.setViewportSize({ width: 900, height: 1000 });
+    const narrow = await layout();
+    assert.ok(narrow.view < 900, `the view is narrower than three panels need (${narrow.view})`);
+    assert.deepEqual(narrow.widths, narrow.widths.map(() => Math.round(narrow.row)), 'each panel takes the row');
+    assert.ok(narrow.tops[0] < narrow.tops[1] && narrow.tops[1] < narrow.tops[2], 'one under the other');
+    assert.ok(narrow.controlTops[0] < narrow.controlTops[1], 'gender over personality');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    // Its sizes are the scale's: nothing written in pixels but a hairline.
+    const styles = readFileSync(new URL('../src/components/AgentCreator.vue', import.meta.url), 'utf8').split('<style scoped>')[1];
+    const written = styles.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\b[12]px solid\b|outline-offset: 2px/g, '');
+    assert.deepEqual(written.match(/\d*\.?\d+px/g) || [], []);
+
     // The models there, Generate leads: the form's action, waiting for a description.
     await card.waitFor({ state: 'detached' });
     assert.deepEqual(await filled(page), [fr.generate]);
@@ -165,6 +189,7 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     const retry = creator.getByRole('button', { name: fr.retryCompletion, exact: true });
     await retry.waitFor();
     assert.deepEqual(await filled(page), [fr.retryCompletion]);
+    assert.equal(await creator.locator('.agent-preview-state').textContent(), fr.previewUnsaved, 'made, but not saved: it says so');
     await page.evaluate(() => { delete window.electronAPI.db; });
     await retry.click();
     await creator.locator('.agent-preview-state', { hasText: fr.previewSaved }).waitFor();

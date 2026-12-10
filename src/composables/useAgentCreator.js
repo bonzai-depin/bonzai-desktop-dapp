@@ -68,7 +68,7 @@ export function useAgentCreator({
 
   // Save a generated custom companion to the store
   const saveCustomCompanionToStore = async () => {
-    if (!customCompanion.value || isSavingCompanion.value || (managementOnly.value && !companionsLoaded.value)) throw new Error("Agent is not ready to save.");
+    if (!customCompanion.value || isSavingCompanion.value || (managementOnly.value && !companionsLoaded.value)) throw new Error(i18n.t("agentScreen.notReadyToSave"));
     const savedPreview = customCompanion.value;
 
     // Final age validation safeguard

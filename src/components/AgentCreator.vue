@@ -105,7 +105,7 @@
           <span v-if="customCompanion?.name" class="agent-preview-name">{{ customCompanion.name }}</span>
           <span v-else class="agent-placeholder-line agent-placeholder-line--name" aria-hidden="true"></span>
         </h3>
-        <span class="agent-preview-state" role="status">{{ $t(isGenerating ? 'agentScreen.previewGenerating' : isSavingCompanion ? 'agentScreen.previewSaving' : managementSavedCompanion ? 'agentScreen.previewSaved' : 'agentScreen.previewEmpty') }}</span>
+        <span class="agent-preview-state" role="status">{{ $t(isGenerating ? 'agentScreen.previewGenerating' : isSavingCompanion ? 'agentScreen.previewSaving' : managementSavedCompanion ? 'agentScreen.previewSaved' : customCompanion?.name ? 'agentScreen.previewUnsaved' : 'agentScreen.previewEmpty') }}</span>
       </div>
       <p v-if="isGenerating && creationStep" class="generation-status">
         <span class="material-symbols-outlined agent-spin" aria-hidden="true">progress_activity</span>
@@ -259,7 +259,7 @@ export default {
 <style scoped>
 /* Both hosts. Roleplay draws the form on its own surface (RoleplayChat's .custom-companion-form); Smart Agents draws
    three panels (RoleplayChat's root carries .is-agent-management, and the third panel is the launch step it slots in). */
-.custom-companion-form { --agent-preview-width: 320px; --agent-portrait-size: 160px; }
+.custom-companion-form { --agent-preview-width: calc(var(--bz-space-8) * 5); --agent-portrait-size: calc(var(--bz-space-8) * 2.5); }
 .agent-creation-label { display: block; margin: 0 0 var(--bz-space-2); font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg); }
 .agent-creation-textarea { display: block; border-color: var(--bz-border-strong); font-size: var(--bz-type-body); line-height: var(--bz-leading-body); }
 .custom-companion-form select.bz-field-input { border-color: var(--bz-border-strong); font-size: var(--bz-type-body); }
@@ -312,12 +312,23 @@ export default {
 /* Roleplay: one surface, the controls in a row under the description. */
 .agent-creation-form { margin-top: var(--bz-space-5); padding: var(--bz-space-5); }
 
-/* Smart Agents: three equal panels, 01 describe, 02 preview, 03 the launch step, a section's distance apart. */
-.is-agent-management .agent-creation-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--bz-space-6); min-width: 0; min-height: max(640px, calc(100dvh - 350px)); margin: 0; padding: 0; border: 0; background: transparent; }
+/* Smart Agents: three equal panels, 01 describe, 02 preview, 03 the launch step, a section's distance apart. Where
+   the view (RoleplayChat's .is-agent-management, the query container) is narrower than three panels need, they stack,
+   and so do the identity controls. A container query cannot read a token, so the switch is made without one: under
+   --agent-panels-fit, --agent-stack is a basis wider than the row, and each panel takes a row of its own; over it, the
+   basis is nothing and the panels share the row. */
+.is-agent-management .agent-creation-layout {
+  --agent-panels-fit: calc(var(--bz-space-8) * 14 + var(--bz-space-1));
+  --agent-stack: calc((var(--agent-panels-fit) - 100cqw) * 999);
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--bz-space-6); min-width: 0;
+  /* At least a screen's worth under the app's header and the view's own. */
+  min-height: max(calc(var(--bz-space-8) * 10), calc(100dvh - var(--bz-space-8) * 5 - var(--bz-space-6)));
+  margin: 0; padding: 0; border: 0; background: transparent;
+}
 .is-agent-management .companion-creation-editor,
 .is-agent-management .custom-companion-preview,
 .is-agent-management :slotted(.agent-launch-section) {
-  box-sizing: border-box; display: flex; flex-direction: column; width: 100%; min-width: 0; max-width: none; margin: 0;
+  box-sizing: border-box; display: flex; flex: 1 1 var(--agent-stack); flex-direction: column; min-width: 0; max-width: none; margin: 0;
   padding: clamp(var(--bz-space-4), 2cqw, var(--bz-space-5));
   border: 1px solid var(--bz-border); border-radius: var(--bz-r-md); background: var(--bz-panel); overflow: visible;
 }
@@ -325,8 +336,9 @@ export default {
 .is-agent-management .agent-creation-heading h2 { margin: var(--bz-space-2) 0 var(--bz-space-3); font-size: var(--bz-type-28); line-height: var(--bz-leading-view-title); color: var(--bz-fg); }
 .is-agent-management .agent-creation-heading p { margin: 0; font-size: var(--bz-type-body); line-height: var(--bz-leading-body); color: var(--bz-fg-mid); }
 .is-agent-management .agent-creation-heading .agent-slot-context { margin-bottom: var(--bz-space-2); color: var(--bz-fg); }
-.is-agent-management .agent-creation-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; margin-top: var(--bz-space-4); }
-.is-agent-management .agent-generate-actions { grid-column: 1 / -1; padding-top: var(--bz-space-2); }
+.is-agent-management .agent-creation-controls { align-items: flex-start; margin-top: var(--bz-space-4); }
+.is-agent-management .agent-identity-control { flex: 1 1 var(--agent-stack); }
+.is-agent-management .agent-generate-actions { flex-basis: 100%; padding-top: var(--bz-space-2); }
 .is-agent-management .agent-generate { flex: 1; }
 .is-agent-management .agent-saved-picker { margin-top: auto; padding-top: var(--bz-space-5); border-top: 1px solid var(--bz-border); }
 .is-agent-management .agent-preview-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bz-space-2); min-height: var(--bz-space-6); margin: var(--bz-space-2) 0 var(--bz-space-5); }
@@ -340,8 +352,4 @@ export default {
 .is-agent-management .agent-preview-spending figcaption { font-size: var(--bz-type-meta); font-weight: var(--bz-weight-strong); line-height: var(--bz-leading-meta); color: var(--bz-fg-mid); }
 /* Drawn at the width it is shown (RoleplayChat's drawSpendingChart), so its labels keep the micro type size. */
 .agent-preview-spending__chart { display: block; width: 100%; max-width: var(--agent-preview-width); height: auto; aspect-ratio: 1; margin-inline: auto; }
-@container (max-width: 900px) {
-  .is-agent-management .agent-creation-layout { grid-template-columns: 1fr; min-height: 0; }
-  .is-agent-management .agent-creation-controls { grid-template-columns: 1fr; }
-}
 </style>

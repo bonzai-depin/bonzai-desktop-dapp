@@ -317,6 +317,8 @@ test('an unread saved roster blocks the save until retry recovers it without los
     const retry = creator.getByRole('button', { name: 'Retry completion', exact: true });
     assert.equal(await retry.isVisible(), true);
     assert.equal(await preview.getByText('New generated agent', { exact: true }).isVisible(), true, 'The generated agent is kept');
+    assert.equal(await preview.locator('.agent-preview-state').textContent(), en.previewUnsaved, 'it says it is not saved, not that nothing was made');
+    assert.deepEqual(await unsaved.locator('.bz-notice__body').evaluate(element => element.__bzTip), { name: en.errorDetail, text: en.notReadyToSave }, 'why, in the catalog\'s words');
     assert.equal(await page.evaluate(() => window.__companionWrites), 0, 'An unread roster is never replaced with the new agent');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('roleplayCompanions'))), [original]);
 
