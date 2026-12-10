@@ -42,7 +42,8 @@
     <div v-if="tourInvite" class="company-tour-invite" role="note" data-i18n-skip>
       <span>{{ tourInvite.id === 'navigation' ? $ui('Bienvenue dans cette équipe. Une visite guidée vous montre comment vous y déplacer.') : $ui('Première fois sur cet écran ? Une visite guidée vous le présente en quelques étapes.') }}</span>
       <div class="company-tour-invite__actions">
-        <button type="button" class="bz-btn bz-btn--primary bz-btn--sm" @click="runTour(tourInvite.id)">{{ $ui('Commencer') }}</button>
+        <!-- The maintenance first steps' next step is the screen's one filled button while they show. -->
+        <button type="button" class="bz-btn bz-btn--sm" :class="firstStepsShown ? 'bz-btn--ghost' : 'bz-btn--primary'" @click="runTour(tourInvite.id)">{{ $ui('Commencer') }}</button>
         <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="postponeTour(tourInvite.id)">{{ $ui('Plus tard') }}</button>
         <button type="button" class="bz-btn bz-btn--ghost bz-btn--sm" @click="dismissTour(tourInvite.id)">{{ $ui('Ne plus proposer') }}</button>
       </div>
@@ -132,6 +133,7 @@
         @prepare-invoice="startPartsInvoice"
         @open-invoice="openOperationalRecord({kind:'invoice',id:$event})"
         @view-change="gmaoView = $event"
+        @first-steps="maintenanceFirstSteps = $event"
         @open-review="active = 'approvals'"
         @open-intake="openCompanyIntake"
         @open-connectors="active = 'connectors'"
@@ -2117,6 +2119,9 @@ export default {
       return (view && tours.value.find(tour => tour.view?.key === view.key)) || null;
     });
     // The first opening of a team invites the navigation tour; then each screen, once, its own.
+    // Whether the maintenance first steps show on Today (CompanyGmao): their next step is then the one filled button.
+    const maintenanceFirstSteps = ref(false);
+    const firstStepsShown = computed(() => active.value === 'gmao' && maintenanceFirstSteps.value);
     const tourInvite = computed(() => {
       const candidate = !seenTour('navigation') ? tours.value[0] : currentTour.value;
       return !touring.value && candidate && !seenTour(candidate.id) && !isPostponed(props.charter.id, candidate.id) ? candidate : null;
@@ -2701,7 +2706,7 @@ export default {
       taskProgress, store, active, studioOpened, workflowStudio, activeChannel, gmaoView, gmaoClientId, registerQuery, openCited, subtabs, primaryViews, activeSection, hasMaintenance,
       grantsWorkspace, tendersWorkspace, currentChannel, domainViews, issueWorkspace, moveIssueWorkspace, openChannel, openChannelByKey, manual,
       isFullscreen,
-      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords, appUsesProviders,
+      charterDraft, charterBusy, charterError, charterSaved, teamSettingsSection, teamSettingsSections, companyDisplayName, saveCharter, resetCharterDraft, teamKeepsRecords, appUsesProviders, maintenanceFirstSteps, firstStepsShown,
       state: displayState,
       goalLimit, auditLimit, expandedWorkResults,
       filledRoles, treasuryEntries, totalSales,

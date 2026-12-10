@@ -9,7 +9,8 @@
         </p>
       </div>
       <button
-        class="bz-btn bz-btn--primary"
+        class="bz-btn"
+        :class="firstSteps ? 'bz-btn--ghost' : 'bz-btn--primary'"
         :disabled="busy"
         @click="edit('workOrder')"
       >
@@ -24,7 +25,7 @@
       </label>
       <span v-if="view === 'today'" class="ops-subtitle">{{ todayLabel }}</span>
       <div class="ops-page-toolbar__actions">
-        <button v-if="['today', 'planning', 'interventions'].includes(view)" data-tour="work-orders-new" type="button" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="edit('workOrder')"><span class="material-symbols-outlined" aria-hidden="true">add</span>{{ ui('Nouvelle intervention') }}</button>
+        <button v-if="['today', 'planning', 'interventions'].includes(view)" data-tour="work-orders-new" type="button" class="bz-btn bz-btn--sm" :class="firstSteps ? 'bz-btn--ghost' : 'bz-btn--primary'" :disabled="busy" @click="edit('workOrder')"><span class="material-symbols-outlined" aria-hidden="true">add</span>{{ ui('Nouvelle intervention') }}</button>
       </div>
     </div>
     <div v-if="!reviewQueue && !integrated" class="ops-context">
@@ -180,7 +181,8 @@
               </p>
               <button
                 v-if="!data.clients?.length"
-                class="bz-btn bz-btn--primary"
+                class="bz-btn"
+                :class="firstSteps ? 'bz-btn--ghost' : 'bz-btn--primary'"
                 @click="edit('client')"
               >{{ ui("Ajouter un client") }}</button>
             </div>
@@ -1964,7 +1966,7 @@ const props = defineProps({
   reviewQueue: Boolean,
   reviewDialogsOnly: Boolean,
 });
-const emit = defineEmits(["prepare-invoice", "open-invoice", "open-connectors", "open-review", "open-intake", "open-work", "open-task", "view-change", "update:client-filter", "open-cited"]);
+const emit = defineEmits(["prepare-invoice", "open-invoice", "open-connectors", "open-review", "open-intake", "open-work", "open-task", "view-change", "update:client-filter", "open-cited", "first-steps"]);
 const showMessageHistory = ref(false);
 const store = props.store;
 const sharedPurchase = ref(null);
@@ -2396,6 +2398,10 @@ function remoteLoaded(result) {
 }
 // The guide's last step: the clients view, on the client's access dialog when there is only one.
 const guided = ref(false);
+// While the first steps show on Today, their next step is the one filled button of the screen (DESIGN.md: one primary
+// action per context): a new work order stays at hand, quieter, and the team's screen is told so for its own buttons.
+const firstSteps = computed(() => guided.value && view.value === "today" && !clientId.value);
+watch(firstSteps, (shown) => emit("first-steps", shown), { immediate: true });
 function openFirstClientLink() {
   view.value = "clients";
   const clients = data.value.clients || [];
