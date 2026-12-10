@@ -702,6 +702,12 @@ test("a figure is read whole, and a price the model did not read as the offer's 
   for (const [text, quoted] of [["Dupont a accepté 1 200 €", "200 €"], ["Dupont a accepté 1.200 €", "200 €"], ["acompte de 12,50 €", "50 €"], ["Dupont a accepté 1'200 €", "200 €"]]) assert.deepEqual(placesOf(text, quoted), [], `${quoted} in ${text}`);
   assert.deepEqual(placesOf("Dupont a accepté 1 200 €", "1 200 €").map((p) => p.text), ["1 200 €"]);
   assert.deepEqual(placesOf("articles 3, 4 et 5", "4").map((p) => p.text), ["4"], "a list is not a grouped number");
+  // Nor a list written without a space: "3,4 et 5" are three articles, so each stands where the model quotes it.
+  for (const [text, quoted] of [["articles 3,4 et 5", "3"], ["articles 3,4 et 5", "4"], ["lignes 3,4,5", "4"], ["items 3,4 and 5", "4"], ["articles 3,4 ou 15", "4"]])
+    assert.deepEqual(placesOf(text, quoted).map((p) => p.text), [quoted], `${quoted} in ${text}`);
+  // A decimal stays one number: in a range, before a unit or a currency, or beside another decimal.
+  for (const [text, quoted] of [["entre 12,5 et 13 %", "5"], ["12,5 kg et 13 kg", "5 kg"], ["prix 12,50 et 13,75", "50"], ["acompte de 12,50 € et 3 €", "50 €"]])
+    assert.deepEqual(placesOf(text, quoted), [], `${quoted} in ${text}`);
   const amount = (text, read) => take(text, accepted("Dupont", text.includes("signé") ? "a signé le devis" : "a accepté le devis", "made", { amount: read })).proposal;
   const choices = (p) => p.questions.find((q) => q.code === "which_amount")?.choices.map((c) => c.value);
   // The model quoted a piece of the figure: the whole figure is offered beside the recorded one, never taken.

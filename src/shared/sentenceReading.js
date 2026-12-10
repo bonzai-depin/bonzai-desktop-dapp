@@ -95,10 +95,17 @@ export const ABBREVIATED = /(?:^|[^\p{L}\p{N}])(?:\p{L}|inc|ltd|llc|plc|cie|co|c
 // One number as written: thousands grouped by a space, a stop or an apostrophe ("1 200", "1.200", "1'200"), or a
 // decimal ("12,50"). A day before an amount ("le 12/01 950 €") groups nothing.
 const NUMBER = /(?<![\p{N}/])\p{N}{1,3}(?:[\s.'\u2019]\p{N}{3})+(?:,\p{N}+)?(?!\p{N})|\p{N}+[.,]\p{N}+/gu;
+// A list is no decimal: "articles 3,4 et 5" and "lignes 3,4,5" each read three numbers. "3,4" is a list when another
+// number follows it with a comma, or with a conjunction and a whole number; a range ("entre 12,5 et 13"), a unit or a
+// currency before the conjunction ("12,5 kg et 13 kg"), or a decimal after it ("12,50 et 13,75") keeps it a decimal.
+const LISTED = /^(?:,\p{N}|\s+(?:et|and|ou|or|y|o|e|und|oder|en|of|и|или)\s+\p{N}+(?!\p{N}|[.,]\p{N}))/iu;
+const RANGE = /(?:^|[^\p{L}])(?:entre|between|zwischen|tussen|между)\s+$/iu;
+const listed = (text, from, to) => /^\p{N}+,\p{N}+$/u.test(text.slice(from, to)) && LISTED.test(text.slice(to)) && !RANGE.test(text.slice(Math.max(0, from - 24), from));
 /** Whether `[start, end)` of `text` cuts a number in two: "200 €" in "1 200 €", "50 €" in "12,50 €". */
 export function splitsNumber(text, start, end) {
   for (const m of String(text).matchAll(NUMBER)) {
     const from = m.index, to = m.index + m[0].length;
+    if (listed(String(text), from, to)) continue;
     if ((from < start && start < to) || (from < end && end < to)) return true;
   }
   return false;
