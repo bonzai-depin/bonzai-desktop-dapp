@@ -394,7 +394,7 @@ import { createWorkflowRecovery, workflowBridgeReady, WORKFLOW_RECOVERED_MESSAGE
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { withTimeout } from "../utils/withTimeout.js";
 import { useI18n, i18n } from "../i18n/index.js";
-import { fileBytes, requirementNeed, requirementRows } from "../utils/downloadPresentation.js";
+import { downloadNeed, fileBytes, requirementNeed, requirementRows } from "../utils/downloadPresentation.js";
 import { failureText, screenError } from "./skills/serviceError.js";
 import VueMarkdown from "vue-markdown-render";
 import axios from "axios";
@@ -1333,6 +1333,9 @@ export default {
       downloadProgress.value = 0;
 
       let hasActiveDownload = false;
+      // A pipeline download the socket now tracks: until one starts, the batch ends when its own work does.
+      let tracking = false;
+      downloadRefusal.value = null;
 
       try {
         // Collect all pipelines to prefetch
@@ -1437,10 +1440,14 @@ export default {
                 }
                 // Start tracking downloads via socket
                 hasActiveDownload = true;
+                tracking = true;
                 startDownloadTracking(
                   res.data.pipeline_id,
                   res.data.websocket_url || WS_DL,
                 );
+              } else if (res.status === 507) {
+                // It does not fit: nothing started. The card says what it needs and what is free, as the server counted.
+                downloadRefusal.value = downloadNeed(res.data);
               } else if (res.status === 200) {
                 // Already downloaded - mark as available
                 modelAvailability[model.key] = true;
@@ -1463,9 +1470,10 @@ export default {
           downloads.progress = 100;
           downloads.total_progress = 100;
         }
-        // If only LLM downloads occurred (no Flask pipelines) and they're all done
-        else if (pipelines.length === 0 && hasLLMTasks && allLLMTasksComplete) {
-          console.log("[SmartAgent] All LLM downloads completed, finishing");
+        // Language models downloaded here, and no pipeline download left running (none asked, none started, or
+        // one refused for space): the batch is over, and the card leaves Downloading.
+        else if (!tracking && (!hasLLMTasks || allLLMTasksComplete)) {
+          console.log("[SmartAgent] No pipeline download running, finishing");
           downloads.status = "completed";
           downloads.active = false;
           downloads.progress = 100;
@@ -1477,8 +1485,8 @@ export default {
         downloads.status = "failed";
         downloads.active = false;
       } finally {
-        // Reset helper state if no active downloads
-        if (!wasCancelled() && !hasActiveDownload) {
+        // Reset helper state if no download is still being tracked
+        if (!wasCancelled() && !tracking) {
           downloadingModelKey.value = null;
           downloadProgress.value = 0;
         }
@@ -1526,7 +1534,16 @@ export default {
     // A plan's rows carry the sizes it pinned; a language model without a plan is one file at its published size.
     const downloadRequirementItems = computed(() => missingModels.value.flatMap((model) => requirementRows(model, modelReadinessDetails[model.key])));
     // The card's total: the plans of the missing media models, and the published size of missing language models.
-    const downloadRequirementNeed = computed(() => requirementNeed(missingModels.value, modelReadinessDetails));
+    // A refusal for space carries what the server counted; the next Download clears it. Free space is the latest
+    // reading, so space freed since gives Download back on the next availability check.
+    const downloadRefusal = ref(null);
+    const downloadRequirementNeed = computed(() => {
+      const need = requirementNeed(missingModels.value, modelReadinessDetails);
+      const refused = downloadRefusal.value;
+      if (!refused) return need;
+      const counted = refused.needBytes > need.needBytes ? refused : need;
+      return { needBytes: counted.needBytes, needKnown: counted.needKnown, freeBytes: need.freeBytes ?? refused.freeBytes };
+    });
     const agentRailItems = computed(() => agentTabs.map((tab) => ({
       value: tab.value, icon: tab.icon, count: null,
       label: t(`agentScreen.${tab.key}`), title: t(`agentScreen.${tab.key}Tip`),

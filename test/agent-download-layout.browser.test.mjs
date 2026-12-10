@@ -245,3 +245,34 @@ test('cancelling during pipeline startup cancels the late pipeline and keeps the
   assert.equal(await panel.getByRole('progressbar').count(),0);
  } finally { await browser.close(); }
 });
+
+// A batch that downloads a language model, then has a pipeline refused for space, once stayed on "Downloading" for
+// good: nothing cleared it. The refusal ends the batch, the card says what it needs and what is free as the server
+// counted, and nothing reads as a failure.
+test('a pipeline refused for space after a language model download ends the batch and says why', { skip: !url, timeout: 60000 }, async () => {
+ const browser = await chromium.launch({headless:true,channel:'chrome'});
+ try {
+  const page = await browser.newPage();
+  const prefetched = [];
+  await page.route('**/pipelines/plan', route => route.fulfill({json:{ok:false,repos:[],required_files:[]}}));
+  await page.route('**/pipelines/prefetch', route => { prefetched.push(route.request().postDataJSON().pipeline); return route.fulfill({status:507,json:{ok:false,error:'insufficient_space',message:'This download does not fit in the free space on this computer.',download_bytes:12.4e9,download_bytes_known:true,free_bytes:3.2e9}}); });
+  await page.route('**/downloads/list', route => route.fulfill({json:{pipelines:[]}}));
+  await page.addInitScript(() => {
+   localStorage.setItem('bonzai.onboarding.v4.completed','true');
+   window.electronAPI = { checkModel: async () => false, getActiveDownloads: async () => [], onDownloadProgress: () => () => {},
+    downloadModel: async (_url, filename) => { window.downloaded = filename; return true; }, store: {get:async (_key,fallback)=>fallback,set:async()=>true} };
+  });
+  await page.goto(url);
+  await page.getByRole('button',{name:'Smart Agents',exact:true}).click();
+  const panel = page.locator('.is-agent-management .bz-download-requirement');
+  await panel.getByRole('button',{name:'Download',exact:true}).click();
+  const space = panel.locator('.bz-download-requirement__space');
+  await space.waitFor();
+  assert.ok(await page.evaluate(() => window.downloaded), 'the language model was not downloaded first');
+  assert.ok(prefetched.length > 0, 'no pipeline was asked for');
+  assert.match(await space.innerText(), /12\.4 GB[\s\S]*3\.2 GB/);
+  assert.equal(await panel.getByRole('progressbar').count(), 0, 'the card stayed on Downloading');
+  assert.equal(await panel.locator('.bz-download-requirement__error').count(), 0, 'a refusal for space reads as a failure');
+  assert.equal(await panel.getByRole('button',{name:'Download',exact:true}).getAttribute('aria-disabled'), 'true');
+ } finally { await browser.close(); }
+});
