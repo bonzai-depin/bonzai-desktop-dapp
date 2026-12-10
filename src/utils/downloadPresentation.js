@@ -84,3 +84,12 @@ export function downloadNeed(...plans) {
   const needBytes = loose + [...counted.values()].reduce((sum, bytes) => sum + bytes, 0);
   return { needBytes, needKnown, freeBytes };
 }
+
+/**
+ * What language models still to download take, from each one's published size (`filesizeBytes`). `needKnown` is
+ * false when one has none: the total is then a lower bound. Their free space is not known before they start.
+ */
+export function publishedNeed(models = []) {
+  const sizes = models.filter(Boolean).map(model => Number(model.filesizeBytes) || 0);
+  return { needBytes: sizes.reduce((sum, size) => sum + size, 0), needKnown: sizes.every(size => size > 0), freeBytes: null };
+}

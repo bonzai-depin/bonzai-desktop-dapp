@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { i18n } from "../../i18n/index.js";
 import { operationText } from "../../i18n/operations.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
+import { publishedNeed } from "../../utils/downloadPresentation.js";
 
 /**
  * Where the model's reading of the owner's sentence stands, said in one line under the field, with
@@ -52,6 +53,8 @@ async function loadModel() {
       :cancelling="files.cancelling.value"
       :tasks="files.missing.value.map((m) => ({ filename: m.filename, status: files.downloading[m.key] != null ? 'downloading' : 'pending', progress: files.downloading[m.key] || 0 }))"
       :progress="files.progress.value"
+      :need-bytes="publishedNeed(files.missing.value).needBytes"
+      :need-known="publishedNeed(files.missing.value).needKnown"
       :error="files.error.value"
       @download="files.download"
       @cancel="files.cancel"

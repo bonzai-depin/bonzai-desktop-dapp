@@ -13,8 +13,8 @@ const PLAN = { ok: false, pipeline: 'p', free_bytes: 400 * GB, download_bytes: 8
   required_files: [{ name: 'example-q4_k_m.gguf', ok: false, exists: false, expected_size: 3 * GB }] };
 const REFUSED = { ok: false, error: 'insufficient_space', message: 'This download does not fit in the free space on this computer.', download_bytes: 8 * GB, download_bytes_known: true, free_bytes: 2 * GB };
 
-// `skill` names a skill module and export the view takes as its `skill` prop: { from, name }.
-async function mount(browser, name, width, theme, skill = null) {
+// `skill` names a skill module and export the view takes as its `skill` prop: { from, name }; `props` are plain props.
+async function mount(browser, name, width, theme, skill = null, props = {}) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(15000);
   page.prefetched = 0;
@@ -28,7 +28,7 @@ async function mount(browser, name, width, theme, skill = null) {
   });
   await page.goto(new URL('/src/assets/tokens.css', url).href);
   await page.setContent('<link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;background:var(--bz-canvas);color:var(--bz-fg)}</style><div id="fixture"></div>');
-  const failure = await page.evaluate(async ({ name, theme, skill }) => {
+  const failure = await page.evaluate(async ({ name, theme, skill, plain }) => {
     document.documentElement.dataset.theme = theme;
     window.electronAPI = { store: { get: async (_k, fallback) => fallback, set: async () => true }, checkModel: async () => false, listModels: async () => [], onDownloadProgress: () => {}, removeDownloadProgress: () => {} };
     const { createApp, h } = await import('/node_modules/.vite/deps/vue.js');
@@ -42,12 +42,12 @@ async function mount(browser, name, width, theme, skill = null) {
     // The wallet gate is not what is tested here.
     View.components = { ...View.components, AccessRequirements: { render: () => null } };
     let failure = null;
-    const props = skill ? { skill: (await import(skill.from))[skill.name] } : {};
+    const props = { ...plain, ...(skill ? { skill: (await import(skill.from))[skill.name] } : {}) };
     const app = createApp({ render: () => h(View, props) });
     app.config.errorHandler = error => { failure ||= error.stack; };
     app.use(createPinia()).use(createI18nPlugin()).directive('tip', vTip).mount('#fixture');
     return failure;
-  }, { name, theme, skill });
+  }, { name, theme, skill, plain: props });
   assert.equal(failure, null, `${name}: ${failure}`);
   return page;
 }
@@ -114,5 +114,21 @@ test('the workflow runner and roleplay media cards show the plan total and a dow
       assert.equal(await page.locator('.bz-download-requirement__error').count(), 0, `${name}: a refusal for space is not a failed download`);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('a field photo read on this device shows what the vision model takes, and a download that cannot fit', { skip: !url, timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await mount(browser, 'company/CompanyFieldCapture', 1440, 'default', null, { companyId: 'c1', sites: [{ id: 's1', name: 'Plant' }] });
+    await page.locator('.capture-actions button').first().click();
+    const card = page.locator('.bz-download-requirement');
+    await card.locator('.bz-download-requirement__total').waitFor();
+    assert.equal(await card.locator('.bz-download-requirement__total').innerText(), '8 GB');
+    await card.getByRole('button', { name: 'Download', exact: true }).click();
+    await card.locator('.bz-download-requirement__space').waitFor();
+    assert.equal(page.prefetched, 1);
+    assert.ok(await card.getByRole('button', { name: 'Download', exact: true }).isDisabled());
+    assert.equal(await card.locator('.bz-download-requirement__error').count(), 0, 'a refusal for space is not a failed download');
   } finally { await browser.close(); }
 });

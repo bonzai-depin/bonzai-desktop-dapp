@@ -20,6 +20,8 @@
         @cancel="cancelActiveDownloads"
         :tasks="missingModels.map(model => ({ filename: modelSpec(model.key)?.filename || model.label, status: modelDownloading[model.key] != null ? 'downloading' : 'pending', progress: modelDownloading[model.key] || 0 }))"
         :progress="downloadProgress"
+        :need-bytes="downloadNeed.needBytes"
+        :need-known="downloadNeed.needKnown"
         :error="downloadError"
         @download="downloadMissingModels"
       />
@@ -212,6 +214,7 @@ import { listTeamConversations, replyToTeam, onTeamMessages } from '../../servic
 import companyStore from "../../stores/companyStore.js";
 import { cancelLocalDownloads } from '../../services/downloadCancellation.js';
 import DownloadRequirement from "../DownloadRequirement.vue";
+import { publishedNeed } from "../../utils/downloadPresentation.js";
 import CompanyModelFit from "./CompanyModelFit.vue";
 import { splitByFit, withRoleModel } from "../../services/company/workerModels.js";
 import { smartAgentCatalog } from "../../services/smartAgentCatalog.js";
@@ -304,6 +307,8 @@ async function useSmallerModel(item) {
 }
 onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
 const missingModelsDownloading = computed(() => missingModels.value.some((model) => modelDownloading[model.key] != null));
+// The card's total: the published size of each missing model, a lower bound when one has none.
+const downloadNeed = computed(() => publishedNeed(missingModels.value.map((model) => modelSpec(model.key) || {})));
 
 const allConversation = computed(() => {
   const issuesByGoal = new Map();

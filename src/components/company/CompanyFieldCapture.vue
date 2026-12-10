@@ -5,6 +5,7 @@ import { operationText, operationError } from "../../i18n/operations.js";
 import { importIntakeFile } from "../../services/company/intakeFiles.js";
 import { getAuthHeaders } from "../../services/auth.service.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
+import { downloadNeed } from "../../utils/downloadPresentation.js";
 
 /**
  * Capture from the field. A photo of a nameplate or a technician's typed note is filed in the
@@ -32,7 +33,9 @@ const plateReady = computed(() => !!plate.value.siteId && !!plate.value.equipmen
 const noteReady = computed(() => !!note.value.workOrderId && /^\d{4}-\d{2}-\d{2}$/.test(note.value.day) && note.value.text.trim().length >= 8);
 
 // Reading a photo uses the local vision model. When it is not on this device it is a download, listed as such.
-const vision = ref({ state: "unknown", items: [], active: false, error: "" });
+// `plan` is the service's answer, or its refusal of a download that does not fit: what the card says it takes.
+const vision = ref({ state: "unknown", items: [], active: false, error: "", plan: null });
+const visionNeed = computed(() => downloadNeed(vision.value.plan));
 const api = () => window.electronAPI?.env?.API_BASE || "http://127.0.0.1:65000";
 let poll = null;
 async function checkVision() {
@@ -42,7 +45,7 @@ async function checkVision() {
     const data = await res.json();
     if (data.ok === true) { vision.value = { state: "ready", items: [], active: false, error: "" }; stopPoll(); return; }
     const items = [...(data.required_files || []), ...(data.repos || [])].filter((x) => !x.ok).map((x) => ({ name: x.name || x.repo_id || x.repo || "" })).filter((x) => x.name);
-    vision.value = { ...vision.value, state: "missing", items: items.length ? items : [{ category: "vision" }], error: "" };
+    vision.value = { ...vision.value, state: "missing", items: items.length ? items : [{ category: "vision" }], error: "", plan: data };
   } catch {
     // The local media service is not answering: the photo can still be queued and is read once it is.
     vision.value = { state: "unknown", items: [], active: false, error: "" };
@@ -53,6 +56,8 @@ async function downloadVision() {
   vision.value = { ...vision.value, active: true, error: "" };
   try {
     const res = await fetch(`${api()}/pipelines/prefetch`, { method: "POST", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ pipeline: "vision" }) });
+    // It does not fit: the card says how much it takes and how much is free, and nothing starts.
+    if (res.status === 507) { vision.value = { ...vision.value, active: false, plan: await res.json().catch(() => ({})) }; return; }
     if (!res.ok && res.status !== 202) throw new Error("Download could not start.");
     stopPoll();
     poll = setInterval(checkVision, 5000);
@@ -118,7 +123,7 @@ async function send(kind) {
     <form v-if="mode === 'nameplate'" class="capture-form" @submit.prevent="send('nameplate')">
       <p v-if="!sites.length" class="capture-empty">{{ ui("Ajoutez un site avant d’y rattacher un équipement.") }}</p>
       <template v-else>
-        <DownloadRequirement v-if="vision.state === 'missing'" category="vision" :items="vision.items" :active="vision.active" :error="vision.error" @download="downloadVision" />
+        <DownloadRequirement v-if="vision.state === 'missing'" category="vision" :items="vision.items" :active="vision.active" :need-bytes="visionNeed.needBytes" :need-known="visionNeed.needKnown" :free-bytes="visionNeed.freeBytes" :error="vision.error" @download="downloadVision" />
         <label><span>{{ ui("Site") }}</span>
           <select v-model="plate.siteId" required><option value="" disabled>{{ ui("Choisir un site") }}</option><option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option></select>
         </label>

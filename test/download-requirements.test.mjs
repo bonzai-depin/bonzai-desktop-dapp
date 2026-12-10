@@ -152,3 +152,11 @@ test('the card shows the total before a download, and says so instead of startin
   // While a download runs, it has already taken its space: no warning.
   assert.doesNotMatch(await render({ items, needBytes: 68e9, freeBytes: 40e9, active: true, progress: 10 }), /hard_drive|Needs/);
 });
+
+// A language model has no plan: its card's total is the published size of each one still to download, and a model
+// with no published size makes that total a lower bound ("At least"), never a smaller number said as exact.
+test('language model downloads total their published sizes, and say when that is a lower bound', () => {
+  assert.deepEqual(presentation.publishedNeed([{ filesizeBytes: 4.5e9 }, { filesizeBytes: 2e9 }]), { needBytes: 6.5e9, needKnown: true, freeBytes: null });
+  assert.deepEqual(presentation.publishedNeed([{ filesizeBytes: 4.5e9 }, {}]), { needBytes: 4.5e9, needKnown: false, freeBytes: null });
+  assert.deepEqual(presentation.publishedNeed([]), { needBytes: 0, needKnown: true, freeBytes: null });
+});

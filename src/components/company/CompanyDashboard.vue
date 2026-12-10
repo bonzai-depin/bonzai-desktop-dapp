@@ -59,6 +59,8 @@
       class="company-model-requirements"
       category="language"
       :items="roleDownloadItems"
+      :need-bytes="roleDownloadNeed.needBytes"
+      :need-known="roleDownloadNeed.needKnown"
       :active="missingRoleModelsDownloading"
       :progress="roleDownloadProgress"
       :error="roleDownloadError"
@@ -97,7 +99,7 @@
       <div v-if="studioOpened" v-show="active === 'studio'"><CompanyWorkflowStudio ref="workflowStudio" class="company-production" :charter="charter" :state="state" @open-view="openChannelByKey" @refresh="$emit('reload')">
         <template #controls><CompanyTeamStatus :health="automationHealth" :members="filledRoles.length" :playing="charter.status === 'active'" :fullscreen="isFullscreen" @toggle-execution="toggleExecution" @toggle-fullscreen="isFullscreen = !isFullscreen"><button v-if="currentTour" v-tip="$ui('Présente cet écran pas à pas, en montrant chaque élément.')" type="button" class="bz-btn bz-btn--ghost company-tour-launch" data-tour="tour-launch" @click="runTour(currentTour.id)"><span class="material-symbols-outlined" aria-hidden="true">explore</span>{{ $ui('Visite guidée') }}</button></CompanyTeamStatus></template>
         <template #requirements>
-          <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
+          <DownloadRequirement v-if="missingRoleModels.length" class="company-model-requirements company-model-requirements--studio" category="language" :items="roleDownloadItems" :need-bytes="roleDownloadNeed.needBytes" :need-known="roleDownloadNeed.needKnown" :active="missingRoleModelsDownloading" :progress="roleDownloadProgress" :error="roleDownloadError" cancellable :cancelling="isCancellingRoleDownloads" :disabled="isCancellingRoleDownloads" @download="downloadMissingRoleModels" @cancel="cancelRoleDownloads" />
           <CompanyModelFit class="company-model-requirements company-model-requirements--studio" :items="tooLargeRoleModels" :busy="fitBusy" :error="fitError" @use-smaller="useSmallerRoleModel" />
         </template>
       </CompanyWorkflowStudio></div>
@@ -1210,6 +1212,7 @@ import CompanyBackgroundSettings from "./CompanyBackgroundSettings.vue";
 import { isAutonomousWorkflowTask, teamAutomationStatus } from "../../shared/companyAutomation.js";
 import { setCompanyWorkflowHandoff } from "../../services/company/workflowHandoff.js";
 import DownloadRequirement from "../DownloadRequirement.vue";
+import { publishedNeed } from "../../utils/downloadPresentation.js";
 import { cancelLocalDownloads } from "../../services/downloadCancellation.js";
 import "./company-design.css";
 import { actionDisplayName } from "../../services/company/actionLabels.js";
@@ -2425,11 +2428,9 @@ export default {
     }
     onMounted(async () => { deviceHardware.value = await Promise.resolve().then(() => window.electronAPI?.systemInformation?.()).catch(() => null) || null; });
     const missingRoleModelsDownloading = computed(() => missingRoleModels.value.some((model) => modelDownloading[model.key] != null));
-    const roleDownloadItems = computed(() => {
-      const sizes = missingRoleModels.value.map(model => modelSpec(model.key)?.filesizeBytes || 0);
-      const bytes = sizes.reduce((sum, size) => sum + size, 0);
-      return [{ category: 'language', size: sizes.length && sizes.every(size => size > 0) ? `${(bytes / 1e9).toFixed(1)} GB` : '' }];
-    });
+    const roleDownloadItems = computed(() => [{ category: 'language' }]);
+    // The card's total, in the reader's language: the published size of each missing model, a lower bound when one has none.
+    const roleDownloadNeed = computed(() => publishedNeed(missingRoleModels.value.map(model => modelSpec(model.key) || {})));
     const roleDownloadProgress = computed(() => {
       const progress = Object.values(modelDownloading);
       return progress.length ? progress.reduce((sum, value) => sum + value, 0) / progress.length : 0;
@@ -2682,7 +2683,7 @@ export default {
       companionName, companionImage, roleDisplayName, llmLabel, pipelineLabel, skillShortName, fmtMoney, fmtCount, fmtTime,
       modelAvailability, modelDownloading, modelNeedsDownload, downloadRoleModel, saveWorkerModel, refreshModelAvailability,
       missingRoleModels, missingRoleModelsDownloading, downloadMissingRoleModels, tooLargeRoleModels, fitBusy, fitError, useSmallerRoleModel,
-      roleDownloadItems, roleDownloadProgress, roleDownloadError, isCancellingRoleDownloads, cancelRoleDownloads,
+      roleDownloadItems, roleDownloadNeed, roleDownloadProgress, roleDownloadError, isCancellingRoleDownloads, cancelRoleDownloads,
       roleConnectorCount, auditActionLabel,
       clearCatalog, removeContent, requestDeleteIssue, requestDeleteContent,
       pendingDelete, dismissDelete, confirmDelete,
