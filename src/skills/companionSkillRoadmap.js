@@ -42,7 +42,7 @@ export const COMPANION_CAREERS = Object.freeze({
     summary: "Controls cash, contracts, compliance, and portfolio risk with disciplined review.",
     strengths: ["finance", "housing", "reading"],
     marketplaceSkills: ["robinhood-portfolio-council-v1.0.0", "prediction-market-maker-v1.0.0", "chart-forecaster-v1.0.0"],
-    companySkills: ["skill.qbo_invoicing", "skill.sage_accounting", "skill.stripe_checkout", "skill.stripe_subscriptions", "skill.permit_filer", "skill.docusign", "skill.clio_matter", "skill.notion_docs", "skill.gmao_contract", "skill.gmao_finance", "skill.gmao_compliance"],
+    companySkills: ["skill.qbo_invoicing", "skill.sage_accounting", "skill.stripe_checkout", "skill.stripe_subscriptions", "skill.permit_filer", "skill.docusign", "skill.clio_matter", "skill.notion_docs", "skill.gmao_contract", "skill.gmao_finance", "skill.gmao_compliance", "skill.finance_reconciliation", "skill.qonto_finance", "skill.stripe_finance", "skill.qonto_invoicing", "skill.stripe_invoicing"],
     roadmap: ["Cash Flow Command", "Margin Sentinel", "Contract Risk Review"],
   },
   james: {
@@ -65,7 +65,7 @@ export const COMPANION_CAREERS = Object.freeze({
     title: "Community & Live Experience Producer",
     summary: "Creates high-energy live experiences and turns audiences into active communities.",
     strengths: ["entertainment", "social", "sports"],
-    marketplaceSkills: ["roleplay-companion-v1.0.0", "tcg-analysis-v1.0.0", "live-streaming-v1.0.0"],
+    marketplaceSkills: ["roleplay-companion-v1.0.0", "tcg-analysis-v1.0.0", "live-streaming-v1.0.0", "podcast-studio-v1.0.0", "music-video-forge-v1.0.0"],
     companySkills: ["skill.twilio_sms", "skill.sendgrid_email", "skill.slack_team", "skill.gbp_reviews"],
     roadmap: ["Community Pulse", "Live Launch Producer", "Audience Activation"],
   },
@@ -77,7 +77,7 @@ export const COMPANION_CAREERS = Object.freeze({
     title: "Growth Creative Director",
     summary: "Combines creative production with measurable acquisition and campaign learning.",
     strengths: ["fashion", "beauty", "social"],
-    marketplaceSkills: ["roleplay-companion-v1.0.0", "video-captioning-v1.0.0", "finger-frame-director-v1.0.0", "live-streaming-v1.0.0"],
+    marketplaceSkills: ["roleplay-companion-v1.0.0", "video-captioning-v1.0.0", "finger-frame-director-v1.0.0", "live-streaming-v1.0.0", "music-video-forge-v1.0.0", "manga-to-anime-v1.0.0"],
     companySkills: ["skill.meta_ads", "skill.google_ads", "skill.gbp_reviews", "skill.sendgrid_email", "skill.hubspot_lite", "skill.convertkit_newsletter", "skill.twilio_sms", "skill.notion_docs"],
     roadmap: ["Campaign Foundry", "Creative Performance Lab", "Social Listening Desk"],
   },
@@ -101,7 +101,7 @@ export const COMPANION_CAREERS = Object.freeze({
     title: "Learning & Visual Systems Designer",
     summary: "Makes complex knowledge clear through learning products and visual communication.",
     strengths: ["education", "reading", "beauty"],
-    marketplaceSkills: ["meditation-forge-v1.0.0", "video-captioning-v1.0.0", "mass-chat-v1.0.0"],
+    marketplaceSkills: ["meditation-forge-v1.0.0", "video-captioning-v1.0.0", "mass-chat-v1.0.0", "podcast-studio-v1.0.0", "manga-to-anime-v1.0.0"],
     companySkills: ["skill.notion_docs", "skill.teachable_course", "skill.pdf_proposal", "skill.meta_ads", "skill.gmao_maintenance"],
     roadmap: ["Course Architect", "Knowledge Base Curator", "Visual Explainer"],
   },
@@ -114,7 +114,7 @@ export const COMPANION_CAREERS = Object.freeze({
     summary: "Models economics, pricing, and portfolio choices before capital is committed.",
     strengths: ["finance", "education", "travel"],
     marketplaceSkills: ["robinhood-portfolio-council-v1.0.0", "polymarket-top-performers-v1.0.0", "chart-forecaster-v1.0.0"],
-    companySkills: ["skill.qbo_invoicing", "skill.sage_accounting", "skill.stripe_checkout", "skill.stripe_subscriptions", "skill.docusign", "skill.notion_docs", "skill.gmao_finance"],
+    companySkills: ["skill.qbo_invoicing", "skill.sage_accounting", "skill.stripe_checkout", "skill.stripe_subscriptions", "skill.docusign", "skill.notion_docs", "skill.gmao_finance", "skill.finance_reconciliation", "skill.qonto_finance", "skill.stripe_finance", "skill.qonto_invoicing", "skill.stripe_invoicing"],
     roadmap: ["Pricing Architect", "Unit Economics Lab", "Revenue Forecast"],
   },
   sofia: {
@@ -138,12 +138,19 @@ export const COMPANION_CAREERS = Object.freeze({
     summary: "Moves products and field work from order to delivery without operational drag.",
     strengths: ["travel", "sports", "housing"],
     marketplaceSkills: ["live-streaming-v1.0.0"],
-    companySkills: ["skill.shopify_store", "skill.printful", "skill.printify", "skill.optimoroute", "skill.field_coordination", "skill.fulfillment_coordination"],
+    companySkills: ["skill.shopify_store", "skill.printful", "skill.printify", "skill.optimoroute", "skill.field_coordination", "skill.fulfillment_coordination", "skill.brave_supplier_search"],
     roadmap: ["Order Control Tower", "Route Optimizer", "Supplier Coordinator"],
   },
 });
 
 export const COMPANION_CAREER_LIST = Object.freeze(Object.values(COMPANION_CAREERS));
+
+/**
+ * The team's own tools, which run on this device: its records, billing, maintenance, purchasing, grants and tenders,
+ * the local browser, and the conversations between teams. A role uses those its work needs, whoever is hired for it:
+ * they belong to no companion. A career holds the connectors and workflows a companion brings when hired.
+ */
+export const isWorkspaceTool = (skillId) => /^skill\.local_/.test(String(skillId || "")) || skillId === "skill.team_communication";
 
 export function getCompanionCareer(companionId) {
   return COMPANION_CAREERS[String(companionId || "").toLowerCase()] || null;

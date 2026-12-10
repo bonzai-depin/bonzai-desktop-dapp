@@ -17,7 +17,7 @@ import { VETO_MODES } from "./charter.js";
 import { getManifest } from "./skillManifests.js";
 import { SUPPORTED_CONNECTOR_ACTIONS } from "./connectorExecutors.js";
 import { supportedConnectorKinds } from "../../config/companyConnectors.js";
-import { grantHiredCompanionSkills } from "../../skills/companionSkillRoadmap.js";
+import { grantHiredCompanionSkills, isWorkspaceTool } from "../../skills/companionSkillRoadmap.js";
 import { buildWorkspaceBlueprint } from "./workspaceBlueprints.js";
 import { operationalCharter } from './operationalCharter.js';
 
@@ -25,7 +25,7 @@ function grantTemplateSkills(companionId, requestedSkills, installedSkills) {
   const installed = installedSkills instanceof Set ? installedSkills : new Set(installedSkills || []);
   const careerSkills = grantHiredCompanionSkills(companionId, requestedSkills, installed);
   const localVerticalSkills = (requestedSkills || []).filter((skillId) =>
-    (skillId.startsWith("skill.gmao_") || skillId === "skill.field_coordination" || skillId === "skill.local_grants" || skillId === "skill.local_tenders" || skillId === "skill.local_browser" || skillId === "skill.team_communication") && installed.has(skillId));
+    (skillId.startsWith("skill.gmao_") || skillId === "skill.field_coordination" || isWorkspaceTool(skillId)) && installed.has(skillId));
   return [...new Set([...careerSkills, ...localVerticalSkills])];
 }
 
@@ -800,7 +800,7 @@ export function getTemplate(id) {
 
 // Purchasing and sales are separate workspaces, each with its own staff and queue.
 for (const [id, name, roles, summary] of [
-  ['purchasing_team', 'Purchasing & logistics', {CEO:{companion:'james',grantedSkills:[]},PurchasingManager:{companion:'priya',grantedSkills:['skill.sendgrid_email']},CFO:{companion:'marcus',grantedSkills:[]}}, 'Supplier requests, delivered costs, margin reviews, shipments, purchase orders and receipts. Coordinate delivery risks with the originating team.'],
+  ['purchasing_team', 'Purchasing & logistics', {CEO:{companion:'james',grantedSkills:[]},PurchasingManager:{companion:'miguel',grantedSkills:['skill.sendgrid_email']},CFO:{companion:'marcus',grantedSkills:[]}}, 'Supplier requests, delivered costs, margin reviews, shipments, purchase orders and receipts. Coordinate delivery risks with the originating team.'],
   ['sales_team', 'Sales & customer relations', {CEO:{companion:'james',grantedSkills:[]},BusinessDevelopment:{companion:'mai',grantedSkills:['skill.hubspot_lite','skill.sendgrid_email']},ClientSuccess:{companion:'sofia',grantedSkills:['skill.hubspot_lite','skill.sendgrid_email']}}, 'Enquiries, technical proposals, customer acceptance, maintenance handoff, renewals and complaints.'],
 ]) TEMPLATES[id] = {id,version:'1.0',vertical:id,name,summary,badgeIcon:id==='purchasing_team'?'shopping_bag':'handshake',skillPacks:['smb_back_office'],defaultRoles:roles,hybridRoles:[],vetoOverrides:{},treasuryDefaults:{currency:'EUR',reserveFloor:0,perHeartbeatSpendCap:0},initialGoals:[],intakeQuestions:[],missionTemplate:a=>`${name} for ${a.businessName||'the business'}. ${summary} Read requests from other teams with team.readConversation and return actual results with team.reply. Confirm missing information. Do not claim orders, delivery, payment or customer decisions without evidence and approval.`};
 

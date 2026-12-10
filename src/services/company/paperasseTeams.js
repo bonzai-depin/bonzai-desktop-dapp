@@ -31,7 +31,8 @@ export const PAPERASSE_TEMPLATES = Object.fromEntries(DEFINITIONS.map(([key, nam
     defaultRoles: Object.fromEntries(roles.map(role => [role, {
       companion: role === 'CEO' ? 'james' : role === 'GeneralCounsel' ? 'marcus' : role === 'COO' ? 'priya' : 'arjun',
       llm: 'llm_qwen3_5_9b_q2', pipelines: ['text'],
-      grantedSkills: role === 'InvoicingSpecialist' ? [...financeSkills, 'skill.qonto_invoicing', 'skill.stripe_invoicing'] : [...financeSkills],
+      // Bank and payment connectors go to the roles that keep the books and the advice, never to the ones that coordinate.
+      grantedSkills: ['CEO', 'COO'].includes(role) ? [] : role === 'InvoicingSpecialist' ? [...financeSkills, 'skill.qonto_invoicing', 'skill.stripe_invoicing'] : [...financeSkills],
     }])),
     missionTemplate: a => `${name} for ${a.businessName || '[identity required]'}. Jurisdiction: France. Identity and legal form: ${a.legalIdentity || '[required]'}. Fiscal regime: ${a.fiscalRegime || '[required]'}. Period: ${a.period || '[required]'}. Evidence: ${a.evidence || '[not supplied]'}. Human reviewer: ${a.reviewer || '[required]'}. Workflow: ${workflow}`,
     initialGoals: goals,

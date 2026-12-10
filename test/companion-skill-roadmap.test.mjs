@@ -7,6 +7,7 @@ import {
   COMPANION_CAREER_LIST,
   getCompanionCareer,
   getMarketplaceSkillOwners,
+  isWorkspaceTool,
 } from "../src/skills/companionSkillRoadmap.js";
 
 test("every default companion has a first-name token and a career", () => {
@@ -31,10 +32,14 @@ test("every marketplace skill has profile-aligned companion owners", () => {
   }
 });
 
+// A companion brings the connectors and workflows of their career when hired. The team's own tools (its records,
+// billing, maintenance, purchasing, grants, tenders, local browser and team conversations) run on this device for
+// whoever holds the role, so they belong to no career; none of them may need a connector, or it would be a workflow.
 test("every Company workflow belongs to at least one companion specialization", () => {
   const owned = new Set(COMPANION_CAREER_LIST.flatMap((career) => career.companySkills));
-  for (const skillId of Object.keys(SKILL_MANIFESTS)) {
-    assert.ok(owned.has(skillId), `${skillId} has no companion owner`);
+  for (const [skillId, manifest] of Object.entries(SKILL_MANIFESTS)) {
+    if (isWorkspaceTool(skillId)) assert.deepEqual(manifest.requiredConnectors || [], [], `${skillId} needs a connector: it is a workflow, owned by a career`);
+    else assert.ok(owned.has(skillId), `${skillId} has no companion owner`);
   }
 });
 
@@ -44,6 +49,7 @@ test("Company templates only grant workflows owned by the hired companion", () =
     for (const [roleKey, role] of Object.entries(draft.roles)) {
       const owned = new Set(getCompanionCareer(role.companion)?.companySkills || []);
       for (const skillId of role.grantedSkills || []) {
+        if (isWorkspaceTool(skillId)) continue;
         assert.ok(owned.has(skillId), `${template.id}/${roleKey} grants ${skillId} outside ${role.companion}'s career`);
       }
       assert.equal(role.employment?.type, "companion-hire");
