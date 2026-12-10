@@ -10,7 +10,7 @@ test('business sections keep distinct queues and fields use a single themed fram
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(url).origin?route.continue():route.abort());
   await page.goto(`${url}/src/assets/tokens.css`);
-  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
+  await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fields.css"><link rel="stylesheet" href="/src/assets/guide.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:20px;background:var(--bz-canvas);color:var(--bz-fg);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><div class="bz-tab-shell company-tab company-screen"><main id="app"></main></div></body></html>');
   await page.evaluate(async()=>{
    window.feed={threads:[],replies:[],fail:true,changed:()=>{}};
    window.electronAPI={localExecutionStatus:async()=>({observedAt:Date.now(),loaded:1,loading:0,activeRequests:1,activityComplete:true}),store:{get:async()=>[]},db:{companions:{list:async()=>[]},teams:{list:async()=>structuredClone(window.feed.threads),directory:async()=>[],onChanged:fn=>{window.feed.changed=fn;return()=>{window.feed.changed=()=>{}}},reply:async(id,input)=>{if(window.feed.fail)throw new Error('Reply not saved');window.feed.replies.push({id,input});window.feed.threads[0].messages.push({id:'reply',company_id:id,team_name:'Martin HVAC',author_role:'owner',body:input.body,created_at:Date.now()});}}}};
@@ -80,10 +80,12 @@ test('business sections keep distinct queues and fields use a single themed fram
   // cards, an import list) must not be read through or around it: the dock stands on its own strip,
   // across the workspace, which takes no click, and the workspace keeps room below its last line.
   const band=page.locator('.team-dock-band'),bandBox=await band.boundingBox(),rootBox=await page.locator('.company-workspace').first().boundingBox();
-  const bandStyle=await band.evaluate(el=>{const s=getComputedStyle(el);return {position:s.position,pointer:s.pointerEvents,z:Number(s.zIndex),image:s.backgroundImage};});
+  const bandStyle=await band.evaluate(el=>{const s=getComputedStyle(el),probe=document.createElement('div');probe.style.color='var(--bz-canvas)';el.parentElement.append(probe);const canvas=getComputedStyle(probe).color;probe.remove();return {position:s.position,pointer:s.pointerEvents,z:Number(s.zIndex),image:s.backgroundImage,color:s.backgroundColor,canvas};});
   assert.deepEqual([bandStyle.position,bandStyle.pointer],['fixed','none']);
   assert.ok(bandStyle.z<Number(await dock.evaluate(el=>getComputedStyle(el).zIndex)),'the dock stays above its strip');
-  assert.match(bandStyle.image,/gradient/);
+  // The strip is the page's own ground, plain (bb920d3): nothing behind it shows through a fade.
+  assert.equal(bandStyle.image,'none');
+  assert.equal(bandStyle.color,bandStyle.canvas);
   assert.ok(bandBox.y<=dockBounds.y-8&&bandBox.y+bandBox.height>=await page.evaluate(()=>innerHeight)-1,'the strip holds the whole dock');
   assert.ok(bandBox.x<=dockBounds.x&&bandBox.x+bandBox.width>=rootBox.x+rootBox.width-1,'and runs across the workspace');
   assert.ok(parseFloat(await page.locator('.company-workspace').first().evaluate(el=>getComputedStyle(el).paddingBottom))>=bandBox.height,'the last line of a view scrolls clear of it');
