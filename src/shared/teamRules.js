@@ -164,6 +164,8 @@ export function readRule(text, domains = ["team"], described = null) {
   const params = { days: delays[0].days, ...(delays[0].working ? { working: true } : {}) };
   let rest = t.replace(delays[0].quote, " ");
   for (const a of amountsIn(words)) {
+    // A rule's figures are in euros, like the records it applies to: another currency is never converted.
+    if (a.currency !== "EUR") return unread([a.quote]);
     const quote = fold(a.quote), at = rest.indexOf(quote), before = at < 0 ? "" : rest.slice(0, at);
     const key = MORE.test(before) ? "minCents" : LESS.test(before) ? "maxCents" : null;
     if (!key || key in params || !AMOUNT_RULES.includes(kind)) return unread([a.quote]);

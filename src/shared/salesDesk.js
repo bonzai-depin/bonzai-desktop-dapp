@@ -214,11 +214,29 @@ function followField(follow, questions) {
 
 const TAX = [["ttc", /^\s*(?:€|eur\b|euros?\b)?\s*\(?\s*(?:ttc|t\.t\.c\.?|toutes taxes(?: comprises)?|tva (?:comprise|incluse)|incl(?:\.|uding)? (?:vat|tax)|with (?:vat|tax)|vat included|tax included)/], ["ht", /^\s*(?:€|eur\b|euros?\b)?\s*\(?\s*(?:ht\b|h\.t\.?|hors taxes?|hors tva|excl(?:\.|uding)? (?:vat|tax)|before (?:vat|tax)|ex(?:\.)? vat|net of (?:vat|tax))/]];
 const NUMBER = "\\d{1,3}(?:[   '’]\\d{3})+(?:[.,]\\d{1,2})?|\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?";
+// The currencies a figure can be written in besides the euro the records keep, each with how it is written
+// before or after the figure. "C$" and "US$" come before "$"; a bare "livres" or "pounds" is a weight.
+const CURRENCIES = [
+  ["CAD", "c\\$|cad\\b", "c\\$|cad\\b|dollars? canadiens?\\b"],
+  ["AUD", "a\\$|aud\\b", "a\\$|aud\\b"],
+  ["USD", "us\\$|\\$|usd\\b", "us\\$|\\$|usd\\b|dollars?\\b"],
+  ["GBP", "£|gbp\\b", "£|gbp\\b|livres? sterling\\b|pounds? sterling\\b"],
+  ["CHF", "chf\\b", "chf\\b|francs? suisses?\\b"],
+  ["JPY", "¥|jpy\\b", "¥|jpy\\b|yens?\\b"],
+  ...["CNY", "SEK", "NOK", "DKK", "PLN", "CZK", "MAD", "TND", "XOF", "XAF", "AED", "INR", "BRL", "MXN", "SGD", "HKD", "NZD", "ZAR"].map((code) => [code, `${code.toLowerCase()}\\b`, `${code.toLowerCase()}\\b`]),
+];
+const EURO_BEFORE = "€|eur\\b", EURO_AFTER = "€|eur\\b|euros?\\b";
+const BEFORE = [EURO_BEFORE, ...CURRENCIES.map((c) => c[1])].join("|"), AFTER = [EURO_AFTER, ...CURRENCIES.map((c) => c[2])].join("|");
+const currencyOf = (sign) => CURRENCIES.find(([, before, after]) => new RegExp(`^(?:${before}|${after})$`, "u").test(sign))?.[0] || "EUR";
+// A currency sign in folded words, to tell whether a deposit word speaks of another figure.
+const ANY_SIGN = new RegExp(`(?:${AFTER})`, "u");
 /**
  * Every amount written with its currency, in the order written: "12 000 €", "1 250,50 EUR", "12k€",
- * "€1,500", "EUR 1500". Each is `{ cents, quote, index, basis, deposit }`: `basis` is the tax basis
- * as the sentence says it ("ht", "ttc" or null), `deposit` says the figure is a deposit. A figure
- * glued to a date, a phone number, an exponent or a third decimal, and a negative one, is no amount.
+ * "€1,500", "EUR 1500", "$13,000", "1 200 USD", "£9,500", "CHF 12'000". Each is
+ * `{ cents, quote, index, basis, deposit, currency }`: `basis` is the tax basis as the sentence says it
+ * ("ht", "ttc" or null), `deposit` says the figure is a deposit, `currency` is its code ("EUR" for the
+ * euro). A figure in another currency is never converted: callers ask about it. A figure glued to a
+ * date, a phone number, an exponent or a third decimal, and a negative one, is no amount.
  */
 export function amountsIn(text) {
   const raw = String(text).normalize("NFKC"), t = raw.toLowerCase(), out = [];
@@ -228,7 +246,7 @@ export function amountsIn(text) {
     const n = Number(decimal ? `${whole}.${decimal[1]}` : whole) * (k ? 1000 : 1);
     return Number.isFinite(n) ? Math.round(n * 100) : null;
   };
-  const re = new RegExp(`(?<![\\p{L}\\d.,'’/])(?:(€|eur\\b)\\s*(${NUMBER})(?![\\d.,]\\d)|(${NUMBER})\\s*(k)?\\s*(€|eur\\b|euros?\\b))`, "giu");
+  const re = new RegExp(`(?<![\\p{L}\\d.,'’/])(?:(${BEFORE})\\s*(${NUMBER})(?![\\d.,]\\d)|(${NUMBER})\\s*(k)?\\s*(${AFTER}))`, "giu");
   for (const m of t.matchAll(re)) {
     const digits = m[2] ?? m[3], before = t.slice(0, m.index), after = t.slice(m.index + m[0].length);
     // "− 500 €", "06 12 34 56 78 €", "12 000,999 €": not an amount.
@@ -241,18 +259,22 @@ export function amountsIn(text) {
     const basis = TAX.find(([, test]) => test.test(after))?.[0] || null;
     // A deposit is the figure the deposit word introduces or the one it follows; "3 000 € d'acompte sur 12 000 €" leaves the second as the price.
     const lead = fold(t.slice(clause.start, m.index)), word = [...lead.matchAll(new RegExp(DEPOSIT.source, "g"))].pop();
-    const deposit = /^\s*(?:d'|de |as (?:a )?|en )\s*(?:acompte|arrhes|avance|deposit|down payment|part payment)/.test(fold(after)) || (!!word && !/(?:€|eur|euros?)/.test(lead.slice(word.index)) && !/\b(?:sur|of|on|out of)\s*$/.test(lead));
-    out.push({ cents, quote: raw.slice(m.index, m.index + m[0].length).trim(), index: m.index, basis, deposit });
+    const deposit = /^\s*(?:d'|de |as (?:a )?|en )\s*(?:acompte|arrhes|avance|deposit|down payment|part payment)/.test(fold(after)) || (!!word && !ANY_SIGN.test(lead.slice(word.index)) && !/\b(?:sur|of|on|out of)\s*$/.test(lead));
+    out.push({ cents, quote: raw.slice(m.index, m.index + m[0].length).trim(), index: m.index, basis, deposit, currency: currencyOf(m[1] ?? m[5]) });
   }
   return out;
 }
 /**
  * The offer's amount among those the sentence gives: `{ cents, quote, basis }`, `{ ask, choices }`
  * when several could be it (a range, a multiplication, two prices), or null. A deposit never is. When
- * a figure is given before tax and with tax, the before-tax one is the offer's.
+ * a figure is given before tax and with tax, the before-tax one is the offer's. A figure in another
+ * currency than the euro is asked (`ask: "currency"`, with the figures as written in `foreign`), never
+ * converted; the euro figures the sentence also gives are offered.
  */
 export function offerAmount(text) {
-  const all = amountsIn(text).filter((a) => !a.deposit), t = String(text).normalize("NFKC").toLowerCase();
+  const given = amountsIn(text).filter((a) => !a.deposit), t = String(text).normalize("NFKC").toLowerCase();
+  const all = given.filter((a) => a.currency === "EUR"), foreign = given.filter((a) => a.currency !== "EUR");
+  if (foreign.length) return { ask: "currency", foreign, choices: all.filter((a, i) => all.findIndex((b) => b.cents === a.cents) === i) };
   if (!all.length) return null;
   const ht = all.filter((a) => a.basis === "ht");
   if (all.length > 1 && ht.length === 1 && all.every((a) => a.basis)) return ht[0];
@@ -273,8 +295,16 @@ function amountIn(text) {
   const a = amountsIn(text).find((x) => !x.deposit);
   return a ? { cents: a.cents, quote: a.quote, basis: a.basis } : null;
 }
-/** The offer's amount as a proposal's field, with the question several figures call for. */
+/**
+ * The offer's amount as a proposal's field, with the question several figures call for. A figure in
+ * another currency is asked as it was written, with only the euro figures to choose from: the owner
+ * gives the euro amount, nothing is converted.
+ */
 function amountField(money, questions) {
+  if (money?.ask === "currency") {
+    questions.push({ field: "amountCents", code: "which_amount", reason: "currency", quote: money.foreign.map((f) => f.quote).join(" ; "), currencies: [...new Set(money.foreign.map((f) => f.currency))], choices: money.choices.map((c) => ({ value: c.cents, quote: c.quote })) });
+    return field(null, "missing");
+  }
   if (money?.ask) { questions.push({ field: "amountCents", code: "which_amount", choices: money.choices.map((c) => ({ value: c.cents, quote: c.quote })) }); return field(null, "missing"); }
   return money ? { value: money.cents, source: { kind: "sentence", quote: money.quote, ...(money.basis ? { basis: money.basis } : {}) } } : field(null, "missing");
 }
@@ -656,9 +686,11 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     return !/^\s*(?:d'|de |en |as (?:a )?)?\s*(?:acompte|arrhes|avance|remise|rabais|reduction|penalite|deposit|discount|penalty|upfront|par jour|per day|versee?s?|verse|paid|a la commande|on order|pieces?|each|per unit|l'unite|de prime|de subvention|d'aide)\b/.test(after);
   };
   // The figures the code itself reads as a price, each once, in this customer's words.
-  const prices = (names) => amountsIn(words).filter((x, i, all) => !x.deposit && priced(x) && owns(lower, x.index, names) && all.findIndex((y) => y.cents === x.cents) === i);
+  const prices = (names) => amountsIn(words).filter((x, i, all) => x.currency === "EUR" && !x.deposit && priced(x) && owns(lower, x.index, names) && all.findIndex((y) => y.currency === "EUR" && y.cents === x.cents) === i);
+  // A figure in another currency in this customer's words: asked as written, never converted, never set aside for the recorded one.
+  const abroad = (names) => amountsIn(words).filter((x) => x.currency !== "EUR" && !x.deposit && priced(x) && owns(lower, x.index, names));
   const offerFrom = (span, names = []) => {
-    const all = amountsIn(words), whole = offerAmount(words), text = String(words).normalize("NFKC"), needle = String(span).normalize("NFKC");
+    const all = amountsIn(words).filter((x) => x.currency === "EUR"), whole = offerAmount(words), text = String(words).normalize("NFKC"), needle = String(span).normalize("NFKC");
     // The figure must stand in the sentence as an amount where the model read it, whole: "12 000 €" is not in "112 000 €".
     const at = [];
     for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) if (!/[\p{N}.,]/u.test(text[i - 1] || "") && !(/\p{N}$/u.test(needle) && /\p{N}/u.test(text[i + needle.length] || ""))) at.push(i);
@@ -667,8 +699,9 @@ export function readSentence(text, { reading = null, records = [], clients = [],
     // Nor is a figure said of another customer.
     const mine = all.find((x) => within(x) && !x.deposit && priced(x) && owns(lower, x.index, names));
     // The model's figure is not the price, and the code reads one: the two readings disagree, the owner is asked, the code's figure offered.
-    if (!mine) { const theirs = prices(names); return theirs.length ? { ask: "unread", choices: theirs } : whole?.ask ? whole : null; }
-    if (whole?.ask && whole.choices.some((c) => c.cents === mine.cents)) return whole;
+    if (!mine) { const theirs = prices(names); return theirs.length ? { ask: "unread", choices: theirs } : whole?.ask && whole.ask !== "currency" ? whole : null; }
+    // Another currency is asked per customer, from the figures in their own words (`abroad`), not from the whole sentence.
+    if (whole?.ask && whole.ask !== "currency" && whole.choices.some((c) => c.cents === mine.cents)) return whole;
     // Given before tax and with tax, the before-tax figure is the offer's, whichever the model picked.
     if (whole && !whole.ask && all.filter((x) => !x.deposit).length > 1 && all.every((x) => x.deposit || x.basis)) return whole;
     return mine;
@@ -690,7 +723,9 @@ export function readSentence(text, { reading = null, records = [], clients = [],
       // else ("a accepté le devis de 112 000 €", "a signé à 9 000 €"); the recorded figure read again changes nothing.
       const ours = read?.ask === "unread" ? read.choices : !read && recorded != null ? prices(names) : null;
       const other = (ours || (read && !read.ask ? [read] : [])).filter((x) => x.cents !== recorded);
-      const money = ours && !other.length ? null : recorded != null && other.length ? { ask: "several", choices: [{ cents: recorded, quote: "" }, ...other] } : read;
+      const foreign = abroad(names);
+      const money = foreign.length ? { ask: "currency", foreign, choices: [...(recorded != null ? [{ cents: recorded, quote: "" }] : []), ...prices(names).filter((x) => x.cents !== recorded)] }
+        : ours && !other.length ? null : recorded != null && other.length ? { ask: "several", choices: [{ cents: recorded, quote: "" }, ...other] } : read;
       fields.amountCents = money ? amountField(money, questions) : one?.amountCents != null ? field(one.amountCents, "record") : field(null, "missing");
       if (!money && fields.amountCents.value == null && (one || !cases.some((r) => r.amountCents != null))) questions.push({ field: "amountCents", code: "amount" });
     }

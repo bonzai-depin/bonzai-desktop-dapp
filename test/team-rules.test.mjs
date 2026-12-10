@@ -469,6 +469,12 @@ test("an instruction is kept whole or not at all: number words, working days, an
   assert.deepEqual(above.params, { days: 7, minCents: 500000 });
   assert.deepEqual([breaksRule(above, offer(8, 1200000), NOW), breaksRule(above, offer(8, 300000), NOW), breaksRule(above, offer(8, null), NOW)], [true, false, false]);
   assert.throws(() => normalizeRule({ rule: "task_stalled", params: { days: 3, minCents: 500000 } }), "a rule about tasks carries no amount");
+  // The records are in euros: a condition in another currency is asked, never kept as so many euros.
+  for (const figure of ["$5,000", "5 000 USD", "£5,000", "CHF 5'000"]) {
+    const read = readRule(`Toujours relancer tout devis de plus de ${figure} sans réponse depuis 7 jours`, D);
+    assert.equal(read.rule, undefined, figure);
+    assert.deepEqual(read.problem, { code: "unread", words: figure }, figure);
+  }
 });
 
 test("a question counts by the day a case was opened or an offer sent, and knows a customer typed without the capital", () => {

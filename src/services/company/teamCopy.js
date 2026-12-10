@@ -159,6 +159,8 @@ export function proposalSchema(ui, proposal, values = {}) {
 export function questionWhy(ui, q) {
   if (q?.code === "which_day")
     return { past: ui("« {quote} » n’est pas après aujourd’hui.", q), far: ui("« {quote} » tombe dans plus d’un an : confirmez ce jour ou choisissez-en un autre.", q), conflict: ui("« {quote} » : le jour de la semaine et la date ne tombent pas le même jour.", q), several: ui("« {quote} » donne plusieurs jours : lequel pour le suivi ?", q), unread: ui("L’équipe n’a pas su lire le jour dans « {quote} ».", q) }[q.reason] || "";
+  // A figure in another currency is shown as written and never converted: the owner gives the euro amount.
+  if (q?.code === "which_amount" && q.reason === "currency") return ui("« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.", q);
   if (q?.code === "which_amount") return ui("Votre phrase donne plusieurs montants : lequel est celui de l’offre ?");
   return "";
 }

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CORPUS, RECORDS, CUSTOMERS, NOW, take, judge, safe } from "./fixtures/sentence-corpus.mjs";
 import { checkReading, readingPrompt, placesOf } from "../src/shared/sentenceReading.js";
-import { readSentence, updateInput } from "../src/shared/salesDesk.js";
+import { readCase, readSentence, updateInput } from "../src/shared/salesDesk.js";
+import { questionWhy } from "../src/services/company/teamCopy.js";
 import { takeSentence } from "../src/shared/teamSentence.js";
 import { orderIn, readOrder } from "../src/shared/teamOrders.js";
 import { questionFrom, answerQuestion } from "../src/shared/teamQuestions.js";
@@ -216,6 +217,39 @@ test("proof announced or denied is never recorded, and a deposit never becomes t
   // "12 000 €" is not in "112 000 €": the model's figure does not stand whole, the code's is asked.
   const longer = take("Dupont a accepté le devis de 112 000 €", accepted("Dupont", "a accepté le devis", "made", { amount: { span: "12 000 €", of: "offer" } })).proposal;
   assert.deepEqual(longer.questions.find((q) => q.code === "which_amount")?.choices.map((c) => c.value), [1200000, 11200000]);
+});
+
+test("a price in another currency than the one on record is asked as written, never converted and never replaced by the record", () => {
+  // The records keep euros. "$13,000" is not 13 000 € nor the 12 000 € on record: proposing either would record a price the
+  // customer never agreed to. The figure is shown as written, the owner gives the euro amount, and only euros are offered.
+  const why = (q) => questionWhy((source, params) => source.replace(/\{(\w+)\}/g, (_, k) => params?.[k] ?? ""), q);
+  for (const [text, quote, currency] of [["Dupont accepted the quote at $13,000", "$13,000", "USD"], ["Dupont a accepté le devis à 1 200 USD", "1 200 USD", "USD"],
+    ["Dupont accepted the quote at £9,500", "£9,500", "GBP"], ["Dupont a accepté le devis à CHF 12'000", "CHF 12'000", "CHF"]]) {
+    for (const amount of [{ span: quote, of: "offer" }, null]) {
+      const p = take(text, accepted("Dupont", text.includes("accepted") ? "accepted the quote" : "a accepté le devis", "made", { amount })).proposal;
+      const q = p.questions.find((x) => x.code === "which_amount");
+      assert.equal(p.fields.amountCents.value, null, `${text}: the recorded figure is not proposed`);
+      assert.deepEqual([q?.reason, q?.quote, q?.currencies], ["currency", quote, [currency]], text);
+      assert.deepEqual(q.choices.map((c) => c.value), [1200000], `${text}: only the euro figure on record is offered`);
+      assert.equal(why(q), `« ${quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.`);
+    }
+  }
+  // Given beside a euro figure, both stand: the euro one is offered, the other is asked as written.
+  const both = take("Dupont a accepté le devis à 13 000 € (14 000 USD)", accepted("Dupont", "a accepté le devis", "made", { amount: { span: "13 000 €", of: "offer" } })).proposal;
+  const q = both.questions.find((x) => x.code === "which_amount");
+  assert.deepEqual([both.fields.amountCents.value, q.reason, q.quote, q.choices.map((c) => c.value)], [null, "currency", "14 000 USD", [1200000, 1300000]]);
+  // A figure said of another customer is that customer's: Dupont's euro price is asked beside the record, Martin's dollars are not Dupont's.
+  const two = take("Dupont a accepté le devis à 13 000 €, Martin à 5 000 $", R({ customer: "Dupont", decisions: [{ customer: "Dupont", decision: "accepted", stated: "made", span: "a accepté le devis" }], amount: { span: "13 000 €", of: "offer" } })).proposal;
+  const dupont = two.questions.find((x) => x.code === "which_amount");
+  assert.deepEqual([dupont?.reason, dupont?.choices.map((c) => c.value)], [undefined, [1200000, 1300000]]);
+  // A deposit in another currency is no price, and changes nothing; neither is a weight in pounds.
+  for (const text of ["Dupont a accepté, acompte de 3 000 $ reçu", "Dupont a accepté, 300 livres de câble livrées"]) {
+    const p = take(text, accepted("Dupont", "a accepté", "made")).proposal;
+    assert.deepEqual([p.fields.amountCents.value, p.questions.some((x) => x.code === "which_amount")], [1200000, false], text);
+  }
+  // A new request priced in another currency: asked the same way, with nothing to choose but the owner's euro figure.
+  const fresh = readCase("Martin demande un devis pour une PAC, budget $5,000", { now: NOW });
+  assert.deepEqual([fresh.fields.amountCents.value, fresh.questions.find((x) => x.code === "which_amount")?.reason], [null, "currency"]);
 });
 
 test("a proof or an amount belongs to the customer whose clause names it, and only a document in hand is a proof", () => {

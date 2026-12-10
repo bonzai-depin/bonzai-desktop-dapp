@@ -5705,7 +5705,9 @@
     "This proposal is not complete: the provider's signed offer.": "cmms_546dac95b",
     "Cette proposition est incomplète : l’offre signée du fournisseur.": "cmms_546dac95b",
     "stopped": "cmms_5acf41112",
-    "Arrêté": "cmms_5acf41112"
+    "Arrêté": "cmms_5acf41112",
+    "“{quote}” is not in euros: what is the offer’s amount before tax, in euros? Nothing is converted.": "cmms_43d0d5395",
+    "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti.": "cmms_43d0d5395"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9253,7 +9255,8 @@
     "cmms_aae7cf147": "Only an approved purchase is funded.",
     "cmms_0b413f921": "This purchase needs the funded job and its transaction.",
     "cmms_546dac95b": "This proposal is not complete: the provider's signed offer.",
-    "cmms_5acf41112": "stopped"
+    "cmms_5acf41112": "stopped",
+    "cmms_43d0d5395": "“{quote}” is not in euros: what is the offer’s amount before tax, in euros? Nothing is converted."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -12801,6 +12804,7 @@
     "cmms_aae7cf147": "Seul un achat approuvé est financé.",
     "cmms_0b413f921": "Cet achat demande la mission financée et sa transaction.",
     "cmms_546dac95b": "Cette proposition est incomplète : l’offre signée du fournisseur.",
-    "cmms_5acf41112": "Arrêté"
+    "cmms_5acf41112": "Arrêté",
+    "cmms_43d0d5395": "« {quote} » n’est pas en euros : quel est le montant hors taxes de l’offre, en euros ? Rien n’est converti."
   }
 }
