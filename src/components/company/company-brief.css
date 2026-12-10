@@ -36,7 +36,10 @@
 .brief-line:hover::before, .brief-line.open::before, .brief-line:focus-within::before { transform: scaleY(1); }
 .brief-line:has(> .brief-line__head:hover), .brief-line.open { background: var(--bz-panel); }
 .brief-line__head { display: grid; grid-template-columns: minmax(var(--bz-space-6), auto) 1fr auto; gap: var(--bz-space-3); align-items: center; width: 100%; padding: var(--bz-space-3) var(--bz-space-4); background: none; border: 0; color: inherit; font: inherit; font-size: var(--bz-type-reading); line-height: var(--bz-leading-reading); text-align: left; cursor: pointer; min-height: calc(var(--bz-space-7) + var(--bz-space-1)); }
-.brief-line__head b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--brief-tone, var(--bz-fg)); font-variant-numeric: tabular-nums; }
+/* A figure is read, not only seen: the section's colour drawn 40% toward the text colour reads at 4.5:1 or more on the
+   canvas, panel and card of every theme (review 32). The bar and the icons keep the colour itself. */
+.brief-section, .brief-rail__item, .brief-figure { --brief-figure: color-mix(in srgb, var(--brief-tone, var(--bz-fg)) 60%, var(--bz-fg)); }
+.brief-line__head b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--brief-figure, var(--bz-fg)); font-variant-numeric: tabular-nums; }
 .brief-line__head > .material-symbols-outlined { color: var(--bz-fg-low); transition: transform var(--bz-dur-base) var(--bz-ease-out); }
 .brief-line.open > .brief-line__head > .material-symbols-outlined { transform: rotate(180deg); }
 .brief-line__head > span:nth-child(2) { overflow-wrap: anywhere; }
@@ -156,10 +159,11 @@
 .brief-figure { display: flex; flex-direction: column; gap: var(--bz-space-1); min-width: 0; padding: 0 var(--bz-space-5); border-left: 1px solid var(--bz-border); animation: brief-in var(--bz-dur-slow) var(--bz-ease-out) both; animation-delay: calc(var(--i, 0) * var(--bz-dur-fast) / 2); }
 .brief-figure:first-child { padding-left: 0; border-left: 0; }
 .brief-figure dd { order: -1; margin: 0; display: flex; gap: var(--bz-space-3); align-items: baseline; flex-wrap: wrap; }
-.brief-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); font-variant-numeric: tabular-nums; color: var(--bz-fg); }
-.brief-figure.is-good dd b { color: var(--bz-success); }
-.brief-figure.is-warn dd b { color: var(--bz-warning); }
-.brief-figure.is-none dd b { color: var(--bz-fg-low); }
+.brief-figure { --brief-tone: var(--bz-fg); }
+.brief-figure.is-good { --brief-tone: var(--bz-success); }
+.brief-figure.is-warn { --brief-tone: var(--bz-warning); }
+.brief-figure.is-none { --brief-tone: var(--bz-fg-low); }
+.brief-figure dd b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); font-variant-numeric: tabular-nums; color: var(--brief-figure); }
 .brief-figure dd span { font-size: var(--bz-type-item-title); line-height: var(--bz-leading-item-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .brief-figure dt { font-size: var(--bz-type-label); line-height: var(--bz-leading-label); color: var(--bz-fg-mid); overflow-wrap: anywhere; }
 .brief-figure small { font-size: var(--bz-type-meta); line-height: var(--bz-leading-meta); color: var(--bz-fg-low); overflow-wrap: anywhere; }
@@ -189,7 +193,7 @@
 .brief-rail__item.is-decide { --brief-tone: var(--bz-accent); }
 .brief-rail__item.is-watch { --brief-tone: var(--bz-warning); }
 .brief-rail__item.is-done { --brief-tone: var(--bz-success); }
-.brief-rail__item b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--brief-tone); font-variant-numeric: tabular-nums; }
+.brief-rail__item b { font-size: var(--bz-type-metric); line-height: var(--bz-leading-metric); color: var(--brief-figure); font-variant-numeric: tabular-nums; }
 .brief-rail__item::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brief-tone); transform: scaleX(0); transform-origin: left center; transition: transform var(--bz-dur-base) var(--bz-ease-out); }
 .brief-rail__item:hover, .brief-rail__item.active { color: var(--bz-fg); }
 .brief-rail__item.active::after { transform: scaleX(1); }

@@ -265,3 +265,47 @@ test("a supplier contact an agent wrote is cited as such and cannot settle a dis
 // asked; it ends when the records agree or are gone; the owner's card says which disputed fact an agent's save touches.
 test("a disagreement stays with its records through a rename or a save, and an agent's write never settles it", () =>
   runFixture("test/fixtures/company/register-identity.js", /Register identity passed/));
+
+// Review 32: a disagreement is flagged, and the brief counts what waits, in colours the owner can read in every
+// theme. Seven light themes kept the dark default amber (2.1:1 on latte), and nord drew it at 4.2:1 on its panels;
+// the brief drew its figures in the accent itself, 4.3:1 on the default panel, and in green at 2.7:1 on warm's. Text needs 4.5:1 on the canvas, the
+// panel and the card of every theme, as the browser would compute it.
+test("the register's flag and the brief's figures read at 4.5:1 or more on every theme's canvas, panel and card", () => {
+  const css = (path) => fs.readFileSync(path, "utf8");
+  const vars = (block) => Object.fromEntries([...block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const root = vars(/:root\s*\{([\s\S]*?)\n\}/.exec(css("src/assets/tokens.css"))[1]);
+  const themes = Object.fromEntries([...css("src/assets/themes.css").matchAll(/\[data-theme="([\w-]+)"\]\s*\{([\s\S]*?)\n\s*\}/g)].map((m) => [m[1], vars(m[2])]));
+  themes.default = {};
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const resolve = (theme, value, depth = 0) => {
+    const ref = /^var\((--[\w-]+)\)$/.exec(value);
+    if (ref && depth < 8) return resolve(theme, theme[ref[1]] ?? root[ref[1]], depth + 1);
+    return /^#[0-9a-f]{6}$/i.test(value || "") ? hex(value) : null;
+  };
+  const token = (theme, name) => resolve(theme, theme[name] ?? root[name]);
+  const lum = (rgb) => { const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  // color-mix(in srgb, tone 60%, fg): the brief's figure colour (company-brief.css).
+  const figure = (tone, fg) => tone.map((v, i) => Math.round(v * 0.6 + fg[i] * 0.4));
+  const low = [];
+  for (const [name, theme] of Object.entries(themes)) {
+    const fg = token(theme, "--bz-fg"), grounds = ["--bz-canvas", "--bz-panel", "--bz-card"].map((g) => [g, token(theme, g)]).filter(([, rgb]) => rgb);
+    assert.ok(fg && grounds.length, `${name}: its text and grounds are named`);
+    const read = { warning: token(theme, "--bz-warning") };
+    for (const tone of ["--bz-accent", "--bz-warning", "--bz-success", "--bz-fg-low"]) { const rgb = token(theme, tone); if (rgb) read[`figure ${tone}`] = figure(rgb, fg); }
+    for (const [what, rgb] of Object.entries(read)) for (const [ground, bg] of grounds) {
+      const r = ratio(rgb, bg);
+      if (r < 4.5) low.push(`${name} ${what} on ${ground}: ${r.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(low, []);
+  // Where these colours are drawn: the flag and the disputed count in the warning, the brief's figures in the mix.
+  const register = css("src/components/company/CompanyRegister.vue"), brief = css("src/components/company/company-brief.css");
+  assert.match(register, /\.register-fact__flag \{[^}]*color: var\(--bz-warning\)/);
+  assert.match(register, /\.register-figures \.is-warn b \{ color: var\(--bz-warning\); \}/);
+  assert.match(brief, /--brief-figure: color-mix\(in srgb, var\(--brief-tone, var\(--bz-fg\)\) 60%, var\(--bz-fg\)\)/);
+  assert.match(brief, /\.brief-line__head b \{[^}]*color: var\(--brief-figure, var\(--bz-fg\)\)/);
+  assert.match(brief, /\.brief-rail__item b \{[^}]*color: var\(--brief-figure\)/);
+  assert.match(brief, /\.brief-figure dd b \{[^}]*color: var\(--brief-figure\); \}/);
+  assert.doesNotMatch(brief, /\.brief-figure\.is-\w+ dd b \{ color: var\(--bz-/, "no summary figure in a raw status colour");
+});

@@ -308,6 +308,8 @@
   --bz-fg:#111827; --bz-fg-mid:#4b5563; --bz-fg-low:#646b79; --bz-fg-faint:#6b7280;
   --bz-border:rgba(17,24,39,.10); --bz-border-strong:rgba(17,24,39,.18); --bz-border-brand:rgba(22,163,74,.42);
   --bz-danger:#b72b32; --bz-on-danger:#ffffff;
+  /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+  --bz-warning:#855704;
 }
 
 [data-theme="popcanvas"] {
@@ -318,6 +320,8 @@
   --bz-fg:#0f172a; --bz-fg-mid:#475569; --bz-fg-low:#5f6e85; --bz-fg-faint:#64748b;
   --bz-border:rgba(15,23,42,.08); --bz-border-strong:rgba(15,23,42,.15); --bz-border-brand:rgba(14,165,233,.42);
   --bz-danger:#ba2e35; --bz-on-danger:#ffffff;
+  /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+  --bz-warning:#855704;
 }
 
 [data-theme="carbon"] {
@@ -418,6 +422,8 @@
  --bz-border:color-mix(in srgb,#eceff4 12%,transparent); --bz-border-strong:color-mix(in srgb,#eceff4 26%,transparent);
  --bz-border-brand:#88c0d0; --bz-gradient-brand:linear-gradient(135deg,#88c0d0,#a3be8c);
  --bz-danger:#ffcfcb;
+ /* Nord's own yellow: warning text reads at 4.5:1 or more on its canvas, panel and card (review 32). */
+ --bz-warning:#ebcb8b;
 }
 [data-theme="dracula"] {
  color-scheme:dark;
@@ -516,6 +522,8 @@
  --bz-border:color-mix(in srgb,#392a3a 12%,transparent); --bz-border-strong:color-mix(in srgb,#392a3a 26%,transparent);
  --bz-border-brand:#a63269; --bz-gradient-brand:linear-gradient(135deg,#a63269,#586d46);
  --bz-danger:#9e061d; --bz-on-danger:#ffffff;
+ /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+ --bz-warning:#855704;
 }
 [data-theme="matcha"] {
  color-scheme:light;
@@ -530,6 +538,8 @@
  --bz-border:color-mix(in srgb,#29342a 12%,transparent); --bz-border-strong:color-mix(in srgb,#29342a 26%,transparent);
  --bz-border-brand:#486934; --bz-gradient-brand:linear-gradient(135deg,#486934,#9a5236);
  --bz-danger:#9f071e; --bz-on-danger:#ffffff;
+ /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+ --bz-warning:#855704;
 }
 [data-theme="washi"] {
  color-scheme:light;
@@ -544,6 +554,8 @@
  --bz-border:color-mix(in srgb,#302e29 12%,transparent); --bz-border-strong:color-mix(in srgb,#302e29 26%,transparent);
  --bz-border-brand:#8c462f; --bz-gradient-brand:linear-gradient(135deg,#8c462f,#496957);
  --bz-danger:#9d031d; --bz-on-danger:#ffffff;
+ /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+ --bz-warning:#855704;
 }
 [data-theme="solarized-day"] {
  color-scheme:light;
@@ -558,6 +570,8 @@
  --bz-border:color-mix(in srgb,#344b52 12%,transparent); --bz-border-strong:color-mix(in srgb,#344b52 26%,transparent);
  --bz-border-brand:#076e76; --bz-gradient-brand:linear-gradient(135deg,#076e76,#8a5c14);
  --bz-danger:#a10d20; --bz-on-danger:#ffffff;
+ /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+ --bz-warning:#855704;
 }
 [data-theme="latte"] {
  color-scheme:light;
@@ -572,6 +586,8 @@
  --bz-border:color-mix(in srgb,#353849 12%,transparent); --bz-border-strong:color-mix(in srgb,#353849 26%,transparent);
  --bz-border-brand:#7331bd; --bz-gradient-brand:linear-gradient(135deg,#7331bd,#236a89);
  --bz-danger:#a00b1f; --bz-on-danger:#ffffff;
+ /* Warning text and figures read at 4.5:1 or more on this canvas, panel and card (review 32). */
+ --bz-warning:#855704;
 }
 [data-theme="amber"] {
  color-scheme:dark;
