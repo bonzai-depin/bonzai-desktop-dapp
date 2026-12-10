@@ -20,7 +20,7 @@ class ImageRequirementsTest(unittest.TestCase):
         names = {'_nonzero', '_is_valid_safetensors', '_is_valid_gguf', '_weights_header_ok',
                  '_tokenizer_ok', '_has_any_weights', '_repo_completeness', '_pinned_repo_file_state', '_verified_marker', '_listed_bytes',
                  '_repo_pinned_files', '_named',
-                 '_verified_marker_path'}
+                 '_verified_marker_path', '_pinned_bytes_damaged'}
         nodes = [n for n in TREE.body if
                  isinstance(n, ast.FunctionDef) and n.name in names or
                  isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in {'REPO_SPECS', 'DEFAULT_SPEC', 'PINNED_REPO_FILES'} for t in n.targets)]

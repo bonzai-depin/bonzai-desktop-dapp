@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src" / "server"))
 TREE = ast.parse((ROOT / "src" / "server" / "diffuser.py").read_text(encoding="utf-8"))
 FUNCTIONS = ("forecast_timeseries", "_get_timesfm", "_timesfm_checkpoint", "_auto_download", "_ensure_files_present_or_start",
              "_cached_plan_for", "_plan_for", "_cached_repo_readiness", "_repo_readiness", "_repo_completeness", "_pinned_repo_file_state",
-             "_repo_pinned_files", "_named", "_weights_header_ok", "_verified_marker", "_verified_marker_path", "_listed_bytes",
+             "_repo_pinned_files", "_named", "_weights_header_ok", "_verified_marker", "_verified_marker_path", "_pinned_bytes_damaged", "_listed_bytes",
              "repo_local_dir", "_json_sanitize", "_nonzero", "normalize_model_filename")
 SERIES = [float(n) for n in range(32)]
 

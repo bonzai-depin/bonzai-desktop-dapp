@@ -34,7 +34,7 @@ READINESS = ("pipelines_plan", "_cached_plan_for", "_plan_for", "_sf", "_spacy_w
              "_has_any_weights", "_tokenizer_ok", "_nonzero", "_is_valid_safetensors", "_is_valid_gguf",
              "repo_local_dir", "normalize_model_filename", "_json_sanitize", "_download_need", "_free_bytes",
              "_start_prefetch_pipeline", "_ensure_files_present_or_start", "_ltx2_i2v_lora_path", "_hub_cache_copy", "_hub_cache_marker",
-             "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker",
+             "_pinned_hub_url", "_hub_revision", "_list_required_remote_files", "_verified_marker", "_pinned_bytes_damaged",
              "_verified_marker_path", "_write_verified_marker", "_optional_updates", "_record_digest", "_url_revision", "_listed_bytes",
              "pipelines_verify", "pipelines_verify_status", "_verify_items", "_run_verify", "_verify_snapshot", "_weights_header_ok",
              "_repo_pinned_files", "_named")
@@ -739,6 +739,31 @@ class OneListTest(ListedScope):
         self.assertEqual(report["updates"], [{"name": voice, "bytes": pins[voice][0], "reason": "other_revision"}])
         self.assertOffline()
 
+
+    def test_kokoro_reads_a_voice_verify_found_other_bytes_in_as_damaged(self):
+        # Verify found other bytes than the pin's in a voice at its pinned size, and kept that beside it: readiness
+        # reads it as the other repositories do, damaged and downloaded again. Before, Kokoro's branch never read the
+        # marker, so the voice stayed ready and the download was never offered.
+        repo = self.scope["KOKORO_REPO"]
+        root = self.scope["repo_local_dir"](repo)
+        pins = self.scope["PINNED_REPO_FILES"][repo]
+        for name in self.scope["kokoro_repo_files"](self.scope["KOKORO_VOICES"]):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            with open(root / name, "wb") as stream:
+                stream.truncate(self.scope["LISTED_REPO_FILES"][repo][name][0])
+        held = [name for name in pins if (root / name).is_file()]
+        voice = next(name for name in held if name.startswith("voices/"))
+        for name in held:
+            self.scope["_write_verified_marker"](root / name, root, "0" * 64 if name == voice else pins[name][1])
+        report = self.scope["_repo_completeness"](repo)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["missing"], [f"{voice} (damaged)"])
+        self.assertEqual(report["bytes"], pins[voice][0], "the voice is downloaded again, and only it")
+        self.assertTrue(report["damaged"], "the card says it is damaged")
+        # Once its bytes are the pin's again, it is ready.
+        self.scope["_write_verified_marker"](root / voice, root, pins[voice][1])
+        self.assertTrue(self.scope["_repo_completeness"](repo)["ok"])
+        self.assertOffline()
 
 class VideoAdapterTest(OfflineScope):
     """Image-to-video applies an adapter that text-to-video never reads: only image-to-video needs it."""

@@ -2406,6 +2406,16 @@ def _listed_bytes(root: Path, listed: Dict[str, Any]) -> int:
     return total
 
 
+def _pinned_bytes_damaged(path: Path, root: Path, sha256: Optional[str]) -> bool:
+    """Whether a file at its pinned size holds other bytes than its pin's, as Verify last found and kept beside it. From
+    a pinned commit, other bytes at the pinned size are damage, never another upload: the file is downloaded again.
+    Every repository reads it so, Kokoro's included."""
+    if not sha256:
+        return False
+    marker = _verified_marker(path, root)
+    return bool(marker and marker.get("sha256") != sha256)
+
+
 def _repo_completeness(repo_id: str) -> Dict[str, Any]:
     root = repo_local_dir(repo_id)
     listed = LISTED_REPO_FILES.get(repo_id, {})
@@ -2418,8 +2428,10 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         # is downloaded again; at another size, it is the owner's copy from another revision, offered as an update.
         # One it does not hold here is read from the cache, as kokoro_missing_files decided.
         updates = []
-        for name, (size, _sha256) in _repo_pinned_files(repo_id).items():
+        for name, (size, sha256) in _repo_pinned_files(repo_id).items():
             state = _pinned_repo_file_state(root / name, size)
+            if state == "pinned" and _pinned_bytes_damaged(root / name, root, sha256):
+                state = "damaged"
             if state in ("incomplete", "damaged") and not _named(missing, name):
                 missing.append(f"{name} ({state})")
                 bytes_needed = None if bytes_needed is None else bytes_needed + size
@@ -2519,14 +2531,10 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
             # Only a different size is the owner's copy from another revision: usable as it is, offered as an
             # optional update.
             report["updates"].append({"name": name, "bytes": size, "reason": "other_revision"})
-        elif sha256:
-            marker = _verified_marker(path, root)
-            if marker and marker.get("sha256") != sha256:
-                # At its pinned size, from a pinned commit, other bytes than the pin's are damage, never another
-                # upload: the file is missing and downloaded again.
-                if not _named(report["missing"], name):
-                    report["missing"].append(f"{name} (damaged)")
-                count(rest)
+        elif _pinned_bytes_damaged(path, root, sha256):
+            if not _named(report["missing"], name):
+                report["missing"].append(f"{name} (damaged)")
+            count(rest)
     for d in spec.get("extra_dirs", []):
         dp = root / d
         if not dp.exists() or not any(x.is_file() and _nonzero(x) for x in dp.rglob("*")):

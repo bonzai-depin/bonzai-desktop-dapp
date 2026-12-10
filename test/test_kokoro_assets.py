@@ -159,7 +159,7 @@ class TurboRouteWiringTest(unittest.TestCase):
         self.assertIn('"repos_to_fetch": [KOKORO_REPO]', plan)
         self.assertIn('_spacy_wheel_entry()', plan)
         # The downloader and the readiness check verify the wheel against the release digest.
-        self.assertIn('return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL, SPACY_WHEEL_SIZE), "sha256": SPACY_WHEEL_SHA256}', DIFFUSER)
+        self.assertIn('return {**_sf(SPACY_WHEEL_FILE, SPACY_WHEEL_URL, SPACY_WHEEL_SIZE), "sha256": SPACY_WHEEL_SHA256, "strict": True}', DIFFUSER)
         self.assertNotIn('always report as ready', DIFFUSER)
         self.assertRegex(DIFFUSER, r'if repo_id == KOKORO_REPO:\n\s+# .*\n\s+return kokoro_repo_files\(KOKORO_VOICES\)')
         self.assertRegex(DIFFUSER, r'if repo_id == KOKORO_REPO:\n\s+# .*\n\s+missing = kokoro_missing_files\(root, KOKORO_VOICES\)')
