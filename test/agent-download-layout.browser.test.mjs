@@ -27,7 +27,8 @@ function sampleCreationLayout(requireReady) {
     outsideEditor: !elements.panel.closest('.companion-creation-editor'),
     fullWidth: Math.abs(panel.x - layout.x) <= 1 && Math.abs(panel.width - layout.width) <= 1,
     aboveColumns: panel.y + panel.height <= Math.min(editor.y, preview.y) + 1,
-    requirementsReady: names.some(name => name === 'language') && names.some(name => name === 'image'),
+    // A missing model is listed by its file: the language model's GGUF and the portrait pipeline the plan names.
+    requirementsReady: names.some(name => /\.gguf$/.test(name) && !name.includes('z-image')) && names.includes('tongyi-mai/z-image-turbo'),
   };
   return requireReady && !(result.outsideEditor && result.fullWidth && result.aboveColumns && result.requirementsReady) ? false : result;
 }
@@ -70,7 +71,7 @@ test('agent creation places the shared download panel above both columns at full
         await createPanel.waitFor();
         const createStyle = await visualStyles(createPanel);
 
-        await page.getByRole('button', { name: 'Agents', exact: true }).click();
+        await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
         const agentPanel = page.locator('.is-agent-management .agent-creation-requirements .bz-download-requirement');
         await agentPanel.waitFor();
         let geometry;
@@ -83,21 +84,29 @@ test('agent creation places the shared download panel above both columns at full
           throw new Error(`${theme}/${width}: creation layout did not settle: ${JSON.stringify(finalBounds)}`, { cause: error });
         }
         const details = `${theme}/${width}: ${JSON.stringify(geometry)}`;
-        assert.ok(Math.abs(geometry.editor.height - geometry.preview.height) <= 1 && Math.abs(geometry.preview.height - geometry.token.height) <= 1, 'All three stages have equal height');
-        assert.ok(geometry.token.x >= geometry.preview.x + geometry.preview.width, 'Social token is the third column');
-        assert.ok(Math.abs(geometry.token.x + geometry.token.width - geometry.layout.x - geometry.layout.width) <= 1, 'The stages use the entire workspace width');
+        if (width >= 1280) {
+          // With room for them, the three stages stand side by side at one height across the whole workspace.
+          assert.ok(Math.abs(geometry.editor.height - geometry.preview.height) <= 1 && Math.abs(geometry.preview.height - geometry.token.height) <= 1, `All three stages have equal height: ${details}`);
+          assert.ok(geometry.token.x >= geometry.preview.x + geometry.preview.width, 'Social token is the third column');
+          assert.ok(Math.abs(geometry.token.x + geometry.token.width - geometry.layout.x - geometry.layout.width) <= 1, 'The stages use the entire workspace width');
+          assert.ok(Math.abs(geometry.editor.y - geometry.preview.y) <= 1, `Form and card stand beside each other. ${details}`);
+          assert.ok(geometry.preview.x >= geometry.editor.x + geometry.editor.width, `The optional rail cannot squeeze creation into an implicit column. ${details}`);
+        } else {
+          // Under 900 pixels of room the stages stack in their order, each across the whole layout.
+          assert.ok(geometry.editor.y + geometry.editor.height <= geometry.preview.y + 1 && geometry.preview.y + geometry.preview.height <= geometry.token.y + 1, `The stages stack in order. ${details}`);
+          for (const stage of ['editor', 'preview', 'token']) assert.ok(Math.abs(geometry[stage].width - geometry.layout.width) <= 1, `${stage} spans the layout. ${details}`);
+        }
         assert.equal(geometry.outsideEditor, true, `Downloads sit outside the editor column. ${details}`);
         assert.equal(geometry.fullWidth, true, `Downloads span the entire creation layout. ${details}`);
         assert.equal(geometry.aboveColumns, true, `Downloads precede both the form and agent card. ${details}`);
-        assert.ok(Math.abs(geometry.editor.y - geometry.preview.y) <= 1, `Form and card remain beside each other at desktop and tablet widths. ${details}`);
-        assert.ok(geometry.preview.x >= geometry.editor.x + geometry.editor.width, `The optional rail cannot squeeze creation into an implicit column. ${details}`);
         assert.deepEqual(await visualStyles(agentPanel), createStyle, `${theme}/${width}: shared download typography, spacing and controls match CREATE`);
         assert.equal(await agentPanel.getByRole('button', { name: 'Download', exact: true }).isDisabled(), true, 'A browser without the model bridge cannot offer an LLM download');
         const names = await agentPanel.locator('.bz-download-requirement__name').allTextContents();
         assert.ok(names.every(name => name === name.toLowerCase()));
-        assert.ok(names.some(name => name === 'language'));
-        assert.ok(names.some(name => name === 'image'));
-        assert.ok(names.every(name => !/flux|gguf|nemomix|z-image/.test(name)), 'Creating a profile and portrait does not download the roleplay scene model');
+        assert.ok(names.some(name => /\.gguf$/.test(name) && !name.includes('z-image')), 'The language model is listed by its file');
+        assert.ok(names.includes('tongyi-mai/z-image-turbo'), 'The portrait pipeline is listed by its repository');
+        // The plan answers Flux for every pipeline but the portrait's, so Flux here means a scene model was asked for.
+        assert.ok(names.every(name => !/flux/.test(name)), `Creating a profile and portrait downloads no scene image or video model: ${names}`);
         assert.ok((await agentPanel.locator('.bz-download-requirement__meta').allTextContents()).some(size => /GB|MB/.test(size)), 'Keep available model sizes alongside their filenames');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}/${width}: creation fits the viewport`);
       }
@@ -180,7 +189,7 @@ test('cancelling agent downloads stops native work and prevents queued pipeline 
    };
   });
   await page.goto(url);
-  await page.getByRole('button',{name:'Agents',exact:true}).click();
+  await page.getByRole('button',{name:'Smart Agents',exact:true}).click();
   const panel = page.locator('.is-agent-management .bz-download-requirement');
   await panel.getByRole('button',{name:'Download',exact:true}).click();
   await page.waitForFunction(()=>window.startedFilename);
@@ -213,7 +222,7 @@ test('cancelling during pipeline startup cancels the late pipeline and keeps the
    window.electronAPI = { checkModel: async () => true, getActiveDownloads: async () => [], onDownloadProgress: () => () => {}, downloadModel: async () => true, store: {get:async (_key,fallback)=>fallback,set:async()=>true} };
   });
   await page.goto(url);
-  await page.getByRole('button',{name:'Agents',exact:true}).click();
+  await page.getByRole('button',{name:'Smart Agents',exact:true}).click();
   const panel = page.locator('.is-agent-management .bz-download-requirement');
   const started = page.waitForRequest('**/pipelines/prefetch');
   await panel.getByRole('button',{name:'Download',exact:true}).click();

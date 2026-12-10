@@ -821,9 +821,10 @@ export default {
       }
       const override = workflowModelOverrides[selectedSkillId.value];
       if (override) return [...requirements.filter(model => model.type === 'llm'), ...override.map(key => ({ key, ...MODEL_REQUIREMENTS[key] }))];
-      // Creating a profile and portrait does not need the scene model used in chat.
+      // Creating a profile and portrait needs a language model and the portrait pipeline, never the image or
+      // video models that draw scenes in chat (listed by kind, so a renamed scene model cannot slip in).
       if (activeTab.value === 'browseAgents') return [
-        ...requirements.filter((model) => !['image_turbo', 'image_quality', 'video_quality'].includes(model.key)),
+        ...requirements.filter((model) => model.type === 'llm'),
         { key: 'image_quality', ...MODEL_REQUIREMENTS.image_quality },
       ];
       // Existing companions need scene images, not the portrait-creation pipeline.
