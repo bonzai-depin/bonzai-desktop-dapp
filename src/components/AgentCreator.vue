@@ -473,7 +473,6 @@ export default {
   border: 1px solid var(--bz-border); border-radius: var(--bz-r-md);
   background: var(--bz-panel); display: flex; flex-direction: column;
 }
-.is-agent-management .agent-stage-label { display: block; font-size: 10px; font-weight: 600; letter-spacing: .08em; color: var(--bz-accent); margin-bottom: 16px; }
 .is-agent-management .agent-creation-heading h2,
 .is-agent-management .agent-launch-heading h2 { font-size: clamp(23px, 2.4cqw, 32px); line-height: 1.15; }
 .is-agent-management .agent-creation-heading { margin-bottom: 24px; }

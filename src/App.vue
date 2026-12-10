@@ -1409,8 +1409,8 @@ html, body {
 }
 
 .bz-sidebar__theme-name {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--bz-size-micro);
+  font-weight: var(--bz-weight-strong);
   color: var(--bz-fg);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1837,7 +1837,7 @@ html, body {
   }
 
   .bz-sidebar__theme-name {
-    max-width: 54px;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
