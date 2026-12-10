@@ -161,9 +161,11 @@ export function downloadSize(bytes, number = formatNumber) {
 }
 
 /**
- * A card's row figures and their total, read so the rows add up to the total exactly. Each row is rounded to the
- * total's last decimal by largest remainder: "1.04 GB" twice reads "1.1 GB + 1.0 GB = 2.1 GB", never
- * "1 GB + 1 GB = 2.1 GB". A row too small to take one of the total's decimals reads in its own unit ("3.0 MB").
+ * A card's row figures and their total, read so they add up as they are shown. A row under one of the total's units
+ * (under 1 GB on a card counted in GB) reads in its own unit, rounded as it is: an 80 MB file is "80 MB", never
+ * "0.1 GB". The rows shown in the total's unit are rounded to its last decimal by largest remainder, aiming at the
+ * rounded total less the small rows' share, so "1.04 GB" twice reads "1.1 GB + 1.0 GB = 2.1 GB", never
+ * "1 GB + 1 GB = 2.1 GB", and 12.0 GB beside 80 MB reads a total of 12.1 GB.
  * `sizes` are byte counts, a row without one null; its text is then empty. The total is empty when nothing is sized.
  */
 export function rowSizes(sizes = [], number = formatNumber) {
@@ -175,16 +177,27 @@ export function rowSizes(sizes = [], number = formatNumber) {
   const rounded = Math.round(sum / read.step) * read.step;
   if (stepOf(rounded).step !== read.step) read = stepOf(rounded);
   const units = Math.round(sum / read.step);
-  const shares = bytes.map((value, index) => ({ index, units: Math.floor(value / read.step), rest: value / read.step - Math.floor(value / read.step) }));
-  let left = units - shares.reduce((total, share) => total + share.units, 0);
-  for (const share of [...shares].sort((a, b) => b.rest - a.rest || a.index - b.index)) {
+  const inUnit = value => value >= read.scale;
+  const small = bytes.reduce((total, value) => total + (inUnit(value) ? 0 : value), 0);
+  const shares = bytes.flatMap((value, index) => inUnit(value)
+    ? [{ index, units: Math.floor(value / read.step), rest: value / read.step - Math.floor(value / read.step) }] : []);
+  let left = units - Math.round(small / read.step) - shares.reduce((total, share) => total + share.units, 0);
+  const order = [...shares].sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (const share of order) {
     if (left <= 0) break;
-    if (bytes[share.index] > 0) { share.units += 1; left -= 1; }
+    share.units += 1; left -= 1;
+  }
+  // The small rows' rounded share can exceed what they hold by half a step: the row closest to rounding down gives it.
+  const whole = Math.round(read.scale / read.step);
+  for (const share of order.reverse()) {
+    if (left >= 0) break;
+    if (share.units > whole) { share.units -= 1; left += 1; }
   }
   const text = count => unitText(count * read.step / read.scale, read.unit, read.places, number);
+  const shown = new Map(shares.map(share => [share.index, share.units]));
   return {
     total: text(units),
-    rows: shares.map(share => share.units > 0 ? text(share.units) : bytes[share.index] > 0 ? byteText(bytes[share.index], 0, number) : ''),
+    rows: bytes.map((value, index) => shown.has(index) ? text(shown.get(index)) : value > 0 ? byteText(value, 0, number) : ''),
   };
 }
 

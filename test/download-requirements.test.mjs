@@ -268,9 +268,10 @@ test("a team card's language models each have their own row at their published s
   assert.equal(presentation.downloadItems([{ name: 'wan2.2_high_q5.gguf', bytes: 1 }, { name: 'wan2.2_low_q5.gguf', bytes: 2 }], 'video').length, 1);
 });
 
-// Every figure on a card follows one rule, and its rows add up to its total exactly as they read: each row is rounded
-// to the total's last decimal by largest remainder. Rounded on their own, two files of 1.04 GB read
-// "1 GB + 1 GB = 2.1 GB", and the Smart Agents card read "7.5 GB + 12.3 GB + 3.9 GB = 23.6 GB".
+// Every figure on a card follows one rule, and its rows add up to its total as they read: the rows in the total's unit
+// are rounded to its last decimal by largest remainder. Rounded on their own, two files of 1.04 GB read
+// "1 GB + 1 GB = 2.1 GB", and the Smart Agents card read "7.5 GB + 12.3 GB + 3.9 GB = 23.6 GB". No row shows more than
+// its own size rounded up in its own unit: an 80 MB LoRA reads "80 MB", never "0.1 GB".
 test("a card's rows add up to its total exactly as they read", async () => {
   const english = (value, options) => new Intl.NumberFormat('en', options).format(value);
   const metas = html => [...html.matchAll(/__meta">([^<]*)</g)].map(match => match[1]);
@@ -285,8 +286,22 @@ test("a card's rows add up to its total exactly as they read", async () => {
   assert.equal(metas(agents).map(gigabytes).reduce((a, b) => a + b, 0), gigabytes(total(agents)), metas(agents).join(' + '));
   const image = await render({ category: 'image', items: [
     { name: 'qwen-image-2.1-q4_k_m.gguf', bytes: 11.8e9 }, { name: 'qwen/qwen-image-2.1', bytes: 11.8e9 }, { name: 'qwen-image-2.1-lora.safetensors', bytes: 80e6 }] });
-  assert.deepEqual(metas(image), ['11.8 GB', '11.8 GB', '0.1 GB']);
+  assert.deepEqual(metas(image), ['11.8 GB', '11.8 GB', '80 MB']);
   assert.equal(total(image), '23.7 GB');
+  // The image card: its model beside the 80 MB LoRA. The GB row aims at the total less the LoRA's share.
+  const lora = await render({ category: 'image', items: [
+    { name: 'qwen-image-2.1-q4_k_m.gguf', bytes: 12e9 }, { name: 'qwen-image-2.1-lora.safetensors', bytes: 80e6 }] });
+  assert.deepEqual(metas(lora), ['12.0 GB', '80 MB']);
+  assert.equal(total(lora), '12.1 GB');
+  // A card of megabytes only adds up in megabytes.
+  const small = await card([300.6e6, 300.6e6, 2.5e6]);
+  assert.deepEqual(metas(small), ['301 MB', '301 MB', '2 MB']);
+  assert.equal(total(small), '604 MB');
+  const tiny = await card([4.44e6, 4.44e6]);
+  assert.deepEqual(metas(tiny), ['4.5 MB', '4.4 MB']);
+  assert.equal(total(tiny), '8.9 MB');
+  // Rows under 1 GB on a card counted in GB read in megabytes, each as it is.
+  assert.deepEqual(presentation.rowSizes([950e6, 90e6, 90e6], english), { total: '1.1 GB', rows: ['950 MB', '90 MB', '90 MB'] });
   // A row too small for the total's last decimal reads in its own unit; the decimal is kept under 100 GB.
   assert.deepEqual(presentation.rowSizes([23.597e9, 3e6], english), { total: '23.6 GB', rows: ['23.6 GB', '3.0 MB'] });
   assert.deepEqual(presentation.rowSizes([99.97e9], english), { total: '100 GB', rows: ['100 GB'] });
