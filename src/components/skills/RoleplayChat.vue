@@ -22,11 +22,18 @@
         @change="handleScenarioImport"
       />
 
-      <div v-if="rosterLoadError" class="bz-notice bz-notice--danger" role="alert">
-        <p>{{ rosterLoadError }}</p>
-        <button class="bz-btn bz-btn--ghost" :disabled="rosterLoading" @click="loadCompanions">Retry loading agents</button>
+      <!-- The roster read or written on this device failed: the catalog's sentence, and what the store said in its tip. -->
+      <div v-if="rosterLoadError" class="bz-notice bz-notice--danger roleplay-roster-alert" role="alert">
+        <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span>
+        <p class="bz-notice__body" :tabindex="rosterLoadError.detail ? 0 : undefined"
+          v-tip="rosterLoadError.detail ? { name: $t('agentScreen.errorDetail'), text: rosterLoadError.detail } : ''">{{ $t('agentScreen.rosterLoadFailed') }}</p>
+        <button class="bz-btn bz-btn--ghost" :disabled="rosterLoading" v-tip="$t('agentScreen.rosterRetryTip')" @click="loadCompanions">{{ $t('agentScreen.rosterRetry') }}</button>
       </div>
-      <p v-if="rosterSaveError" class="bz-notice bz-notice--danger" role="alert">{{ rosterSaveError }}</p>
+      <div v-if="rosterSaveError" class="bz-notice bz-notice--danger roleplay-roster-alert" role="alert">
+        <span class="material-symbols-outlined bz-notice__icon" aria-hidden="true">error</span>
+        <p class="bz-notice__body" :tabindex="rosterSaveError.detail ? 0 : undefined"
+          v-tip="rosterSaveError.detail ? { name: $t('agentScreen.errorDetail'), text: rosterSaveError.detail } : ''">{{ $t('agentScreen.rosterSaveFailed') }}</p>
+      </div>
       <!-- Companion Selection -->
       <div class="models__activity--payouts mb-5">
         <div v-if="!managementOnly" class="section-header">
@@ -5322,7 +5329,7 @@ export default {
         console.error("[Roleplay] Failed to load companions:", e);
         if (props.managementOnly) {
           companionsLoaded.value = false;
-          rosterLoadError.value = 'Unable to load your saved agents. Retry before saving new changes.';
+          rosterLoadError.value = { detail: e?.message || '' };
           return;
         }
         companions.value = DEFAULT_COMPANIONS.map((c) => ({
@@ -5415,7 +5422,7 @@ export default {
         await roleplayStore.saveCompanions(roster);
         emit("companions-changed", roster);
       } catch (error) {
-        rosterSaveError.value = `Unable to save smart agents: ${error.message || "local storage is unavailable"}`;
+        rosterSaveError.value = { detail: error?.message || '' };
         console.error("[Roleplay] Failed to save companions:", error);
         throw error;
       }
@@ -8257,6 +8264,8 @@ export default {
 </script>
 
 <style scoped>
+/* A roster alert stands a section's distance above the panels it concerns. */
+.roleplay-roster-alert { margin: 0 0 var(--bz-space-6); }
 .roleplay-audience { display:flex; flex-wrap:wrap; gap:12px; padding-block:12px 24px; }
 .chat-capability-tools { display:flex; flex-wrap:wrap; gap:4px; padding-bottom:8px; }
 .chat-capability-tools .bz-btn { font-size:12px; padding:6px 10px; min-height:30px; }

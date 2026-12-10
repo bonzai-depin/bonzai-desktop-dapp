@@ -170,6 +170,25 @@ test('the creator speaks the owner\'s language, tips every control, leads with o
     await creator.locator('.agent-preview-state', { hasText: fr.previewSaved }).waitFor();
     assert.deepEqual(await filled(page), [fr.launchRoleplay]);
 
+    // A roster save that fails (attaching a wallet's slot to the saved agent) is said in French; what the store said
+    // is its tip.
+    await page.evaluate(async () => {
+      const compiled = await fetch('/src/composables/useAgentCreator.js').then((response) => response.text());
+      const { companionTokenService } = await import(compiled.match(/from ["']([^"']*companionToken\.service\.js[^"']*)["']/)[1]);
+      companionTokenService.getOwnedAgentSlots = async () => [{ tokenId: '7', contractAddress: '0x0000000000000000000000000000000000000007', chainId: 1 }];
+      window.electronAPI.db = { companions: { replaceRoster: async () => { throw new Error('disk full'); } } };
+      let instance = document.querySelector('.is-agent-management').__vueParentComponent;
+      while (instance && !instance.setupState.attachGeneratedAgentSlot) instance = instance.parent;
+      await instance.setupState.attachGeneratedAgentSlot('7').catch(() => {});
+      delete window.electronAPI.db;
+    });
+    const saveAlert = page.locator('.is-agent-management .roleplay-roster-alert');
+    assert.equal((await saveAlert.locator('.bz-notice__body').textContent()).trim(), fr.rosterSaveFailed);
+    const saveTip = await saveAlert.locator('.bz-notice__body').evaluate((element) => element.__bzTip);
+    assert.equal(saveTip.name, fr.errorDetail);
+    assert.match(saveTip.text, /disk full/);
+    assert.doesNotMatch(await saveAlert.textContent(), /disk full/, 'the store\'s words stay in the tip');
+
     assert.deepEqual(errors, [], 'the walk raises no page error');
   } finally {
     await browser.close();

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { agentScreenMessages } from '../src/i18n/screen-agents.js';
 
 const url = process.env.BONZAI_UI_URL;
 
@@ -275,6 +276,34 @@ test('an unread saved roster blocks the save until retry recovers it without los
     await page.getByRole('button', { name: 'Smart Agents', exact: true }).click();
     const management = page.locator('.is-agent-management');
     const loadError = management.getByRole('alert').filter({ hasText: 'Unable to load your saved agents' });
+    await loadError.waitFor();
+    // It is the catalog's sentence; what the store said is its tip, and Retry says what it does.
+    const en = agentScreenMessages.en.agentScreen, fr = agentScreenMessages.fr.agentScreen;
+    assert.equal((await loadError.locator('.bz-notice__body').textContent()).trim(), en.rosterLoadFailed);
+    assert.deepEqual(await loadError.locator('.bz-notice__body').evaluate(element => element.__bzTip), { name: en.errorDetail, text: 'Saved agents are temporarily unavailable' });
+    assert.equal(await loadError.getByRole('button').evaluate(element => element.__bzTip), en.rosterRetryTip);
+    // It stands a section's distance above the panels.
+    const gap = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;margin-left:var(--bz-space-6)';
+      document.body.append(probe);
+      const section = parseFloat(getComputedStyle(probe).marginLeft);
+      probe.remove();
+      const alert = document.querySelector('.is-agent-management .roleplay-roster-alert').getBoundingClientRect();
+      const below = [...document.querySelectorAll('.is-agent-management .agent-creation-requirements > *, .is-agent-management .custom-companion-form')]
+        .map(element => element.getBoundingClientRect()).filter(box => box.height > 0 && box.top >= alert.bottom);
+      return { section, gap: Math.min(...below.map(box => box.top)) - alert.bottom };
+    });
+    assert.equal(Math.round(gap.gap), gap.section, 'the alert is a section above the panels');
+    // In French, it is French.
+    const setLocale = locale => page.evaluate(locale => {
+      const provides = document.querySelector('[data-v-app]').__vue_app__._context.provides;
+      Object.getOwnPropertySymbols(provides).map(key => provides[key]).find(value => typeof value?.setLocale === 'function').setLocale(locale);
+    }, locale);
+    await setLocale('fr');
+    await management.getByRole('alert').filter({ hasText: fr.rosterLoadFailed }).getByRole('button', { name: fr.rosterRetry, exact: true }).waitFor();
+    assert.equal(await management.getByRole('alert').filter({ hasText: fr.rosterLoadFailed }).getByRole('button').evaluate(element => element.__bzTip), fr.rosterRetryTip);
+    await setLocale('en');
     await loadError.waitFor();
     assert.equal(await management.locator('.companion-grid .companion-card').count(), 0, 'A read failure cannot seed a replacement roster');
     assert.equal(await management.getByRole('combobox', { name: 'Saved smart agents' }).count(), 0);
