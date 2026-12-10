@@ -38,6 +38,30 @@ for (const m of body.matchAll(/\baction\.([A-Za-z_][A-Za-z0-9_]*)/g)) if (m[1] !
 /** Every argument key a team can write on an action BonzAI runs. */
 export const ARGUMENT_KEYS = [...keys].sort();
 
+// Every key an engine reads from an action it runs: the connectors' params, the work order engine's params and the
+// work order move it calls, the team handler's input and the team repositories it calls. Keys the engine sets itself
+// before reading them (the request key, the acting role, a dossier's purpose) are not the agent's to write.
+const source = (path) => fs.readFileSync(new URL(`../../src/${path}`, import.meta.url), "utf8");
+const between = (text, start, end) => {
+  const at = text.indexOf(start);
+  if (at < 0) throw new Error(`${start} is not where the test reads it`);
+  const stop = text.indexOf(end, at + start.length);
+  return text.slice(at, stop < 0 ? undefined : stop);
+};
+const reads = (text, name) => [...text.matchAll(new RegExp(`\\b${name}\\.([A-Za-z_][A-Za-z0-9_]*)`, "g"))].map((m) => m[1]);
+const dossiers = source("main/db/repos/teamDossiers.js"), talk = source("main/db/repos/teamCommunication.js");
+export const ENGINE_SET_KEYS = ["actorRole", "purpose", "requestKey"];
+/** Every argument key an engine reads from an action it runs. */
+export const ENGINE_KEYS = [...new Set([
+  ...reads(source("services/company/connectorExecutors.js"), "params"),
+  ...reads(between(source("services/company/gmao.js"), "export async function executeLocalAction", "\nexport "), "params"),
+  ...reads(between(source("main/db/repos/gmao.js"), "export function transitionWorkOrder(", "\nexport "), "input"),
+  ...reads(between(source("main/ipc/db.js"), "ipcMain.handle('db:teams:execute'", "ipcMain.handle("), "input"),
+  ...["request", "reply", "updateProcurement"].flatMap((f) => reads(between(talk, `export function ${f}(`, "\nexport "), "input")),
+  ...["requestDossier", "acceptDossier"].flatMap((f) => reads(between(dossiers, `export function ${f}(`, "\nexport "), "input")),
+  ...reads(between(dossiers, "export function reportOutcome(", "\nexport "), "outcome"),
+])].filter((key) => !ENGINE_SET_KEYS.includes(key)).sort();
+
 const values = new Map();
 const addValues = (key, list) => { if (!values.has(key)) values.set(key, new Set()); for (const v of list) values.get(key).add(v); };
 for (const [type, hint] of Object.entries(operationalInputHints)) {

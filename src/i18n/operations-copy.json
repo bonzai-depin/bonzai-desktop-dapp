@@ -6572,7 +6572,20 @@
     "This action lacks what it cannot run without: it cannot be allowed.": "cmms_7e26d2f01",
     "Il manque à cette action ce sans quoi elle ne peut pas s’exécuter : elle ne peut pas être autorisée.": "cmms_7e26d2f01",
     "The denial could not be recorded. The action is still waiting.": "cmms_76c10cb55",
-    "Le refus n’a pas pu être enregistré. L’action attend toujours.": "cmms_76c10cb55"
+    "Le refus n’a pas pu être enregistré. L’action attend toujours.": "cmms_76c10cb55",
+    "Assigned role": "cmms_8aa2dea06",
+    "Attachments": "cmms_98d89a250",
+    "Case file sent": "cmms_c9b44d68f",
+    "Payment gateway": "cmms_e3c05efed",
+    "Happened on": "cmms_91c857356",
+    "Checkout type": "cmms_518017cca",
+    "Notify the customer": "cmms_d19feb297",
+    "Client acceptance received on": "cmms_b8f917f5c",
+    "Client acceptance reference": "cmms_1d1714998",
+    "Title field": "cmms_cd72e4cd0",
+    "Unavailable until": "cmms_ff50d5c5b",
+    "{value} · not a valid date": "cmms_07faaf004",
+    "{value} · unreadable amount": "cmms_7bac91307"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -10542,7 +10555,20 @@
     "cmms_6b54cad32": "Set aside, it comes back if the case changes, or when the instruction’s delay has passed again.",
     "cmms_053372dda": "Give the reason for this denial: the team reads it.",
     "cmms_7e26d2f01": "This action lacks what it cannot run without: it cannot be allowed.",
-    "cmms_76c10cb55": "The denial could not be recorded. The action is still waiting."
+    "cmms_76c10cb55": "The denial could not be recorded. The action is still waiting.",
+    "cmms_8aa2dea06": "Assigned role",
+    "cmms_98d89a250": "Attachments",
+    "cmms_c9b44d68f": "Case file sent",
+    "cmms_e3c05efed": "Payment gateway",
+    "cmms_91c857356": "Happened on",
+    "cmms_518017cca": "Checkout type",
+    "cmms_d19feb297": "Notify the customer",
+    "cmms_b8f917f5c": "Client acceptance received on",
+    "cmms_1d1714998": "Client acceptance reference",
+    "cmms_cd72e4cd0": "Title field",
+    "cmms_ff50d5c5b": "Unavailable until",
+    "cmms_07faaf004": "{value} · not a valid date",
+    "cmms_7bac91307": "{value} · unreadable amount"
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -14512,6 +14538,19 @@
     "cmms_6b54cad32": "Refusée, elle revient si le dossier change, ou quand le délai de la consigne est de nouveau passé.",
     "cmms_053372dda": "Donnez la raison de ce refus : l’équipe la lit.",
     "cmms_7e26d2f01": "Il manque à cette action ce sans quoi elle ne peut pas s’exécuter : elle ne peut pas être autorisée.",
-    "cmms_76c10cb55": "Le refus n’a pas pu être enregistré. L’action attend toujours."
+    "cmms_76c10cb55": "Le refus n’a pas pu être enregistré. L’action attend toujours.",
+    "cmms_8aa2dea06": "Rôle assigné",
+    "cmms_98d89a250": "Pièces jointes",
+    "cmms_c9b44d68f": "Dossier transmis",
+    "cmms_e3c05efed": "Passerelle de paiement",
+    "cmms_91c857356": "Survenu le",
+    "cmms_518017cca": "Type de paiement en ligne",
+    "cmms_d19feb297": "Prévenir le client",
+    "cmms_b8f917f5c": "Service fait reçu le",
+    "cmms_1d1714998": "Référence du service fait",
+    "cmms_cd72e4cd0": "Champ du titre",
+    "cmms_ff50d5c5b": "Indisponible jusqu’au",
+    "cmms_07faaf004": "{value} · date impossible",
+    "cmms_7bac91307": "{value} · montant illisible"
   }
 }

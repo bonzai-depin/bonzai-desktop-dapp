@@ -2652,7 +2652,20 @@
     "cmms_6b54cad32": "Si se rechaza, vuelve si el expediente cambia o cuando el plazo de la instrucción vuelve a vencer.",
     "cmms_053372dda": "Indique el motivo de este rechazo: el equipo lo lee.",
     "cmms_7e26d2f01": "A esta acción le falta lo que necesita para ejecutarse: no se puede permitir.",
-    "cmms_76c10cb55": "No se pudo registrar el rechazo. La acción sigue esperando."
+    "cmms_76c10cb55": "No se pudo registrar el rechazo. La acción sigue esperando.",
+    "cmms_8aa2dea06": "Rol asignado",
+    "cmms_98d89a250": "Archivos adjuntos",
+    "cmms_c9b44d68f": "Expediente enviado",
+    "cmms_e3c05efed": "Pasarela de pago",
+    "cmms_91c857356": "Ocurrido el",
+    "cmms_518017cca": "Tipo de pago en línea",
+    "cmms_d19feb297": "Avisar al cliente",
+    "cmms_b8f917f5c": "Conformidad del cliente recibida el",
+    "cmms_1d1714998": "Referencia de la conformidad del cliente",
+    "cmms_cd72e4cd0": "Campo del título",
+    "cmms_ff50d5c5b": "No disponible hasta",
+    "cmms_07faaf004": "{value} · fecha no válida",
+    "cmms_7bac91307": "{value} · importe ilegible"
   },
   "ja": {
     "accepted_8cf09": "承諾",
@@ -5307,7 +5320,20 @@
     "cmms_6b54cad32": "却下しても、案件が変わったとき、または指示の期限が再び過ぎたときに戻ってきます。",
     "cmms_053372dda": "却下の理由を書いてください。チームが読みます。",
     "cmms_7e26d2f01": "この操作には実行に必要な情報が欠けています。許可できません。",
-    "cmms_76c10cb55": "却下を記録できませんでした。この操作はまだ待機中です。"
+    "cmms_76c10cb55": "却下を記録できませんでした。この操作はまだ待機中です。",
+    "cmms_8aa2dea06": "担当ロール",
+    "cmms_98d89a250": "添付ファイル",
+    "cmms_c9b44d68f": "送付された案件",
+    "cmms_e3c05efed": "決済ゲートウェイ",
+    "cmms_91c857356": "発生日時",
+    "cmms_518017cca": "オンライン決済の種類",
+    "cmms_d19feb297": "顧客に通知",
+    "cmms_b8f917f5c": "顧客の検収の受領日",
+    "cmms_1d1714998": "顧客の検収の参照番号",
+    "cmms_cd72e4cd0": "タイトルの項目",
+    "cmms_ff50d5c5b": "利用不可の期限",
+    "cmms_07faaf004": "{value} · 無効な日付",
+    "cmms_7bac91307": "{value} · 読み取れない金額"
   },
   "ko": {
     "accepted_8cf09": "수락됨",
@@ -7962,7 +7988,20 @@
     "cmms_6b54cad32": "거부해도 건이 바뀌거나 지침의 기한이 다시 지나면 다시 올라옵니다.",
     "cmms_053372dda": "거부 이유를 적어 주세요: 팀이 읽습니다.",
     "cmms_7e26d2f01": "이 작업에는 실행에 필요한 정보가 빠져 있습니다: 허용할 수 없습니다.",
-    "cmms_76c10cb55": "거부를 기록하지 못했습니다. 작업은 아직 대기 중입니다."
+    "cmms_76c10cb55": "거부를 기록하지 못했습니다. 작업은 아직 대기 중입니다.",
+    "cmms_8aa2dea06": "담당 역할",
+    "cmms_98d89a250": "첨부 파일",
+    "cmms_c9b44d68f": "전달된 건",
+    "cmms_e3c05efed": "결제 게이트웨이",
+    "cmms_91c857356": "발생 일시",
+    "cmms_518017cca": "온라인 결제 유형",
+    "cmms_d19feb297": "고객에게 알림",
+    "cmms_b8f917f5c": "고객 검수 수령일",
+    "cmms_1d1714998": "고객 검수 참조 번호",
+    "cmms_cd72e4cd0": "제목 필드",
+    "cmms_ff50d5c5b": "사용 불가 기한",
+    "cmms_07faaf004": "{value} · 유효하지 않은 날짜",
+    "cmms_7bac91307": "{value} · 읽을 수 없는 금액"
   },
   "ru": {
     "accepted_8cf09": "Принято",
@@ -10617,7 +10656,20 @@
     "cmms_6b54cad32": "Отклонённое предложение вернётся, если дело изменится или срок правила снова пройдёт.",
     "cmms_053372dda": "Укажите причину отказа: команда её прочитает.",
     "cmms_7e26d2f01": "Этому действию не хватает того, без чего оно не выполняется: его нельзя разрешить.",
-    "cmms_76c10cb55": "Отказ не удалось записать. Действие всё ещё ждёт."
+    "cmms_76c10cb55": "Отказ не удалось записать. Действие всё ещё ждёт.",
+    "cmms_8aa2dea06": "Назначенная роль",
+    "cmms_98d89a250": "Вложения",
+    "cmms_c9b44d68f": "Переданное дело",
+    "cmms_e3c05efed": "Платёжный шлюз",
+    "cmms_91c857356": "Дата события",
+    "cmms_518017cca": "Тип онлайн-оплаты",
+    "cmms_d19feb297": "Уведомить клиента",
+    "cmms_b8f917f5c": "Приёмка клиентом получена",
+    "cmms_1d1714998": "Номер приёмки клиентом",
+    "cmms_cd72e4cd0": "Поле заголовка",
+    "cmms_ff50d5c5b": "Недоступно до",
+    "cmms_07faaf004": "{value} · недопустимая дата",
+    "cmms_7bac91307": "{value} · нечитаемая сумма"
   },
   "zh": {
     "accepted_8cf09": "已接受",
@@ -13272,6 +13324,19 @@
     "cmms_6b54cad32": "被拒绝后，如果案卷发生变化，或指令的期限再次届满，它会重新出现。",
     "cmms_053372dda": "请写下拒绝的理由：团队会阅读。",
     "cmms_7e26d2f01": "此操作缺少运行所必需的信息：无法允许。",
-    "cmms_76c10cb55": "无法记录拒绝。该操作仍在等待。"
+    "cmms_76c10cb55": "无法记录拒绝。该操作仍在等待。",
+    "cmms_8aa2dea06": "指派角色",
+    "cmms_98d89a250": "附件",
+    "cmms_c9b44d68f": "已转交的案卷",
+    "cmms_e3c05efed": "支付网关",
+    "cmms_91c857356": "发生时间",
+    "cmms_518017cca": "在线支付类型",
+    "cmms_d19feb297": "通知客户",
+    "cmms_b8f917f5c": "客户验收接收日期",
+    "cmms_1d1714998": "客户验收编号",
+    "cmms_cd72e4cd0": "标题字段",
+    "cmms_ff50d5c5b": "停用至",
+    "cmms_07faaf004": "{value} · 无效日期",
+    "cmms_7bac91307": "{value} · 无法读取的金额"
   }
 }

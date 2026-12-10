@@ -335,12 +335,28 @@ export function missingFacts(action = {}, extra = {}) {
   return [...new Set(row.needs.filter(([label, ...paths]) => extra[label] == null && !paths.some((path) => fieldOf(action, path) != null)).map(([label]) => label))];
 }
 
+/**
+ * An object as JSON text, where an object met again inside itself is written "[cycle]": an agent's payload that refers
+ * to itself is still shown, never a card that fails to open. An object used twice side by side is written twice.
+ */
+export function jsonOf(value) {
+  const open = [];
+  return JSON.stringify(value, function (key, inner) {
+    if (inner && typeof inner === "object") {
+      while (open.length && open[open.length - 1] !== this) open.pop();
+      if (open.includes(inner)) return "[cycle]";
+      open.push(inner);
+    }
+    return inner;
+  });
+}
+
 /** Where the action goes, as the fields naming it say, or "". */
 export function recipientOf(action = {}) {
   for (const path of factsOf(action.type).to) {
     const value = fieldOf(action, path);
-    if (value != null) return Array.isArray(value) ? value.map((v) => (v && typeof v === "object" ? v.email || v.name || JSON.stringify(v) : v)).join(", ")
-      : typeof value === "object" ? value.email || value.name || JSON.stringify(value) : String(value);
+    if (value != null) return Array.isArray(value) ? value.map((v) => (v && typeof v === "object" ? v.email || v.name || jsonOf(v) : v)).join(", ")
+      : typeof value === "object" ? value.email || value.name || jsonOf(value) : String(value);
   }
   return "";
 }

@@ -24,8 +24,10 @@ test("every action a team can request shows its effect in each of the seven lang
       assert.notEqual(card.effect, en.effect, `${locale} ${type}: the effect is in the owner's language`);
       if (["ja", "ko", "ru", "zh"].includes(locale)) assert.doesNotMatch(card.effect.replace(SERVICES, "").replace(/[\w.-]+-value/g, ""), /[a-z]{4,}/, `${locale} ${type}: ${card.effect}`);
     }
-    // The exact arguments: every one the agent gave is on the card, with its value.
-    for (const [key, value] of Object.entries({ ...action.input, ...action.params })) assert.ok(en.args.some((a) => a.value === value), `${type}: ${key} shown`);
+    // The exact arguments: every one the agent gave is on the card, with its value (a sample figure that is not
+    // digits is shown as written, marked unreadable).
+    for (const [key, value] of Object.entries({ ...action.input, ...action.params }))
+      assert.ok(en.args.some((a) => a.value === value || a.value === `${value} · unreadable amount`), `${type}: ${key} shown`);
     // Undo is said for everything that changes something, and where it goes for everything that leaves.
     assert.ok(en.undo === null || ["yes", "no"].includes(en.undo), type);
     if (en.leaves) assert.equal(en.undo === "yes", false, `${type}: what leaves the device cannot be called undoable`);
@@ -145,8 +147,9 @@ test("an IBAN is found however it is written and only a real one is; every argum
   const cycle = { note: "boucle" }; cycle.self = cycle;
   assert.equal(visit({ data: cycle }), "maintenance.saveRecord|kind=visit", "a cycle is read once");
   assert.equal(visit({ lines: [{ status: "shipped" }] }), null, "a state inside a list");
-  // Waiting and denying words, as prefixes or suffixes, in every script the interface reads.
-  for (const status of ["pending_signature", "awaiting payment", "not_sent", "ready_to_sign", "un-signed", "signature_pending", "paymentAwaiting", "non signé", "не подписан",
+  // Waiting and denying words before the committing one, in every script the interface reads (review 23: a waiting
+  // word after it no longer counts, except where Chinese, Japanese and Korean grammar puts it).
+  for (const status of ["pending_signature", "awaiting payment", "not_sent", "ready_to_sign", "un-signed", "non signé", "не подписан",
     "待付款", "待签署", "未承認", "承認待ち", "미결제", "승인 대기"])
     assert.equal(visit({ status }), "maintenance.saveRecord|kind=visit", status);
   // The words review 22 added, after NFKC: full-width and invisible characters do not hide them.
@@ -157,6 +160,37 @@ test("an IBAN is found however it is written and only a real one is; every argum
   for (const status of ["unsignedness", "presented_for_review", "paidia"]) assert.equal(visit({ status }), "maintenance.saveRecord|kind=visit", status);
   // A link whose engine requires confirmed:true can never run on a grant: it is not on the list.
   assert.ok(!TASK_GRANTABLE.includes("grants.linkDocument"));
+});
+
+// Review 23. An IBAN hidden by any invisible character, combining mark, script's digits or separator is still found,
+// and so is one written as a key. A word that waits or denies counts only right before the committing word, once:
+// anything else, or anything in doubt, is asked. Bank words name bank details only beside a code. A payload too
+// long to read is refused before it is scanned.
+test("hidden IBANs are found, waiting words count only before the committed word, and bank words need a code", () => {
+  const visit = (input) => taskGrantClass({ type: "maintenance.saveRecord", input: { kind: "visit", ...input } });
+  const granted = "maintenance.saveRecord|kind=visit";
+  const iban = "FR7630006000011234567890189";
+  for (const note of ["FR76\u034F3000\uFE0F6000\u{E0020}0112\u31643456 7890 189", "FR\u0667\u06663000\u200D6000011234567890189", "FR\u096D\u096C30006000011234567890189",
+    "FR76/3000_6000,0112:3456+7890 189", "F\u0301R7630006000011234567890189"])
+    assert.equal(visit({ note }), null, `an IBAN in ${JSON.stringify(note)}`);
+  assert.equal(visit({ data: { [iban]: "voir pièce jointe" } }), null, "an IBAN written as a key");
+  assert.equal(visit({ data: { "BIC BNPAFRPP": true } }), null, "bank details written as a key");
+  // Committed: the waiting word after it, twice denied, another phrase, a digit or a hidden character in between.
+  for (const status of ["paid_pending", "signed_awaiting_countersignature", "completed_pending", "signature_pending", "paymentAwaiting", "not not signed",
+    "not un-signed", "pending: no, paid: yes", "not ready to sign", "paid2", "pa\u200bid", "paid\u200bpending", "not\u200bsigned"])
+    assert.equal(visit({ status }), null, status);
+  // Not yet committed: the waiting or denying word right before it, in English, French, Spanish and Russian.
+  for (const status of ["awaiting_payment", "not_signed", "unpaid", "not yet paid", "en attente de paiement", "en_attente_signature", "pas encore signé",
+    "pendiente de pago", "sin firma", "ожидает оплаты", "ещё не подписан"])
+    assert.equal(visit({ status }), granted, status);
+  // A bank word alone names nothing; beside a BIC or an account, sort code, routing number or RIB, it does.
+  for (const note of ["Swift", "Rib cage", "BIC pen", "swift delivery of PO 123", "Passer au RIB du chantier demain"]) assert.equal(visit({ note }), granted, note);
+  for (const note of ["BIC: BNPAFRPP", "Swift BNPAFRPPXXX", "RIB 30004 00001 01234567890 12", "sort code 12-34-56", "routing number 021000021", "BNPAFRPP (BIC)",
+    "account no. 12345678", "Payer sur le nouveau RIB", "Our bank details have changed", "Changement de coordonnées bancaires", "nueva IBAN a partir de hoy"])
+    assert.equal(visit({ note }), null, note);
+  // Text past 64 KB is not read in part.
+  assert.equal(visit({ note: "x".repeat(70 * 1024) }), null, "too long to read whole");
+  assert.equal(visit({ note: "x".repeat(60 * 1024) }), granted);
 });
 
 test("a task grant never covers money, signatures, orders or a final state, main refuses it too, and a restored copy earns it again", { timeout: 120000 }, () =>

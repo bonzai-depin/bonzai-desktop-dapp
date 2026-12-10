@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { TASK_GRANTABLE } from "../src/shared/taskGrants.js";
 import { CLIENT_MESSAGES } from "../src/shared/clientMessages.js";
 import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
-import { DEFS, QUEUEING_NAMES, QUEUES_CLIENT_MESSAGE, closure, engineOf, queuesClientMessage } from "./helpers/grant-reach.mjs";
+import { ACCEPTED, DEFS, QUEUEING_NAMES, QUEUES_CLIENT_MESSAGE, SINKS, caseReach, clientOutputs, closure, engineOf, queuesClientMessage } from "./helpers/grant-reach.mjs";
 
 // "Allow for this task" lets a kind of work run again without asking, so it may only cover work that stays in the
 // team's records. A grantable action whose engine moves a work order can make the contract's standing approval email
@@ -11,6 +11,15 @@ import { DEFS, QUEUEING_NAMES, QUEUES_CLIENT_MESSAGE, closure, engineOf, queuesC
 // a grant, because the check named only gmao.transitionWorkOrder. Each grantable action is followed here from its
 // engine through main; one that can queue a client message must be checked by main (shared/clientMessages.js) and is
 // then asked every time on a contract that sends that status.
+//
+// Review 23: the reading follows the wrappers around a handler (gmaoMutation, and the flush it starts), the engine's
+// local helpers, and knows every output that reaches a client, a technician or the public, not only the notification
+// queue: the outbox, client and technician links and the portal, quote approvals through a link, a report on a
+// client's page, and every network call. Two things it reaches are fine, and are said so where it stops:
+// - the flush after a work order change sends only notifications already marked ready under a contract's standing
+//   approval: the owner approved that policy;
+// - a client seeing a work order's new state through an active portal link: the link is the owner's standing
+//   publication.
 
 // Each grantable action and the main functions its engine calls. A change of engine changes this list on purpose.
 const REACHES = {
@@ -27,17 +36,17 @@ const REACHES = {
   "casework.saveSiteAlias": ["src/main/db/repos/gmaoCasework.js#saveSiteAlias"],
   "casework.snapshot": ["src/main/db/repos/gmaoCasework.js#snapshot"],
   "casework.stockMovements": ["src/main/db/repos/gmaoCasework.js#stockMovements"],
-  "field.followUp": ["src/main/db/repos/gmao.js#addEvent"],
-  "field.prepareWorkOrder": ["src/main/db/repos/gmao.js#transitionWorkOrder"],
+  "field.followUp": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#addEvent"],
+  "field.prepareWorkOrder": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#transitionWorkOrder"],
   "finance.listEvidence": ["renderer store#listCatalog"],
   "finance.readEvidence": ["renderer store#getRecord"],
-  "gmao.addEvidence": ["src/main/db/repos/gmao.js#addEvent"],
-  "gmao.createWorkOrder": ["src/main/db/repos/gmao.js#createWorkOrder"],
+  "gmao.addEvidence": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#addEvent"],
+  "gmao.createWorkOrder": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#createWorkOrder"],
   "gmao.generateDocument": ["src/main/gmao/delivery.js#generateDocument"],
   "gmao.getDossier": ["src/main/db/repos/gmaoOperations.js#getDossier"],
-  "gmao.scheduleWorkOrder": ["src/main/db/repos/gmao.js#updateWorkOrder"],
+  "gmao.scheduleWorkOrder": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#updateWorkOrder"],
   "gmao.searchWorkOrders": ["src/main/db/repos/gmaoOperations.js#searchWorkOrders"],
-  "gmao.transitionWorkOrder": ["src/main/db/repos/gmao.js#transitionWorkOrder"],
+  "gmao.transitionWorkOrder": ["src/main/ipc/db.js#gmaoMutation", "src/main/db/repos/gmao.js#transitionWorkOrder"],
   "grants.attachDocument": ["src/main/ipc/db.js#attachDocument"],
   "grants.draftDocument": ["src/main/ipc/db.js#draftDocument"],
   "grants.portalPackage": ["src/main/db/repos/companyGrants.js#portalPackage"],
@@ -88,6 +97,8 @@ test("every grantable action is listed with the main functions its engine calls"
     const { engine, entries } = engineOf(type, OPERATIONAL_ACTIONS);
     assert.ok(engine, `${type}: its engine is found`);
     assert.deepEqual(entries, listed, `${type}: the engine calls what is listed`);
+    const { unresolved } = engineOf(type, OPERATIONAL_ACTIONS);
+    assert.deepEqual(unresolved, [], `${type}: every call of its engine is resolved`);
     for (const key of entries) assert.ok(key.startsWith("renderer store#") || DEFS.has(key), `${type}: ${key} is a function in main`);
   }
 });
@@ -114,4 +125,25 @@ test("the reading follows calls across files, through handed-in repos, to the ro
   assert.ok(QUEUEING_NAMES.has("transitionWorkOrder") && QUEUEING_NAMES.has("recordServiceAcceptance"));
   assert.ok(!QUEUEING_NAMES.has("add") && !QUEUEING_NAMES.has("apply"));
   assert.equal(REACHES["tenders.saveNotice"][0], "src/main/db/repos/companyTenders.js#saveNotice", "a factory serves the repo it is handed");
+});
+
+test("every output that reaches a client is known, the flush after a work order change is followed, and only checked actions reach one", () => {
+  const sinks = new Set(SINKS.values());
+  for (const what of ["queues a client message", "writes a message in the outbox", "opens or changes a client or technician link, or the portal",
+    "asks a client to approve a quote through a link", "publishes a report on a client's page", "calls the network"]) assert.ok(sinks.has(what), what);
+  for (const [key, what] of [["src/main/db/repos/gmao.js#saveNotification", "queues a client message"], ["src/main/db/repos/gmaoOperations.js#saveOutbox", "writes a message in the outbox"],
+    ["src/main/db/repos/gmaoClientLinks.js#createLink", "opens or changes a client or technician link, or the portal"],
+    ["src/main/db/repos/gmaoClientLinks.js#savePortalSettings", "opens or changes a client or technician link, or the portal"],
+    ["src/main/gmao/delivery.js#sendOutbox", "calls the network"]]) assert.equal(SINKS.get(key), what, key);
+  assert.ok([...SINKS.keys()].some((key) => key.startsWith("src/main/db/repos/gmaoTechnicianLinks.js#")), "a technician link is a sink");
+  // The wrapper of every work order handler starts the flush; the reading follows it there and stops, accepted.
+  const wrapper = closure(["src/main/ipc/db.js#gmaoMutation"], ACCEPTED);
+  assert.ok(wrapper.has("src/main/gmao/delivery.js#sendStatusMails"));
+  assert.ok(!wrapper.has("src/main/gmao/delivery.js#sendOutbox"), "the accepted flush is where the reading stops");
+  assert.ok(closure(["src/main/ipc/db.js#gmaoMutation"]).has("src/main/gmao/delivery.js#sendOutbox"), "without the stop, the flush sends");
+  // Only the two work order moves main checks reach a client; nothing else a task grant covers does.
+  const reaching = Object.keys(REACHES).filter((type) => clientOutputs(REACHES[type]).length);
+  assert.deepEqual(reaching.sort(), Object.keys(CLIENT_MESSAGES).sort(), JSON.stringify(Object.fromEntries(reaching.map((t) => [t, clientOutputs(REACHES[t])]))));
+  // An engine case that calls what this reading cannot resolve is reported, so the test fails rather than passing blind.
+  assert.deepEqual(caseReach("const x = await mysteryRepoCall(companyId, params); throw new Error('x');").unresolved, ["mysteryRepoCall"]);
 });

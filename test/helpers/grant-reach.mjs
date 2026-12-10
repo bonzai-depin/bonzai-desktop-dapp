@@ -105,22 +105,63 @@ function resolve(file, name) {
   for (const other of scope?.all || []) { const hit = resolve(other, name); if (hit) return hit; }
   return null;
 }
-/** The functions a function calls: bare names in its file or imported, and members of namespace imports. */
+/**
+ * The functions a function calls: bare names in its file or imported, members of namespace imports, and in the IPC
+ * file the members of the services its factories build (`delivery.sendStatusMails(...)` in the gmaoMutation wrapper).
+ */
 export function callsOf(key) {
   const [file] = key.split("#");
   const body = DEFS.get(key) || "", scope = SCOPES.get(file) || { ns: {} }, out = new Set();
   for (const m of body.matchAll(/(?<![\w.$])(\w+)\s*\(/g)) { const hit = !KEYWORDS.has(m[1]) && resolve(file, m[1]); if (hit && hit !== key) out.add(hit); }
-  for (const m of body.matchAll(/(?<![\w.$])(\w+)\.(\w+)\s*\(/g)) { const ns = scope.ns[m[1]]; const hit = ns && resolve(ns, m[2]); if (hit) out.add(hit); }
+  for (const m of body.matchAll(/(?<![\w.$])(\w+)\.(\w+)\s*\(/g)) {
+    const ns = scope.ns[m[1]];
+    const hit = ns ? resolve(ns, m[2]) : file === DB ? member(m[1], m[2]) : null;
+    if (hit) out.add(hit);
+  }
   return out;
 }
-/** Every function reachable from these. */
-export function closure(keys) {
+/** Every function reachable from these; a function in `stop` is reached but not followed further. */
+export function closure(keys, stop = new Set()) {
   const seen = new Set(), stack = [...keys];
-  while (stack.length) { const key = stack.pop(); if (seen.has(key)) continue; seen.add(key); for (const next of callsOf(key)) stack.push(next); }
+  while (stack.length) {
+    const key = stack.pop();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!stop.has(key)) for (const next of callsOf(key)) stack.push(next);
+  }
   return seen;
 }
 /** The functions that queue a client message: a row in gmao_customer_notifications, which a contract's standing approval sends. */
 export const QUEUES_CLIENT_MESSAGE = [...DEFS].filter(([, body]) => /INSERT INTO gmao_customer_notifications/.test(body)).map(([key]) => key);
+
+// ── What reaches a client or the public ──
+// A service built by a factory handed `request` (createDeliveryService({ request })) calls the network through it.
+const NETWORK_FILES = new Set([...SCOPES.keys()].filter((file) => /function\s+create\w+\(\s*\{[^}]*\brequest\b/.test(read(file))));
+/**
+ * The kinds of output that reach a client, a technician or the public, each told by what a function's body does. A
+ * function is a sink when its own body does one of these. published_content is not one, whatever its name: it is the
+ * team's own catalog of deliverables (Results), and leaves only through a delivery the owner approves on its own.
+ */
+export const CLIENT_SINKS = {
+  "queues a client message": (key, body) => /INSERT INTO gmao_customer_notifications/.test(body),
+  "writes a message in the outbox": (key, body) => /INSERT INTO gmao_outbox|UPDATE gmao_outbox SET/.test(body),
+  "opens or changes a client or technician link, or the portal": (key, body) => /(?:INSERT INTO|UPDATE)\s+gmao_(?:client_links|technician_links|client_portal)\b/.test(body),
+  "asks a client to approve a quote through a link": (key, body) => /(?:INSERT INTO|UPDATE)\s+gmao_client_quote_approvals\b/.test(body),
+  "publishes a report on a client's page": (key, body) => key.startsWith("src/main/db/repos/gmaoClientReports.js#") && /UPDATE gmao_actions SET status='done'/.test(body),
+  "calls the network": (key, body) => /(?:(?<![\w.$])|\b(?:net|globalThis)\.)fetch\s*\(|\bnet\.request\s*\(|\bhttps?\.(?:request|get)\s*\(|\.loadURL\s*\(/.test(body)
+    || (NETWORK_FILES.has(key.split("#")[0]) && /(?<![\w.$])request\s*\(/.test(body)),
+};
+/** Each function that is a sink, with what it does. */
+export const SINKS = new Map([...DEFS].flatMap(([key, body]) => Object.entries(CLIENT_SINKS).filter(([, is]) => is(key, body)).map(([what]) => [key, what])));
+/**
+ * Where the reading stops, accepted, each with the owner's decision that covers it:
+ * - The flush after every work order change (gmaoMutation → delivery.sendStatusMails) sends only notifications
+ *   already marked ready under a contract's standing approval: the owner approved that policy, for those events, to
+ *   that client. What a grantable action queues there is checked by main before it runs (shared/clientMessages.js).
+ * - A client reading a work order's new state through an active portal link is not a sink at all: the link is the
+ *   owner's standing publication. Opening, changing or approving through a link is one, above.
+ */
+export const ACCEPTED = new Set(["src/main/gmao/delivery.js#sendStatusMails"]);
 
 // ── The IPC handlers of src/main/ipc/db.js, and what each calls ──
 const DB = "src/main/ipc/db.js";
@@ -161,6 +202,8 @@ export function handlerOf(channel) {
   if (literal) {
     const text = block(db, db.indexOf("(", literal.index));
     const out = [];
+    // A wrapper or helper of the IPC file the handler calls by name (gmaoMutation), then the repos it hands it.
+    for (const m of text.matchAll(/(?<![\w.$])(\w+)\s*\(/g)) { const hit = !KEYWORDS.has(m[1]) && DEFS.has(`${DB}#${m[1]}`) && `${DB}#${m[1]}`; if (hit) out.push(hit); }
     for (const m of text.matchAll(/(?<![\w.])(\w+)\.(\w+)\s*\(?/g)) { const hit = member(m[1], m[2]); if (hit) out.push(hit); }
     return [...new Set(out)];
   }
@@ -195,20 +238,48 @@ const FINANCE = read("src/services/company/finance/evidence.js");
  * The engine of a grantable action and the main functions it calls: `{ engine, entries }`. `entries` are
  * "file#name" keys; an engine that stays in the renderer and only reads lists its own reads.
  */
+// What an engine case may call without reaching main: the language's own constructors.
+const LANGUAGE = new Set(["Error", "Date", "Number", "String", "Boolean", "Array", "Object", "Promise", "Set", "Map", "JSON"]);
+// A function of the renderer's gmao.js: its body, so a local helper an engine case calls is read too.
+const localBody = (name) => {
+  const m = gmaoEngine.match(new RegExp(`(?:^|\\n)(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*\\(`));
+  return m ? bodyAfter(gmaoEngine, afterParams(gmaoEngine, m.index + m[0].length - 1)) : null;
+};
+// The main functions an engine case reaches, following local helpers, and every call it makes that is none of a
+// facade method, a local helper or the language's own: what this reading cannot resolve.
+export function caseReach(body, seen = new Set()) {
+  const entries = [], unresolved = [];
+  for (const m of body.matchAll(/(?<![\w.$])(\w+)\s*\(/g)) {
+    const name = m[1];
+    if (KEYWORDS.has(name) || LANGUAGE.has(name) || seen.has(name)) continue;
+    const method = facadeMethod(name);
+    if (method) { entries.push(...handlerOf(`db:gmao:${method}`)); continue; }
+    const local = localBody(name);
+    if (local) { seen.add(name); const inner = caseReach(local, seen); entries.push(...inner.entries); unresolved.push(...inner.unresolved); continue; }
+    unresolved.push(name);
+  }
+  return { entries, unresolved };
+}
+
 export function engineOf(type, operationalActions) {
   const body = gmaoCase(type);
   if (body) {
-    const entries = [];
-    for (const m of body.matchAll(/(?<![\w.])(\w+)\s*\(/g)) { const method = facadeMethod(m[1]); if (method) entries.push(...handlerOf(`db:gmao:${method}`)); }
-    return { engine: "src/services/company/gmao.js executeLocalAction", entries: [...new Set(entries)] };
+    const { entries, unresolved } = caseReach(body);
+    return { engine: "src/services/company/gmao.js executeLocalAction", entries: [...new Set(entries)], unresolved: [...new Set(unresolved)] };
   }
   const spec = operationalActions[type];
-  if (spec) return { engine: "src/services/company/operationalActions.js", entries: handlerOf(`db:${spec.namespace}:${spec.method}`) };
+  if (spec) {
+    const entries = handlerOf(`db:${spec.namespace}:${spec.method}`);
+    return { engine: "src/services/company/operationalActions.js", entries, unresolved: entries.length ? [] : [`db:${spec.namespace}:${spec.method}`] };
+  }
   const team = teamExecute.match(new RegExp(`type===['"]${type.replace(".", "\\.")}['"]\\?(\\w+)\\.(\\w+)\\(`));
-  if (team) return { engine: "db:teams:execute", entries: [member(team[1], team[2])].filter(Boolean) };
+  if (team) {
+    const hit = member(team[1], team[2]);
+    return { engine: "db:teams:execute", entries: [hit].filter(Boolean), unresolved: hit ? [] : [`${team[1]}.${team[2]}`] };
+  }
   const finance = FINANCE.match(new RegExp(`type === ['"]${type.replace(".", "\\.")}['"]\\)\\s*\\{([\\s\\S]*?)\\n  \\}`));
-  if (finance) return { engine: "src/services/company/finance/evidence.js", entries: [...finance[1].matchAll(/store\.(\w+)\(/g)].map((m) => `renderer store#${m[1]}`) };
-  return { engine: null, entries: [] };
+  if (finance) return { engine: "src/services/company/finance/evidence.js", entries: [...finance[1].matchAll(/store\.(\w+)\(/g)].map((m) => `renderer store#${m[1]}`), unresolved: [] };
+  return { engine: null, entries: [], unresolved: [] };
 }
 
 /** The names of every function that can queue a client message, through any number of calls. */
@@ -243,3 +314,32 @@ export function queuesClientMessage(entries) {
   }
   return via;
 }
+
+/**
+ * Every client-facing output these entries can reach, as "what · through", following calls across files and the
+ * wrappers around them, and stopping, accepted, where ACCEPTED says. A call through an object this reading cannot
+ * follow counts by the name of a repo function that reaches a sink.
+ */
+export function clientOutputs(entries) {
+  const reach = closure(entries.filter((key) => DEFS.has(key)), ACCEPTED);
+  const out = [];
+  for (const key of reach) if (SINKS.has(key)) out.push(`${SINKS.get(key)} · ${key}`);
+  for (const key of reach) {
+    const scope = SCOPES.get(key.split("#")[0]) || { ns: {} };
+    for (const m of (DEFS.get(key) || "").matchAll(/(?<![\w.$])(\w+)\.(\w+)\s*\(/g)) {
+      if (!scope.ns[m[1]] && !(key.startsWith(`${DB}#`) && member(m[1], m[2])) && SINK_NAMES.has(m[2])) out.push(`${SINK_NAMES.get(m[2])} · ${key} → ${m[1]}.${m[2]}`);
+    }
+  }
+  return [...new Set(out)].sort();
+}
+/** The names of repo functions that reach a sink, through any number of calls, with what it does. */
+export const SINK_NAMES = (() => {
+  const names = new Map();
+  for (const key of DEFS.keys()) {
+    const name = key.split("#")[1];
+    if (BUILT_IN.has(name) || !exported(key)) continue;
+    const hit = [...closure([key], ACCEPTED)].find((k) => SINKS.has(k));
+    if (hit && !names.has(name)) names.set(name, SINKS.get(hit));
+  }
+  return names;
+})();

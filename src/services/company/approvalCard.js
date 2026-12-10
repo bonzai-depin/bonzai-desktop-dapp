@@ -19,7 +19,7 @@ import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
 import { operationText } from "../../i18n/operations.js";
 import { taskGrantClass } from "../../shared/taskGrants.js";
-import { factsOf, fieldOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
+import { factsOf, fieldOf, jsonOf, missingFacts, recipientOf } from "../../shared/actionFacts.js";
 import { mayUseProviders } from "../../shared/teamPrivacy.js";
 
 // A service is named as it names itself, in every language.
@@ -38,7 +38,7 @@ const FORMATTED = new Set(["amountCents", "amount"]);
 
 const manifestOf = (type) => Object.values(SKILL_MANIFESTS).find((m) => (m.actions || []).some((a) => a.type === type)) || null;
 const words = (type) => String(type || "").split(".").pop().split(/(?=[A-Z])|[_\-\s]+/).map((w) => w.toLowerCase()).filter(Boolean);
-const text = (value) => (value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value));
+const text = (value) => (value == null ? "" : typeof value === "object" ? jsonOf(value) : String(value));
 
 /** Where the action acts: "here" (this device), a service's name, or "outside" (an act outside the device with no named service). */
 export function actionReach(action = {}) {
@@ -85,8 +85,10 @@ function argsOf(action, locale, teams, gmao) {
   const summary = approvalSummary(action, gmao, locale, teams);
   const args = summary.fields.map((f) => ({ label: f.label, value: f.value }));
   // Every other argument under its label, its value in words (approvalArguments.js): nothing the action carries is
-  // left off, and nothing the summary already shows is said twice. A key with no label shows as the key itself.
-  const said = new Set(args.map((a) => a.value));
+  // left off. An argument is left out only when the summary already shows that same argument, under its own key
+  // and with that value; never because another argument reads the same (a fee equal to the amount, a copy to the
+  // same address). A key with no label shows as the key itself.
+  const said = new Set((summary.read || []).map(([key, value]) => `${key}\u0000${text(value)}`));
   const seen = new Set();
   const currency = amountCurrency(action, teams);
   const own = Object.entries(action).filter(([k]) => !ROUTING.has(k) && !(FORMATTED.has(k) && (action.amountCents != null || action.amount != null)) && !(k === "currency" && (action.amountCents != null || action.amount != null)));
@@ -95,7 +97,7 @@ function argsOf(action, locale, teams, gmao) {
     if (value == null || value === "") continue;
     const shown = argumentValue(key, value, { locale, currency, teams });
     // The same key with the same value, at the top and in the input, is one argument; two keys are two.
-    if (said.has(shown) || said.has(text(value)) || seen.has(`${key}\u0000${text(value)}`)) continue;
+    if (said.has(`${key}\u0000${text(value)}`) || seen.has(`${key}\u0000${text(value)}`)) continue;
     seen.add(`${key}\u0000${text(value)}`);
     const label = argumentLabel(key, locale);
     args.push(label ? { label, value: shown } : { label: key, value: shown, key: true });

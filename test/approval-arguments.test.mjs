@@ -4,7 +4,7 @@ import copy from "../src/i18n/operations-copy.json" with { type: "json" };
 import locales from "../src/i18n/operations-locales.json" with { type: "json" };
 import { approvalCard } from "../src/services/company/approvalCard.js";
 import { ARGUMENT_LABELS, ENUM_KEYS, VALUE_WORDS, argumentLabel, argumentValue } from "../src/services/company/approvalArguments.js";
-import { ARGUMENT_KEYS, DECLARED_VALUES } from "./helpers/action-arguments.mjs";
+import { ARGUMENT_KEYS, DECLARED_VALUES, ENGINE_KEYS } from "./helpers/action-arguments.mjs";
 import { operationText } from "../src/i18n/operations.js";
 import { maintenanceViews, workspaceViews } from "../src/services/company/workspaceNavigation.js";
 import { teamGettingStarted } from "../src/services/company/gettingStarted.js";
@@ -134,4 +134,62 @@ test("an argument's French label never renames a word the team's views already s
     assert.equal(operationText(name, "en"), name);
   }
   assert.equal(operationText("Job", "fr"), "Mission", "the argument keeps its French label");
+});
+
+test("an argument is left out only when the summary shows that same argument, never because another reads the same", () => {
+  // A fee equal to the refund, a deposit equal to the bill, a copy to the same address: each is its own argument.
+  const count = (card, value) => card.args.filter((a) => a.value === value).length;
+  const refund = approvalCard({ type: "stripe.refund", chargeId: "ch_1", amount: 100, currency: "EUR", feeCents: 10000 }, { locale: "en", teams: TEAMS });
+  assert.equal(count(refund, "€100.00"), 2, JSON.stringify(refund.args));
+  const bill = approvalCard({ type: "qbo.payBill", companyId: "team-sales", amountCents: 25000, depositCents: 25000, currency: "EUR" }, { locale: "en", teams: TEAMS });
+  assert.equal(count(bill, "€250.00"), 2, JSON.stringify(bill.args));
+  const mail = approvalCard({ type: "email.send", to: "a@example.invalid", cc: "a@example.invalid", body: "Bonjour" }, { locale: "en", teams: TEAMS });
+  assert.equal(count(mail, "a@example.invalid"), 2, JSON.stringify(mail.args));
+  // The same argument, at the top and in the input, is still said once.
+  const twice = approvalCard({ type: "email.send", to: "a@example.invalid", input: { to: "a@example.invalid" }, body: "Bonjour" }, { locale: "en", teams: TEAMS });
+  assert.equal(count(twice, "a@example.invalid"), 1, JSON.stringify(twice.args));
+  // The same key with another value in the input is a second argument, shown.
+  const other = approvalCard({ type: "email.send", to: "a@example.invalid", input: { to: "b@example.invalid" }, body: "Bonjour" }, { locale: "en", teams: TEAMS });
+  assert.equal(count(other, "b@example.invalid"), 1, JSON.stringify(other.args));
+});
+
+// Review 23 R4. What the engine would read differently from what the card shows is shown as written and marked: a
+// day the calendar does not have, a figure that is not plain digits. Digits past 2^53 keep every digit. Every key an
+// engine reads has a label in each language, so the owner never has to read the agent's code.
+test("an impossible date or an unreadable amount is shown as written and marked, and every key an engine reads is named", () => {
+  const en = { locale: "en", currency: "EUR" };
+  assert.equal(argumentValue("dueDate", "2026-02-30", en), "2026-02-30 · not a valid date", "30 February is not read as 2 March");
+  assert.equal(argumentValue("dueDate", "2024-02-29", en), "Feb 29, 2024");
+  assert.equal(argumentValue("dueDate", "2026-12-10T25:00", en), "2026-12-10T25:00 · not a valid date");
+  assert.equal(argumentValue("happenedAt", 1e20, en), "100000000000000000000 · not a valid date", "a time past the calendar does not break the card");
+  assert.equal(argumentValue("dueDate", "2026-02-30", { locale: "fr" }), "2026-02-30 · date impossible");
+  for (const value of [" ", "0x10", "1e3", "12,50", "Infinity"]) assert.equal(argumentValue("amountCents", value, en), `${value} · unreadable amount`, JSON.stringify(value));
+  assert.equal(argumentValue("amount", "0x10", { locale: "fr", currency: "EUR" }), "0x10 · montant illisible");
+  assert.equal(argumentValue("amountCents", "9007199254740993", en), "€90,071,992,547,409.93", "every digit past 2^53 is kept");
+  assert.equal(argumentValue("amount", "9007199254740993", en), "€9,007,199,254,740,993.00");
+  assert.equal(argumentValue("amountCents", -5, en), "-€0.05");
+  const card = approvalCard({ type: "stripe.refund", chargeId: "ch_1", amountCents: "0x10", currency: "EUR" }, { locale: "en", teams: TEAMS });
+  assert.ok(card.args.some((a) => a.label === "Amount" && a.value === "0x10 · unreadable amount"), JSON.stringify(card.args));
+  assert.ok(ENGINE_KEYS.length > 90, `${ENGINE_KEYS.length} keys read by the engines`);
+  for (const key of ["notifyCustomer", "billId", ...ENGINE_KEYS]) {
+    assert.ok(ARGUMENT_LABELS[key], `${key}: a label`);
+    for (const locale of LOCALES) assert.ok(translated(ARGUMENT_LABELS[key], locale), `${locale} ${key}: "${ARGUMENT_LABELS[key]}" is in the catalog`);
+  }
+  for (const source of ["{value} · not a valid date", "{value} · unreadable amount"]) for (const locale of LOCALES) assert.ok(translated(source, locale), `${locale}: ${source}`);
+});
+
+test("an action that refers to itself still opens its card, the repeat written as a cycle", () => {
+  const loop = { note: "boucle" };
+  loop.self = loop;
+  const visit = approvalCard({ type: "maintenance.saveRecord", input: { kind: "visit", data: loop } }, { locale: "en", teams: TEAMS });
+  assert.ok(visit.args.some((a) => a.value === '{"note":"boucle","self":"[cycle]"}'), JSON.stringify(visit.args));
+  const mail = approvalCard({ type: "email.send", to: loop, body: "Bonjour" }, { locale: "en", teams: TEAMS });
+  assert.match(mail.effect, /\[cycle\]/);
+  const own = { type: "casework.saveRecord" };
+  own.input = own;
+  assert.doesNotThrow(() => approvalCard(own, { locale: "fr", teams: TEAMS }));
+  // The same object twice, side by side, is no cycle: both are written out.
+  const part = { ref: "P-1" };
+  const twice = approvalCard({ type: "maintenance.saveRecord", input: { kind: "visit", data: { a: part, b: part } } }, { locale: "en", teams: TEAMS });
+  assert.ok(twice.args.some((a) => a.value === '{"a":{"ref":"P-1"},"b":{"ref":"P-1"}}'), JSON.stringify(twice.args));
 });

@@ -1,8 +1,8 @@
 import { actionDisplayName } from "./actionLabels.js";
-import { argumentValue, formatAmount } from "./approvalArguments.js";
+import { amountValue, argumentValue } from "./approvalArguments.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
-import { factsOf } from "../../shared/actionFacts.js";
+import { factsOf, jsonOf } from "../../shared/actionFacts.js";
 const titles = {
   "team.requestWork": "Transmettre une demande à une équipe",
   "team.reply": "Répondre à une équipe",
@@ -88,43 +88,52 @@ export function approvalSummary(
   teams = [],
 ) {
   const fields = [];
-  const add = (label, value) => {
-    if (value != null && value !== "")
+  // Each line notes the argument it was read from, with that argument's own value (`read`): the approval card then
+  // leaves out only that same argument, never another that happens to read the same.
+  const read = [];
+  const add = (label, value, from, raw = from ? action[from] : undefined) => {
+    if (value != null && value !== "") {
       fields.push({
         label: operationText(label, locale),
         value:
-          typeof value === "object" ? JSON.stringify(value) : String(value),
+          typeof value === "object" ? jsonOf(value) : String(value),
       });
+      if (from) read.push([from, raw]);
+    }
   };
+  // The first of these arguments the action carries, the one a line shows.
+  const first = (...keys) => keys.find((key) => action[key] != null && action[key] !== "") || keys[0];
   const linkedRecord = approvalRecordTarget(action);
   if (linkedRecord) {
-    add("Référence", linkedRecord.id);
-    add("Version", linkedRecord.revision);
+    add("Référence", linkedRecord.id, "recordId");
+    add("Version", linkedRecord.revision, "revision", linkedRecord.revision);
   }
   const workOrder = (gmao?.workOrders || []).find(
     (w) => w.id === (action.workOrderId || action.jobId),
   );
   // A market job is a job; elsewhere jobId names a work order (the field engine reads either).
   const marketJob = /^smartAgent\./.test(action.type || "");
-  if (marketJob) add("Job", action.jobId);
+  if (marketJob) add("Job", action.jobId, "jobId");
   add(
     "Intervention",
     workOrder
       ? `${workOrder.clientOiNumber || workOrder.workOrderNumber} · ${workOrder.title}`
       : action.workOrderId || (marketJob ? null : action.jobId),
+    action.workOrderId || marketJob ? "workOrderId" : "jobId",
   );
   if (action.targetTeamId)
     add(
       "Destinataire",
       teams.find((t) => t.id === action.targetTeamId)?.name ||
         action.targetTeamId,
+      "targetTeamId",
     );
-  if (action.targetRole) add("Intervenant", operationText(String(action.targetRole).replace(/([a-z])([A-Z])/g, "$1 $2"), locale));
-  add("Référence", action.conversationId);
-  add("Destinataire", action.recipient || action.to);
-  add("Objet", action.subject || action.title);
-  add("Message", action.message || action.body);
-  add("Fournisseur", action.supplierName);
+  if (action.targetRole) add("Intervenant", operationText(String(action.targetRole).replace(/([a-z])([A-Z])/g, "$1 $2"), locale), "targetRole");
+  add("Référence", action.conversationId, "conversationId");
+  add("Destinataire", action.recipient || action.to, first("recipient", "to"));
+  add("Objet", action.subject || action.title, first("subject", "title"));
+  add("Message", action.message || action.body, first("message", "body"));
+  add("Fournisseur", action.supplierName, "supplierName");
   if (Array.isArray(action.items)) {
     add(
       "Articles",
@@ -141,30 +150,33 @@ export function approvalSummary(
           ),
         )
         .join("\n"),
+      "items",
     );
   }
   // An amount is shown with the currency it counts in (amountCurrency): a currency code formatted in the owner's
   // language, a token's symbol after its exact figure, and a plain figure when no currency is known.
+  // An amount that is not plain digits is shown as written, marked unreadable (approvalArguments.amountValue).
+  const amountKey = first("amountCents", "amount");
   add(
     "Montant",
-    action.amountCents != null
-      ? formatAmount(locale, action.amountCents / 100, amountCurrency(action, teams))
-      : action.amount != null && action.amount !== "" && Number.isFinite(Number(action.amount))
-        ? formatAmount(locale, action.amount, amountCurrency(action, teams))
-        : action.amount,
+    action[amountKey] != null && action[amountKey] !== ""
+      ? amountValue(amountKey, action[amountKey], { locale, currency: amountCurrency(action, teams) })
+      : null,
+    amountKey,
   );
   add(
     "Référence",
     action.reference || action.orderReference || action.purchaseOrder,
+    first("reference", "orderReference", "purchaseOrder"),
   );
-  add("Preuve", action.evidenceReference || action.documentId);
-  add("Bon de réception", action.receiptReference);
-  add("Étape", operationText(({purchase_order_signed:"Valider le BC signé", purchase_order_returned:"Valider le retour du BC", service_acceptance_requested:"Demander le service fait", billing_requested:"Transmettre à la facturation", close:"Clôturer après accord client"})[action.step] || action.step || "", locale));
-  add("Reçu d’envoi", action.outboxId);
-  add("État demandé", argumentValue("status", action.status, { locale }));
-  add("Signataire", action.customerSignatory || action.signer);
-  add("Workflow", action.workflowId);
-  add("Description", action.description || action.notes);
+  add("Preuve", action.evidenceReference || action.documentId, first("evidenceReference", "documentId"));
+  add("Bon de réception", action.receiptReference, "receiptReference");
+  add("Étape", operationText(({purchase_order_signed:"Valider le BC signé", purchase_order_returned:"Valider le retour du BC", service_acceptance_requested:"Demander le service fait", billing_requested:"Transmettre à la facturation", close:"Clôturer après accord client"})[action.step] || action.step || "", locale), "step");
+  add("Reçu d’envoi", action.outboxId, "outboxId");
+  add("État demandé", argumentValue("status", action.status, { locale }), "status");
+  add("Signataire", action.customerSignatory || action.signer, first("customerSignatory", "signer"));
+  add("Workflow", action.workflowId, "workflowId");
+  add("Description", action.description || action.notes, first("description", "notes"));
   const limit = /^spend\.(?:under|over)\.(\d+)$/.exec(action.type || "")?.[1];
   return {
     title: approvalRecordTitle(action, locale) || operationText(
@@ -173,6 +185,7 @@ export function approvalSummary(
       limit ? { limit: new Intl.NumberFormat(locale, { style: "currency", currency: teamCurrency(action, teams), maximumFractionDigits: 0 }).format(Number(limit)) } : {},
     ),
     fields,
+    read,
   };
 }
 

@@ -4,11 +4,13 @@
 // free text; the card's "exact action" disclosure keeps the raw arguments. Every label and word is an English source
 // sentence of the operations catalog (src/i18n/operations-copy.json, operations-locales.json), in 7 languages.
 import { operationText } from "../../i18n/operations.js";
+import { jsonOf } from "../../shared/actionFacts.js";
 
 /** The label of each argument key, in English; operationText gives it in the owner's language. */
 export const ARGUMENT_LABELS = {
   accessCents: "Access cost",
   actionId: "Action",
+  actorName: "Saved by",
   address: "Address",
   admissionReference: "Admission reference",
   agentId: "Agent",
@@ -26,12 +28,15 @@ export const ARGUMENT_LABELS = {
   assetId: "Equipment",
   assignedTo: "Assigned to",
   assigneeHuman: "Assigned person",
+  assigneeRole: "Assigned role",
   attachmentId: "Attachment",
+  attachments: "Attachments",
   attachPdf: "Attach the PDF",
   attendees: "Attendees",
   awardedCents: "Amount awarded",
   bank_account_id: "Bank account",
   beneficiary: "Beneficiary",
+  billId: "Supplier invoice",
   body: "Message",
   borrower: "Borrower",
   brand: "Brand",
@@ -96,6 +101,7 @@ export const ARGUMENT_LABELS = {
   documentId: "Document",
   documentIds: "Documents",
   documentType: "Document type",
+  dossier: "Case file sent",
   dossierId: "Shared case file",
   dueAt: "Due date",
   dueDate: "Due date",
@@ -124,7 +130,9 @@ export const ARGUMENT_LABELS = {
   followupHours: "Follow-up after (hours)",
   franchiseCents: "Excess",
   from: "From",
+  gateway: "Payment gateway",
   handoffId: "Handover",
+  happenedAt: "Happened on",
   html: "Message (HTML)",
   humanId: "Person",
   id: "Record",
@@ -158,6 +166,7 @@ export const ARGUMENT_LABELS = {
   message: "Message",
   method: "Method",
   minimum: "Minimum",
+  mode: "Checkout type",
   name: "Name",
   nextAction: "Next action",
   nextAt: "Next step on",
@@ -165,6 +174,7 @@ export const ARGUMENT_LABELS = {
   notes: "Notes",
   notice: "Notice",
   noticeId: "Notice",
+  notifyCustomer: "Notify the customer",
   now: "Current time",
   offeredLines: "Offered lines",
   openOnly: "Open notices only",
@@ -258,6 +268,8 @@ export const ARGUMENT_LABELS = {
   sent: "Sent",
   sentAt: "Sent on",
   serviceAcceptance: "Client acceptance",
+  serviceAcceptanceReceivedAt: "Client acceptance received on",
+  serviceAcceptanceReference: "Client acceptance reference",
   serviceContractId: "Service contract",
   settled_at_from: "Settled from",
   settled_at_to: "Settled until",
@@ -297,6 +309,7 @@ export const ARGUMENT_LABELS = {
   territory: "Territory",
   text: "Text",
   title: "Title",
+  titleProperty: "Title field",
   to: "Recipient",
   totalCents: "Total",
   trackingNumber: "Tracking number",
@@ -308,6 +321,7 @@ export const ARGUMENT_LABELS = {
   transportEvidence: "Transport evidence",
   travelCents: "Travel cost",
   type: "Type",
+  unavailableUntil: "Unavailable until",
   unitPriceCents: "Unit price",
   url: "Web address",
   userId: "User",
@@ -497,7 +511,10 @@ export const ENUM_KEYS = new Set([
   "finalState", "role", "resolution",
 ]);
 
-const DATE_KEY = /(?:At|Date|_from|_to)$|^(?:date|deadline|validUntil|since|periodStart|periodEnd|start|end|now)$/;
+const DATE_KEY = /(?:At|Date|Until|_from|_to)$|^(?:date|deadline|validUntil|since|periodStart|periodEnd|start|end|now)$/;
+// An amount is read only from plain decimal digits; anything else (a blank, "0x10", "1e3", "12,50") is shown as
+// written and marked unreadable, never read as some other figure.
+const PLAIN_AMOUNT = /^-?\d+(?:\.\d+)?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
 
@@ -506,10 +523,26 @@ const CURRENCY_CODES = new Set(typeof Intl.supportedValuesOf === "function" ? In
  * figure, and a plain figure when no currency is known.
  */
 export function formatAmount(locale, value, currency) {
-  if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(Number(value));
+  // Plain decimal digits are formatted as written, so a figure past 2^53 keeps every digit.
+  const figure = typeof value === "string" && PLAIN_AMOUNT.test(value) ? value : Number(value);
+  if (!currency) return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(figure);
   // A token is not a currency Intl knows: its exact figure, never rounded to cents, and its symbol.
   if (!CURRENCY_CODES.has(String(currency).toUpperCase())) return `${String(value)} ${currency}`;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() }).format(Number(value));
+  return new Intl.NumberFormat(locale, { style: "currency", currency: String(currency).toUpperCase() }).format(figure);
+}
+
+// Hundredths written as units, by moving the decimal point in the digits: exact at any size.
+function centsAsUnits(digits) {
+  const negative = digits.startsWith("-"), [whole, fraction = ""] = digits.replace(/^-/, "").split(".");
+  const padded = whole.padStart(3, "0");
+  return `${negative ? "-" : ""}${padded.slice(0, -2).replace(/^0+(?=\d)/, "")}.${padded.slice(-2)}${fraction}`;
+}
+
+/** An amount as the owner reads it, or the value as written, marked unreadable, when it is not plain digits. */
+export function amountValue(key, value, { locale = "en", currency = "" } = {}) {
+  const written = typeof value === "number" ? (Number.isFinite(value) ? String(value) : "") : String(value);
+  if (!PLAIN_AMOUNT.test(written)) return operationText("{value} · unreadable amount", locale, { value: String(value) });
+  return formatAmount(locale, /Cents$/.test(key) ? centsAsUnits(written) : written, currency);
 }
 
 /** The label of an argument in the owner's language, or "" when the key has none (the card then shows the key). */
@@ -518,14 +551,26 @@ export function argumentLabel(key, locale = "en") {
   return source ? operationText(source, locale) : "";
 }
 
+// A date written in the right shape that is no day of the calendar (30 February, 25 o'clock) is shown as written,
+// marked: the engine would read it as another day, or not at all.
+const notADate = (value, locale) => operationText("{value} · not a valid date", locale, { value: String(value) });
+const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function realDay(value) {
+  const [, y, m, d, h = "0", min = "0", sec = "0"] = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(value);
+  const year = Number(y), month = Number(m), day = Number(d);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return month >= 1 && month <= 12 && day >= 1 && day <= (month === 2 && !leap ? 28 : DAYS[month - 1]) && Number(h) <= 23 && Number(min) <= 59 && Number(sec) <= 59;
+}
 function dateOf(value, locale) {
   // Milliseconds since 1970 (a figure past 1973), or an ISO date with or without its time.
   if (typeof value === "number" && Number.isFinite(value) && value >= 1e11) {
+    if (Number.isNaN(new Date(value).getTime())) return notADate(value, locale);
     return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
   }
   if (typeof value !== "string" || !ISO_DATE.test(value)) return null;
+  if (!realDay(value)) return notADate(value, locale);
   const date = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime())) return notADate(value, locale);
   // A day alone is that day wherever the owner is; a time is shown in the owner's time.
   return value.length === 10
     ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(date)
@@ -542,9 +587,8 @@ export function argumentValue(key, value, { locale = "en", currency = "", teams 
   if (Array.isArray(value) && value.every((item) => item == null || typeof item !== "object")) {
     return value.filter((item) => item != null && item !== "").map((item) => argumentValue(key, item, { locale, currency, teams })).join(", ");
   }
-  if (typeof value === "object") return JSON.stringify(value);
-  if (/Cents$/.test(key) && value !== "" && Number.isFinite(Number(value))) return formatAmount(locale, Number(value) / 100, currency);
-  if (key === "amount" && value !== "" && Number.isFinite(Number(value))) return formatAmount(locale, value, currency);
+  if (typeof value === "object") return jsonOf(value);
+  if (/Cents$/.test(key) || key === "amount") return amountValue(key, value, { locale, currency });
   if (DATE_KEY.test(key)) {
     const date = dateOf(value, locale);
     if (date) return date;
