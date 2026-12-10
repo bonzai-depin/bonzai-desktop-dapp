@@ -10,7 +10,7 @@
       </header>
       <!-- A purchase to decide is an approval card like any other: its effect, every figure, what leaves, Allow once or Deny. -->
       <ApprovalCard v-if="!item.toFund" :card="purchaseCard(item.need, item.figures, i18n.state.locale)" :busy="busy" :error="errors[item.action.id] || ''"
-        :blocked="owner.trim() ? '' : 'Write your name first.'" once-tip="Approves this purchase on the figures shown. Nothing is paid until you fund it."
+        :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'" once-tip="companyScreen.approvalPurchaseTip"
         @allow="decide(item, 'approve')" @deny="decide(item, 'dismiss', $event)">
         <template #args><dl class="purchase__figures"><div v-for="f in figureRows(item.need)" :key="f.label" class="purchase__figure"><dd><b v-if="f.metric != null" class="bz-metric">{{ f.metric }}</b>{{ f.metric != null && f.text ? ' ' : '' }}{{ f.text }}</dd><dt>{{ ui(f.label) }}</dt></div></dl></template>
         <template #leaves><div class="purchase__leaves"><h5>{{ ui('What leaves this device') }}</h5><ul><li v-for="shot in item.need.batch.shots" :key="shot">{{ leavesOf(item.need, shot) }}</li></ul><p class="purchase__note">{{ ui('One request of {size}, with the job terms you write when you fund it.', { size: size(item.need.batch.requestBytes) }) }}</p></div></template>

@@ -1,0 +1,33 @@
+// The team screens swept to catalog keys: the approval card, in the seven
+// languages. Order of a row: en, zh, ko, ja, es, fr, ru. Spanish addresses the owner as usted.
+const rows = {
+  // The approval card of every waiting action (ApprovalCard.vue)
+  approvalCanChange: ["Can be changed afterwards", "之后可以修改", "나중에 바꿀 수 있음", "後から変更できます", "Se puede cambiar después", "Modifiable ensuite", "Можно изменить позже"],
+  approvalCannotUndo: ["Cannot be undone", "无法撤销", "되돌릴 수 없음", "取り消しできません", "No se puede deshacer", "Irréversible", "Нельзя отменить"],
+  approvalOnceNote: ["Allowed once each time: it leaves this device or cannot be undone.", "每次仅允许一次：它会离开本设备或无法撤销。", "매번 한 번씩만 허용됩니다: 이 기기 밖으로 나가거나 되돌릴 수 없기 때문입니다.", "毎回1回ずつ許可します：このデバイスの外に出るか、取り消せないためです。", "Se permite una vez cada vez: sale de este dispositivo o no se puede deshacer.", "Autorisé une fois à chaque fois : il sort de cet appareil ou ne peut pas être annulé.", "Разрешается каждый раз по одному: это уходит с устройства или не может быть отменено."],
+  approvalReason: ["Your reason, read by the team", "您的理由（团队会阅读）", "이유 (팀이 읽습니다)", "理由（チームが読みます）", "Su motivo, que leerá el equipo", "Votre raison, lue par l’équipe", "Ваша причина — команда её прочтёт"],
+  approvalWaitStep: ["Wait for the current step to finish.", "请等待当前步骤完成。", "진행 중인 단계가 끝날 때까지 기다리세요.", "現在の手順が終わるまでお待ちください。", "Espere a que termine el paso en curso.", "Attendez la fin de l’étape en cours.", "Дождитесь окончания текущего шага."],
+  approvalDenyTip: ["Stops this action. The team reads your reason.", "停止此操作。团队会阅读您的理由。", "이 작업을 멈춥니다. 팀이 이유를 읽습니다.", "この操作を止めます。チームが理由を読みます。", "Detiene esta acción. El equipo lee su motivo.", "Arrête cette action. L’équipe lit votre raison.", "Останавливает это действие. Команда прочтёт вашу причину."],
+  approvalReasonFirst: ["Write your reason first.", "请先写下理由。", "먼저 이유를 적어 주세요.", "先に理由を書いてください。", "Escriba primero su motivo.", "Écrivez d’abord votre raison.", "Сначала напишите причину."],
+  approvalConfirmDeny: ["Confirm denial", "确认拒绝", "거부 확정", "拒否を確定", "Confirmar la denegación", "Confirmer le refus", "Подтвердить отказ"],
+  approvalCancel: ["Cancel", "取消", "취소", "キャンセル", "Cancelar", "Annuler", "Отмена"],
+  approvalOnceTip: ["Runs this action once. The next one asks you again.", "执行此操作一次。下一次会再次询问您。", "이 작업을 한 번 실행합니다. 다음 작업은 다시 묻습니다.", "この操作を1回だけ実行します。次回は再度確認します。", "Ejecuta esta acción una vez. La siguiente se le volverá a pedir.", "Exécute cette action une fois. La suivante vous sera de nouveau demandée.", "Выполняет это действие один раз. Следующее снова потребует вашего согласия."],
+  approvalSaving: ["Saving…", "正在保存…", "저장 중…", "保存中…", "Guardando…", "Enregistrement…", "Сохранение…"],
+  approvalAllowOnce: ["Allow once", "允许一次", "한 번 허용", "1回だけ許可", "Permitir una vez", "Autoriser une fois", "Разрешить один раз"],
+  approvalTaskTip: ["Lets the team repeat this kind of action in this task without asking again. Only for work that stays here and can be changed.", "允许团队在此任务中重复此类操作而无需再次询问。仅适用于留在本地且可修改的工作。", "이 작업 안에서는 같은 종류의 작업을 다시 묻지 않고 반복할 수 있습니다. 여기에 머물고 바꿀 수 있는 작업에만 해당합니다.", "このタスク内では、同じ種類の操作を再確認なしで繰り返せます。ここに留まり、変更できる作業に限ります。", "Permite al equipo repetir este tipo de acción en esta tarea sin volver a preguntar. Solo para trabajo que se queda aquí y se puede cambiar.", "Laisse l’équipe refaire ce type d’action dans cette tâche sans redemander. Seulement pour un travail qui reste ici et peut être modifié.", "Позволяет команде повторять такие действия в этой задаче без нового запроса. Только для работы, которая остаётся здесь и может быть изменена."],
+  approvalAllowTask: ["Allow for this task", "在此任务中允许", "이 작업에 허용", "このタスクで許可", "Permitir para esta tarea", "Autoriser pour cette tâche", "Разрешить для этой задачи"],
+  approvalDeny: ["Deny", "拒绝", "거부", "拒否", "Denegar", "Refuser", "Отклонить"],
+  approvalNoAmount: ["This payment has no amount: it cannot be allowed.", "此付款没有金额：无法允许。", "이 결제에는 금액이 없어 허용할 수 없습니다.", "この支払いには金額がないため、許可できません。", "Este pago no tiene importe: no se puede permitir.", "Ce paiement n’a pas de montant : il ne peut pas être autorisé.", "У этого платежа нет суммы: его нельзя разрешить."],
+  approvalNoRecipient: ["This message has no recipient: it cannot be allowed.", "此消息没有收件人：无法允许。", "이 메시지에는 받는 사람이 없어 허용할 수 없습니다.", "このメッセージには宛先がないため、許可できません。", "Este mensaje no tiene destinatario: no se puede permitir.", "Ce message n’a pas de destinataire : il ne peut pas être autorisé.", "У этого сообщения нет получателя: его нельзя разрешить."],
+  approvalNoFigure: ["A figure of this proposal is missing: it cannot be allowed.", "此提议缺少一个数字：无法允许。", "이 제안에 수치가 빠져 있어 허용할 수 없습니다.", "この提案には数値が欠けているため、許可できません。", "Falta una cifra en esta propuesta: no se puede permitir.", "Il manque un chiffre à cette proposition : elle ne peut pas être autorisée.", "В этом предложении не хватает цифры: его нельзя разрешить."],
+  approvalNothingLeaves: ["Nothing leaves this device.", "没有任何内容离开本设备。", "이 기기에서 아무것도 나가지 않습니다.", "このデバイスから何も出ません。", "Nada sale de este dispositivo.", "Rien ne sort de cet appareil.", "Ничего не уходит с этого устройства."],
+  approvalLeavesTo: ["Leaves this device for {to}: what is shown above.", "离开本设备，发往{to}：上方所示内容。", "이 기기에서 {to}(으)로 나갑니다: 위에 표시된 내용.", "このデバイスから{to}へ出ます：上記の内容。", "Sale de este dispositivo hacia {to}: lo que se indica arriba.", "Sort de cet appareil vers {to} : ce qui est indiqué ci-dessus.", "Уходит с этого устройства в {to}: показанное выше."],
+  approvalLeaves: ["Leaves this device: what is shown above.", "离开本设备：上方所示内容。", "이 기기에서 나갑니다: 위에 표시된 내용.", "このデバイスから出ます：上記の内容。", "Sale de este dispositivo: lo que se indica arriba.", "Sort de cet appareil : ce qui est indiqué ci-dessus.", "Уходит с этого устройства: показанное выше."],
+  approvalNameFirst: ["Write your name first.", "请先填写您的姓名。", "먼저 이름을 입력하세요.", "先にお名前を入力してください。", "Escriba primero su nombre.", "Écrivez d’abord votre nom.", "Сначала напишите своё имя."],
+  approvalPurchaseTip: ["Approves this purchase on the figures shown. Nothing is paid until you fund it.", "按所示数据批准此采购。在您出资之前不会付款。", "표시된 수치로 이 구매를 승인합니다. 비용을 지불하기 전에는 아무것도 결제되지 않습니다.", "表示された数値でこの購入を承認します。資金を入れるまで何も支払われません。", "Aprueba esta compra con las cifras mostradas. No se paga nada hasta que la financie.", "Approuve cet achat sur les chiffres affichés. Rien n’est payé avant que vous le financiez.", "Одобряет покупку по показанным цифрам. Ничего не оплачивается, пока вы её не оплатите."],
+};
+const locales = ['en', 'zh', 'ko', 'ja', 'es', 'fr', 'ru'];
+export const companyScreenMessages = Object.fromEntries(locales.map((locale, index) => [locale, {
+  companyScreen: Object.fromEntries(Object.entries(rows).map(([key, values]) => [key, values[index]])),
+}]));
+export const companyScreenRows = rows;

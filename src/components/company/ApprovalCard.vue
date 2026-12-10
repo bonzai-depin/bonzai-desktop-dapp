@@ -13,27 +13,27 @@
     <!-- What leaves, listed by a view that knows it item by item (a purchase's shots), before the facts that sum it up. -->
     <slot name="leaves" />
     <ul class="approval-card__facts">
-      <li v-if="card.undo"><span class="material-symbols-outlined" aria-hidden="true">{{ card.undo === "yes" ? "edit_note" : "block" }}</span><span>{{ ui(card.undo === "yes" ? "Can be changed afterwards" : "Cannot be undone") }}</span></li>
+      <li v-if="card.undo"><span class="material-symbols-outlined" aria-hidden="true">{{ card.undo === "yes" ? "edit_note" : "block" }}</span><span>{{ t(card.undo === "yes" ? "companyScreen.approvalCanChange" : "companyScreen.approvalCannotUndo") }}</span></li>
       <li><span class="material-symbols-outlined" aria-hidden="true">{{ card.leaves ? "upload" : "devices" }}</span><span>{{ leavesText }}</span></li>
     </ul>
     <slot />
     <footer class="approval-card__decide">
       <p v-for="line in missingText" :key="line" class="approval-card__missing" role="status">{{ line }}</p>
-      <p v-if="!missingText.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ ui("Allowed once each time: it leaves this device or cannot be undone.") }}</p>
+      <p v-if="!missingText.length && card.once && (card.act || card.leaves || card.undo === 'no')" class="approval-card__note">{{ t("companyScreen.approvalOnceNote") }}</p>
       <p v-if="error" class="approval-card__error" role="alert">{{ error }}</p>
       <template v-if="denying">
-        <label class="approval-card__reason"><span>{{ ui("Your reason, read by the team") }}</span><textarea v-model="reason" rows="3" maxlength="1000" :disabled="busy" /></label>
+        <label class="approval-card__reason"><span>{{ t("companyScreen.approvalReason") }}</span><textarea v-model="reason" rows="3" maxlength="1000" :disabled="busy" /></label>
         <div class="approval-card__buttons">
-          <button v-tip="ui(busy ? 'Wait for the current step to finish.' : reason.trim() ? 'Stops this action. The team reads your reason.' : 'Write your reason first.')" type="button" class="bz-btn bz-btn--destructive" :disabled="busy || !reason.trim()" @click="$emit('deny', reason.trim())">{{ ui("Confirm denial") }}</button>
-          <button type="button" class="bz-btn bz-btn--ghost" @click="denying = false">{{ ui("Cancel") }}</button>
+          <button v-tip="t(busy ? 'companyScreen.approvalWaitStep' : reason.trim() ? 'companyScreen.approvalDenyTip' : 'companyScreen.approvalReasonFirst')" type="button" class="bz-btn bz-btn--destructive" :disabled="busy || !reason.trim()" @click="$emit('deny', reason.trim())">{{ t("companyScreen.approvalConfirmDeny") }}</button>
+          <button type="button" class="bz-btn bz-btn--ghost" @click="denying = false">{{ t("companyScreen.approvalCancel") }}</button>
         </div>
       </template>
       <div v-else class="approval-card__buttons">
-        <button v-tip="ui(why || onceTip || 'Runs this action once. The next one asks you again.')" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="$emit('allow', 'once')">
-          <span class="material-symbols-outlined" aria-hidden="true">check</span>{{ busy ? ui("Saving…") : ui("Allow once") }}
+        <button v-tip="onceTipText" type="button" class="bz-btn bz-btn--primary" :disabled="!!why" @click="$emit('allow', 'once')">
+          <span class="material-symbols-outlined" aria-hidden="true">check</span>{{ t(busy ? "companyScreen.approvalSaving" : "companyScreen.approvalAllowOnce") }}
         </button>
-        <button v-if="card.forTask" v-tip="ui(why || 'Lets the team repeat this kind of action in this task without asking again. Only for work that stays here and can be changed.')" type="button" class="bz-btn bz-btn--ghost" :disabled="!!why" @click="$emit('allow', 'task')">{{ ui("Allow for this task") }}</button>
-        <button v-tip="ui(busy ? 'Wait for the current step to finish.' : 'Stops this action. The team reads your reason.')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="denying" @click="denying = true">{{ ui("Deny") }}</button>
+        <button v-if="card.forTask" v-tip="taskTipText" type="button" class="bz-btn bz-btn--ghost" :disabled="!!why" @click="$emit('allow', 'task')">{{ t("companyScreen.approvalAllowTask") }}</button>
+        <button v-tip="t(busy ? 'companyScreen.approvalWaitStep' : 'companyScreen.approvalDenyTip')" type="button" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="denying" @click="denying = true">{{ t("companyScreen.approvalDeny") }}</button>
       </div>
     </footer>
   </article>
@@ -44,12 +44,11 @@
  * sentence, its exact arguments, whether it can be undone and what leaves the device, then Allow once, Allow for
  * this task (internal, reversible work only) and Deny with a reason. While a figure is missing, nothing can be
  * allowed. `blocked` names another reason to wait (a name to write first); `onceTip` says what allowing does
- * where it differs from running the action.
+ * where it differs from running the action. Both are keys of the company screen catalog (screen-company.js).
  */
 import { computed, ref } from "vue";
 import { vTip } from "../../services/company/guide/tooltip.js";
 import { i18n } from "../../i18n/index.js";
-import { operationText } from "../../i18n/operations.js";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -59,21 +58,24 @@ const props = defineProps({
   onceTip: { type: String, default: "" },
 });
 defineEmits(["allow", "deny"]);
-const ui = (source, params) => operationText(source, i18n.state.locale, params);
+// The company screen catalog, read through the app's translate function: it follows the language the owner picks.
+const t = (key, params) => i18n.t(key, params);
 // A view shows one card per action and keys it by the action, so a reason being typed survives a refresh of the card.
 const denying = ref(false), reason = ref("");
 
 const MISSING = {
-  amount: "This payment has no amount: it cannot be allowed.",
-  recipient: "This message has no recipient: it cannot be allowed.",
-  figures: "A figure of this proposal is missing: it cannot be allowed.",
+  amount: "companyScreen.approvalNoAmount",
+  recipient: "companyScreen.approvalNoRecipient",
+  figures: "companyScreen.approvalNoFigure",
 };
-const missingText = computed(() => (props.card.missing || []).map((m) => ui(MISSING[m] || MISSING.figures)));
-const leavesText = computed(() => !props.card.leaves ? ui("Nothing leaves this device.")
-  : props.card.leaves.to ? ui("Leaves this device for {to}: what is shown above.", { to: props.card.leaves.to }) : ui("Leaves this device: what is shown above."));
-// Why Allow is not available now, in the source language of the tooltip; empty when it is.
+const missingText = computed(() => (props.card.missing || []).map((m) => t(MISSING[m] || MISSING.figures)));
+const leavesText = computed(() => !props.card.leaves ? t("companyScreen.approvalNothingLeaves")
+  : props.card.leaves.to ? t("companyScreen.approvalLeavesTo", { to: props.card.leaves.to }) : t("companyScreen.approvalLeaves"));
+// Why Allow is not available now, as a catalog key; empty when it is.
 const why = computed(() => props.card.missing?.length ? MISSING[props.card.missing[0]] || MISSING.figures
-  : props.blocked || (props.busy ? "Wait for the current step to finish." : ""));
+  : props.blocked || (props.busy ? "companyScreen.approvalWaitStep" : ""));
+const onceTipText = computed(() => t(why.value || props.onceTip || "companyScreen.approvalOnceTip"));
+const taskTipText = computed(() => t(why.value || "companyScreen.approvalTaskTip"));
 </script>
 <style scoped>
 .approval-card { display: grid; gap: var(--bz-space-5); min-width: 0; overflow-wrap: anywhere; }
