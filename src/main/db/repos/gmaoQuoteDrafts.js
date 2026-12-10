@@ -6,6 +6,7 @@ import * as teamSales from "./teamSales.js";
 import * as teams from "./teamCommunication.js";
 import { estimateText } from "../../../shared/fieldReport.js";
 import { QUOTE_KIND, answers, byOrder, findingsOn } from "./findingCases.js";
+import { denialReason } from "../../../shared/denialReason.js";
 
 /**
  * From a technician's finding to a quote, the same day. A finding on file that calls for work (a
@@ -55,15 +56,19 @@ export function atSales(companyId, { clientId = null } = {}) {
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** The owner decides this finding needs no quote. Kept with their name; a newer finding asks again. */
-export function dismiss(companyId, { workOrderId, decidedBy, now = Date.now() } = {}) {
+/**
+ * The owner decides this finding needs no quote, on its approval card (review 28): kept with their name and their
+ * reason, which the brief's history shows like any refusal; there is none without one. A newer finding asks again.
+ */
+export function dismiss(companyId, { workOrderId, decidedBy, reason, now = Date.now() } = {}) {
   const by = String(decidedBy || "").trim().slice(0, 120);
   if (!by) throw new Error("Name who approves this.");
+  const why = denialReason(reason);
   const item = waiting(companyId).find((x) => x.workOrderId === workOrderId);
   if (!item) throw new Error("Proposed action not found.");
-  db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,work_order_id,client_id,payload,grounded,status,decision,decided_by,decided_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'dismissed','owner_dismissed',?,?,?,?)")
-    .run(randomUUID(), companyId, QUOTE_KIND, item.key, workOrderId, item.clientId || null, JSON.stringify({ label: item.label, findings: item.findings }), by, now, now, now);
-  audit.append(companyId, { kind: "gmao", action: "gmao.quoteFromFinding", status: "dismissed", note: item.label, workOrderId, approvedBy: by });
+  db().prepare("INSERT INTO gmao_actions(id,company_id,kind,request_key,work_order_id,client_id,payload,grounded,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'dismissed','owner_dismissed',?,?,?,?,?)")
+    .run(randomUUID(), companyId, QUOTE_KIND, item.key, workOrderId, item.clientId || null, JSON.stringify({ label: item.label, findings: item.findings }), by, now, JSON.stringify({ reason: why }), now, now);
+  audit.append(companyId, { kind: "gmao", action: "gmao.quoteFromFinding", status: "dismissed", note: item.label, workOrderId, approvedBy: by, reason: why });
   return { dismissed: true };
 }
 

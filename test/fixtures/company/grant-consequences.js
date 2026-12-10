@@ -142,8 +142,10 @@ for (const [action, missing] of [
   [{ type: 'stripe.chargeOnFile', customerId: 'cus_1', amountCents: 900, currency: 'EUR' }, ['amount']],
 ]) assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: action.type, action, role: 'CEO' }).id).missing, missing, action.type);
 // A ledger payment that names no currency counts in its team's, as the card reads it; with no team currency it is missing.
-const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, amount: 50 }, role: 'CEO' });
+// Review 28: QuickBooks is sent the payload, so its TotalAmt is the amount; an amount beside it alone is none.
+const bill = (companyId) => approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', companyId, payload: { TotalAmt: 50 } }, role: 'CEO' });
 assert.deepEqual(waiting('sales', bill('nowhere').id).missing, ['currency']);
+assert.deepEqual(waiting('sales', approvals.enqueue('sales', { cls: 'qbo.payBill', action: { type: 'qbo.payBill', amount: 50, currency: 'EUR' }, role: 'CEO' }).id).missing, ['amount']);
 db.prepare('UPDATE companies SET charter=? WHERE id=?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT charter FROM companies WHERE id=?').get('sales').charter), rules: { currency: 'EUR' } }), 'sales');
 assert.equal(waiting('sales', bill('sales').id).missing, undefined, 'its team counts in euros');
 // The same refund naming its charge is allowed once.

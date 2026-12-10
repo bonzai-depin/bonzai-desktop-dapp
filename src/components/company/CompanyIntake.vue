@@ -768,6 +768,8 @@ onUnmounted(() => {
             </h4>
             <span>{{ statusLabel(a.status) }}</span>
           </header>
+          <!-- Set aside by the owner (review 28): their own imported row, so the reason is theirs to give or not. -->
+          <p v-if="a.status === 'dismissed' && a.decision === 'owner_dismissed'" class="intake-note">{{ a.reason ? operationText("Ignoré par le propriétaire : {reason}", i18n.state.locale, { reason: a.reason }) : operationText("Ignoré par le propriétaire", i18n.state.locale) }}</p>
           <p v-if="a.error" class="intake-error">
             {{ operationError(a.error, i18n.state.locale) }}
           </p>
@@ -1172,6 +1174,12 @@ onUnmounted(() => {
 }
 .intake-error {
   color: var(--bz-warning) !important;
+}
+.intake-note {
+  margin: 0;
+  color: var(--bz-fg-mid);
+  font-size: var(--bz-type-label);
+  line-height: var(--bz-leading-label);
 }
 .intake-sheets {
   display: grid;

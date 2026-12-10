@@ -152,7 +152,11 @@ assert.equal(new Date(visit[0].scheduledAt).getUTCMonth(), new Date(due).getUTCM
 const before = db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n;
 // Review 25: a slot past a year is refused like a past one, by the rule the approval card applies too.
 assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: Date.now() + 400 * DAY }), /Choose a slot within a year/);
-assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: Date.now() - HOUR }), /Choose a slot in the future/);
+assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: Date.now() - 2 * DAY }), /Choose a slot today or later/);
+// Review 28, item 8: main checks the slot that would be booked even when the owner left it as proposed.
+db.prepare("UPDATE gmao_actions SET payload=json_set(payload,'$.scheduledAt',?) WHERE id=?").run(Date.now() - 2 * DAY, slot.id);
+assert.throws(() => actions.decide(id, { id: slot.id, decision: "approve", confirmed: true }), /Choose a slot today or later/);
+db.prepare("UPDATE gmao_actions SET payload=json_set(payload,'$.scheduledAt',?) WHERE id=?").run(slot.scheduledAt, slot.id);
 const moved = actions.decide(id, { id: slot.id, decision: "approve", confirmed: true, scheduledAt: slot.scheduledAt + HOUR });
 assert.equal(moved.decision, "owner_edited");
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(zetaJob.id).scheduled_at, slot.scheduledAt + HOUR);

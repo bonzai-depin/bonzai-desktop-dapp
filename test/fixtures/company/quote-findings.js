@@ -6,6 +6,7 @@ import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
 import * as intake from "../../../src/main/db/repos/companyIntake.js";
 import * as technicians from "../../../src/main/db/repos/gmaoTechnicianLinks.js";
 import * as quotes from "../../../src/main/db/repos/gmaoQuoteDrafts.js";
+import * as actions from "../../../src/main/db/repos/gmaoActions.js";
 import { brief } from "../../../src/main/db/repos/gmaoBrief.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 import * as sales from "../../../src/main/db/repos/companySales.js";
@@ -63,9 +64,13 @@ assert.equal(db.prepare("SELECT count(*) n FROM gmao_outbox WHERE company_id=?")
 assert.equal(db.prepare("SELECT quote_status FROM gmao_work_orders WHERE id=?").get(order.id).quote_status, "not_required");
 
 // Setting it aside is a named decision; a newer finding on the same dossier asks again.
-assert.throws(() => quotes.dismiss(id, { workOrderId: order.id }), /Name who approves/);
-assert.throws(() => quotes.dismiss(id, { workOrderId: calm.id, decidedBy: "Owner" }), /not found/);
-quotes.dismiss(id, { workOrderId: order.id, decidedBy: "Owner", now });
+assert.throws(() => quotes.dismiss(id, { workOrderId: order.id, reason: "Déjà chiffré" }), /Name who approves/);
+assert.throws(() => quotes.dismiss(id, { workOrderId: calm.id, decidedBy: "Owner", reason: "Déjà chiffré" }), /not found/);
+// Review 28, item 4: setting it aside is decided on its approval card, with a reason the brief's history shows.
+assert.throws(() => quotes.dismiss(id, { workOrderId: order.id, decidedBy: "Owner", reason: "  " }), /Give the reason/);
+assert.equal(quotes.waiting(id).length, 1, "a refusal without its reason leaves the finding waiting");
+quotes.dismiss(id, { workOrderId: order.id, decidedBy: "Owner", reason: "Le client remplace le groupe lui-même.", now });
+assert.deepEqual(actions.declined(id).map((d) => [d.kind, d.workOrderId, d.declined.reason, d.declined.by]), [["quote", order.id, "Le client remplace le groupe lui-même.", "Owner"]]);
 assert.deepEqual([quotes.waiting(id), lines()], [[], []]);
 confirm(file(order, [{ ...fault, outcome: "out_of_service", nextAction: "Compresseur bloqué : remplacement urgent" }], "2026-11-20"));
 assert.equal(quotes.waiting(id)[0].findings[0].nextAction, "Compresseur bloqué : remplacement urgent");

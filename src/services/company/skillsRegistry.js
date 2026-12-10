@@ -14,7 +14,7 @@ import * as treasury from "./treasury.solo.js";
 import * as connectors from "./connectors.js";
 import { append, filter as auditFilter } from "./auditLog.js";
 import { OUTFLOW_ACTIONS, outflowExposure, checkOutflow } from "./spendControls.js";
-import { amountArgument } from "../../shared/actionAmounts.js";
+import { sendable, unitsText } from "../../shared/sentAmounts.js";
 import { SKILL_MANIFESTS, getManifest } from "./skillManifests.js";
 import { executeConnectorAction } from "./connectorExecutors.js";
 import { executeLocalAction } from "./gmao.js";
@@ -78,15 +78,17 @@ export async function execute(companyId, actionType, params, ctx = {}) {
 
   const outflow = OUTFLOW_ACTIONS.includes(actionType);
   if (outflow && !ctx.charter?.demoMode) {
-    // The figure the executor sends (shared/actionAmounts.js); a bill payment's must also be the amount approved.
-    const amount = Number(amountArgument(actionType, params));
+    // The figure the executor sends, read by its reader (shared/sentAmounts.js): nothing is paid when it is missing,
+    // unreadable, or another amount in the action says something else.
+    let sent;
+    try { sent = sendable(actionType, params); } catch (error) { return { ok: false, beforeDispatch: true, error: String(error.message).replace(/^NOT_SENT: /, "") }; }
+    const amount = Number(unitsText(sent));
     const state = await treasury.getState(companyId);
     const windowStart = Date.now() - (ctx.charter?.heartbeat?.roleMin ?? 30) * 60_000;
     const exposure = outflowExposure(await auditFilter(companyId, { kind: 'action' }), await treasury.listEntries(companyId), { role: ctx.role, windowStart });
-    const allowed = checkOutflow({ amount, currency: params.currency || ctx.charter?.rules?.currency, cap: ctx.cap,
+    const allowed = checkOutflow({ amount, currency: sent.currency || params.currency || ctx.charter?.rules?.currency, cap: ctx.cap,
       reserveFloor: ctx.charter?.rules?.reserveFloor || 0, balance: state.balance, ledgerCurrency: state.currency, ...exposure });
     if (!allowed.ok) return { ok: false, beforeDispatch: true, error: allowed.error };
-    if (actionType === 'qbo.payBill' && Number(params.payload?.TotalAmt) !== amount) return { ok: false, error: 'QuickBooks payment amount must match the amount approved for this task.' };
   }
   const financeLocal = FINANCE_LOCAL.includes(actionType);
   const operational = Object.hasOwn(OPERATIONAL_ACTIONS, actionType);
@@ -116,7 +118,7 @@ export async function execute(companyId, actionType, params, ctx = {}) {
     // A payout's amount and provider reference stay on the trail so later
     // payouts are measured against what has already left the company.
     txOrLink: outflow ? String(result.id || result.externalId || '') || null : result.shareLink || null,
-    ...(outflow && !simulated ? { amount: Number(amountArgument(actionType, params)), currency: String(params.currency || ctx.charter?.rules?.currency || '').toUpperCase(), direction: 'out' } : {}),
+    ...(outflow && !simulated ? { amount: Number(unitsText(sendable(actionType, params))), currency: String(sendable(actionType, params).currency || params.currency || ctx.charter?.rules?.currency || '').toUpperCase(), direction: 'out' } : {}),
   });
 
   return { ok: true, ...outcome, ...(simulated ? { simulated: true, status: 'simulated' } : {}) };

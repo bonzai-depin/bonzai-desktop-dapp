@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approvalCard, allowsForTask, onceAct, purchaseCard, salesProposalCard, maintenanceProposalCard, clientReportCard } from "../src/services/company/approvalCard.js";
+import { approvalCard, allowsForTask, onceAct, purchaseCard, salesProposalCard, maintenanceProposalCard, clientReportCard, quoteFindingCard, standingReportCard } from "../src/services/company/approvalCard.js";
 import { runFixture } from "./helpers/company-fixture.mjs";
 import { TASK_GRANTABLE, taskGrantClass } from "../src/shared/taskGrants.js";
 import { actionReach } from "../src/services/company/approvalCard.js";
 import { REAL_ACTION_TYPES, sampleAction } from "./helpers/action-universe.mjs";
-import { AMOUNT_ARGUMENT, amountArgument, disagreeingAmounts } from "../src/shared/actionAmounts.js";
+import { disagreeingAmounts } from "../src/shared/actionAmounts.js";
 
 // The owner decides a waiting action from its card alone: what it does in one sentence of their language, its exact
 // arguments, whether it can be undone and what leaves the device. A card that hides one of these is a decision made
@@ -56,15 +56,18 @@ test("paying, sending, publishing and cancelling are allowed once each time, and
 
 test("a payment without an amount and its currency, or a message without a recipient, cannot be allowed, and an amount always shows its currency", () => {
   assert.deepEqual(approvalCard({ type: "qbo.payBill" }).missing, ["amount", "currency"]);
-  assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 40 }).missing, ["currency"]);
-  assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }).missing, []);
+  // QuickBooks is sent the payload: its TotalAmt is the amount paid, and an amount written beside it alone is none.
+  const paid = (extra) => ({ type: "qbo.payBill", payload: { TotalAmt: 40, VendorRef: { value: "7" } }, ...extra });
+  assert.deepEqual(approvalCard(paid()).missing, ["currency"]);
+  assert.deepEqual(approvalCard(paid({ currency: "EUR" })).missing, []);
+  assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }).missing, ["amount"]);
   assert.deepEqual(approvalCard({ type: "email.send", subject: "Devis", html: "Bonjour" }).missing, ["recipient"]);
   assert.deepEqual(approvalCard({ type: "email.send", to: "client@example.com", html: "Bonjour" }).missing, []);
-  assert.match(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }, { locale: "fr" }).args.find((a) => a.label === "Montant").value, /^40,00\s€$/u);
+  assert.match(approvalCard(paid({ currency: "EUR" }), { locale: "fr" }).args.find((a) => a.label === "Montant").value, /^40,00\s€$/u);
   // With no currency known, the figure stands alone: none is made up, and it cannot be allowed.
-  assert.equal(approvalCard({ type: "qbo.payBill", amount: 40 }, { locale: "fr" }).args.find((a) => a.label === "Montant").value, "40");
+  assert.equal(approvalCard(paid(), { locale: "fr" }).args.find((a) => a.label === "Montant").value, "40");
   const team = [{ id: "t", charter: { rules: { currency: "CHF" } } }];
-  assert.match(approvalCard({ type: "qbo.payBill", amount: 40, companyId: "t" }, { locale: "en", teams: team }).args.find((a) => a.label === "Amount").value, /CHF/);
+  assert.match(approvalCard(paid({ companyId: "t" }), { locale: "en", teams: team }).args.find((a) => a.label === "Amount").value, /CHF/);
   // Where a message goes is part of its effect.
   assert.equal(approvalCard({ type: "email.send", to: "client@example.com" }, { locale: "fr" }).effect, "Envoie ce qui est indiqué ci-dessous à client@example.com. Un message envoyé ne peut pas être repris.");
 });
@@ -202,6 +205,10 @@ test("hidden IBANs are found, waiting words count only before the committed word
   for (const note of ["BIC: BNPAFRPP", "Swift BNPAFRPPXXX", "RIB 30004 00001 01234567890 12", "sort code 12-34-56", "routing number 021000021", "BNPAFRPP (BIC)",
     "account no. 12345678", "Payer sur le nouveau RIB", "Our bank details have changed", "Changement de coordonnées bancaires", "nueva IBAN a partir de hoy"])
     assert.equal(visit({ note }), null, note);
+  // Review 28, item 12: a BIC written in its groups, with spaces, dots or hyphens, and a label written letter by letter.
+  for (const note of ["bic: bnpa fr pp", "bic bnpa-fr-pp", "B I C: BNPAFRPP", "BIC : BNPA FR PP XXX", "I.B.A.N. / B.I.C. : bnpa.fr.pp", "Swift BNPA FR PP", "bnpa-fr-pp (bic)"])
+    assert.equal(visit({ note }), null, note);
+  for (const note of ["bic: bnpa fr p", "bic bnpa-fr-ppx", "swift delivery of PO 123", "Swift shipping today", "B I C pens for the site office"]) assert.equal(visit({ note }), granted, note);
   // Text past 64 KB is not read in part.
   assert.equal(visit({ note: "x".repeat(70 * 1024) }), null, "too long to read whole");
   assert.equal(visit({ note: "x".repeat(60 * 1024) }), granted);
@@ -294,9 +301,9 @@ test("the card shows the amount the executor sends, every other amount too, and 
   assert.equal(amounts(refund)[0], "€5,000.00", "the figure Stripe is sent comes first");
   assert.deepEqual(amounts(refund).sort(), ["€10.00", "€5,000.00"], "and the other is not hidden");
   assert.deepEqual([refund.missing, refund.amounts], [["amounts"], ["€5,000.00", "€10.00"]]);
-  // A bill payment: the gate runs it only when the QuickBooks payload's TotalAmt is the amount approved.
+  // A bill payment: QuickBooks is sent the payload, so its TotalAmt is the figure paid and headlined (review 28).
   const bill = approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR", payload: { TotalAmt: 400, VendorRef: { value: "7" } } });
-  assert.deepEqual([amounts(bill), bill.missing, bill.amounts], [["€40.00"], ["amounts"], ["€40.00", "€400.00"]]);
+  assert.deepEqual([amounts(bill), bill.missing, bill.amounts], [["€400.00"], ["amounts"], ["€400.00", "€40.00"]]);
   assert.deepEqual(approvalCard({ type: "qbo.payBill", amount: 400, currency: "EUR", payload: { TotalAmt: "400.00" } }).missing, [], "the same figure written twice agrees");
   // Sending an invoice reads no amount: QuickBooks sends the invoice it holds. Two figures written still disagree.
   const invoice = approvalCard({ type: "qbo.sendInvoice", invoiceId: "INV-7", amountCents: 1000, amount: 5000, currency: "EUR" });
@@ -304,18 +311,38 @@ test("the card shows the amount the executor sends, every other amount too, and 
   assert.deepEqual(approvalCard({ type: "qbo.sendInvoice", invoiceId: "INV-7", amountCents: 500000, amount: "5000.00" }).missing, [], "cents and units of one figure agree");
   // An amount written where the executor does not read it is not the amount sent.
   assert.deepEqual(approvalCard({ type: "stripe.refund", chargeId: "ch_1", amountCents: 1000, currency: "EUR" }).missing, ["amount"]);
-  assert.equal(amountArgument("stripe.refund", { amountCents: 1000 }), null);
   assert.deepEqual(disagreeingAmounts({ amount: "10.50", amountCents: 1050 }), [], "€10.50 is 1050 cents");
   assert.equal(disagreeingAmounts({ amount: "10.5", amountCents: 1051 }).length, 2);
-  // Each executor that sends an amount reads it through amountArgument, and so does the spending gate.
-  const executors = readFileSync(new URL("../src/services/company/connectorExecutors.js", import.meta.url), "utf8");
-  for (const type of Object.keys(AMOUNT_ARGUMENT).filter((type) => type !== "qbo.payBill")) {
-    // Its case, to the end of its block (QuickBooks' three share one).
-    const start = executors.indexOf(`case "${type}"`), body = executors.slice(start, executors.indexOf("\n    }\n", start));
-    assert.ok(/amountArgument\(actionType, params\)/.test(body) && !/params\.amount\b/.test(body), `${type} sends the amount the card shows`);
-  }
-  const registry = readFileSync(new URL("../src/services/company/skillsRegistry.js", import.meta.url), "utf8");
-  assert.match(registry, /const amount = Number\(amountArgument\(actionType, params\)\)/);
+});
+
+// Review 28, MEDIUM 1 to 3: the amount check was a list of keys, and missed what lay outside it. A refund of €9,000
+// carrying input.amount 10 showed two rows with Allow on; "1e3" or a payload TotalAmt of "9e3" did not block; and the
+// executors that send a payload (a Stripe invoice item, a Sage payment, QuickBooks invoice lines) headlined a top-level
+// amount they never send. Now each money mover's executor reads its figure with its own reader, which the card and main
+// headline; an unreadable figure, a money mover with no reader, or any other amount anywhere that says something else
+// keeps it from being allowed.
+test("the card headlines only the figure the executor sends, and any amount anywhere that says another blocks it", () => {
+  const amounts = (card) => card.args.filter((arg) => arg.label === "Amount").map((arg) => arg.value);
+  const refund = approvalCard({ type: "stripe.refund", chargeId: "ch_1", amount: 9000, currency: "EUR", input: { amount: 10 } });
+  assert.deepEqual([refund.missing, refund.amounts], [["amounts"], ["€9,000.00", "€10.00"]]);
+  assert.equal(amounts(refund)[0], "€9,000.00");
+  assert.deepEqual(approvalCard({ type: "stripe.refund", chargeId: "ch_1", amount: 90, currency: "EUR", params: { payload: { total: "90.00" } } }).missing, [], "the same figure nested agrees");
+  // A figure the executor cannot send as written is no figure: Allow stays off.
+  assert.deepEqual(approvalCard({ type: "stripe.refund", chargeId: "ch_1", amount: "1e3", currency: "EUR" }).missing, ["amountUnreadable"]);
+  assert.deepEqual(approvalCard({ type: "qbo.payBill", currency: "EUR", payload: { TotalAmt: "9e3" } }).missing, ["amountUnreadable"]);
+  assert.deepEqual(approvalCard({ type: "stripe.chargeOnFile", customerId: "cus_1", amount: "12.5", currency: "JPY" }).missing, ["amountUnreadable"], "yen have no fraction");
+  // The payload executors headline the payload's figure, never the top-level amount beside it.
+  // Stripe is sent the payload's 9000, in cents: €90.00. The 9000 beside it, the figure the card used to headline, says
+  // €9,000.00.
+  const item = approvalCard({ type: "stripe.addInvoiceItem", amount: 9000, payload: { customer: "cus_1", amount: 9000, currency: "eur" } });
+  assert.deepEqual([amounts(item)[0], item.missing, item.amounts], ["€90.00", ["amounts"], ["€90.00", "€9,000.00"]]);
+  assert.deepEqual(approvalCard({ type: "stripe.addInvoiceItem", amount: "90.00", payload: { customer: "cus_1", amount: 9000, currency: "eur" } }).missing, [], "€90.00 in units and in cents agree");
+  const payment = approvalCard({ type: "sage.recordPayment", amount: 5, currency: "EUR", payload: { contact_payment: { total_amount: "120.00", currency_id: "EUR" } } });
+  assert.deepEqual([amounts(payment)[0], payment.missing, payment.amounts], ["€120.00", ["amounts"], ["€120.00", "€5.00"]]);
+  const lines = approvalCard({ type: "qbo.createInvoice", amount: 500, currency: "EUR", lines: [{ quantity: 2, unitPrice: "12.50" }, { amount: "10" }] });
+  assert.deepEqual([amounts(lines)[0], lines.missing], ["€35.00", ["amounts"]]);
+  // A subscription sends no figure: Stripe bills the price it holds, which the card names.
+  assert.deepEqual(approvalCard({ type: "stripe.createSubscription", customerId: "cus_1", priceId: "price_1" }).missing, []);
 });
 
 // Review 25, standard 4: the briefs decide a team's work, and what came from a client, only on the approval card. A
@@ -329,7 +356,10 @@ test("the brief views decide team work and client requests only on the approval 
   const dir = new URL("../src/components/company/", import.meta.url);
   const views = readdirSync(dir).filter((f) => /Brief\.vue$|^CompanyMaintenanceWeek\.vue$/.test(f));
   assert.ok(views.includes("CompanyBrief.vue") && views.includes("CompanyMaintenanceBrief.vue") && views.includes("CompanyMaintenanceWeek.vue"));
-  const DECIDES = /\b(?:gmao\.decide\w*|gmao\.updateWorkOrder|companyIntake\.decide\w*|team\.decide\w*|\w+\.approve\w*)\s*\(|\(\s*props\.companyId\s*,\s*["'](?:decide|accept|decline)["']|\bemit\(\s*["'](?:accept|decline)["']/;
+  // Review 28, item 4: a refusal is a decision too, whatever its verb (dismiss, refuse, reject, skip, decline), and so is
+  // a publication.
+  const VERBS = "decide|accept|decline|dismiss|refuse|reject|skip|publish";
+  const DECIDES = new RegExp(`\\b(?:gmao\\.decide\\w*|gmao\\.updateWorkOrder|companyIntake\\.decide\\w*|team\\.decide\\w*|\\w+\\.(?:approve|dismiss|refuse|reject|skip|decline|publish)\\w*)\\s*\\(|\\(\\s*props\\.companyId\\s*,\\s*["'](?:${VERBS})["']|\\bemit\\(\\s*["'](?:accept|decline|dismiss|refuse|reject|skip|publish)["']`);
   const TAG = (name) => new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, "g");
   const CARD_VIEWS = { CompanyMaintenanceWeek: ["accept", "decline"] };
   for (const file of views) {
@@ -350,7 +380,15 @@ test("the brief views decide team work and client requests only on the approval 
       rest = rest.replace(TAG(view), (tag) => tag.replace(new RegExp(`@(?:${events.join("|")})="[^"]*"`, "g"), ""));
     const outside = [...rest.matchAll(/@[\w.:-]+="([^"]*)"/g)].map((m) => m[1]).filter((handler) => DECIDES.test(handler) || [...deciding].some((n) => new RegExp(`(?:^|[^\\w.])${n}\\b`).test(handler)));
     assert.deepEqual(outside, [], `${file} decides outside the approval card`);
-    if (file === "CompanyMaintenanceBrief.vue") for (const name of ["decide", "decideDrift", "decideApproval", "decideRequest", "acceptWeek", "declineWeek", "decideAction", "decideReport"]) assert.ok(deciding.has(name), `${name} is read as a decision`);
+    if (file === "CompanyMaintenanceBrief.vue") {
+      for (const name of ["decide", "decideDrift", "decideApproval", "decideRequest", "acceptWeek", "declineWeek", "decideAction", "decideReport", "dismissQuote"]) assert.ok(deciding.has(name), `${name} is read as a decision`);
+      // Review 28, item 5: a standing approval of a client's reports is granted, or declined with a reason, only on its
+      // card, which says what it covers; stopping it stays one click.
+      const grants = defs.filter((d) => /setStanding[\s\S]*enabled: true|declined: true/.test(d.body)).map((d) => d.name);
+      assert.deepEqual(grants.sort(), ["declineStanding", "grantStanding"]);
+      for (const name of grants) assert.equal([...rest.matchAll(/@[\w.:-]+="([^"]*)"/g)].filter((m) => new RegExp(`\\b${name}\\(`).test(m[1])).length, 0, `${name} only on its card`);
+      assert.match(template, /<ApprovalCard v-if="!r\.standing && standingOpen === r\.id" :card="standingReportCard\(/);
+    }
   }
 });
 
@@ -379,7 +417,172 @@ test("the brief's text, report and line buttons explain themselves, and sections
     assert.match(tagOf(source, 'ui("Reformuler")'), /typed\(r\) \? ui\('Votre texte reste tel que vous l’avez écrit/);
   }
   assert.match(tagOf(read("ApprovalCard.vue"), "companyScreen.approvalCancel\")"), /v-tip="t\('companyScreen\.approvalCancelTip'\)"/);
+  // Review 28, item 11: the history's buttons, the question and the sentence for the team, their buttons, and the
+  // notice's close button explain themselves too, as do a report's withdrawal and its standing approval. Every button
+  // that opens a record says so.
+  const TAG_RE = /<(?:button|input)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+  const more = { "CompanyBrief.vue": ['ui("Dire à l’équipe")', `@click="arm('undo:' + r.id)">{{ ui("Annuler") }}`],
+    "CompanyMaintenanceBrief.vue": ['ui("Demander")', 'ui("Annuler ce créneau")', 'ui("Annuler ce classement")', 'ui("Retirer de la page du client")', 'ui("Publier les prochains sans me consulter")', 'ui("Me redemander pour ce client")', `@click="notice = ''">×`] };
+  for (const [file, markers] of Object.entries(more)) {
+    const source = read(file);
+    for (const marker of markers) assert.match(tagOf(source, marker), /v-tip="/, `${file}: ${marker} has no tooltip`);
+    const tags = source.match(TAG_RE);
+    for (const tag of tags.filter((t) => /class="brief-ref"/.test(t) || /v-model="(?:said|question)"/.test(t))) {
+      assert.match(tag, /v-tip="ui\('[^']+'\)"/, `${file}: ${tag.slice(0, 80)} has no tooltip`);
+      for (const [, said] of tag.matchAll(/ui\('([^']+)'\)/g)) assert.ok(copy.keys[said], `${file}: "${said}" is not in the catalog`);
+    }
+  }
   const { companyScreenMessages } = await import("../src/i18n/screen-company.js");
   for (const [locale, messages] of Object.entries(companyScreenMessages)) assert.ok(messages.companyScreen?.approvalCancelTip || messages.approvalCancelTip, `the card's cancel tooltip in ${locale}`);
   assert.match(read("company-brief.css"), /^\.brief \{[^}]*gap: var\(--bz-space-6\);/m);
+  assert.match(read("company-brief.css"), /^\.brief-lines \{[^}]*gap: var\(--bz-space-6\);/m, "the sales brief's sections too (review 28)");
+});
+
+// Review 28: every executor, run against a recording provider, nothing leaving the device. Each one whose request carries
+// an amount reads it with its own reader (shared/sentAmounts.js), and the card headlines the very figure the request
+// carries, read here from the request as the provider reads it. A figure that cannot be read, or another amount in the
+// action that says something else, sends nothing. A new executor whose request carries an amount and that declares no
+// reader fails this test, as does a money-moving action type with none.
+test("every executor that sends an amount sends the very figure its card headlines, and a new one without a reader fails", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { executeConnectorAction, SUPPORTED_CONNECTOR_ACTIONS } = await import("../src/services/company/connectorExecutors.js");
+  const { FINANCE_ACTIONS } = await import("../src/services/company/finance/actions.js");
+  const { SENT_AMOUNT, sentAmount } = await import("../src/shared/sentAmounts.js");
+  const { ACTION_FACTS } = await import("../src/shared/actionFacts.js");
+  const { amountValue } = await import("../src/services/company/approvalArguments.js");
+  const KINDS = { qonto: "qonto", stripe: "stripe", hubspot: "hubspot", qbo: "quickbooks", sage: "sage_accounting", twilio: "twilio", whatsapp: "twilio", slack: "slack", gcal: "google_calendar", email: "sendgrid", shopify: "shopify", notion: "notion", sourcing: "brave_search" };
+  const rows = Object.entries(KINDS).map(([prefix, kind]) => ({ id: `c-${prefix}`, kind, status: "active", accountIdentifier: kind === "shopify" ? "shop.example.test" : "realm-1" }));
+  const answer = (spec) => /\/v1\/charges\//.test(spec.url) ? { id: "ch_1", currency: spec.url.includes("ch_jpy") ? "jpy" : "eur", amount: 10 ** 9, amount_refunded: 0 }
+    : /\/invoice\/[^/?]+\?/.test(spec.url) ? { Invoice: { CustomerRef: { value: "1" } } }
+    : { id: "x1", ok: true, ts: "1", refund: { id: "r1" }, properties: {}, client_invoice: { id: "x1" } };
+  const saved = globalThis.window;
+  const run = async (action) => {
+    const requests = [];
+    globalThis.window = { electronAPI: {
+      db: { connectors: { list: async () => rows, get: async (_c, id) => rows.find((r) => r.id === id) || null, getByKind: async (_c, kind) => rows.find((r) => r.kind === kind) || null, update: async () => null } },
+      companyConnector: { request: async (spec) => { requests.push(spec); return { data: answer(spec) }; } },
+    } };
+    let error = null;
+    try { await executeConnectorAction("team", action.type, { ...action }, "team:task:step"); } catch (e) { error = e; }
+    return { requests: requests.filter((r) => r.method && r.method !== "GET"), error };
+  };
+  // A request body as the provider reads it: a form (Stripe) or JSON.
+  const bodyOf = (spec) => {
+    if (typeof spec.body !== "string") return null;
+    try { return JSON.parse(spec.body); } catch { return Object.fromEntries(new URLSearchParams(spec.body)); }
+  };
+  // The amount-like keys a provider reads a figure under, wherever they lie in a body.
+  const AMOUNT_IN_BODY = /^(?:amount|total|totalamt|total_amount|unit_amount|unit_price|amountcents|amount_cents)$/i;
+  const carriesAmount = (value, depth = 0) => value && typeof value === "object" && depth < 8
+    && Object.entries(value).some(([key, inner]) => (AMOUNT_IN_BODY.test(key) && inner != null && inner !== "") || carriesAmount(inner, depth + 1));
+  // Exact decimals: a figure in units times its lines, as minor units of the currency (digits).
+  const minor = (text, digits) => { const [w, f = ""] = String(text).split("."); return (BigInt(w) * 10n ** BigInt(digits) + BigInt((f + "0".repeat(digits)).slice(0, digits) || "0")).toString(); };
+  const times = (q, p, digits) => { const [qw, qf = ""] = String(q).split("."), [pw, pf = ""] = String(p).split("."); const n = BigInt(qw + qf) * BigInt(pw + pf), s = qf.length + pf.length; return s <= digits ? (n * 10n ** BigInt(digits - s)).toString() : (n / 10n ** BigInt(s - digits)).toString(); };
+  const sum = (list) => list.reduce((a, b) => a + BigInt(b), 0n).toString();
+  // What each provider is sent as the amount, in minor units, read from its request as its API documents it.
+  const SENT_IN_BODY = {
+    "stripe.refund": (b) => b.amount,
+    "stripe.chargeOnFile": (b) => b.amount,
+    "stripe.addInvoiceItem": (b) => b.amount,
+    "shopify.refundOrder": (b, d) => minor(b.refund.transactions[0].amount, d),
+    "hubspot.createDeal": (b, d) => minor(b.properties.amount, d),
+    "qbo.payBill": (b, d) => minor(b.TotalAmt, d),
+    "qbo.recordPayment": (b, d) => minor(b.TotalAmt, d),
+    "qbo.createInvoice": (b, d) => sum(b.Line.map((line) => minor(line.Amount, d))),
+    "sage.recordPayment": (b, d) => minor((b.contact_payment || b).total_amount, d),
+    "sage.createInvoice": (b, d) => sum((b.sales_invoice || b).invoice_lines.map((l) => times(l.quantity, l.unit_price, d))),
+    "qonto.createInvoice": (b, d) => sum(b.items.map((i) => times(i.quantity, i.unit_price.value, d))),
+  };
+  // A valid action of each money mover, in euros, one in yen: what an agent writes for it.
+  const SAMPLES = [
+    { type: "stripe.refund", chargeId: "ch_1", amount: "90.50", currency: "EUR" },
+    { type: "stripe.refund", chargeId: "ch_jpy", amount: 1200, currency: "JPY" },
+    { type: "stripe.chargeOnFile", customerId: "cus_1", paymentMethodId: "pm_1", amount: 12.3, currency: "eur" },
+    { type: "stripe.addInvoiceItem", payload: { customer: "cus_1", invoice: "in_1", amount: 4550, currency: "eur" } },
+    { type: "shopify.refundOrder", orderId: "1001", transactionId: "t1", amount: "19.99", currency: "EUR" },
+    { type: "hubspot.createDeal", name: "Contrat", stage: "appointmentscheduled", amount: "2500", currency: "EUR" },
+    { type: "qbo.payBill", currency: "EUR", payload: { VendorRef: { value: "7" }, TotalAmt: 400.25, PayType: "Check" } },
+    { type: "qbo.recordPayment", invoiceId: "42", amount: "75.10", currency: "EUR" },
+    { type: "qbo.recordPayment", currency: "EUR", payload: { CustomerRef: { value: "1" }, TotalAmt: "80.00" } },
+    { type: "qbo.createInvoice", customerId: "1", currency: "EUR", lines: [{ description: "Visite", quantity: 3, unitPrice: "33.33" }, { description: "Pièce", amount: "10.5" }] },
+    { type: "qbo.createInvoice", currency: "EUR", payload: { CustomerRef: { value: "1" }, Line: [{ Amount: 120, DetailType: "SalesItemLineDetail" }] } },
+    { type: "sage.recordPayment", currency: "EUR", payload: { contact_payment: { contact_id: "c1", total_amount: "120.00", currency_id: "EUR" } } },
+    { type: "sage.createInvoice", currency: "EUR", payload: { sales_invoice: { contact_id: "c1", invoice_lines: [{ description: "Visite", quantity: "2", unit_price: "45.50" }] } } },
+    { type: "qonto.createInvoice", payload: { client_id: "c1", issue_date: "2026-12-10", due_date: "2027-01-10", currency: "EUR", payment_methods: { iban: "FR7630006000011234567890189" }, items: [{ title: "Visite", quantity: "3", unit_price: { value: "33.33", currency: "EUR" }, vat_rate: "0.2" }] } },
+  ];
+  const digits = (currency) => (String(currency).toUpperCase() === "JPY" ? 0 : 2);
+  try {
+    const covered = new Set();
+    for (const action of SAMPLES) {
+      const { requests, error } = await run(action);
+      assert.equal(error, null, `${action.type} runs: ${error?.message}`);
+      const sent = requests.map(bodyOf).filter(carriesAmount);
+      assert.equal(sent.length, 1, `${action.type} sends one amount`);
+      const read = sentAmount(action.type, action);
+      const inBody = SENT_IN_BODY[action.type](sent[0], digits(read.currency));
+      assert.equal(String(inBody), read.minor, `${action.type}: the request carries the reader's figure`);
+      // The card headlines that figure, as the owner reads it.
+      const shown = approvalCard(action).args.find((arg) => arg.label === "Amount")?.value;
+      const units = digits(read.currency) ? `${String(inBody).padStart(3, "0").slice(0, -2)}.${String(inBody).padStart(3, "0").slice(-2)}` : String(inBody);
+      assert.equal(shown, amountValue("amount", units, { currency: read.currency }), `${action.type}: the card headlines what is sent`);
+      assert.deepEqual(approvalCard(action).missing, [], `${action.type} can be allowed`);
+      // Another amount beside it that says something else, or a figure that cannot be read: nothing leaves.
+      for (const wrong of [{ ...action, input: { amount: 1 } }, { ...action, params: { payload: { total: "0.01" } } }]) {
+        const refused = await run(wrong);
+        assert.deepEqual([refused.requests.length, /disagree/.test(refused.error?.message)], [0, true], `${action.type}: disagreeing amounts send nothing`);
+        assert.ok(approvalCard(wrong).missing.includes("amounts"), `${action.type}: and the card says so`);
+      }
+      covered.add(action.type);
+    }
+    // Every executor that sends an amount has a reader, and a sample above: run each one with an amount written on it
+    // and in a payload, and every requirement filled; a request that carries an amount needs a reader.
+    const known = new Set(Object.keys(SENT_AMOUNT));
+    const fill = (type) => {
+      const required = FINANCE_ACTIONS[type]?.required || [];
+      const payload = Object.fromEntries(required.map((key) => [key, key === "items" || key === "send_to" ? ["x@example.test"] : key === "amount" ? 900 : key === "currency" ? "eur" : "x"]));
+      return { type, id: "x1", chargeId: "ch_1", customerId: "cus_1", priceId: "price_1", subscriptionId: "sub_1", invoiceId: "1", orderId: "1", transactionId: "t1", productId: "1", dealId: "1", contactId: "1",
+        to: "+33100000000", from: "+33200000000", body: "Bonjour", text: "Bonjour", channel: "#ops", userId: "U1", subject: "Devis", html: "Bonjour", email: "client@example.test", name: "Client", title: "Note",
+        start: "2026-12-14T09:00:00Z", end: "2026-12-14T10:00:00Z", eventId: "e1", query: "fournisseur", amount: "90.00", currency: "EUR", payload, ...(type === "sage.createContact" ? { payload: { contact: { name: "Client" } } } : {}) };
+    };
+    const executors = [...SUPPORTED_CONNECTOR_ACTIONS].filter((type) => KINDS[type.split(".")[0]]);
+    assert.ok(executors.length > 60 && Object.keys(FINANCE_ACTIONS).every((type) => executors.includes(type)), "every connector and finance executor is enumerated");
+    for (const type of executors) {
+      const { requests } = await run(fill(type));
+      const sendsAmount = requests.map(bodyOf).some(carriesAmount);
+      if (sendsAmount) assert.ok(known.has(type), `${type} sends an amount, and declares no reader of it (shared/sentAmounts.js)`);
+      if (known.has(type) && type !== "stripe.createSubscription") assert.ok(covered.has(type), `${type} has a reader, and a sample above checks its request`);
+    }
+    // A money-moving action type, wherever it runs, declares the reader its card and main read.
+    for (const [type, facts] of Object.entries(ACTION_FACTS)) if (facts.money) assert.ok(known.has(type), `${type} moves money: it needs a reader`);
+    // An agent's withdrawal is sent the balance its reader reads (the dispatcher's own case), checked against the market.
+    const dispatcher = readFileSync(new URL("../src/services/company/dispatcher.js", import.meta.url), "utf8");
+    assert.match(dispatcher, /expectedUnits: sendable\(action\.type, action\)\.minor/);
+    assert.deepEqual(sentAmount("smartAgent.withdrawEarnings", { amountUnits: "1500000000000000000", amount: "1.5", currency: "AGENT" }).minor, "1500000000000000000");
+    // The team's own prepared actions (a reply, a slot, a visit, an announcement, a follow-up offer) move no money.
+    const gmaoActions = readFileSync(new URL("../src/main/db/repos/gmaoActions.js", import.meta.url), "utf8");
+    assert.match(gmaoActions, /ACTION_KINDS = Object\.freeze\(\["acknowledge", "slot", "visit", "announce"\]\)/, "a new prepared action kind says whether it moves money");
+    assert.match(gmaoActions, /DRAFT_ONLY = Object\.freeze\(\["followup_offer"\]\)/);
+  } finally {
+    globalThis.window = saved;
+  }
+});
+
+// Review 28, items 4 and 5: a finding that calls for a quote, and a standing approval of a client's reports, are decided
+// on their cards. The finding's says what Allow does (a draft quote nothing sends, or the finding added to the case
+// the team that sells has open); the standing approval's says its scope in words, and that it can be stopped.
+test("a finding to quote and a standing approval of reports say what allowing them does, and what they cover", () => {
+  const finding = { label: "OI-2026-0042 · Fuite groupe froid", findings: [{ label: "Groupe froid GF-1" }, { label: "Détendeur D-1" }] };
+  const quote = quoteFindingCard(finding, { locale: "fr" });
+  assert.match(quote.effect, /^Prépare un brouillon de devis sur OI-2026-0042 · Fuite groupe froid.*Rien n’est envoyé/);
+  assert.deepEqual([quote.once, quote.forTask, quote.leaves, quote.undo, quote.missing], [true, false, null, "yes", []]);
+  assert.deepEqual(quote.args.map((a) => a.value), ["OI-2026-0042 · Fuite groupe froid", "Groupe froid GF-1, Détendeur D-1"]);
+  assert.match(quoteFindingCard({ ...finding, sales: { state: "open", team: "Ventes Froid" } }, { locale: "fr" }).effect, /^Ajoute ce constat au dossier client que Ventes Froid a ouvert/);
+  const standing = standingReportCard({ client: "ACME" }, { locale: "fr" });
+  assert.match(standing.effect, /prochains rapports mensuels de ACME.*sans vous consulter.*arrêter à tout moment/);
+  assert.equal(standing.args.find((a) => a.label === "Périmètre").value, "Les rapports mensuels de ACME seulement : les rapports des autres clients, et tout le reste, vous attendent toujours.");
+  assert.deepEqual([standing.leaves, standing.undo, standing.forTask], [{ to: "ACME" }, "yes", false]);
+  for (const locale of LOCALES.slice(1)) {
+    assert.notEqual(quoteFindingCard(finding, { locale }).effect, quoteFindingCard(finding, { locale: "en" }).effect, locale);
+    assert.notEqual(standingReportCard({ client: "ACME" }, { locale }).effect, standingReportCard({ client: "ACME" }, { locale: "en" }).effect, locale);
+  }
 });

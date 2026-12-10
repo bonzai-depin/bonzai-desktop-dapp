@@ -294,10 +294,13 @@ export function decide(companyId, input = {}) {
       setDraft(companyId, { id: r.id, text: input.draft, drafter: "owner" });
       action = row(companyId, r.id); edited = typed = true;
     }
+    // The rule the approval card applies too (shared/proposalDay.js), to the day that would be set, whether or not the
+    // owner changed it (review 28): a day proposed last month may be past by now. A purchase sets no day.
+    if (r.draft == null && !handler.need) {
+      const problem = dayProblem(input.nextAt ?? parse(r.payload, {}).nextAt, now);
+      if (problem) throw new Error(problem === "far" ? "Choose a day within a year." : "Choose today or a later day.");
+    }
     if (r.draft == null && input.nextAt != null && input.nextAt !== parse(r.payload, {}).nextAt) {
-      // The rule the approval card applies too (shared/proposalDay.js).
-      const problem = dayProblem(input.nextAt, now);
-      if (problem) throw new Error(problem === "far" ? "Choose a day within a year." : "Choose a day in the future.");
       db().prepare("UPDATE company_team_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), nextAt: input.nextAt }), r.id);
       action = row(companyId, r.id); edited = true;
     }

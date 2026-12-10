@@ -85,6 +85,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
         quoteFindingTeams: async () => [{ id: "ventes", name: "Ventes Froid" }],
         proposeFindingToSales: async (companyId, input) => { calls.push({ call: "propose", input }); return { caseId: "c1", teamId: "ventes", team: "Ventes Froid", added: true }; },
         takeOnHandoff: async (companyId, input) => { calls.push({ call: "takeOn", input }); return { workOrderId: "wo9", workOrderNumber: "OI-2026-0051", sameOrder: true }; },
+        dismissQuoteFinding: async (companyId, input) => { calls.push({ call: "dismiss", input }); return { dismissed: true }; },
         onChanged: () => () => {},
       }, { get: (target, key) => target[key] ?? (async () => ({})) });
       window.electronAPI = { db: { gmao: api } };
@@ -100,13 +101,21 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     await page.getByText("Classé depuis la proposition à Ventes Froid").waitFor();
     await page.getByText("Le dossier ouvert chez Ventes Froid est perdu").waitFor();
     const open = page.locator(".brief-item").filter({ hasText: "OI-2026-0042" }), lost = page.locator(".brief-item").filter({ hasText: "OI-2026-0047" });
-    assert.equal(await open.getByRole("button", { name: "Préparer le devis" }).count(), 0, "one fault, one price");
-    assert.equal(await lost.getByRole("button", { name: "Préparer le devis" }).count(), 1);
+    // Each finding is decided on its card (review 28): Allow adds it to the case already open, or prepares the quote.
+    assert.match(await open.locator(".approval-card__effect").textContent(), /^Ajoute ce constat au dossier client que Ventes Froid a ouvert/, "one fault, one price");
+    assert.match(await lost.locator(".approval-card__effect").textContent(), /^Prépare un brouillon de devis sur OI-2026-0047/);
     assert.equal(await lost.getByRole("button", { name: "Proposer à Ventes Froid" }).count(), 1, "a lost case lets the finding be proposed again");
     await open.getByLabel("Votre nom").fill("C. Morel");
     if (process.env.BONZAI_SHOTS) for (const width of [1280, 800]) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${process.env.BONZAI_SHOTS}/finding-case-${width}.png`, fullPage: true }); }
-    await open.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).click();
+    await open.getByRole("button", { name: "Autoriser une fois" }).click();
     await page.getByText("Constat ajouté au dossier de Ventes Froid.").waitFor();
+    // No quote for a finding is a refusal on its card, with the owner's reason, which main keeps for the history.
+    await lost.getByRole("button", { name: "Refuser" }).click();
+    const confirmDeny = lost.getByRole("button", { name: "Confirmer le refus" });
+    assert.equal(await confirmDeny.isDisabled(), true, "no refusal without its reason");
+    await lost.getByLabel("Votre raison, lue par l’équipe").fill("Le client fait reprendre la brasure par son installateur.");
+    await confirmDeny.click();
+    await page.getByText("Constat écarté : aucun devis ne sera proposé pour lui.").waitFor();
     // Accepted work comes back on the work order the finding was made on.
     await page.locator(".brief-line__head").filter({ hasText: /chantiers? acceptés? par un client/ }).first().click();
     const back = page.locator(".brief-item").filter({ hasText: "ACME · Condenseur C-2" });
@@ -115,6 +124,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     await page.getByText(/Travaux repris sur l’intervention OI-2026-0051/).waitFor();
     assert.deepEqual(await page.evaluate(() => window.__calls), [
       { call: "propose", input: { workOrderId: "wo1", targetTeamId: "ventes", decidedBy: "C. Morel", confirmed: true } },
+      { call: "dismiss", input: { workOrderId: "wo2", decidedBy: "C. Morel", reason: "Le client fait reprendre la brasure par son installateur." } },
       { call: "takeOn", input: { conversationId: "t1", confirmed: true } }]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
@@ -155,8 +165,7 @@ test("a finding filed after the sold work came back is priced apart, here or in 
     await page.locator(".brief-line__head").filter({ hasText: /constat de technicien à chiffrer/ }).first().click();
     const item = page.locator(".brief-item").filter({ hasText: "OI-2026-0042" });
     await item.getByText("Classé après que Ventes Froid a conclu son dossier, qui garde son prix").waitFor();
-    assert.equal(await item.getByRole("button", { name: "Ajouter au dossier de Ventes Froid" }).count(), 0, "the case handed over takes nothing more");
-    assert.equal(await item.getByRole("button", { name: "Préparer le devis" }).count(), 1, "a maintenance quote");
+    assert.match(await item.locator(".approval-card__effect").textContent(), /^Prépare un brouillon de devis/, "the case handed over takes nothing more: a maintenance quote");
     await item.getByLabel("Votre nom").fill("C. Morel");
     if (process.env.BONZAI_SHOTS)
       for (const theme of ["default", "light"]) for (const width of [1440, 720]) {

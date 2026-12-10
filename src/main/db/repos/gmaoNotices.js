@@ -11,6 +11,7 @@ import { parseQuestion, answers, periodField } from "../../../shared/maintenance
 import { validateQuery, runQuery, wordQuery } from "../../../shared/maintenanceQueries.js";
 import { repeatFailures, deadlineDrift, lateAcknowledgements, HISTORY_RULES } from "../../../shared/maintenanceHistory.js";
 import { proposeSlot } from "../../../shared/maintenanceSlots.js";
+import { dayProblem } from "../../../shared/proposalDay.js";
 import * as automation from "./gmaoAutomation.js";
 
 const DAY = 86400000;
@@ -23,7 +24,7 @@ const orderLabel = (o) => `${o.client_oi_number || o.work_order_number} · ${o.t
  * likely duplicates, contracts about to lapse and records missing what the work needs. Each notice is
  * a fixed query over the records and names them; it changes nothing by itself.
  */
-export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
+export function notices(companyId, { now = Date.now(), clientId = null, full = false } = {}) {
   if (clientId) owned("gmao_clients", companyId, clientId);
   const sites = db().prepare("SELECT id, name, client_id FROM gmao_sites WHERE company_id=?").all(companyId).filter((s) => !clientId || s.client_id === clientId);
   const mine = new Set(sites.map((s) => s.id));
@@ -31,7 +32,8 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
   const byId = new Map(orders.map((o) => [o.id, o])), open = (o) => !["completed", "cancelled"].includes(o.status);
   const records = db().prepare("SELECT id, kind, work_order_id, data, created_at FROM gmao_case_records WHERE company_id=? AND work_order_id IS NOT NULL AND kind IN ('signature','equipment')").all(companyId)
     .filter((r) => byId.has(r.work_order_id)).map((r) => ({ ...r, data: JSON.parse(r.data) }));
-  const out = [], add = (code, refs, params = {}) => refs.length && out.push({ code, count: refs.length, params, refs: refs.slice(0, 50) });
+  // A brief shows 50 of a kind; `full` keeps them all, for main to read back what it offers (offeredDriftSlot).
+  const out = [], add = (code, refs, params = {}) => refs.length && out.push({ code, count: refs.length, params, refs: full ? refs : refs.slice(0, 50) });
   const ref = (o) => ({ type: "work_order", id: o.id, label: orderLabel(o) });
 
   // A slip the client signed is on file, yet the dossier is still open: it is ready to be closed.
@@ -90,22 +92,32 @@ export function notices(companyId, { now = Date.now(), clientId = null } = {}) {
 
 const driftKey = (workOrderId, slot) => `drift:${workOrderId}:${slot}`;
 
+/** The slot the history offers a drifting work order now, as the brief shows it, or null when it offers none. */
+export function offeredDriftSlot(companyId, workOrderId, now = Date.now()) {
+  return notices(companyId, { now, full: true }).find((n) => n.code === "deadline_drift")?.refs.find((r) => r.workOrderId === workOrderId)?.slot ?? null;
+}
+
 /**
  * The owner's decision on the slot the history offers a work order drifting past its contractual deadline, made on
  * the approval card (review 25): fixed in the planning (the client is not told), or set aside with the owner's
  * reason, and then not offered again for that work order. `updateWorkOrder` is the repository's own.
  */
-export function decideDriftSlot(companyId, { workOrderId, slot, decision, decidedBy, reason, confirmed } = {}, updateWorkOrder) {
+export function decideDriftSlot(companyId, { workOrderId, slot, decision, decidedBy, reason, confirmed } = {}, updateWorkOrder, { now = Date.now() } = {}) {
   const order = owned("gmao_work_orders", companyId, workOrderId), by = String(decidedBy || "").trim().slice(0, 120);
   if (confirmed !== true || !by) throw new Error("Name who decides, and confirm.");
   if (!Number.isFinite(slot)) throw new Error("This slot is no longer offered. Look at the brief again.");
   if (decision === "accept") {
+    // Review 28, item 7: the slot fixed is the one the history offers now, by the day rule every proposal follows
+    // (shared/proposalDay.js); a slot from another page, or one no longer offered, is refused.
+    const problem = dayProblem(slot, now);
+    if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot today or later.");
+    if (offeredDriftSlot(companyId, order.id, now) !== slot) throw new Error("This slot is no longer offered. Look at the brief again.");
     const done = updateWorkOrder(companyId, order.id, { scheduledAt: slot, note: "Créneau fixé depuis le point du jour" });
     audit.append(companyId, { kind: "gmao", action: "gmao.driftSlotFixed", status: "done", note: new Date(slot).toISOString(), actor: by });
     return done;
   }
   if (decision !== "dismiss") throw new Error("Fix the slot or set it aside.");
-  const why = denialReason(reason), now = Date.now();
+  const why = denialReason(reason);
   db().prepare("INSERT OR IGNORE INTO gmao_actions(id,company_id,kind,request_key,work_order_id,payload,status,decision,decided_by,decided_at,result,created_at,updated_at) VALUES(?,?,'drift_slot',?,?,?,'dismissed','owner_dismissed',?,?,?,?,?)")
     .run(randomUUID(), companyId, driftKey(order.id, slot), order.id, JSON.stringify({ slot }), by, now, JSON.stringify({ reason: why }), now, now);
   audit.append(companyId, { kind: "gmao", action: "gmao.driftSlotSetAside", status: "dismissed", note: why, actor: by });

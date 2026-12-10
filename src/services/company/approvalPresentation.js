@@ -3,7 +3,7 @@ import { amountValue, argumentValue } from "./approvalArguments.js";
 import { approvalRecordTarget, approvalRecordTitle } from "./approvalRecord.js";
 import { operationText } from "../../i18n/operations.js";
 import { factsOf, jsonOf } from "../../shared/actionFacts.js";
-import { AMOUNT_ARGUMENT, amountArgument } from "../../shared/actionAmounts.js";
+import { sentAmount, unitsText } from "../../shared/sentAmounts.js";
 const titles = {
   "team.requestWork": "Transmettre une demande à une équipe",
   "team.reply": "Répondre à une équipe",
@@ -157,20 +157,22 @@ export function approvalSummary(
   // An amount is shown with the currency it counts in (amountCurrency): a currency code formatted in the owner's
   // language, a token's symbol after its exact figure, and a plain figure when no currency is known.
   // An amount that is not plain digits is shown as written, marked unreadable (approvalArguments.amountValue).
-  // An action whose executor reads its amount from one argument shows that argument's figure, the one sent
-  // (shared/actionAmounts.js); any other amount it carries is shown under its own label by the card.
-  const reads = AMOUNT_ARGUMENT[action.type];
-  const nested = action.params && typeof action.params === "object" ? action.params : null;
-  const sent = reads ? amountArgument(action.type, action) ?? amountArgument(action.type, nested) : null;
-  const amountKey = reads || first("amountCents", "amount");
-  const amount = reads ? sent : action[amountKey];
+  // An action whose executor sends an amount shows only the figure its reader reads, the one its request carries
+  // (shared/sentAmounts.js, review 28): never an amount written beside it, under params or in the input, that no
+  // executor sends. Any other amount it carries is shown under its own label by the card, and one that says another
+  // figure keeps it from being allowed. A balance whose decimals cannot be known is shown in base units, as written.
+  const sent = sentAmount(action.type, action);
+  const topKey = sent?.read?.[0] && !sent.read[0].includes(".") ? sent.read[0] : null;
+  const amountKey = sent ? topKey || "amount" : first("amountCents", "amount");
+  const amount = !sent ? action[amountKey] : sent.none || sent.held ? null : sent.unreadable ? sent.value : unitsText(sent);
+  const amountIn = sent && !sent.unreadable && sent.digits == null ? "" : sent?.currency || amountCurrency(action, teams);
   add(
     "Montant",
     amount != null && amount !== ""
-      ? amountValue(amountKey, amount, { locale, currency: amountCurrency(action, teams) })
+      ? amountValue(sent ? "amount" : amountKey, amount, { locale, currency: amountIn })
       : null,
     amountKey,
-    amount,
+    sent ? (topKey ? action[topKey] : undefined) : amount,
   );
   add(
     "Référence",

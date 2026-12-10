@@ -35,7 +35,8 @@
  * spending gate reads it (skillsRegistry checkOutflow). Any other money row counts only in the currency it names:
  * an ad platform, a card charge or an agent's token has its own.
  */
-import { AMOUNT_ARGUMENT, amountArgument, disagreeingAmounts } from "./actionAmounts.js";
+import { disagreeingAmounts } from "./actionAmounts.js";
+import { sentAmount, amountsBeside } from "./sentAmounts.js";
 
 export const EFFECTS = Object.freeze({
   read: { leaves: false, undo: null, money: false },
@@ -333,18 +334,25 @@ export function fieldOf(action = {}, path) {
 
 /**
  * The requirements an action lacks, by label (amount, currency, recipient, recipients, text, charge, customer, invoice,
- * record, job, price, transaction, wallet), and "amounts" when two of its arguments say the same amount with different
- * figures (shared/actionAmounts.js). An executor that reads its amount from one argument has it only there: a refund
- * that writes amountCents, where Stripe's executor reads amount, has no amount.
+ * record, job, price, transaction, wallet), and for its amount (review 28, shared/sentAmounts.js):
+ * - "amount" when its executor reads none where it reads it: a refund that writes amountCents, or nests its amount
+ *   under params, where Stripe's executor reads the action's amount, has no amount;
+ * - "amountUnreadable" when the figure the executor would send cannot be read as written ("1e3", "-5");
+ * - "amountReader" when the action moves money and its executor declares no reader of the figure it sends;
+ * - "amounts" when any other amount it carries, anywhere in it, says another figure than the one sent.
+ * An action whose executor sends no amount is checked as before: two of its arguments that say the same amount with
+ * different figures (shared/actionAmounts.js).
  */
 export function missingFacts(action = {}, extra = {}) {
   const row = factsOf(action.type);
-  const nested = action.params && typeof action.params === "object" ? action.params : null;
-  const has = (label, paths) => extra[label] != null || (label === "amount" && AMOUNT_ARGUMENT[action.type]
-    ? amountArgument(action.type, action) != null || amountArgument(action.type, nested) != null
+  const sent = sentAmount(action.type, action);
+  const has = (label, paths) => extra[label] != null || (label === "amount" && sent
+    ? !sent.none
     : paths.some((path) => fieldOf(action, path) != null));
   const missing = row.needs.filter(([label, ...paths]) => !has(label, paths)).map(([label]) => label);
-  if (disagreeingAmounts(action).length) missing.push("amounts");
+  if (row.money && !sent) missing.push("amountReader");
+  if (sent?.unreadable) missing.push("amountUnreadable");
+  if (sent ? amountsBeside(action.type, action, sent).length : disagreeingAmounts(action).length) missing.push("amounts");
   return [...new Set(missing)];
 }
 

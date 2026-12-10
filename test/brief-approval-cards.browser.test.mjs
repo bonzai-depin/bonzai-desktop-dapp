@@ -294,8 +294,15 @@ test('a refusal is in the brief\'s history with its reason, and on the proposal 
     await page.locator('.brief-section--done').getByText('Refusée : Déjà relancé par téléphone. · par Camille', { exact: true }).waitFor();
     await openLine(page, /Relances d’offres/);
     await page.getByText(/^Refusée avant, le .+ : Le client a demandé d’attendre janvier\.$/).waitFor();
-    // Review 25: the brief's sections stand 32 px apart, more than the lines inside them.
+    // Review 25: the brief's sections stand 32 px apart, more than the lines inside them. Review 28: in the sales brief
+    // they sit in .brief-lines, which kept 24 px; measured between the sections themselves, as drawn.
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.brief')).rowGap), '32px');
+    const apart = await page.evaluate(() => {
+      const sections = [...document.querySelectorAll('.brief-lines > *')].filter((el) => el.getBoundingClientRect().height > 0);
+      return sections.slice(1).map((el, i) => Math.round(el.getBoundingClientRect().top - sections[i].getBoundingClientRect().bottom));
+    });
+    assert.ok(apart.length >= 2, `sections measured: ${apart}`);
+    assert.deepEqual([...new Set(apart)], [32], 'each section 32 px from the next');
     await page.close();
 
     const maintenance = await page0(browser);
@@ -332,5 +339,84 @@ test('a decision main refuses says why on the card it was made on, in both brief
     await slot.getByRole('button', { name: 'Autoriser une fois', exact: true }).click();
     await slot.locator('.approval-card__error').getByText('Choisissez un créneau dans l’année qui vient.', { exact: true }).waitFor();
     assert.deepEqual([...errors, ...maintenance.errors], []);
+  } finally { await browser.close(); }
+});
+
+// Review 28, item 5: letting a client's next reports be published without asking is a standing approval, granted on
+// its card, which says what it covers; Deny keeps asking, with the owner's reason sent to main; stopping it is one click.
+async function mountPublishedReport(page, { standing = false } = {}) {
+  await page.evaluate(async (standing) => {
+    const source = await fetch('/src/components/company/CompanyMaintenanceBrief.vue').then((r) => r.text());
+    const { createApp, h } = await import(source.match(/from ["']([^"']*\/vue\.js(?:\?[^"']*)?)["']/)[1]);
+    const { default: Brief } = await import('/src/components/company/CompanyMaintenanceBrief.vue');
+    const { i18n, createI18nPlugin } = await import(source.match(/from ["']([^"']*\/src\/i18n\/index\.js(?:\?[^"']*)?)["']/)[1]);
+    i18n.setLocale('fr');
+    const now = Date.now(), calls = (window.__calls = []);
+    const report = { type: 'report', id: 'r1', clientId: 'c1', client: 'ACME', label: 'ACME · 2026-11', period: { key: '2026-11' }, counts: { requested: 4, finished: 3, open: 1 },
+      published: true, auto: false, decidedBy: 'Camille', decidedAt: now - 3600000, standing };
+    const api = new Proxy({
+      brief: async () => ({ generatedAt: now, since: now - 86400000, seenAt: null, empty: false, sections: { arrived: [], decide: [], unplaced: [], watch: [],
+        done: [{ code: 'reports_published', count: 1, params: {}, refs: [report] }] } }),
+      reports: async (...args) => { calls.push(['reports', ...args.slice(1)]); return { standing: args[2]?.enabled === true }; },
+      onChanged: () => () => {},
+    }, { get: (target, name) => target[name] ?? (async () => ({})) });
+    window.electronAPI = { db: { gmao: api } };
+    createApp({ render: () => h(Brief, { companyId: 'maintenance', roles: ['CEO'] }) }).use(createI18nPlugin()).mount('#app');
+  }, standing);
+  await page.locator('.brief-section--done .brief-line__head').first().click();
+  return page.locator('.brief-section--done .brief-item').filter({ hasText: 'ACME' });
+}
+const standingCalls = (page) => page.evaluate(() => window.__calls.filter((c) => c[1] === 'setStanding').map((c) => c[2]));
+
+test('a standing approval of a client\'s reports is granted or declined on its card, which says what it covers', { skip: !url, timeout: 180000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    if (shots) mkdirSync(shots, { recursive: true });
+    const { page, errors } = await page0(browser);
+    const item = await mountPublishedReport(page);
+    const open = item.getByRole('button', { name: 'Publier les prochains sans me consulter' });
+    await open.waitFor();
+    assert.equal(await item.locator('.approval-card').count(), 0, 'nothing is granted by the button itself');
+    await open.click();
+    const card = item.locator('.approval-card');
+    await card.waitFor();
+    assert.equal(await open.getAttribute('aria-expanded'), 'true');
+    assert.match(await card.locator('.approval-card__effect').textContent(), /^Publie chacun des prochains rapports mensuels de ACME sur sa page sans vous consulter\./);
+    await card.getByText('Les rapports mensuels de ACME seulement : les rapports des autres clients, et tout le reste, vous attendent toujours.').waitFor();
+    assert.equal(await card.getByRole('button', { name: 'Autoriser une fois' }).isDisabled(), true, 'a name first');
+    await item.getByLabel('Votre nom').fill('Camille');
+    // Declined with a reason: main keeps it, nothing is granted, and the card closes.
+    await card.getByRole('button', { name: 'Refuser', exact: true }).click();
+    await card.getByLabel('Votre raison, lue par l’équipe').fill('Je relis encore chaque mois.');
+    await card.getByRole('button', { name: 'Confirmer le refus' }).click();
+    await page.getByText('Les prochains rapports de ce client vous seront proposés.').waitFor();
+    await item.locator('.approval-card').waitFor({ state: 'detached' });
+    // Granted on the card.
+    await open.click();
+    await card.getByRole('button', { name: 'Autoriser une fois' }).click();
+    await page.getByText(/Les prochains rapports de ce client seront publiés sans vous consulter/).waitFor();
+    assert.deepEqual(await standingCalls(page), [
+      { clientId: 'c1', enabled: false, declined: true, reason: 'Je relis encore chaque mois.', enabledBy: 'Camille' },
+      { clientId: 'c1', enabled: true, confirmed: true, enabledBy: 'Camille' }]);
+    assert.deepEqual(errors, []);
+    await page.close();
+    // Stopped in one click, from the client's report.
+    const stopped = await page0(browser);
+    const standingItem = await mountPublishedReport(stopped.page, { standing: true });
+    await standingItem.getByRole('button', { name: 'Me redemander pour ce client' }).click();
+    assert.deepEqual(await standingCalls(stopped.page), [{ clientId: 'c1', enabled: false }]);
+    await stopped.page.close();
+    for (const theme of ['dark', 'light']) for (const width of [1440, 720]) {
+      const shown = await page0(browser, { theme, width });
+      const at = await mountPublishedReport(shown.page);
+      await at.getByRole('button', { name: 'Publier les prochains sans me consulter' }).click();
+      await at.locator('.approval-card').waitFor();
+      await at.getByLabel('Votre nom').fill('Camille');
+      await settled(shown.page);
+      assert.deepEqual(await overflow(shown.page), [], `${theme} ${width}: nothing past the right edge`);
+      if (shots) await at.screenshot({ path: `${shots}/maintenance-standing-${theme}-${width}.png` });
+      assert.deepEqual(shown.errors, []);
+      await shown.page.close();
+    }
   } finally { await browser.close(); }
 });

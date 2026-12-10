@@ -112,6 +112,10 @@ assert.deepEqual(reports.propose(id, { now }).filter((r) => r.client === "ZETA")
 assert.equal((await call(`/c/${zetaLink.token}/report-2026-11.html`)).status, 404);
 
 // ── Standing approval: only after one approval by hand, only for that client, only for later reports ──
+// Review 28, item 5: it is decided on its card. Declined there, nothing changes, and the owner's reason is kept.
+assert.throws(() => reports.setStanding(id, { clientId: acme.id, enabled: false, declined: true, enabledBy: "Owner", reason: " " }), /Give the reason/);
+assert.deepEqual(reports.setStanding(id, { clientId: acme.id, enabled: false, declined: true, enabledBy: "Owner", reason: "Je relis encore chaque mois." }), { standing: false, declined: true });
+assert.ok(audit.all(id).some((e) => e.action === "gmao.clientReport.standing" && e.status === "declined" && /Je relis encore chaque mois\./.test(JSON.stringify(e.extra)) && /Owner/.test(JSON.stringify(e.extra))));
 reports.setStanding(id, { clientId: acme.id, enabled: true, confirmed: true, enabledBy: "Owner", now: now + 1000 });
 const january = at(2027, 1, 4);
 listed = reports.propose(id, { now: january });

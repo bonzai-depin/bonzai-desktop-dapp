@@ -194,7 +194,8 @@
 .brief-rail__item:hover, .brief-rail__item.active { color: var(--bz-fg); }
 .brief-rail__item.active::after { transform: scaleX(1); }
 .brief-rail__item:focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; border-radius: var(--bz-r-sm); }
-.brief-lines { display: grid; gap: var(--bz-space-5); min-width: 0; }
+/* The sales brief's sections stand as far apart as the brief's own (review 28): more than the lines inside them. */
+.brief-lines { display: grid; gap: var(--bz-space-6); min-width: 0; }
 @keyframes brief-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes brief-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes brief-read { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

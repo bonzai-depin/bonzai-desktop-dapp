@@ -31,7 +31,7 @@ import CompanySourced from "./CompanySourced.vue";
 import CompanyWorkFound from "./CompanyWorkFound.vue";
 import SecondStep from "./SecondStep.vue";
 import ApprovalCard from "./ApprovalCard.vue";
-import { clientReportCard, clientRequestCard, maintenanceProposalCard, proposalGroupCard, quoteAgreementCard } from "../../services/company/approvalCard.js";
+import { clientReportCard, clientRequestCard, maintenanceProposalCard, proposalGroupCard, quoteAgreementCard, quoteFindingCard, standingReportCard } from "../../services/company/approvalCard.js";
 
 /**
  * The landing view of the maintenance team: a brief instead of a table. Each line is a count the
@@ -211,8 +211,15 @@ async function toggleReport(r) {
 const decideReport = (r, decision, reason) => mark(`report:${r.id}`) || run(() => gmao.reports(props.companyId, "decide", { id: r.id, decision, ...(decision === "dismiss" ? { reason } : {}), confirmed: true, decidedBy: owner.value, locale: i18n.state.locale }),
   decision === "approve" ? ui("Rapport publié sur la page du client. Il n’a pas été envoyé par e-mail.") : ui("Rapport écarté. Il ne sera pas publié."));
 const withdrawReport = (r) => run(() => gmao.reports(props.companyId, "withdraw", { id: r.id, decidedBy: owner.value }), (x) => (x.standingEnded ? ui("Rapport retiré de la page du client. Les prochains vous seront de nouveau proposés.") : ui("Rapport retiré de la page du client.")));
-const standingReport = (r, enabled) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled, confirmed: true, enabledBy: owner.value }),
-  enabled ? ui("Les prochains rapports de ce client seront publiés sans vous consulter. Vous pouvez arrêter à tout moment.") : ui("Les prochains rapports de ce client vous seront proposés."));
+// A standing approval of one client's reports is granted on its card, or declined there with the owner's reason, which
+// main keeps in the trail; stopping it is one click, from this client's report.
+const grantStanding = (r) => mark(`standing:${r.id}`) || run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: true, confirmed: true, enabledBy: owner.value }),
+  ui("Les prochains rapports de ce client seront publiés sans vous consulter. Vous pouvez arrêter à tout moment."));
+// The card stays open while its decision is saved, so an error shows on it; a decline closes it.
+const standingOpen = ref("");
+const declineStanding = (r, reason) => mark(`standing:${r.id}`) || run(async () => { const x = await gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: false, declined: true, reason, enabledBy: owner.value }); standingOpen.value = ""; return x; },
+  ui("Les prochains rapports de ce client vous seront proposés."));
+const stopStanding = (r) => run(() => gmao.reports(props.companyId, "setStanding", { clientId: r.clientId, enabled: false }), ui("Les prochains rapports de ce client vous seront proposés."));
 // Declined on its approval card, with the owner's reason: main keeps it, and refuses a refusal without one.
 const declineWeek = (reason) => mark("week") || run(() => gmao.week(props.companyId, "decline", { decidedBy: owner.value, reason }), ui("Semaine refusée. Elle ne sera plus proposée ; chaque demande reste traitée par vos consignes."));
 const undoWeek = () => run(() => gmao.week(props.companyId, "undo", { confirmed: true, decidedBy: owner.value }), (r) => ui("{undone} créneau(x) retiré(s) ; {kept} déjà modifié(s) depuis sont restés en place.", r));
@@ -229,7 +236,11 @@ const salesNote = (r) => ({ lost: ui("Le dossier ouvert chez {team} est perdu : 
   open: ui("Classé depuis la proposition à {team} : à ajouter à son dossier client, qui garde son prix.", r.sales),
   settled: ui("Classé après que {team} a conclu son dossier, qui garde son prix : ce constat se chiffre à part, ici ou dans un nouveau dossier client.", r.sales) })[r.sales?.state] || "";
 const findingState = (f) => [f.finding === "fault" && ui("défaut constaté"), f.outcome === "out_of_service" ? ui("laissé hors service") : f.outcome === "degraded" ? ui("laissé en fonctionnement dégradé") : ""].filter(Boolean).join(" · ");
-const dismissQuote = (r) => run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
+// Decided on the finding's card: no quote, with the owner's reason, which main keeps and the history shows.
+const dismissQuote = (r, reason) => mark(`quote:${r.workOrderId}`) || run(() => gmao.dismissQuoteFinding(props.companyId, { workOrderId: r.workOrderId, decidedBy: owner.value, reason }), ui("Constat écarté : aucun devis ne sera proposé pour lui."));
+// Allow on the finding's card: the quote is prepared here (a draft, nothing sent), or the finding joins the case open at
+// the team that sells.
+const allowFinding = (r) => (r.sales?.state === "open" ? mark(`quote:${r.workOrderId}`) || proposeToSales(r) : emit("prepare-quote", r.workOrderId, r.findings[0]));
 // When the owner also has a team that keeps customer cases, the finding can go there as a case instead: selling is that team's work.
 const salesTeams = ref([]), salesTarget = ref({});
 const hasQuoteFindings = computed(() => !!brief.value?.sections?.decide?.some((l) => l.code === "quotes_to_prepare"));
@@ -531,8 +542,8 @@ async function decide(l, decision, reason) {
     </header>
     <form class="brief-ask" :class="{ 'is-reading': busy }" @submit.prevent="ask()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">search</span>
-        <input v-model="question" type="text" maxlength="500" :placeholder="ui('Posez une question, ou dites à l’équipe quoi faire : « préventif en retard », « prépare les visites du site nord »…')" :aria-label="ui('Question ou consigne pour l’équipe')" /></label>
-      <button class="bz-btn" :disabled="busy || !question.trim()">{{ ui("Demander") }}</button>
+        <input v-model="question" v-tip="ui('Une question sur vos fiches, ou une consigne à confier à l’équipe.')" type="text" maxlength="500" :placeholder="ui('Posez une question, ou dites à l’équipe quoi faire : « préventif en retard », « prépare les visites du site nord »…')" :aria-label="ui('Question ou consigne pour l’équipe')" /></label>
+      <button v-tip="ui('Cherche la réponse dans vos fiches. Rien n’est modifié.')" class="bz-btn" :disabled="busy || !question.trim()">{{ ui("Demander") }}</button>
       <button v-if="roles.length" type="button" class="bz-btn bz-btn--primary" :disabled="busy || !question.trim()" @click="prepareCommand">{{ ui("Confier à l’équipe") }}</button>
     </form>
     <article v-if="command?.refused" class="brief-line open brief-nothing" data-tour="brief-nothing">
@@ -570,7 +581,7 @@ async function decide(l, decision, reason) {
             <tbody><tr v-for="g in answer.groups" :key="g.key"><th scope="row">{{ queryGroupLabel(ui, answer.understood, g) }}</th><td>{{ g.count }}</td><td v-if="g.sum != null">{{ money(g.sum) }}</td></tr></tbody>
           </table>
           <ul><li v-for="r in answer.refs" :key="r.key">
-            <button v-if="r.type === 'work_order'" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button>
+            <button v-if="r.type === 'work_order'" v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button>
             <p v-else class="brief-ref brief-ref--plain"><strong>{{ r.label }}</strong></p>
           </li></ul>
           <p v-if="answer.count > answer.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: answer.refs.length, count: answer.count }) }}</p>
@@ -578,7 +589,7 @@ async function decide(l, decision, reason) {
         <template v-else-if="answer.understood">
           <p class="brief-answer__figure"><b class="bz-metric">{{ answer.count }}</b> {{ ui("intervention(s)") }} <span v-for="chip in understood" :key="chip" class="brief-chip">{{ chip }}</span></p>
           <p class="brief-sub">{{ ui("Ce chiffre est le nombre de dossiers listés ci-dessous.") }}</p>
-          <ul><li v-for="r in answer.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong></button></li></ul>
+          <ul><li v-for="r in answer.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong></button></li></ul>
           <p v-if="answer.count > answer.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: answer.refs.length, count: answer.count }) }}</p>
         </template>
         <p v-else-if="answer.refused">{{ queryRefusal(ui, answer.refused) }} {{ ui("Aucun chiffre n’est donné.") }}</p>
@@ -597,7 +608,7 @@ async function decide(l, decision, reason) {
       <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>{{ ui("{documents} document(s) et {proposals} proposition(s) ne sont rattachés à aucun client : affichez tous les clients pour les voir.", brief.hidden) }}
     </p>
     <p v-if="error" class="brief-error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
+    <p v-if="notice" class="brief-notice" role="status">{{ notice }}<button v-tip="ui('Fermer le message')" :aria-label="ui('Fermer le message')" @click="notice = ''">×</button></p>
     <div v-if="brief?.empty && !guided" class="brief-empty">
       <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
       <p>{{ hasClients ? ui("Importez un registre, un rapport ou un message : l’équipe le classe et vous dit ce qui attend.") : ui("Ajoutez un client, ou importez votre registre : les sites, équipements et interventions en sont créés.") }}</p>
@@ -671,7 +682,7 @@ async function decide(l, decision, reason) {
           </div>
           <ul v-if="l.code !== 'facts_disputed'">
             <li v-for="r in l.refs" :key="r.id" class="brief-item">
-              <button class="brief-ref" @click="openRef(r)">
+              <button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)">
                 <strong>{{ refLabel(r) }}</strong>
                 <small v-if="r.type === 'field_report'">{{ [ui("Envoyé par {name} pour le {date}", { name: r.technician, date: r.day }), r.site, r.photos ? ui("{count} photo(s)", { count: r.photos }) : "", r.signed ? ui("signé sur place") : ""].filter(Boolean).join(" · ") }}</small>
                 <small v-else-if="r.type === 'finding_case'">{{ caseState(r) }}</small>
@@ -723,16 +734,14 @@ async function decide(l, decision, reason) {
                 </ul>
                 <small v-if="salesNote(r)">{{ salesNote(r) }}</small>
                 <small v-if="r.sales?.state !== 'open'">{{ ui("Aucun montant n’est proposé : le devis se chiffre avec les règles tarifaires de ce client, et reste un brouillon jusqu’à votre envoi.") }}</small>
-                <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
-                <div class="brief-actions">
-                  <button v-if="r.sales?.state !== 'open'" class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy" @click="emit('prepare-quote', r.workOrderId, r.findings[0])">{{ ui("Préparer le devis") }}</button>
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'quote:' + r.workOrderId" @click="arm('quote:' + r.workOrderId)">{{ ui("Pas de devis pour ce constat") }}</button>
-                </div>
-                <SecondStep v-if="armed === 'quote:' + r.workOrderId" :busy="busy" :label="ui('Ne proposer aucun devis pour ce constat')" @confirm="dismissQuote(r)" @cancel="armed = ''" />
-                <div v-if="r.sales?.state === 'open'" class="brief-actions">
-                  <button class="bz-btn bz-btn--primary bz-btn--sm" :disabled="busy || !owner.trim()" v-tip="ui('Ajoute ce constat au dossier client déjà ouvert pour cette intervention. Aucun second dossier n’est créé.')" @click="proposeToSales(r)">{{ ui("Ajouter au dossier de {team}", r.sales) }}</button>
-                </div>
-                <div v-else-if="salesTeams.length" class="brief-actions">
+                <!-- Decided on its card (review 28): Allow prepares the quote, or adds the finding to the case the team that sells
+                     already has open; Deny sets it aside with the owner's reason, which the history shows. -->
+                <ApprovalCard :card="quoteFindingCard(r, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('quote:' + r.workOrderId)" :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'"
+                  :once-tip="r.sales?.state === 'open' ? 'companyScreen.approvalFindingCaseTip' : 'companyScreen.approvalFindingQuoteTip'"
+                  @allow="allowFinding(r)" @deny="dismissQuote(r, $event)">
+                  <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
+                </ApprovalCard>
+                <div v-if="r.sales?.state !== 'open' && salesTeams.length" class="brief-actions">
                   <label v-if="salesTeams.length > 1" class="brief-field">{{ ui("Équipe qui vend") }}
                     <select v-model="salesTarget[r.workOrderId]"><option :value="undefined" disabled>{{ ui("Choisir une équipe") }}</option><option v-for="t in salesTeams" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
                   <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim() || !salesTeamFor(r)" v-tip="ui('Ouvre un dossier client dans cette équipe, avec le constat et ce que le technicien prévoit. Le dossier d’intervention reste ici.')" @click="proposeToSales(r)">
@@ -755,11 +764,14 @@ async function decide(l, decision, reason) {
                 <template v-else>
                   <label class="brief-field">{{ ui("Votre nom") }}<input v-model="owner" type="text" maxlength="120" /></label>
                   <div class="brief-actions">
-                    <button class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'withdraw:' + r.id" @click="arm('withdraw:' + r.id)">{{ ui("Retirer de la page du client") }}</button>
-                    <button v-if="!r.standing" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy || !owner.trim()" @click="standingReport(r, true)">{{ ui("Publier les prochains sans me consulter") }}</button>
-                    <button v-else class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="standingReport(r, false)">{{ ui("Me redemander pour ce client") }}</button>
+                    <button v-tip="ui('Retire ce rapport de la page du client : son lien ne le montre plus. Un accord permanent pour ce client prend fin.')" class="bz-btn bz-btn--sm" :disabled="busy || !owner.trim()" :aria-expanded="armed === 'withdraw:' + r.id" @click="arm('withdraw:' + r.id)">{{ ui("Retirer de la page du client") }}</button>
+                    <!-- A standing approval is granted on its card (review 28), which says what it covers; stopping it is one click. -->
+                    <button v-if="!r.standing" v-tip="ui('Montre ce que couvrirait un accord permanent pour ce client : vous le décidez sur sa carte.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="standingOpen === r.id" @click="standingOpen = standingOpen === r.id ? '' : r.id">{{ ui("Publier les prochains sans me consulter") }}</button>
+                    <button v-else v-tip="ui('Les prochains rapports de ce client vous seront de nouveau proposés avant d’être publiés.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" @click="stopStanding(r)">{{ ui("Me redemander pour ce client") }}</button>
                   </div>
                   <SecondStep v-if="armed === 'withdraw:' + r.id" :busy="busy" :label="ui('Retirer ce rapport de la page du client')" @confirm="withdrawReport(r)" @cancel="armed = ''" />
+                  <ApprovalCard v-if="!r.standing && standingOpen === r.id" :card="standingReportCard(r, { locale: i18n.state.locale })" :busy="busy" :error="errorOf('standing:' + r.id)"
+                    :blocked="owner.trim() ? '' : 'companyScreen.approvalNameFirst'" once-tip="companyScreen.approvalStandingTip" @allow="grantStanding(r)" @deny="declineStanding(r, $event)" />
                 </template>
               </div>
               <div v-if="r.type === 'action' && l.code === 'actions_proposed'" class="brief-action">
@@ -791,13 +803,13 @@ async function decide(l, decision, reason) {
               <div v-else-if="r.type === 'action'" class="brief-action">
                 <small>{{ r.scheduledAt ? ui("Retenu : {date} · autorisé par {name}", { date: when(r.scheduledAt), name: r.decidedBy }) : ui("Pris en compte · autorisé par {name}", { name: r.decidedBy }) }}</small>
                 <div v-if="r.reversible" class="brief-actions">
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce créneau") }}</button>
+                  <button v-tip="ui('Retire ce créneau du planning ; ce type d’action attend ensuite de nouveau votre accord.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce créneau") }}</button>
                 </div>
                 <SecondStep v-if="r.reversible && armed === 'undo:' + r.id" :busy="busy" :label="ui('Retirer ce créneau du planning')" :note="ui('Ce type d’action attend ensuite de nouveau votre accord.')" @confirm="undoAction(r)" @cancel="armed = ''" />
               </div>
               <div v-else-if="r.type === 'auto'" class="brief-action">
                 <div class="brief-actions">
-                  <button class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce classement") }}</button>
+                  <button v-tip="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" class="bz-btn bz-btn--ghost bz-btn--sm" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler ce classement") }}</button>
                 </div>
                 <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Défaire ce classement')" :note="ui('La proposition revient dans votre revue, et le classement automatique s’arrête pour cette catégorie.')" @confirm="undo(r)" @cancel="armed = ''" />
               </div>

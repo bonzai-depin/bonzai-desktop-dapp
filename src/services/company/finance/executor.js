@@ -1,4 +1,6 @@
 import { FINANCE_ACTIONS } from './actions.js';
+// A draft invoice's item or lines are sent as their reader reads them (shared/sentAmounts.js), or nothing leaves.
+import { SENT_AMOUNT, sendable } from '../../../shared/sentAmounts.js';
 
 export function formEncode(value, prefix = '', out = new URLSearchParams()) {
   for (const [key, item] of Object.entries(value || {})) {
@@ -51,6 +53,7 @@ export async function executeFinanceAction(type, params = {}, call, idempotencyK
     url += `?${query}`;
   } else if (spec.method !== 'GET') {
     if (!idempotencyKey) throw new Error('A durable idempotency key is required for financial changes');
+    if (Object.hasOwn(SENT_AMOUNT, type)) sendable(type, params);
     const payload = { ...(params.payload || {}) };
     for (const key of spec.required || []) if (payload[key] == null || payload[key] === '') throw new Error(`Missing ${key}`);
     if (type === 'qonto.sendInvoice' && (!Array.isArray(payload.send_to) || !payload.send_to.length || payload.send_to.some(value => typeof value !== 'string' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)))) throw new Error('Valid invoice recipient emails are required');

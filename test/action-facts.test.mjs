@@ -54,7 +54,7 @@ test("each row says what its executor does", () => {
 test("an amount counts in the currency the executor uses, and none is made up", () => {
   const teams = [{ id: "t", charter: { rules: { currency: "CHF" } } }];
   // A ledger outflow of a known team counts in its ledger currency: nothing is missing, and the card says CHF.
-  const bill = approvalCard({ type: "qbo.payBill", amount: 40, companyId: "t" }, { teams });
+  const bill = approvalCard({ type: "qbo.payBill", payload: { TotalAmt: 40 }, companyId: "t" }, { teams });
   assert.deepEqual(bill.missing, []);
   assert.match(bill.args.find((a) => a.label === "Amount").value, /CHF/);
   // An ad budget or a card charge counts in its own currency: the team's is not lent to it, and no symbol is shown.
@@ -65,7 +65,7 @@ test("an amount counts in the currency the executor uses, and none is made up", 
   const withdrawal = approvalCard({ type: "smartAgent.withdrawEarnings", jobId: "7", amount: "0.000150000000000001", currency: "AGENT" }, { locale: "fr" });
   assert.equal(withdrawal.args.find((a) => a.label === "Montant").value, "0.000150000000000001 AGENT");
   // Where a known service is named, what leaves says where it goes.
-  assert.equal(approvalCard({ type: "qbo.payBill", amount: 40, currency: "EUR" }).leaves.to, "QuickBooks");
+  assert.equal(approvalCard({ type: "qbo.payBill", payload: { TotalAmt: 40 }, currency: "EUR" }).leaves.to, "QuickBooks");
   assert.match(approvalCard({ type: "tenders.searchNotices", recordId: "r" }).effect, /to BOAMP\./);
 });
 

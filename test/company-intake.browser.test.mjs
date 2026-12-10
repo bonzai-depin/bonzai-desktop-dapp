@@ -394,3 +394,52 @@ test(
     }
   },
 );
+
+// Review 28, item 10: a row the owner set aside says so, with the reason when one was given; none is required, and the
+// history records "Dismissed by the owner" either way. Read in the owner's language, in dark and light, wide and narrow.
+test(
+  "a row the owner dismissed says so, with the reason when one was given",
+  { skip: !url, timeout: 120000 },
+  async () => {
+    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const shots = process.env.BONZAI_SHOTS_DIR;
+    try {
+      for (const theme of ["dark", "light"]) for (const width of [1440, 720]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } }), errors = [];
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(url + "/src/assets/tokens.css");
+        await page.setContent(
+          `<html data-theme="${theme}"><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg)}*{box-sizing:border-box}</style><div id="fixture"></div></html>`,
+        );
+        await page.evaluate(async (servedDeps) => {
+          const { createApp, h } = await import(`/node_modules/.vite/deps/vue.js?v=${servedDeps}`);
+          const { default: Intake } = await import("/src/components/company/CompanyIntake.vue");
+          const componentSource = await (await fetch("/src/components/company/CompanyIntake.vue")).text();
+          const { i18n } = await import(componentSource.match(/from\s*["']([^"']*\/i18n\/index\.js[^"']*)["']/)[1]);
+          i18n.setLocale("fr");
+          const row = (id, name, extra) => ({ id, revision: 2, status: "dismissed", decision: "owner_dismissed", error: null,
+            data: { type: "client", data: { name, email: `${id}@example.org` }, confidence: 0.9, evidence: name }, ...extra });
+          const source = { id: "source", name: "Import clients", status: "completed", cursor: 1, chunkCount: 1, text: "CFE, Atelier Nord",
+            actions: [row("a1", "CFE", { reason: "Doublon de la fiche existante." }), row("a2", "Atelier Nord", { reason: null })] };
+          window.electronAPI = { db: { companyIntake: {
+            snapshot: async () => ({ sources: [source], mailboxes: [], counts: [{ status: "completed", count: 1 }] }),
+            readSource: async () => source,
+            onChanged: () => () => {},
+          } } };
+          createApp({ render: () => h(Intake, { companyId: "team" }) }).mount("#fixture");
+        }, await servedDepsVersion(url));
+        await page.getByRole("button", { name: /Import clients/ }).click();
+        const notes = page.locator(".intake-note");
+        await notes.first().waitFor();
+        assert.deepEqual(await notes.allTextContents(), ["Ignoré par le propriétaire : Doublon de la fiche existante.", "Ignoré par le propriétaire"]);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${theme} ${width} overflows`);
+        if (shots) await page.locator(".intake-action").first().locator("xpath=..").screenshot({ path: `${shots}/intake-dismissed-${theme}-${width}.png`, animations: "disabled" });
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  },
+);

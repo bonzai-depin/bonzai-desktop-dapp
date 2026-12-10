@@ -349,7 +349,7 @@ const examples = computed(() => (hasTrade.value
           <p><strong v-tip="ui('Les mesures de ce que l’équipe livre, sur la même période. Chacune ouvre les dossiers qu’elle compte, d’abord ceux qui la manquent.')">{{ ui("Mesuré par") }}</strong>
             <template v-for="m in measures" :key="m.code"><button v-if="m.refs.length" type="button" class="brief-link" :aria-expanded="measureOpen === m.code" @click="measureOpen = measureOpen === m.code ? '' : m.code">{{ m.text }}</button><span v-else>{{ m.text }}</span></template></p>
           <ul v-if="openMeasure" class="brief-measures__records">
-            <li v-for="r in openMeasure.refs" :key="r.id"><button type="button" class="brief-ref" @click="openRef(r)"><strong>{{ visibleText(r.label) }}</strong><small v-if="missingText(r)">{{ missingText(r) }}</small></button></li>
+            <li v-for="r in openMeasure.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" type="button" class="brief-ref" @click="openRef(r)"><strong>{{ visibleText(r.label) }}</strong><small v-if="missingText(r)">{{ missingText(r) }}</small></button></li>
           </ul>
         </div>
         <p v-if="brief.outcome?.blockers.length" class="brief-blockers"><strong><span class="material-symbols-outlined" aria-hidden="true">block</span>{{ ui("Ce qui bloque") }}</strong>
@@ -358,8 +358,8 @@ const examples = computed(() => (hasTrade.value
     </header>
     <form class="brief-ask" :class="{ 'is-reading': readingNow }" data-tour="overview-ask" @submit.prevent="read()">
       <label class="brief-ask__field"><span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
-        <input v-model="said" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
-      <button class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
+        <input v-model="said" v-tip="ui('Ce qui est arrivé, une question, une consigne ou un travail à confier, en une phrase.')" type="text" maxlength="2000" :placeholder="ui('Dites-le en une phrase : ce qui est arrivé, une question, une consigne, un travail à confier…')" :aria-label="ui('Votre phrase pour l’équipe')" /></label>
+      <button v-tip="ui('L’équipe lit votre phrase et vous montre ce qu’elle en a compris.')" class="bz-btn bz-btn--primary" :disabled="busy || !said.trim()">{{ ui("Dire à l’équipe") }}</button>
     </form>
     <CompanyReaderState :reader="reader" :again="!!heard" :waiting="ui('L’équipe lit vos phrases une fois le modèle de texte chargé. En attendant, dites-lui comment prendre la vôtre.')" @retry="readAgain" />
     <p v-if="!heard && brief?.empty" class="brief-sub">{{ ui("Par exemple :") }} <template v-for="(e, i) in examples" :key="e"><button class="brief-link" @click="said = e">{{ e }}</button><template v-if="i < examples.length - 1"> · </template></template>
@@ -416,7 +416,7 @@ const examples = computed(() => (hasTrade.value
         <template v-if="heard.understood && heard.verdict">
           <p class="brief-answer__figure"><b class="bz-metric">{{ { yes: ui("Oui"), no: ui("Non"), none: ui("Aucun dossier") }[heard.verdict] }}</b><span v-for="chip in questionChips(ui, heard.understood)" :key="chip" class="brief-chip">{{ chip }}</span></p>
           <p class="brief-sub">{{ heard.verdict === "none" ? ui("L’équipe ne suit aucune offre pour ce client.") : ui("La réponse est l’état enregistré de ses offres, listées ci-dessous.") }}</p>
-          <ul><li v-for="r in heard.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span>{{ ui(SALES_STAGE_LABELS[r.stage]) }}</span></button></li></ul>
+          <ul><li v-for="r in heard.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span>{{ ui(SALES_STAGE_LABELS[r.stage]) }}</span></button></li></ul>
         </template>
         <template v-else-if="heard.understood">
           <p class="brief-answer__figure">
@@ -425,7 +425,7 @@ const examples = computed(() => (hasTrade.value
             <span v-for="chip in questionChips(ui, heard.understood)" :key="chip" class="brief-chip">{{ chip }}</span>
           </p>
           <p class="brief-sub">{{ heard.sum != null ? ui("Ce montant est la somme des enregistrements listés ci-dessous.") : ui("Ce chiffre est le nombre d’enregistrements listés ci-dessous.") }}<template v-if="heard.unvalued"> {{ ui("{count} dossier(s) sans montant ne sont pas dans la somme.", { count: heard.unvalued }) }}</template></p>
-          <ul><li v-for="r in heard.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button></li></ul>
+          <ul><li v-for="r in heard.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><span v-if="r.value != null">{{ money(r.value) }}</span></button></li></ul>
           <p v-if="heard.count > heard.refs.length" class="brief-sub">{{ ui("Les {shown} premiers sur {count}.", { shown: heard.refs.length, count: grouped(heard.count) }) }}</p>
         </template>
         <p v-else>{{ hasTrade ? ui("Question non comprise. Nommez ce que vous cherchez (dossiers, devis, réclamations, tâches), un état, une période ou un client.") : ui("Question non comprise. Nommez ce que vous cherchez (tâches), un état (bloquées, en cours, terminées) ou une période.") }} {{ ui("Aucun chiffre n’est donné.") }}</p>
@@ -511,7 +511,7 @@ const examples = computed(() => (hasTrade.value
               <CompanyRegisterQuestion v-for="r in l.refs" :key="r.id + r.values.map((v) => v.value).join('|')" :company-id="companyId" :fact="r" @answered="load" />
             </div>
             <template v-else-if="l.code === 'rule_breach'">
-              <ul><li v-for="r in l.refs" :key="r.id"><button class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><small v-if="r.missing">{{ missingText(r) }}</small></button></li></ul>
+              <ul><li v-for="r in l.refs" :key="r.id"><button v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)"><strong>{{ r.label }}</strong><small v-if="r.missing">{{ missingText(r) }}</small></button></li></ul>
               <div v-if="ruleOf(l)" class="brief-decision">
                 <template v-if="TEAM_RULES[l.params.rule].action && !l.params.act">
                   <p class="brief-sub">{{ ruleAction(ui, { rule: l.params.rule }) }}</p>
@@ -525,7 +525,7 @@ const examples = computed(() => (hasTrade.value
             <ul v-else>
               <li v-for="r in l.refs" :key="r.id" class="brief-item">
                 <template v-if="r.type === 'action'">
-                  <button class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small><small v-if="r.declined">{{ declinedNote(r) }}</small></button>
+                  <button v-tip="ui('Ouvre les ventes, où ce dossier est suivi.')" class="brief-ref" @click="emit('open-view', 'sales')"><strong>{{ r.label }}</strong><small v-if="r.rule">{{ ruleSentence(ui, r.rule, money) }}</small><small v-if="r.setAside">{{ ui("Écartée le {date}, proposée de nouveau", { date: day(r.setAside) }) }}</small><small v-if="r.declined">{{ declinedNote(r) }}</small></button>
                   <!-- A purchase is decided on its own figures, with no follow-up date: the same panel as the studio's. -->
                   <CompanyRenderingPurchases v-if="s.id === 'decide' && r.need" :company-id="companyId" :production-key="r.need.productionKey" />
                   <div v-else-if="s.id === 'decide'" class="brief-action">
@@ -554,12 +554,12 @@ const examples = computed(() => (hasTrade.value
                     <div class="brief-actions">
                       <span v-if="r.decision === 'auto'" class="brief-chip">{{ ui("Fait sans vous demander") }}</span>
                       <span v-if="r.nextAt" class="brief-chip">{{ day(r.nextAt) }}</span>
-                      <button v-if="r.reversible" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler") }}</button>
+                      <button v-if="r.reversible" v-tip="ui('Remet comme avant ce que cette action a changé ; ce type d’action attend ensuite de nouveau votre accord.')" class="bz-btn bz-btn--ghost" :disabled="busy" :aria-expanded="armed === 'undo:' + r.id" @click="arm('undo:' + r.id)">{{ ui("Annuler") }}</button>
                     </div>
                     <SecondStep v-if="armed === 'undo:' + r.id" :busy="busy" :label="ui('Annuler cette action')" :note="ui('Ce qu’elle a changé est remis comme avant, et ce type d’action attend de nouveau votre accord.')" @confirm="undoAction(r)" @cancel="armed = ''" />
                   </template>
                 </template>
-                <button v-else class="brief-ref" @click="openRef(r)">
+                <button v-else v-tip="ui('Ouvre la fiche dont vient cette ligne.')" class="brief-ref" @click="openRef(r)">
                   <strong>{{ refLabel(r) }}</strong>
                   <small v-if="r.evidence" class="brief-evidence">{{ r.evidence }}</small>
                   <small v-if="r.error">{{ visibleText(r.error) }}</small>

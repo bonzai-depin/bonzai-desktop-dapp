@@ -125,8 +125,14 @@ export function withdraw(companyId, { id, decidedBy, now = Date.now() } = {}) {
 }
 
 /** Lets one client's monthly report be published without asking, or asks again. */
-export function setStanding(companyId, { clientId, enabled, confirmed, enabledBy, now = Date.now() } = {}) {
+export function setStanding(companyId, { clientId, enabled, confirmed, enabledBy, declined = false, reason, now = Date.now() } = {}) {
   const client = owned("gmao_clients", companyId, clientId);
+  // Declined on its approval card (review 28): nothing changes, and the owner's reason is kept in the trail.
+  if (!enabled && declined) {
+    const why = denialReason(reason), by = who(enabledBy);
+    audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "declined", note: client.name, approvedBy: by, reason: why });
+    return { standing: !!standingRow(companyId, client.id), declined: true };
+  }
   if (!enabled) {
     db().prepare("DELETE FROM gmao_action_autonomy WHERE company_id=? AND kind=? AND client_id=?").run(companyId, REPORT_KIND, client.id);
     audit.append(companyId, { kind: "gmao", action: "gmao.clientReport.standing", status: "disabled", note: client.name });

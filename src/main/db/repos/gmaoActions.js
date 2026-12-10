@@ -325,10 +325,13 @@ export function decide(companyId, input = {}) {
       action = row(companyId, r.id);
       edited = typed = true;
     }
+    // The rule the approval card applies too (shared/proposalDay.js): today or later, and within a year, for the slot
+    // that would be booked, whether or not the owner changed it (review 28).
+    if (r.draft == null) {
+      const problem = dayProblem(input.scheduledAt ?? parse(r.payload, {}).scheduledAt);
+      if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot today or later.");
+    }
     if (r.draft == null && input.scheduledAt != null && input.scheduledAt !== parse(r.payload, {}).scheduledAt) {
-      // The rule the approval card applies too (shared/proposalDay.js): to come, and within a year.
-      const problem = dayProblem(input.scheduledAt);
-      if (problem) throw new Error(problem === "far" ? "Choose a slot within a year." : "Choose a slot in the future.");
       db().prepare("UPDATE gmao_actions SET payload=? WHERE id=?").run(JSON.stringify({ ...parse(r.payload, {}), scheduledAt: input.scheduledAt, late: !!parse(r.payload, {}).deadline && input.scheduledAt > parse(r.payload, {}).deadline }), r.id);
       action = row(companyId, r.id);
       edited = true;

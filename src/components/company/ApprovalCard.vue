@@ -103,6 +103,9 @@ const MISSING = {
   checked: "companyScreen.approvalCheckListFirst",
   // Two arguments that say the same amount with different figures (card.amounts, as the owner reads them).
   amounts: "companyScreen.approvalAmountsDisagree",
+  // The figure an executor would send cannot be read as written; an executor that moves money reads none (review 28).
+  amountUnreadable: "companyScreen.approvalAmountUnreadable",
+  amountReader: "companyScreen.approvalNoAmountReader",
 };
 const missingLine = (m) => m === "amounts"
   ? t(MISSING.amounts, { first: props.card.amounts?.[0] || "?", second: props.card.amounts?.slice(1).join(", ") || "?" })

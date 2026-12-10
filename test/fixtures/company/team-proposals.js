@@ -120,7 +120,7 @@ assert.equal(standing.waiting("dates")[0].id, moved.id);
 assert.ok(standing.waiting("dates")[0].nextAt > Date.now());
 // A day typed by the owner is within a year (U23).
 assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: Date.now() + 40 * 365 * DAY, confirmed: true, decidedBy: "Camille" }), /within a year/);
-assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: Date.now() - DAY, confirmed: true, decidedBy: "Camille" }), /in the future/);
+assert.throws(() => standing.decide("dates", { id: moved.id, decision: "approve", nextAt: Date.now() - 2 * DAY, confirmed: true, decidedBy: "Camille" }), /today or a later day/);
 // Review 25: the approval card applies main's rule from the same function, so a day it lets through is a day main
 // accepts, and a day main refuses keeps Allow off: a past day, and one past a year, for a follow-up or a slot.
 for (const [day, missing] of [[Date.now() - DAY, ["date"]], [Date.now() + 40 * 365 * DAY, ["far"]], [Date.now() + 367 * DAY, ["far"]], [Date.now() + 10 * DAY, []], [null, ["date"]]]) {

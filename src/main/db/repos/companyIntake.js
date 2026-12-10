@@ -725,8 +725,13 @@ const waitsForReview = (data) => NEEDS_REVIEW.includes(data.type) && !fromReader
  * One decision for every proposal of a source that waits with no objection (archives of
  * finished work, reference sheets). Held rows keep their individual review.
  */
+// Review 28, item 10: the rows a source proposes are the owner's own imported rows, so setting one aside needs no
+// reason; one given is kept with it. The trail says who set it aside either way.
+export const OWNER_DISMISSED = "Dismissed by the owner";
+const optionalReason = (value) => String(value ?? "").trim().slice(0, 1000) || null;
 export const reviewBatch = transaction((id, input = {}) => {
   company(id);
+  const reason = input.decision === 'dismiss' ? optionalReason(input.reason) : null;
   const s = read(id, input.sourceId);
   if (!['apply', 'dismiss'].includes(input.decision)) throw new Error('Choose to confirm or dismiss.');
   if (input.decision === 'apply' && input.confirmed !== true) throw new Error('Confirm the extracted fields.');
@@ -740,7 +745,7 @@ export const reviewBatch = transaction((id, input = {}) => {
     if (a.status !== 'review' || !!a.error !== held) continue;
     if (types && !types.includes(a.data.type)) continue;
     if (input.decision === 'dismiss')
-      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(a.id);
+      db().prepare("UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',reason=?,decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?").run(reason, a.id);
     else {
       if (s.data.metadata?.mode === 'historical' && !pastOnly(a.data)) continue;
       apply(id, a, s, true);
@@ -748,7 +753,7 @@ export const reviewBatch = transaction((id, input = {}) => {
     changed++;
   }
   summarize(id, s);
-  event(id, s.id, input.decision === 'dismiss' ? 'dismissed' : 'reviewed', s.name, { batch: true, count: changed });
+  event(id, s.id, input.decision === 'dismiss' ? 'dismissed' : 'reviewed', s.name, { batch: true, count: changed, ...(input.decision === 'dismiss' ? { reason: reason || OWNER_DISMISSED } : {}) });
   return { ...readSource(id, { id: s.id }), batch: { changed } };
 });
 /**
@@ -969,9 +974,9 @@ export const review = transaction((id, input) => {
   if (input.decision === "dismiss")
     db()
       .prepare(
-        "UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?",
+        "UPDATE company_intake_actions SET status='dismissed',revision=revision+1,decision='owner_dismissed',reason=?,decided_at=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) WHERE id=?",
       )
-      .run(a.id);
+      .run(optionalReason(input.reason), a.id);
   else {
     if (input.confirmed !== true)
       throw new Error("Confirm the extracted fields.");
@@ -991,7 +996,7 @@ export const review = transaction((id, input) => {
     s.id,
     input.decision === "dismiss" ? "dismissed" : "reviewed",
     s.name,
-    { intakeActionId: a.id },
+    { intakeActionId: a.id, ...(input.decision === "dismiss" ? { reason: optionalReason(input.reason) || OWNER_DISMISSED } : {}) },
   );
   return readSource(id, { id: s.id });
 });

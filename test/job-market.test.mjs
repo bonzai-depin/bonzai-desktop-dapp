@@ -130,7 +130,8 @@ test('a role-proposed withdrawal carries the balance code read, never the one th
   const worker = `0x${'7'.repeat(40)}`, agentWallet = `0x${'9'.repeat(40)}`;
   const proposed = { type: 'smartAgent.withdrawEarnings', agentId: 'a', jobId: '0x01', amount: '1', currency: 'BNZ', amountUnits: '1', wallet: agentWallet, params: { amount: '1', total: '1', wallet: agentWallet } };
   const read = await withWithdrawalFigures(proposed, async () => ({ amountUnits: '150000000000000000000', amount: '150.0', currency: 'BNZ', wallet: worker }));
-  assert.deepEqual([read.amount, read.amountUnits, read.wallet, read.params], ['150.0', '150000000000000000000', worker, { total: '1' }]);
+  // Review 28: every amount the agent wrote is dropped, a total too, so none is left to disagree with the balance read.
+  assert.deepEqual([read.amount, read.amountUnits, read.wallet, read.params], ['150.0', '150000000000000000000', worker, {}]);
   assert.deepEqual(approvalCard(read).missing, []);
   // The card names the wallet code read, not one the agent wrote.
   assert.equal(approvalCard(read).leaves.to, worker);

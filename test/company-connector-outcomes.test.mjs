@@ -132,5 +132,6 @@ test('a Shopify refund sends the currency the owner approved, and goes nowhere w
   assert.equal(requests.length, 0);
   await executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40, currency: 'eur' }, 'key');
   const sent = JSON.parse(requests[0].body).refund;
-  assert.deepEqual([sent.currency, sent.transactions[0].amount, sent.transactions[0].parent_id], ['EUR', '40', 't-1']);
+  // Review 28: the figure sent is the one the card headlined, read by the refund's reader, at the euro's two decimals.
+  assert.deepEqual([sent.currency, sent.transactions[0].amount, sent.transactions[0].parent_id], ['EUR', '40.00', 't-1']);
 });

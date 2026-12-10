@@ -174,14 +174,17 @@ function hasIban(text) {
 // digits, the first six letters), or at least six digits (an account, a sort code, a routing number, a RIB), right after the word or right
 // before it; or when the text says they change ("payer sur le nouveau RIB", "bank details have changed"), which is
 // how invoice fraud asks. "Swift", "rib cage" or "BIC pen" alone name nothing.
-const BANK_WORDS = /(?<![\p{L}\p{N}])(?:iban|bic|swift(?: code)?|rib|sort code|routing number|account number|account no|bank details|bank account|coordonn[eé]es bancaires|relev[eé] d['’]identit[eé] bancaire)(?![\p{L}\p{N}])/giu;
-const BIC = "[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?";
+// Review 28, item 12: the labels are also read written letter by letter ("B I C", "I.B.A.N."), and a BIC with spaces,
+// dots or hyphens between its bank, country, place and branch ("bnpa fr pp", "bnpa-fr-pp").
+const BANK_WORDS = /(?<![\p{L}\p{N}])(?:i[\s.]?b[\s.]?a[\s.]?n\.?|b[\s.]?i[\s.]?c\.?|swift(?: code)?|rib|sort code|routing number|account number|account no|bank details|bank account|coordonn[eé]es bancaires|relev[eé] d['’]identit[eé] bancaire)(?![\p{L}\p{N}])/giu;
+const BIC = "[A-Z]{4}[\\s.\\-]?[A-Z]{2}[\\s.\\-]?[A-Z0-9]{2}(?:[\\s.\\-]?[A-Z0-9]{3})?";
 const CODE_AFTER = new RegExp(`^[\\s:=#°.()\\-–—]*(?:(?:n|no|nr|num)[°.:]?\\s*)?(?:${BIC}(?![\\p{L}\\p{N}])|(?:\\d[\\s-]?){5}\\d)`, "u");
 const CODE_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${BIC}|\\d(?:[\\s-]?\\d){5})[\\s:=#()\\-–—]*$`, "u");
 // After a word that only ever labels a code (BIC, IBAN, "swift code"), the BIC is read in any case (review 25:
 // "bic: bnpafrpp"). After "swift" or "RIB" alone, which also read as plain words ("swift delivery"), it is read in
 // capitals only, as banks print it.
-const ANY_CASE_AFTER = /^(?:bic|iban|swift code)$/i;
+// The label is read without the spaces or dots it was written with ("B I C", "swift code").
+const ANY_CASE_AFTER = /^(?:bic|iban|swiftcode)$/i;
 const CODE_AFTER_ANY_CASE = new RegExp(CODE_AFTER.source, "iu"), CODE_BEFORE_ANY_CASE = new RegExp(CODE_BEFORE.source, "iu");
 const CHANGE_BEFORE = /(?<![\p{L}\p{N}])(?:new|updated|changed|different|nouveaux?|nouvel(?:le)?s?|autres?|changement d[eu]s?|modification d[eu]s?|nuev[oa]s?|cambio de|otr[oa]s?|нов\p{L}*|смена)\s+(?:(?:the|our|my|your|le|la|les|du|des|de|d['’]|notre|nos|votre|vos|el|los|las|sus?|nuestr[oa]s?)\s*)?$/iu;
 const CHANGE_AFTER = /^\s*(?:(?:have|has|is|are|a|ont|est|sont|han|ha)\s+)?(?:changed|updated|chang[ée]e?s?|modifi[ée]e?s?|cambiad[oa]s?|actualizad[oa]s?|изменен\p{L}*)(?![\p{L}\p{N}])/iu;
@@ -189,7 +192,7 @@ function namesBankDetails(value) {
   const text = plainText(value);
   for (const match of text.matchAll(BANK_WORDS)) {
     const end = match.index + match[0].length, before = text.slice(Math.max(0, match.index - 80), match.index), after = text.slice(end, end + 80);
-    const [codeAfter, codeBefore] = ANY_CASE_AFTER.test(match[0]) ? [CODE_AFTER_ANY_CASE, CODE_BEFORE_ANY_CASE] : [CODE_AFTER, CODE_BEFORE];
+    const [codeAfter, codeBefore] = ANY_CASE_AFTER.test(match[0].replace(/[\s.]/g, "")) ? [CODE_AFTER_ANY_CASE, CODE_BEFORE_ANY_CASE] : [CODE_AFTER, CODE_BEFORE];
     if (codeAfter.test(after) || codeBefore.test(before) || CHANGE_BEFORE.test(before) || CHANGE_AFTER.test(after)) return true;
   }
   return false;

@@ -12,7 +12,8 @@ const shots = process.env.BONZAI_SHOTS_DIR;
 const approvals = [
   { id: 'save', issueId: 'task-1', role: 'Paralegal', action: { type: 'casework.saveRecord', recordId: 'case-7', input: { title: 'Dossier Martin', note: 'Pièces reçues le 9 décembre.' } } },
   { id: 'mail', issueId: 'task-1', role: 'Paralegal', action: { type: 'email.send', to: 'client@example.com', subject: 'Votre devis', body: 'Bonjour,\nVoici le devis demandé.\nCordialement' } },
-  { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amount: 1250, currency: 'EUR' } },
+  // QuickBooks is sent the payload: its TotalAmt is the amount paid (review 28).
+  { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', currency: 'EUR', payload: { VendorRef: { value: '7' }, TotalAmt: 1250 } } },
   { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
   // A move whose contract emails the client at once, as main reports it, and a subscription billed at its price.
   { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'], status: 'acknowledged' } },

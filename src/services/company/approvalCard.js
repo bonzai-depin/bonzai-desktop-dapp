@@ -15,6 +15,7 @@
 import { amountCurrency, approvalSummary, ledgerCurrency } from "./approvalPresentation.js";
 import { amountValue, argumentLabel, argumentValue } from "./approvalArguments.js";
 import { disagreeingAmounts } from "../../shared/actionAmounts.js";
+import { sentAmount, amountsBeside, unitsText } from "../../shared/sentAmounts.js";
 import { actOfAction, EXTERNAL_ACTIONS } from "./governance.solo.js";
 import { OPERATIONAL_ACTIONS } from "./operationalActions.js";
 import { SKILL_MANIFESTS } from "./skillManifests.js";
@@ -198,10 +199,23 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
     // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it, unless its
     // executor sends the currency to the provider: then the action must name it.
     missing: missingFacts(action, row.ledger && !row.ownCurrency && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
-    // Two arguments that say the same amount with different figures, each as the owner reads it: while they disagree
-    // it cannot be allowed (`missing` holds "amounts"), here and in main.
-    amounts: disagreeingAmounts(action).map(([key, value]) => amountValue(key === "amountCents" ? key : "amount", value, { locale, currency: amountCurrency(action, teams) })),
+    // The amounts that disagree, each as the owner reads it: the figure the executor sends first, then every other
+    // amount the action carries that says something else (review 28). While they disagree it cannot be allowed
+    // (`missing` holds "amounts"), here and in main.
+    amounts: disagreeing(action, teams, locale),
   };
+}
+
+// The figure sent and each amount beside it that says something else, as the owner reads them; for an action whose
+// executor sends no amount, its arguments that say the same amount with different figures.
+function disagreeing(action, teams, locale) {
+  const currency = amountCurrency(action, teams), sent = sentAmount(action.type, action);
+  if (!sent) return disagreeingAmounts(action).map(([key, value]) => amountValue(key === "amountCents" ? key : "amount", value, { locale, currency }));
+  const beside = amountsBeside(action.type, action, sent);
+  if (!beside.length) return [];
+  const own = sent.currency || currency;
+  return [amountValue("amount", unitsText(sent), { locale, currency: sent.digits == null ? "" : own }),
+    ...beside.map((b) => amountValue("amount", b.units ?? b.value, { locale, currency: own }))];
 }
 
 /**
@@ -299,6 +313,42 @@ export function clientReportCard(r = {}, { locale = "en" } = {}) {
     effect: t("Publishes this monthly report on {client}’s page, where anyone holding that client’s link can read it. Nothing is emailed; you can take it off the page later.", { client: client || "?" }),
     args: [{ label: t("Client"), value: client }, { label: t("Period"), value: text(r.period?.key) }],
     leaves: { to: client }, act: "publish",
+  });
+}
+
+/**
+ * A finding a technician filed that calls for a quote (review 28, item 4), decided on its card like any proposal.
+ * Allow prepares the quote on that work order, a draft priced with the client's rules that nothing sends; when the
+ * team that sells already has this work order's customer case open, Allow adds the finding to that case, which keeps
+ * its price. Deny sets the finding aside with the owner's reason, which the brief's history shows; a newer finding on
+ * the work order asks again.
+ */
+export function quoteFindingCard(r = {}, { locale = "en" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  const order = text(r.label), open = r.sales?.state === "open";
+  return proposal({
+    type: "maintenance.quoteFinding", title: order,
+    effect: open
+      ? t("Adds this finding to the customer case {team} has open for {order}, which keeps its price. Nothing is sent to the client.", { team: text(r.sales?.team) || "?", order: order || "?" })
+      : t("Prepares a draft quote on {order}, priced with this client’s rules. Nothing is sent: the quote stays a draft until you send it.", { order: order || "?" }),
+    args: [{ label: t("Work order"), value: order }, { label: t("Findings"), value: (r.findings || []).map((f) => text(f.label)).filter(Boolean).join(", ") }],
+    undo: "yes",
+  });
+}
+
+/**
+ * A standing approval of one client's monthly reports (review 28, item 5): Allow lets the next ones be published on
+ * that client's page without asking, which the owner stops at any time from that client's report in the brief; its
+ * scope is said in words. Deny keeps asking, with the owner's reason in the trail.
+ */
+export function standingReportCard(r = {}, { locale = "en" } = {}) {
+  const t = (source, params) => operationText(source, locale, params);
+  const client = text(r.client);
+  return proposal({
+    type: "maintenance.clientReportStanding", title: client,
+    effect: t("Publishes each next monthly report of {client} on their page without asking you first. Nothing is emailed. You can stop it at any time from this client’s report.", { client: client || "?" }),
+    args: [{ label: t("Client"), value: client }, { label: t("Scope"), value: t("The monthly reports of {client} only: other clients’ reports, and everything else, still wait for you.", { client: client || "?" }) }],
+    leaves: { to: client }, act: "publish", undo: "yes",
   });
 }
 

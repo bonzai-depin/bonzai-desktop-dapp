@@ -4,10 +4,15 @@
  * fixed code before the owner sees it as ready, and a title a client typed cannot talk its way
  * past that check.
  */
+// Review 28, item 9: a fence the text itself writes cannot close its block early. A run of three or more "<" or ">"
+// inside the reason or the message becomes the same run of single angle quotation marks (U+2039, U+203A), which reads
+// alike and is no delimiter.
+export const unfenced = (value) => String(value).replace(/<{3,}/g, (m) => "‹".repeat(m.length)).replace(/>{3,}/g, (m) => "›".repeat(m.length));
+
 export function rewordPrompt(text, sender = "a maintenance company", { declined = "" } = {}) {
   // The owner's reason for refusing an earlier proposal for this item (review 25): it guides the wording only, and
   // the same checks hold, so it cannot bring in a fact the records do not carry.
-  const why = String(declined || "").trim().slice(0, 1000);
+  const why = unfenced(String(declined || "").trim().slice(0, 1000));
   return [
     `You reword a short message ${sender} sends to one of its clients.`,
     "Write in the language of the message. Keep every reference, date, time, amount, name and place exactly as written.",
@@ -19,7 +24,7 @@ export function rewordPrompt(text, sender = "a maintenance company", { declined 
     ...(why ? ["Owner's reason for the earlier refusal:", "<<<", why, ">>>", ""] : []),
     "Message:",
     "<<<",
-    String(text || "").slice(0, 4000),
+    unfenced(String(text || "").slice(0, 4000)),
     ">>>",
   ].join("\n");
 }

@@ -62,6 +62,13 @@ intake.review("intake", {
   revision: s.actions[0].revision,
   decision: "dismiss",
 });
+// Review 28, item 10: a row of the owner's own import is set aside without a reason; the row and the trail say who.
+{
+  const row = db.prepare("SELECT status, decision, reason FROM company_intake_actions WHERE id=?").get(s.actions[0].id);
+  assert.deepEqual(row, { status: "dismissed", decision: "owner_dismissed", reason: null });
+  const trail = db.prepare("SELECT extra FROM audit_entries WHERE company_id='intake' AND action='intake.process' AND status='dismissed' ORDER BY seq DESC LIMIT 1").get();
+  assert.match(trail.extra, /Dismissed by the owner/);
+}
 s = process("Site HQ at CFE, 12 rue Bleue", [
   {
     type: "site",

@@ -74,14 +74,25 @@ assert.equal(found().late_acknowledgements.refs[0].acting, true);
 // ── Review 25: the slot offered is decided on the approval card, in main ─────
 // Set aside with the owner's reason (none without one): it is not offered again for that work order, and nothing is
 // planned. Fixed: the work order takes that slot, and the client is told nothing.
-const fix = (input) => noticed.decideDriftSlot(id, { workOrderId: drift.id, slot: tomorrowNine, confirmed: true, decidedBy: "Owner", ...input }, gmao.updateWorkOrder);
+const fix = (input, order = drift, at = now) => noticed.decideDriftSlot(id, { workOrderId: order.id, slot: tomorrowNine, confirmed: true, decidedBy: "Owner", ...input }, gmao.updateWorkOrder, { now: at });
 assert.throws(() => fix({ decision: "dismiss" }), /Give the reason/);
 assert.throws(() => fix({ decision: "accept", decidedBy: "" }), /Name who decides/);
+// Review 28, item 7: only the slot offered is fixed, by the day rule every proposal follows.
+assert.throws(() => fix({ decision: "accept", slot: tomorrowNine + HOUR }), /no longer offered/, "a slot changed off the brief");
+assert.throws(() => fix({ decision: "accept", slot: now - 2 * DAY }), /today or later/);
+assert.throws(() => fix({ decision: "accept", slot: now + 400 * DAY }), /within a year/);
+assert.throws(() => fix({ decision: "accept" }, drift, tomorrowNine + 2 * DAY), /today or later/, "a slot offered once is past two days on");
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, null);
 assert.deepEqual(fix({ decision: "dismiss", reason: "Le client ferme jeudi." }), { setAside: true });
 assert.equal(found().deadline_drift.refs.find((r) => r.id === drift.id).slot, null, "a slot set aside is not offered again");
 assert.deepEqual(JSON.parse(db.prepare("SELECT result FROM gmao_actions WHERE company_id=? AND kind='drift_slot'").get(id).result), { reason: "Le client ferme jeudi." });
 assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, null);
-fix({ decision: "accept" });
-assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift.id).scheduled_at, tomorrowNine);
+// A slot set aside is no longer offered: it cannot be fixed afterwards. Another work order's offered slot can.
+assert.throws(() => fix({ decision: "accept" }), /no longer offered/);
+const drift2 = make(north, "Pompe de relevage en défaut", { received_at: now - HOUR, reported_at: now - HOUR, intervention_due_at: now + 30 * HOUR });
+const offered = found().deadline_drift.refs.find((r) => r.id === drift2.id).slot;
+assert.ok(Number.isFinite(offered));
+fix({ decision: "accept", slot: offered }, drift2);
+assert.equal(db.prepare("SELECT scheduled_at FROM gmao_work_orders WHERE id=?").get(drift2.id).scheduled_at, offered);
 assert.equal(db.prepare("SELECT count(*) n FROM gmao_customer_notifications WHERE company_id=?").get(id).n, 0, "the client is told nothing");
 console.log("Maintenance history passed");

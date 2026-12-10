@@ -55,6 +55,7 @@ import { executeCompanyWorkflow } from './workflowExecution.js';
 import { receivedProblems } from '../../shared/receivedResults.js';
 import { COMMAND_LABEL } from '../../shared/maintenanceCommands.js';
 import { isPublicRequest } from '../../shared/requestOrigin.js';
+import { sendable, isAmountKey } from '../../shared/sentAmounts.js';
 import { roleMarketActions, marketServes, workerRunAllowed } from '../../shared/jobMarket.js';
 const MEDIA_PIPELINES = CREATE_PIPELINES;
 
@@ -573,14 +574,15 @@ async function resumeApprovedTaskClaimed(charter, pending, run, scope = 'once') 
 // Action dispatch — routes typed actions to BonzAI services
 // ─────────────────────────────────────────────────────────────────────────
 
-// The figures of a withdrawal: only code reads them, from the job market.
+// The figures of a withdrawal: only code reads them, from the job market. Any other amount the agent wrote on it (a
+// total, a unit_amount...) is dropped too, so none is left to disagree with the balance read (review 28).
 const WITHDRAWAL_FIGURES = new Set(['amount', 'currency', 'amountUnits', 'wallet']);
 function withoutWithdrawalFigures(value, seen = new Set()) {
   if (!value || typeof value !== 'object') return value;
   if (seen.has(value)) return null;
   seen.add(value);
   if (Array.isArray(value)) return value.map((item) => withoutWithdrawalFigures(item, seen));
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !WITHDRAWAL_FIGURES.has(key)).map(([key, inner]) => [key, withoutWithdrawalFigures(inner, seen)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !WITHDRAWAL_FIGURES.has(key) && !isAmountKey(key)).map(([key, inner]) => [key, withoutWithdrawalFigures(inner, seen)]));
 }
 
 /**
@@ -648,7 +650,7 @@ export async function dispatchAction(charter, roleKey, companion, action, ctx = 
       if (!action.jobId) throw new Error('An existing funded job ID is required.');
       const { actOnSmartAgentJob, withdrawAgentJobPayment } = await import('../smartAgentJobs.service.js');
       const result = action.type === 'smartAgent.withdrawEarnings'
-        ? await withdrawAgentJobPayment(agent, action.jobId, { approved: true, expectedUnits: action.amountUnits, expectedWallet: action.wallet })
+        ? await withdrawAgentJobPayment(agent, action.jobId, { approved: true, expectedUnits: sendable(action.type, action).minor, expectedWallet: action.wallet })
         : await actOnSmartAgentJob(action.type === 'smartAgent.acceptJob' ? 'acceptJob' : 'submitWork', action.jobId, action.resultURI || action.detail || '', { agent, approved: true });
       await append(companyId, { kind: 'action', role: roleKey, action: action.type, status: 'executed', note: `Smart agent job ${action.jobId}`, txOrLink: result.txHash, pendingId: ctx.pendingId });
       return { ...result, summary: action.type === 'smartAgent.acceptJob' ? 'Smart agent accepted the funded job.' : action.type === 'smartAgent.withdrawEarnings' ? 'Smart agent withdrew its settled earnings.' : 'Smart agent submitted the work for customer review.' };
