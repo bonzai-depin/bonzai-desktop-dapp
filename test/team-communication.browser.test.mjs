@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { keepLocal } from './helpers/local-host.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test(
@@ -22,11 +23,7 @@ test(
         console.error("Browser error", e.message);
       });
       page.setDefaultTimeout(10000);
-      await page.route("**/*", (r) =>
-        new URL(r.request().url()).hostname === "127.0.0.1"
-          ? r.continue()
-          : r.abort(),
-      );
+      await keepLocal(page);
       await page.goto(`${url}/src/assets/tokens.css`);
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>',

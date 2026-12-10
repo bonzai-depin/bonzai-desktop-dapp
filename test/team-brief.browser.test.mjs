@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { keepLocal } from './helpers/local-host.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("the sentence box shows what was understood, confirming files it, and a decision is the owner's click", { skip: !url, timeout: 90000 }, async () => {
@@ -12,7 +13,7 @@ test("the sentence box shows what was understood, confirming files it, and a dec
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -113,7 +114,7 @@ test("a purchasing team's brief leads with its outcome, and each blocker opens o
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -185,7 +186,7 @@ test("removing, forgetting and undoing take a second step that names the act, a 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-fg);font-family:sans-serif}*{box-sizing:border-box}</style></head><body><main id="app"></main></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -280,7 +281,7 @@ test("a first-day brief leads with a decision that already waits", { skip: !url,
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"></head><body><main id="app"></main></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -322,7 +323,7 @@ test("a decision read without its customer asks for which customer before anythi
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -369,7 +370,7 @@ test("a follow-up of a customer with an open case is a day on that case, and wit
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -432,7 +433,7 @@ test("a refusal read on one signal offers to take the words as a statement, and 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -484,7 +485,7 @@ test("a failed reading is tried again and never replaced by the patterns, and a 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -573,7 +574,7 @@ test("the sales view reads a new case's sentence with the brief's reader", { ski
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {

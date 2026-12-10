@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { keepLocal } from './helpers/local-host.mjs';
 const url = process.env.BONZAI_UI_URL;
 test(
   "maintenance cockpit, client scope, planning, dossier and approval forms work across themes and widths",
@@ -18,11 +19,7 @@ test(
         errors = [];
       page.setDefaultTimeout(12000);
       page.on("pageerror", (e) => { errors.push(e.message); console.error("UI error:",e.message); });
-      await page.route("**/*", (r) =>
-        new URL(r.request().url()).hostname !== "127.0.0.1"
-          ? r.abort()
-          : r.continue(),
-      );
+      await keepLocal(page);
       await page.goto(`${url}/src/assets/tokens.css`);
       await page.setContent(
         '<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:28px;background:var(--bz-canvas);font-family:"Fira Sans",sans-serif}*{box-sizing:border-box}@media(max-width:700px){body{padding:16px}}</style></head><body><main id="app"></main></body></html>',

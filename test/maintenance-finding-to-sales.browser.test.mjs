@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { servedDepsVersion } from './helpers/served-deps.mjs';
+import { keepLocal } from './helpers/local-host.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 test("a finding is proposed to the sales team by name, on one click, from the maintenance brief", { skip: !url, timeout: 90000 }, async () => {
@@ -13,7 +14,7 @@ test("a finding is proposed to the sales team by name, on one click, from the ma
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -61,7 +62,7 @@ test("the maintenance brief follows a finding at the sales team and takes the ac
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><style>body{margin:0;padding:24px;background:var(--bz-canvas);color:var(--bz-text)}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {
@@ -138,7 +139,7 @@ test("a finding filed after the sold work came back is priced apart, here or in 
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*", (r) => (["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
+    await keepLocal(page);
     await page.goto(`${url}/src/assets/tokens.css`);
     await page.setContent('<html data-theme="default"><head><link rel="stylesheet" href="/src/assets/tokens.css"><link rel="stylesheet" href="/src/assets/themes.css"><link rel="stylesheet" href="/src/assets/buttons.css"><link rel="stylesheet" href="/src/assets/fonts/fonts.css"><style>body{margin:0;padding:var(--bz-space-6);background:var(--bz-canvas);color:var(--bz-text);font-family:"Fira Sans",sans-serif}</style></head><body><div id="app"></div></body></html>');
     await page.evaluate(async (servedDeps) => {

@@ -1,12 +1,13 @@
 import { chromium } from 'playwright';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { isLocalHost } from './helpers/local-host.mjs';
 const url = process.env.BONZAI_UI_URL;
 
 // BonzAI is local-first: the window draws from what the app carries, and launching it tells no third party. Bulma came
 // from a CDN at startup; offline, the transaction history modal stood open in the page and the form controls lost
 // their padding. Its behaviours are now the app's own (src/assets/bulma-compat.css).
-const local = address => ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname) || ['data:', 'blob:'].includes(address.protocol);
+const local = address => isLocalHost(address) || ['data:', 'blob:'].includes(address.protocol);
 
 test('the app draws its window without asking another origin for anything', { skip: !url, timeout: 90000 }, async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
