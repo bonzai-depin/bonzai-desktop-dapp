@@ -64,6 +64,9 @@ class OfflineScope(unittest.TestCase):
                 except ValueError:
                     pass
         scope.update({k: getattr(kokoro_assets, k) for k in dir(kokoro_assets) if k.isupper()})
+        import finger_frame_workflow
+        scope.update(HAND_LANDMARKER_FILE=finger_frame_workflow.HAND_LANDMARKER_FILE,
+                     HAND_LANDMARKER_URL=finger_frame_workflow.HAND_LANDMARKER_URL)
         scope.update(
             app=self.app, request=request, jsonify=jsonify, MODEL_DIR=self.models, Path=Path, math=math, time=time,
             shutil=shutil, download_manager=mock.Mock(pipelines={}, **{"new_or_active.side_effect": AssertionError(
@@ -162,6 +165,46 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertEqual(sizes[self.scope["LTX2_I2V_LORA_NAME"]], self.scope["LTX2_I2V_LORA_SIZE"])
         self.assertEqual(sizes[self.scope["ESRGAN_X4_NAME"]], self.scope["ESRGAN_X4_SIZE"])
         self.assertEqual(sizes[self.scope["ESRGAN_X4_ANIME_NAME"]], self.scope["ESRGAN_X4_ANIME_SIZE"])
+        self.assertOffline()
+
+
+    def test_every_file_a_plan_downloads_has_a_pinned_size(self):
+        # Without one, Download Required shows "At least" and the space check cannot refuse a download that will
+        # not fit; and a truncated copy of the file would pass for the model.
+        unpinned = {}
+        for name in plan_names():
+            for entry in self.scope["_cached_plan_for"](name)["single_files"]:
+                if not int(entry.get("size") or 0):
+                    unpinned.setdefault(entry["name"], []).append(name)
+        self.assertEqual(unpinned, {})
+        self.assertOffline()
+
+    def test_the_files_pinned_from_one_head_carry_their_digest(self):
+        # The Hub publishes each file's SHA-256: a file replaced or cut short is a download requirement, not a run
+        # that fails. The hand-tracking model's storage publishes no SHA-256, so it is checked by its size.
+        files = {entry["name"]: entry for name in ("image_standard", "image_turbo", "vision", "hand_tracking")
+                 for entry in self.scope["_cached_plan_for"](name)["single_files"]}
+        for name in ("QWEN_IMAGE_21_GGUF_NAME", "QWEN_IMAGE_21_TURBO_GGUF_NAME", "VISION_GGUF_NAME", "VISION_MMPROJ_NAME"):
+            entry = files[self.scope[name]]
+            self.assertEqual(entry["sha256"], self.scope["EXPECTED_SHA256"][self.scope[name]], name)
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+            self.assertGreater(entry["size"], 100_000_000, name)
+        hand = files[self.scope["HAND_LANDMARKER_FILE"]]
+        self.assertEqual(hand["size"], 7_819_105)
+        self.assertNotIn("sha256", hand)
+        self.assertOffline()
+
+    def test_a_pinned_file_of_the_right_size_with_other_bytes_is_not_ready(self):
+        name = self.scope["VISION_MMPROJ_NAME"]
+        path = self.models / name
+        with open(path, "wb") as stream:
+            stream.truncate(self.scope["EXPECTED_SIZES"][name])
+        verify = mock.Mock(side_effect=ValueError("failed integrity verification"))
+        with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}), \
+                mock.patch.dict(self.scope, {"_is_valid_gguf": lambda _path: True}):
+            status = self.scope["_single_file_status"](self.scope["_sf"](name, ""))
+        verify.assert_called_once_with(path, self.scope["EXPECTED_SHA256"][name])
+        self.assertFalse(status["ok"])
         self.assertOffline()
 
 

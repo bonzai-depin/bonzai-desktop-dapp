@@ -571,6 +571,24 @@ EXPECTED_SIZES = {
     "qwen3vl_32b_minimax_h3-q2_k_m.gguf": 13_102_161_024,
     "minimax_h3_video_vae_fp16.safetensors": 5_207_808_496,
     "minimax_h3_audio_vae_fp32.safetensors": 605_254_808,
+    # One HEAD of each file's URL on 2026-12-10, x-linked-size (and x-linked-etag for EXPECTED_SHA256):
+    # QWEN_IMAGE_21_GGUF_URL, QWEN_IMAGE_21_TURBO_GGUF_URL, VISION_GGUF_URL, VISION_MMPROJ_URL.
+    "qwen-image-2.1-q4_k_m.gguf": 4_199_565_024,
+    "qwen-image-2.1-turbo-q4_k_m.gguf": 4_199_565_120,
+    "meetara-qwen3.5-0.8b-q4_k_m.gguf": 527_680_640,
+    "meetara-vl-qwen3.5-0.8b.gguf": 207_346_432,
+    # Content-Length of one HEAD of HAND_LANDMARKER_URL on 2026-12-10. Its storage publishes an MD5, not a
+    # SHA-256, so the file is checked by its size.
+    "vision/hand_landmarker.task": 7_819_105,
+}
+
+# The SHA-256 of single files, from the same HEAD requests: a file is checked against it when it is downloaded and
+# when readiness reads it, so a truncated or replaced file is a download requirement, not a failed run.
+EXPECTED_SHA256 = {
+    "qwen-image-2.1-q4_k_m.gguf": "631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe",
+    "qwen-image-2.1-turbo-q4_k_m.gguf": "8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20",
+    "meetara-qwen3.5-0.8b-q4_k_m.gguf": "9c0390f9eef443b294ac350cff06d11d990865c36b008e8055287e95d0e7afce",
+    "meetara-vl-qwen3.5-0.8b.gguf": "b625e097ebd065ae90d263e4cb8eff1bdaaa96b359a45bade356eaceb205464f",
 }
 
 # =============================================================================
@@ -2154,7 +2172,10 @@ def _sf(name, url, size=0):
     normalized_name = normalize_model_filename(name)
     if normalized_name in MODEL_FILES:
         return model_file(normalized_name)
-    return {"name": normalized_name, "url": url, "size": int(size or 0) or _expected_size(normalized_name)}
+    entry = {"name": normalized_name, "url": url, "size": int(size or 0) or _expected_size(normalized_name)}
+    if EXPECTED_SHA256.get(normalized_name):
+        entry["sha256"] = EXPECTED_SHA256[normalized_name]
+    return entry
 
 
 def _spacy_wheel_entry():
