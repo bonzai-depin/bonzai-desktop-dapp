@@ -2325,7 +2325,8 @@ def _listed_bytes(root: Path, listed: Dict[str, Any]) -> int:
         if path.is_file():
             continue
         part = path.with_suffix(path.suffix + ".part")
-        total += max(0, int(size) - (part.stat().st_size if part.is_file() else 0))
+        held = part.stat().st_size if part.is_file() else 0
+        total += int(size) - held if held <= int(size) else int(size)
     return total
 
 
@@ -2397,7 +2398,9 @@ def _repo_completeness(repo_id: str) -> Dict[str, Any]:
         # A resumed download already holds the bytes of its .part (see _stream_download): only the rest is still to
         # come, and only the rest must fit in the free space, which those bytes already left.
         part = path.with_suffix(path.suffix + ".part")
-        rest = max(0, size - (part.stat().st_size if part.is_file() else 0))
+        held = part.stat().st_size if part.is_file() else 0
+        # A .part larger than its file is deleted by the download, which starts it again: none of it counts.
+        rest = size - held if held <= size else size
         if not path.is_file():
             report["missing"].append(name)
             report["bytes"] += rest
@@ -2834,6 +2837,9 @@ def _single_file_status(entry: Dict[str, Any]) -> Dict[str, Any]:
     # What a resumed download already holds in its .part file (see _stream_download).
     part = p.with_suffix(p.suffix + ".part")
     part_bytes = int(part.stat().st_size) if part.is_file() else 0
+    if expected_size and part_bytes > int(expected_size):
+        # Larger than the file it becomes: the download deletes it and starts again, so none of it counts.
+        part_bytes = 0
     size_ok = exists and (expected_size <= 0 or size_on_disk == expected_size)
     format_ok = exists
     if exists and p.suffix == ".safetensors":
@@ -3201,6 +3207,24 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
             download_manager.update_progress(pl, tid, done, total)
             continue
         url = hf_hub_url(repo_id=repo_id, filename=rel, repo_type="model", revision=_hub_revision(repo_id))
+
+        def finish(part: Path):
+            # Checked, and its digest recorded, while it is still the .part: only checked bytes take the final name,
+            # and a crash leaves a .part. The marker is the final file's: the rename keeps what it records.
+            if rsz > 0 and part.stat().st_size != rsz:
+                raise ValueError(f"Downloaded {rel} has size {part.stat().st_size}, expected {rsz}")
+            if dest.suffix == ".safetensors" and not _is_valid_safetensors(part):
+                raise ValueError(f"Downloaded {rel} is not a valid safetensors file")
+            if dest.suffix == ".gguf" and not _is_valid_gguf(part):
+                raise ValueError(f"Downloaded {rel} is not a valid GGUF file")
+            if rel in pinned:
+                from video_enhance import verify_asset
+                try:
+                    verify_asset(part, pinned[rel][1])
+                except ValueError:
+                    raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
+                _write_verified_marker(part, base, pinned[rel][1], _hub_revision(repo_id), _verified_marker_path(dest, base))
+
         if use_bytes:
             current_done = done
             # Use a mutable container to accumulate progress within the callback
@@ -3212,32 +3236,14 @@ def _download_repo_files(pl: PipelineDownload, tid: str, repo_id: str, manifest:
                 return cb
             _stream_download(url, dest, headers=headers,
                              update=make_update_cb(current_done, accumulated),
-                             is_cancelled=lambda: pl.cancelled)
+                             is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
             done = min(done + (rsz or (dest.stat().st_size if dest.exists() else 0)), total)
         else:
             _stream_download(url, dest, headers=headers,
                              update=lambda inc: None,  # No byte-level progress when tracking by file count
-                             is_cancelled=lambda: pl.cancelled)
+                             is_cancelled=lambda: pl.cancelled, expected_size=rsz, finish=finish)
             files_done += 1
             done = files_done
-        actual_size = dest.stat().st_size if dest.exists() else 0
-        if rsz > 0 and actual_size != rsz:
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {rel} has size {actual_size}, expected {rsz}")
-        if dest.suffix == ".safetensors" and not _is_valid_safetensors(dest):
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {rel} is not a valid safetensors file")
-        if dest.suffix == ".gguf" and not _is_valid_gguf(dest):
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {rel} is not a valid GGUF file")
-        if rel in pinned:
-            from video_enhance import verify_asset
-            try:
-                verify_asset(dest, pinned[rel][1])
-            except ValueError:
-                dest.unlink(missing_ok=True)
-                raise ValueError(f"Downloaded {rel} does not match its published SHA-256")
-            _write_verified_marker(dest, base, pinned[rel][1], _hub_revision(repo_id))
         download_manager.update_progress(pl, tid, done, total)
         time.sleep(0)
 
@@ -3284,67 +3290,89 @@ def _download_single_file(pl: PipelineDownload, tid: str, name: str, url: str, s
             done += int(inc)
             download_manager.update_progress(pl, tid, done, total or done or 1)
 
-        _stream_download(url, dest, headers=headers, update=_tick, is_cancelled=lambda: pl.cancelled)
-        if expected_size > 0 and dest.stat().st_size != expected_size:
-            actual_size = dest.stat().st_size
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {normalized_name} has size {actual_size}, expected {expected_size}")
-        if dest.suffix == ".safetensors" and not _is_valid_safetensors(dest):
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {normalized_name} is not a valid safetensors file")
-        if dest.suffix == ".gguf" and not _is_valid_gguf(dest):
-            dest.unlink(missing_ok=True)
-            raise ValueError(f"Downloaded {normalized_name} is not a valid GGUF file")
-        if sha256:
-            from video_enhance import verify_asset
-            try:
-                verify_asset(dest, sha256)
-            except ValueError:
-                dest.unlink(missing_ok=True)
-                raise
-            _write_verified_marker(dest, MODEL_DIR, sha256, _url_revision(url))
+        def _finish(part: Path):
+            # The bytes are checked, and their digest recorded, while they are still the .part: only checked bytes
+            # take the final name, and a crash leaves a .part. The marker is the final file's: the rename keeps the
+            # size and modification time it records.
+            if expected_size > 0 and part.stat().st_size != expected_size:
+                raise ValueError(f"Downloaded {normalized_name} has size {part.stat().st_size}, expected {expected_size}")
+            if dest.suffix == ".safetensors" and not _is_valid_safetensors(part):
+                raise ValueError(f"Downloaded {normalized_name} is not a valid safetensors file")
+            if dest.suffix == ".gguf" and not _is_valid_gguf(part):
+                raise ValueError(f"Downloaded {normalized_name} is not a valid GGUF file")
+            if sha256:
+                from video_enhance import verify_asset
+                try:
+                    verify_asset(part, sha256)
+                except ValueError:
+                    raise ValueError(f"{normalized_name} failed integrity verification. Download it again.")
+                _write_verified_marker(part, MODEL_DIR, sha256, _url_revision(url), _verified_marker_path(dest, MODEL_DIR))
+
+        _stream_download(url, dest, headers=headers, update=_tick, is_cancelled=lambda: pl.cancelled,
+                         expected_size=expected_size, finish=_finish)
         download_manager.update_progress(pl, tid, expected_size or dest.stat().st_size, expected_size or dest.stat().st_size)
 
 
-def _stream_download(url, dest, headers, update, is_cancelled=None):
+def _stream_download(url, dest, headers, update, is_cancelled=None, expected_size=0, finish=None):
+    """Streams `url` into `dest`'s .part, resuming what the .part holds, and gives it its final name only once
+    `finish(part)` has checked it (size, format, digest, marker): a crash leaves a .part, never a file under its final
+    name that nothing checked. A `finish` that refuses the bytes deletes the .part, and the owner's file at `dest`, if
+    any, stays as it was.
+
+    A .part larger than `expected_size`, or one the server will not resume (416) that is not the whole file, holds
+    bytes of something else: it is deleted and the file fetched from its first byte.
+    """
     tmp = dest.with_suffix(dest.suffix + ".part")
-    downloaded = tmp.stat().st_size if tmp.exists() else 0
-    range_headers = dict(headers or {})
-    if downloaded > 0:
-        range_headers["Range"] = f"bytes={downloaded}-"
-    with requests.get(url, headers=range_headers, stream=True, timeout=(10, 600)) as r:
-        if r.status_code == 416 and downloaded > 0:
-            remote_size = r.headers.get("Content-Range", "").rsplit("/", 1)[-1]
-            if remote_size.isdigit() and int(remote_size) == downloaded:
-                tmp.replace(dest)
-                update(downloaded)
-                return
-        r.raise_for_status()
-        mode = "ab"
+    if expected_size > 0 and tmp.is_file() and tmp.stat().st_size > expected_size:
+        logger.warning("[Download] %s holds more than the file it becomes; starting it again", tmp.name)
+        tmp.unlink()
+    for attempt in range(2):
+        downloaded = tmp.stat().st_size if tmp.exists() else 0
+        range_headers = dict(headers or {})
         if downloaded > 0:
-            expected_range = f"bytes {downloaded}-"
-            range_confirmed = r.status_code == 206 and r.headers.get("Content-Range", "").startswith(expected_range)
-            if range_confirmed:
-                update(downloaded)
-            elif r.status_code == 200:
-                logger.warning("[Download] Server ignored resume range for %s; restarting this file", dest.name)
-                downloaded = 0
-                mode = "wb"
-            else:
-                raise IOError(f"Server returned an invalid resume range for {dest.name}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with open(tmp, mode) as f:
-            for chunk in r.iter_content(chunk_size=1024 * 1024):
-                if not chunk:
-                    continue
-                if is_cancelled and is_cancelled():
-                    raise CancelledDownload()
-                f.write(chunk)
-                try:
-                    update(len(chunk))
-                except Exception:
-                    pass
-                time.sleep(0)
+            range_headers["Range"] = f"bytes={downloaded}-"
+        with requests.get(url, headers=range_headers, stream=True, timeout=(10, 600)) as r:
+            if r.status_code == 416 and downloaded > 0:
+                remote_size = r.headers.get("Content-Range", "").rsplit("/", 1)[-1]
+                if remote_size.isdigit() and int(remote_size) == downloaded:
+                    update(downloaded)
+                    break
+                logger.warning("[Download] The server will not resume %s; starting it again", tmp.name)
+                tmp.unlink(missing_ok=True)
+                continue
+            r.raise_for_status()
+            mode = "ab"
+            if downloaded > 0:
+                expected_range = f"bytes {downloaded}-"
+                range_confirmed = r.status_code == 206 and r.headers.get("Content-Range", "").startswith(expected_range)
+                if range_confirmed:
+                    update(downloaded)
+                elif r.status_code == 200:
+                    logger.warning("[Download] Server ignored resume range for %s; restarting this file", dest.name)
+                    downloaded = 0
+                    mode = "wb"
+                else:
+                    raise IOError(f"Server returned an invalid resume range for {dest.name}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp, mode) as f:
+                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    if is_cancelled and is_cancelled():
+                        raise CancelledDownload()
+                    f.write(chunk)
+                    try:
+                        update(len(chunk))
+                    except Exception:
+                        pass
+                    time.sleep(0)
+            break
+    if finish is not None:
+        try:
+            finish(tmp)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
     try:
         tmp.replace(dest)
     except FileNotFoundError:

@@ -48,7 +48,18 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.pipeline = mock.Mock(cancelled=False)
 
     def run_download(self, repo_id, manifest, transfer, verify, **options):
-        self.env["_stream_download"] = mock.Mock(side_effect=transfer)
+        def stream(url, dest, finish=None, **kwargs):
+            # As _stream_download does: the bytes land in the .part, which is checked before it takes its name.
+            part = dest.with_suffix(dest.suffix + ".part")
+            transfer(url, part, **kwargs)
+            if finish:
+                try:
+                    finish(part)
+                except Exception:
+                    part.unlink(missing_ok=True)
+                    raise
+            part.replace(dest)
+        self.env["_stream_download"] = mock.Mock(side_effect=stream)
         with mock.patch.dict(sys.modules, {"video_enhance": mock.Mock(verify_asset=verify)}):
             self.env["_download_repo_files"](self.pipeline, "task", repo_id, manifest, **options)
 
@@ -76,8 +87,11 @@ class RepoFileDownloadTest(unittest.TestCase):
         verify = mock.Mock()
         self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)
         dest = self.env["repo_local_dir"](repo_id) / path
-        verify.assert_called_once_with(dest, sha256)
+        # Checked while still the .part: only checked bytes take the final name, and a crash leaves a .part.
+        verify.assert_called_once_with(dest.with_suffix(dest.suffix + ".part"), sha256)
         self.assertEqual(dest.stat().st_size, size)
+        self.assertEqual(self.env["_verified_marker"](dest, self.env["repo_local_dir"](repo_id))["sha256"], sha256,
+                         "the marker written for the .part is the final file's")
 
     def test_a_file_with_other_bytes_is_removed_and_the_download_fails(self):
         repo_id = self.env["SDXL_REFINER_REPO"]
@@ -85,7 +99,9 @@ class RepoFileDownloadTest(unittest.TestCase):
         verify = mock.Mock(side_effect=ValueError("failed integrity verification"))
         with self.assertRaisesRegex(ValueError, "does not match its published SHA-256"):
             self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)
-        self.assertFalse((self.env["repo_local_dir"](repo_id) / path).exists())
+        dest = self.env["repo_local_dir"](repo_id) / path
+        self.assertFalse(dest.exists())
+        self.assertFalse(dest.with_suffix(dest.suffix + ".part").exists(), "refused bytes are not resumed")
 
     def test_the_pinned_size_counts_whatever_the_listing_says(self):
         # A listing read from a changed upstream may give another size: the pinned one is the file the product reads.
@@ -163,7 +179,7 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify, update=True)
         fetched = [call.args[1] for call in self.env["_stream_download"].call_args_list]
         self.assertEqual(fetched, [root / path])
-        verify.assert_called_once_with(root / path, sha256)
+        verify.assert_called_once_with(root / (path + ".part"), sha256)
         self.assertEqual((root / path).stat().st_size, size)
 
     def test_a_damaged_file_at_its_pinned_size_is_downloaded_again(self):
@@ -180,7 +196,7 @@ class RepoFileDownloadTest(unittest.TestCase):
         self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)
         fetched = [call.args[1] for call in self.env["_stream_download"].call_args_list]
         self.assertEqual(fetched, [root / path])
-        verify.assert_called_once_with(root / path, sha256)
+        verify.assert_called_once_with(root / (path + ".part"), sha256)
         self.assertEqual(self.env["_verified_marker"](root / path, root)["sha256"], sha256)
         # A file at its pinned size whose marker agrees is kept, unread.
         self.run_download(repo_id, [{"path": path, "size": size}], self.sparse(size), verify)

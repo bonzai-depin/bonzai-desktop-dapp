@@ -307,6 +307,25 @@ class ReadinessOfflineTest(OfflineScope):
         self.assertEqual(status["remaining_bytes"], self.scope["EXPECTED_SIZES"][name], "downloaded again whole")
         self.assertOffline()
 
+    def test_a_part_larger_than_its_file_counts_for_nothing(self):
+        # The download deletes it and starts that file again, so readiness never says nothing is left to fetch.
+        name = self.scope["VISION_MMPROJ_NAME"]
+        size = self.scope["EXPECTED_SIZES"][name]
+        part = self.models / (name + ".part")
+        part.parent.mkdir(parents=True, exist_ok=True)
+        with open(part, "wb") as handle:
+            handle.truncate(size + 4096)
+        self.assertEqual(self.status(name)["remaining_bytes"], size)
+        repo = "test/oversized-part"
+        with mock.patch.dict(self.scope["REPO_SPECS"], {repo: {"file_sizes": {"a.safetensors": 100}}}):
+            root = self.scope["repo_local_dir"](repo)
+            root.mkdir(parents=True)
+            (root / "a.safetensors.part").write_bytes(b"x" * 150)
+            self.assertEqual(self.scope["_repo_completeness"](repo)["bytes"], 100)
+            (root / "a.safetensors.part").write_bytes(b"x" * 40)
+            self.assertEqual(self.scope["_repo_completeness"](repo)["bytes"], 60, "a part that fits is resumed")
+        self.assertOffline()
+
     def test_a_file_that_does_not_read_is_missing(self):
         name = self.scope["VISION_MMPROJ_NAME"]
         self.write(name, self.scope["EXPECTED_SIZES"][name], magic=b"<htm")

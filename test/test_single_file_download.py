@@ -17,7 +17,23 @@ SOURCE = Path(__file__).parents[1] / 'src/server/diffuser.py'
 sys.path.insert(0, str(SOURCE.parent))
 TREE = ast.parse(SOURCE.read_text())
 NAMES = {'_expected_size', '_download_single_file', '_single_file_status', '_is_valid_gguf',
-         '_write_verified_marker', '_verified_marker_path', '_verified_marker', '_url_revision'}
+         '_write_verified_marker', '_verified_marker_path', '_verified_marker', '_url_revision', '_stream_download'}
+
+
+def streamed(write):
+    """_stream_download as it behaves: `write(part, update)` fills the .part, which `finish` checks (deleting it when it
+    refuses the bytes) before it takes its final name. The real one is tested below with a server that answers here."""
+    def run(url, dest, headers=None, update=None, is_cancelled=None, expected_size=0, finish=None):
+        part = dest.with_suffix(dest.suffix + '.part')
+        write(part, update or (lambda _count: None))
+        if finish:
+            try:
+                finish(part)
+            except Exception:
+                part.unlink(missing_ok=True)
+                raise
+        part.replace(dest)
+    return Mock(side_effect=run)
 
 
 class SingleFileDownloadTest(unittest.TestCase):
@@ -39,9 +55,9 @@ class SingleFileDownloadTest(unittest.TestCase):
         self.size = self.env['EXPECTED_SIZES'][self.name]  # its size at the pinned commit
         self.pipeline = SimpleNamespace(cancelled=False)
 
-    def write_model(self, size=None, magic=b'GGUF'):
+    def write_model(self, size=None, magic=b'GGUF', path=None):
         # Sparse file tests exact multi-GB accounting without downloading/allocating it.
-        with self.path.open('wb') as handle:
+        with (path or self.path).open('wb') as handle:
             handle.write(magic)
             handle.truncate(self.size if size is None else size)
 
@@ -49,10 +65,10 @@ class SingleFileDownloadTest(unittest.TestCase):
         self.env['_download_single_file'](self.pipeline, 'test', self.name, 'https://example.test/model')
 
     def test_completed_upstream_file_survives_final_validation_and_is_ready(self):
-        def transfer(url, dest, headers, update, is_cancelled):
-            self.write_model()
+        def transfer(part, update):
+            self.write_model(path=part)
             update(self.size)
-        self.env['_stream_download'] = Mock(side_effect=transfer)
+        self.env['_stream_download'] = streamed(transfer)
         self.download()
         self.assertEqual(self.path.stat().st_size, self.size)
         self.assertTrue(self.env['_single_file_status']({'name': self.name})['ok'])
@@ -60,14 +76,15 @@ class SingleFileDownloadTest(unittest.TestCase):
         self.env['_stream_download'].assert_called_once()  # retry reuses the complete file
 
     def test_truncated_file_is_not_accepted_as_complete(self):
-        self.env['_stream_download'] = Mock(side_effect=lambda *a, **k: self.write_model(1024))
+        self.env['_stream_download'] = streamed(lambda part, _: self.write_model(1024, path=part))
         with self.assertRaisesRegex(ValueError, 'has size 1024'):
             self.download()
         self.assertFalse(self.path.exists())
+        self.assertFalse(self.path.with_suffix('.gguf.part').exists(), 'refused bytes are not resumed')
 
     def test_matching_length_invalid_file_is_redownloaded(self):
         self.write_model(magic=b'HTML')
-        self.env['_stream_download'] = Mock(side_effect=lambda *a, **k: self.write_model())
+        self.env['_stream_download'] = streamed(lambda part, _: self.write_model(path=part))
         self.download()
         self.env['_stream_download'].assert_called_once()
         self.assertTrue(self.env['_is_valid_gguf'](self.path))
@@ -85,13 +102,13 @@ class SingleFileDownloadTest(unittest.TestCase):
         correct = b'reviewed runtime'
         digest = hashlib.sha256(correct).hexdigest()
         path.write_bytes(b'X' * len(correct))
-        self.env['_stream_download'] = Mock(side_effect=lambda *a, **k: path.write_bytes(correct))
+        self.env['_stream_download'] = streamed(lambda part, _: part.write_bytes(correct))
         self.env['_download_single_file'](self.pipeline, 'runtime', name, 'https://example.test/runtime',
                                           size_hint=len(correct), sha256=digest)
         self.assertEqual(path.read_bytes(), correct)
         self.env['_stream_download'].assert_called_once()
         path.unlink()
-        self.env['_stream_download'] = Mock(side_effect=lambda *a, **k: path.write_bytes(b'X' * len(correct)))
+        self.env['_stream_download'] = streamed(lambda part, _: part.write_bytes(b'X' * len(correct)))
         with self.assertRaisesRegex(ValueError, 'integrity'):
             self.env['_download_single_file'](self.pipeline, 'runtime', name, 'https://example.test/runtime',
                                               size_hint=len(correct), sha256=digest)
@@ -109,7 +126,7 @@ class SingleFileDownloadTest(unittest.TestCase):
         self.assertEqual(HAND_LANDMARKER_FILE, HAND_LANDMARKER_FILE.lower())
         # The file sits in a folder of the model directory: the download creates it.
         model = b'hand landmarker fixture'
-        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(model))
+        self.env['_stream_download'] = streamed(lambda part, _: part.write_bytes(model))
         self.env['_download_single_file'](self.pipeline, 'hand', HAND_LANDMARKER_FILE, HAND_LANDMARKER_URL,
                                           size_hint=len(model))
         self.assertEqual((self.root / HAND_LANDMARKER_FILE).read_bytes(), model)
@@ -124,7 +141,7 @@ class SingleFileDownloadTest(unittest.TestCase):
         model = b'GGUF pinned bytes'
         digest = hashlib.sha256(model).hexdigest()
         commit = 'b' * 40
-        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(model))
+        self.env['_stream_download'] = streamed(lambda part, _: part.write_bytes(model))
         self.env['_download_single_file'](self.pipeline, 'pinned', name, f'https://huggingface.co/o/r/resolve/{commit}/F.gguf',
                                           size_hint=len(model), sha256=digest)
         marker = self.env['_verified_marker'](path, self.root)
@@ -132,11 +149,90 @@ class SingleFileDownloadTest(unittest.TestCase):
         # A file that fails its check is removed and leaves no marker.
         path.unlink()
         (self.root / '.verified').joinpath(name + '.json').unlink()
-        self.env['_stream_download'] = Mock(side_effect=lambda url, dest, **_: dest.write_bytes(b'GGUF other bytes!'))
+        self.env['_stream_download'] = streamed(lambda part, _: part.write_bytes(b'GGUF other bytes!'))
         with self.assertRaisesRegex(ValueError, 'integrity'):
             self.env['_download_single_file'](self.pipeline, 'pinned', name, 'https://example.test/pinned',
                                               size_hint=len(model), sha256=digest)
         self.assertFalse((self.root / '.verified' / (name + '.json')).exists())
+
+
+class Response:
+    """A server's answer, streamed in small chunks."""
+    def __init__(self, status, body=b'', content_range=''):
+        self.status_code, self.body = status, body
+        self.headers = {'Content-Range': content_range} if content_range else {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise IOError(f'HTTP {self.status_code}')
+
+    def iter_content(self, chunk_size):
+        for index in range(0, len(self.body), 4):
+            yield self.body[index:index + 4]
+
+
+class StreamDownloadTest(unittest.TestCase):
+    """The download itself: what a .part may resume, and when the bytes take their final name."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dest = Path(self.temp.name) / 'model.gguf'
+        self.part = self.dest.with_suffix('.gguf.part')
+        self.requests = Mock()
+        self.env = dict(Path=Path, requests=self.requests, logger=logging.getLogger(__name__), time=__import__('time'),
+                        shutil=__import__('shutil'), CancelledDownload=type('CancelledDownload', (Exception,), {}))
+        node = next(node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name == '_stream_download')
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), 'exec'), self.env)
+        self.body = b'GGUF the whole file'
+
+    def stream(self, *answers, **options):
+        self.requests.get.side_effect = list(answers)
+        self.env['_stream_download']('https://example.test/model', self.dest, {}, lambda _count: None, **options)
+        return [call.kwargs['headers'].get('Range') for call in self.requests.get.call_args_list]
+
+    def test_a_part_larger_than_its_file_is_fetched_again_from_its_first_byte(self):
+        # Resuming it asks for bytes past the end: a 416 that would fail every retry.
+        self.part.write_bytes(b'x' * (len(self.body) + 5))
+        ranges = self.stream(Response(200, self.body), expected_size=len(self.body))
+        self.assertEqual(ranges, [None])
+        self.assertEqual(self.dest.read_bytes(), self.body)
+        self.assertFalse(self.part.exists())
+
+    def test_a_part_the_server_will_not_resume_is_fetched_again(self):
+        # Of unknown size, the .part holds more than the file: the server says so with a 416, once.
+        self.part.write_bytes(b'x' * (len(self.body) + 5))
+        ranges = self.stream(Response(416, content_range=f'bytes */{len(self.body)}'), Response(200, self.body))
+        self.assertEqual(ranges, [f'bytes={len(self.body) + 5}-', None])
+        self.assertEqual(self.dest.read_bytes(), self.body)
+
+    def test_a_part_holding_the_whole_file_is_finished_without_fetching_it_again(self):
+        self.part.write_bytes(self.body)
+        checked = []
+        self.stream(Response(416, content_range=f'bytes */{len(self.body)}'), finish=lambda part: checked.append(part.read_bytes()))
+        self.assertEqual(checked, [self.body])
+        self.assertEqual(self.dest.read_bytes(), self.body)
+
+    def test_the_bytes_are_checked_before_they_take_their_final_name(self):
+        # A crash while checking leaves a .part, never a file under its final name that nothing checked. Bytes the
+        # check refuses are deleted, and the owner's copy at the final name stays as it was.
+        self.dest.write_bytes(b'GGUF the owners copy')
+        seen = []
+
+        def refuse(part):
+            seen.append((part.read_bytes(), self.dest.read_bytes()))
+            raise ValueError('failed integrity verification')
+        with self.assertRaisesRegex(ValueError, 'integrity'):
+            self.stream(Response(200, self.body), finish=refuse)
+        self.assertEqual(seen, [(self.body, b'GGUF the owners copy')])
+        self.assertEqual(self.dest.read_bytes(), b'GGUF the owners copy')
+        self.assertFalse(self.part.exists())
 
 
 if __name__ == '__main__':
