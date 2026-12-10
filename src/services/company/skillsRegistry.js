@@ -17,7 +17,7 @@ import { OUTFLOW_ACTIONS, outflowExposure, checkOutflow } from "./spendControls.
 import { SKILL_MANIFESTS, getManifest } from "./skillManifests.js";
 import { executeConnectorAction } from "./connectorExecutors.js";
 import { executeLocalAction } from "./gmao.js";
-import { OPERATIONAL_ACTIONS, executeOperationalAction } from './operationalActions.js';
+import { FINANCE_LOCAL, OPERATIONAL_ACTIONS, executeOperationalAction, runsOnDevice } from './operationalActions.js';
 import { saveSupplierSearchEvidence, simulateSupplierSearch } from "./supplierSourcing.js";
 
 /**
@@ -86,10 +86,10 @@ export async function execute(companyId, actionType, params, ctx = {}) {
     if (!allowed.ok) return { ok: false, beforeDispatch: true, error: allowed.error };
     if (actionType === 'qbo.payBill' && Number(params.payload?.TotalAmt) !== amount) return { ok: false, error: 'QuickBooks payment amount must match the amount approved for this task.' };
   }
-  const financeLocal = ["finance.reconcilePayouts", "finance.listEvidence", "finance.readEvidence"].includes(actionType);
+  const financeLocal = FINANCE_LOCAL.includes(actionType);
   const operational = Object.hasOwn(OPERATIONAL_ACTIONS, actionType);
   const operationalExternal = OPERATIONAL_ACTIONS[actionType]?.external === true;
-  const localAction = (operational && !operationalExternal) || actionType.startsWith("team.") || financeLocal || actionType.startsWith("gmao.") || actionType.startsWith("field.");
+  const localAction = runsOnDevice(actionType);
   let result = operationalExternal && ctx.charter?.demoMode ? {status:'simulated',summary:'Simulation only. No supplier message or invoice was submitted.'} : operational ? await executeOperationalAction(companyId, actionType, params) : actionType.startsWith("team.") ? await executeTeamAction(companyId, actionType, params, ctx) : financeLocal ? await executeFinanceLocal(companyId, actionType, params, ctx) : localAction
     ? await executeLocalAction(companyId, actionType, params, ctx)
     : ctx.charter?.demoMode

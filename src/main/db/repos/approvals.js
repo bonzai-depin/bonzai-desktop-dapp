@@ -12,6 +12,7 @@ import { v4 as uuid } from "uuid";
 import { get } from "../connection.js";
 import { pendingApprovals } from "../schema/companies.js";
 import { grantCovers, taskGrantClass } from "../../../shared/taskGrants.js";
+import { consequencesOf } from "./actionConsequences.js";
 
 export function enqueue(companyId, { cls, action, role, requestedBy, issueId = null, stepId = null }) {
   const { orm, db } = get();
@@ -42,9 +43,11 @@ export function enqueue(companyId, { cls, action, role, requestedBy, issueId = n
 
 export function pending(companyId) {
   const { orm } = get();
+  // Each waiting action carries what it does beyond its team's records, read now: the card says it (actionConsequences.js).
   return orm.select().from(pendingApprovals)
     .where(and(eq(pendingApprovals.companyId, companyId), eq(pendingApprovals.status, "pending")))
-    .orderBy(desc(pendingApprovals.requestedAt)).all();
+    .orderBy(desc(pendingApprovals.requestedAt)).all()
+    .map((row) => { const consequences = consequencesOf(companyId, row.action); return consequences ? { ...row, consequences } : row; });
 }
 
 /**
@@ -59,7 +62,7 @@ export function approve(companyId, pendingId, scope = "once") {
   if (!row) throw new Error("pending action not found");
   if (row.status !== "pending") throw new Error(`already ${row.status}`);
   if (scope === "task" && !row.issue_id) throw new Error("Only an action of a task can be allowed for its task.");
-  if (scope === "task" && taskGrantClass(JSON.parse(row.action)) === null) throw new Error("This action can only be allowed once.");
+  if (scope === "task" && (taskGrantClass(JSON.parse(row.action)) === null || consequencesOf(companyId, JSON.parse(row.action)))) throw new Error("This action can only be allowed once.");
   orm.update(pendingApprovals)
     .set({ status: "approved", decidedAt: Date.now(), scope: scope === "task" ? "task" : "once" })
     .where(eq(pendingApprovals.id, pendingId)).run();
@@ -74,7 +77,8 @@ export function approve(companyId, pendingId, scope = "once") {
  * it. Null when no grant holds, or when the step already has another approval.
  */
 export function useTaskGrant(companyId, { issueId, stepId, cls, action, role = null, requestedBy = null }) {
-  if (!issueId || !stepId || !action?.type || taskGrantClass(action) === null) return null;
+  // Work that writes on another team's record or messages a client through a standing approval is asked every time.
+  if (!issueId || !stepId || !action?.type || taskGrantClass(action) === null || consequencesOf(companyId, action)) return null;
   const { db } = get();
   return db.transaction(() => {
     const grant = db.prepare(`SELECT id, action FROM pending_approvals WHERE company_id = ? AND issue_id = ? AND status = 'approved'

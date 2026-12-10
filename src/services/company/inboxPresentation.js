@@ -26,7 +26,7 @@ export function inboxItems(state = {}, locale = "en", includeHistory = false) {
         record.requestedBy ||
         "",
       fields: summary.fields,
-      card: approvalCard(record.action, { locale, teams: state.companies, gmao, inTask: !!record.issueId }),
+      card: approvalCard(record.action, { locale, teams: state.companies, gmao, inTask: !!record.issueId, consequences: record.consequences }),
       status: ui("Approval required"),
       pending: true,
     };

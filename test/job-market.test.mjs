@@ -107,14 +107,17 @@ test('an agent withdrawal moves only the balance the owner approved', async () =
   const { withdrawAgentJobPayment, agentWithdrawalFigures } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const agent = { id: 'agent-1' };
   // The figure the card shows: the exact units, and the same balance in the token's own precision and symbol.
-  assert.deepEqual(await agentWithdrawalFigures(jobId), { amountUnits: '150', amount: '0.00015', currency: 'AGENT' });
+  assert.deepEqual(await agentWithdrawalFigures(jobId), { amountUnits: '150', amount: '0.00015', currency: 'AGENT', wallet: worker });
   // Approved at 100, 150 now: refused, and no signer is asked for.
-  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '100' }), /balance changed/);
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '100', expectedWallet: worker }), /balance changed/);
+  // The balance is the one approved, but not the wallet: refused too.
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '150', expectedWallet: `0x${'9'.repeat(40)}` }), /another wallet/);
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '150' }), /another wallet/);
   // An approval that named no balance is not an approval of this one.
   await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true }), /balance changed/);
   assert.equal(signerAsked, 0);
   // The balance approved is the balance there: the withdrawal goes to the wallet for review.
-  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '150' }), /Stopped at wallet review/);
+  await assert.rejects(withdrawAgentJobPayment(agent, jobId, { approved: true, expectedUnits: '150', expectedWallet: worker.toUpperCase().replace('0X', '0x') }), /Stopped at wallet review/);
   assert.equal(signerAsked, 1);
   assert.equal(iface.parseTransaction(sent).name, 'withdrawTokenPayments');
 });
@@ -124,11 +127,14 @@ test('an agent withdrawal moves only the balance the owner approved', async () =
 test('a role-proposed withdrawal carries the balance code read, never the one the agent wrote', async () => {
   const { withWithdrawalFigures } = await import('../src/services/company/dispatcher.js');
   const { approvalCard } = await import('../src/services/company/approvalCard.js');
-  const proposed = { type: 'smartAgent.withdrawEarnings', agentId: 'a', jobId: '0x01', amount: '1', currency: 'BNZ', amountUnits: '1', params: { amount: '1', total: '1' } };
-  const read = await withWithdrawalFigures(proposed, async () => ({ amountUnits: '150000000000000000000', amount: '150.0', currency: 'BNZ' }));
-  assert.deepEqual([read.amount, read.amountUnits, read.params], ['150.0', '150000000000000000000', { total: '1' }]);
+  const worker = `0x${'7'.repeat(40)}`, agentWallet = `0x${'9'.repeat(40)}`;
+  const proposed = { type: 'smartAgent.withdrawEarnings', agentId: 'a', jobId: '0x01', amount: '1', currency: 'BNZ', amountUnits: '1', wallet: agentWallet, params: { amount: '1', total: '1', wallet: agentWallet } };
+  const read = await withWithdrawalFigures(proposed, async () => ({ amountUnits: '150000000000000000000', amount: '150.0', currency: 'BNZ', wallet: worker }));
+  assert.deepEqual([read.amount, read.amountUnits, read.wallet, read.params], ['150.0', '150000000000000000000', worker, { total: '1' }]);
   assert.deepEqual(approvalCard(read).missing, []);
+  // The card names the wallet code read, not one the agent wrote.
+  assert.equal(approvalCard(read).leaves.to, worker);
   const unread = await withWithdrawalFigures(proposed, async () => { throw new Error('market unreachable'); });
-  assert.equal(unread.amount ?? unread.amountUnits ?? unread.params.amount, undefined);
-  assert.deepEqual(approvalCard(unread).missing, ['amount', 'currency']);
+  assert.equal(unread.amount ?? unread.amountUnits ?? unread.wallet ?? unread.params.amount ?? unread.params.wallet, undefined);
+  assert.deepEqual(approvalCard(unread).missing, ['amount', 'currency', 'wallet']);
 });

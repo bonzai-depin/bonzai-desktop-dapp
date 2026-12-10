@@ -199,7 +199,8 @@ export async function approve(companyId, pendingId, scope = "once") {
   if (scope === "task") {
     const { allowsForTask } = await import("./approvalCard.js");
     const row = (await pending(companyId)).find((item) => item.id === pendingId);
-    if (!row?.issueId || !allowsForTask(row.action) || actOfAction(row.action)) throw new Error("This action can only be allowed once.");
+    // Main says what the action does beyond its team (a write on another team's dossier, a client message): asked each time.
+    if (!row?.issueId || !allowsForTask(row.action) || row.consequences || actOfAction(row.action)) throw new Error("This action can only be allowed once.");
   }
   const action = await _safe((api) => api.approve(companyId, pendingId, scope === "task" ? "task" : "once"), null);
   if (action) {

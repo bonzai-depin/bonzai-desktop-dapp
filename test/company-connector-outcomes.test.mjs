@@ -121,3 +121,16 @@ test('a provider that was never reached is reported as not sent; a timeout is no
   const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
   await assert.rejects(connectorFetch('https://api.example.invalid/x', { method: 'POST' }, async () => { throw timeout; }), error => !/NOT_SENT/.test(error.message));
 });
+
+test('a Shopify refund sends the currency the owner approved, and goes nowhere without it or its transaction', async () => {
+  // Business reason: the shop refunds in the order's currency. A refund approved as "40 €" must reach Shopify as
+  // 40 EUR, never as a bare 40 the shop reads in its own currency; without the original transaction nothing leaves.
+  const shop = { id: 'shop', kind: 'shopify', status: 'active', accountIdentifier: 'atelier.myshopify.com' };
+  const { requests } = provider({ connectors: [shop], respond: async () => ({ refund: { id: 9 } }) });
+  await assert.rejects(executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', amount: 40, currency: 'EUR' }, 'key'), /transaction ID is required/);
+  await assert.rejects(executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40 }, 'key'), /currency is required/);
+  assert.equal(requests.length, 0);
+  await executeConnectorAction('team', 'shopify.refundOrder', { orderId: '1', transactionId: 't-1', amount: 40, currency: 'eur' }, 'key');
+  const sent = JSON.parse(requests[0].body).refund;
+  assert.deepEqual([sent.currency, sent.transactions[0].amount, sent.transactions[0].parent_id], ['EUR', '40', 't-1']);
+});

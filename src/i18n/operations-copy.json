@@ -5857,7 +5857,13 @@
     "BonzAI has no way to carry this out: allowing it records your decision and does nothing else.": "cmms_da9cd2550",
     "BonzAI ne sait pas exécuter cette action : l’autoriser enregistre votre décision et ne fait rien d’autre.": "cmms_da9cd2550",
     "the provider selected in Network": "cmms_8716ddfe0",
-    "le fournisseur choisi dans Réseau": "cmms_8716ddfe0"
+    "le fournisseur choisi dans Réseau": "cmms_8716ddfe0",
+    "Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.": "cmms_cb88190f8",
+    "Enregistré dans les dossiers de cette équipe, et son étape et son montant sont inscrits dans le dossier de {team} sur cet appareil. Cela ne peut pas être repris ; rien ne sort de cet appareil.": "cmms_cb88190f8",
+    "Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.": "cmms_1cfb7ae71",
+    "Passe l’intervention à l’état indiqué ci-dessous, et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.": "cmms_1cfb7ae71",
+    "Starts a recurring charge set by price {price}, repeated each period until cancelled.": "cmms_802ccdf20",
+    "Démarre un prélèvement récurrent fixé par le prix {price}, répété à chaque période jusqu’à résiliation.": "cmms_802ccdf20"
   },
   "en": {
     "maintenance_operations_7bae9": "Maintenance operations",
@@ -9488,7 +9494,10 @@
     "cmms_b215b68bb": "Acts on the job shown below in the agent job market. It is recorded on the network and cannot be taken back.",
     "cmms_879f0c67b": "Withdraws the agent’s whole balance in this currency from the job market to its wallet. A withdrawal cannot be taken back.",
     "cmms_da9cd2550": "BonzAI has no way to carry this out: allowing it records your decision and does nothing else.",
-    "cmms_8716ddfe0": "the provider selected in Network"
+    "cmms_8716ddfe0": "the provider selected in Network",
+    "cmms_cb88190f8": "Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.",
+    "cmms_1cfb7ae71": "Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.",
+    "cmms_802ccdf20": "Starts a recurring charge set by price {price}, repeated each period until cancelled."
   },
   "fr": {
     "maintenance_operations_7bae9": "Opérations maintenance",
@@ -13119,6 +13128,9 @@
     "cmms_b215b68bb": "Agit sur la mission indiquée ci-dessous dans le marché des agents. C’est inscrit sur le réseau et ne peut pas être repris.",
     "cmms_879f0c67b": "Retire tout le solde de l’agent dans cette monnaie du marché des agents vers son portefeuille. Un retrait ne peut pas être repris.",
     "cmms_da9cd2550": "BonzAI ne sait pas exécuter cette action : l’autoriser enregistre votre décision et ne fait rien d’autre.",
-    "cmms_8716ddfe0": "le fournisseur choisi dans Réseau"
+    "cmms_8716ddfe0": "le fournisseur choisi dans Réseau",
+    "cmms_cb88190f8": "Enregistré dans les dossiers de cette équipe, et son étape et son montant sont inscrits dans le dossier de {team} sur cet appareil. Cela ne peut pas être repris ; rien ne sort de cet appareil.",
+    "cmms_1cfb7ae71": "Passe l’intervention à l’état indiqué ci-dessous, et l’accord permanent du contrat envoie aussitôt cet état à {client}. Un message envoyé ne peut pas être repris.",
+    "cmms_802ccdf20": "Démarre un prélèvement récurrent fixé par le prix {price}, répété à chaque période jusqu’à résiliation."
   }
 }

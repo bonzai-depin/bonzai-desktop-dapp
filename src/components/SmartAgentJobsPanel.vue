@@ -186,7 +186,7 @@ async function dismiss(entry) { await run(() => window.electronAPI.agentJobsDism
 async function queue(record) { await run(() => queueSmartAgentJob(record, props.charter, workerAgent(record))); }
 // A withdrawal names the balance it moves as read now, so the owner approves that figure and the withdrawal refuses any other.
 const requestAgentAction = (record, type, detail = '') => emit('request-agent-action', { type, agentId: record.agentId, jobId: record.jobId, resultURI: detail,
-  ...(type === 'smartAgent.withdrawEarnings' ? { amount: tokenAmount(record.live.workerWithdrawable, record.decimals), currency: record.symbol, amountUnits: String(record.live.workerWithdrawable) } : {}) });
+  ...(type === 'smartAgent.withdrawEarnings' ? { amount: tokenAmount(record.live.workerWithdrawable, record.decimals), currency: record.symbol, amountUnits: String(record.live.workerWithdrawable), wallet: record.live.worker } : {}) });
 watch([wallet, () => props.companyId], refresh, { immediate: true });
 onMounted(() => { window.addEventListener('bonzai:smart-agent-job', refresh); timer = setInterval(() => { now.value = Math.floor(Date.now() / 1000); }, 1000); });
 onBeforeUnmount(() => { revision++; window.removeEventListener('bonzai:smart-agent-job', refresh); clearInterval(timer); });

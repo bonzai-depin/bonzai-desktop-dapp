@@ -101,6 +101,17 @@ export const OPERATIONAL_ACTIONS = Object.fromEntries(
       ]);
   }),
 );
+/** The finance evidence actions the registry answers on this device. */
+export const FINANCE_LOCAL = Object.freeze(["finance.reconcilePayouts", "finance.listEvidence", "finance.readEvidence"]);
+/**
+ * Whether the skills registry runs this action on this device: a record engine that does not act outside, the team
+ * conversations, the work order and field engines (gmao.js executeLocalAction) and the finance evidence. Every other
+ * manifest action goes to a connector executor (connectorExecutors.js), or to none.
+ */
+export function runsOnDevice(type) {
+  return (Object.hasOwn(OPERATIONAL_ACTIONS, type) && OPERATIONAL_ACTIONS[type].external !== true) || /^(?:team|gmao|field)\./.test(type) || FINANCE_LOCAL.includes(type);
+}
+
 export async function executeOperationalAction(companyId, type, params = {}) {
   const spec = OPERATIONAL_ACTIONS[type];
   if (!spec) throw new Error("Unknown operational action.");

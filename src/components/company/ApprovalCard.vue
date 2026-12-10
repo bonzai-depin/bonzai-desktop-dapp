@@ -88,6 +88,9 @@ const MISSING = {
   invoice: "companyScreen.approvalNoInvoice",
   record: "companyScreen.approvalNoRecord",
   job: "companyScreen.approvalNoJob",
+  price: "companyScreen.approvalNoPrice",
+  transaction: "companyScreen.approvalNoTransaction",
+  wallet: "companyScreen.approvalNoWallet",
   figures: "companyScreen.approvalNoFigure",
 };
 const missingText = computed(() => (props.card.missing || []).map((m) => t(MISSING[m] || MISSING.figures)));

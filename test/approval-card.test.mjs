@@ -30,13 +30,13 @@ test("every action a team can request shows its effect in each of the seven lang
     assert.ok(en.undo === null || ["yes", "no"].includes(en.undo), type);
     if (en.leaves) assert.equal(en.undo === "yes", false, `${type}: what leaves the device cannot be called undoable`);
   }
-  assert.equal(REAL_ACTION_TYPES.length, 314, "the real action types, counted from their executors");
+  assert.equal(REAL_ACTION_TYPES.length, 239, "the real action types, counted from their executors");
 });
 
 test("paying, sending, publishing and cancelling are allowed once each time, and only work that stays here and can be changed is allowed for a task", () => {
   for (const action of [{ type: "qbo.payBill", amount: 40, currency: "EUR" }, { type: "stripe.refund", params: { chargeId: "ch_1", amount: 9, currency: "EUR" } }, { type: "records.sendMessage", recordId: "m" },
-    { type: "email.send", to: "a@b.c", html: "Bonjour" }, { type: "newsletter.publish", params: { segmentId: "s", html: "x" } }, { type: "slack.postMessage", params: { channel: "#a", text: "x" } },
-    { type: "gcal.cancelEvent", params: { eventId: "e" } }, { type: "smartAgent.withdrawEarnings", jobId: "1", amount: "4.5", currency: "BNZ" }, { type: "shopify.createProduct" }]) {
+    { type: "email.send", to: "a@b.c", html: "Bonjour" }, { type: "twilio.broadcastSMS", params: { recipients: ["+33600000000"], body: "x" } }, { type: "slack.postMessage", params: { channel: "#a", text: "x" } },
+    { type: "gcal.cancelEvent", params: { eventId: "e" } }, { type: "smartAgent.withdrawEarnings", jobId: "1", amount: "4.5", currency: "BNZ", wallet: `0x${"7".repeat(40)}` }, { type: "shopify.createProduct" }]) {
     const card = approvalCard(action);
     assert.ok(card.act, `${action.type}: its act is named`);
     assert.deepEqual([card.once, card.forTask, allowsForTask(action)], [true, false, false], action.type);
@@ -108,8 +108,23 @@ test("only kinds of work named on the task-grant list can be allowed for a task,
   ]) assert.equal(taskGrantClass(action), null, JSON.stringify(action));
   assert.equal(taskGrantClass({ type: "purchasing.saveSupplier", input: { name: "Froid Service", contacts: [{ channel: "email", address: "devis@froid.example" }] } }), "purchasing.saveSupplier");
   // The class tells one move from another.
-  assert.notEqual(taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "acknowledged" } }), taskGrantClass({ type: "gmao.transitionWorkOrder", params: { status: "en_route" } }));
+  assert.notEqual(taskGrantClass({ type: "gmao.transitionWorkOrder", status: "acknowledged" }), taskGrantClass({ type: "gmao.transitionWorkOrder", status: "en_route" }));
+  // A class is read where its engine reads it, and the same key saying anything else elsewhere is asked.
+  assert.equal(taskGrantClass({ type: "casework.saveRecord", kind: "visit", input: { kind: "signature" } }), null);
+  assert.equal(taskGrantClass({ type: "sales.saveRecord", stage: "proposal", input: { type: "opportunity", stage: "accepted", evidenceReference: "x" } }), null);
+  assert.equal(taskGrantClass({ type: "gmao.transitionWorkOrder", status: "en_route", params: { status: "acknowledged" } }), null);
+  assert.equal(taskGrantClass({ type: "casework.saveRecord", kind: "visit" }), null, "a class given only where the engine does not read it asks");
+  // An attached bank document, and an IBAN in any case, are asked every time.
+  assert.equal(taskGrantClass({ type: "grants.attachDocument", input: { documentType: "bank_details" } }), null);
+  assert.equal(taskGrantClass({ type: "casework.saveRecord", input: { kind: "visit", note: "virement fr76 3000 6000 0112 3456 7890 189" } }), null);
+  // Committing words in the interface's languages, and flags at any depth.
+  for (const stage of ["terminée", "clôturé", "gagné", "validée", "acceptée", "payé", "signées", "envoyé", "done", "finished", "pagado", "firmada", "оплачено", "已完成", "署名済み", "결제 완료"])
+    assert.equal(taskGrantClass({ type: "sales.saveRecord", input: { type: "opportunity", stage } }), null, stage);
+  assert.equal(taskGrantClass({ type: "casework.saveRecord", input: { kind: "visit", data: { x: [{ y: { confirmed: true } }] } } }), null);
 });
 
 test("a task grant never covers money, signatures, orders or a final state, main refuses it too, and a restored copy earns it again", { timeout: 120000 }, () =>
   runFixture("test/fixtures/company/task-grant-allowlist.js", /Task grant allowlist passed/));
+
+test("a sale that writes on another team's dossier, or a move that emails the client, says so and is asked every time", { timeout: 120000 }, () =>
+  runFixture("test/fixtures/company/grant-consequences.js", /Grant consequences passed/));

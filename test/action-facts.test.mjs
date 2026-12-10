@@ -5,7 +5,7 @@ import { approvalCard } from "../src/services/company/approvalCard.js";
 import { OPERATIONAL_ACTIONS } from "../src/services/company/operationalActions.js";
 import { FINANCE_READ_ACTIONS } from "../src/services/company/finance/actions.js";
 import { OUTFLOW_ACTIONS } from "../src/services/company/spendControls.js";
-import { DISPATCHER_UNSUPPORTED, MANIFEST_ACTIONS, REAL_ACTION_TYPES, sampleAction } from "./helpers/action-universe.mjs";
+import { DISPATCHER_UNSUPPORTED, MANIFEST_ACTIONS, REAL_ACTION_TYPES, executes, sampleAction } from "./helpers/action-universe.mjs";
 
 // The owner allows or denies an action on its card's word: what it does, whether anything leaves the device, whether
 // it can be undone, and what it cannot run without. A card that says "Nothing is changed" for an action that writes
@@ -17,12 +17,17 @@ const FINANCE_LOCAL = ["finance.reconcilePayouts", "finance.listEvidence", "fina
 
 test("every action a team can request has one row, and the table holds no action nothing runs", () => {
   assert.deepEqual(REAL_ACTION_TYPES.filter((type) => !ACTION_FACTS[type]), [], "actions without a row");
-  assert.deepEqual(Object.keys(ACTION_FACTS).filter((type) => !REAL_ACTION_TYPES.includes(type)), [], "rows without an action");
+  // A row describes what runs: a connector nobody wrote an executor for has none, and its manifest action is told so by
+  // the card's "no way to carry this out". Only the dispatcher's own refusals keep a row, which says that.
+  assert.deepEqual(Object.keys(ACTION_FACTS).filter((type) => !executes(type) && !DISPATCHER_UNSUPPORTED.includes(type)), [], "rows without an executor");
+  for (const type of ["gads.createCampaign", "meta.uploadCreative", "printful.submitOrder", "calendly.shareLink", "clio.logTime", "esign.sendEnvelope", "doc.generateProposal", "permit.draftApplication"])
+    assert.equal(factsOf(type).effect, "none", `${type} runs nothing`);
   for (const [type, row] of Object.entries(ACTION_FACTS)) {
     assert.ok(EFFECTS[row.effect], `${type}: a known effect`);
     if (row.leaves === true) assert.notEqual(row.undo, "yes", `${type}: what leaves cannot be called undoable`);
-    // Anything that moves or commits money cannot be allowed without an amount and its currency.
-    if (row.money) for (const label of ["amount", "currency"]) assert.ok(row.needs.some(([need]) => need === label), `${type}: needs its ${label}`);
+    // Anything that moves or commits money cannot be allowed without an amount and its currency, or, for a
+    // subscription, the provider's price that sets them.
+    if (row.money) for (const label of row.effect === "subscribe" ? ["customer", "price"] : ["amount", "currency"]) assert.ok(row.needs.some(([need]) => need === label), `${type}: needs its ${label}`);
   }
 });
 
@@ -37,7 +42,7 @@ test("each row says what its executor does", () => {
     else assert.equal(row.leaves, false, `${type} stays on this device`);
   }
   for (const [type, manifest] of Object.entries(MANIFEST_ACTIONS)) {
-    if (OPERATIONAL_ACTIONS[type]) continue; // held to its operational definition above
+    if (OPERATIONAL_ACTIONS[type] || !executes(type)) continue; // held to its operational definition above, or runs nothing
     if (LOCAL_EXECUTORS.test(type) || FINANCE_LOCAL.includes(type)) assert.equal(factsOf(type).leaves, false, `${type} runs on this device`);
     else if (manifest.connectors.length) assert.equal(factsOf(type).leaves, true, `${type} reaches ${manifest.connectors.join(", ")}`);
   }
@@ -87,12 +92,18 @@ test("the effects the review found false now say what runs", () => {
   const kept = [{ id: "k", templateId: "maintenance_team", charter: { privacy: { providers: false } } }];
   assert.equal(approvalCard({ type: "runWorkflow", workflowId: "w" }, { teams: kept, team: "k" }).leaves, null);
   assert.ok(approvalCard({ type: "runWorkflow", workflowId: "w" }, { teams: [{ id: "m", templateId: "music-video-forge-v1.0.0" }], team: "m" }).leaves);
-  // Spending cannot be allowed without an amount and its currency, and says it commits money.
-  for (const type of ["printful.submitOrder", "printify.submitOrder", "meta.createCampaign", "gads.createCampaign", "gads.adjustBids", "stripe.createSubscription"]) {
+  // A payment cannot be allowed without an amount and its currency.
+  for (const type of ["qbo.payBill", "stripe.chargeOnFile", "stripe.refund", "shopify.refundOrder"]) {
     assert.ok(factsOf(type).money, type);
     assert.ok(card({ type }).missing.includes("amount") && card({ type }).missing.includes("currency"), type);
   }
-  assert.match(card({ type: "gads.createCampaign", params: { dailyBudget: 40 }, currency: "EUR" }).effect, /^Commits spending at Google Ads/);
+  // A subscription is billed at the price Stripe holds, each period until cancelled: the card names that price, and
+  // a figure the agent wrote beside it, which is never sent, is not shown as if it were the charge.
+  const subscription = card({ type: "stripe.createSubscription", customerId: "cus_1", priceId: "price_9", amount: 5, currency: "EUR", interval: "month" });
+  assert.match(subscription.effect, /^Starts a recurring charge set by price price_9, repeated each period until cancelled\./);
+  assert.deepEqual(subscription.args.map((a) => a.value).sort(), ["cus_1", "price_9"]);
+  assert.deepEqual([subscription.missing, subscription.act, subscription.undo, subscription.once], [[], "pay", "no", true]);
+  assert.deepEqual(card({ type: "stripe.createSubscription", customerId: "cus_1", amount: 5, currency: "EUR" }).missing, ["price"]);
 });
 
 test("required fields are read wherever the action carries them, and an incomplete action cannot be allowed", () => {
@@ -100,26 +111,34 @@ test("required fields are read wherever the action carries them, and an incomple
   for (const action of [
     { type: "qonto.sendInvoice", id: "inv-1", payload: { send_to: ["compta@client.example"], email_title: "Facture" } },
     { type: "stripe.sendInvoice", id: "in_1" }, { type: "qbo.sendInvoice", invoiceId: "42" },
-    { type: "slack.dmUser", userId: "U1", text: "Bonjour" }, { type: "esign.sendEnvelope", templateId: "t", signers: [{ email: "a@b.c" }] },
-    { type: "route.notifyEta", stopId: "s-1" }, { type: "records.shareEvidence", recordId: "r", input: { targetTeamId: "t2" } },
+    { type: "slack.dmUser", userId: "U1", text: "Bonjour" }, { type: "twilio.sendSMS", params: { to: "+33600000000", body: "Bonjour" } },
+    { type: "records.shareEvidence", recordId: "r", input: { targetTeamId: "t2" } },
   ]) assert.deepEqual(missingFacts(action), [], action.type);
   // What each incomplete action lacks.
   for (const [action, lacks] of [
     [{ type: "stripe.refund", amount: 10, currency: "EUR" }, ["charge"]],
     [{ type: "stripe.chargeOnFile", amount: 10, currency: "EUR" }, ["customer"]],
-    [{ type: "newsletter.publish", params: { segmentId: "s" } }, ["text"]],
+    [{ type: "whatsapp.sendMessage", params: { to: "+33600000000" } }, ["text"]],
     [{ type: "slack.postMessage", params: { channel: "#ventes" } }, ["text"]],
     [{ type: "email.send", to: "a@b.c", subject: "Devis" }, ["text"]],
     [{ type: "twilio.broadcastSMS", params: { body: "x" } }, ["recipients"]],
-    [{ type: "smartAgent.withdrawEarnings", jobId: "7" }, ["amount", "currency"]],
+    [{ type: "smartAgent.withdrawEarnings", jobId: "7" }, ["amount", "currency", "wallet"]],
   ]) {
     assert.deepEqual(missingFacts(action), lacks, action.type);
     assert.deepEqual(approvalCard(action).missing, lacks, action.type);
   }
-  // A withdrawal shows the balance the owner was shown, in its token.
-  const withdrawal = approvalCard({ type: "smartAgent.withdrawEarnings", jobId: "7", amount: "12.5", currency: "BNZ", amountUnits: "12500000000000000000" });
+  // A withdrawal shows the balance the owner was shown, in its token, and the wallet it is paid to.
+  const wallet = `0x${"7".repeat(40)}`;
+  const withdrawal = approvalCard({ type: "smartAgent.withdrawEarnings", jobId: "7", amount: "12.5", currency: "BNZ", amountUnits: "12500000000000000000", wallet });
   assert.deepEqual(withdrawal.missing, []);
   assert.match(withdrawal.effect, /whole balance in this currency/);
+  assert.equal(withdrawal.leaves.to, wallet);
+  // A Shopify refund names its transaction and its own currency: the team's ledger currency is not filled in for it,
+  // since the executor sends the currency to the shop.
+  const teams = [{ id: "shop", charter: { rules: { currency: "EUR" } } }];
+  assert.deepEqual(approvalCard({ type: "shopify.refundOrder", companyId: "shop", orderId: "1", amount: 40 }, { teams, team: "shop" }).missing, ["transaction", "currency"]);
+  assert.deepEqual(approvalCard({ type: "shopify.refundOrder", companyId: "shop", orderId: "1", transactionId: "t-1", amount: 40, currency: "EUR" }, { teams, team: "shop" }).missing, []);
+  assert.deepEqual(approvalCard({ type: "stripe.refund", companyId: "shop", chargeId: "ch_1", amount: 40 }, { teams, team: "shop" }).missing, [], "a Stripe refund still counts in the ledger currency");
 });
 
 test("the effect, what leaves and the undo line come from one row, in every language", () => {

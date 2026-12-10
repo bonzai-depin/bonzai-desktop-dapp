@@ -318,7 +318,9 @@ async function runConnectorAction(companyId, actionType, params, idempotencyKey,
     case "shopify.refundOrder": {
       const host = String(connector.accountIdentifier || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
       if (!params.transactionId) throw new Error("The original Shopify transaction ID is required");
-      const data = await call({ url: `https://${host}/admin/api/2026-07/orders/${encodeURIComponent(params.orderId)}/refunds.json`, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refund: { note: params.reason || "BonzAI approved refund", notify: true, transactions: [{ parent_id: params.transactionId, amount: String(params.amount), kind: "refund", gateway: params.gateway || undefined }] } }) });
+      // The currency the owner approved is sent: the shop refuses a refund in another currency than the order's.
+      if (!/^[A-Za-z]{3}$/.test(String(params.currency || ""))) throw new Error("The refund's currency is required");
+      const data = await call({ url: `https://${host}/admin/api/2026-07/orders/${encodeURIComponent(params.orderId)}/refunds.json`, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refund: { note: params.reason || "BonzAI approved refund", notify: true, currency: String(params.currency).toUpperCase(), transactions: [{ parent_id: params.transactionId, amount: String(params.amount), kind: "refund", gateway: params.gateway || undefined }] } }) });
       return { id: data.refund?.id, summary: `Order ${params.orderId} refunded` };
     }
     case "notion.createPage": {

@@ -14,6 +14,10 @@ const approvals = [
   { id: 'mail', issueId: 'task-1', role: 'Paralegal', action: { type: 'email.send', to: 'client@example.com', subject: 'Votre devis', body: 'Bonjour,\nVoici le devis demandé.\nCordialement' } },
   { id: 'pay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand', amountCents: 125000, currency: 'EUR' } },
   { id: 'nopay', role: 'Finance', action: { type: 'qbo.payBill', supplierName: 'Atelier Durand' } },
+  // A move whose contract emails the client at once, as main reports it, and a subscription billed at its price.
+  { id: 'notify', issueId: 'task-1', role: 'Dispatcher', requestedBy: 'Statut client ACME', consequences: { emails: { client: 'ACME Facility', channels: ['email'] } },
+    action: { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'acknowledged' } },
+  { id: 'subscribe', role: 'Finance', requestedBy: 'Abonnement cabinet', action: { type: 'stripe.createSubscription', customerId: 'cus_Martin', priceId: 'price_1Q2w3E', amount: 49, currency: 'EUR' } },
 ];
 
 async function mount(page, { theme = 'dark', locale = 'en', settle = false } = {}) {
@@ -127,6 +131,19 @@ test('the approval card reads well in dark and light, wide and narrow, in every 
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll while denying`);
       if (shots) await page.screenshot({ path: `${shots}/approval-card-deny-${theme}-${width}.png`, fullPage: true });
       await page.locator('.approval-card').getByRole('button', { name: 'Cancel', exact: true }).click();
+      // A move that emails the client names who receives it, and is allowed once; a subscription names its price and
+      // none of the figures the agent wrote beside it.
+      await open(page, 'Statut client ACME');
+      const notify = page.locator('.approval-card');
+      await notify.getByText(/sends ACME Facility this status at once/).waitFor();
+      assert.equal(await notify.getByRole('button', { name: 'Allow for this task' }).count(), 0, 'a client message is never allowed for a task');
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-emails-${theme}-${width}.png`, fullPage: true });
+      await open(page, 'Abonnement cabinet');
+      const subscription = page.locator('.approval-card');
+      await subscription.getByText(/set by price price_1Q2w3E/).waitFor();
+      assert.doesNotMatch(await subscription.innerText(), /49/, 'no figure the agent wrote');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${theme} ${width}: no horizontal scroll`);
+      if (shots) await page.screenshot({ path: `${shots}/approval-card-subscription-${theme}-${width}.png`, fullPage: true });
       await open(page, 'Votre devis');
       await page.locator('.approval-card').getByText(/client@example\.com/).first().waitFor();
       for (const locale of ['fr', 'es', 'ja', 'ko', 'ru', 'zh']) {

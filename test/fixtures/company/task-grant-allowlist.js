@@ -48,22 +48,41 @@ for (const [first, second] of [...pairs, ...never.map((action) => [action, actio
 
 // 2. A work order allowed "acknowledged" for the task: the next acknowledgement runs on the grant, but neither
 //    another working state nor a completion does, and a completion can never be allowed for the task.
-const ack = (id) => ({ type: 'gmao.transitionWorkOrder', params: { workOrderId: id, status: 'acknowledged' } });
+// The work order engine reads a move's own fields (gmao.js executeLocalAction): that is where the action carries them.
+const ack = (id) => ({ type: 'gmao.transitionWorkOrder', workOrderId: id, status: 'acknowledged' });
 const first = await gate(ack('wo-1'));
 assert.ok(await gov.approve('grants', first.queued, 'task'));
 assert.equal(status(first.queued).scope, 'task');
 assert.equal((await gate(ack('wo-2'))).pass, true, 'the same move on another order of the task runs on the grant');
-assert.ok((await gate({ type: 'gmao.transitionWorkOrder', params: { workOrderId: 'wo-1', status: 'en_route' } })).queued, 'another working state asks');
-const done = await gate({ type: 'gmao.transitionWorkOrder', params: { workOrderId: 'wo-1', status: 'completed' } });
+assert.ok((await gate({ type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'en_route' })).queued, 'another working state asks');
+const done = await gate({ type: 'gmao.transitionWorkOrder', workOrderId: 'wo-1', status: 'completed' });
 assert.ok(done.queued, 'a completion asks');
 await assert.rejects(gov.approve('grants', done.queued, 'task'), /only be allowed once/);
-assert.ok((await gate({ type: 'gmao.transitionWorkOrder', params: { workOrderId: 'wo-3', status: 'acknowledged', serviceAcceptance: true } })).queued, 'a customer acceptance riding on an allowed move asks');
+assert.ok((await gate({ type: 'gmao.transitionWorkOrder', workOrderId: 'wo-3', status: 'acknowledged', serviceAcceptance: true })).queued, 'a customer acceptance riding on an allowed move asks');
 // A record's kind is its class: a visit allowed for the task does not allow a signature record.
 const visit = await gate({ type: 'casework.saveRecord', input: { kind: 'visit', workOrderId: 'wo-1' } });
 assert.ok(await gov.approve('grants', visit.queued, 'task'));
 assert.equal((await gate({ type: 'casework.saveRecord', input: { kind: 'visit', workOrderId: 'wo-2' } })).pass, true);
 assert.ok((await gate({ type: 'casework.saveRecord', input: { kind: 'signature', workOrderId: 'wo-2' } })).queued, 'a signature record asks');
 assert.ok((await gate({ type: 'casework.saveRecord', input: { kind: 'equipment', workOrderId: 'wo-2' } })).queued, 'another kind of record asks');
+// The record engines read the input: the allowed class written beside it does not carry another kind past the grant.
+const bypass = { type: 'casework.saveRecord', kind: 'visit', input: { kind: 'signature', workOrderId: 'wo-2' } };
+assert.ok((await gate(bypass)).queued, 'a visit written beside a signature asks');
+assert.equal(approvals.useTaskGrant('grants', { issueId: task.id, stepId: `use-${++step}`, action: bypass, role: 'Dispatcher' }), null, 'main runs no signature on a visit grant');
+// A sale allowed at "proposal" for the task: an acceptance in its input, with "proposal" written beside it, asks too.
+const proposal = await gate({ type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Devis clim', amountCents: 120000 } });
+assert.ok(await gov.approve('grants', proposal.queued, 'task'));
+assert.equal((await gate({ type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', title: 'Devis chaudière', amountCents: 90000 } })).pass, true);
+const accepted = { type: 'sales.saveRecord', stage: 'proposal', input: { type: 'opportunity', stage: 'accepted', evidenceReference: 'Bon pour accord', title: 'Devis clim', amountCents: 120000 } };
+assert.ok((await gate(accepted)).queued, 'an acceptance under a proposal asks');
+assert.equal(approvals.useTaskGrant('grants', { issueId: task.id, stepId: `use-${++step}`, action: accepted, role: 'Dispatcher' }), null, 'main runs no acceptance on a proposal grant');
+// A committing state or flag asks wherever it is carried, in any language of the interface.
+for (const action of [
+  { type: 'casework.saveRecord', input: { kind: 'visit', lines: [{ status: 'payée' }] } },
+  { type: 'casework.saveRecord', input: { kind: 'visit', data: { report: { confirmed: true } } } },
+  { type: 'sales.saveRecord', input: { type: 'opportunity', stage: 'proposal', data: { stage: 'gagnée' } } },
+  { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-4', status: '完了' },
+]) assert.ok((await gate(action)).queued, `${JSON.stringify(action).slice(0, 80)} asks`);
 
 // Bank and payee details are asked every time, wherever they are carried: a changed bank detail or supplier address
 // is how invoice fraud lands. A new supplier allowed for the task does not allow one with an IBAN, an edit of an
@@ -77,6 +96,7 @@ for (const action of [
   supplier({ id: 'sup-1', contacts: [{ channel: 'email', address: 'factures@froid-service.example' }] }),
   supplier({ notes: 'Nouveau RIB : FR76 3000 6000 0112 3456 7890 189' }),
   supplier({ invoiceEmail: 'compta@froid-service.example' }),
+  supplier({ notes: 'Virement sur fr76 3000 6000 0112 3456 7890 189' }),
   { type: 'casework.saveRecord', input: { kind: 'visit', workOrderId: 'wo-2', data: { payee: { iban: 'FR7630006000011234567890189' } } } },
 ]) {
   const waiting = await gate(action);
@@ -89,7 +109,7 @@ for (const action of [
 //    used, whatever the renderer asks.
 const forge = (action) => db.prepare(`INSERT INTO pending_approvals (id, company_id, issue_id, step_id, cls, action, role, requested_by, requested_at, decided_at, status, scope, grant_id)
   VALUES (?, 'grants', ?, ?, ?, ?, 'Dispatcher', NULL, 1, 1, 'approved', 'task', NULL)`).run(`forged-${++step}`, task.id, `forged-${step}`, action.type, JSON.stringify(action));
-for (const action of [{ type: 'purchasing.issueOrder', recordId: 'r9', input: {} }, { type: 'gmao.transitionWorkOrder', params: { workOrderId: 'wo-9', status: 'completed' } }, { type: 'paySupplier', amount: 40 }]) {
+for (const action of [{ type: 'purchasing.issueOrder', recordId: 'r9', input: {} }, { type: 'gmao.transitionWorkOrder', workOrderId: 'wo-9', status: 'completed' }, { type: 'paySupplier', amount: 40 }]) {
   forge(action);
   assert.equal(approvals.useTaskGrant('grants', { issueId: task.id, stepId: `use-${++step}`, action, role: 'Dispatcher' }), null, `main never runs ${action.type} on a grant`);
 }

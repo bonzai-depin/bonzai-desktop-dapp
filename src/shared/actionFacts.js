@@ -52,6 +52,7 @@ export const EFFECTS = Object.freeze({
   publish: { leaves: true, undo: "no", money: false },
   submit: { leaves: true, undo: "no", money: false },
   pay: { leaves: true, undo: "no", money: true },
+  subscribe: { leaves: true, undo: "no", money: true },
   spend: { leaves: true, undo: "no", money: true },
   change: { leaves: true, undo: "no", money: false },
   cancel: { leaves: true, undo: "no", money: false },
@@ -84,7 +85,8 @@ const ROWS = {
   "smartAgent.submitResult": { effect: "job", needs: [["job", "jobId"]] },
   // Withdraws the agent's whole withdrawable balance in the job's currency: the card shows that live balance.
   // The balance is set by code from the escrow (dispatcher withWithdrawalFigures, the jobs panel): only those fields.
-  "smartAgent.withdrawEarnings": { effect: "pay", needs: [["job", "jobId"], ["amount", "amount"], ["currency", "currency"]] },
+  // The escrow pays the hired worker's wallet; code reads it with the balance (dispatcher.js withWithdrawalFigures).
+  "smartAgent.withdrawEarnings": { effect: "pay", to: ["wallet"], needs: [["job", "jobId"], ["amount", "amount"], ["currency", "currency"], ["wallet", "wallet"]] },
 
   // Operational record engines (services/company/operationalActions.js), on this device unless said otherwise.
   "billing.chorusAction": { effect: "submit", service: "Chorus Pro", needs: [["record", "recordId"]] },
@@ -179,7 +181,6 @@ const ROWS = {
   "tenders.startResponse": { effect: "save" },
 
   // The local work order engine (services/company/gmao.js) and the field and finance actions it runs here.
-  "doc.generateProposal": { effect: "draft" },
   "field.completeJob": { effect: "final", needs: [["record", "jobId", "workOrderId"]] },
   "field.followUp": { effect: "draft", needs: [["record", "jobId", "workOrderId"]] },
   "field.prepareWorkOrder": { effect: "save", needs: [["record", "jobId", "workOrderId"]] },
@@ -187,8 +188,6 @@ const ROWS = {
   "finance.listEvidence": { effect: "read" },
   "finance.readEvidence": { effect: "read" },
   "finance.reconcilePayouts": { effect: "read" },
-  "fulfillment.assignToHuman": { effect: "send", to: ["humanId"], needs: [["recipient", "humanId"]] },
-  "fulfillment.recordShipment": { effect: "save" },
   "gmao.acknowledgeHandoff": { effect: "save" },
   "gmao.addEvidence": { effect: "save" },
   "gmao.bootstrap": { effect: "save" },
@@ -213,8 +212,6 @@ const ROWS = {
   "gmao.updateProcurement": { effect: "save" },
   "gmao.updateQuote": { effect: "final" },
   "gmao.validateProcessStep": { effect: "final" },
-  "permit.checkStatus": { effect: "look" },
-  "permit.draftApplication": { effect: "draft" },
 
   // Team exchanges: between teams on this device.
   "team.acceptDossier": { effect: "save" },
@@ -231,30 +228,8 @@ const ROWS = {
   "team.updateProcurement": { effect: "teamWrite", needs: [["record", "conversationId"]] },
 
   // Connectors (services/company/connectorExecutors.js and finance/actions.js): each request leaves this device.
-  "calendly.cancelEvent": { effect: "cancel", needs: [["record", "eventId"]] },
-  "calendly.reportNoShows": { effect: "look" },
-  "calendly.shareLink": { effect: "send", to: ["to"], needs: [["recipient", "to"]] },
-  "clio.createMatter": { effect: "change" },
-  "clio.draftEngagementLetter": { effect: "change" },
-  "clio.logTime": { effect: "change" },
-  "clio.recordTrustDeposit": { effect: "change" },
-  "clio.runConflictCheck": { effect: "look" },
-  "clio.scheduleCourtDate": { effect: "change" },
-  "course.createLesson": { effect: "publish", needs: [["text", "body"]] },
-  "course.enrollStudent": { effect: "change", to: ["email"], needs: [["recipient", "email"]] },
-  "course.issueCertificate": { effect: "send", to: ["studentId"], needs: [["recipient", "studentId"]] },
-  "course.scheduleDrip": { effect: "change" },
   "email.send": { effect: "send", to: ["to"], needs: [["recipient", "to"], ["text", "html", "text", "body"]] },
   "email.sendTemplate": { effect: "send", to: ["to"], needs: [["recipient", "to"], ["text", "templateId"]] },
-  "esign.checkStatus": { effect: "look" },
-  "esign.sendEnvelope": { effect: "send", to: ["signers"], needs: [["recipients", "signers"], ["record", "templateId"]] },
-  "gads.adjustBids": { effect: "spend", needs: money(["record", "campaignId"]) },
-  "gads.createCampaign": { effect: "spend", needs: money() },
-  "gads.pauseKeyword": { effect: "change" },
-  "gads.reportPerformance": { effect: "look" },
-  "gbp.listReviews": { effect: "look" },
-  "gbp.requestReview": { effect: "send", to: ["customerContact"], needs: [["recipient", "customerContact"]] },
-  "gbp.respondReview": { effect: "publish", needs: [["record", "reviewId"], ["text", "body"]] },
   "gcal.cancelEvent": { effect: "cancel", needs: [["record", "eventId"]] },
   "gcal.createEvent": { effect: "change" },
   "gcal.findSlots": { effect: "look" },
@@ -262,27 +237,9 @@ const ROWS = {
   "hubspot.advanceDeal": { effect: "change" },
   "hubspot.createDeal": { effect: "change" },
   "hubspot.upsertContact": { effect: "change" },
-  "linear.assignIssue": { effect: "change" },
-  "linear.createIssue": { effect: "change" },
-  "linear.moveToCycle": { effect: "change" },
-  "meta.createCampaign": { effect: "spend", needs: money() },
-  "meta.pauseAdSet": { effect: "change" },
-  "meta.reportPerformance": { effect: "look" },
-  "meta.uploadCreative": { effect: "change" },
-  "newsletter.publish": { effect: "broadcast", to: ["segmentId"], needs: [["recipients", "segmentId"], ["text", "html", "text", "body"]] },
-  "newsletter.reportPerformance": { effect: "look" },
-  "newsletter.scheduleSequence": { effect: "change" },
-  "newsletter.tagSubscriber": { effect: "change" },
   "notion.appendBlock": { effect: "change" },
   "notion.createPage": { effect: "change" },
   "notion.queryDB": { effect: "look" },
-  "printful.cancelOrder": { effect: "cancel", needs: [["record", "orderId"]] },
-  "printful.getStatus": { effect: "look" },
-  "printful.submitOrder": { effect: "spend", needs: money(["recipient", "recipient"]) },
-  "printful.syncProduct": { effect: "change" },
-  "printify.getStatus": { effect: "look" },
-  "printify.submitOrder": { effect: "spend", needs: money(["recipient", "recipient"]) },
-  "printify.syncProduct": { effect: "change" },
   "qbo.createInvoice": { effect: "change" },
   "qbo.payBill": { effect: "pay", service: "QuickBooks", ledger: true, needs: money() },
   "qbo.recordPayment": { effect: "change" },
@@ -292,16 +249,15 @@ const ROWS = {
   "qonto.createInvoice": { effect: "change" },
   "qonto.finalizeInvoice": { effect: "change", needs: [["invoice", "id"]] },
   "qonto.sendInvoice": { effect: "send", to: ["payload.send_to", "send_to"], needs: [["invoice", "id"], ["recipient", "payload.send_to", "send_to"]] },
-  "route.assignStop": { effect: "change" },
-  "route.notifyEta": { effect: "send", to: ["stopId"], needs: [["record", "stopId"]] },
-  "route.optimizeDay": { effect: "change" },
   "sage.createContact": { effect: "change" },
   "sage.createInvoice": { effect: "change" },
   "sage.recordPayment": { effect: "change" },
   "shopify.createProduct": { effect: "publish" },
   "shopify.fulfillOrder": { effect: "change", needs: [["record", "orderId"]] },
   "shopify.listOrders": { effect: "look" },
-  "shopify.refundOrder": { effect: "pay", ledger: true, needs: money(["record", "orderId"]) },
+  // Shopify refunds the transaction it is given, in the currency the executor sends: both are the action's own, never
+  // the team's ledger currency filled in, so the card shows the figure the shop is asked for.
+  "shopify.refundOrder": { effect: "pay", ledger: true, ownCurrency: true, needs: money(["record", "orderId"], ["transaction", "transactionId"]) },
   "shopify.updateProduct": { effect: "publish", needs: [["record", "productId"]] },
   "slack.dmUser": { effect: "send", to: ["userId"], needs: [["recipient", "userId"], ["text", "text"]] },
   "slack.postMessage": { effect: "send", to: ["channel"], needs: [["recipient", "channel"], ["text", "text"]] },
@@ -312,7 +268,9 @@ const ROWS = {
   "stripe.createCheckout": { effect: "change" },
   "stripe.createCustomer": { effect: "change" },
   "stripe.createInvoice": { effect: "change" },
-  "stripe.createSubscription": { effect: "pay", to: ["customerId"], needs: money(["customer", "customerId"]) },
+  // Stripe bills the price it holds under priceId, each period until cancelled: the executor sends the customer and
+  // the price, nothing else, so a figure the agent wrote beside them is neither sent nor shown.
+  "stripe.createSubscription": { effect: "subscribe", to: ["customerId"], needs: [["customer", "customerId"], ["price", "priceId"]], only: ["customerId", "priceId"] },
   "stripe.finalizeInvoice": { effect: "change", needs: [["invoice", "id"]] },
   "stripe.refund": { effect: "pay", ledger: true, needs: money(["charge", "chargeId"]) },
   "stripe.sendInvoice": { effect: "send", needs: [["invoice", "id"]] },
@@ -331,7 +289,7 @@ const READS = ["billing.exportDossier", "billing.exportSubcontractorDossier", "b
   "grants.readDocument", "grants.snapshot", "intake.readRecord", "intake.readSource", "intake.snapshot", "maintenance.monographicSheet",
   "maintenance.planRoute", "maintenance.snapshot", "purchasing.snapshot", "records.listSharedEvidence", "records.messageTarget",
   "records.partsForOrders", "records.readSharedEvidence", "records.snapshot", "sales.snapshot", "tenders.readDocument", "tenders.snapshot"];
-const LOOKS = ["esign.checkStatus", "qonto.getAttachment", "qonto.getInvoice", "qonto.getOrganization", "qonto.listClients", "qonto.listInvoices",
+const LOOKS = ["qonto.getAttachment", "qonto.getInvoice", "qonto.getOrganization", "qonto.listClients", "qonto.listInvoices",
   "qonto.listSupplierInvoices", "qonto.listTransactions", "stripe.getBalance", "stripe.getInvoice", "stripe.listBalanceTransactions",
   "stripe.listCharges", "stripe.listCustomers", "stripe.listInvoices", "stripe.listPayouts", "stripe.listPrices", "stripe.listProducts",
   "stripe.listRefunds", "stripe.listSubscriptions"];
@@ -367,7 +325,7 @@ export function fieldOf(action = {}, path) {
   return null;
 }
 
-/** The requirements an action lacks, by label (amount, currency, recipient, recipients, text, charge, customer, invoice, record, job). */
+/** The requirements an action lacks, by label (amount, currency, recipient, recipients, text, charge, customer, invoice, record, job, price, transaction, wallet). */
 export function missingFacts(action = {}, extra = {}) {
   const row = factsOf(action.type);
   return [...new Set(row.needs.filter(([label, ...paths]) => extra[label] == null && !paths.some((path) => fieldOf(action, path) != null)).map(([label]) => label))];

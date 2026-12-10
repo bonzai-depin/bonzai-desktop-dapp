@@ -98,7 +98,7 @@ function argsOf(action, locale, teams, gmao) {
 
 // The sentence of each effect, from the action's row (shared/actionFacts.js); {service}, {recipient} and {team} are
 // filled from the action.
-function effectOf(type, row, { service, recipient, team, providers }, locale) {
+function effectOf(type, row, { service, recipient, team, providers, price }, locale) {
   const t = (source, params) => operationText(source, locale, params);
   switch (row.effect) {
     case "read": return t("Reads this team’s records on this device. Nothing is changed and nothing leaves it.");
@@ -122,6 +122,7 @@ function effectOf(type, row, { service, recipient, team, providers }, locale) {
     case "publish": return service ? t("Publishes what is shown below on {service}. Others may copy it before it is withdrawn.", { service })
       : t("Makes what is shown below public outside this device. Others may copy it before it is withdrawn.");
     case "submit": return t("Submits what is shown below to {service}. A submission cannot be taken back.", { service: service || "?" });
+    case "subscribe": return t("Starts a recurring charge set by price {price}, repeated each period until cancelled.", { price: price || "?" });
     case "pay": return type === "smartAgent.withdrawEarnings" ? t("Withdraws the agent’s whole balance in this currency from the job market to its wallet. A withdrawal cannot be taken back.")
       : t("Moves money as shown below. A payment cannot be taken back once made.");
     case "spend": return t("Commits spending at {service} as shown below. Money committed cannot be taken back from here.", { service: service || "?" });
@@ -137,7 +138,7 @@ function effectOf(type, row, { service, recipient, team, providers }, locale) {
 }
 
 // The act an effect performs, for the "allowed once each time" note.
-const ACTS = { pay: "pay", spend: "pay", send: "send", call: "send", broadcast: "send", submit: "send", publish: "publish", cancel: "delete" };
+const ACTS = { pay: "pay", subscribe: "pay", spend: "pay", send: "send", call: "send", broadcast: "send", submit: "send", publish: "publish", cancel: "delete" };
 
 /**
  * The card of a waiting action, from its row in the fact table (shared/actionFacts.js): the effect sentence, what
@@ -145,8 +146,11 @@ const ACTS = { pay: "pay", spend: "pay", send: "send", call: "send", broadcast: 
  * without. `teams` and `gmao` resolve names and work orders; `team` is the id of the team that asks; `locale` is the
  * owner's language; `inTask` is false for an action that belongs to no task, which can only be allowed once.
  */
-export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true, team = null } = {}) {
+export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}, inTask = true, team = null, consequences = null } = {}) {
   const row = factsOf(action.type);
+  // What main read on the records the action touches (actionConsequences.js): a write on another team's dossier, or
+  // a status message a contract's standing approval sends at once. Either is asked every time.
+  const writesTo = consequences?.writesTo, emails = consequences?.emails;
   const reach = actionReach(action);
   const service = row.service || (reach !== "here" && reach !== "outside" ? reach : "");
   const recipient = recipientOf(action);
@@ -156,21 +160,28 @@ export function approvalCard(action = {}, { locale = "en", teams = [], gmao = {}
   // A team that keeps its work on this device makes it here; any other, or one not known here, may use a provider.
   const providers = row.leaves === "providers" ? !own || mayUseProviders({ templateId: own.templateId || own.template?.id || own.charter?.template?.id, charter: own.charter || own }) : false;
   const leaves = row.leaves === "providers" ? providers : row.leaves;
-  const { title, args } = argsOf(action, locale, teams, gmao);
+  // A row that names what its executor sends shows only that: nothing else the action carries reaches the provider.
+  const shown = row.only ? { type: action.type, ...Object.fromEntries(row.only.map((key) => [key, fieldOf(action, key)]).filter(([, v]) => v != null)) } : action;
+  const { title, args } = argsOf(shown, locale, teams, gmao);
+  const forTask = allowsForTask(action) && inTask && !writesTo && !emails;
+  const t = (source, params) => operationText(source, locale, params);
   return {
     type: action.type,
     title,
-    effect: effectOf(action.type, row, { service, recipient, team: teamName, providers }, locale),
+    effect: writesTo ? t("Saved in this team’s records, and its stage and amount are written on {team}’s dossier on this device. That cannot be taken back; nothing leaves this device.", { team: writesTo.name || "?" })
+      : emails ? t("Moves the work order to the status shown below, and the contract’s standing approval sends {client} this status at once. A message sent cannot be taken back.", { client: emails.client || "?" })
+        : effectOf(action.type, row, { service, recipient, team: teamName, providers, price: fieldOf(action, "priceId") }, locale),
     args,
     // A draft made through a provider stays changeable here, but the request that left cannot be called back.
-    undo: leaves && row.undo === "yes" ? "no" : row.undo,
-    leaves: leaves ? { to: recipient || teamName || service || (providers ? operationText("the provider selected in Network", locale) : "") } : null,
-    act: ACTS[row.effect] || null,
+    undo: writesTo || emails || (leaves && row.undo === "yes") ? "no" : row.undo,
+    leaves: emails ? { to: emails.client || "" } : leaves ? { to: recipient || teamName || service || (providers ? t("the provider selected in Network") : "") } : null,
+    act: emails ? "send" : ACTS[row.effect] || null,
     money: row.money,
-    once: !allowsForTask(action) || !inTask,
-    forTask: allowsForTask(action) && inTask,
-    // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it.
-    missing: missingFacts(action, row.ledger && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
+    once: !forTask,
+    forTask,
+    // A ledger outflow counts in its team's currency when it names none, as the spending gate reads it, unless its
+    // executor sends the currency to the provider: then the action must name it.
+    missing: missingFacts(action, row.ledger && !row.ownCurrency && ledgerCurrency(action, teams) ? { currency: ledgerCurrency(action, teams) } : {}),
   };
 }
 

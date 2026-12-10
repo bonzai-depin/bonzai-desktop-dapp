@@ -205,13 +205,15 @@ export async function agentWithdrawalFigures(jobId) {
   const live = await fetchSmartAgentJob(jobId);
   const token = new ethers.Contract(live.currency, TOKEN_ABI, (await escrow()).runner);
   const [decimals, symbol] = await Promise.all([token.decimals(), token.symbol()]);
-  return { amountUnits: live.workerWithdrawable, amount: ethers.formatUnits(live.workerWithdrawable, Number(decimals)), currency: String(symbol).slice(0, 32) };
+  return { amountUnits: live.workerWithdrawable, amount: ethers.formatUnits(live.workerWithdrawable, Number(decimals)), currency: String(symbol).slice(0, 32), wallet: live.worker };
 }
 
-export async function withdrawAgentJobPayment(agent, jobId, { approved, expectedUnits } = {}) {
+export async function withdrawAgentJobPayment(agent, jobId, { approved, expectedUnits, expectedWallet } = {}) {
   const live = await fetchSmartAgentJob(jobId);
   // The owner approved the balance shown on the card: a different balance now is a different withdrawal.
   if (expectedUnits == null || BigInt(live.workerWithdrawable) !== BigInt(expectedUnits)) throw new Error('The agent’s balance changed since you approved it. Review the withdrawal again.');
+  // And the wallet the card named: the escrow pays the hired worker, which must be the one approved.
+  if (!expectedWallet || String(expectedWallet).toLowerCase() !== String(live.worker).toLowerCase()) throw new Error('The withdrawal names another wallet than the one you approved. Review the withdrawal again.');
   const signer = await walletProviderService.getAgentJobSigner(agent.id, { approved, action: 'withdrawTokenPayments', currency: live.currency });
   const recipient = await signer.getAddress();
   if (recipient.toLowerCase() !== live.worker.toLowerCase()) throw new Error('This smart agent is not the hired worker.');

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { SKILL_MANIFESTS } from "../../src/services/company/skillManifests.js";
-import { OPERATIONAL_ACTIONS } from "../../src/services/company/operationalActions.js";
+import { OPERATIONAL_ACTIONS, runsOnDevice } from "../../src/services/company/operationalActions.js";
 import { SUPPORTED_CONNECTOR_ACTIONS } from "../../src/services/company/connectorExecutors.js";
 
 // Every action type a team can request, read from what executes it: the dispatcher's own cases, the skill manifests
@@ -19,8 +19,16 @@ const manifestActions = Object.values(SKILL_MANIFESTS).flatMap((m) => (m.actions
 /** Each manifest action with the connectors its skill requires. */
 export const MANIFEST_ACTIONS = Object.fromEntries(manifestActions);
 
-/** Every real action type, sorted. */
-export const REAL_ACTION_TYPES = [...new Set([...DISPATCHER_CASES, ...Object.keys(MANIFEST_ACTIONS), ...Object.keys(OPERATIONAL_ACTIONS), ...SUPPORTED_CONNECTOR_ACTIONS])].sort();
+/**
+ * Whether something carries the type out: a dispatcher case that does not answer "unsupported", a record engine, a
+ * connector executor, or a manifest action the registry runs on this device (operationalActions.js runsOnDevice). A
+ * manifest action of a connector nobody wrote an executor for runs nothing.
+ */
+export const executes = (type) => (DISPATCHER_CASES.includes(type) && !DISPATCHER_UNSUPPORTED.includes(type)) || Object.hasOwn(OPERATIONAL_ACTIONS, type)
+  || SUPPORTED_CONNECTOR_ACTIONS.has(type) || (Object.hasOwn(MANIFEST_ACTIONS, type) && runsOnDevice(type));
+
+/** Every action type something carries out, sorted. */
+export const REAL_ACTION_TYPES = [...new Set([...DISPATCHER_CASES, ...Object.keys(MANIFEST_ACTIONS), ...Object.keys(OPERATIONAL_ACTIONS), ...SUPPORTED_CONNECTOR_ACTIONS])].filter(executes).sort();
 
 /** An action of a type carrying a value for each parameter its manifest or operational definition names. */
 export function sampleAction(type) {

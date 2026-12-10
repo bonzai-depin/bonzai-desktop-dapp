@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { get } from './connection.js';
+import * as companies from '../../../src/main/db/repos/companies.js';
+import * as gmao from '../../../src/main/db/repos/gmao.js';
+import * as ops from '../../../src/main/db/repos/gmaoOperations.js';
+import * as sales from '../../../src/main/db/repos/companySales.js';
+import * as dossiers from '../../../src/main/db/repos/teamDossiers.js';
+import * as approvals from '../../../src/main/db/repos/approvals.js';
+import * as audit from '../../../src/main/db/repos/audit.js';
+import * as issues from '../../../src/main/db/repos/issues.js';
+import { makeCharter, VETO_MODES } from '../../../src/services/company/charter.js';
+import * as gov from '../../../src/services/company/governance.solo.js';
+import { approvalCard } from '../../../src/services/company/approvalCard.js';
+import { taskGrantClass } from '../../../src/shared/taskGrants.js';
+
+// Two kinds of work look internal and are not. A sale linked to another team's request writes its proposal, with
+// the amount, on that team's dossier; a work order move on a contract whose status messages are approved in advance
+// emails the client at once. The owner reads that on the card, and neither runs on "Allow for this task": a grant
+// given for the same move elsewhere does not cover it, and main refuses to give one.
+const { db } = get();
+globalThis.window = { dispatchEvent() {}, addEventListener() {}, electronAPI: { db: { audit, approvals } } };
+globalThis.CustomEvent ??= class { constructor(type) { this.type = type; } };
+
+const charters = {};
+const team = (id, roles, extra = {}) => {
+  const charter = { ...makeCharter({ name: id, mission: id }), id, name: id, status: 'active', demoMode: false,
+    roles: Object.fromEntries(roles.map((r) => [r, { companion: `${id}-${r}`, companionName: r }])), ...extra };
+  companies.save(charter);
+  charters[id] = { ...charter, rules: { ...(charter.rules || {}), vetoMode: new Proxy({}, { get: () => VETO_MODES.APPROVE }) } };
+};
+team('maintenance', ['CEO', 'Dispatcher'], { workspace: { profile: 'hvac', channels: [{ key: 'gmao', view: 'gmao' }] } });
+team('sales', ['CEO', 'BusinessDevelopment']);
+let step = 0;
+const tasks = {
+  maintenance: issues.create('maintenance', { title: 'Suivre les interventions', description: 'fixture', assigneeRole: 'Dispatcher' }),
+  sales: issues.create('sales', { title: 'Chiffrer les demandes', description: 'fixture', assigneeRole: 'BusinessDevelopment' }),
+};
+const roleOf = { maintenance: 'Dispatcher', sales: 'BusinessDevelopment' };
+const gate = (company, action) =>
+  gov.gateAction(company, charters[company], action, { role: roleOf[company], companion: 'c-1', issueId: tasks[company].id, stepId: `s${++step}` });
+const useGrant = (company, action) => approvals.useTaskGrant(company, { issueId: tasks[company].id, stepId: `use-${++step}`, action, role: roleOf[company] });
+const waiting = (company, id) => approvals.pending(company).find((row) => row.id === id);
+
+// ── A work order on a contract that emails its client each scheduled visit ──
+const acme = ops.saveClient('maintenance', { name: 'ACME', email: 'contact@acme.example' });
+const zeta = ops.saveClient('maintenance', { name: 'ZETA', email: 'contact@zeta.example' });
+const contract = ops.saveServiceContract('maintenance', { clientId: acme.id, name: 'Contrat ACME', vatRate: 20 });
+db.prepare('UPDATE gmao_service_contracts SET settings=? WHERE id=?').run(JSON.stringify({ statusMail: { auto: true, channels: ['email'], events: ['scheduled'], sender: 'sav@example.test', approvedBy: 'R. Martin', approvedAt: 1 } }), contract.id);
+const north = gmao.saveSite('maintenance', { name: 'SITE NORD', trigram: 'NRD', clientId: acme.id, serviceContractId: contract.id });
+const south = gmao.saveSite('maintenance', { name: 'SITE SUD', trigram: 'SUD', clientId: zeta.id });
+const mailed = gmao.createWorkOrder('maintenance', { siteId: north.id, title: 'Panne clim', clientOiNumber: 'OI_000100004' });
+const quiet = gmao.createWorkOrder('maintenance', { siteId: south.id, title: 'Contrôle' });
+const quiet2 = gmao.createWorkOrder('maintenance', { siteId: south.id, title: 'Contrôle 2' });
+const ack = (order, extra = {}) => ({ type: 'gmao.transitionWorkOrder', workOrderId: order.id, status: 'acknowledged', ...extra });
+
+// The same move on an order with no such contract is allowed for the task, and runs on that grant afterwards.
+const plain = await gate('maintenance', ack(quiet));
+assert.equal(waiting('maintenance', plain.queued).consequences, undefined, 'a quiet order only moves');
+assert.ok(await gov.approve('maintenance', plain.queued, 'task'));
+assert.equal((await gate('maintenance', ack(quiet2))).pass, true, 'a quiet order runs on the grant');
+// On the contract's order, the card names the client the status goes to, and the move is asked every time.
+assert.notEqual(taskGrantClass(ack(mailed)), null, 'its arguments alone are the allowed class');
+const emailing = await gate('maintenance', ack(mailed));
+assert.ok(emailing.queued, 'the move that emails the client asks, whatever the grant');
+assert.equal(useGrant('maintenance', ack(mailed)), null, 'main runs no client message on a grant');
+const row = waiting('maintenance', emailing.queued);
+assert.deepEqual(row.consequences, { emails: { client: 'ACME', channels: ['email'] } });
+const card = approvalCard(row.action, { locale: 'fr', consequences: row.consequences, inTask: true });
+assert.match(card.effect, /ACME/, 'the card names who receives the status');
+assert.deepEqual([card.forTask, card.once, card.undo, card.leaves?.to, card.act], [false, true, 'no', 'ACME', 'send']);
+await assert.rejects(gov.approve('maintenance', emailing.queued, 'task'), /only be allowed once/);
+assert.throws(() => approvals.approve('maintenance', emailing.queued, 'task'), /only be allowed once/, 'main refuses it for the task');
+// A move the contract does not announce, or one that holds the client message back, only moves the order.
+assert.equal(approvals.pending('maintenance').find((r) => r.action.status === 'en_route'), undefined);
+const unannounced = await gate('maintenance', { type: 'gmao.transitionWorkOrder', workOrderId: mailed.id, status: 'en_route' });
+assert.equal(waiting('maintenance', unannounced.queued).consequences, undefined, 'a moment the contract does not announce sends nothing');
+assert.equal((await gate('maintenance', ack(mailed, { notifyCustomer: false }))).pass, true, 'held back, it runs on the grant');
+
+// ── A sale opened from the maintenance team's request ──
+const request = dossiers.requestDossier('maintenance', { workOrderId: mailed.id, purpose: 'quote', targetTeamId: 'sales' });
+const opened = dossiers.acceptDossier('sales', { conversationId: request.id, confirmed: true });
+const linked = sales.snapshot('sales').records.find((r) => r.id === opened.id);
+assert.equal(linked.teamRequest.conversationId, request.id);
+const own = sales.saveRecord('sales', { type: 'opportunity', stage: 'enquiry', title: 'Entretien annuel', customer: 'ZETA', scope: 'Contrat' });
+const propose = (record, title) => ({ type: 'sales.saveRecord', input: { id: record.id, revision: record.revision, type: 'opportunity', stage: 'proposal', title, customer: record.customer, scope: record.scope || 'Devis', amountCents: 120000 } });
+// The team's own sale moved to proposal is allowed for the task.
+const ownProposal = await gate('sales', propose(own, 'Entretien annuel'));
+assert.equal(waiting('sales', ownProposal.queued).consequences, undefined);
+assert.ok(await gov.approve('sales', ownProposal.queued, 'task'));
+// The linked one writes the proposal and its amount on maintenance's dossier: the card says so and it asks each time.
+const action = propose(linked, 'Remplacement clim');
+assert.notEqual(taskGrantClass(action), null, 'its arguments alone are the allowed class');
+const linkedProposal = await gate('sales', action);
+assert.ok(linkedProposal.queued, 'a proposal on another team\'s request asks, whatever the grant');
+assert.equal(useGrant('sales', action), null, 'main writes on no other team\'s dossier on a grant');
+const linkedRow = waiting('sales', linkedProposal.queued);
+assert.deepEqual(linkedRow.consequences, { writesTo: { teamId: 'maintenance', name: 'maintenance' } });
+const linkedCard = approvalCard(linkedRow.action, { locale: 'en', consequences: linkedRow.consequences, inTask: true });
+assert.match(linkedCard.effect, /maintenance’s dossier/);
+assert.doesNotMatch(linkedCard.effect, /Nothing leaves it\./);
+assert.deepEqual([linkedCard.forTask, linkedCard.undo], [false, 'no']);
+await assert.rejects(gov.approve('sales', linkedProposal.queued, 'task'), /only be allowed once/);
+assert.throws(() => approvals.approve('sales', linkedProposal.queued, 'task'), /only be allowed once/);
+// A stage it does not report is the team's own business.
+assert.equal(waiting('sales', (await gate('sales', { ...action, input: { ...action.input, stage: 'qualified' } })).queued).consequences, undefined);
+
+console.log('Grant consequences passed');
