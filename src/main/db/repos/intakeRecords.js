@@ -642,14 +642,16 @@ export function applyIntakeRecord(id, action, source, reviewed = false) {
       } else if (status !== "reported" && row.status === "reported")
         row = gmao.transitionWorkOrder(id, row.id, "triaged", {
           note: proof,
-          // The register's state was reached before the import: the client is not told again.
-          notifyCustomer: d.register ? false : undefined,
+          // The register's state was reached before the import: the client is not told again. Any other notice
+          // waits in the outbox for the owner (review 32): their own import does not message a client by itself.
+          notifyCustomer: d.register ? false : "held",
         });
       if (status === "assigned" && row.status === "triaged")
         row = gmao.transitionWorkOrder(id, row.id, "assigned", {
           scheduledAt,
           assigneeHuman: d.technician,
           note: proof,
+          notifyCustomer: "held",
         });
       output.push(ref("work_order", row));
       break;

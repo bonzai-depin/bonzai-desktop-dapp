@@ -1108,8 +1108,10 @@ export function transitionWorkOrder(companyId, id, toStatus, input = {}) {
     happenedAt: now,
   });
   const updated = getWorkOrder(companyId, id);
-  // A state taken over from an imported register is not a validation made today.
+  // A state taken over from an imported register is not a validation made today. A notice of a state the owner
+  // confirmed while reviewing an import waits in the outbox for them (review 32): no standing approval sends it.
   if (input.notifyCustomer !== false) queueCustomerNotification(companyId, updated, `${toStatus}-${uuid()}`, {
+    ...(input.notifyCustomer === "held" ? { metadata: { held: "import" } } : {}),
     subject: `${orderName(updated.clientOiNumber || updated.workOrderNumber)} : état validé`,
     message: `L’état de votre intervention a été validé : ${{triaged:'prise en compte',assigned:'planifiée',acknowledged:'confirmée',en_route:'technicien en route',on_site:'technicien sur site',waiting_parts:'travaux en attente',restored:'travaux terminés par le technicien',completed:'clôturée après votre accord',cancelled:'annulée'}[toStatus] || toStatus}.`,
   });
@@ -1657,7 +1659,16 @@ function queueCustomerNotification(
     .prepare("SELECT * FROM gmao_customer_notifications WHERE company_id=? AND work_order_id=? AND delivery_status='ready'")
     .all(companyId, workOrder.id)
     .find((row) => row.subject === entry.subject && (row.channel || "email") === (entry.channel || "email") && parseJson(row.metadata, {})?.status === entry.metadata.status);
-  if (waiting) return notificationRow(waiting);
+  if (waiting) {
+    // The same state confirmed again outside an import (review 32) lifts the import's hold: it is now told as any other.
+    const meta = parseJson(waiting.metadata, {});
+    if (meta.held && !entry.metadata.held) {
+      delete meta.held;
+      get().db.prepare("UPDATE gmao_customer_notifications SET metadata=?, updated_at=? WHERE id=?").run(JSON.stringify(meta), Date.now(), waiting.id);
+      return notificationRow({ ...waiting, metadata: JSON.stringify(meta) });
+    }
+    return notificationRow(waiting);
+  }
   return saveNotification(companyId, entry);
 }
 

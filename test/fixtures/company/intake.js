@@ -6,6 +6,8 @@ import * as gmao from "../../../src/main/db/repos/gmao.js";
 import * as purchasing from "../../../src/main/db/repos/purchasing.js";
 import * as connectors from "../../../src/main/db/repos/connectors.js";
 import * as portability from "../../../src/main/db/repos/companyPortability.js";
+import * as ops from "../../../src/main/db/repos/gmaoOperations.js";
+import { createDeliveryService } from "../../../src/main/gmao/delivery.js";
 import { makeCharter } from "../../../src/services/company/charter.js";
 const { db } = get();
 for (const id of ["intake", "other"])
@@ -542,6 +544,35 @@ for (const row of restoredFollowups)
     false,
     "restored tasks must reference restored source IDs",
   );
+// ── Review 32: a state an import confirms tells the client nothing by itself ───
+// Business reason: an import takes over states reached before it (a planning sheet, a thread in the mailbox). Even
+// where the client's contract lets status messages leave by themselves, the notice of such a state waits in the
+// outbox for the owner; a state the owner confirms by hand afterwards is told as any other.
+{
+  const client = ops.saveClient("intake", { name: "Hôtel Lune", email: "travaux@lune.example" });
+  const contract = ops.saveServiceContract("intake", { clientId: client.id, name: "Contrat Lune", vatRate: 20 });
+  gmao.saveSite("intake", { name: "Lune", trigram: "LUN", clientId: client.id, serviceContractId: contract.id });
+  db.prepare("UPDATE gmao_service_contracts SET settings=? WHERE id=?").run(JSON.stringify({ statusMail: { auto: true, channels: ["email"], events: ["received", "scheduled"], sender: "sav@example.test", approvedBy: "Owner", approvedAt: 1 } }), contract.id);
+  db.prepare("INSERT INTO connectors(id,company_id,kind,auth_type,status,created_at,updated_at) VALUES('sg-intake','intake','sendgrid','api_key','active',1,1)").run();
+  const mails = [];
+  const delivery = createDeliveryService({ request: async (spec) => { mails.push(spec); return { status: 202, headers: { "x-message-id": "m" + mails.length }, data: {} }; }, printPdf: async () => Buffer.from("") });
+  const planned = process("OI-300, Lune, visit on 2027-01-12 09:00 +01:00, technician Sam", [
+    { type: "work_order", data: { reference: "OI-300", site: "Lune", title: "Contrôle CTA", status: "assigned", scheduledAt: "2027-01-12T09:00:00+01:00", technician: "Sam", durationMinutes: 60 } },
+  ]);
+  assert.equal(planned.actions[0].status, "applied", JSON.stringify(planned));
+  const order = planned.actions[0].result[0].id;
+  const notices = () =>
+    db.prepare("SELECT delivery_status, metadata FROM gmao_customer_notifications WHERE company_id='intake' AND work_order_id=? ORDER BY created_at, rowid").all(order)
+      .map((n) => [JSON.parse(n.metadata).status, n.delivery_status, JSON.parse(n.metadata).held || null]);
+  assert.deepEqual(notices(), [["triaged", "ready", "import"], ["assigned", "ready", "import"]], "both notices wait for the owner");
+  assert.equal((await delivery.sendStatusMails("intake")).sent, 0);
+  assert.equal(mails.length, 0, "the import messaged the client by itself");
+  // The owner takes the visit back and plans it again: that planning is theirs, and the contract tells it.
+  for (const status of ["acknowledged", "waiting_parts", "assigned"]) gmao.transitionWorkOrder("intake", order, status, { actorName: "Owner" });
+  assert.deepEqual(notices().map(([status, , held]) => [status, held]), [["triaged", "import"], ["assigned", null], ["acknowledged", null], ["waiting_parts", null]]);
+  assert.equal((await delivery.sendStatusMails("intake")).sent, 2, "the visit planned by hand and its confirmation leave");
+  assert.deepEqual(notices().filter(([, delivery]) => delivery === "ready").map(([status]) => status), ["triaged", "waiting_parts"], "the import's acknowledgement still waits");
+}
 console.log(
   "Company intake passed: records, scope, duplicate imports, evidence gates, leases, 1,010 clients and restore",
 );

@@ -7,6 +7,8 @@ import { documentHtml } from "../../services/company/gmaoDocuments.js";
 import crypto from "node:crypto";
 import { normalizeStatusPolicy, statusUpdateEvent, STATUS_UPDATE_CHANNELS } from "../../shared/statusUpdates.js";
 const grounded = (n) => { try { return JSON.parse(n.metadata || "{}").grounded; } catch { return undefined; } };
+// A notice the owner's own import queued waits for them in the outbox (review 32): it never leaves by itself.
+const heldForOwner = (n) => { try { return !!JSON.parse(n.metadata || "{}").held; } catch { return true; } };
 const inFlight = new Set();
 const messageLocks = new Set();
 const statusRuns = new Set();
@@ -410,6 +412,7 @@ export function createDeliveryService({ request, printPdf }) {
           !policy.events.includes(statusUpdateEvent(n.notification_type)) ||
           // A text that states what the records do not carry never leaves under a standing approval.
           grounded(n) === false ||
+          heldForOwner(n) ||
           // A message a person readdressed is theirs to send.
           String(n.recipient || "").toLowerCase() !== String(n.client_email || "").toLowerCase()
         )
