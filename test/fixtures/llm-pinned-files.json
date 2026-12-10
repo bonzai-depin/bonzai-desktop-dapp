@@ -1,0 +1,572 @@
+{
+ "about": "Each file the catalog names from a language-model repository, every part of a multi-part model included, with its bytes in the repository's listing at its pinned commit (src/shared/hubRevisions.js). Read from one model-info request per repository on 2026-12-11 (https://huggingface.co/api/models/<repo>?blobs=true). A new tier or file needs its row from the listing at the pinned commit.",
+ "repos": {
+  "barozp/gemma-4-21b-a4b-it-REAP-GGUF": {
+   "revision": "38df2280f60cf07226f81ce3daaa7d2c42896334",
+   "files": {
+    "gemma-4-21b-a4b-it-REAP-Q4_K_M.gguf": 13832449312
+   }
+  },
+  "bartowski/NousResearch_Hermes-4-14B-GGUF": {
+   "revision": "0693c8f45031215d6734406947e6b43d1b3ee0de",
+   "files": {
+    "NousResearch_Hermes-4-14B-Q4_K_M.gguf": 9001753536
+   }
+  },
+  "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF": {
+   "revision": "656cb7ad4d195117c79944ff077a534cd4714819",
+   "files": {
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-IQ4_XS.gguf": 15309039136,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-LOW-MTP-Q6_K.gguf": 22431000096,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ2_M.gguf": 12124624416,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf": 14532048416,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf": 18498573856,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q5_K_M.gguf": 21182273056,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q6_K.gguf": 24033703456,
+    "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q8_0.gguf": 30239020576
+   }
+  },
+  "Edge-Quant/Nanbeige4.1-3B-Q4_K_M-GGUF": {
+   "revision": "e43eda3d0c718b51e989a318e58b0bd7383e290b",
+   "files": {
+    "nanbeige4.1-3b-q4_k_m.gguf": 2443112576
+   }
+  },
+  "Jackrong/Qwen3.5-9B-DeepSeek-V4-Flash-GGUF": {
+   "revision": "e842f7426b567ec1e335d5cc348f4c86cdcf1453",
+   "files": {
+    "Qwen3.5-9B-DeepSeek-V4-Flash-Q3_K_M.gguf": 4623521024,
+    "Qwen3.5-9B-DeepSeek-V4-Flash-Q4_K_M.gguf": 5629105408,
+    "Qwen3.5-9B-DeepSeek-V4-Flash-Q8_0.gguf": 9527497984
+   }
+  },
+  "lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF": {
+   "revision": "8601e6db71269a2b12255ebdf09ab75becf22cc8",
+   "files": {
+    "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf": 4920739168
+   }
+  },
+  "mistralai/Ministral-3-14B-Reasoning-2512-GGUF": {
+   "revision": "fe3b038f30334729263d860d5dadbaa34e0f2a18",
+   "files": {
+    "Ministral-3-14B-Reasoning-2512-Q4_K_M.gguf": 8239591488,
+    "Ministral-3-14B-Reasoning-2512-Q8_0.gguf": 14359834688
+   }
+  },
+  "mistralai/Ministral-3-3B-Instruct-2512-GGUF": {
+   "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
+   "files": {
+    "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf": 2147023008,
+    "Ministral-3-3B-Instruct-2512-Q8_0.gguf": 3652204704
+   }
+  },
+  "mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF": {
+   "revision": "4b83ce32f84014172762a335496ef6486d4b169f",
+   "files": {
+    "NemoMix-Unleashed-12B-Heretic.Q4_K_M.gguf": 7477205312
+   }
+  },
+  "nomic-ai/nomic-embed-text-v1.5-GGUF": {
+   "revision": "0188c9bf409793f810680a5a431e7b899c46104c",
+   "files": {
+    "nomic-embed-text-v1.5.Q4_K_M.gguf": 84106624
+   }
+  },
+  "ornith-ai/Ornith-1.0-35B-GGUF": {
+   "revision": "383064f72a1ef3087b779f268d3ca117eb989aac",
+   "files": {
+    "ornith-1.0-35b-Q4_K_M.gguf": 21166757760,
+    "ornith-1.0-35b-Q5_K_M.gguf": 24729130848,
+    "ornith-1.0-35b-Q6_K.gguf": 28514152288,
+    "ornith-1.0-35b-Q8_0.gguf": 36903138880
+   }
+  },
+  "ornith-ai/Ornith-1.0-9B-GGUF": {
+   "revision": "3296bc7a404871a72ac3f1903f561459c09b5c17",
+   "files": {
+    "ornith-1.0-9b-Q4_K_M.gguf": 5629108704,
+    "ornith-1.0-9b-Q5_K_M.gguf": 6467969472,
+    "ornith-1.0-9b-Q6_K.gguf": 7359259072,
+    "ornith-1.0-9b-Q8_0.gguf": 9527500992
+   }
+  },
+  "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF": {
+   "revision": "13fb94bfda8c8cf22497dc57b78f391a9acb426a",
+   "files": {
+    "qwen2.5-coder-7b-instruct-q5_k_m.gguf": 5444831232
+   }
+  },
+  "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF": {
+   "revision": "6e458b8add42681bfd023de5eab93637694aaf82",
+   "files": {
+    "Devstral-Small-2-24B-Instruct-2512-UD-Q2_K_XL.gguf": 9292680352,
+    "Devstral-Small-2-24B-Instruct-2512-UD-Q4_K_XL.gguf": 14506151072,
+    "Devstral-Small-2-24B-Instruct-2512-UD-Q8_K_XL.gguf": 28992392352
+   }
+  },
+  "unsloth/diffusiongemma-26B-A4B-it-GGUF": {
+   "revision": "f4183a2c7a354128d02545752303c4354d165bf0",
+   "files": {
+    "diffusiongemma-26B-A4B-it-Q4_K_M.gguf": 16806810208,
+    "diffusiongemma-26B-A4B-it-Q8_0.gguf": 26878831200
+   }
+  },
+  "unsloth/gemma-3-12b-it-GGUF": {
+   "revision": "d15e4c7dc21dc55d56bf8549db57a71ad8a2a35d",
+   "files": {
+    "gemma-3-12b-it-UD-Q4_K_XL.gguf": 7432229216
+   }
+  },
+  "unsloth/gemma-3-1b-it-GGUF": {
+   "revision": "f0b45be0aac41bd6a100a4b5734cad5f67255bfb",
+   "files": {
+    "gemma-3-1b-it-Q4_K_M.gguf": 806058272
+   }
+  },
+  "unsloth/gemma-4-31B-it-GGUF": {
+   "revision": "c1ac76e99d5513b141e8adde7288b85c3f9c32ec",
+   "files": {
+    "gemma-4-31B-it-Q4_K_M.gguf": 18323733440,
+    "gemma-4-31B-it-Q8_0.gguf": 32635677632,
+    "gemma-4-31B-it-UD-Q2_K_XL.gguf": 11774991296
+   }
+  },
+  "unsloth/GLM-4.7-Flash-GGUF": {
+   "revision": "0d32489ecb9db6d2a4fc93bd27ef01519f95474d",
+   "files": {
+    "GLM-4.7-Flash-UD-Q2_K_XL.gguf": 11888759136,
+    "GLM-4.7-Flash-UD-Q4_K_XL.gguf": 17520169312,
+    "GLM-4.7-Flash-UD-Q8_K_XL.gguf": 35624923488
+   }
+  },
+  "unsloth/GLM-5.1-GGUF": {
+   "revision": "3238253553497e969f3144fda297dac98b99dbbe",
+   "files": {
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00001-of-00007.gguf": 9422720,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00002-of-00007.gguf": 49172427136,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00003-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00004-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00005-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00006-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.1-UD-Q2_K_XL-00007-of-00007.gguf": 6840147616,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00001-of-00011.gguf": 9422720,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00002-of-00011.gguf": 49433942336,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00003-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00004-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00005-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00006-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00007-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00008-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00009-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00010-of-00011.gguf": 48566415136,
+    "UD-Q4_K_XL/GLM-5.1-UD-Q4_K_XL-00011-of-00011.gguf": 27993218976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00001-of-00018.gguf": 9422720,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00002-of-00018.gguf": 48913111040,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00003-of-00018.gguf": 47813818112,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00004-of-00018.gguf": 48878106976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00005-of-00018.gguf": 49057696928,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00006-of-00018.gguf": 49064013056,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00007-of-00018.gguf": 48878106976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00008-of-00018.gguf": 49057696928,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00009-of-00018.gguf": 49064013056,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00010-of-00018.gguf": 48878106976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00011-of-00018.gguf": 49057696928,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00012-of-00018.gguf": 49064013056,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00013-of-00018.gguf": 48878106976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00014-of-00018.gguf": 49057696928,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00015-of-00018.gguf": 49064013056,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00016-of-00018.gguf": 48878106976,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00017-of-00018.gguf": 49057696928,
+    "UD-Q8_K_XL/GLM-5.1-UD-Q8_K_XL-00018-of-00018.gguf": 27968959456
+   }
+  },
+  "unsloth/GLM-5.2-GGUF": {
+   "revision": "abc55e72527792c6e77069c99b4cb7de16fa9f23",
+   "files": {
+    "Q8_0/GLM-5.2-Q8_0-00001-of-00017.gguf": 48305484672,
+    "Q8_0/GLM-5.2-Q8_0-00002-of-00017.gguf": 49105526048,
+    "Q8_0/GLM-5.2-Q8_0-00003-of-00017.gguf": 49299773536,
+    "Q8_0/GLM-5.2-Q8_0-00004-of-00017.gguf": 49065113632,
+    "Q8_0/GLM-5.2-Q8_0-00005-of-00017.gguf": 49065113600,
+    "Q8_0/GLM-5.2-Q8_0-00006-of-00017.gguf": 48843319392,
+    "Q8_0/GLM-5.2-Q8_0-00007-of-00017.gguf": 49065113600,
+    "Q8_0/GLM-5.2-Q8_0-00008-of-00017.gguf": 49065113632,
+    "Q8_0/GLM-5.2-Q8_0-00009-of-00017.gguf": 48843319392,
+    "Q8_0/GLM-5.2-Q8_0-00010-of-00017.gguf": 49065113600,
+    "Q8_0/GLM-5.2-Q8_0-00011-of-00017.gguf": 49065113632,
+    "Q8_0/GLM-5.2-Q8_0-00012-of-00017.gguf": 48883731776,
+    "Q8_0/GLM-5.2-Q8_0-00013-of-00017.gguf": 49065113632,
+    "Q8_0/GLM-5.2-Q8_0-00014-of-00017.gguf": 49065113600,
+    "Q8_0/GLM-5.2-Q8_0-00015-of-00017.gguf": 48843319392,
+    "Q8_0/GLM-5.2-Q8_0-00016-of-00017.gguf": 49155939904,
+    "Q8_0/GLM-5.2-Q8_0-00017-of-00017.gguf": 17556349216,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00001-of-00007.gguf": 9423744,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00002-of-00007.gguf": 49172427136,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00003-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00004-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00005-of-00007.gguf": 49091626976,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00006-of-00007.gguf": 49994703552,
+    "UD-Q2_K_XL/GLM-5.2-UD-Q2_K_XL-00007-of-00007.gguf": 7426966496,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00001-of-00011.gguf": 9423744,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00002-of-00011.gguf": 49801980512,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00003-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00004-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00005-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00006-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00007-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00008-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00009-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00010-of-00011.gguf": 48566415136,
+    "UD-Q4_K_M/GLM-5.2-UD-Q4_K_M-00011-of-00011.gguf": 27482799744
+   }
+  },
+  "unsloth/gpt-oss-120b-GGUF": {
+   "revision": "ff1a82da6ad466e32284fa3d2b86694db3204789",
+   "files": {
+    "Q2_K/gpt-oss-120b-Q2_K-00001-of-00002.gguf": 49458334592,
+    "Q2_K/gpt-oss-120b-Q2_K-00002-of-00002.gguf": 13111922400,
+    "UD-Q4_K_XL/gpt-oss-120b-UD-Q4_K_XL-00001-of-00002.gguf": 49866326912,
+    "UD-Q4_K_XL/gpt-oss-120b-UD-Q4_K_XL-00002-of-00002.gguf": 13149984480,
+    "UD-Q8_K_XL/gpt-oss-120b-UD-Q8_K_XL-00001-of-00002.gguf": 49532512480,
+    "UD-Q8_K_XL/gpt-oss-120b-UD-Q8_K_XL-00002-of-00002.gguf": 14940710240
+   }
+  },
+  "unsloth/gpt-oss-20b-GGUF": {
+   "revision": "d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4",
+   "files": {
+    "gpt-oss-20b-Q4_K_M.gguf": 11624759488
+   }
+  },
+  "unsloth/Inkling-2-Mini-GGUF": {
+   "revision": "8078d149286eec7193795413b9e0643da6d11fa1",
+   "files": {
+    "Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file": 9138716608,
+    "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file": 17629760736,
+    "Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file": 22867452896
+   }
+  },
+  "unsloth/Kimi-K2.5-GGUF": {
+   "revision": "386fed8b054275941d6a495a9a7010fbf31b560d",
+   "files": {
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00001-of-00013.gguf": 46407881280,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00002-of-00013.gguf": 49245543424,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00003-of-00013.gguf": 49564083552,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00004-of-00013.gguf": 47808050240,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00005-of-00013.gguf": 47060739264,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00006-of-00013.gguf": 47746473056,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00007-of-00013.gguf": 47798613056,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00008-of-00013.gguf": 49530611040,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00009-of-00013.gguf": 47801001152,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00010-of-00013.gguf": 49530611040,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00011-of-00013.gguf": 47741607008,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00012-of-00013.gguf": 47522329536,
+    "UD-Q4_K_XL/Kimi-K2.5-UD-Q4_K_XL-00013-of-00013.gguf": 44247687776
+   }
+  },
+  "unsloth/Kimi-K2.6-GGUF": {
+   "revision": "47c7cab1e440dd9fcfc57c469e4737983408a6f2",
+   "files": {
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00001-of-00008.gguf": 6913152,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00002-of-00008.gguf": 48644655008,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00003-of-00008.gguf": 49873883008,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00004-of-00008.gguf": 49873883040,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00005-of-00008.gguf": 49873883040,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00006-of-00008.gguf": 49873883040,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00007-of-00008.gguf": 49873883040,
+    "UD-Q2_K_XL/Kimi-K2.6-UD-Q2_K_XL-00008-of-00008.gguf": 42456226560,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00001-of-00014.gguf": 6912928,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00002-of-00014.gguf": 48227764256,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00003-of-00014.gguf": 48389973248,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00004-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00005-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00006-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00007-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00008-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00009-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00010-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00011-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00012-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00013-of-00014.gguf": 48389973344,
+    "UD-Q4_K_XL/Kimi-K2.6-UD-Q4_K_XL-00014-of-00014.gguf": 3186491648,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00001-of-00014.gguf": 6912928,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00002-of-00014.gguf": 48351557408,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00003-of-00014.gguf": 49070421248,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00004-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00005-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00006-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00007-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00008-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00009-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00010-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00011-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00012-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00013-of-00014.gguf": 49070421344,
+    "UD-Q8_K_XL/Kimi-K2.6-UD-Q8_K_XL-00014-of-00014.gguf": 6411547136
+   }
+  },
+  "unsloth/Llama-4-Maverick-17B-128E-Instruct-GGUF": {
+   "revision": "41032e5471dd6ea5b349062d978626215d6c5bba",
+   "files": {
+    "UD-Q2_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q2_K_XL-00001-of-00004.gguf": 48273178400,
+    "UD-Q2_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q2_K_XL-00002-of-00004.gguf": 48933981120,
+    "UD-Q2_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q2_K_XL-00003-of-00004.gguf": 48821381920,
+    "UD-Q2_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q2_K_XL-00004-of-00004.gguf": 6627349152,
+    "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00001-of-00005.gguf": 49807659968,
+    "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00002-of-00005.gguf": 49830263808,
+    "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00003-of-00005.gguf": 49832905856,
+    "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00004-of-00005.gguf": 49508645760,
+    "UD-Q4_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-00005-of-00005.gguf": 33155199296,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00001-of-00010.gguf": 44427648512,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00002-of-00010.gguf": 46591737568,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00003-of-00010.gguf": 46938381536,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00004-of-00010.gguf": 47346712480,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00005-of-00010.gguf": 47310032928,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00006-of-00010.gguf": 46938381536,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00007-of-00010.gguf": 47346712480,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00008-of-00010.gguf": 47310032928,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00009-of-00010.gguf": 46938381536,
+    "UD-Q8_K_XL/Llama-4-Maverick-17B-128E-Instruct-UD-Q8_K_XL-00010-of-00010.gguf": 38842615392
+   }
+  },
+  "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF": {
+   "revision": "72a6853f56a66dc13a3a4b6bdc9cf7ee4c364b47",
+   "files": {
+    "Llama-4-Scout-17B-16E-Instruct-UD-Q2_K_XL.gguf": 42376957440,
+    "UD-Q4_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q4_K_XL-00001-of-00002.gguf": 49647697664,
+    "UD-Q4_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q4_K_XL-00002-of-00002.gguf": 12350410688,
+    "UD-Q8_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q8_K_XL-00001-of-00003.gguf": 49385686944,
+    "UD-Q8_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q8_K_XL-00002-of-00003.gguf": 49601757824,
+    "UD-Q8_K_XL/Llama-4-Scout-17B-16E-Instruct-UD-Q8_K_XL-00003-of-00003.gguf": 29191811840
+   }
+  },
+  "unsloth/MiniMax-M2.5-GGUF": {
+   "revision": "7c50dca0e5592483ad308ecffc876aecac725660",
+   "files": {
+    "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00001-of-00004.gguf": 8238112,
+    "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00002-of-00004.gguf": 49563676576,
+    "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00003-of-00004.gguf": 49439934016,
+    "UD-Q4_K_XL/MiniMax-M2.5-UD-Q4_K_XL-00004-of-00004.gguf": 32310008928
+   }
+  },
+  "unsloth/MiniMax-M2.7-GGUF": {
+   "revision": "d2a05ccf69491b03db0cc40b335aec14bdaf7198",
+   "files": {
+    "UD-Q2_K_XL/MiniMax-M2.7-UD-Q2_K_XL-00001-of-00003.gguf": 8237824,
+    "UD-Q2_K_XL/MiniMax-M2.7-UD-Q2_K_XL-00002-of-00003.gguf": 49798007936,
+    "UD-Q2_K_XL/MiniMax-M2.7-UD-Q2_K_XL-00003-of-00003.gguf": 25478021440,
+    "UD-Q4_K_XL/MiniMax-M2.7-UD-Q4_K_XL-00001-of-00004.gguf": 8237856,
+    "UD-Q4_K_XL/MiniMax-M2.7-UD-Q4_K_XL-00002-of-00004.gguf": 49893797408,
+    "UD-Q4_K_XL/MiniMax-M2.7-UD-Q4_K_XL-00003-of-00004.gguf": 49993557088,
+    "UD-Q4_K_XL/MiniMax-M2.7-UD-Q4_K_XL-00004-of-00004.gguf": 40885582784,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00001-of-00006.gguf": 8237824,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00002-of-00006.gguf": 49440697536,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00003-of-00006.gguf": 49421282656,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00004-of-00006.gguf": 49374447520,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00005-of-00006.gguf": 49418124544,
+    "UD-Q8_K_XL/MiniMax-M2.7-UD-Q8_K_XL-00006-of-00006.gguf": 48912756832
+   }
+  },
+  "unsloth/MiniMax-M3-GGUF": {
+   "revision": "abdce34b5ab2e7dd9260130415c01a1f25561210",
+   "files": {
+    "Q8_0/MiniMax-M3-Q8_0-00001-of-00011.gguf": 904848768,
+    "Q8_0/MiniMax-M3-Q8_0-00002-of-00011.gguf": 48354553728,
+    "Q8_0/MiniMax-M3-Q8_0-00003-of-00011.gguf": 49967080576,
+    "Q8_0/MiniMax-M3-Q8_0-00004-of-00011.gguf": 49853414592,
+    "Q8_0/MiniMax-M3-Q8_0-00005-of-00011.gguf": 49856585024,
+    "Q8_0/MiniMax-M3-Q8_0-00006-of-00011.gguf": 49967080608,
+    "Q8_0/MiniMax-M3-Q8_0-00007-of-00011.gguf": 49853414592,
+    "Q8_0/MiniMax-M3-Q8_0-00008-of-00011.gguf": 49856585024,
+    "Q8_0/MiniMax-M3-Q8_0-00009-of-00011.gguf": 49967080608,
+    "Q8_0/MiniMax-M3-Q8_0-00010-of-00011.gguf": 49853414592,
+    "Q8_0/MiniMax-M3-Q8_0-00011-of-00011.gguf": 5177106944,
+    "UD-Q2_K_XL/MiniMax-M3-UD-Q2_K_XL-00001-of-00004.gguf": 904848768,
+    "UD-Q2_K_XL/MiniMax-M3-UD-Q2_K_XL-00002-of-00004.gguf": 49678670304,
+    "UD-Q2_K_XL/MiniMax-M3-UD-Q2_K_XL-00003-of-00004.gguf": 49525434560,
+    "UD-Q2_K_XL/MiniMax-M3-UD-Q2_K_XL-00004-of-00004.gguf": 43753925216,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00001-of-00007.gguf": 904848768,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00002-of-00007.gguf": 49049569184,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00003-of-00007.gguf": 49980655104,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00004-of-00007.gguf": 48755420608,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00005-of-00007.gguf": 48732196096,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00006-of-00007.gguf": 48754240896,
+    "UD-Q4_K_M/MiniMax-M3-UD-Q4_K_M-00007-of-00007.gguf": 18751471744
+   }
+  },
+  "unsloth/Ministral-3-8B-Instruct-2512-GGUF": {
+   "revision": "3731507ec3e867db16d620f73e14d689125758f4",
+   "files": {
+    "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf": 5288072736
+   }
+  },
+  "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF": {
+   "revision": "b750ec2299225e492f1bd27cab88a0a595fa848f",
+   "files": {
+    "Mistral-Small-3.2-24B-Instruct-2506-UD-Q2_K_XL.gguf": 9292156448,
+    "Mistral-Small-3.2-24B-Instruct-2506-UD-Q4_K_XL.gguf": 14548880928,
+    "Mistral-Small-3.2-24B-Instruct-2506-UD-Q8_K_XL.gguf": 28991868448
+   }
+  },
+  "unsloth/Nemotron-3-Nano-30B-A3B-GGUF": {
+   "revision": "9ad8b366c308f931b2a96b9306f0b41aef9cd405",
+   "files": {
+    "Nemotron-3-Nano-30B-A3B-UD-Q2_K_XL.gguf": 19919660832,
+    "Nemotron-3-Nano-30B-A3B-UD-Q4_K_XL.gguf": 22833947424,
+    "Nemotron-3-Nano-30B-A3B-UD-Q8_K_XL.gguf": 40447959840
+   }
+  },
+  "unsloth/NVIDIA-Nemotron-3-Nano-4B-GGUF": {
+   "revision": "8e81be55c5aa3d63bb82b6ceec62d50805d9e1bb",
+   "files": {
+    "NVIDIA-Nemotron-3-Nano-4B-UD-Q2_K_XL.gguf": 2504018208,
+    "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf": 3133118624,
+    "NVIDIA-Nemotron-3-Nano-4B-UD-Q8_K_XL.gguf": 5626063008
+   }
+  },
+  "unsloth/Phi-4-mini-instruct-GGUF": {
+   "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+   "files": {
+    "Phi-4-mini-instruct-Q2_K.gguf": 1682635744,
+    "Phi-4-mini-instruct-Q4_K_M.gguf": 2491874272,
+    "Phi-4-mini-instruct.Q8_0.gguf": 4084611040
+   }
+  },
+  "unsloth/Qwen2.5-VL-32B-Instruct-GGUF": {
+   "revision": "918ea092ea8e819c43a49cbd795fa5c916032cd7",
+   "files": {
+    "Qwen2.5-VL-32B-Instruct-Q4_K_M.gguf": 19851335200,
+    "mmproj-F16.gguf": 1378753376
+   }
+  },
+  "unsloth/Qwen2.5-VL-7B-Instruct-GGUF": {
+   "revision": "68bb8bc4b7df5289c143aaec0ab477a7d4051aab",
+   "files": {
+    "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf": 4683072384,
+    "Qwen2.5-VL-7B-Instruct-Q8_0.gguf": 8098524032,
+    "mmproj-F16.gguf": 1354163040
+   }
+  },
+  "unsloth/Qwen3-1.7B-GGUF": {
+   "revision": "d7f544eead698dbd1f15126ef60b45a1e1933222",
+   "files": {
+    "Qwen3-1.7B-UD-Q4_K_XL.gguf": 1132952128
+   }
+  },
+  "unsloth/Qwen3-Coder-Next-GGUF": {
+   "revision": "ce09c67b53bc8739eef83fe67b2f5d293c270632",
+   "files": {
+    "Qwen3-Coder-Next-Q4_K_M.gguf": 48528320544
+   }
+  },
+  "unsloth/Qwen3.5-0.8B-MTP-GGUF": {
+   "revision": "cf8a611f6ed2c2060046219a19f12cd3d5ecd67c",
+   "files": {
+    "Qwen3.5-0.8B-UD-Q2_K_XL.gguf": 454577568,
+    "Qwen3.5-0.8B-UD-Q4_K_XL.gguf": 572984736,
+    "Qwen3.5-0.8B-UD-Q8_K_XL.gguf": 1204948384
+   }
+  },
+  "unsloth/Qwen3.5-122B-A10B-MTP-GGUF": {
+   "revision": "907becb33103ab66b23da06a2dc74a5fca0583bd",
+   "files": {
+    "Qwen3.5-122B-A10B-UD-Q2_K_XL.gguf": 42849544896,
+    "UD-Q4_K_XL/Qwen3.5-122B-A10B-UD-Q4_K_XL-00001-of-00003.gguf": 10943808,
+    "UD-Q4_K_XL/Qwen3.5-122B-A10B-UD-Q4_K_XL-00002-of-00003.gguf": 49667346080,
+    "UD-Q4_K_XL/Qwen3.5-122B-A10B-UD-Q4_K_XL-00003-of-00003.gguf": 28968190016,
+    "UD-Q8_K_XL/Qwen3.5-122B-A10B-UD-Q8_K_XL-00001-of-00004.gguf": 10943808,
+    "UD-Q8_K_XL/Qwen3.5-122B-A10B-UD-Q8_K_XL-00002-of-00004.gguf": 49799375552,
+    "UD-Q8_K_XL/Qwen3.5-122B-A10B-UD-Q8_K_XL-00003-of-00004.gguf": 49820794656,
+    "UD-Q8_K_XL/Qwen3.5-122B-A10B-UD-Q8_K_XL-00004-of-00004.gguf": 35297355104
+   }
+  },
+  "unsloth/Qwen3.5-27B-MTP-GGUF": {
+   "revision": "88fb5663d646bc78e1140648e8d8cb7d3e849908",
+   "files": {
+    "Qwen3.5-27B-UD-Q2_K_XL.gguf": 12036088896,
+    "Qwen3.5-27B-UD-Q4_K_XL.gguf": 17900577856,
+    "Qwen3.5-27B-UD-Q8_K_XL.gguf": 35712586816
+   }
+  },
+  "unsloth/Qwen3.5-2B-MTP-GGUF": {
+   "revision": "e05864f8066d874d5f85aaff007ae57a2a7d1efe",
+   "files": {
+    "Qwen3.5-2B-UD-Q2_K_XL.gguf": 1050766752,
+    "Qwen3.5-2B-UD-Q4_K_XL.gguf": 1384902048,
+    "Qwen3.5-2B-UD-Q8_K_XL.gguf": 2893114784
+   }
+  },
+  "unsloth/Qwen3.5-35B-A3B-MTP-GGUF": {
+   "revision": "63af8373893a7a73c6dfcb84cb63d815981da5e0",
+   "files": {
+    "Qwen3.5-35B-A3B-UD-Q2_K_XL.gguf": 12573620384,
+    "Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf": 22853662880,
+    "Qwen3.5-35B-A3B-UD-Q8_K_XL.gguf": 39097481376
+   }
+  },
+  "unsloth/Qwen3.5-397B-A17B-MTP-GGUF": {
+   "revision": "e08f4bb263a9fd9b53cabaf042f9892a6423685b",
+   "files": {
+    "UD-Q2_K_XL/Qwen3.5-397B-A17B-UD-Q2_K_XL-00001-of-00004.gguf": 10943758,
+    "UD-Q2_K_XL/Qwen3.5-397B-A17B-UD-Q2_K_XL-00002-of-00004.gguf": 49792602464,
+    "UD-Q2_K_XL/Qwen3.5-397B-A17B-UD-Q2_K_XL-00003-of-00004.gguf": 49791867968,
+    "UD-Q2_K_XL/Qwen3.5-397B-A17B-UD-Q2_K_XL-00004-of-00004.gguf": 35095739360,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00001-of-00007.gguf": 10943758,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00002-of-00007.gguf": 49396347360,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00003-of-00007.gguf": 49748964416,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00004-of-00007.gguf": 49928237888,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00005-of-00007.gguf": 49668207552,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00006-of-00007.gguf": 49572764576,
+    "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00007-of-00007.gguf": 1248133696,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00001-of-00010.gguf": 10943758,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00002-of-00010.gguf": 48779524704,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00003-of-00010.gguf": 48926589888,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00004-of-00010.gguf": 48926589952,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00005-of-00010.gguf": 48964536704,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00006-of-00010.gguf": 48904305408,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00007-of-00010.gguf": 48926589952,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00008-of-00010.gguf": 48926589952,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00009-of-00010.gguf": 48683239552,
+    "UD-Q8_K_XL/Qwen3.5-397B-A17B-UD-Q8_K_XL-00010-of-00010.gguf": 45681087840
+   }
+  },
+  "unsloth/Qwen3.5-4B-MTP-GGUF": {
+   "revision": "86835bf9949e4d14d6860f7910b1340ad4f271a9",
+   "files": {
+    "Qwen3.5-4B-UD-Q2_K_XL.gguf": 2121677120,
+    "Qwen3.5-4B-UD-Q4_K_XL.gguf": 2990664000,
+    "Qwen3.5-4B-UD-Q8_K_XL.gguf": 6065971520
+   }
+  },
+  "unsloth/Qwen3.5-9B-MTP-GGUF": {
+   "revision": "9716a636ee4bddc3fed678220b7a33dd2a4160ae",
+   "files": {
+    "Qwen3.5-9B-UD-Q2_K_XL.gguf": 4440797536,
+    "Qwen3.5-9B-UD-Q4_K_XL.gguf": 6135034208,
+    "Qwen3.5-9B-UD-Q8_K_XL.gguf": 13245182304
+   }
+  },
+  "unsloth/Qwen3.6-27B-MTP-GGUF": {
+   "revision": "5cb35eb3dcbf52dbce5f87dbc64df6aaffadcace",
+   "files": {
+    "Qwen3.6-27B-UD-Q2_K_XL.gguf": 12040512640,
+    "Qwen3.6-27B-UD-Q4_K_XL.gguf": 17909097600,
+    "Qwen3.6-27B-UD-Q8_K_XL.gguf": 35776484480
+   }
+  },
+  "unsloth/Qwen3.6-35B-A3B-MTP-GGUF": {
+   "revision": "5bc3e238d916f48a861bac2f8a1990a0e9b7e98d",
+   "files": {
+    "Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf": 12574128416,
+    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": 22853663008,
+    "Qwen3.6-35B-A3B-UD-Q8_K_XL.gguf": 39099447584
+   }
+  },
+  "unsloth/Qwen4-35B-A3B-GGUF": {
+   "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+   "files": {
+    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": 24719106144,
+    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf": 11520258240
+   }
+  }
+ }
+}

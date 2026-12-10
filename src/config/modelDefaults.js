@@ -66,6 +66,8 @@ export function preferredModelFilename(storage) {
 
 // Upgrade the replaced Qwen3.8 release; preserve unrelated explicit choices.
 export function migrateModelPreference(filename) {
+  // DeepSeek V4 Flash's light tier named a Q2_K its repository never published; it is the Q3_K_M now.
+  if (/^qwen3\.5-9b-deepseek-v4-flash-q2_k\.gguf$/i.test(filename || '')) return 'qwen3.5-9b-deepseek-v4-flash-q3_k_m.gguf';
   if (/^qwen3\.8-27b-turbofcfusion-735-882-here-uncen-neo-coder-max-mtp-q4_k_m\.gguf$/i.test(filename || '')) return QWEN38_LOW_FILENAME;
   const legacy = /^qwen3\.8-27b-ud-q([248])_k_xl\.gguf$/i.exec(filename || '');
   if (!legacy) return filename;

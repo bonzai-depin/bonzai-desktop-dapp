@@ -63,3 +63,47 @@ test('a model whose parts sit in a folder is downloaded from that folder and kep
     assert.equal(resolved.filename, resolved.filename.toLowerCase());
   }
 });
+
+// The pinned listing, as recorded from one model-info request per repository: each file the catalog names, every part.
+const listing = JSON.parse(readFileSync(new URL('./fixtures/llm-pinned-files.json', import.meta.url), 'utf8')).repos;
+const partsOf = (file) => {
+  const match = file.match(/^(.+)-(\d{5})-of-(\d{5})(\.gguf)$/i);
+  return match ? Array.from({ length: Number(match[3]) }, (_, index) => `${match[1]}-${String(index + 1).padStart(5, '0')}-of-${match[3]}${match[4]}`) : [file];
+};
+
+test('the recorded listing is the one of each pinned commit', () => {
+  assert.deepEqual(Object.keys(listing).sort(), Object.keys(LLM_HUB_REVISIONS).sort());
+  for (const [repo, { revision }] of Object.entries(listing)) assert.equal(revision, LLM_HUB_REVISIONS[repo], repo);
+});
+
+// A tier whose file is not in its repository at the pinned commit can only fail its download.
+test('every tier and projector names files its repository holds at the pinned commit', () => {
+  for (const [key, model] of Object.entries(LLM_BASE_MODELS)) {
+    const specs = [...Object.entries(model.tiers), ...(model.mmprojSpec ? [['projector', model.mmprojSpec]] : [])];
+    for (const [tier, spec] of specs) for (const part of partsOf(spec.file)) {
+      assert.ok(part in (listing[spec.repo]?.files || {}), `${key}.${tier}: ${spec.repo}/${part} is not in the pinned listing`);
+    }
+  }
+  assert.equal(listing['nomic-ai/nomic-embed-text-v1.5-GGUF'].files[EMBEDDING_MODEL.publishedFilename], EMBEDDING_MODEL.sizeBytes);
+});
+
+// The size is what the space check and the memory fit read: a catalog figure under the real one lets a download start
+// on a disk that cannot hold it. Each stays within 2% of its parts' sum, so a drift cannot come back.
+test('every tier says its size within 2% of the published bytes of all its parts', () => {
+  for (const [key, model] of Object.entries(LLM_BASE_MODELS)) for (const [tier, spec] of Object.entries(model.tiers)) {
+    const bytes = partsOf(spec.file).reduce((sum, part) => sum + listing[spec.repo].files[part], 0);
+    const drift = Math.abs(resolveLLM(key, tier).filesizeBytes - bytes) / bytes;
+    assert.ok(drift <= 0.02, `${key}.${tier}: ${spec.size} GB in the catalog, ${(bytes / 1e9).toFixed(2)} GB published`);
+  }
+});
+
+// DeepSeek V4 Flash publishes no Q2: its light tier is the Q3_K_M, named so wherever it shows, under the same key.
+test('the DeepSeek V4 Flash light tier is the published Q3_K_M, and a choice saved under the old name finds it', async () => {
+  const { migrateModelPreference, selectPreferredModel } = await import('../src/config/modelDefaults.js');
+  const light = resolveLLM('qwen3_5_9b_deepseek_v4_flash', 'q2');
+  assert.equal(light.filename, 'qwen3.5-9b-deepseek-v4-flash-q3_k_m.gguf');
+  assert.match(light.name, /Q3_K_M$/);
+  assert.doesNotMatch(`${light.name} ${light.url}`, /Q2/);
+  assert.equal(migrateModelPreference('qwen3.5-9b-deepseek-v4-flash-q2_k.gguf'), light.filename);
+  assert.equal(selectPreferredModel([light], 'qwen3.5-9b-deepseek-v4-flash-q2_k.gguf'), light);
+});

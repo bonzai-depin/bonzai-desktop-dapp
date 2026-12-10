@@ -5,14 +5,12 @@
  * each part of a multi-part model included, was found in its repository's listing at that commit.
  *
  * The media models' repositories are pinned by the server (src/server/diffuser.py, HUB_REVISIONS). Ornith's two
- * repositories now answer as ornith-ai/...: the Hub redirects the old names, and installed copies keep their files.
+ * repositories moved to ornith-ai/... at the same commits; installed copies keep their files.
  */
 export const LLM_HUB_REVISIONS = Object.freeze({
   "barozp/gemma-4-21b-a4b-it-REAP-GGUF": "38df2280f60cf07226f81ce3daaa7d2c42896334",
   "bartowski/NousResearch_Hermes-4-14B-GGUF": "0693c8f45031215d6734406947e6b43d1b3ee0de",
   "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF": "656cb7ad4d195117c79944ff077a534cd4714819",
-  "deepreinforce-ai/Ornith-1.0-35B-GGUF": "383064f72a1ef3087b779f268d3ca117eb989aac",
-  "deepreinforce-ai/Ornith-1.0-9B-GGUF": "3296bc7a404871a72ac3f1903f561459c09b5c17",
   "Edge-Quant/Nanbeige4.1-3B-Q4_K_M-GGUF": "e43eda3d0c718b51e989a318e58b0bd7383e290b",
   "Jackrong/Qwen3.5-9B-DeepSeek-V4-Flash-GGUF": "e842f7426b567ec1e335d5cc348f4c86cdcf1453",
   "lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF": "8601e6db71269a2b12255ebdf09ab75becf22cc8",
@@ -20,6 +18,8 @@ export const LLM_HUB_REVISIONS = Object.freeze({
   "mistralai/Ministral-3-3B-Instruct-2512-GGUF": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
   "mradermacher/NemoMix-Unleashed-12B-Heretic-GGUF": "4b83ce32f84014172762a335496ef6486d4b169f",
   "nomic-ai/nomic-embed-text-v1.5-GGUF": "0188c9bf409793f810680a5a431e7b899c46104c",
+  "ornith-ai/Ornith-1.0-35B-GGUF": "383064f72a1ef3087b779f268d3ca117eb989aac",
+  "ornith-ai/Ornith-1.0-9B-GGUF": "3296bc7a404871a72ac3f1903f561459c09b5c17",
   "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF": "13fb94bfda8c8cf22497dc57b78f391a9acb426a",
   "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF": "6e458b8add42681bfd023de5eab93637694aaf82",
   "unsloth/diffusiongemma-26B-A4B-it-GGUF": "f4183a2c7a354128d02545752303c4354d165bf0",
