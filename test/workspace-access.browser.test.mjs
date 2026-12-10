@@ -43,7 +43,12 @@ test('a workspace opens without payment: discovery first, then the records, with
     await page.locator('.discovery-item').filter({ hasText: 'Meditation Forge' }).click();
     assert.match(await page.locator('.workflow-preview').innerText(), /Guided narration/);
     assert.match(await page.locator('.workflow-preview').innerText(), /Minutes/);
-    assert.equal(await page.getByRole('button', { name: /pay|unlock|buy|checkout|license/i }).count(), 0, 'no control asks to pay');
+    // The controls, not the workflows listed: a template that tracks payments is no control asking to pay.
+    const asks = await page.locator('button, a[href], [role="button"]').evaluateAll(controls => controls
+      .filter(control => !control.closest('.discovery-item'))
+      .map(control => `${control.getAttribute('aria-label') || ''} ${control.getAttribute('title') || ''} ${control.innerText}`)
+      .filter(name => /\b(pay|unlock|buy|checkout|purchase)\b|\blicen[cs]e\b/i.test(name)));
+    assert.deepEqual(asks, [], 'no control asks to pay');
     assert.doesNotMatch(await page.locator('.workspace-access').innerText(), /\b(USDC|ETH)\b|Pay by card|license/i);
     await page.getByRole('searchbox').fill('invoice');
     await page.locator('.discovery-item').filter({ hasText: 'Invoicing' }).click();
